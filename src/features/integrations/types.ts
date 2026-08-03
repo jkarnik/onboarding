@@ -30,11 +30,15 @@ export interface Integration {
   lastSyncedAt: string
 }
 
+export type CatalogPanel = 'vendor' | 'agent' | 'cloudflow'
+
 export interface CatalogEntry {
   type: string
   name: string
   description: string
   available: boolean
+  panel: CatalogPanel
+  logo?: string
 }
 
 export interface DeviceNode {
