@@ -13,14 +13,6 @@ function findSite(tree: OrgNode[], siteId: string) {
   return undefined
 }
 
-export function toggleDevice(tree: OrgNode[], sel: ScopeSelection, _orgId: string, siteId: string, deviceId: string, checked: boolean): ScopeSelection {
-  const found = findSite(tree, siteId)
-  const deviceIds = checked ? add(sel.deviceIds, [deviceId]) : remove(sel.deviceIds, [deviceId])
-  let siteIds = sel.siteIds
-  if (found && checked) siteIds = add(siteIds, [siteId])
-  return { ...sel, deviceIds, siteIds }
-}
-
 export function toggleSite(tree: OrgNode[], sel: ScopeSelection, _orgId: string, siteId: string, checked: boolean): ScopeSelection {
   const found = findSite(tree, siteId)
   const devIds = found ? found.site.devices.map((d) => d.id) : []

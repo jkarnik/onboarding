@@ -39,32 +39,17 @@ test('invalid regex shows inline error', async () => {
   expect(screen.getByText(/invalid regex/i)).toBeInTheDocument()
 })
 
-test('default view is collapsed at site level: sites shown, devices hidden', () => {
+test('sites are selectable directly; devices are never shown', () => {
   render(<Harness />)
   expect(screen.getByLabelText('sdwan_atlanta')).toBeInTheDocument()
   expect(screen.queryByLabelText('node0.sdwan-atlanta')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /expand sdwan_atlanta/i })).not.toBeInTheDocument()
 })
 
-test('Expand all reveals devices; Collapse to sites hides them again', async () => {
-  render(<Harness />)
-  await userEvent.click(screen.getByRole('button', { name: 'Expand all' }))
-  expect(screen.getByLabelText('node0.sdwan-atlanta')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Collapse to sites' }))
-  expect(screen.queryByLabelText('node0.sdwan-atlanta')).not.toBeInTheDocument()
-})
-
-test('a single site can be expanded to reveal its devices', async () => {
-  render(<Harness />)
-  await userEvent.click(screen.getByRole('button', { name: 'Expand sdwan_atlanta' }))
-  expect(screen.getByLabelText('node0.sdwan-atlanta')).toBeInTheDocument()
-  // other sites stay collapsed
-  expect(screen.queryByLabelText('Wan-Edge-Rogue-DHCP-server')).not.toBeInTheDocument()
-})
-
-test('Select all selects everything shown, cascading to collapsed (hidden) devices', async () => {
+test('Select all selects every shown site, cascading to its devices', async () => {
   render(<Harness />)
   await userEvent.click(screen.getByRole('button', { name: 'Select all' }))
-  // hidden device under a collapsed site is selected via cascade
+  // devices are selected internally via the site cascade, even though never shown
   expect(screen.getByTestId('devices').textContent).toMatch(/d1/)
   expect(screen.getByTestId('sites').textContent).toMatch(/s1/)
   expect(screen.getByTestId('sites').textContent).toMatch(/s3/)

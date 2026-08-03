@@ -42,7 +42,7 @@ export type StepKey = typeof STEP_KEYS[number]
 export function canAdvance(step: StepKey, draft: WizardDraft): boolean {
   switch (step) {
     case 'connect': return draft.connection.tested && draft.name.trim().length > 0
-    case 'scope': return draft.scope.siteIds.length > 0 || draft.scope.deviceIds.length > 0
+    case 'scope': return draft.scope.siteIds.length > 0
     case 'tagging': return true
     case 'review': return true
   }
