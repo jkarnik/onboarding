@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { CatalogModal } from './CatalogModal'
@@ -34,4 +34,33 @@ test('agent and cloudflow tiles are available', () => {
   expect(screen.getByRole('button', { name: /aws vpc flow logs/i })).toBeEnabled()
   expect(screen.getByRole('button', { name: /gcp vpc flow logs/i })).toBeEnabled()
   expect(screen.getByRole('button', { name: /azure vnet flow logs/i })).toBeEnabled()
+})
+
+test('groups tiles into the correct sections, in order', () => {
+  const { container } = render(<CatalogModal open onClose={() => {}} onSelect={() => {}} />)
+
+  const sections = container.querySelectorAll('section')
+  expect(sections).toHaveLength(3)
+
+  const expectedSections = [
+    { heading: 'Direct Vendor Integrations', tiles: ['Juniper Mist', 'Cisco Meraki', 'Fortinet', 'Arista', 'Aruba', 'Palo Alto'] },
+    { heading: 'Agent Based Integrations', tiles: ['SNMP Metrics', 'NetFlow Logs', 'Syslogs'] },
+    { heading: 'CloudFlow Logs', tiles: ['AWS VPC Flow Logs', 'GCP VPC Flow Logs', 'Azure VNET Flow Logs'] },
+  ]
+
+  let totalTiles = 0
+  sections.forEach((section, sectionIndex) => {
+    const expected = expectedSections[sectionIndex]
+    expect(within(section).getByRole('heading')).toHaveTextContent(expected.heading)
+
+    const buttons = within(section).getAllByRole('button')
+    expect(buttons).toHaveLength(expected.tiles.length)
+    buttons.forEach((button, tileIndex) => {
+      expect(button.textContent?.startsWith(expected.tiles[tileIndex])).toBe(true)
+    })
+
+    totalTiles += buttons.length
+  })
+
+  expect(totalTiles).toBe(12)
 })
