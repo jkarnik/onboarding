@@ -7,11 +7,14 @@ import { Button } from '../../components/ui/Button'
 import { CatalogModal } from './catalog/CatalogModal'
 import { SetupWizard } from './wizard/SetupWizard'
 import { DeleteDialog } from './components/DeleteDialog'
+import { CATALOG, WIZARD_SUPPORTED_TYPES } from './data/fixtures'
+import { SetupComingSoon } from './catalog/SetupComingSoon'
 
 type View =
   | { mode: 'list' }
   | { mode: 'catalog' }
   | { mode: 'wizard'; type: string; editing?: Integration }
+  | { mode: 'placeholder'; type: string }
 
 export function IntegrationsPage() {
   const [items, setItems] = useState<Integration[]>(() => listIntegrations())
@@ -43,7 +46,9 @@ export function IntegrationsPage() {
       <CatalogModal
         open={view.mode === 'catalog'}
         onClose={() => setView({ mode: 'list' })}
-        onSelect={(type) => setView({ mode: 'wizard', type })}
+        onSelect={(type) => setView(
+          WIZARD_SUPPORTED_TYPES.has(type) ? { mode: 'wizard', type } : { mode: 'placeholder', type },
+        )}
       />
       {view.mode === 'wizard' && (
         <SetupWizard
@@ -51,6 +56,12 @@ export function IntegrationsPage() {
           editing={view.editing}
           onClose={() => setView({ mode: 'list' })}
           onComplete={reload}
+        />
+      )}
+      {view.mode === 'placeholder' && (
+        <SetupComingSoon
+          name={CATALOG.find((c) => c.type === view.type)?.name ?? view.type}
+          onClose={() => setView({ mode: 'list' })}
         />
       )}
 
