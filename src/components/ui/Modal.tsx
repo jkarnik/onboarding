@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
 
 export function Modal({
-  open, title, onClose, children, footer,
-}: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  open, title, onClose, children, footer, width = 'min(720px, 92vw)',
+}: {
+  open: boolean; title: string; onClose: () => void; children: ReactNode
+  footer?: ReactNode; width?: string
+}) {
   if (!open) return null
   return (
     <div
@@ -18,7 +21,7 @@ export function Modal({
         onClick={(e) => e.stopPropagation()}
         style={{
           background: 'var(--panel)', border: '1px solid var(--border)',
-          borderRadius: 'var(--radius)', width: 'min(720px, 92vw)',
+          borderRadius: 'var(--radius)', width,
           maxHeight: '88vh', display: 'flex', flexDirection: 'column',
         }}
       >
