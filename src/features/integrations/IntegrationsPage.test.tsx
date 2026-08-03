@@ -49,3 +49,17 @@ test('edit opens the wizard on the Review step prefilled', async () => {
   expect(screen.getByText('Edit integration')).toBeInTheDocument()
   expect(screen.getByText(/Live Demo Org/)).toBeInTheDocument() // shown in review summary
 })
+
+test('selecting an available integration without a wizard shows the coming-soon placeholder', async () => {
+  renderPage()
+  await userEvent.click(screen.getByRole('button', { name: /add integration/i }))
+  await userEvent.click(screen.getByRole('button', { name: /snmp metrics/i }))
+  expect(screen.getByText(/setup for snmp metrics is coming soon/i)).toBeInTheDocument()
+})
+
+test('selecting Cisco Meraki still opens the real setup wizard', async () => {
+  renderPage()
+  await userEvent.click(screen.getByRole('button', { name: /add integration/i }))
+  await userEvent.click(screen.getByRole('button', { name: /cisco meraki/i }))
+  expect(screen.getByText('Set up integration')).toBeInTheDocument()
+})
