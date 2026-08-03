@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Redesign the "Add an integration" popup into 3 labeled panels (Direct Vendor Integrations, Agent Based Integrations, CloudFlow Logs) with 11 tiles total, real vendor/cloud logos on 9 of them, and a lightweight coming-soon placeholder for tiles that don't have a real setup wizard yet.
+**Goal:** Redesign the "Add an integration" popup into 3 labeled panels (Direct Vendor Integrations, Agent Based Integrations, CloudFlow Logs) with 12 tiles total, real vendor/cloud logos on 9 of them, and a lightweight coming-soon placeholder for tiles that don't have a real setup wizard yet.
 
-**Architecture:** Extend the existing `CatalogEntry` data model with a `panel` and optional `logo` field, replace the flat 6-entry `CATALOG` with 11 entries, and group them into 3 `<section>`s inside a widened `Modal`. Real vendor/cloud logos render on a white chip (for contrast on the dark theme); the 3 protocol-only agent tiles render a small hand-drawn glyph instead. Selecting a tile without a real wizard opens a one-screen `SetupComingSoon` dialog instead of `SetupWizard`.
+**Architecture:** Extend the existing `CatalogEntry` data model with a `panel` and optional `logo` field, replace the flat 6-entry `CATALOG` with 12 entries, and group them into 3 `<section>`s inside a widened `Modal`. Real vendor/cloud logos render on a white chip (for contrast on the dark theme); the 3 protocol-only agent tiles render a small hand-drawn glyph instead. Selecting a tile without a real wizard opens a one-screen `SetupComingSoon` dialog instead of `SetupWizard`.
 
 **Tech Stack:** React + TypeScript, Vite, Vitest + React Testing Library. No new dependencies.
 
@@ -12,7 +12,7 @@
 
 - Only Juniper Mist and Cisco Meraki keep the existing multi-step `SetupWizard`; no new setup wizards are built in this plan.
 - `CatalogModal` stays a popup dialog (not a full page), just wider.
-- The catalog has exactly these 11 entries (type / name / panel / available):
+- The catalog has exactly these 12 entries (type / name / panel / available):
   - vendor: `juniper-mist` "Juniper Mist" true, `cisco-meraki` "Cisco Meraki" true, `fortinet` "Fortinet" false, `arista` "Arista" false, `aruba` "Aruba" false, `palo-alto` "Palo Alto" false
   - agent: `snmp-metrics` "SNMP Metrics" true, `netflow-logs` "NetFlow Logs" true, `syslogs` "Syslogs" true
   - cloudflow: `aws-vpc-flow-logs` "AWS VPC Flow Logs" true, `gcp-vpc-flow-logs` "GCP VPC Flow Logs" true, `azure-vnet-flow-logs` "Azure VNET Flow Logs" true
@@ -102,7 +102,7 @@ git commit -m "assets: add vendor and cloud provider logos for integrations cata
 
 **Interfaces:**
 - Consumes: the 9 logo files from Task 1, at `src/features/integrations/catalog/logos/*.svg`.
-- Produces: `CatalogEntry` gains `panel: 'vendor' | 'agent' | 'cloudflow'` and `logo?: string`. `fixtures.ts` exports `CATALOG: CatalogEntry[]` (11 entries), `PANEL_LABELS: Record<CatalogEntry['panel'], string>`, and `WIZARD_SUPPORTED_TYPES: Set<string>` — later tasks (5, 7, 9) rely on all three exports.
+- Produces: `CatalogEntry` gains `panel: 'vendor' | 'agent' | 'cloudflow'` and `logo?: string`. `fixtures.ts` exports `CATALOG: CatalogEntry[]` (12 entries), `PANEL_LABELS: Record<CatalogEntry['panel'], string>`, and `WIZARD_SUPPORTED_TYPES: Set<string>` — later tasks (5, 7, 9) rely on all three exports.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -112,8 +112,8 @@ Create `src/features/integrations/data/fixtures.test.ts`:
 import { expect, test } from 'vitest'
 import { CATALOG, PANEL_LABELS, WIZARD_SUPPORTED_TYPES } from './fixtures'
 
-test('catalog has 11 entries across the 3 panels', () => {
-  expect(CATALOG).toHaveLength(11)
+test('catalog has 12 entries across the 3 panels', () => {
+  expect(CATALOG).toHaveLength(12)
   const panels = new Set(CATALOG.map((c) => c.panel))
   expect(panels).toEqual(new Set(['vendor', 'agent', 'cloudflow']))
 })
@@ -219,7 +219,7 @@ Expected: no errors. (This will fail here if `*.svg` imports aren't typed yet �
 
 ```bash
 git add src/features/integrations/types.ts src/features/integrations/data/fixtures.ts src/features/integrations/data/fixtures.test.ts
-git commit -m "feat: expand integrations catalog to 3 panels with 11 tiles"
+git commit -m "feat: expand integrations catalog to 3 panels with 12 tiles"
 ```
 
 ---
