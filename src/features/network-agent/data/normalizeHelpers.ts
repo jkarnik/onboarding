@@ -22,3 +22,10 @@ export function stringOr(v: unknown, fallback: string): string {
 export function booleanOr(v: unknown, fallback: boolean): boolean {
   return typeof v === 'boolean' ? v : fallback
 }
+
+// A whole number from 0 up, and one that can be counted on, or `fallback` for anything else. A saved
+// -0 passes those checks, since JSON.parse keeps its sign and -0 is not below 0, but it would print
+// as "-0". So it comes back as 0: adding 0 changes -0 and no other number.
+export function tickCountOr(saved: unknown, fallback: number): number {
+  return typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 0 ? saved + 0 : fallback
+}

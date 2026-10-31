@@ -1,6 +1,6 @@
 import { snapshotTicks } from '../logic/discovery'
 import type { DiscoverySnapshot, DiscoveryState } from '../types'
-import { booleanOr, isOneOf, isRecord, stringOr } from './normalizeHelpers'
+import { booleanOr, isOneOf, isRecord, stringOr, tickCountOr } from './normalizeHelpers'
 
 // The discovery part of the saved state: step 3's progress. The rules every normalizer follows are
 // in normalize.ts.
@@ -34,11 +34,6 @@ function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   }
 }
 
-// A whole number from 0 up, and one that can be counted on.
-function ticksOr(saved: unknown, fallback: number): number {
-  return typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 0 ? saved : fallback
-}
-
 export function normalizeDiscovery(saved: unknown, initial: DiscoveryState): DiscoveryState {
   if (!isRecord(saved)) return initial
   const snapshot = normalizeSnapshot(saved.snapshot)
@@ -49,7 +44,7 @@ export function normalizeDiscovery(saved: unknown, initial: DiscoveryState): Dis
   // A discovery is never further along than its size allows: the ticks it takes follow from the
   // snapshot. A running one that has made them all is done, and a done one has made them all.
   const total = snapshotTicks(snapshot)
-  const ticks = ticksOr(saved.ticks, 0)
+  const ticks = tickCountOr(saved.ticks, 0)
   if (status === 'done' || ticks >= total) return { status: 'done', ticks: total, snapshot }
   return { status: 'running', ticks, snapshot }
 }

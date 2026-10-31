@@ -567,6 +567,7 @@ test.each<[string, unknown]>([
 
 test.each<[string, string]>([
   ['a negative number', '-1'],
+  ['negative zero', '-0'], // JSON.parse keeps the sign, and -0 is not below 0
   ['a fraction', '2.5'],
   ['text', '"7"'],
   ['null', 'null'],
@@ -574,8 +575,10 @@ test.each<[string, string]>([
   ['too big to count on', '1e300'],
 ])('loads the ticks of a running discovery saved as %s as 0', (_name, ticks) => {
   const saved = `{"discovery":{"status":"running","ticks":${ticks},"snapshot":${JSON.stringify(SNAPSHOT)}}}`
+  const { discovery } = loadSaved(saved)
 
-  expect(loadSaved(saved).discovery).toEqual({ status: 'running', ticks: 0, snapshot: SNAPSHOT })
+  expect(discovery).toEqual({ status: 'running', ticks: 0, snapshot: SNAPSHOT })
+  expect(Object.is(discovery.ticks, 0)).toBe(true) // 0 itself and not -0, which prints as "-0"
 })
 
 // How many ticks a discovery takes follows from its snapshot (60 for SNAPSHOT, 20 for a single /16),
@@ -645,12 +648,22 @@ test.each<[DraftStage, number, number]>([
   expect(draftsOf({ [LTE_ID]: { stage, ticksInStage, merged: false } })[LTE_ID].ticksInStage).toBe(expected)
 })
 
-test.each<[string, unknown]>([
-  ['a negative number', -1], ['a fraction', 1.5], ['text', '2'], ['null', null], ['infinity', 1e999],
+// The ticks are JSON text, because JSON.stringify would save -0 as 0 and infinity as null, and
+// neither would reach the normalizer.
+test.each<[string, string]>([
+  ['a negative number', '-1'],
+  ['negative zero', '-0'], // JSON.parse keeps the sign, and -0 is not below 0
+  ['a fraction', '1.5'],
+  ['text', '"2"'],
+  ['null', 'null'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
 ])('a model saved with ticks in its stage as %s has 0, and keeps its stage', (_name, ticks) => {
-  expect(draftsOf({ [LTE_ID]: { stage: 'walk', ticksInStage: ticks, merged: false } })[LTE_ID]).toEqual({
-    stage: 'walk', ticksInStage: 0, merged: false,
-  })
+  const saved = `{"drafts":{"${LTE_ID}":{"stage":"walk","ticksInStage":${ticks},"merged":false}}}`
+  const progress = loadSaved(saved).drafts[LTE_ID]
+
+  expect(progress).toEqual({ stage: 'walk', ticksInStage: 0, merged: false })
+  expect(Object.is(progress.ticksInStage, 0)).toBe(true) // 0 itself and not -0, which prints as "-0"
 })
 
 test.each<[string, unknown]>([
