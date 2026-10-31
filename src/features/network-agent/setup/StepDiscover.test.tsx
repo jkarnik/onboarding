@@ -1,0 +1,200 @@
+import { beforeEach, expect, test } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { getState, updateState } from '../data/networkAgentStore'
+import type { DraftModelId } from '../data/profiles'
+import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { connectAgentNow } from '../logic/install'
+import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { startSetup } from '../logic/setup'
+import { SetupPage } from './SetupPage'
+
+beforeEach(() => localStorage.clear())
+
+const LEAD = 'Finding the devices in your ranges and matching each one to a profile.'
+const RUNNING_NOTE = 'Discovery keeps running if you leave this page. Come back any time to see where it is.'
+const NOT_STARTED = "Discovery hasn't started yet."
+const CONTINUE = 'Continue to Review and customize'
+const BUILDING_SUMMARY =
+  'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically'
+const BUILT_SUMMARY = 'Discovery finished: 9,870 devices. 3 new device types got profiles automatically'
+const NOTHING_FOUND = 'No devices answered in these ranges.'
+
+const MODELS: DraftModelId[] = ['ruckus-icx-8200-48pf', 'northlink-lte-200', 'voltrix-pdu-24']
+
+// A demo in setup with the presenter's sample in step 2 (or just `targets` in place of its ranges),
+// discovery started and `ticks` ticks in, on step 3 as Start discovery leaves it.
+function discovering(ticks: number, targets?: string) {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  if (targets !== undefined) updateState((s) => setTargetsText(s, targets))
+  updateState(startDiscovery)
+  for (let i = 0; i < ticks; i++) updateState(advanceDiscovery)
+  updateState((s) => ({ ...s, currentStep: 'discover' }))
+}
+
+// Puts every model with no profile at monitoring, whatever the drafts' own schedule would have them
+// at by now. That schedule is drafts.test.ts's to test.
+function monitorEveryDraft() {
+  updateState((s) => {
+    const drafts = { ...s.drafts }
+    for (const id of MODELS) drafts[id] = { stage: 'monitoring', ticksInStage: 0, merged: false }
+    return { ...s, drafts }
+  })
+}
+
+function renderStep() {
+  return render(
+    <MemoryRouter initialEntries={['/network-agent/setup/discover']}>
+      <Routes>
+        <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+const bar = () => screen.queryByRole('progressbar', { name: 'Discovery progress' })
+const continueButton = () => screen.queryByRole('button', { name: CONTINUE })
+const heading = (name: string) => screen.queryByRole('heading', { level: 3, name })
+
+test('runs in the background and says so', () => {
+  discovering(10)
+  renderStep()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
+  expect(screen.getByText(LEAD)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.getByText(RUNNING_NOTE)).toBeInTheDocument()
+  // Nothing has finished, so there is no banner and no way on to step 4.
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(continueButton()).not.toBeInTheDocument()
+  // The bar and the two side panels are there while the scan runs, even before a new type is found.
+  expect(bar()).toBeInTheDocument()
+  expect(heading('Flow and syslog senders')).toBeInTheDocument()
+  expect(heading('New device types')).toBeInTheDocument()
+})
+
+test('shows the banner and moves on to step 4', async () => {
+  const user = userEvent.setup()
+  discovering(10)
+  renderStep()
+  expect(screen.getByText(RUNNING_NOTE)).toBeInTheDocument()
+
+  act(() => updateState(skipDiscovery))
+
+  // The drafts have not started, so the new types are still getting their profiles.
+  const banner = screen.getByRole('status')
+  expect(within(banner).getByText(BUILDING_SUMMARY)).toBeInTheDocument()
+  expect(within(banner).getByText('✓')).toHaveStyle({ color: 'var(--green)' })
+  expect(banner).toHaveStyle({ borderLeft: '3px solid var(--green)' })
+  expect(within(banner).getByRole('button', { name: CONTINUE })).toBeInTheDocument()
+  expect(screen.queryByText(RUNNING_NOTE)).not.toBeInTheDocument()
+
+  // Once all three drafts are monitoring, the banner says they got their profiles.
+  act(() => monitorEveryDraft())
+
+  expect(within(screen.getByRole('status')).getByText(BUILT_SUMMARY)).toBeInTheDocument()
+  expect(screen.queryByText(BUILDING_SUMMARY)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: CONTINUE }))
+
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('review')
+})
+
+test('calls out a separate network once a quarter is scanned', () => {
+  // The sample scan takes 60 ticks, and the range nothing answers in is flagged at a quarter of it.
+  discovering(14)
+  renderStep()
+
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+
+  act(() => updateState(advanceDiscovery))
+
+  const note = screen.getByRole('note')
+  expect(
+    within(note).getByText(
+      "10.200.0.0/16 didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.",
+    ),
+  ).toBeInTheDocument()
+  // It offers the same command as step 1, with a Copy button of its own.
+  expect(within(note).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(1)
+})
+
+test('shows a scan that found nothing', async () => {
+  const user = userEvent.setup()
+  discovering(0, '10.200.0.0/16')
+  renderStep()
+
+  act(() => updateState(skipDiscovery))
+
+  expect(within(screen.getByRole('status')).getByText('Discovery finished: 0 devices')).toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(1)
+  expect(screen.getByText(NOTHING_FOUND)).toBeInTheDocument()
+  expect(heading('Found so far')).toBeInTheDocument()
+
+  // Nothing found is still a finished discovery, so the customer can go on.
+  await user.click(screen.getByRole('button', { name: CONTINUE }))
+
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('review')
+})
+
+test('sends an idle discovery back to step 2', async () => {
+  const user = userEvent.setup()
+  // Only a state that was edited by hand gets here: a saved step 3 with no snapshot is sent back to
+  // step 2 when it loads. So the step is put on 3 here, with discovery never started.
+  updateState(startSetup)
+  updateState((s) => ({ ...s, currentStep: 'discover' }))
+  renderStep()
+
+  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(NOT_STARTED)).toBeInTheDocument()
+  // Zeros would be misleading, so no panel shows, and nothing offers to move on.
+  expect(bar()).not.toBeInTheDocument()
+  expect(heading('Found so far')).not.toBeInTheDocument()
+  expect(heading('Flow and syslog senders')).not.toBeInTheDocument()
+  expect(heading('New device types')).not.toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(continueButton()).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Back to What to monitor' }))
+
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  // Going back only opens the step. The saved place to resume stays where it was.
+  expect(getState().currentStep).toBe('discover')
+})
+
+test('reopens half way through with half the counts', () => {
+  // Leaving the page and coming back, or a reload, shows the saved tick: 30 of the sample's 60.
+  discovering(30)
+  const { unmount } = renderStep()
+  unmount()
+  renderStep()
+
+  expect(bar()).toHaveAttribute('aria-valuenow', '50')
+  expect(screen.getByText('About 45 min left · 96 workers in use')).toBeInTheDocument()
+  expect(screen.getByText('98,304 of 196,608')).toBeInTheDocument()
+  expect(screen.getByText(RUNNING_NOTE)).toBeInTheDocument()
+})
+
+test('puts the banner and the notes above the panels, and senders above new device types', () => {
+  discovering(30)
+  renderStep()
+  act(() => updateState(skipDiscovery))
+
+  const follows = (first: HTMLElement, second: HTMLElement) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const banner = screen.getByRole('status')
+  const note = screen.getByRole('note')
+  const progress = bar() as HTMLElement
+  const senders = heading('Flow and syslog senders') as HTMLElement
+  const newTypes = heading('New device types') as HTMLElement
+
+  expect(follows(banner, note)).toBe(true)
+  expect(follows(note, progress)).toBe(true)
+  expect(follows(progress, senders)).toBe(true)
+  expect(follows(senders, newTypes)).toBe(true)
+})

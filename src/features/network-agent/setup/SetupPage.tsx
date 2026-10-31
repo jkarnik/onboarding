@@ -7,6 +7,7 @@ import {
   SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, setupPath, stepIndex,
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
+import { StepDiscover } from './StepDiscover'
 import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
 
@@ -36,7 +37,7 @@ function placeholderFor(key: SetupStepKey): ComponentType<StepProps> {
 const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   install: StepInstall,
   monitor: StepMonitor,
-  discover: placeholderFor('discover'),
+  discover: StepDiscover,
   review: placeholderFor('review'),
   unrecognized: placeholderFor('unrecognized'),
   'go-live': placeholderFor('go-live'),

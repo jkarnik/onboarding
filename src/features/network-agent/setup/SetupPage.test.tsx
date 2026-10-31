@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { advance } from '../logic/simulation'
@@ -109,9 +110,13 @@ test('continue moves to the next step and remembers it', async () => {
 test('continue on an earlier step opens the next step and keeps the saved progress', async () => {
   const user = userEvent.setup()
   startAt('unrecognized')
+  // Step 3 continues from its banner, which shows once a discovery has run to the end.
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
   renderAt('discover')
 
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  await user.click(screen.getByRole('button', { name: 'Continue to Review and customize' }))
 
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
   expect(where()).toBe('PUSH /network-agent/setup/review')
