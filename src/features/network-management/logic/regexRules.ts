@@ -21,10 +21,14 @@ export function patternProblem(pattern: string): string | null {
 }
 
 // A code from the hostname, as the rule's value map for that tag key reads it. Unknown codes stay.
-// The pattern ignores case, but this lookup doesn't: a code is looked up as the hostname spells it.
+// The pattern ignores case, so "sw" can match. The lookup tries the code as the hostname spells it
+// first, then in uppercase, which is how the rule form stores the codes it adds.
 function readableValue(valueMaps: RegexRule['valueMaps'], key: string, code: string): string {
   const map = hasOwn(valueMaps, key) ? valueMaps[key] : undefined
-  return map && hasOwn(map, code) ? map[code] : code
+  if (!map) return code
+  if (hasOwn(map, code)) return map[code]
+  const upper = code.toUpperCase()
+  return hasOwn(map, upper) ? map[upper] : code
 }
 
 // The tags a hostname earns from the rule: one per named group that took part in the match.

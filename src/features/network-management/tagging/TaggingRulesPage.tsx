@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { deleteRule, nmStore, useNetworkManagement } from '../data/networkManagementStore'
 import type { NmRule } from '../types'
 import { RuleCard } from './RuleCard'
+import { RuleModal } from './RuleModal'
 
 function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
@@ -18,10 +20,11 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
 
 export function TaggingRulesPage() {
   const { rules } = useNetworkManagement()
+  // Null while the modal is closed; otherwise `editing` is the rule being edited, or absent when adding.
+  const [modal, setModal] = useState<{ editing?: NmRule } | null>(null)
 
-  // The add/edit modal isn't built yet, so Add and Edit do nothing for now.
-  const handleAdd = () => {}
-  const handleEdit = () => {}
+  const handleAdd = () => setModal({})
+  const handleEdit = (rule: NmRule) => setModal({ editing: rule })
   const handleDelete = (rule: NmRule) => nmStore.update((s) => deleteRule(s, rule.id))
 
   return (
@@ -51,6 +54,7 @@ export function TaggingRulesPage() {
           ))}
         </ul>
       )}
+      {modal && <RuleModal editing={modal.editing} onClose={() => setModal(null)} />}
     </div>
   )
 }

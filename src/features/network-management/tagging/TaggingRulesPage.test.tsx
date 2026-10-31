@@ -1,9 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { nmStore } from '../data/networkManagementStore'
-import { SAMPLE_REGEX_PATTERN, SAMPLE_RULES } from '../data/sampleData'
+import { SAMPLE_REGEX_PATTERN, SAMPLE_RULES, TYPE_CODES } from '../data/sampleData'
 import type { CustomTagRule, NmRule, RegexRule } from '../types'
 import { RuleCard } from './RuleCard'
 import { TaggingRulesPage } from './TaggingRulesPage'
@@ -134,4 +134,150 @@ test('passes the rule to onEdit and onDelete', async () => {
   expect(onDelete).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: `Delete ${rule.name}` }))
   expect(onDelete).toHaveBeenCalledWith(rule)
+})
+
+// The add / edit modal.
+
+type User = ReturnType<typeof userEvent.setup>
+
+const clickAddRule = (user: User) => user.click(screen.getByRole('button', { name: '+ Add rule' }))
+
+// Regex text goes in by pasting: user.type reads "[" and "{" as key syntax.
+async function fillRegexForm(user: User, dialog: HTMLElement, name: string) {
+  await user.type(within(dialog).getByLabelText('Rule name'), name)
+  await user.click(within(dialog).getByLabelText(/^Pattern \(regex\)/))
+  await user.paste(SAMPLE_REGEX_PATTERN)
+}
+
+test('adds a regex rule', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  await clickAddRule(user)
+  const dialog = screen.getByRole('dialog', { name: 'Add tagging rule' })
+  await user.click(within(dialog).getByRole('button', { name: 'Regex rule' }))
+  await fillRegexForm(user, dialog, 'Site and type tags')
+  await user.click(within(dialog).getByRole('button', { name: 'Save rule' }))
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByText('Site and type tags')).toBeInTheDocument()
+  expect(screen.getAllByText('Matches 13 of 16 devices')).toHaveLength(2) // the sample card and the new one
+  const { rules } = nmStore.get()
+  expect(rules.map((rule) => rule.id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+  expect(rules[2]).toStrictEqual({
+    id: 'rule-3',
+    kind: 'regex',
+    name: 'Site and type tags',
+    source: 'all',
+    pattern: SAMPLE_REGEX_PATTERN,
+    valueMaps: {},
+  })
+})
+
+test('edits a rule in place', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: `Edit ${REGEX_NAME}` }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit rule' })
+  const name = within(dialog).getByLabelText('Rule name')
+  expect(name).toHaveValue(REGEX_NAME)
+  expect(within(dialog).getByLabelText(/^Pattern \(regex\)/)).toHaveValue(SAMPLE_REGEX_PATTERN)
+  await user.clear(name)
+  await user.type(name, 'Location tags')
+  await user.click(within(dialog).getByRole('button', { name: 'Save rule' }))
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByText('Location tags')).toBeInTheDocument()
+  expect(screen.queryByText(REGEX_NAME)).not.toBeInTheDocument()
+  const { rules } = nmStore.get()
+  expect(rules.map((rule) => rule.id)).toEqual(['rule-1', 'rule-2'])
+  expect(rules[0]).toMatchObject({ id: 'rule-1', kind: 'regex', name: 'Location tags', pattern: SAMPLE_REGEX_PATTERN })
+  expect(rules[0]).toHaveProperty('valueMaps', { type: TYPE_CODES })
+})
+
+test('offers a regex rule and, not yet, a custom tag', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  await clickAddRule(user)
+
+  const dialog = screen.getByRole('dialog', { name: 'Add tagging rule' })
+  expect(within(dialog).getByRole('button', { name: 'Regex rule' })).toBeEnabled()
+  expect(
+    within(dialog).getByText(
+      'Turn hostname parts into tags, like TX-DAL-STR405-SW1 → state TX, city DAL, site STR405, type Switch.',
+    ),
+  ).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Custom tag' })).toBeDisabled()
+  expect(
+    within(dialog).getByText('Add a tag to devices — picked, by source or by IP range — or to metrics.'),
+  ).toBeInTheDocument()
+  expect(within(dialog).queryByLabelText('Rule name')).not.toBeInTheDocument()
+})
+
+test('the empty state opens the same modal', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(screen.getByRole('button', { name: `Delete ${REGEX_NAME}` }))
+  await user.click(screen.getByRole('button', { name: `Delete ${CUSTOM_NAME}` }))
+
+  await clickAddRule(user)
+  const dialog = screen.getByRole('dialog', { name: 'Add tagging rule' })
+  await user.click(within(dialog).getByRole('button', { name: 'Regex rule' }))
+  await fillRegexForm(user, dialog, 'First rule')
+  await user.click(within(dialog).getByRole('button', { name: 'Save rule' }))
+
+  expect(screen.queryByRole('heading', { name: 'No tagging rules yet' })).not.toBeInTheDocument()
+  expect(screen.getByText('First rule')).toBeInTheDocument()
+  expect(nmStore.get().rules.map((rule) => rule.id)).toEqual(['rule-3'])
+})
+
+test('closing the modal adds nothing, and the next one starts fresh', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await clickAddRule(user)
+  let dialog = screen.getByRole('dialog', { name: 'Add tagging rule' })
+  await user.click(within(dialog).getByRole('button', { name: 'Regex rule' }))
+  await fillRegexForm(user, dialog, 'Never saved')
+
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(nmStore.get().rules).toHaveLength(2)
+
+  await clickAddRule(user)
+  dialog = screen.getByRole('dialog', { name: 'Add tagging rule' })
+  expect(within(dialog).getByRole('button', { name: 'Regex rule' })).toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(nmStore.get().rules).toHaveLength(2)
+})
+
+test('edits one rule without touching the other', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const before = JSON.stringify(SAMPLE_RULES)
+
+  await user.click(screen.getByRole('button', { name: `Edit ${REGEX_NAME}` }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit rule' })
+  await user.click(within(dialog).getByRole('button', { name: 'Remove type SW' }))
+  await user.click(within(dialog).getByRole('button', { name: 'Save rule' }))
+
+  const { rules } = nmStore.get()
+  expect(rules[1]).toEqual(SAMPLE_RULES[1])
+  expect(JSON.stringify(SAMPLE_RULES)).toBe(before) // the shared sample rules are not edited in place
+  expect(rules[0]).not.toHaveProperty('valueMaps.type.SW')
+  expect(rules[0]).toHaveProperty('valueMaps.type.MS', 'Switch')
+})
+
+test('says that editing a custom tag is coming soon', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: `Edit ${CUSTOM_NAME}` }))
+
+  const dialog = screen.getByRole('dialog', { name: 'Edit rule' })
+  expect(within(dialog).getByText('Editing custom tags is coming soon.')).toBeInTheDocument()
+  expect(within(dialog).queryByRole('button', { name: 'Save rule' })).not.toBeInTheDocument()
 })

@@ -107,3 +107,15 @@ test('leaves the rule, its value maps and the devices unchanged', () => {
   expect(JSON.stringify(sampleRule)).toBe(rule)
   expect(JSON.stringify(SAMPLE_DEVICES)).toBe(devices)
 })
+
+test('finds the readable value for a code written in lowercase', () => {
+  // The pattern ignores case, so a lowercase hostname matches. Codes are stored in uppercase.
+  expect(applyRegexRule(sampleRule, 'tx-dal-str405-sw1')).toEqual({
+    state: 'tx', city: 'dal', site: 'str405', type: 'Switch',
+  })
+
+  // A code mapped exactly as the hostname spells it still wins over its uppercase twin.
+  const rule = { pattern: sampleRule.pattern, valueMaps: { type: { sw: 'Soft switch', SW: 'Switch' } } }
+  expect(applyRegexRule(rule, 'TX-DAL-STR405-sw1')).toMatchObject({ type: 'Soft switch' })
+  expect(applyRegexRule(rule, 'TX-DAL-STR405-Sw1')).toMatchObject({ type: 'Switch' })
+})
