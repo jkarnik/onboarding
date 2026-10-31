@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, expect, test } from 'vitest'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { SetupWizard } from './SetupWizard'
 import { createIntegration, getIntegration } from '../data/integrationsStore'
 
@@ -52,3 +52,31 @@ test('no step has a Skip button', async () => {
     expect(screen.queryByRole('button', { name: /skip/i })).not.toBeInTheDocument()
   }
 })
+
+test('finishing setup and choosing tagging rules goes to Network management', async () => {
+  const onComplete = vi.fn()
+  const onClose = vi.fn()
+  render(
+    <MemoryRouter>
+      <Routes>
+        <Route path="/" element={<SetupWizard type="juniper-mist" onClose={onClose} onComplete={onComplete} />} />
+        <Route path="/network-management/tagging-rules" element={<div data-testid="tagging-rules-page" />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  // Connect: the mock check passes (after half a second) for any token without "fail" in it.
+  await userEvent.type(screen.getByLabelText(/api token/i), 'good-token')
+  await userEvent.click(screen.getByRole('button', { name: /test connection/i }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /next/i })).toBeEnabled(), { timeout: 5000 })
+  await userEvent.click(screen.getByRole('button', { name: /next/i }))
+  // Select scope: everything starts selected, so there is nothing to change.
+  await userEvent.click(screen.getByRole('button', { name: /next/i }))
+  // Review
+  await userEvent.click(screen.getByRole('button', { name: /connect integration/i }))
+  expect(screen.getByTestId('wizard-success')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Set up tagging rules in Network management' }))
+  expect(screen.getByTestId('tagging-rules-page')).toBeInTheDocument()
+  expect(screen.queryByTestId('wizard-success')).not.toBeInTheDocument()
+  expect(onComplete).toHaveBeenCalledTimes(1)
+  expect(onClose).toHaveBeenCalledTimes(1)
+}, 20000)

@@ -53,6 +53,7 @@ export function SetupWizard({
         <WizardSuccess
           name={draft.name}
           scopeSummary={deriveScopeSummary(draft.scope, getAvailableTree(draft.type))}
+          onOpenTaggingRules={() => { onComplete(); onClose(); navigate('/network-management/tagging-rules') }}
           onViewDashboard={() => { onComplete(); onClose(); navigate('/') }}
           onDone={() => { onComplete(); onClose() }}
         />
