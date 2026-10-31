@@ -81,7 +81,12 @@ export function SetupPage() {
       <p style={{ margin: '0 0 16px', color: 'var(--muted)' }}>
         {`Step ${index + 1} of ${SETUP_STEPS.length} · ${SETUP_STEPS[index].target}`}
       </p>
-      <ProgressSteps steps={SETUP_STEPS} activeIndex={index} onStepClick={openStep} />
+      <ProgressSteps
+        steps={SETUP_STEPS}
+        activeIndex={index}
+        reachedIndex={stepIndex(saved.currentStep)}
+        onStepClick={openStep}
+      />
       <p style={{ margin: '16px 0 0', color: 'var(--muted)', fontSize: 13 }}>
         Setup saves as you go. You can leave and come back to this step.
       </p>

@@ -134,6 +134,17 @@ test('clicking a reached step in the progress indicator opens it; unreached step
   expect(getState().currentStep).toBe('monitor')
 })
 
+test('shows reached steps as done when an earlier step is open', () => {
+  startAt('discover')
+  renderAt('install')
+
+  // Install is open. What to monitor is behind the saved step, so it is done. Discover is the
+  // saved step itself, which the customer hasn't finished.
+  expect(stepItem('Install')).toHaveAttribute('data-active', 'true')
+  expect(stepItem('What to monitor')).toHaveStyle({ color: 'var(--green)' })
+  expect(stepItem('Discover')).toHaveStyle({ color: 'var(--muted)' })
+})
+
 test('reset while on a setup page lands on the overview', () => {
   startAt('review')
   renderAt('review')
