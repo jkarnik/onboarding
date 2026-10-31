@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { connectAgentNow } from '../logic/install'
@@ -42,6 +42,19 @@ test('has a heading and a box for each list, with a hint and an example', () => 
   // Addresses are easier to read in a fixed-width face.
   expect(targetsBox().style.fontFamily).toContain('monospace')
   expect(neverScanBox().style.fontFamily).toContain('monospace')
+})
+
+test("shows each box's label once, in the heading above it", () => {
+  render(<TargetsSection />)
+
+  // The headings already say what the boxes are for. Each box keeps its own label for a screen
+  // reader, but out of sight, so the same words are not printed twice in a row.
+  const labelText = (box: HTMLElement, text: string) =>
+    within(box.closest('label') as HTMLElement).getByText(text)
+  const OUT_OF_SIGHT = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden' }
+
+  expect(labelText(targetsBox(), 'IP ranges and individual IPs')).toHaveStyle(OUT_OF_SIGHT)
+  expect(labelText(neverScanBox(), 'Never scan')).toHaveStyle(OUT_OF_SIGHT)
 })
 
 test('lists each valid entry with its size', async () => {

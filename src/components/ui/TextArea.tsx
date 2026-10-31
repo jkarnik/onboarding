@@ -1,14 +1,27 @@
+import type { CSSProperties } from 'react'
+
 const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 
+const LABEL_SHOWN: CSSProperties = { display: 'block', fontSize: 13, color: 'var(--muted)', marginBottom: 4 }
+
+// A label that takes no room and shows nothing, but is still read out as the box's name. `clip` is
+// written with commas: browsers take that and the space-separated form alike, and jsdom, which the
+// tests run in, drops the second.
+const LABEL_HIDDEN: CSSProperties = {
+  position: 'absolute', width: 1, height: 1, overflow: 'hidden',
+  clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
+}
+
+// `hideLabel` is for a box that sits right under a heading that already says the same thing.
 export function TextArea({
-  label, value, onChange, placeholder, rows = 5, hint, error, monospace = false,
+  label, value, onChange, placeholder, rows = 5, hint, error, monospace = false, hideLabel = false,
 }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string
-  rows?: number; hint?: string; error?: string; monospace?: boolean
+  rows?: number; hint?: string; error?: string; monospace?: boolean; hideLabel?: boolean
 }) {
   return (
     <label style={{ display: 'block', marginBottom: 12 }}>
-      <span style={{ display: 'block', fontSize: 13, color: 'var(--muted)', marginBottom: 4 }}>{label}</span>
+      <span style={hideLabel ? LABEL_HIDDEN : LABEL_SHOWN}>{label}</span>
       <textarea
         value={value}
         rows={rows}

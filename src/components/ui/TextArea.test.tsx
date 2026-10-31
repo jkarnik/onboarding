@@ -65,3 +65,24 @@ test('sets the row count, and uses a monospace face only when asked', () => {
 
   expect(screen.getByLabelText('Ranges')).toHaveStyle({ fontFamily: MONOSPACE })
 })
+
+test('shows its label unless asked to hide it', () => {
+  render(<TextArea label="Never scan" value="" onChange={() => {}} />)
+
+  expect(screen.getByText('Never scan')).toHaveStyle({ display: 'block' })
+  expect(screen.getByText('Never scan')).not.toHaveStyle({ position: 'absolute' })
+})
+
+test('a hidden label is out of sight but still names the box', () => {
+  render(<TextArea label="Never scan" value="" onChange={() => {}} hideLabel />)
+
+  // A screen reader still finds the box by its label, and the lookups keep working.
+  expect(screen.getByLabelText('Never scan').tagName).toBe('TEXTAREA')
+  expect(screen.getByRole('textbox', { name: 'Never scan' })).toBeInTheDocument()
+
+  // The words stay in the label but take up no room and show nothing.
+  expect(screen.getByText('Never scan')).toHaveStyle({
+    position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
+    clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
+  })
+})

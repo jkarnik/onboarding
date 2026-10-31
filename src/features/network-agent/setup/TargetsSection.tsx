@@ -47,7 +47,8 @@ function ProblemList({ problems }: { problems: TargetProblem[] }) {
 }
 
 // What step 2 scans: the ranges and addresses to visit, the ones never to touch, and how many IPs
-// and how long that makes. Each box is saved as it is typed, and every line is checked at once.
+// and how long that makes. Each box is saved as it is typed, and every line is checked at once. A
+// heading sits over each box and says what it is for, so the box's own label is kept out of sight.
 export function TargetsSection() {
   const state = useNetworkAgent()
   const { entries, problems, excluded, ipCount, skipped, estimate } = monitorTargets(state)
@@ -63,6 +64,7 @@ export function TargetsSection() {
         rows={6}
         hint="One per line: a CIDR range, a single IP, or a start–end range."
         monospace
+        hideLabel
       />
       <EntryList entries={entries} />
       <ProblemList problems={problems} />
@@ -74,6 +76,7 @@ export function TargetsSection() {
         rows={3}
         hint="Same formats. These addresses are never touched."
         monospace
+        hideLabel
       />
       <ProblemList problems={excluded.problems} />
       {ipCount === 0 ? (
