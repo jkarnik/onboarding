@@ -1,0 +1,64 @@
+import { PREFLIGHT_CHECKS } from '../logic/install'
+import type { InstallState, Machine, PreflightStatus } from '../types'
+import { isFiniteNumber, isOneOf, isRecord } from './normalizeHelpers'
+
+// The install part of the saved state: the machines that have connected, and the install step's own
+// progress. The rules every normalizer follows are in normalize.ts.
+
+// The values a saved status may hold. Each list is built from a record keyed by its type, so a value
+// added to the type and left out of the record fails to compile. A list typed out by hand would
+// still compile, and a demo saved with the new value would load back at its default. The lists are
+// exported so a test can pin what each one holds.
+const MACHINE_STATUS_MEMBERS: Record<Machine['status'], true> = { connected: true, offline: true }
+const PREFLIGHT_STATUS_MEMBERS: Record<PreflightStatus, true> = {
+  pending: true, running: true, pass: true, warn: true,
+}
+
+export const MACHINE_STATUSES: readonly Machine['status'][] =
+  Object.keys(MACHINE_STATUS_MEMBERS) as Array<Machine['status']>
+export const PREFLIGHT_STATUSES: readonly PreflightStatus[] =
+  Object.keys(PREFLIGHT_STATUS_MEMBERS) as PreflightStatus[]
+
+// A machine needs all five fields. One that is missing any, or has one of the wrong kind, would
+// show as "undefined" or crash a screen, so it is left out.
+function isMachine(v: unknown): v is Machine {
+  return (
+    isRecord(v) &&
+    typeof v.name === 'string' &&
+    typeof v.dockerVersion === 'string' &&
+    isFiniteNumber(v.vcpu) &&
+    isFiniteNumber(v.memoryGb) &&
+    isOneOf(MACHINE_STATUSES, v.status)
+  )
+}
+
+// Machines that are not whole are dropped; the rest are kept in their order.
+export function normalizeMachines(saved: unknown, initial: Machine[]): Machine[] {
+  return Array.isArray(saved) ? saved.filter(isMachine) : initial
+}
+
+// Starts from the defaults and takes each check's saved status if it is one of the four. The ids
+// come from PREFLIGHT_CHECKS, so a check added later is repaired without a change here.
+function normalizePreflight(
+  saved: unknown,
+  initial: InstallState['preflight'],
+): InstallState['preflight'] {
+  const preflight = { ...initial }
+  if (isRecord(saved)) {
+    for (const { id } of PREFLIGHT_CHECKS) {
+      const status = saved[id]
+      if (isOneOf(PREFLIGHT_STATUSES, status)) preflight[id] = status
+    }
+  }
+  return preflight
+}
+
+export function normalizeInstall(saved: unknown, initial: InstallState): InstallState {
+  if (!isRecord(saved)) return initial
+  const { waitTicks, clockRechecked } = saved
+  return {
+    waitTicks: isFiniteNumber(waitTicks) && waitTicks >= 0 ? waitTicks : initial.waitTicks,
+    preflight: normalizePreflight(saved.preflight, initial.preflight),
+    clockRechecked: typeof clockRechecked === 'boolean' ? clockRechecked : initial.clockRechecked,
+  }
+}

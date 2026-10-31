@@ -117,11 +117,12 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])(
 )
 
 // A bad field must not cost the customer the good ones saved beside it: a normalizer that throws
-// would drop the whole save, so each field is repaired on its own.
+// would drop the whole save, so each field is repaired on its own. This save has no discovery
+// snapshot, so step 2 is as far as its saved step can be.
 test('repairs a bad field without touching the good ones around it', () => {
   const state = loadSaved(JSON.stringify({
     status: 'bogus',
-    currentStep: 'review',
+    currentStep: 'monitor',
     machines: [FIRST_MACHINE],
     install: {
       waitTicks: -1,
@@ -132,7 +133,7 @@ test('repairs a bad field without touching the good ones around it', () => {
 
   expect(state).toEqual({
     status: 'empty',
-    currentStep: 'review',
+    currentStep: 'monitor',
     machines: [FIRST_MACHINE],
     install: {
       waitTicks: 0,
@@ -436,6 +437,54 @@ test('turns the extra flow listener off in a save where flow is off', () => {
   expect(loadSaved('{"monitor":{"flow":true,"extraFlowListener":true}}').monitor).toMatchObject({
     flow: true, extraFlowListener: true,
   })
+})
+
+// Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
+// without one has nothing for the later steps to stand on. It reopens on step 2 and starts again.
+// The state has no discovery slice yet, so for now the snapshot is read from the saved object.
+const PAST_STEP_2 = ['discover', 'review', 'unrecognized', 'go-live']
+
+test('an old save past step 2 without a snapshot reopens on step 2', () => {
+  for (const step of PAST_STEP_2) {
+    const state = loadSaved(
+      JSON.stringify({ status: 'setup', currentStep: step, monitor: FILLED_MONITOR }),
+    )
+
+    expect(state.currentStep).toBe('monitor')
+    // Only the step moves back. What the customer filled in on step 2 stays.
+    expect(state.monitor).toEqual(FILLED_MONITOR)
+    expect(state.status).toBe('setup')
+  }
+
+  // The state it comes back as is valid, so loading it again changes nothing.
+  const repaired = loadSaved('{"status":"setup","currentStep":"review"}')
+  expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
+})
+
+// Only an object under discovery.snapshot is a snapshot. JSON.stringify leaves out a key whose
+// value is undefined, so the first case is a save with no discovery key at all.
+test.each<[string, unknown]>([
+  ['no discovery', undefined],
+  ['discovery as null', null],
+  ['discovery as text', 'started'],
+  ['discovery as a list', []],
+  ['discovery without a snapshot', {}],
+  ['a snapshot of null', { snapshot: null }],
+  ['a snapshot as text', { snapshot: 'taken' }],
+])('a save past step 2 with %s reopens on step 2', (_name, discovery) => {
+  const saved = JSON.stringify({ status: 'setup', currentStep: 'review', discovery })
+
+  expect(loadSaved(saved).currentStep).toBe('monitor')
+})
+
+test('keeps a step past step 2 when the save holds a discovery snapshot', () => {
+  for (const step of PAST_STEP_2) {
+    const saved = JSON.stringify({
+      status: 'setup', currentStep: step, discovery: { snapshot: FILLED_MONITOR },
+    })
+
+    expect(loadSaved(saved).currentStep).toBe(step)
+  }
 })
 
 test('getState returns the same object until the saved state changes', () => {

@@ -45,12 +45,16 @@ test('update persists, notifies once, and skips results that are the same object
 
 test('loads the initial state for corrupt or non-object saved values', () => {
   const store = makeStore()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   // '["x"]' and '"text"' matter most: spreading them into an object would add keys, so they
   // only pass if the plain-object check really rejects arrays and strings.
   for (const saved of ['{not json', 'null', '[]', '42', '["x"]', '"text"']) {
     localStorage.setItem(KEY, saved)
     expect(store.get()).toEqual(initial())
   }
+  // Only a normalizer that throws warns. Saved text that is not JSON, or not an object, takes the
+  // defaults without a message.
+  expect(warn).not.toHaveBeenCalled()
 })
 
 test('shallow-merges partial saved state over the initial state', () => {
@@ -78,6 +82,7 @@ test('normalize receives the saved object and the defaults', () => {
 
 test('a throwing normalize falls back to the defaults', () => {
   localStorage.setItem(KEY, '{"count":7}')
+  vi.spyOn(console, 'warn').mockImplementation(() => {}) // the warning is checked in the test below
   const normalize = vi.fn((): TestState => {
     throw new Error('cannot read this saved state')
   })
@@ -89,6 +94,27 @@ test('a throwing normalize falls back to the defaults', () => {
   // The fallback is cached like any other load, so a later get() does not call normalize again.
   expect(store.get()).toBe(loaded)
   expect(normalize).toHaveBeenCalledTimes(1)
+})
+
+// A normalizer that throws is a bug in the code, not in the save, and without a message it looks
+// like a fresh demo. So it warns on the console, once for the load, not again for each get().
+test('a throwing normalizer warns once', () => {
+  localStorage.setItem(KEY, '{"count":7}')
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const failure = new Error('cannot read this saved state')
+  const normalize = vi.fn((): TestState => {
+    throw failure
+  })
+  const store = createPersistedStore<TestState>(KEY, initial, normalize)
+
+  expect(store.get()).toEqual(initial())
+  expect(store.get()).toEqual(initial())
+
+  expect(warn).toHaveBeenCalledTimes(1)
+  expect(warn).toHaveBeenCalledWith(
+    'Saved demo data could not be read, so the demo starts fresh.',
+    failure,
+  )
 })
 
 test('normalize does not run on update', () => {

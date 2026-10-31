@@ -28,9 +28,9 @@ function shallowMerge<T extends object>(saved: Record<string, unknown>, initial:
 // where `initial` is initial()'s value. Without one, the saved object is shallow-merged over the
 // defaults, so a top-level field added later loads at its default. A change to the shape of an
 // existing field needs a normalizer that fills in defaults, or a new key. It runs on load only,
-// never on what update() saves, and if it throws the store loads initial(). A normalizer must
-// return valid state, and state that is already valid must come back unchanged in meaning,
-// because the next load runs what update() saved back through it.
+// never on what update() saves, and if it throws the store loads initial() and warns on the
+// console. A normalizer must return valid state, and state that is already valid must come back
+// unchanged in meaning, because the next load runs what update() saved back through it.
 export function createPersistedStore<T extends object>(
   key: string,
   initial: () => T,
@@ -48,15 +48,21 @@ export function createPersistedStore<T extends object>(
 
   function parse(raw: string | null): T {
     if (raw === null) return initial()
+    let saved: unknown
     try {
-      const saved: unknown = JSON.parse(raw)
-      if (typeof saved === 'object' && saved !== null && !Array.isArray(saved)) {
-        return normalize(saved as Record<string, unknown>, initial())
-      }
+      saved = JSON.parse(raw)
     } catch {
-      // Corrupt saved state, or a normalize that threw, falls through to the defaults.
+      return initial() // Corrupt saved state loads the defaults.
     }
-    return initial()
+    if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return initial()
+    try {
+      return normalize(saved as Record<string, unknown>, initial())
+    } catch (error) {
+      // A normalize that throws is a bug, and without a message the demo would just look new. The
+      // defaults load, and the console says why.
+      console.warn('Saved demo data could not be read, so the demo starts fresh.', error)
+      return initial()
+    }
   }
 
   function get(): T {

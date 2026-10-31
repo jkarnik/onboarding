@@ -44,6 +44,16 @@ test.each(['/x/setup/2', '/x/setup'])('highlights a link on its extra paths (%s)
   expect(screen.getByRole('link', { name: 'Plain link' })).not.toHaveStyle(ACTIVE)
 })
 
+// NavLink's own match, with no help from `alsoActiveOn`: `/x` is where Top link points, and its
+// extra path `/x/setup` does not cover it. The links that point somewhere else stay dark.
+test('lights a link on its own path', () => {
+  renderNavAt('/x')
+
+  expect(screen.getByRole('link', { name: 'Top link' })).toHaveStyle(ACTIVE)
+  expect(screen.getByRole('link', { name: 'Plain link' })).not.toHaveStyle(ACTIVE)
+  expect(screen.getByRole('link', { name: 'Section link' })).not.toHaveStyle(ACTIVE)
+})
+
 // `/x/setup-guide` starts with the same text as `/x/setup` but is a different page.
 test.each(['/y', '/x/setup-guide'])('does not highlight a link off its extra paths (%s)', (path) => {
   renderNavAt(path)
