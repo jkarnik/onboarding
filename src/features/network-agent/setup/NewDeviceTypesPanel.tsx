@@ -1,0 +1,106 @@
+import type { CSSProperties } from 'react'
+import { useNetworkAgent } from '../data/networkAgentStore'
+import type { DraftModelDef } from '../data/profiles'
+import { BUILDING_PROFILE } from '../logic/discovery'
+import { draftStages, newDeviceTypes } from '../logic/drafts'
+import type { DraftLineStatus, DraftStageLine } from '../logic/drafts'
+import type { DraftProgress } from '../types'
+
+const NONE_YET = 'None yet. A device model with no profile shows up here and gets one automatically.'
+const MONITORING_WITH_DRAFT = 'Monitoring with a draft profile'
+
+const CARD: CSSProperties = {
+  padding: '16px 20px',
+  background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+}
+
+const HEADING: CSSProperties = { margin: '0 0 12px', fontSize: 15 }
+
+const NOTHING: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
+
+// The models one under the other.
+const MODELS: CSSProperties = { display: 'grid', gap: 12 }
+
+// One model's section, a step lighter than the card, like the rows of the senders panel.
+const MODEL: CSSProperties = {
+  padding: '10px 12px',
+  background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+}
+
+// Under the model's name; its color says whether the profile is still being built or is in use.
+const STATUS: CSSProperties = { margin: '2px 0 0', fontSize: 13 }
+
+const STAGES: CSSProperties = {
+  margin: '8px 0 0', padding: 0, listStyle: 'none', display: 'grid', gap: 6,
+}
+
+const STAGE: CSSProperties = { display: 'flex', alignItems: 'baseline', gap: 8, fontSize: 13 }
+
+// Every mark is the same width, so the words of the three lines start at the same place.
+const MARK: CSSProperties = { flex: 'none', width: 14, textAlign: 'center', fontWeight: 600 }
+
+const PENDING_TEXT: CSSProperties = { color: 'var(--muted)' }
+
+// The mark for a line that is done, under way or yet to start, and its color.
+const MARKS: Record<DraftLineStatus, { mark: string; color: string }> = {
+  done: { mark: '✓', color: 'var(--green)' },
+  running: { mark: '•', color: 'var(--blue)' },
+  pending: { mark: '○', color: 'var(--muted)' },
+}
+
+// One of a model's three lines: the mark in front, then the words, which are muted until the line
+// has started.
+function StageLine({ line }: { line: DraftStageLine }) {
+  const { mark, color } = MARKS[line.status]
+  return (
+    <li style={STAGE}>
+      <span style={{ ...MARK, color }}>{mark}</span>
+      <span style={line.status === 'pending' ? PENDING_TEXT : undefined}>{line.label}</span>
+    </li>
+  )
+}
+
+// One model: its name in bold, a line saying whether its profile is still being built or it is
+// monitoring with the draft, and its three lines. The model is monitoring with the draft once the
+// last line is done, so that line's status decides the sub-line and nothing is worked out again. A
+// line keeps its place as its words grow, so the lines are keyed by position.
+function ModelSection({ model, progress }: { model: Readonly<DraftModelDef>; progress: DraftProgress }) {
+  const name = `${model.vendor} ${model.model}`
+  const lines = draftStages(model.id, progress)
+  const monitoring = lines[lines.length - 1]?.status === 'done'
+  return (
+    <section aria-label={name} style={MODEL}>
+      <strong>{name}</strong>
+      <p style={{ ...STATUS, color: monitoring ? 'var(--green)' : 'var(--amber)' }}>
+        {monitoring ? MONITORING_WITH_DRAFT : BUILDING_PROFILE}
+      </p>
+      <ol style={STAGES}>
+        {lines.map((line, i) => <StageLine key={i} line={line} />)}
+      </ol>
+    </section>
+  )
+}
+
+// Step 3's second side panel: the device models with no profile that discovery has found so far,
+// each with the three stages of getting a profile built automatically. The models and lines come
+// from newDeviceTypes and draftStages, and the simulation moves the stages along: the panel only
+// shows them. Before the first model is found it says what will appear here.
+export function NewDeviceTypesPanel() {
+  const state = useNetworkAgent()
+  const models = newDeviceTypes(state)
+
+  return (
+    <div style={CARD}>
+      <h3 style={HEADING}>New device types</h3>
+      {models.length > 0 ? (
+        <div style={MODELS}>
+          {models.map((model) => (
+            <ModelSection key={model.id} model={model} progress={state.drafts[model.id]} />
+          ))}
+        </div>
+      ) : (
+        <p style={NOTHING}>{NONE_YET}</p>
+      )}
+    </div>
+  )
+}
