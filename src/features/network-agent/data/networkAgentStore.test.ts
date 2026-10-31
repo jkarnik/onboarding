@@ -9,6 +9,7 @@ import {
 } from './sampleData'
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem } from '../logic/credentials'
 import type { MonitorState, NetworkAgentState } from '../types'
+import { AGENT_STATUSES, MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalize'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -177,6 +178,21 @@ test('drops a machine whose size is not a finite number', () => {
     '{"name":"a","vcpu":4,"memoryGb":1e999,"dockerVersion":"26.1","status":"connected"}'
 
   expect(loadSaved(`{"machines":[${infiniteMemory}]}`).machines).toEqual([])
+})
+
+// The statuses a saved value is checked against. Each list is built from a record keyed by its
+// type, so a status added to the type and not to the record fails to compile. Without that, a
+// demo saved with the new status would load back at its default. These pin what the lists hold now.
+test('accepts the agent statuses empty, setup and live', () => {
+  expect(AGENT_STATUSES).toEqual(['empty', 'setup', 'live'])
+})
+
+test('accepts the machine statuses connected and offline', () => {
+  expect(MACHINE_STATUSES).toEqual(['connected', 'offline'])
+})
+
+test('accepts the preflight statuses pending, running, pass and warn', () => {
+  expect(PREFLIGHT_STATUSES).toEqual(['pending', 'running', 'pass', 'warn'])
 })
 
 // Step 2 filled in: two credentials, flow and syslog on, and the extra flow listener on too.

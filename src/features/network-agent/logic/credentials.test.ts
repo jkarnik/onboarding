@@ -94,9 +94,18 @@ test('labels each version', () => {
   expect(credentialLabel(v3Credential())).toBe('SNMPv3 user')
 })
 
-test('lists the protocols in order and says where credentials are stored', () => {
+// The pickers list the protocols in this order, and a saved credential is only kept if its protocol
+// is on its list. Each list is built from a record keyed by its type, so a protocol added to the type
+// and not to the record fails to compile. These pin what the lists hold now.
+test('lists the auth protocols in order', () => {
   expect(AUTH_PROTOCOLS).toEqual(['SHA', 'SHA-256', 'SHA-512', 'MD5'])
+})
+
+test('lists the privacy protocols in order', () => {
   expect(PRIV_PROTOCOLS).toEqual(['AES', 'AES-256', 'DES'])
+})
+
+test('says where credentials are stored', () => {
   expect(CREDENTIALS_NOTE).toBe(
     'Credentials are stored encrypted in your New Relic account. New and replacement machines get them automatically.',
   )

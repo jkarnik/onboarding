@@ -20,9 +20,22 @@ import type {
 // What comes back is valid and JSON-safe. update() saves it and the next load runs it through here
 // again, so a state that is already valid has to come back from this file unchanged.
 
-const AGENT_STATUSES: readonly AgentStatus[] = ['empty', 'setup', 'live']
-const MACHINE_STATUSES: readonly Machine['status'][] = ['connected', 'offline']
-const PREFLIGHT_STATUSES: readonly PreflightStatus[] = ['pending', 'running', 'pass', 'warn']
+// The values a saved status may hold. Each list is built from a record keyed by its type, so a value
+// added to the type and left out of the record fails to compile. A list typed out by hand would
+// still compile, and a demo saved with the new value would load back at its default. The lists are
+// exported so a test can pin what each one holds.
+const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: true, live: true }
+const MACHINE_STATUS_MEMBERS: Record<Machine['status'], true> = { connected: true, offline: true }
+const PREFLIGHT_STATUS_MEMBERS: Record<PreflightStatus, true> = {
+  pending: true, running: true, pass: true, warn: true,
+}
+
+export const AGENT_STATUSES: readonly AgentStatus[] =
+  Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
+export const MACHINE_STATUSES: readonly Machine['status'][] =
+  Object.keys(MACHINE_STATUS_MEMBERS) as Array<Machine['status']>
+export const PREFLIGHT_STATUSES: readonly PreflightStatus[] =
+  Object.keys(PREFLIGHT_STATUS_MEMBERS) as PreflightStatus[]
 
 // An array and null are objects to typeof, so neither counts as a record here.
 function isRecord(v: unknown): v is Record<string, unknown> {

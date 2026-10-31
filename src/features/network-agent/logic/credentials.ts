@@ -18,9 +18,19 @@ export type SnmpCredential =
       privPassphrase: string
     }
 
-// The protocols to choose from, in the order a picker lists them.
-export const AUTH_PROTOCOLS: readonly AuthProtocol[] = ['SHA', 'SHA-256', 'SHA-512', 'MD5']
-export const PRIV_PROTOCOLS: readonly PrivProtocol[] = ['AES', 'AES-256', 'DES']
+// The protocols to choose from, in the order a picker lists them, which is the order the keys are
+// written in. Each list is built from a record keyed by its type, so a protocol added to the type
+// and left out of the record fails to compile. A list typed out by hand would still compile, and
+// the picker and the check on saved credentials would quietly miss the new protocol.
+const AUTH_PROTOCOL_MEMBERS: Record<AuthProtocol, true> = {
+  SHA: true, 'SHA-256': true, 'SHA-512': true, MD5: true,
+}
+const PRIV_PROTOCOL_MEMBERS: Record<PrivProtocol, true> = { AES: true, 'AES-256': true, DES: true }
+
+export const AUTH_PROTOCOLS: readonly AuthProtocol[] =
+  Object.keys(AUTH_PROTOCOL_MEMBERS) as AuthProtocol[]
+export const PRIV_PROTOCOLS: readonly PrivProtocol[] =
+  Object.keys(PRIV_PROTOCOL_MEMBERS) as PrivProtocol[]
 
 // The note shown with the credentials list. Credentials have no other place to be kept.
 export const CREDENTIALS_NOTE =
