@@ -8,6 +8,7 @@ import type { DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
   advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
+import { newDeviceTypes } from './drafts'
 import { buildInventory } from './inventory'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -594,6 +595,24 @@ test('a target that the never-scan list takes off whole is not scanned, so it is
   expect(endOf(startDiscovery(setNeverScanText(sample, '10.200.0.0/16'))).separateNetworks).toEqual([])
   // Half of it is still scanned and still does not answer.
   expect(endOf(startDiscovery(setNeverScanText(sample, '10.200.0.0/17'))).separateNetworks).toHaveLength(1)
+})
+
+// The sample's never-scan box is empty. With the stores' /16 in it, the 6,950 devices in that range
+// are out of scope: not found, not listed, not counted and not waiting for a draft profile.
+test('never-scan takes devices out of scope', () => {
+  const sample = setNeverScanText(sampleReady(), '10.64.0.0/16')
+  const done = skipDiscovery(startDiscovery(sample))
+  const view = discoveryView(done)
+
+  expect(view.found).toBe(SAMPLE_DEVICES - 6950) // 2,920: the HQ and the two data centres
+  // The inventory ends with the stores, so these would be store devices if the stores were in scope.
+  expect(view.recent).toHaveLength(8)
+  expect(view.recent.filter((device) => device.ip.startsWith('10.64.'))).toEqual([])
+  // The drafts are all still waiting, so only the start of the banner is the same at every stage.
+  expect(view.summary).toMatch(/^Discovery finished: 2,920 devices/)
+  // Of the three models with no profile, only the data centre's 40 PDUs are left in scope.
+  expect(view.unrecognized).toBe(40)
+  expect(newDeviceTypes(done).map(({ id }) => id)).toEqual(['voltrix-pdu-24'])
 })
 
 test('the sample ends with all 37 flow senders matched and 118 of the 120 syslog senders', () => {

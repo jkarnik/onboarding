@@ -7,10 +7,11 @@ import { foundDevices } from './discovery'
 // one. As soon as discovery has found a device of the model, New Relic pulls an SNMP walk from it
 // (`walk`), drafts a profile from the walk with the SNMP profile creation skill (`draft`) and starts
 // monitoring the model's devices with the draft while a pull request to the New Relic profile repo
-// is open (`monitoring`). Only each model's stage and the ticks it has done in it are saved (see
-// DraftProgress in types.ts); the lines the screen shows are worked out from the stage. Every reducer
-// is pure. When nothing would change it gives back the very state it was handed, so the store can
-// skip the save.
+// is open (`monitoring`). Only each model's stage, the ticks it has done in it and whether its pull
+// request has merged are saved (see DraftProgress in types.ts). A later phase sets `merged` when the
+// pull request merges, and the ticks here leave it as it is. The lines the screen shows are worked
+// out from the stage. Every reducer is pure. When nothing would change it gives back the very state
+// it was handed, so the store can skip the save.
 
 // The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
 // that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
