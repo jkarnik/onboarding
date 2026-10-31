@@ -1,5 +1,6 @@
 import { Button } from '../../components/ui/Button'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
+import { skipDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor } from './logic/monitor'
 
@@ -30,6 +31,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(fillSampleMonitor)}
       >
         Fill in Acme Retail's ranges and credentials
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={skipDiscovery(state) === state}
+        onClick={() => updateState(skipDiscovery)}
+      >
+        Skip discovery to the end
       </Button>
     </div>
   )

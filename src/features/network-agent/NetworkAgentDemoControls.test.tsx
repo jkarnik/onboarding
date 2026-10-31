@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NETWORK_AGENT_KEY, getState, initialState, updateState } from './data/networkAgentStore'
+import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startSetup } from './logic/setup'
@@ -13,6 +14,7 @@ beforeEach(() => localStorage.clear())
 const connectButton = () => screen.getByRole('button', { name: 'Connect the agent now' })
 const fillButton = () =>
   screen.getByRole('button', { name: "Fill in Acme Retail's ranges and credentials" })
+const skipButton = () => screen.getByRole('button', { name: 'Skip discovery to the end' })
 
 test('connect the agent now is disabled before setup and connects during setup', async () => {
   const user = userEvent.setup()
@@ -114,4 +116,46 @@ test.each<[string, string, boolean]>([
   render(<NetworkAgentDemoControls />)
 
   expect(fillButton()).toHaveProperty('disabled', disabled)
+})
+
+test('skip discovery is disabled until discovery runs, and ends it', async () => {
+  const user = userEvent.setup()
+  render(<NetworkAgentDemoControls />)
+  // An empty demo has no discovery to skip.
+  expect(skipButton()).toBeDisabled()
+
+  // A filled-in step 2 is not enough: the button waits for Start discovery.
+  act(() => {
+    updateState(startSetup)
+    updateState(connectAgentNow)
+    updateState(fillSampleMonitor)
+  })
+  expect(skipButton()).toBeDisabled()
+
+  // Starting discovery elsewhere in the app turns the button on.
+  act(() => updateState(startDiscovery))
+  expect(skipButton()).toBeEnabled()
+
+  await user.click(skipButton())
+
+  expect(getState().discovery.status).toBe('done')
+  // Nothing left to skip once discovery is done.
+  expect(skipButton()).toBeDisabled()
+})
+
+// The skip button follows its reducer the same way: off exactly when skipping would change nothing.
+// Only a discovery that is running has an end to jump to.
+const filledState = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+const runningState = startDiscovery(filledState)
+
+test.each<[string, NetworkAgentState]>([
+  ['an empty demo', initialState()],
+  ['setup, step 2 filled in, discovery not started', filledState],
+  ['discovery running', runningState],
+  ['discovery done', skipDiscovery(runningState)],
+])('skip discovery is disabled exactly when skipping changes nothing: %s', (_name, state) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(skipButton()).toHaveProperty('disabled', skipDiscovery(state) === state)
 })
