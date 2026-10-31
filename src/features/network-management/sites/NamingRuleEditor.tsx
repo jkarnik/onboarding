@@ -228,8 +228,9 @@ function summaryCounts(rule: NamingRule, renames: Record<string, string>) {
 // folded to one row (the heading, the summary and a button), so the status strip and the sites list
 // stay on screen together; the button opens the rest and then reads Done. The boxes edit a draft. A
 // draft that works is saved at once, so the sites list follows every keystroke. One with a problem
-// is not saved: its message shows, the preview pauses and the sites keep their names. The draft
-// stays while the editor is folded.
+// is not saved: its message shows, the preview pauses and the sites keep their names. Done throws
+// such a draft away, back to the rule that is saved, so no message waits behind the fold. A draft
+// that works is the saved rule already, and stays while the editor is folded.
 export function NamingRuleEditor() {
   const { naming: saved, renames } = useNetworkManagement()
   const headingId = useId()
@@ -248,6 +249,16 @@ export function NamingRuleEditor() {
     setSpare(draft)
     edit(spare)
   }
+  // Opens the editor, or folds it. Done on a draft with a problem throws the draft away first. The
+  // spare boxes hold the mode the draft is not in. When the draft was in the other mode than the
+  // saved rule, they start afresh in that mode, since the draft is not wanted back.
+  const toggle = () => {
+    if (open && problem !== null) {
+      setDraft(saved)
+      if (draft.mode !== saved.mode) setSpare(startingRule(draft.mode))
+    }
+    setOpen((wasOpen) => !wasOpen)
+  }
 
   // The preview and the summary describe the saved rule: it is the draft whenever the draft works.
   // Both leave a renamed site to its own name: the preview shows it, the summary counts it apart.
@@ -258,7 +269,7 @@ export function NamingRuleEditor() {
       <div style={rowStyle}>
         <h2 id={headingId} style={{ margin: 0, fontSize: 16 }}>Site names</h2>
         <p style={{ margin: 0, flex: '1 1 auto', fontWeight: 600 }}>{namingSummary(named, unnamed, renamed)}</p>
-        <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((wasOpen) => !wasOpen)}>
+        <Button variant="ghost" aria-expanded={open} onClick={toggle}>
           {open ? 'Done' : 'Edit naming rule'}
         </Button>
       </div>

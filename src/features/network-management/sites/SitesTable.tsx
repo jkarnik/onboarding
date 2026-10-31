@@ -85,9 +85,13 @@ function SiteTableRow({ row }: { row: SiteRow }) {
   const renameCell = useRef<HTMLTableCellElement>(null)
   const wasRenaming = useRef(false)
 
-  // The box has the focus while it is open. When it closes, the focus goes back to Rename.
+  // The box has the focus while it is open. When it closes, the focus goes back to Rename. Sites that
+  // need a name come first, so a site that has just been named moves down the list. A focus() that
+  // scrolls would take the list to it and away from where the person was, so this one does not.
   useEffect(() => {
-    if (wasRenaming.current && !renaming) renameCell.current?.querySelector('button')?.focus()
+    if (wasRenaming.current && !renaming) {
+      renameCell.current?.querySelector('button')?.focus({ preventScroll: true })
+    }
     wasRenaming.current = renaming
   }, [renaming])
 

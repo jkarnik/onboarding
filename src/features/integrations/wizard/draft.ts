@@ -7,6 +7,8 @@ export interface WizardDraft {
   connection: { token: string; region: string; tested: boolean }
   scope: ScopeSelection
   name: string
+  // The wizard no longer edits tagging rules (they live in Network management). An integration
+  // saved earlier may still carry some, so they ride along and saving sends them back unchanged.
   taggingRules: TaggingRule[]
 }
 
@@ -36,14 +38,13 @@ export function initDraft(type: string, editing?: Integration): WizardDraft {
   }
 }
 
-export const STEP_KEYS = ['connect', 'scope', 'tagging', 'review'] as const
+export const STEP_KEYS = ['connect', 'scope', 'review'] as const
 export type StepKey = typeof STEP_KEYS[number]
 
 export function canAdvance(step: StepKey, draft: WizardDraft): boolean {
   switch (step) {
     case 'connect': return draft.connection.tested && draft.name.trim().length > 0
     case 'scope': return draft.scope.siteIds.length > 0
-    case 'tagging': return true
     case 'review': return true
   }
 }

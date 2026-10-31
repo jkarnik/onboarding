@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import { nmStore, useNetworkManagement } from '../data/networkManagementStore'
 import { DEFAULT_NAMING_RULE, siteNameFromHostname } from '../logic/siteNaming'
@@ -9,6 +9,7 @@ import { NamingRuleEditor } from './NamingRuleEditor'
 import { SitesTable } from './SitesTable'
 
 beforeEach(() => localStorage.clear())
+afterEach(() => vi.restoreAllMocks())
 
 type User = ReturnType<typeof userEvent.setup>
 
@@ -277,4 +278,31 @@ test('keeps the focus with the person: into the box, then back to Rename', async
 
   await rename(user, renameButton('NY-NYC-HQ01'), 'Headquarters')
   expect(renameButton('Headquarters')).toHaveFocus()
+})
+
+// A site that has just been named moves down the list, and the list is a box of its own that
+// scrolls. A focus() that scrolls would take the list to the Rename button and away from where the
+// person was. jsdom has no scrolling, so the test checks the options each focus() call is made with.
+test("returning focus after a rename doesn't scroll", async () => {
+  const user = userEvent.setup()
+  finishRun()
+  render(<MiniPage />)
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+  // The options of the focus() calls made on one element since the spy was last cleared.
+  const focusOptions = (element: HTMLElement) =>
+    focus.mock.calls.filter((_, i) => focus.mock.contexts[i] === element).map(([options]) => options)
+
+  // Save: the site drops down the list, and the focus goes with it.
+  await enterName(user, renameButton(UNNAMED), 'Kiosk store')
+  focus.mockClear()
+  await user.click(saveButton())
+  expect(renameButton('Kiosk store')).toHaveFocus()
+  expect(focusOptions(renameButton('Kiosk store'))).toEqual([{ preventScroll: true }])
+
+  // Cancel hands the focus back the same way.
+  await enterName(user, renameButton('NY-NYC-HQ01'), 'Headquarters')
+  focus.mockClear()
+  await user.click(cancelButton())
+  expect(renameButton('NY-NYC-HQ01')).toHaveFocus()
+  expect(focusOptions(renameButton('NY-NYC-HQ01'))).toEqual([{ preventScroll: true }])
 })
