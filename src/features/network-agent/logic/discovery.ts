@@ -1,4 +1,5 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { DiscoverySnapshot, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
@@ -65,8 +66,11 @@ interface Scope {
   devices: ReadonlyArray<Readonly<Device>>
   /** `unrecognizedIn[n]` is how many of the first n devices are of a model with no profile. */
   unrecognizedIn: Uint32Array
-  /** How many different models with no profile the devices are of. */
-  newTypes: number
+  /**
+   * The different models with no profile that the devices are of, each once. Their number is how many
+   * new device types the scan meets, and their drafts are what the banner waits for.
+   */
+  newModels: ReadonlyArray<DraftModelId>
   /**
    * For each kind of sender: how many there are, and where in `devices` the device of each sender
    * that has one in scope sits.
@@ -144,7 +148,7 @@ function buildScope(snapshot: DiscoverySnapshot): Scope {
     totalTicks: discoveryTicksFor(ipCount),
     devices,
     unrecognizedIn,
-    newTypes: models.size,
+    newModels: [...models],
     senders: sendersIn(devices),
     separateNetworks: separateNetworksIn(targets, neverScan),
   }
@@ -234,9 +238,10 @@ export interface SenderCount {
 
 // Everything the Discover screen shows. `fraction` runs from 0 to 1, `timeLeft` is a line like
 // "About 1 h 12 min left" ("" before discovery starts), `recent` is the last devices found, newest
-// first, and `summary` is the line for the banner once discovery is done ("" until then). Senders
-// are counted only for the kinds whose listener was turned on in step 2. Before discovery starts
-// every number is 0 and every text and list is empty.
+// first, and `summary` is the line for the banner once discovery is done ("" until then; it says
+// the profiles are still being built until the drafts of the new types are monitoring, see
+// summaryLine). Senders are counted only for the kinds whose listener was turned on in step 2.
+// Before discovery starts every number is 0 and every text and list is empty.
 export interface DiscoveryView {
   fraction: number
   timeLeft: string
@@ -321,12 +326,24 @@ function senderCounts(
 }
 
 // The banner line for a discovery that is done: how many devices were found, and how many models
-// with no profile got one drafted for them. A scan that met none leaves that part out.
-function summaryLine(found: number, newTypes: number): string {
+// with no profile got one drafted for them. A scan that met none leaves that part out. The profiles
+// are still being built when the scan ends, so the line says the new types are getting them until the
+// draft of every model in the scan is monitoring. A model outside the scan is not waited for.
+function summaryLine(
+  found: number,
+  newModels: ReadonlyArray<DraftModelId>,
+  drafts: NetworkAgentState['drafts'],
+): string {
   const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'}`
+  const newTypes = newModels.length
   if (newTypes === 0) return devices
-  if (newTypes === 1) return `${devices}. 1 new device type got a profile automatically`
-  return `${devices}. ${newTypes} new device types got profiles automatically`
+  const built = newModels.every((id) => drafts[id].stage === 'monitoring')
+  if (newTypes === 1) {
+    const result = built ? 'got a profile' : 'is getting a profile'
+    return `${devices}. 1 new device type ${result} automatically`
+  }
+  const results = built ? 'got profiles' : 'are getting profiles'
+  return `${devices}. ${newTypes} new device types ${results} automatically`
 }
 
 // Minutes as the screen writes them: "45 min", "1 h" or "1 h 12 min".
@@ -379,7 +396,8 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,
 // so the screen holds no logic. It reads the discovery slice, and the drafts slice for the names of
-// profiles: editing step 2 afterwards changes nothing here.
+// profiles and for when the banner can say they are built: editing step 2 afterwards changes nothing
+// here.
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
@@ -401,6 +419,6 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     // A target that nothing answers in is called out once a quarter of the scan is done.
     separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
     senders: senderCounts(snapshot, scope, found),
-    summary: done ? summaryLine(found, scope.newTypes) : '',
+    summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
 }
