@@ -184,11 +184,12 @@ test('counts the sample targets and estimates the discovery time', () => {
   expect(t.problems).toEqual([])
   expect(t.excluded).toEqual({ entries: [], problems: [] })
   expect(t.ipCount).toBe(196608)
+  expect(t.skipped).toBe(0) // the sample has no never-scan list
   expect(t.estimate).toBe('≈1 h 30 min')
 
-  // With nothing typed there is nothing to scan and no estimate.
+  // With nothing typed there is nothing to scan, nothing skipped and no estimate.
   expect(monitorTargets(started)).toEqual({
-    entries: [], problems: [], excluded: { entries: [], problems: [] }, ipCount: 0, estimate: '',
+    entries: [], problems: [], excluded: { entries: [], problems: [] }, ipCount: 0, skipped: 0, estimate: '',
   })
 })
 
@@ -202,7 +203,39 @@ test('takes the never-scan list off the count and reports the bad lines of both 
   expect(t.excluded.problems).toEqual([{ line: 3, text: '10.1.1.300', message: NOT_A_TARGET }])
   // The /16 is 65,536 addresses and the single IP sits inside it; the never-scan /24 takes 256 off.
   expect(t.ipCount).toBe(65280)
+  expect(t.skipped).toBe(256)
   expect(t.estimate).toBe('≈30 min')
+})
+
+// Step 2 with these lines typed in the targets box and the never-scan box, and what it makes of them.
+const targetsOf = (targets: string, neverScan = '') =>
+  monitorTargets(setNeverScanText(setTargetsText(started, targets), neverScan))
+
+test('reports how many of the target IPs the never-scan list skips', () => {
+  // A /24 inside a /16: 256 of its 65,536 addresses are left out.
+  const t = targetsOf('10.10.0.0/16', '10.10.250.0/24')
+  expect(t.skipped).toBe(256)
+  expect(t.ipCount).toBe(65280)
+  expect(t.skipped + t.ipCount).toBe(65536) // together they are every target address, once
+
+  // Only a target's own addresses can be skipped: a never-scan list outside every target, even right
+  // next door, skips nothing, and a bigger one skips just the part that was a target.
+  expect(targetsOf('10.10.0.0/16', '192.168.0.0/16').skipped).toBe(0)
+  expect(targetsOf('10.10.0.0/16', '10.11.0.0/16').skipped).toBe(0)
+  expect(targetsOf('10.10.5.0/24', '10.10.0.0/16').skipped).toBe(256)
+
+  // An address on two never-scan lines, or in two targets, is skipped once.
+  expect(targetsOf('10.10.5.0/24\n10.10.5.20', '10.10.5.0/25\n10.10.5.0/26').skipped).toBe(128)
+  expect(targetsOf('10.10.5.0/24\n10.10.5.0/25', '10.10.5.0/24').skipped).toBe(256)
+
+  // All of it, which is also when Start discovery has nothing left to scan.
+  expect(targetsOf('10.10.5.0/24', '10.10.5.0/24')).toMatchObject({ skipped: 256, ipCount: 0 })
+
+  // A never-scan line that cannot be read skips nothing, and nothing typed skips nothing.
+  expect(targetsOf('10.10.5.0/24', 'banana\n10.10.5.0/25').skipped).toBe(128)
+  expect(targetsOf('10.10.5.0/24', 'banana').skipped).toBe(0)
+  expect(targetsOf('', '10.10.0.0/16').skipped).toBe(0)
+  expect(targetsOf('10.10.5.0/24').skipped).toBe(0)
 })
 
 test('lists a listener for each yes: flow, then the extra flow listener, then syslog', () => {

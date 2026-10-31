@@ -134,12 +134,15 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
 // What step 2 knows about the ranges typed so far. `entries` and `problems` are the lines of the
 // targets box that could and could not be read, and `excluded` is the same for the never-scan box.
 // `ipCount` is how many addresses discovery would visit: every target once, less every never-scan
-// address. `estimate` is how long that takes, like "≈1 h 30 min", or '' with nothing to scan.
+// address. `skipped` is how many target addresses the never-scan list takes off, so `ipCount` and
+// `skipped` add up to every target once. `estimate` is how long `ipCount` takes, like
+// "≈1 h 30 min", or '' with nothing to scan.
 export interface MonitorTargets {
   entries: TargetEntry[]
   problems: TargetProblem[]
   excluded: { entries: TargetEntry[]; problems: TargetProblem[] }
   ipCount: number
+  skipped: number
   estimate: string
 }
 
@@ -147,7 +150,9 @@ export function monitorTargets(s: NetworkAgentState): MonitorTargets {
   const { entries, problems } = parseTargets(s.monitor.targetsText)
   const excluded = parseTargets(s.monitor.neverScanText)
   const ipCount = countTargetIps(entries, excluded.entries)
-  return { entries, problems, excluded, ipCount, estimate: discoveryEstimate(ipCount) }
+  // The targets counted without the never-scan list, less the ones that are left.
+  const skipped = countTargetIps(entries) - ipCount
+  return { entries, problems, excluded, ipCount, skipped, estimate: discoveryEstimate(ipCount) }
 }
 
 const NEED_TARGET = 'Add at least one IP range or address.'
