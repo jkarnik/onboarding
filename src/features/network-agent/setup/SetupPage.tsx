@@ -8,6 +8,7 @@ import {
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
 import { StepInstall } from './StepInstall'
+import { StepMonitor } from './StepMonitor'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
 export interface StepProps {
@@ -34,7 +35,7 @@ function placeholderFor(key: SetupStepKey): ComponentType<StepProps> {
 // The view for each step. Building a step means replacing its entry here.
 const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   install: StepInstall,
-  monitor: placeholderFor('monitor'),
+  monitor: StepMonitor,
   discover: placeholderFor('discover'),
   review: placeholderFor('review'),
   unrecognized: placeholderFor('unrecognized'),

@@ -1,0 +1,141 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { updateState } from '../data/networkAgentStore'
+import { connectAgentNow } from '../logic/install'
+import { addCredential, replaceCredential } from '../logic/monitor'
+import { startSetup } from '../logic/setup'
+import { StepMonitor } from './StepMonitor'
+
+beforeEach(() => {
+  localStorage.clear()
+  updateState(startSetup)
+  updateState(connectAgentNow)
+})
+
+type User = ReturnType<typeof userEvent.setup>
+
+const NEED_TARGET = 'Add at least one IP range or address.'
+const FIX_LINES = 'Fix the lines marked in red.'
+
+function renderStep(onContinue: () => void = () => {}) {
+  return render(<StepMonitor onContinue={onContinue} />)
+}
+
+// A box's hint sits inside its label, so the boxes are found by the start of their name.
+const targetsBox = () => screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })
+const neverScanBox = () => screen.getByRole('textbox', { name: /^Never scan/ })
+const startButton = () => screen.getByRole('button', { name: 'Start discovery' })
+
+async function enter(user: User, box: HTMLElement, text: string) {
+  await user.click(box)
+  await user.paste(text)
+}
+
+// Lists one complete v2c credential, the way the credentials editor will once it is built.
+function addCompleteCredential() {
+  updateState((s) => addCredential(s, 'v2c'))
+  updateState((s) => replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }))
+}
+
+test('opens with its heading, an intro line and the targets section', () => {
+  renderStep()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Tell us what to monitor' })).toBeInTheDocument()
+  expect(
+    screen.getByText('Nothing else is needed before discovery: the ranges to scan and the credentials to try.'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: 'IP ranges and individual IPs' })).toBeInTheDocument()
+  expect(targetsBox()).toBeInTheDocument()
+  expect(neverScanBox()).toBeInTheDocument()
+})
+
+test('Start discovery is blocked until there is something to scan', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderStep(onContinue)
+
+  // Nothing typed yet.
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(NEED_TARGET)).toBeInTheDocument()
+
+  // Blank lines and spaces are not a target either, and are not a mistake to fix.
+  await enter(user, targetsBox(), '\n   \n\n')
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(NEED_TARGET)).toBeInTheDocument()
+  expect(screen.queryByText(FIX_LINES)).not.toBeInTheDocument()
+
+  await user.click(startButton())
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+test('shows the reason beside the button in muted text', () => {
+  renderStep()
+
+  expect(screen.getByText(NEED_TARGET)).toHaveStyle({ color: 'var(--muted)' })
+  // The reason sits right after the button.
+  expect(startButton().nextElementSibling).toBe(screen.getByText(NEED_TARGET))
+})
+
+test('Start discovery stays blocked while a line in either box needs fixing', async () => {
+  const user = userEvent.setup()
+  addCompleteCredential()
+  renderStep()
+
+  await enter(user, targetsBox(), '10.10.0.0/16\nbanana')
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(FIX_LINES)).toBeInTheDocument()
+
+  // The bad line is fixed, so the credential and the range are enough.
+  await user.clear(targetsBox())
+  await enter(user, targetsBox(), '10.10.0.0/16')
+  expect(startButton()).toBeEnabled()
+  expect(screen.queryByText(FIX_LINES)).not.toBeInTheDocument()
+
+  // Now the never-scan box has one: the range is fine, and the bad line is the only problem.
+  await enter(user, neverScanBox(), 'nope')
+  expect(screen.getByText(/^Line 1: nope — /)).toHaveStyle({ color: 'var(--red)' })
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(FIX_LINES)).toBeInTheDocument()
+})
+
+test('says so when never-scan takes off every address', async () => {
+  const user = userEvent.setup()
+  addCompleteCredential()
+  renderStep()
+
+  await enter(user, targetsBox(), '10.10.5.0/24')
+  await enter(user, neverScanBox(), '10.10.0.0/16')
+
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText('Every address you listed is on the never-scan list.')).toBeInTheDocument()
+})
+
+test('asks for a credential once there is something to scan', async () => {
+  const user = userEvent.setup()
+  renderStep()
+
+  await enter(user, targetsBox(), '10.10.0.0/16')
+
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText('Add at least one complete SNMP credential.')).toBeInTheDocument()
+})
+
+test('Start discovery runs onContinue once the ranges and a credential are in', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  addCompleteCredential()
+  renderStep(onContinue)
+  expect(startButton()).toBeDisabled()
+
+  await enter(user, targetsBox(), '10.10.0.0/16\n10.10.5.20')
+
+  expect(startButton()).toBeEnabled()
+  // With nothing in the way, no reason is shown.
+  expect(screen.queryByText(NEED_TARGET)).not.toBeInTheDocument()
+  expect(screen.queryByText(FIX_LINES)).not.toBeInTheDocument()
+  expect(onContinue).not.toHaveBeenCalled()
+
+  await user.click(startButton())
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})

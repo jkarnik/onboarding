@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { fillSampleMonitor } from '../logic/monitor'
 import { advance } from '../logic/simulation'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
@@ -92,10 +93,12 @@ test('redirects an unreached or unknown step to the current step', () => {
 test('continue moves to the next step and remembers it', async () => {
   const user = userEvent.setup()
   startAt('monitor')
+  // Step 2 continues with Start discovery, which needs ranges and a credential first.
+  updateState(fillSampleMonitor)
   renderAt('monitor')
   expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  await user.click(screen.getByRole('button', { name: 'Start discovery' }))
 
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
