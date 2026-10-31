@@ -7,7 +7,9 @@ import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, LISTENER_IP, MASKED_JOIN_TOKEN, SAMPLE_CREDENTIALS,
   SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
-import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem } from '../logic/credentials'
+import {
+  AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
+} from '../logic/credentials'
 import type { MonitorState, NetworkAgentState } from '../types'
 import { AGENT_STATUSES, MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalize'
 
@@ -375,6 +377,40 @@ test('keeps only the known fields of a saved credential', () => {
   const saved = { monitor: { credentials, nextCredentialSeq: 3 } }
 
   expect(loadSaved(JSON.stringify(saved)).monitor.credentials).toStrictEqual([V2C, V3])
+})
+
+// A customer who reloads in the middle of typing credentials must find their rows where they left
+// them. A blank community string or a short passphrase is unfinished, not malformed, so the
+// normalizer keeps it. Only the Start discovery gate cares whether a credential is complete.
+test('keeps unfinished credentials across a reload', () => {
+  const blankV2c = newCredential('cred-1', 'v2c')
+  const shortV3: SnmpCredential = {
+    id: 'cred-2',
+    version: 'v3',
+    user: 'nr-poller',
+    authProtocol: 'SHA-256',
+    authPassphrase: '1234567', // 7 characters, one short
+    privProtocol: 'AES-256',
+    privPassphrase: '1234567',
+  }
+  updateState((s) => ({
+    ...s, monitor: { ...s.monitor, credentials: [blankV2c, shortV3], nextCredentialSeq: 3 },
+  }))
+  const cached = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+
+  // updateState keeps the state it saved in memory, and the store reads a string again only when it
+  // differs from the one it holds. Loading an empty store first makes the next load a real reload.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(cached) // read back from the string and run through the normalizer
+  expect(reloaded.monitor.credentials).toStrictEqual([blankV2c, shortV3])
+  expect(reloaded.monitor.nextCredentialSeq).toBe(3)
+  // Both rows are still unfinished, which is the case a stricter normalizer would be tempted to drop.
+  expect(credentialProblem(reloaded.monitor.credentials[0])).not.toBeNull()
+  expect(credentialProblem(reloaded.monitor.credentials[1])).not.toBeNull()
 })
 
 // New credentials are given ids from the counter, so it has to stay past every id in the list.
