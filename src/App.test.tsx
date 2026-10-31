@@ -40,8 +40,15 @@ describe('when a screen crashes', () => {
   let consoleError: ReturnType<typeof vi.spyOn>
   beforeEach(() => {
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // The Network Agent's ticker runs `advance` on the broken save too, and throws in a timer,
+    // outside React, if a slow run lets one tick fire. These tests are about the screen, so the
+    // interval is faked and never advanced.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
   })
-  afterEach(() => consoleError.mockRestore())
+  afterEach(() => {
+    vi.useRealTimers()
+    consoleError.mockRestore()
+  })
 
   test('only the screen is replaced, so the nav and the Demo controls stay reachable', () => {
     renderCrashedInstallStep()
