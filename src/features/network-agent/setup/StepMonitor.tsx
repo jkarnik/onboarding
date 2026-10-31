@@ -1,16 +1,10 @@
-import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { startDiscoveryProblem } from '../logic/monitor'
 import { CredentialsSection } from './CredentialsSection'
+import { ListenersSection } from './ListenersSection'
 import type { StepProps } from './SetupPage'
 import { TargetsSection } from './TargetsSection'
-
-// Stands in for a section that is built in a later task.
-const PLACEHOLDER: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 16px', color: 'var(--muted)',
-  border: '1px dashed var(--border)', borderRadius: 'var(--radius)',
-}
 
 // Step 2: what to scan, which credentials to try, and whether to collect flow and syslog. Start
 // discovery unlocks when startDiscoveryProblem has nothing left to say, and until then it shows
@@ -27,8 +21,7 @@ export function StepMonitor({ onContinue }: StepProps) {
       </p>
       <TargetsSection />
       <CredentialsSection />
-      {/* The flow and syslog questions replace this section. */}
-      <section style={PLACEHOLDER}>Flow and syslog</section>
+      <ListenersSection />
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         <Button disabled={problem !== null} onClick={onContinue}>Start discovery</Button>
         {problem !== null && <span style={{ color: 'var(--muted)', fontSize: 13 }}>{problem}</span>}
