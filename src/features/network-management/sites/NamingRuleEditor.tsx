@@ -62,6 +62,8 @@ const headerStyle: CSSProperties = {
 // Counts line up on their right edge, like the Devices column of the sites list.
 const numberStyle: CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
 const hostnameStyle: CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
+// The note after a name the customer gave, like the one in the sites list.
+const noteStyle: CSSProperties = { marginLeft: 8, color: 'var(--muted)', fontSize: 12 }
 
 const MODES: Array<{ mode: NamingRule['mode']; label: string }> = [
   { mode: 'parts', label: 'Hostname parts' },
@@ -144,10 +146,26 @@ function PartsSentence({
   )
 }
 
+// The site name in a preview row. A site the customer renamed shows that name and a muted note, in
+// place of whatever the rule gives; any other site shows the rule's name, or asks for one.
+function PreviewName({ ruleName, renamedTo }: { ruleName: string | null; renamedTo: string | undefined }) {
+  if (renamedTo) {
+    return (
+      <>
+        {renamedTo}
+        <span style={noteStyle}>Renamed</span>
+      </>
+    )
+  }
+  return <>{ruleName ?? <span style={{ color: 'var(--amber)' }}>Needs a name</span>}</>
+}
+
 // What a rule does to the example hostnames: hostname, the site name it gives, the devices there.
-// While the rule being typed has a problem the preview is paused: it keeps showing the rule the
-// sites still use, dimmed.
-function NamePreview({ rule, paused }: { rule: NamingRule; paused: boolean }) {
+// A renamed site shows its own name instead, as the sites list does. While the rule being typed
+// has a problem the preview is paused: it keeps showing the rule the sites still use, dimmed.
+function NamePreview({
+  rule, renames, paused,
+}: { rule: NamingRule; renames: Record<string, string>; paused: boolean }) {
   const { rows } = previewNaming(rule, PREVIEW_SITES)
   return (
     <div style={{ marginTop: 12 }}>
@@ -174,11 +192,12 @@ function NamePreview({ rule, paused }: { rule: NamingRule; paused: boolean }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
+            {rows.map((row, i) => (
               <tr key={row.hostname}>
                 <td style={{ ...cellStyle, ...hostnameStyle }}>{row.hostname}</td>
                 <td style={cellStyle}>
-                  {row.name ?? <span style={{ color: 'var(--amber)' }}>Needs a name</span>}
+                  {/* The rows come in the order of PREVIEW_SITES. */}
+                  <PreviewName ruleName={row.name} renamedTo={renames[PREVIEW_SITES[i].id]} />
                 </td>
                 <td style={{ ...cellStyle, ...numberStyle }}>{row.devices.toLocaleString('en-US')}</td>
               </tr>
@@ -221,7 +240,7 @@ export function NamingRuleEditor() {
   }
 
   // The preview and the summary describe the saved rule: it is the draft whenever the draft works.
-  // The preview shows what the rule does to its example hostnames, so renames don't change it.
+  // Both leave a renamed site to its own name: the preview shows it, the summary counts it apart.
   const { named, unnamed, renamed } = summaryCounts(saved, renames)
 
   return (
@@ -239,7 +258,7 @@ export function NamingRuleEditor() {
           error={problem ?? undefined}
         />
       )}
-      <NamePreview rule={saved} paused={problem !== null} />
+      <NamePreview rule={saved} renames={renames} paused={problem !== null} />
       <p style={{ margin: '12px 0 0', fontWeight: 600 }}>{namingSummary(named, unnamed, renamed)}</p>
     </section>
   )

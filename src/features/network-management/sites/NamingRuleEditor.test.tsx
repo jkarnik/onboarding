@@ -241,11 +241,58 @@ test('a renamed site stays out of both counts when the rule changes', async () =
   expect(screen.getByText('0 sites named by the rule · 121 need a name · 2 renamed')).toBeInTheDocument()
 })
 
-test('the preview shows what the rule does, whatever has been renamed', () => {
+// The preview row of an example hostname, to look inside.
+const previewRow = (hostname: string) =>
+  within(within(previewTable()).getByText(hostname).closest('tr') as HTMLElement)
+
+test('the preview shows a renamed site by its saved name, with a muted Renamed note', () => {
   rename(HQ_ID, 'Headquarters')
   rename(UNNAMED_SITES[0].id, 'Kiosk store')
   render(<NamingRuleEditor />)
 
-  expect(previewRows()[0]).toEqual(['NY-NYC-HQ01-RTR1', 'NY-NYC-HQ01', '652'])
-  expect(previewNames().filter((name) => name === NEEDS_A_NAME)).toHaveLength(2)
+  // The saved name stands in for whatever the rule would give: a name, or "Needs a name".
+  const hq = previewRow('NY-NYC-HQ01-RTR1')
+  expect(hq.getByText('Headquarters')).toBeInTheDocument()
+  expect(hq.queryByText('NY-NYC-HQ01')).not.toBeInTheDocument()
+  expect(hq.getByText('Renamed')).toHaveStyle({ color: 'var(--muted)' })
+  const kiosk = previewRow('kiosk7')
+  expect(kiosk.getByText('Kiosk store')).toBeInTheDocument()
+  expect(kiosk.queryByText(NEEDS_A_NAME)).not.toBeInTheDocument()
+  expect(kiosk.getByText('Renamed')).toHaveStyle({ color: 'var(--muted)' })
+
+  // The site nobody has named still asks for a name, and no other row carries the note.
+  expect(previewRow('lab_switch_02').getByText(NEEDS_A_NAME)).toBeInTheDocument()
+  expect(within(previewTable()).getAllByText('Renamed')).toHaveLength(2)
+  expect(previewRows()[0][2]).toBe('652') // the devices don't change
+})
+
+test('the preview stops asking for names once both sites have one, as the summary does', () => {
+  rename(UNNAMED_SITES[0].id, 'Kiosk store')
+  rename(UNNAMED_SITES[1].id, 'Lab store')
+  render(<NamingRuleEditor />)
+
+  expect(screen.getByText('121 sites named by the rule · 0 need a name · 2 renamed')).toBeInTheDocument()
+  expect(within(previewTable()).queryByText(NEEDS_A_NAME)).not.toBeInTheDocument()
+  expect(previewRow('kiosk7').getByText('Kiosk store')).toBeInTheDocument()
+  expect(previewRow('lab_switch_02').getByText('Lab store')).toBeInTheDocument()
+})
+
+test('the preview follows renames as they are made and cleared', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+  expect(previewRows()[5]).toEqual(['kiosk7', NEEDS_A_NAME, '58'])
+
+  rename(UNNAMED_SITES[0].id, 'Kiosk store')
+  expect(previewRow('kiosk7').getByText('Kiosk store')).toBeInTheDocument()
+
+  // A renamed site keeps its name when the rule changes; the sites that are not renamed follow it.
+  rename(HQ_ID, 'Headquarters')
+  await enterNumber(user, toBox(), '2')
+  expect(previewRow('NY-NYC-HQ01-RTR1').getByText('Headquarters')).toBeInTheDocument()
+  expect(previewRow('TX-DAL-DC01-FW2').getByText('TX-DAL')).toBeInTheDocument()
+
+  // A blank name takes a rename away, and the site goes back to what the rule gives.
+  rename(UNNAMED_SITES[0].id, '')
+  expect(previewRows()[5]).toEqual(['kiosk7', NEEDS_A_NAME, '58'])
+  expect(within(previewTable()).getAllByText('Renamed')).toHaveLength(1)
 })
