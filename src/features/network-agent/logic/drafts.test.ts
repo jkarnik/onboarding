@@ -1,0 +1,277 @@
+import { beforeEach, expect, test } from 'vitest'
+import {
+  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
+} from '../data/networkAgentStore'
+import { DRAFT_MODELS } from '../data/profiles'
+import type { DraftModelId } from '../data/profiles'
+import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
+import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { advanceDrafts, draftStages, newDeviceTypes } from './drafts'
+import { advanceInstall } from './install'
+import { fillSampleMonitor, setTargetsText } from './monitor'
+import { startSetup } from './setup'
+import { advance } from './simulation'
+
+beforeEach(() => localStorage.clear())
+
+const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
+const LTE: DraftModelId = 'northlink-lte-200'
+const PDU: DraftModelId = 'voltrix-pdu-24'
+
+// A demo in setup with the presenter's sample in step 2: three /16 ranges and two complete
+// credentials, so discovery can start.
+const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const startedSample = (): NetworkAgentState => startDiscovery(sampleReady())
+
+// A scan of one address finds its one device on the 4th tick, so it starts one model alone.
+const scanOf = (targetsText: string): NetworkAgentState =>
+  startDiscovery(setTargetsText(sampleReady(), targetsText))
+
+// The state after `n` ticks of the ticker, or of any other step.
+function ticks(
+  s: NetworkAgentState,
+  n: number,
+  step: (s: NetworkAgentState) => NetworkAgentState = advance,
+): NetworkAgentState {
+  let next = s
+  for (let i = 0; i < n; i++) next = step(next)
+  return next
+}
+
+const progress = (stage: DraftStage, ticksInStage = 0): DraftProgress => ({
+  stage, ticksInStage, merged: false,
+})
+
+// The stage every model is at.
+const stagesOf = (s: NetworkAgentState): DraftStage[] => DRAFT_MODELS.map((m) => s.drafts[m.id].stage)
+
+test('every model starts out waiting', () => {
+  expect(initialState().drafts).toEqual({
+    [RUCKUS]: progress('waiting'),
+    [LTE]: progress('waiting'),
+    [PDU]: progress('waiting'),
+  })
+})
+
+test('a tick changes nothing while discovery has found none of the devices', () => {
+  const idle = initialState()
+  expect(advanceDrafts(idle)).toBe(idle)
+
+  const started = startedSample() // running, at tick 0
+  expect(advanceDrafts(started)).toBe(started)
+})
+
+test('a model waits until discovery finds one of its devices, then starts its walk', () => {
+  // 10.64.21.14 is a RUCKUS ICX 8200-48PF, found on the 4th tick of a scan of that one address.
+  const scan = scanOf('10.64.21.14')
+
+  expect(ticks(scan, 3).drafts).toEqual(initialState().drafts)
+  const found = advance(ticks(scan, 3))
+  expect(found.drafts[RUCKUS]).toEqual(progress('walk'))
+  // Nothing of the other two models is in the scan, so they keep waiting, however long it takes.
+  expect(found.drafts[LTE]).toEqual(progress('waiting'))
+  expect(found.drafts[PDU]).toEqual(progress('waiting'))
+  expect(ticks(found, 40).drafts[LTE]).toEqual(progress('waiting'))
+})
+
+test.each<[number, DraftProgress]>([
+  [0, progress('walk')],
+  [3, progress('walk', 3)], // the walk takes 4 ticks
+  [4, progress('draft')],
+  [7, progress('draft', 3)], // and the draft takes 4 more
+  [8, progress('monitoring')],
+  [60, progress('monitoring')], // monitoring is where it stays
+])('%i ticks after its walk starts, a model is at %o', (n, expected) => {
+  const walking = ticks(scanOf('10.64.21.14'), 4)
+  expect(walking.drafts[RUCKUS]).toEqual(progress('walk')) // where the count starts from
+
+  expect(ticks(walking, n).drafts[RUCKUS]).toEqual(expected)
+})
+
+test('a tick changes nothing for a model that is monitoring and a model that is still waiting', () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+  expect(monitoring.drafts[RUCKUS].stage).toBe('monitoring')
+
+  expect(advanceDrafts(monitoring)).toBe(monitoring)
+})
+
+test('the ticks carry a model\'s merged flag through every stage unchanged', () => {
+  const walking = ticks(scanOf('10.64.21.14'), 4)
+  const merged: NetworkAgentState = {
+    ...walking, drafts: { ...walking.drafts, [RUCKUS]: { ...walking.drafts[RUCKUS], merged: true } },
+  }
+
+  expect(advanceDrafts(merged).drafts[RUCKUS]).toEqual({ stage: 'walk', ticksInStage: 1, merged: true })
+  const monitoring = ticks(merged, 8)
+  expect(monitoring.drafts[RUCKUS]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+  expect(advanceDrafts(monitoring)).toBe(monitoring)
+})
+
+// The copy of spec section 5 step 5, for the main demo model. A line that has not started shows the
+// same words as one that is running, and a finished line adds what it found.
+const WALK = 'Pulling an SNMP walk from a RUCKUS ICX 8200-48PF at 10.64.21.14…'
+const DRAFT = 'Drafting a profile with the SNMP profile creation skill…'
+const MONITORING = 'Monitoring now with the draft · PR #482 opened to the New Relic profile repo'
+
+test.each<[DraftStage, Array<{ label: string; status: string }>]>([
+  ['waiting', [
+    { label: WALK, status: 'pending' },
+    { label: DRAFT, status: 'pending' },
+    { label: MONITORING, status: 'pending' },
+  ]],
+  ['walk', [
+    { label: WALK, status: 'running' },
+    { label: DRAFT, status: 'pending' },
+    { label: MONITORING, status: 'pending' },
+  ]],
+  ['draft', [
+    { label: `${WALK} 84 OIDs answered`, status: 'done' },
+    { label: DRAFT, status: 'running' },
+    { label: MONITORING, status: 'pending' },
+  ]],
+  ['monitoring', [
+    { label: `${WALK} 84 OIDs answered`, status: 'done' },
+    { label: `${DRAFT} 41 OIDs picked`, status: 'done' },
+    { label: MONITORING, status: 'done' },
+  ]],
+])('the three lines for the RUCKUS ICX 8200-48PF at the %s stage', (stage, lines) => {
+  expect(draftStages(RUCKUS, progress(stage))).toEqual(lines)
+})
+
+test('the lines do not depend on the ticks in a stage', () => {
+  expect(draftStages(RUCKUS, progress('walk', 3))).toEqual(draftStages(RUCKUS, progress('walk')))
+  expect(draftStages(RUCKUS, progress('draft', 2))).toEqual(draftStages(RUCKUS, progress('draft')))
+})
+
+test('each model has its own vendor, model, host, counts and pull request in its lines', () => {
+  expect(draftStages(LTE, progress('monitoring'))).toEqual([
+    {
+      label: 'Pulling an SNMP walk from a Northlink LTE-200 at 10.64.0.5… 62 OIDs answered',
+      status: 'done',
+    },
+    { label: `${DRAFT} 27 OIDs picked`, status: 'done' },
+    {
+      label: 'Monitoring now with the draft · PR #483 opened to the New Relic profile repo',
+      status: 'done',
+    },
+  ])
+  expect(draftStages(PDU, progress('monitoring'))).toEqual([
+    {
+      label: 'Pulling an SNMP walk from a Voltrix PDU-24 at 10.10.17.235… 38 OIDs answered',
+      status: 'done',
+    },
+    { label: `${DRAFT} 19 OIDs picked`, status: 'done' },
+    {
+      label: 'Monitoring now with the draft · PR #484 opened to the New Relic profile repo',
+      status: 'done',
+    },
+  ])
+})
+
+test('skipping discovery starts all three walks on the next tick', () => {
+  const skipped = skipDiscovery(startedSample())
+  expect(skipped.discovery.status).toBe('done')
+  expect(skipped.drafts).toEqual(initialState().drafts) // the skip itself moves no model
+
+  expect(advance(skipped).drafts).toEqual({
+    [RUCKUS]: progress('walk'), [LTE]: progress('walk'), [PDU]: progress('walk'),
+  })
+})
+
+test('skipping discovery while models are under way lets them carry on and starts the others', () => {
+  // Part of the way through the sample, discovery has found two of the three models.
+  const partway = ticks(startedSample(), 20)
+  const underway = DRAFT_MODELS.filter((m) => partway.drafts[m.id].stage !== 'waiting')
+  const waiting = DRAFT_MODELS.filter((m) => partway.drafts[m.id].stage === 'waiting')
+  expect(underway).toHaveLength(2)
+  expect(waiting).toHaveLength(1)
+
+  const next = advance(skipDiscovery(partway))
+  const carriedOn = advanceDrafts(partway) // the tick the models would have had without the skip
+  for (const { id } of underway) expect(next.drafts[id]).toEqual(carriedOn.drafts[id])
+  for (const { id } of waiting) expect(next.drafts[id]).toEqual(progress('walk'))
+})
+
+test('over the sample each model starts when its first device is found, and all end up monitoring', () => {
+  let s = startedSample()
+  const startedOn = new Set<number>()
+  for (let tick = 1; tick <= 60; tick++) {
+    const before = stagesOf(s)
+    s = advance(s)
+    DRAFT_MODELS.forEach(({ id }, i) => {
+      const found = foundDevices(s).some((device) => device.draftModelId === id)
+      expect(s.drafts[id].stage === 'waiting').toBe(!found)
+      if (before[i] === 'waiting' && found) startedOn.add(tick)
+    })
+  }
+
+  expect(startedOn.size).toBe(3) // each model started on a tick of its own
+  expect(stagesOf(s)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+})
+
+test('newDeviceTypes lists the models found so far, in the order of the catalog', () => {
+  expect(newDeviceTypes(initialState())).toEqual([])
+  expect(newDeviceTypes(startedSample())).toEqual([])
+
+  // Discovery meets the PDUs and the LTE routers before the Ruckus switches, and the list is still
+  // in the order of DRAFT_MODELS.
+  const partway = ticks(startedSample(), 20, advanceDiscovery)
+  expect(newDeviceTypes(partway).map((m) => m.id)).toEqual([LTE, PDU])
+
+  // The stores alone hold the Ruckus switches and the LTE routers, and no PDU.
+  const stores = skipDiscovery(scanOf('10.64.0.0/16'))
+  expect(newDeviceTypes(stores).map((m) => m.id)).toEqual([RUCKUS, LTE])
+
+  const all = newDeviceTypes(skipDiscovery(startedSample()))
+  expect(all).toHaveLength(3)
+  all.forEach((model, i) => expect(model).toBe(DRAFT_MODELS[i]))
+})
+
+test('the ticker runs the drafts after discovery, in the same tick that finds a device', () => {
+  const s = ticks(scanOf('10.64.21.14'), 3)
+
+  expect(advance(s)).toEqual(advanceDrafts(advanceDiscovery(advanceInstall(s))))
+  expect(advance(s).drafts[RUCKUS]).toEqual(progress('walk'))
+  expect(s.drafts[RUCKUS]).toEqual(progress('waiting')) // the state it was given is left as it was
+})
+
+// A reload: what the store saved is read again, as the store does when the page opens. Resetting
+// first drops the copy the store keeps in memory, so the next read is a real load of the string.
+function reload(): NetworkAgentState {
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  localStorage.setItem(NETWORK_AGENT_KEY, raw)
+  return getState()
+}
+
+test('a reload keeps the stage each model is at, and the pipeline carries on from there', () => {
+  updateState(startSetup)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  for (let i = 0; i < 20; i++) updateState(advance) // 20 ticks of the ticker
+  const before = getState()
+  // At this point each model is at a stage of its own, so each one is checked.
+  expect(new Set(stagesOf(before)).size).toBe(3)
+
+  const after = reload()
+
+  expect(after).not.toBe(before) // read back from the saved string
+  expect(after.drafts).toEqual(before.drafts)
+  expect(ticks(after, 5).drafts).toEqual(ticks(before, 5).drafts)
+})
+
+test('only the progress of each model is saved', () => {
+  updateState(startSetup)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  for (let i = 0; i < 20; i++) updateState(advance)
+
+  const saved = JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}')
+
+  expect(Object.keys(saved.drafts).sort()).toEqual([LTE, RUCKUS, PDU]) // in alphabetical order
+  for (const progressOfModel of Object.values<object>(saved.drafts)) {
+    expect(Object.keys(progressOfModel).sort()).toEqual(['merged', 'stage', 'ticksInStage'])
+  }
+  expect(JSON.stringify(saved.drafts)).not.toContain('OIDs') // no copy
+})

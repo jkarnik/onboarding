@@ -1,0 +1,123 @@
+import { DRAFT_MODELS } from '../data/profiles'
+import type { DraftModelDef, DraftModelId } from '../data/profiles'
+import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
+import { foundDevices } from './discovery'
+
+// Step 5, "Unrecognized devices": the automatic pipeline that gives a device model with no profile
+// one. As soon as discovery has found a device of the model, New Relic pulls an SNMP walk from it
+// (`walk`), drafts a profile from the walk with the SNMP profile creation skill (`draft`) and starts
+// monitoring the model's devices with the draft while a pull request to the New Relic profile repo
+// is open (`monitoring`). Only each model's stage and the ticks it has done in it are saved (see
+// DraftProgress in types.ts); the lines the screen shows are worked out from the stage. Every reducer
+// is pure. When nothing would change it gives back the very state it was handed, so the store can
+// skip the save.
+
+// The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
+// that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
+const TIMED_STAGES: Record<'walk' | 'draft', { ticks: number; next: DraftStage }> = {
+  walk: { ticks: 4, next: 'draft' },
+  draft: { ticks: 4, next: 'monitoring' },
+}
+
+// The most ticks a model can have done in a stage. A walk or a draft moves on as soon as it has done
+// all the ticks it takes, so a model that is in one has done one tick fewer than that at most. The
+// other two stages count none.
+export function lastTickIn(stage: DraftStage): number {
+  return stage === 'walk' || stage === 'draft' ? TIMED_STAGES[stage].ticks - 1 : 0
+}
+
+// The models that discovery has found at least one device of so far.
+function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
+  const models = new Set<DraftModelId>()
+  for (const device of foundDevices(s)) {
+    if (device.draftModelId !== null) models.add(device.draftModelId)
+  }
+  return models
+}
+
+// The new device types discovery has found so far: the models with no profile that at least one
+// found device is of, in the order of DRAFT_MODELS and not in the order they were found.
+export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
+  const found = modelsFound(s)
+  return DRAFT_MODELS.filter(({ id }) => found.has(id))
+}
+
+// One tick of one model. `deviceFound` is whether discovery has found a device of the model. A
+// model that is waiting starts its walk on the tick it is found, with none of the walk done yet; a
+// stage that takes time moves on once it has done all its ticks; and `merged` is carried through.
+function tickOf(progress: DraftProgress, deviceFound: boolean): DraftProgress {
+  switch (progress.stage) {
+    case 'waiting':
+      return deviceFound ? { ...progress, stage: 'walk', ticksInStage: 0 } : progress
+    case 'walk':
+    case 'draft': {
+      const { ticks, next } = TIMED_STAGES[progress.stage]
+      const done = progress.ticksInStage + 1
+      return done >= ticks
+        ? { ...progress, stage: next, ticksInStage: 0 }
+        : { ...progress, ticksInStage: done }
+    }
+    case 'monitoring':
+      return progress
+  }
+}
+
+// One tick of every model's pipeline, run after the tick of discovery so a device found on this tick
+// starts its model's walk on this tick. Models are independent: each one is at its own stage, so a
+// presenter's skip to the end of discovery leaves the ones under way where they are, and the ones
+// still waiting start on the next tick. The devices found are read only while a model is waiting.
+export function advanceDrafts(s: NetworkAgentState): NetworkAgentState {
+  const anyWaiting = DRAFT_MODELS.some(({ id }) => s.drafts[id].stage === 'waiting')
+  const found = anyWaiting ? modelsFound(s) : new Set<DraftModelId>()
+  let drafts = s.drafts
+  for (const { id } of DRAFT_MODELS) {
+    const next = tickOf(s.drafts[id], found.has(id))
+    if (next !== s.drafts[id]) drafts = { ...drafts, [id]: next }
+  }
+  return drafts === s.drafts ? s : { ...s, drafts }
+}
+
+export type DraftLineStatus = 'done' | 'running' | 'pending'
+
+// One line of a model's list on the screen: the words, and whether the stage is finished, under way
+// or yet to start.
+export interface DraftStageLine {
+  label: string
+  status: DraftLineStatus
+}
+
+// How far along each of the three lines is at each stage, in the order walk, draft, monitoring. The
+// lines before the stage are done, the line of the stage is running and the ones after are pending.
+// Monitoring is somewhere to stay and not a task to run, so its line goes straight to done.
+const LINE_STATUSES: Record<DraftStage, [DraftLineStatus, DraftLineStatus, DraftLineStatus]> = {
+  waiting: ['pending', 'pending', 'pending'],
+  walk: ['running', 'pending', 'pending'],
+  draft: ['done', 'running', 'pending'],
+  monitoring: ['done', 'done', 'done'],
+}
+
+// The three lines of a model's list for step 5, with the model's own vendor, model, host, OID counts
+// and pull request. A line that has not finished says what it does, and a finished walk or draft
+// adds what it found. The last line has no result to add, so it reads the same at every stage and
+// the screen decides how to show it before it is done. A model that is not in DRAFT_MODELS has none.
+export function draftStages(modelId: DraftModelId, progress: DraftProgress): DraftStageLine[] {
+  const model = DRAFT_MODELS.find(({ id }) => id === modelId)
+  if (model === undefined) return []
+  const [walk, draft, monitoring] = LINE_STATUSES[progress.stage]
+  const walking = `Pulling an SNMP walk from a ${model.vendor} ${model.model} at ${model.walkHost}…`
+  const drafting = 'Drafting a profile with the SNMP profile creation skill…'
+  return [
+    {
+      label: walk === 'done' ? `${walking} ${model.oidsAnswered} OIDs answered` : walking,
+      status: walk,
+    },
+    {
+      label: draft === 'done' ? `${drafting} ${model.oidsPicked} OIDs picked` : drafting,
+      status: draft,
+    },
+    {
+      label: `Monitoring now with the draft · PR #${model.pr} opened to the New Relic profile repo`,
+      status: monitoring,
+    },
+  ]
+}

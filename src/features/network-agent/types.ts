@@ -1,3 +1,4 @@
+import type { DraftModelId } from './data/profiles'
 import type { SnmpCredential } from './logic/credentials'
 
 export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'review' | 'unrecognized' | 'go-live'
@@ -59,6 +60,22 @@ export interface DiscoveryState {
   snapshot: DiscoverySnapshot | null
 }
 
+// Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
+// `waiting` is until discovery finds one of its devices. Then come `walk` (pulling an SNMP walk from
+// one of them), `draft` (drafting a profile from the walk with the SNMP profile creation skill) and
+// `monitoring` (monitoring with the draft while its pull request is open), where it stays.
+export type DraftStage = 'waiting' | 'walk' | 'draft' | 'monitoring'
+
+// One model's progress, and nothing else about it is saved: its vendor, host, counts and pull
+// request are fixed data (DRAFT_MODELS), and what the stage lines say is worked out from the stage.
+// `ticksInStage` counts the ticks done in `walk` or `draft` and is 0 in the other two stages.
+// `merged` is whether its pull request has been merged. The ticks leave it as it is.
+export interface DraftProgress {
+  stage: DraftStage
+  ticksInStage: number
+  merged: boolean
+}
+
 export interface NetworkAgentState {
   status: AgentStatus
   currentStep: SetupStepKey
@@ -66,4 +83,5 @@ export interface NetworkAgentState {
   install: InstallState
   monitor: MonitorState
   discovery: DiscoveryState
+  drafts: Record<DraftModelId, DraftProgress>
 }

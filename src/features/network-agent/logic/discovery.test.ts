@@ -2,8 +2,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
+import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
-import type { NetworkAgentState } from '../types'
+import type { DraftStage, NetworkAgentState } from '../types'
 import {
   advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
@@ -357,6 +358,53 @@ test.each<[string, string, string]>([
   expect(discoveryView(tick(s, 4)).recent).toEqual([
     { hostname: device?.hostname, ip, vendorModel, profileName },
   ])
+})
+
+// The state with one model's draft at a stage. The stage is the only thing the list of devices just
+// found reads from the drafts.
+const withStage = (s: NetworkAgentState, id: DraftModelId, stage: DraftStage): NetworkAgentState => ({
+  ...s, drafts: { ...s.drafts, [id]: { ...s.drafts[id], stage } },
+})
+
+// A device of each model with no profile: its IP, the name its draft profile has, and its model.
+const DRAFT_NAMES: Array<[string, string, DraftModelId]> = [
+  ['10.64.21.14', 'RUCKUS ICX 8200-48PF (draft)', 'ruckus-icx-8200-48pf'],
+  ['10.64.0.5', 'Northlink LTE-200 (draft)', 'northlink-lte-200'],
+  ['10.10.17.235', 'Voltrix PDU-24 (draft)', 'voltrix-pdu-24'],
+]
+
+test.each(DRAFT_NAMES)(
+  'the device at %s shows "%s" once the draft of its model is monitoring, and not before',
+  (ip, draftName, id) => {
+    const found = tick(scanOf(ip), 4)
+    const profileNameAt = (s: NetworkAgentState) => discoveryView(s).recent[0].profileName
+
+    for (const stage of ['waiting', 'walk', 'draft'] as const) {
+      expect(profileNameAt(withStage(found, id, stage))).toBe('Building a profile automatically')
+    }
+    expect(profileNameAt(withStage(found, id, 'monitoring'))).toBe(draftName)
+  },
+)
+
+test('a draft that is monitoring renames only the devices of its model', () => {
+  // The LTE router at 10.64.0.5 and the Ruckus switch at 10.64.21.14 are found in the same scan.
+  const found = tick(scanOf('10.64.0.5\n10.64.21.14'), 4)
+  const names = (s: NetworkAgentState) =>
+    Object.fromEntries(discoveryView(s).recent.map((d) => [d.ip, d.profileName]))
+  expect(names(found)).toEqual({
+    '10.64.0.5': 'Building a profile automatically',
+    '10.64.21.14': 'Building a profile automatically',
+  })
+
+  expect(names(withStage(found, 'northlink-lte-200', 'monitoring'))).toEqual({
+    '10.64.0.5': 'Northlink LTE-200 (draft)',
+    '10.64.21.14': 'Building a profile automatically',
+  })
+
+  // A device with a standard profile keeps its profile name, whatever the drafts do.
+  const standard = tick(scanOf('10.10.24.1'), 4)
+  const allMonitoring = DRAFT_NAMES.reduce((s, [, , id]) => withStage(s, id, 'monitoring'), standard)
+  expect(discoveryView(allMonitoring).recent[0].profileName).toBe('Cisco ISR 4000 routers')
 })
 
 test('the list of devices just found has the newest first, and fewer than 8 while there are fewer', () => {

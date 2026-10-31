@@ -11,8 +11,10 @@ import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
 import { SETUP_STEPS, stepIndex } from '../logic/setup'
-import type { DiscoverySnapshot, MonitorState, NetworkAgentState } from '../types'
-import { AGENT_STATUSES, DISCOVERY_STATUSES, MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalize'
+import type { DiscoverySnapshot, DraftStage, MonitorState, NetworkAgentState } from '../types'
+import {
+  AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, PREFLIGHT_STATUSES,
+} from './normalize'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -21,7 +23,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor and discovery idle', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle and every draft waiting', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -44,6 +46,11 @@ test('initialState is empty, on the install step, with every check pending, noth
       extraFlowListener: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null },
+    drafts: {
+      'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
+      'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
+      'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
+    },
   })
 })
 
@@ -144,6 +151,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     },
     monitor: initialState().monitor, // not in this save, so the defaults
     discovery: initialState().discovery,
+    drafts: initialState().drafts,
   })
 })
 
@@ -222,9 +230,23 @@ const SNAPSHOT: DiscoverySnapshot = {
   syslog: true,
 }
 
+// The three models part of the way through the pipeline: one still waiting, one drafting, and one
+// monitoring with its pull request merged. And the three models once all of them are monitoring.
+const DRAFTS_MIDWAY: NetworkAgentState['drafts'] = {
+  'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
+  'northlink-lte-200': { stage: 'draft', ticksInStage: 2, merged: false },
+  'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: true },
+}
+const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
+  'ruckus-icx-8200-48pf': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  'northlink-lte-200': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: false },
+}
+
 // A save that is already valid has to come back as it went in. Between them these states hold
 // every preflight status, a machine of each status, both values of clockRechecked, step 2 both
-// empty and filled in, and discovery idle, part of the way through and finished.
+// empty and filled in, discovery idle, part of the way through and finished, and the drafts all
+// waiting, part of the way through and all monitoring.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     status: 'setup',
@@ -240,6 +262,7 @@ test('keeps valid saved state as it is', () => {
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
+    drafts: initialState().drafts,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -255,6 +278,7 @@ test('keeps valid saved state as it is', () => {
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,
+    drafts: initialState().drafts,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -269,11 +293,13 @@ test('keeps valid saved state as it is', () => {
     ...clockWarning,
     currentStep: 'discover',
     discovery: { status: 'running', ticks: 12, snapshot: SNAPSHOT },
+    drafts: DRAFTS_MIDWAY,
   }
   const finished: NetworkAgentState = {
     ...clockWarning,
     currentStep: 'review',
     discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
+    drafts: DRAFTS_MONITORING,
   }
 
   for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished]) {
@@ -582,6 +608,86 @@ test.each<[number, number]>([[0, 60], [12, 60], [59, 60], [61, 60], [5000, 60]])
 test('a running discovery one tick short of its total stays running', () => {
   expect(discoveryOf({ status: 'running', ticks: 59, snapshot: SNAPSHOT }).status).toBe('running')
   expect(discoveryOf({ status: 'running', ticks: 19, snapshot: ONE_SLASH_16 }).status).toBe('running')
+})
+
+// Step 5's pipeline: where each model with no profile is. Each model is repaired on its own, field
+// by field, so one that is damaged costs the other two nothing.
+const draftsOf = (drafts: unknown) => loadSaved(JSON.stringify({ drafts })).drafts
+const LTE_ID = 'northlink-lte-200'
+
+test('accepts the draft stages waiting, walk, draft and monitoring', () => {
+  expect(DRAFT_STAGES).toEqual(['waiting', 'walk', 'draft', 'monitoring'])
+})
+
+test('loads every model as waiting for a saved demo that has no drafts', () => {
+  expect(loadSaved('{"status":"setup"}').drafts).toEqual(initialState().drafts)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the drafts saved as %s as all waiting', (value) => {
+  const state = loadSaved(`{"status":"setup","drafts":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.drafts).toEqual(initialState().drafts)
+})
+
+test.each<[DraftStage, number]>([
+  ['waiting', 0], ['walk', 0], ['walk', 3], ['draft', 0], ['draft', 3], ['monitoring', 0],
+])('keeps a model saved at the %s stage with %i ticks in it', (stage, ticksInStage) => {
+  const saved = { stage, ticksInStage, merged: true }
+
+  expect(draftsOf({ [LTE_ID]: saved })[LTE_ID]).toEqual(saved)
+})
+
+test.each<[DraftStage, number, number]>([
+  ['walk', 4, 3], ['walk', 99, 3], ['draft', 4, 3], // a stage is on its last tick at most
+  ['waiting', 5, 0], ['monitoring', 5, 0], // and these two do not count ticks
+])('a model saved at the %s stage with %i ticks in it has %i', (stage, ticksInStage, expected) => {
+  expect(draftsOf({ [LTE_ID]: { stage, ticksInStage, merged: false } })[LTE_ID].ticksInStage).toBe(expected)
+})
+
+test.each<[string, unknown]>([
+  ['a negative number', -1], ['a fraction', 1.5], ['text', '2'], ['null', null], ['infinity', 1e999],
+])('a model saved with ticks in its stage as %s has 0, and keeps its stage', (_name, ticks) => {
+  expect(draftsOf({ [LTE_ID]: { stage: 'walk', ticksInStage: ticks, merged: false } })[LTE_ID]).toEqual({
+    stage: 'walk', ticksInStage: 0, merged: false,
+  })
+})
+
+test.each<[string, unknown]>([
+  ['an unknown stage', { stage: 'building', ticksInStage: 1, merged: false }],
+  ['a stage of the wrong kind', { stage: 3, ticksInStage: 1, merged: false }],
+  ['text', 'walk'],
+  ['null', null],
+  ['a list', []],
+])('a model saved with %s is waiting, and the other two models are kept', (_name, damaged) => {
+  const drafts = draftsOf({
+    'ruckus-icx-8200-48pf': damaged,
+    [LTE_ID]: { stage: 'draft', ticksInStage: 2, merged: false },
+    'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: true },
+  })
+
+  expect(drafts['ruckus-icx-8200-48pf']).toEqual({ stage: 'waiting', ticksInStage: 0, merged: false })
+  expect(drafts[LTE_ID]).toEqual({ stage: 'draft', ticksInStage: 2, merged: false })
+  expect(drafts['voltrix-pdu-24']).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+})
+
+test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])(
+  'a model saved with merged as %s has merged false, and keeps its stage',
+  (_name, merged) => {
+    expect(draftsOf({ [LTE_ID]: { stage: 'monitoring', ticksInStage: 0, merged } })[LTE_ID]).toEqual({
+      stage: 'monitoring', ticksInStage: 0, merged: false,
+    })
+  },
+)
+
+test('keeps only the models and the fields that are known', () => {
+  const drafts = draftsOf({
+    [LTE_ID]: { stage: 'walk', ticksInStage: 1, merged: false, pr: 999 },
+    'made-up-model': { stage: 'monitoring', ticksInStage: 0, merged: true },
+  })
+
+  expect(Object.keys(drafts).sort()).toEqual(Object.keys(initialState().drafts).sort())
+  expect(drafts[LTE_ID]).toEqual({ stage: 'walk', ticksInStage: 1, merged: false })
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2

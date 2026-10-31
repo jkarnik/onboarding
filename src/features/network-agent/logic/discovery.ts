@@ -1,4 +1,4 @@
-import { STANDARD_PROFILES } from '../data/profiles'
+import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { DiscoverySnapshot, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
@@ -34,7 +34,8 @@ const MAX_WORKERS = 96
 const PING_ONLY_DEVICES = 542
 // The devices listed as just found, newest first.
 const RECENT_COUNT = 8
-// The list shows this where a device has no profile yet and one is being drafted for its model.
+// The list shows this where a device has no profile yet and one is being drafted for its model. Once
+// the model is monitoring with its draft, the list shows the draft's name instead.
 export const BUILDING_PROFILE = 'Building a profile automatically'
 
 // How many ticks a scan of this many addresses takes.
@@ -273,14 +274,23 @@ function emptyView(): DiscoveryView {
 }
 
 const PROFILE_NAMES = new Map(STANDARD_PROFILES.map((profile) => [profile.id, profile.name]))
+const DRAFT_NAMES = new Map(DRAFT_MODELS.map((model) => [model.id, model.draftName]))
 
-function profileNameOf(device: Readonly<Device>): string {
-  if (device.profileId === null) return BUILDING_PROFILE
-  return PROFILE_NAMES.get(device.profileId) ?? device.profileId
+// The profile a device is listed with. A device of a model with no profile shows "Building a profile
+// automatically" until the model is monitoring with its draft, and the draft's name from then on.
+function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentState['drafts']): string {
+  if (device.profileId !== null) return PROFILE_NAMES.get(device.profileId) ?? device.profileId
+  const model = device.draftModelId
+  if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
+  return DRAFT_NAMES.get(model) ?? BUILDING_PROFILE
 }
 
 // The last RECENT_COUNT devices found, newest first.
-function recentDevices(scope: Scope, found: number): FoundDevice[] {
+function recentDevices(
+  scope: Scope,
+  found: number,
+  drafts: NetworkAgentState['drafts'],
+): FoundDevice[] {
   const recent: FoundDevice[] = []
   for (let i = found - 1; i >= Math.max(0, found - RECENT_COUNT); i--) {
     const device = scope.devices[i]
@@ -288,7 +298,7 @@ function recentDevices(scope: Scope, found: number): FoundDevice[] {
       hostname: device.hostname,
       ip: device.ip,
       vendorModel: `${device.vendor} ${device.model}`,
-      profileName: profileNameOf(device),
+      profileName: profileNameOf(device, drafts),
     })
   }
   return recent
@@ -368,8 +378,8 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 }
 
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,
-// so the screen holds no logic. It reads only the discovery slice: editing step 2 afterwards
-// changes nothing here.
+// so the screen holds no logic. It reads the discovery slice, and the drafts slice for the names of
+// profiles: editing step 2 afterwards changes nothing here.
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
@@ -386,7 +396,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     snmpReachable: found,
     identified: found - unrecognized,
     unrecognized,
-    recent: recentDevices(scope, found),
+    recent: recentDevices(scope, found, s.drafts),
     found,
     // A target that nothing answers in is called out once a quarter of the scan is done.
     separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],

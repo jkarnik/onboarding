@@ -1,8 +1,11 @@
 import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
-import type { NetworkAgentState } from '../types'
+import type { DraftProgress, NetworkAgentState } from '../types'
 import { normalizeNetworkAgent } from './normalize'
 
 export const NETWORK_AGENT_KEY = 'onboarding.networkAgent.v1'
+
+// A model whose pipeline has not started. A fresh object each time, so no state shares one.
+const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
 
 export function initialState(): NetworkAgentState {
   return {
@@ -31,6 +34,13 @@ export function initialState(): NetworkAgentState {
       extraFlowListener: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null },
+    // Every model with no profile waits for discovery to find it. Listing the models here, as a
+    // record keyed by the type, means a model added to DraftModelId must be added here too.
+    drafts: {
+      'ruckus-icx-8200-48pf': waiting(),
+      'northlink-lte-200': waiting(),
+      'voltrix-pdu-24': waiting(),
+    },
   }
 }
 
