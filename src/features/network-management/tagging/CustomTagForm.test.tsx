@@ -262,10 +262,11 @@ test('opens a tag on picked devices, counting only the ones in its source', () =
 })
 
 test('opens a tag on an IP range', () => {
-  renderForm(onDevices({ kind: 'devices', by: 'range', cidr: '10.64.0.0/20' }))
+  // FL-MIA-STR207-MX1 (10.64.1.1) is the only Meraki device in store FL-MIA-STR207's /26.
+  renderForm(onDevices({ kind: 'devices', by: 'range', cidr: '10.64.1.0/26' }))
   expect(screen.getByLabelText('Choose devices')).toHaveValue('range')
-  expect(rangeField()).toHaveValue('10.64.0.0/20')
-  expect(screen.getByText('Applies to 1 device')).toBeInTheDocument() // FL-MIA-STR207-MX1 is 10.64.4.1
+  expect(rangeField()).toHaveValue('10.64.1.0/26')
+  expect(screen.getByText('Applies to 1 device')).toBeInTheDocument()
 })
 
 test('opens a tag on every device in its source', () => {

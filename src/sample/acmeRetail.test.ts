@@ -101,18 +101,18 @@ test('the HQ and the two data centers keep their given names, hostnames and devi
   const [hq, firstDataCenter, secondDataCenter] = ACME_SITES
   expect(hq).toEqual({
     id: 'site-hq01', kind: 'hq', state: 'NY', city: 'NYC', code: 'HQ01',
-    hostnameExample: 'NY-NYC-HQ01-RTR1', naDevices: 640, merakiDevices: 12, mistDevices: 0,
-    sources: WITH_MERAKI,
+    hostnameExample: 'NY-NYC-HQ01-RTR1', subnet: '10.10.24.0/22',
+    naDevices: 640, merakiDevices: 12, mistDevices: 0, sources: WITH_MERAKI,
   })
   expect(firstDataCenter).toEqual({
     id: 'site-dc01', kind: 'datacenter', state: 'TX', city: 'DAL', code: 'DC01',
-    hostnameExample: 'TX-DAL-DC01-FW2', naDevices: 1420, merakiDevices: 0, mistDevices: 0,
-    sources: NA_ONLY,
+    hostnameExample: 'TX-DAL-DC01-FW2', subnet: '10.10.0.0/20',
+    naDevices: 1420, merakiDevices: 0, mistDevices: 0, sources: NA_ONLY,
   })
   expect(secondDataCenter).toEqual({
     id: 'site-dc02', kind: 'datacenter', state: 'NJ', city: 'SEC', code: 'DC02',
-    hostnameExample: 'NJ-SEC-DC02-SW14', naDevices: 860, merakiDevices: 0, mistDevices: 0,
-    sources: NA_ONLY,
+    hostnameExample: 'NJ-SEC-DC02-SW14', subnet: '10.10.16.0/21',
+    naDevices: 860, merakiDevices: 0, mistDevices: 0, sources: NA_ONLY,
   })
 })
 
@@ -147,4 +147,31 @@ test('every third cycled store adds 4 Meraki devices and the one after it 3 Mist
 test('868 devices over the first 15 stores is 13 stores of 58 and 2 of 57', () => {
   const counts = storeSites.slice(0, 15).map((site) => site.naDevices)
   expect(counts).toEqual([...Array(13).fill(58), 57, 57])
+})
+
+// The k-th /26 of a block, worked out octet by octet from the block's first address.
+function nthSlash26(cidr: string, k: number): string {
+  const [a, b, c, d] = cidr.split('/')[0].split('.').map(Number)
+  const offset = d + k * 64
+  return `${a}.${b}.${c + Math.floor(offset / 256)}.${offset % 256}/26`
+}
+
+test('each store gets the next /26 of its block, in list order', () => {
+  // Block 10.64.0.0/22: store 0 is 10.64.0.0/26, store 1 is 10.64.0.64/26, store 4 is 10.64.1.0/26.
+  expect(storeSites.slice(0, 5).map((site) => site.subnet)).toEqual([
+    '10.64.0.0/26', '10.64.0.64/26', '10.64.0.128/26', '10.64.0.192/26', '10.64.1.0/26',
+  ])
+  // The next block starts again at its own first address.
+  expect(storeSites[14].subnet).toBe('10.64.3.128/26')
+  expect(storeSites[15].subnet).toBe('10.64.4.0/26')
+  // Block 10.64.60.0/24 holds the last four stores, one /26 each.
+  expect(storeSites.slice(-4).map((site) => site.subnet)).toEqual([
+    '10.64.60.0/26', '10.64.60.64/26', '10.64.60.128/26', '10.64.60.192/26',
+  ])
+  let first = 0
+  for (const { cidr, stores } of STORE_BLOCKS) {
+    const subnets = storeSites.slice(first, first + stores).map((site) => site.subnet)
+    first += stores
+    expect(subnets).toEqual(subnets.map((_, k) => nthSlash26(cidr, k)))
+  }
 })

@@ -18,21 +18,21 @@ export const SOURCE_FILTER_OPTIONS: Array<{ value: SourceFilter; label: string }
 // 16 devices from all three sources. Thirteen follow the STATE-CITY-SITE-TYPE hostname pattern;
 // printer-3f-east, lab-switch-old and Mist-AP-guest-12 don't, so previews show "No match" rows.
 export const SAMPLE_DEVICES: SampleDevice[] = [
-  { hostname: 'TX-DAL-STR405-SW1', source: 'network-agent', ip: '10.64.12.10' },
-  { hostname: 'TX-DAL-STR405-UPS1', source: 'network-agent', ip: '10.64.12.20' },
+  { hostname: 'TX-DAL-STR405-SW1', source: 'network-agent', ip: '10.64.0.10' },
+  { hostname: 'TX-DAL-STR405-UPS1', source: 'network-agent', ip: '10.64.0.20' },
   { hostname: 'NY-NYC-HQ01-RTR1', source: 'network-agent', ip: '10.10.24.1' },
   { hostname: 'NY-NYC-HQ01-PH12', source: 'network-agent', ip: '10.10.25.112' },
   { hostname: 'TX-DAL-DC01-FW2', source: 'network-agent', ip: '10.10.0.2' },
   { hostname: 'NJ-SEC-DC02-SW14', source: 'network-agent', ip: '10.10.16.14' },
-  { hostname: 'GA-ATL-STR233-PDU1', source: 'network-agent', ip: '10.64.20.30' },
-  { hostname: 'OH-CLE-STR118-LTE1', source: 'network-agent', ip: '10.64.8.5' },
+  { hostname: 'GA-ATL-STR233-PDU1', source: 'network-agent', ip: '10.64.0.94' },
+  { hostname: 'OH-CLE-STR118-LTE1', source: 'network-agent', ip: '10.64.0.133' },
   { hostname: 'printer-3f-east', source: 'network-agent', ip: '10.10.26.40' },
   { hostname: 'lab-switch-old', source: 'network-agent', ip: '10.10.27.9' },
-  { hostname: 'CA-LAX-STR318-AP2', source: 'cisco-meraki', ip: '10.64.16.70' },
-  { hostname: 'FL-MIA-STR207-MX1', source: 'cisco-meraki', ip: '10.64.4.1' },
-  { hostname: 'IL-CHI-STR150-MS1', source: 'cisco-meraki', ip: '10.64.28.2' },
-  { hostname: 'WA-SEA-STR420-AP1', source: 'juniper-mist', ip: '10.64.24.66' },
-  { hostname: 'CO-DEN-STR377-AP3', source: 'juniper-mist', ip: '10.64.0.67' },
+  { hostname: 'CA-LAX-STR318-AP2', source: 'cisco-meraki', ip: '10.64.0.198' },
+  { hostname: 'FL-MIA-STR207-MX1', source: 'cisco-meraki', ip: '10.64.1.1' },
+  { hostname: 'IL-CHI-STR150-MS1', source: 'cisco-meraki', ip: '10.64.1.66' },
+  { hostname: 'WA-SEA-STR420-AP1', source: 'juniper-mist', ip: '10.64.1.130' },
+  { hostname: 'CO-DEN-STR377-AP3', source: 'juniper-mist', ip: '10.64.1.195' },
   { hostname: 'Mist-AP-guest-12', source: 'juniper-mist', ip: '10.64.60.90' },
 ]
 

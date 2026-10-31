@@ -14,6 +14,8 @@ export interface AcmeSite {
   code: string
   /** One device hostname at the site. Naming rules work out the site name from such hostnames. */
   hostnameExample: string
+  /** The address range the site's devices sit in: given for the HQ and data centers, a /26 per store. */
+  subnet: string
   /** Devices the Network Agent sees. */
   naDevices: number
   merakiDevices: number
@@ -47,6 +49,7 @@ interface SiteSeed {
   city: string
   code: string
   hostnameExample: string
+  subnet: string
   naDevices: number
   merakiDevices?: number
   mistDevices?: number
@@ -67,6 +70,7 @@ const HQ_AND_DATA_CENTERS: SiteSeed[] = [
     city: 'NYC',
     code: 'HQ01',
     hostnameExample: 'NY-NYC-HQ01-RTR1',
+    subnet: '10.10.24.0/22',
     naDevices: 640,
     merakiDevices: 12,
   },
@@ -76,6 +80,7 @@ const HQ_AND_DATA_CENTERS: SiteSeed[] = [
     city: 'DAL',
     code: 'DC01',
     hostnameExample: 'TX-DAL-DC01-FW2',
+    subnet: '10.10.0.0/20',
     naDevices: 1420,
   },
   {
@@ -84,6 +89,7 @@ const HQ_AND_DATA_CENTERS: SiteSeed[] = [
     city: 'SEC',
     code: 'DC02',
     hostnameExample: 'NJ-SEC-DC02-SW14',
+    subnet: '10.10.16.0/21',
     naDevices: 860,
   },
 ]
@@ -151,12 +157,28 @@ function storeDeviceCounts(): number[] {
   })
 }
 
+// The address `offset` places past the first address of a range, like 10.64.0.0 + 64 = 10.64.0.64.
+function addressAfter(cidr: string, offset: number): string {
+  const octets = cidr.split('/')[0].split('.').map(Number)
+  const address = octets.reduce((total, octet) => total * 256 + octet, 0) + offset
+  return [24, 16, 8, 0].map((shift) => Math.floor(address / 2 ** shift) % 256).join('.')
+}
+
+// The /26 (64 addresses) each store takes, in store order: a block's first store gets its first /26,
+// the next store the /26 after that, and so on. A /22 block holds 16 of them and a /24 holds 4.
+function storeSubnets(): string[] {
+  return STORE_BLOCKS.flatMap(({ cidr, stores }) =>
+    Array.from({ length: stores }, (_, k) => `${addressAfter(cidr, k * 64)}/26`),
+  )
+}
+
 // The last two stores kept factory-style hostnames, with fewer than three dash-separated parts,
 // so no naming rule can name them. Only the Network Agent has devices there.
 const UNNAMED_HOSTNAMES = ['kiosk7', 'lab_switch_02']
 
 function buildStores(): AcmeSite[] {
   const deviceCounts = storeDeviceCounts()
+  const subnets = storeSubnets()
   const seeds = [...SAMPLE_STORES, ...cycledStores(deviceCounts.length - SAMPLE_STORES.length)]
   const firstUnnamed = seeds.length - UNNAMED_HOSTNAMES.length
   return seeds.map((seed, i) => {
@@ -170,6 +192,7 @@ function buildStores(): AcmeSite[] {
       hostnameExample: unnamed
         ? UNNAMED_HOSTNAMES[i - firstUnnamed]
         : `${seed.state}-${seed.city}-${code}-SW1`,
+      subnet: subnets[i],
       naDevices: deviceCounts[i],
       merakiDevices: unnamed ? 0 : seed.merakiDevices,
       mistDevices: unnamed ? 0 : seed.mistDevices,
