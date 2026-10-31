@@ -8,7 +8,7 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | # | Phase | Plan file | Status | Last commit |
 |---|---|---|---|---|
 | 00 | Index plan | `2026-10-31-network-agent-00-index.md` | done | (this commit) |
-| 01 | Groundwork + Install | — | next | — |
+| 01 | Groundwork + Install | `2026-10-31-network-agent-01-groundwork.md` | in progress | — |
 | 02 | Step 2 What to monitor | — | todo | — |
 | 03 | Step 3 Discover | — | todo | — |
 | 04 | Step 4 Devices + Flow tabs | — | todo | — |
@@ -24,8 +24,9 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 ## Current phase
 
 - Phase: 01 Groundwork + Install
-- Task in progress: none (plan not yet written)
-- Next: write `2026-10-31-network-agent-01-groundwork.md` with superpowers:writing-plans
+- Plan written and committed (10 tasks).
+- Task in progress: Task 1 (Demo controls panel and manifest types)
+- Next: run tasks 1–10 with superpowers:subagent-driven-development
 
 ## Notes for resuming
 
