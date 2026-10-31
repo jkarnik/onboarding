@@ -9,13 +9,19 @@ import type {
 // Repairs saved Network Agent state when it loads.
 //
 // A save can come from an older version of the mocks or from a hand edit, so any field can hold
-// the wrong kind of value. Each field is checked on its own: one that is not valid takes its value
-// from `initial`, and the fields around it are kept. The store throws a whole save away if the
-// normalizer throws, so nothing here may throw on a bad value, and every check takes `unknown`.
+// the wrong kind of value. Each slice is repaired on its own, field by field: a field that is not
+// valid takes its value from `initial`, and the fields around it are kept. The store throws a
+// whole save away if the normalizer throws, so nothing here may throw on a bad value, and every
+// check takes `unknown`.
 //
 // Every later slice of the state adds its own `normalizeX` in this file, and
 // `normalizeNetworkAgent` calls it. A slice whose shape changes updates its normalizer in the same
 // commit, so a save from before the change still loads, with defaults where it needs them.
+//
+// A rule that spans slices, for example "a saved step past step 2 needs a passing step 2", can't be
+// checked by one slice's normalizer, because each only sees its own slice. Such a rule belongs in
+// `normalizeNetworkAgent`, after the slices are repaired, so that it works on values that are valid
+// already. Like every check here, it must leave a state that is already valid unchanged.
 //
 // What comes back is valid and JSON-safe. update() saves it and the next load runs it through here
 // again, so a state that is already valid has to come back from this file unchanged.

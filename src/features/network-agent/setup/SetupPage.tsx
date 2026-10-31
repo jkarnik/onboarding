@@ -42,8 +42,8 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
 }
 
 // The page at /network-agent/setup/:step: the progress indicator, then the view for that step.
-// The store hands back a saved step that is always a real one, so the redirects below always
-// lead to a real step and can't loop.
+// A saved step is repaired when it loads and every updater writes a real step, so the redirects
+// below always lead to a real step and can't loop.
 export function SetupPage() {
   const { step } = useParams()
   const navigate = useNavigate()

@@ -15,7 +15,8 @@ export function OverviewPage() {
   const state = useNetworkAgent()
   const navigate = useNavigate()
 
-  // The store only ever hands back a real step, so this redirect and the setup page's can't loop.
+  // A saved step is repaired when it loads and every updater writes a real step, so this redirect
+  // and the setup page's can't loop.
   if (state.status === 'setup') return <Navigate to={setupPath(state.currentStep)} replace />
   if (state.status === 'live') return <h1 style={{ marginTop: 0 }}>Network Agent</h1>
 
