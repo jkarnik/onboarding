@@ -53,6 +53,15 @@ test('shows the five running counts', () => {
   expect(countOf('Unrecognized')).toBe('70')
 })
 
+test('puts the five counts in the order a device passes them', () => {
+  discovering(30)
+  render(<DiscoveryProgress />)
+
+  // Each tile is a term over its value, so the terms read in the order the tiles sit.
+  const labels = screen.getAllByRole('term').map((term) => term.textContent)
+  expect(labels).toEqual(['IPs scanned', 'Responding', 'Reachable over SNMP', 'Identified', 'Unrecognized'])
+})
+
 test('lists the newest devices first', () => {
   discovering(30)
   render(<DiscoveryProgress />)
@@ -72,6 +81,20 @@ test('lists the newest devices first', () => {
   expect(cells[3]).not.toHaveStyle({ color: 'var(--amber)' })
 })
 
+test('heads the list Found so far while it runs and Found once it is done', () => {
+  discovering(30)
+  render(<DiscoveryProgress />)
+
+  const heading = (name: string) => screen.queryByRole('heading', { level: 3, name })
+  expect(heading('Found so far')).toBeInTheDocument()
+  expect(heading('Found')).not.toBeInTheDocument()
+
+  act(() => updateState(skipDiscovery))
+
+  expect(heading('Found')).toBeInTheDocument()
+  expect(heading('Found so far')).not.toBeInTheDocument()
+})
+
 test('marks a profile still being built', () => {
   // Only discovery ticks, so no draft has moved: the router's profile is still being built.
   discovering(22)
@@ -82,6 +105,44 @@ test('marks a profile still being built', () => {
     'CA-SFO-STR105-LTE1', '10.64.3.5', 'Northlink LTE-200', 'Building a profile automatically',
   ])
   expect(cells[3]).toHaveStyle({ color: 'var(--amber)' })
+})
+
+test('keeps every body cell on one line, with its full text in the title', () => {
+  // At tick 10 the newest row is a data-center PDU, whose name and vendor / model are among the
+  // longest in the sample: the kind of row that used to wrap onto two lines.
+  discovering(10)
+  render(<DiscoveryProgress />)
+
+  expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
+    'TX-DAL-DC01-PDU185', '10.10.9.39', 'Server Technology Switched PRO2 PDU', 'Server Technology PRO2 PDUs',
+  ])
+  for (const row of bodyRows()) {
+    for (const cell of cellsOf(row)) {
+      expect(cell).toHaveAttribute('title', cell.textContent ?? '')
+      expect(cell).toHaveStyle({ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' })
+    }
+  }
+})
+
+test('keeps the columns at the same widths however long the rows are', () => {
+  discovering(10)
+  render(<DiscoveryProgress />)
+
+  expect(devicesTable()).toHaveStyle({ tableLayout: 'fixed', fontSize: '13px' })
+  const widths = within(devicesTable()).getAllByRole('columnheader').map((column) => column.style.width)
+  expect(widths).toEqual(['30%', '16%', '27%', '27%'])
+})
+
+test('sets the numbers that tick in tabular figures so they do not shift', () => {
+  discovering(30)
+  render(<DiscoveryProgress />)
+
+  const tabular = { fontVariantNumeric: 'tabular-nums' }
+  for (const label of ['IPs scanned', 'Responding', 'Reachable over SNMP', 'Identified', 'Unrecognized']) {
+    expect(screen.getByText(label).nextElementSibling).toHaveStyle(tabular)
+  }
+  expect(screen.getByText('About 45 min left · 96 workers in use')).toHaveStyle(tabular)
+  expect(screen.getByText('4,935 devices')).toHaveStyle(tabular)
 })
 
 test('says Finished at the end', () => {

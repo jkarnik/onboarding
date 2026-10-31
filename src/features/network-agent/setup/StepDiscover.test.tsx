@@ -133,7 +133,7 @@ test('shows a scan that found nothing', async () => {
   expect(within(screen.getByRole('status')).getByText('Discovery finished: 0 devices')).toBeInTheDocument()
   expect(screen.getAllByRole('note')).toHaveLength(1)
   expect(screen.getByText(NOTHING_FOUND)).toBeInTheDocument()
-  expect(heading('Found so far')).toBeInTheDocument()
+  expect(heading('Found')).toBeInTheDocument()
 
   // Nothing found is still a finished discovery, so the customer can go on.
   await user.click(screen.getByRole('button', { name: CONTINUE }))

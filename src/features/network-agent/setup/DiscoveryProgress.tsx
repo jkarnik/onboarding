@@ -7,7 +7,16 @@ import { formatCount } from '../logic/targets'
 const NOTHING_YET = 'No devices found yet.'
 const NOTHING_ANSWERED = 'No devices answered in these ranges.'
 
-const COLUMNS = ['Name', 'IP', 'Vendor / model', 'Profile']
+// The widths are fixed, so the columns stay where they are however long the rows turn out to be.
+const COLUMNS = [
+  { name: 'Name', width: '30%' },
+  { name: 'IP', width: '16%' },
+  { name: 'Vendor / model', width: '27%' },
+  { name: 'Profile', width: '27%' },
+]
+
+// Every digit the same width, so a number that changes every tick does not shift what is beside it.
+const TABULAR: CSSProperties = { fontVariantNumeric: 'tabular-nums' }
 
 const CARD: CSSProperties = {
   padding: '16px 20px',
@@ -22,7 +31,7 @@ const TRACK: CSSProperties = {
 // The fill's width eases between ticks, so the bar glides instead of jumping.
 const FILL: CSSProperties = { height: '100%', background: 'var(--blue)', transition: 'width 0.4s' }
 
-const CAPTION: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }
+const CAPTION: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13, ...TABULAR }
 
 // Wide enough for "98,304 of 196,608" on one line: three tiles to a row in the main column, two on
 // the row under them, fewer on a narrow screen.
@@ -38,9 +47,9 @@ const TILE: CSSProperties = {
 
 const TILE_LABEL: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
 
-const TILE_VALUE: CSSProperties = { margin: '2px 0 0', fontSize: 18, fontWeight: 600 }
+const TILE_VALUE: CSSProperties = { margin: '2px 0 0', fontSize: 18, fontWeight: 600, ...TABULAR }
 
-// "Found so far" on the left, how many devices that is on the right.
+// The heading on the left, how many devices that is on the right.
 const LIST_HEADER: CSSProperties = {
   margin: '20px 0 8px', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 16,
 }
@@ -49,19 +58,25 @@ const HEADING: CSSProperties = { margin: 0, fontSize: 15 }
 
 const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
+const COUNT: CSSProperties = { ...MUTED, ...TABULAR }
+
 const TABLE_BOX: CSSProperties = {
   overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
-const TABLE: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 13 }
+const TABLE: CSSProperties = {
+  width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 13,
+}
 
 const HEAD_CELL: CSSProperties = {
   padding: '6px 10px', textAlign: 'left', fontWeight: 600,
   color: 'var(--muted)', background: 'var(--panel-2)',
 }
 
+// A body cell is one line. What does not fit ends in an ellipsis; the cell's title has all of it.
 const CELL: CSSProperties = {
   padding: '6px 10px', textAlign: 'left', verticalAlign: 'top', borderTop: '1px solid var(--border)',
+  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
 }
 
 // The overall bar. Its fill follows the fraction done, in whole percent, which is also what a
@@ -123,10 +138,12 @@ function DeviceRow({ device }: { device: FoundDevice }) {
   const building = device.profileName === BUILDING_PROFILE
   return (
     <tr>
-      <td style={CELL}>{device.hostname}</td>
-      <td style={CELL}>{device.ip}</td>
-      <td style={CELL}>{device.vendorModel}</td>
-      <td style={building ? { ...CELL, color: 'var(--amber)' } : CELL}>{device.profileName}</td>
+      <td style={CELL} title={device.hostname}>{device.hostname}</td>
+      <td style={CELL} title={device.ip}>{device.ip}</td>
+      <td style={CELL} title={device.vendorModel}>{device.vendorModel}</td>
+      <td style={building ? { ...CELL, color: 'var(--amber)' } : CELL} title={device.profileName}>
+        {device.profileName}
+      </td>
     </tr>
   )
 }
@@ -138,7 +155,9 @@ function DevicesTable({ devices }: { devices: FoundDevice[] }) {
       <table aria-label="Devices found" style={TABLE}>
         <thead>
           <tr>
-            {COLUMNS.map((name) => <th key={name} scope="col" style={HEAD_CELL}>{name}</th>)}
+            {COLUMNS.map(({ name, width }) => (
+              <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -149,15 +168,16 @@ function DevicesTable({ devices }: { devices: FoundDevice[] }) {
   )
 }
 
-// "Found so far" with the number of devices, then the newest ones. With none to list, one line says
-// why: the scan is still looking, or it ended and nothing in the ranges answered.
+// "Found so far" (just "Found" once the scan is done) with the number of devices, then the newest
+// ones. With none to list, one line says why: the scan is still looking, or it ended and nothing in
+// the ranges answered.
 function LiveList({ view, done }: { view: DiscoveryView; done: boolean }) {
-  const devices = `${formatCount(view.found)} ${view.found === 1 ? 'device' : 'devices'}`
+  const countLabel = `${formatCount(view.found)} ${view.found === 1 ? 'device' : 'devices'}`
   return (
     <>
       <div style={LIST_HEADER}>
-        <h3 style={HEADING}>Found so far</h3>
-        <span style={MUTED}>{devices}</span>
+        <h3 style={HEADING}>{done ? 'Found' : 'Found so far'}</h3>
+        <span style={COUNT}>{countLabel}</span>
       </div>
       {view.recent.length > 0 ? (
         <DevicesTable devices={view.recent} />
