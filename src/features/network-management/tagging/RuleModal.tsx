@@ -2,24 +2,22 @@ import { useState } from 'react'
 import { Modal } from '../../../components/ui/Modal'
 import { addRule, nmStore, updateRule } from '../data/networkManagementStore'
 import type { NewRule, NmRule } from '../types'
+import { CustomTagForm } from './CustomTagForm'
 import { RegexRuleForm } from './RegexRuleForm'
 
 type Kind = NmRule['kind']
 
-const CHOICES: Array<{ kind: Kind; title: string; description: string; enabled: boolean }> = [
+const CHOICES: Array<{ kind: Kind; title: string; description: string }> = [
   {
     kind: 'regex',
     title: 'Regex rule',
     description:
       'Turn hostname parts into tags, like TX-DAL-STR405-SW1 → state TX, city DAL, site STR405, type Switch.',
-    enabled: true,
   },
   {
     kind: 'custom',
     title: 'Custom tag',
     description: 'Add a tag to devices — picked, by source or by IP range — or to metrics.',
-    // Turned on once the custom tag form exists.
-    enabled: false,
   },
 ]
 
@@ -33,7 +31,6 @@ function KindChoice({
       type="button"
       aria-label={choice.title}
       aria-describedby={textId}
-      disabled={!choice.enabled}
       onClick={() => onChoose(choice.kind)}
       style={{
         textAlign: 'left',
@@ -42,8 +39,7 @@ function KindChoice({
         border: '1px solid var(--border)',
         borderRadius: 'var(--radius)',
         padding: 14,
-        cursor: choice.enabled ? 'pointer' : 'not-allowed',
-        opacity: choice.enabled ? 1 : 0.5,
+        cursor: 'pointer',
       }}
     >
       <strong style={{ display: 'block', marginBottom: 4 }}>{choice.title}</strong>
@@ -80,7 +76,11 @@ export function RuleModal({ editing, onClose }: { editing?: NmRule; onClose: () 
         />
       )}
       {kind === 'custom' && (
-        <p style={{ color: 'var(--muted)', margin: 0 }}>Editing custom tags is coming soon.</p>
+        <CustomTagForm
+          initial={editing?.kind === 'custom' ? editing : undefined}
+          onSave={save}
+          onCancel={onClose}
+        />
       )}
     </Modal>
   )

@@ -196,7 +196,7 @@ test('edits a rule in place', async () => {
   expect(rules[0]).toHaveProperty('valueMaps', { type: TYPE_CODES })
 })
 
-test('offers a regex rule and, not yet, a custom tag', async () => {
+test('offers a regex rule and a custom tag', async () => {
   const user = userEvent.setup()
   renderPage()
 
@@ -209,11 +209,18 @@ test('offers a regex rule and, not yet, a custom tag', async () => {
       'Turn hostname parts into tags, like TX-DAL-STR405-SW1 → state TX, city DAL, site STR405, type Switch.',
     ),
   ).toBeInTheDocument()
-  expect(within(dialog).getByRole('button', { name: 'Custom tag' })).toBeDisabled()
+  expect(within(dialog).getByRole('button', { name: 'Custom tag' })).toBeEnabled()
   expect(
     within(dialog).getByText('Add a tag to devices — picked, by source or by IP range — or to metrics.'),
   ).toBeInTheDocument()
   expect(within(dialog).queryByLabelText('Rule name')).not.toBeInTheDocument()
+
+  await user.click(within(dialog).getByRole('button', { name: 'Custom tag' }))
+
+  expect(within(dialog).getByLabelText('Rule name')).toBeInTheDocument()
+  expect(within(dialog).getByLabelText('Tag key')).toBeInTheDocument()
+  expect(within(dialog).getByRole('button', { name: 'Save tag' })).toBeInTheDocument()
+  expect(within(dialog).queryByRole('button', { name: 'Regex rule' })).not.toBeInTheDocument()
 })
 
 test('the empty state opens the same modal', async () => {
@@ -271,13 +278,84 @@ test('edits one rule without touching the other', async () => {
   expect(rules[0]).toHaveProperty('valueMaps.type.MS', 'Switch')
 })
 
-test('says that editing a custom tag is coming soon', async () => {
+test('adds a custom tag', async () => {
   const user = userEvent.setup()
   renderPage()
+
+  await clickAddRule(user)
+  const dialog = screen.getByRole('dialog', { name: 'Add tagging rule' })
+  await user.click(within(dialog).getByRole('button', { name: 'Custom tag' }))
+  await user.type(within(dialog).getByLabelText('Rule name'), 'Meraki gear owned by NetOps')
+  await user.selectOptions(within(dialog).getByLabelText('Apply to devices from'), 'Cisco Meraki only')
+  await user.type(within(dialog).getByLabelText('Tag key'), 'owner')
+  await user.type(within(dialog).getByLabelText('Tag value'), 'netops')
+  await user.click(within(dialog).getByRole('radio', { name: 'Devices' }))
+  await user.selectOptions(within(dialog).getByLabelText('Choose devices'), 'All devices in these sources')
+  await user.click(within(dialog).getByRole('button', { name: 'Save tag' }))
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByText('Meraki gear owned by NetOps')).toBeInTheDocument()
+  expect(screen.getByText('owner = netops · All devices from Cisco Meraki')).toBeInTheDocument()
+  expect(screen.getByText('Applies to 3 devices')).toBeInTheDocument()
+  const { rules } = nmStore.get()
+  expect(rules.map((rule) => rule.id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+  expect(rules[2]).toStrictEqual({
+    id: 'rule-3',
+    kind: 'custom',
+    name: 'Meraki gear owned by NetOps',
+    source: 'cisco-meraki',
+    key: 'owner',
+    value: 'netops',
+    target: { kind: 'devices', by: 'source' },
+  })
+})
+
+test('edits the sample custom tag', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  const before = JSON.stringify(SAMPLE_RULES)
+
+  await user.click(screen.getByRole('button', { name: `Edit ${CUSTOM_NAME}` }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit rule' })
+  expect(within(dialog).getByLabelText('Rule name')).toHaveValue(CUSTOM_NAME)
+  expect(within(dialog).getByLabelText('Tag key')).toHaveValue('owner')
+  expect(within(dialog).getByLabelText('Tag value')).toHaveValue('optics-team')
+  expect(within(dialog).getByRole('radio', { name: 'Metrics' })).toBeChecked()
+  expect(within(dialog).getByRole('checkbox', { name: 'Optic receive power' })).toBeChecked()
+  expect(within(dialog).getByRole('checkbox', { name: 'Optic transmit power' })).toBeChecked()
+  expect(within(dialog).getByRole('checkbox', { name: 'Optic laser bias current' })).not.toBeChecked()
+
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Optic laser bias current' }))
+  await user.clear(within(dialog).getByLabelText('Tag value'))
+  await user.type(within(dialog).getByLabelText('Tag value'), 'netops')
+  await user.click(within(dialog).getByRole('button', { name: 'Save tag' }))
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'owner = netops · Metrics: Optic receive power, Optic transmit power, Optic laser bias current',
+    ),
+  ).toBeInTheDocument()
+  const { rules } = nmStore.get()
+  expect(rules.map((rule) => rule.id)).toEqual(['rule-1', 'rule-2'])
+  expect(rules[0]).toEqual(SAMPLE_RULES[0])
+  expect(rules[1]).toMatchObject({ id: 'rule-2', kind: 'custom', name: CUSTOM_NAME, value: 'netops' })
+  expect(JSON.stringify(SAMPLE_RULES)).toBe(before) // the shared sample rules are not edited in place
+})
+
+// jsdom has no layout, so the other card's Edit button can still be clicked while the modal is open.
+test("switching to another card's Edit opens that rule's form, not the first one's", async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(screen.getByRole('button', { name: `Edit ${REGEX_NAME}` }))
+  const regexDialog = screen.getByRole('dialog', { name: 'Edit rule' })
+  await user.type(within(regexDialog).getByLabelText('Rule name'), ' (draft)')
 
   await user.click(screen.getByRole('button', { name: `Edit ${CUSTOM_NAME}` }))
 
   const dialog = screen.getByRole('dialog', { name: 'Edit rule' })
-  expect(within(dialog).getByText('Editing custom tags is coming soon.')).toBeInTheDocument()
-  expect(within(dialog).queryByRole('button', { name: 'Save rule' })).not.toBeInTheDocument()
+  expect(within(dialog).getByLabelText('Rule name')).toHaveValue(CUSTOM_NAME)
+  expect(within(dialog).getByLabelText('Tag key')).toHaveValue('owner')
+  await user.click(within(dialog).getByRole('button', { name: 'Save tag' }))
+  expect(nmStore.get().rules).toEqual(SAMPLE_RULES) // the first rule's draft name was never saved
 })

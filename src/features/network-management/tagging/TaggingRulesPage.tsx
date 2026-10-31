@@ -54,7 +54,10 @@ export function TaggingRulesPage() {
           ))}
         </ul>
       )}
-      {modal && <RuleModal editing={modal.editing} onClose={() => setModal(null)} />}
+      {/* The key makes the modal start over for each rule, so one rule's form is never saved onto another. */}
+      {modal && (
+        <RuleModal key={modal.editing?.id ?? 'new'} editing={modal.editing} onClose={() => setModal(null)} />
+      )}
     </div>
   )
 }
