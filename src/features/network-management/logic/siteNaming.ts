@@ -77,8 +77,12 @@ export function previewNaming(
 }
 
 // "121 sites named by the rule · 2 need a name". A count of one reads "1 site" and "1 needs a name".
-export function namingSummary(named: number, unnamed: number): string {
+// A renamed site has a name of its own, so it is in neither count: the caller leaves it out of
+// `named` and `unnamed` and passes how many there are as `renamed`. The line ends with
+// "· 2 renamed" only when some site was renamed.
+export function namingSummary(named: number, unnamed: number, renamed = 0): string {
   const sites = named === 1 ? '1 site' : `${named} sites`
   const need = unnamed === 1 ? '1 needs a name' : `${unnamed} need a name`
-  return `${sites} named by the rule · ${need}`
+  const summary = `${sites} named by the rule · ${need}`
+  return renamed > 0 ? `${summary} · ${renamed} renamed` : summary
 }

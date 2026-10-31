@@ -190,11 +190,20 @@ function NamePreview({ rule, paused }: { rule: NamingRule; paused: boolean }) {
   )
 }
 
+// What the summary counts. A renamed site has a name of its own, so the rule has nothing to do for
+// it: it is neither named by the rule nor in need of a name, and is counted as renamed. The test is
+// the one the sites list uses, so a blank rename left in a saved state counts as no rename.
+function summaryCounts(rule: NamingRule, renames: Record<string, string>) {
+  const ruled = ACME_SITES.filter((site) => !renames[site.id])
+  const { named, unnamed } = previewNaming(rule, ruled)
+  return { named, unnamed, renamed: ACME_SITES.length - ruled.length }
+}
+
 // How sites are named: by parts of the hostname or by a pattern, with a live preview. The boxes
 // edit a draft. A draft that works is saved at once, so the sites list follows every keystroke. One
 // with a problem is not saved: its message shows, the preview pauses and the sites keep their names.
 export function NamingRuleEditor() {
-  const saved = useNetworkManagement().naming
+  const { naming: saved, renames } = useNetworkManagement()
   const headingId = useId()
   // `spare` holds the other mode's boxes, so switching back finds what was typed there.
   const [draft, setDraft] = useState<NamingRule>(saved)
@@ -212,7 +221,8 @@ export function NamingRuleEditor() {
   }
 
   // The preview and the summary describe the saved rule: it is the draft whenever the draft works.
-  const { named, unnamed } = previewNaming(saved, ACME_SITES)
+  // The preview shows what the rule does to its example hostnames, so renames don't change it.
+  const { named, unnamed, renamed } = summaryCounts(saved, renames)
 
   return (
     <section aria-labelledby={headingId} style={panelStyle}>
@@ -230,7 +240,7 @@ export function NamingRuleEditor() {
         />
       )}
       <NamePreview rule={saved} paused={problem !== null} />
-      <p style={{ margin: '12px 0 0', fontWeight: 600 }}>{namingSummary(named, unnamed)}</p>
+      <p style={{ margin: '12px 0 0', fontWeight: 600 }}>{namingSummary(named, unnamed, renamed)}</p>
     </section>
   )
 }

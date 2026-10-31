@@ -1,10 +1,11 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
+import { ACME_SITES } from '../../../sample/acmeRetail'
 import { nmStore } from '../data/networkManagementStore'
-import { DEFAULT_NAMING_PATTERN } from '../logic/siteNaming'
+import { DEFAULT_NAMING_PATTERN, DEFAULT_NAMING_RULE, siteNameFromHostname } from '../logic/siteNaming'
 import type { NamingRule } from '../logic/siteNaming'
-import { setNamingRule } from '../logic/topology'
+import { renameSite, setNamingRule } from '../logic/topology'
 import { NamingRuleEditor } from './NamingRuleEditor'
 
 beforeEach(() => localStorage.clear())
@@ -194,4 +195,57 @@ test('opens with the rule that is saved', () => {
   render(<NamingRuleEditor />)
   expect(modeRadio('Regex pattern')).toBeChecked()
   expect(patternField()).toHaveValue('^([A-Z]{2})')
+})
+
+// The two sample sites no rule can name, and the id of the HQ, which the rule does name.
+const UNNAMED_SITES = ACME_SITES.filter(
+  (site) => siteNameFromHostname(DEFAULT_NAMING_RULE, site.hostnameExample) === null,
+)
+const HQ_ID = ACME_SITES[0].id
+
+// The customer names a site, as the sites list does it. A blank name takes the rename away.
+const rename = (id: string, name: string) => act(() => nmStore.update((s) => renameSite(s, id, name)))
+
+test('naming both sites that needed a name counts them as renamed', () => {
+  render(<NamingRuleEditor />)
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+
+  // A renamed site has a name of its own, so it no longer needs one.
+  rename(UNNAMED_SITES[0].id, 'Kiosk store')
+  expect(screen.getByText('121 sites named by the rule · 1 needs a name · 1 renamed')).toBeInTheDocument()
+  rename(UNNAMED_SITES[1].id, 'Lab store')
+  expect(screen.getByText('121 sites named by the rule · 0 need a name · 2 renamed')).toBeInTheDocument()
+  expect(screen.queryByText(SPEC_SUMMARY)).not.toBeInTheDocument()
+})
+
+test("renaming a site the rule names takes it out of the rule's count", () => {
+  render(<NamingRuleEditor />)
+
+  rename(HQ_ID, 'Headquarters')
+  expect(screen.getByText('120 sites named by the rule · 2 need a name · 1 renamed')).toBeInTheDocument()
+
+  // A blank name takes the rename away, and the rule names the site again.
+  rename(HQ_ID, '')
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+})
+
+test('a renamed site stays out of both counts when the rule changes', async () => {
+  const user = userEvent.setup()
+  rename(HQ_ID, 'Headquarters')
+  rename(UNNAMED_SITES[0].id, 'Kiosk store')
+  render(<NamingRuleEditor />)
+  expect(screen.getByText('120 sites named by the rule · 1 needs a name · 2 renamed')).toBeInTheDocument()
+
+  // No hostname has five parts, so the rule names none of the 121 sites that are not renamed.
+  await enterNumber(user, toBox(), '5')
+  expect(screen.getByText('0 sites named by the rule · 121 need a name · 2 renamed')).toBeInTheDocument()
+})
+
+test('the preview shows what the rule does, whatever has been renamed', () => {
+  rename(HQ_ID, 'Headquarters')
+  rename(UNNAMED_SITES[0].id, 'Kiosk store')
+  render(<NamingRuleEditor />)
+
+  expect(previewRows()[0]).toEqual(['NY-NYC-HQ01-RTR1', 'NY-NYC-HQ01', '652'])
+  expect(previewNames().filter((name) => name === NEEDS_A_NAME)).toHaveLength(2)
 })

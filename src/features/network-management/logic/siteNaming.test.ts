@@ -157,3 +157,15 @@ test('the summary reads right for one site and for none', () => {
   expect(namingSummary(1, 2)).toBe('1 site named by the rule · 2 need a name')
   expect(namingSummary(0, 0)).toBe('0 sites named by the rule · 0 need a name')
 })
+
+test('the summary adds how many sites were renamed, only when some were', () => {
+  // Naming both sites that needed a name: nothing is left for the rule to name or to be missing.
+  expect(namingSummary(121, 0, 2)).toBe('121 sites named by the rule · 0 need a name · 2 renamed')
+  expect(namingSummary(120, 2, 1)).toBe('120 sites named by the rule · 2 need a name · 1 renamed')
+  expect(namingSummary(1, 1, 1)).toBe('1 site named by the rule · 1 needs a name · 1 renamed')
+})
+
+test('the summary reads as before when nothing was renamed', () => {
+  expect(namingSummary(121, 2, 0)).toBe('121 sites named by the rule · 2 need a name')
+  expect(namingSummary(121, 2)).toBe(namingSummary(121, 2, 0))
+})
