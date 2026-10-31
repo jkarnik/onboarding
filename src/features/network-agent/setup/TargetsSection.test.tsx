@@ -100,8 +100,15 @@ test('says there are no addresses yet until something valid is typed', async () 
   // A line that can't be read adds nothing to scan.
   await enter(user, targetsBox(), 'banana')
   expect(screen.getByText('No addresses yet')).toBeInTheDocument()
+  expect(screen.queryByText('Nothing left to scan')).not.toBeInTheDocument()
 
+  // Neither does a never-scan list with no addresses for it to take off.
   await user.clear(targetsBox())
+  await enter(user, neverScanBox(), '10.10.5.0/24')
+  expect(screen.getByText('No addresses yet')).toBeInTheDocument()
+  expect(screen.queryByText('Nothing left to scan')).not.toBeInTheDocument()
+
+  await user.clear(neverScanBox())
   await enter(user, targetsBox(), '10.10.5.20')
   expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
   expect(screen.getByText('1 IP to scan · Discovery ≈1 min')).toBeInTheDocument()
@@ -143,8 +150,16 @@ test('says so when never-scan takes off every address', async () => {
   await enter(user, targetsBox(), '10.10.5.0/24')
   await enter(user, neverScanBox(), '10.10.5.0/24')
 
-  expect(screen.getByText('No addresses yet')).toBeInTheDocument()
+  // Addresses were listed, so this is not "No addresses yet": the list took them all off.
+  expect(screen.getByText('Nothing left to scan')).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
+  expect(screen.queryByText(/IPs? to scan/)).not.toBeInTheDocument()
   expect(screen.getByText('Never scan skips 256 IPs')).toBeInTheDocument()
+
+  // Taking the never-scan list away brings the addresses back.
+  await user.clear(neverScanBox())
+  expect(screen.queryByText('Nothing left to scan')).not.toBeInTheDocument()
+  expect(screen.getByText('256 IPs to scan · Discovery ≈1 min')).toBeInTheDocument()
 })
 
 test('says "1 IP" when never-scan takes off one address', async () => {

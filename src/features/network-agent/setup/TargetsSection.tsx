@@ -80,7 +80,10 @@ export function TargetsSection() {
       />
       <ProblemList problems={excluded.problems} />
       {ipCount === 0 ? (
-        <p style={{ margin: '12px 0 0', color: 'var(--muted)' }}>No addresses yet</p>
+        // With addresses listed, it is the never-scan list that left none, not a box still empty.
+        <p style={{ margin: '12px 0 0', color: 'var(--muted)' }}>
+          {entries.length > 0 ? 'Nothing left to scan' : 'No addresses yet'}
+        </p>
       ) : (
         <p style={{ margin: '12px 0 0' }}>{`${ips(ipCount)} to scan · Discovery ${estimate}`}</p>
       )}
