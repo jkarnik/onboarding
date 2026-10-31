@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
 import { ACME_SITES } from '../../../sample/acmeRetail'
@@ -18,6 +18,17 @@ const NEEDS_A_NAME = 'Needs a name'
 
 const DEFAULT_PARTS: NamingRule = { mode: 'parts', from: 1, to: 3, separator: '-' }
 const DEFAULT_REGEX: NamingRule = { mode: 'regex', pattern: DEFAULT_NAMING_PATTERN }
+
+// The editor starts folded to one row, with a button that opens it and then reads "Done".
+const editButton = () => screen.getByRole('button', { name: 'Edit naming rule' })
+const doneButton = () => screen.getByRole('button', { name: 'Done' })
+
+// Renders the editor and opens it, so the boxes and the preview are there to work with.
+function renderOpen() {
+  const view = render(<NamingRuleEditor />)
+  fireEvent.click(editButton())
+  return view
+}
 
 const fromBox = () => screen.getByLabelText('From part')
 const toBox = () => screen.getByLabelText('To part')
@@ -51,7 +62,7 @@ const previewRows = (): string[][] =>
 const previewNames = () => previewRows().map(([, name]) => name)
 
 test('shows the default rule and the spec summary', () => {
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Site names' })).toBeInTheDocument()
   expect(modeRadio('Hostname parts')).toBeChecked()
@@ -68,7 +79,7 @@ test('shows the default rule and the spec summary', () => {
 })
 
 test('previews the first five sites and the two that need a name', () => {
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   const headers = within(previewTable()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual(['Example hostname', 'Site name', 'Devices'])
@@ -85,7 +96,7 @@ test('previews the first five sites and the two that need a name', () => {
 
 test('changing parts updates names live', async () => {
   const user = userEvent.setup()
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   // Parts 1 to 2 keep the first two parts: TX-DAL-DC01-FW2 is the site TX-DAL.
   await enterNumber(user, toBox(), '2')
@@ -104,7 +115,7 @@ test('changing parts updates names live', async () => {
 
 test('an invalid regex shows an error and keeps the saved rule', async () => {
   const user = userEvent.setup()
-  render(<NamingRuleEditor />)
+  renderOpen()
   await user.click(modeRadio('Regex pattern'))
   expect(savedRule()).toEqual(DEFAULT_REGEX)
 
@@ -126,7 +137,7 @@ test('an invalid regex shows an error and keeps the saved rule', async () => {
 
 test('switching to regex keeps 121 named', async () => {
   const user = userEvent.setup()
-  render(<NamingRuleEditor />)
+  renderOpen()
   const namesBefore = previewNames()
 
   await user.click(modeRadio('Regex pattern'))
@@ -141,7 +152,7 @@ test('switching to regex keeps 121 named', async () => {
 
 test('a parts rule with a problem shows a message and is not saved', async () => {
   const user = userEvent.setup()
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   // Parts run in order, from the lower number to the higher one.
   await enterNumber(user, fromBox(), '4')
@@ -169,7 +180,7 @@ test('a parts rule with a problem shows a message and is not saved', async () =>
 
 test('keeps what was typed in each mode when switching back and forth', async () => {
   const user = userEvent.setup()
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   await enterNumber(user, toBox(), '2')
   await user.click(modeRadio('Regex pattern'))
@@ -186,13 +197,13 @@ test('keeps what was typed in each mode when switching back and forth', async ()
 
 test('opens with the rule that is saved', () => {
   nmStore.update((s) => setNamingRule(s, { mode: 'parts', from: 2, to: 3, separator: '_' }))
-  const parts = render(<NamingRuleEditor />)
+  const parts = renderOpen()
   expect(modeRadio('Hostname parts')).toBeChecked()
   expect([fromBox(), toBox(), separatorBox()].map((box) => (box as HTMLInputElement).value)).toEqual(['2', '3', '_'])
   parts.unmount()
 
   nmStore.update((s) => setNamingRule(s, { mode: 'regex', pattern: '^([A-Z]{2})' }))
-  render(<NamingRuleEditor />)
+  renderOpen()
   expect(modeRadio('Regex pattern')).toBeChecked()
   expect(patternField()).toHaveValue('^([A-Z]{2})')
 })
@@ -233,7 +244,7 @@ test('a renamed site stays out of both counts when the rule changes', async () =
   const user = userEvent.setup()
   rename(HQ_ID, 'Headquarters')
   rename(UNNAMED_SITES[0].id, 'Kiosk store')
-  render(<NamingRuleEditor />)
+  renderOpen()
   expect(screen.getByText('120 sites named by the rule · 1 needs a name · 2 renamed')).toBeInTheDocument()
 
   // No hostname has five parts, so the rule names none of the 121 sites that are not renamed.
@@ -248,7 +259,7 @@ const previewRow = (hostname: string) =>
 test('the preview shows a renamed site by its saved name, with a muted Renamed note', () => {
   rename(HQ_ID, 'Headquarters')
   rename(UNNAMED_SITES[0].id, 'Kiosk store')
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   // The saved name stands in for whatever the rule would give: a name, or "Needs a name".
   const hq = previewRow('NY-NYC-HQ01-RTR1')
@@ -269,7 +280,7 @@ test('the preview shows a renamed site by its saved name, with a muted Renamed n
 test('the preview stops asking for names once both sites have one, as the summary does', () => {
   rename(UNNAMED_SITES[0].id, 'Kiosk store')
   rename(UNNAMED_SITES[1].id, 'Lab store')
-  render(<NamingRuleEditor />)
+  renderOpen()
 
   expect(screen.getByText('121 sites named by the rule · 0 need a name · 2 renamed')).toBeInTheDocument()
   expect(within(previewTable()).queryByText(NEEDS_A_NAME)).not.toBeInTheDocument()
@@ -279,7 +290,7 @@ test('the preview stops asking for names once both sites have one, as the summar
 
 test('the preview follows renames as they are made and cleared', async () => {
   const user = userEvent.setup()
-  render(<NamingRuleEditor />)
+  renderOpen()
   expect(previewRows()[5]).toEqual(['kiosk7', NEEDS_A_NAME, '58'])
 
   rename(UNNAMED_SITES[0].id, 'Kiosk store')
@@ -295,4 +306,61 @@ test('the preview follows renames as they are made and cleared', async () => {
   rename(UNNAMED_SITES[0].id, '')
   expect(previewRows()[5]).toEqual(['kiosk7', NEEDS_A_NAME, '58'])
   expect(within(previewTable()).getAllByText('Renamed')).toHaveLength(1)
+})
+
+test('starts folded to one row: the heading, the summary and an Edit naming rule button', () => {
+  render(<NamingRuleEditor />)
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Site names' })
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+  expect(editButton()).toHaveAttribute('aria-expanded', 'false')
+  // The three share one row.
+  expect(screen.getByText(SPEC_SUMMARY).parentElement).toBe(heading.parentElement)
+  expect(editButton().parentElement).toBe(heading.parentElement)
+  // Nothing of the editor itself shows: no method choice, no boxes, no preview.
+  expect(screen.queryByRole('radiogroup', { name: 'Naming method' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('From part')).not.toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument()
+})
+
+test('Edit naming rule opens the editor and the button reads Done, which folds it again', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+
+  await user.click(editButton())
+  expect(doneButton()).toHaveAttribute('aria-expanded', 'true')
+  expect(screen.queryByRole('button', { name: 'Edit naming rule' })).not.toBeInTheDocument()
+  expect(screen.getByRole('radiogroup', { name: 'Naming method' })).toBeInTheDocument()
+  expect(fromBox()).toHaveValue(1)
+  expect(previewTable()).toBeInTheDocument()
+  // The summary stays in the one row above the editor, and is not repeated below it.
+  expect(screen.getAllByText(SPEC_SUMMARY)).toHaveLength(1)
+
+  await user.click(doneButton())
+  expect(editButton()).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByLabelText('From part')).not.toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+})
+
+test('the summary follows the rule while the editor is open and after Done, and the boxes keep their values', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+  await user.click(editButton())
+  await enterNumber(user, toBox(), '5')
+  expect(screen.getByText('0 sites named by the rule · 123 need a name')).toBeInTheDocument()
+
+  await user.click(doneButton())
+  expect(screen.getByText('0 sites named by the rule · 123 need a name')).toBeInTheDocument()
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 5, separator: '-' })
+
+  await user.click(editButton())
+  expect(toBox()).toHaveValue(5)
+})
+
+test('the number boxes use the dark color scheme, so their spinners match the page', () => {
+  renderOpen()
+  expect(fromBox().style.colorScheme).toBe('dark')
+  expect(toBox().style.colorScheme).toBe('dark')
 })

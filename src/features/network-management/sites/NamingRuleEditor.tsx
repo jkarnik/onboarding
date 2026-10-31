@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import { nmStore, useNetworkManagement } from '../data/networkManagementStore'
@@ -41,6 +42,10 @@ const panelStyle: CSSProperties = {
   padding: '12px 16px',
   marginTop: 20,
 }
+
+// The folded editor is this one row: the heading, the summary and the button. The summary takes the
+// room left over, which pushes the button to the right edge. The row wraps when the window is narrow.
+const rowStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' }
 
 // The small boxes of the parts sentence look like the text fields, only narrower. A box turns red
 // while the rule has a problem, like a text field with an error.
@@ -107,6 +112,7 @@ function PartsSentence({
   const problemId = useId()
   const invalid = problem !== null
   const describedBy = invalid ? problemId : undefined
+  // The dark color scheme gives the number box's spinner the page's dark look, not a light one.
   const partBox = (label: string, part: number, change: (part: number) => PartsRule) => (
     <input
       type="number"
@@ -117,7 +123,7 @@ function PartsSentence({
       aria-describedby={describedBy}
       value={Number.isNaN(part) ? '' : part}
       onChange={(e) => onChange(change(toPartNumber(e.target.value)))}
-      style={boxStyle(invalid, 64)}
+      style={{ ...boxStyle(invalid, 64), colorScheme: 'dark' }}
     />
   )
 
@@ -218,12 +224,16 @@ function summaryCounts(rule: NamingRule, renames: Record<string, string>) {
   return { named, unnamed, renamed: ACME_SITES.length - ruled.length }
 }
 
-// How sites are named: by parts of the hostname or by a pattern, with a live preview. The boxes
-// edit a draft. A draft that works is saved at once, so the sites list follows every keystroke. One
-// with a problem is not saved: its message shows, the preview pauses and the sites keep their names.
+// How sites are named: by parts of the hostname or by a pattern, with a live preview. It starts
+// folded to one row (the heading, the summary and a button), so the status strip and the sites list
+// stay on screen together; the button opens the rest and then reads Done. The boxes edit a draft. A
+// draft that works is saved at once, so the sites list follows every keystroke. One with a problem
+// is not saved: its message shows, the preview pauses and the sites keep their names. The draft
+// stays while the editor is folded.
 export function NamingRuleEditor() {
   const { naming: saved, renames } = useNetworkManagement()
   const headingId = useId()
+  const [open, setOpen] = useState(false)
   // `spare` holds the other mode's boxes, so switching back finds what was typed there.
   const [draft, setDraft] = useState<NamingRule>(saved)
   const [spare, setSpare] = useState<NamingRule>(() => startingRule(saved.mode === 'parts' ? 'regex' : 'parts'))
@@ -245,21 +255,30 @@ export function NamingRuleEditor() {
 
   return (
     <section aria-labelledby={headingId} style={panelStyle}>
-      <h2 id={headingId} style={{ margin: '0 0 12px', fontSize: 16 }}>Site names</h2>
-      <ModeRadios mode={draft.mode} onSelect={switchMode} />
-      {draft.mode === 'parts' ? (
-        <PartsSentence rule={draft} problem={problem} onChange={edit} />
-      ) : (
-        <TextField
-          label="Pattern"
-          value={draft.pattern}
-          onChange={(pattern) => edit({ mode: 'regex', pattern })}
-          placeholder={DEFAULT_NAMING_PATTERN}
-          error={problem ?? undefined}
-        />
+      <div style={rowStyle}>
+        <h2 id={headingId} style={{ margin: 0, fontSize: 16 }}>Site names</h2>
+        <p style={{ margin: 0, flex: '1 1 auto', fontWeight: 600 }}>{namingSummary(named, unnamed, renamed)}</p>
+        <Button variant="ghost" aria-expanded={open} onClick={() => setOpen((wasOpen) => !wasOpen)}>
+          {open ? 'Done' : 'Edit naming rule'}
+        </Button>
+      </div>
+      {open && (
+        <div style={{ marginTop: 12 }}>
+          <ModeRadios mode={draft.mode} onSelect={switchMode} />
+          {draft.mode === 'parts' ? (
+            <PartsSentence rule={draft} problem={problem} onChange={edit} />
+          ) : (
+            <TextField
+              label="Pattern"
+              value={draft.pattern}
+              onChange={(pattern) => edit({ mode: 'regex', pattern })}
+              placeholder={DEFAULT_NAMING_PATTERN}
+              error={problem ?? undefined}
+            />
+          )}
+          <NamePreview rule={saved} renames={renames} paused={problem !== null} />
+        </div>
       )}
-      <NamePreview rule={saved} renames={renames} paused={problem !== null} />
-      <p style={{ margin: '12px 0 0', fontWeight: 600 }}>{namingSummary(named, unnamed, renamed)}</p>
     </section>
   )
 }

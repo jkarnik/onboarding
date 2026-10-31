@@ -184,10 +184,32 @@ test('shows the site names editor above the sites list, and not before the first
 
   finishRun()
   renderPage()
+  const strip = screen.getByText('Last run: just now')
   const editor = screen.getByRole('heading', { level: 2, name: 'Site names' })
   const list = screen.getByRole('region', { name: 'Sites list' })
+  expect(strip.compareDocumentPosition(editor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(editor.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(screen.getByText('121 sites named by the rule · 2 need a name')).toBeInTheDocument()
+})
+
+test('folds the site names editor to one row, so the status strip and the list stay together', async () => {
+  const user = userEvent.setup()
+  finishRun()
+  renderPage()
+
+  // One row: the heading, the summary and a button. The boxes and the preview are not on the page.
+  const open = screen.getByRole('button', { name: 'Edit naming rule' })
+  expect(open).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByLabelText('To part')).not.toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Site name preview' })).not.toBeInTheDocument()
+
+  // Opening it puts the editor between the strip and the list, and Done folds it away again.
+  await user.click(open)
+  expect(screen.getByRole('table', { name: 'Site name preview' })).toBeInTheDocument()
+  expect(screen.getByLabelText('To part')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  expect(screen.queryByRole('table', { name: 'Site name preview' })).not.toBeInTheDocument()
+  expect(sitesList().getAllByRole('row')).toHaveLength(1 + 123)
 })
 
 test('a new naming rule renames the sites in the list, and a rule with a problem keeps the names', async () => {
@@ -196,6 +218,7 @@ test('a new naming rule renames the sites in the list, and a rule with a problem
   renderPage()
   const firstSiteName = () => within(sitesList().getAllByRole('row')[1]).getAllByRole('cell')[0].textContent
   expect(firstSiteName()).toBe('NY-NYC-HQ01')
+  await user.click(screen.getByRole('button', { name: 'Edit naming rule' }))
 
   // Parts 1 to 2 name the HQ site NY-NYC.
   await user.clear(screen.getByLabelText('To part'))
