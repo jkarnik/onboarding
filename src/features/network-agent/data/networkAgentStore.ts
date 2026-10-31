@@ -21,6 +21,15 @@ export function initialState(): NetworkAgentState {
       },
       clockRechecked: false,
     },
+    monitor: {
+      targetsText: '',
+      neverScanText: '',
+      credentials: [],
+      nextCredentialSeq: 1,
+      flow: false,
+      syslog: false,
+      extraFlowListener: false,
+    },
   }
 }
 

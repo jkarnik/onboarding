@@ -3,8 +3,12 @@ import { act, renderHook } from '@testing-library/react'
 import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, subscribe, updateState, useNetworkAgent,
 } from './networkAgentStore'
-import { ACCOUNTS, FIRST_MACHINE, MASKED_JOIN_TOKEN, installCommand } from './sampleData'
-import type { NetworkAgentState } from '../types'
+import {
+  ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, LISTENER_IP, MASKED_JOIN_TOKEN, SAMPLE_CREDENTIALS,
+  SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+} from './sampleData'
+import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem } from '../logic/credentials'
+import type { MonitorState, NetworkAgentState } from '../types'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -13,7 +17,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending', () => {
+test('initialState is empty, on the install step, with every check pending and nothing to monitor', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -25,6 +29,15 @@ test('initialState is empty, on the install step, with every check pending', () 
         ports: 'pending', resources: 'pending', clock: 'pending',
       },
       clockRechecked: false,
+    },
+    monitor: {
+      targetsText: '',
+      neverScanText: '',
+      credentials: [],
+      nextCredentialSeq: 1,
+      flow: false,
+      syslog: false,
+      extraFlowListener: false,
     },
   })
 })
@@ -123,6 +136,7 @@ test('repairs a bad field without touching the good ones around it', () => {
       preflight: { ...initialState().install.preflight, docker: 'pass' },
       clockRechecked: false,
     },
+    monitor: initialState().monitor, // not in this save, so the defaults
   })
 })
 
@@ -165,8 +179,20 @@ test('drops a machine whose size is not a finite number', () => {
   expect(loadSaved(`{"machines":[${infiniteMemory}]}`).machines).toEqual([])
 })
 
+// Step 2 filled in: two credentials, flow and syslog on, and the extra flow listener on too.
+const FILLED_MONITOR: MonitorState = {
+  targetsText: SAMPLE_TARGETS_TEXT,
+  neverScanText: '10.10.250.0/24',
+  credentials: SAMPLE_CREDENTIALS,
+  nextCredentialSeq: 3,
+  flow: true,
+  syslog: true,
+  extraFlowListener: true,
+}
+
 // A save that is already valid has to come back as it went in. Between them these states hold
-// every preflight status, a machine of each status and both values of clockRechecked.
+// every preflight status, a machine of each status, both values of clockRechecked, and step 2
+// both empty and filled in.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     status: 'setup',
@@ -180,6 +206,7 @@ test('keeps valid saved state as it is', () => {
       },
       clockRechecked: false,
     },
+    monitor: initialState().monitor,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -193,6 +220,7 @@ test('keeps valid saved state as it is', () => {
       },
       clockRechecked: false,
     },
+    monitor: FILLED_MONITOR,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -206,6 +234,156 @@ test('keeps valid saved state as it is', () => {
   for (const saved of [midPreflight, clockWarning, rechecking]) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
+})
+
+test('loads the default monitor for a saved demo that has none', () => {
+  const state = loadSaved('{"status":"setup","currentStep":"monitor"}')
+
+  expect(state.monitor).toEqual(initialState().monitor)
+  expect(state).toMatchObject({ status: 'setup', currentStep: 'monitor' })
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the default monitor saved as %s', (value) => {
+  const state = loadSaved(`{"status":"setup","monitor":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.monitor).toEqual(initialState().monitor)
+})
+
+test('repairs a bad monitor field without touching the good ones around it', () => {
+  const state = loadSaved(JSON.stringify({
+    monitor: {
+      targetsText: 7,
+      neverScanText: '10.10.250.0/24',
+      credentials: 'x',
+      nextCredentialSeq: 0,
+      flow: 'yes',
+      syslog: true,
+      extraFlowListener: 1,
+    },
+  }))
+
+  expect(state.monitor).toEqual({ ...initialState().monitor, neverScanText: '10.10.250.0/24', syslog: true })
+})
+
+test.each<[string, string]>([['a number', '7'], ['null', 'null'], ['a list', '[]'], ['an object', '{}']])(
+  'loads the targets and never-scan text saved as %s as empty text',
+  (_name, value) => {
+    const state = loadSaved(`{"monitor":{"targetsText":${value},"neverScanText":${value}}}`)
+
+    expect(state.monitor).toMatchObject({ targetsText: '', neverScanText: '' })
+  },
+)
+
+test.each(['"yes"', '1', 'null', '[]'])(
+  'loads flow, syslog and the extra flow listener saved as %s as off',
+  (value) => {
+    const state = loadSaved(`{"monitor":{"flow":${value},"syslog":${value},"extraFlowListener":${value}}}`)
+
+    expect(state.monitor).toMatchObject({ flow: false, syslog: false, extraFlowListener: false })
+  },
+)
+
+test.each<[string, string]>([
+  ['zero', '0'],
+  ['negative', '-2'],
+  ['a fraction', '2.5'],
+  ['text', '"3"'],
+  ['null', 'null'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('loads nextCredentialSeq saved as %s as 1', (_name, value) => {
+  expect(loadSaved(`{"monitor":{"nextCredentialSeq":${value}}}`).monitor.nextCredentialSeq).toBe(1)
+})
+
+const [V2C, V3] = SAMPLE_CREDENTIALS
+// The credentials the next test breaks. They have ids of their own, so a broken one can only be
+// dropped for being broken and not for sharing an id with a good one.
+const BROKEN_V2C = { id: 'cred-3', version: 'v2c', community: 'public' }
+const BROKEN_V3 = { ...V3, id: 'cred-4' }
+
+// JSON.stringify leaves out a key whose value is undefined, so those cases are credentials missing a
+// field.
+test.each<[string, unknown]>([
+  ['no id', { ...BROKEN_V2C, id: undefined }],
+  ['a number for its id', { ...BROKEN_V2C, id: 3 }],
+  ['no version', { ...BROKEN_V2C, version: undefined }],
+  ['a version that is not v2c or v3', { ...BROKEN_V2C, version: 'v1' }],
+  ['no community', { ...BROKEN_V2C, community: undefined }],
+  ['a number for its community', { ...BROKEN_V2C, community: 7 }],
+  ['v2c fields under version v3', { ...BROKEN_V2C, version: 'v3' }],
+  ['v3 fields under version v2c', { ...BROKEN_V3, version: 'v2c' }],
+  ['a version that is not v2c or v3, with every v3 field', { ...BROKEN_V3, version: 'v4' }],
+  ['no version, with every v3 field', { ...BROKEN_V3, version: undefined }],
+  ['no user', { ...BROKEN_V3, user: undefined }],
+  ['a number for its user', { ...BROKEN_V3, user: 7 }],
+  ['an auth protocol that is not on the list', { ...BROKEN_V3, authProtocol: 'SHA-1' }],
+  ['no auth protocol', { ...BROKEN_V3, authProtocol: undefined }],
+  ['a privacy protocol that is not on the list', { ...BROKEN_V3, privProtocol: '3DES' }],
+  ['a number for its privacy protocol', { ...BROKEN_V3, privProtocol: 256 }],
+  ['an auth passphrase that is null', { ...BROKEN_V3, authPassphrase: null }],
+  ['a privacy passphrase that is a number', { ...BROKEN_V3, privPassphrase: 12345678 }],
+  ['null in its place', null],
+  ['text in its place', 'cred-3'],
+  ['a list in its place', []],
+])('drops a credential with %s and keeps the rest', (_name, broken) => {
+  const credentials = [V2C, broken, V3]
+  const state = loadSaved(JSON.stringify({ monitor: { credentials, nextCredentialSeq: 3 } }))
+
+  expect(state.monitor.credentials).toEqual([V2C, V3])
+  expect(state.monitor.nextCredentialSeq).toBe(3)
+})
+
+test('keeps a v3 credential with any listed auth and privacy protocol', () => {
+  const credentials = AUTH_PROTOCOLS.flatMap((authProtocol, i) =>
+    PRIV_PROTOCOLS.map((privProtocol, j) => ({
+      ...V3, id: `cred-${i * PRIV_PROTOCOLS.length + j + 1}`, authProtocol, privProtocol,
+    })),
+  )
+  const saved = { monitor: { credentials, nextCredentialSeq: credentials.length + 1 } }
+
+  expect(credentials).toHaveLength(12)
+  expect(loadSaved(JSON.stringify(saved)).monitor.credentials).toEqual(credentials)
+})
+
+test('keeps the order of the credentials, and drops a repeat of an earlier id', () => {
+  const copy = { ...V2C, community: 'other' }
+  const saved = { monitor: { credentials: [V3, V2C, copy], nextCredentialSeq: 3 } }
+
+  // The second cred-1 would share its id with the first, and ids tell the rows apart.
+  expect(loadSaved(JSON.stringify(saved)).monitor.credentials).toEqual([V3, V2C])
+})
+
+test('keeps only the known fields of a saved credential', () => {
+  const credentials = [{ ...V2C, note: 'old' }, { ...V3, extra: 1 }]
+  const saved = { monitor: { credentials, nextCredentialSeq: 3 } }
+
+  expect(loadSaved(JSON.stringify(saved)).monitor.credentials).toStrictEqual([V2C, V3])
+})
+
+// New credentials are given ids from the counter, so it has to stay past every id in the list.
+test('keeps the credential counter past every saved cred-N id', () => {
+  const saved = (seq: unknown) => JSON.stringify({
+    monitor: { credentials: [V2C, { ...V3, id: 'cred-5' }], nextCredentialSeq: seq },
+  })
+
+  expect(loadSaved(saved(2)).monitor.nextCredentialSeq).toBe(6) // behind the ids, so moved past them
+  expect(loadSaved(saved('x')).monitor.nextCredentialSeq).toBe(6) // not a counter, so 1, then moved past
+  expect(loadSaved(saved(6)).monitor.nextCredentialSeq).toBe(6) // just past them already
+  expect(loadSaved(saved(40)).monitor.nextCredentialSeq).toBe(40) // far past them, as after removals
+})
+
+test('turns the extra flow listener off in a save where flow is off', () => {
+  const extraOf = (json: string) => loadSaved(json).monitor.extraFlowListener
+
+  expect(extraOf('{"monitor":{"flow":false,"extraFlowListener":true}}')).toBe(false)
+  expect(extraOf('{"monitor":{"extraFlowListener":true}}')).toBe(false)
+  expect(loadSaved('{"monitor":{"flow":"yes","extraFlowListener":true}}').monitor).toMatchObject({
+    flow: false, extraFlowListener: false,
+  })
+  expect(loadSaved('{"monitor":{"flow":true,"extraFlowListener":true}}').monitor).toMatchObject({
+    flow: true, extraFlowListener: true,
+  })
 })
 
 test('getState returns the same object until the saved state changes', () => {
@@ -265,4 +443,23 @@ test('sample data uses an en dash in account names and eight bullets in the mask
   const bullet = String.fromCodePoint(0x2022)
   expect(ACCOUNTS).toEqual([`Acme Retail ${enDash} Production`, `Acme Retail ${enDash} Staging`])
   expect(MASKED_JOIN_TOKEN).toBe(`nrjt-${bullet.repeat(8)}`)
+})
+
+test('sample data for step 2 holds the listener address, three ranges and two complete credentials', () => {
+  expect([LISTENER_IP, FLOW_PORT, EXTRA_FLOW_PORT, SYSLOG_PORT]).toEqual(['10.20.0.15', 9995, 9996, 514])
+  expect(SAMPLE_TARGETS_TEXT).toBe('10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16')
+  expect(SAMPLE_CREDENTIALS).toEqual([
+    { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' },
+    {
+      id: 'cred-2',
+      version: 'v3',
+      user: 'nr-poller',
+      authProtocol: 'SHA-256',
+      authPassphrase: 'Acme-auth-2026',
+      privProtocol: 'AES-256',
+      privPassphrase: 'Acme-priv-2026',
+    },
+  ])
+  // The presenter's Fill control must give a customer who can start discovery at once.
+  expect(SAMPLE_CREDENTIALS.map(credentialProblem)).toEqual([null, null])
 })

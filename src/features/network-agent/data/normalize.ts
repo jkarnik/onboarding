@@ -1,7 +1,9 @@
+import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type SnmpCredential } from '../logic/credentials'
 import { PREFLIGHT_CHECKS } from '../logic/install'
+import { seqPast } from '../logic/monitor'
 import { isSetupStepKey } from '../logic/setup'
 import type {
-  AgentStatus, InstallState, Machine, NetworkAgentState, PreflightStatus,
+  AgentStatus, InstallState, Machine, MonitorState, NetworkAgentState, PreflightStatus,
 } from '../types'
 
 // Repairs saved Network Agent state when it loads.
@@ -80,6 +82,76 @@ function normalizeInstall(saved: unknown, initial: InstallState): InstallState {
   }
 }
 
+// The credential a saved value stands for, built again from its known fields, or null when it is
+// not whole. credentialProblem and credentialLabel trust the shape they are given, so a value with
+// a field missing or of the wrong kind, or with a version or protocol that is not on the lists,
+// would crash or mislead the screen. Fields that are not part of a credential are not kept.
+function normalizeCredential(v: unknown): SnmpCredential | null {
+  if (!isRecord(v)) return null
+  const { id, version, community, user, authPassphrase, privPassphrase } = v
+  if (typeof id !== 'string') return null
+  if (version === 'v2c') return typeof community === 'string' ? { id, version, community } : null
+  if (version !== 'v3') return null
+  const { authProtocol, privProtocol } = v
+  if (
+    typeof user !== 'string' ||
+    typeof authPassphrase !== 'string' ||
+    typeof privPassphrase !== 'string' ||
+    !isOneOf(AUTH_PROTOCOLS, authProtocol) ||
+    !isOneOf(PRIV_PROTOCOLS, privProtocol)
+  ) {
+    return null
+  }
+  return { id, version, user, authProtocol, authPassphrase, privProtocol, privPassphrase }
+}
+
+// The credentials that are whole, in their saved order. One whose id an earlier one already has is
+// left out too: the id is what tells the rows apart when the list is edited or reordered.
+function normalizeCredentials(saved: unknown, initial: SnmpCredential[]): SnmpCredential[] {
+  if (!Array.isArray(saved)) return initial
+  const seen = new Set<string>()
+  const credentials: SnmpCredential[] = []
+  for (const item of saved) {
+    const credential = normalizeCredential(item)
+    if (credential !== null && !seen.has(credential.id)) {
+      seen.add(credential.id)
+      credentials.push(credential)
+    }
+  }
+  return credentials
+}
+
+// A whole number from 1 up, and past the number in every "cred-3" style id in the list. Without
+// the second part, the next credential added could be given an id that is already in use.
+function normalizeSeq(saved: unknown, initial: number, credentials: SnmpCredential[]): number {
+  const seq = typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : initial
+  return Math.max(seq, seqPast(credentials))
+}
+
+function stringOr(v: unknown, fallback: string): string {
+  return typeof v === 'string' ? v : fallback
+}
+
+function booleanOr(v: unknown, fallback: boolean): boolean {
+  return typeof v === 'boolean' ? v : fallback
+}
+
+function normalizeMonitor(saved: unknown, initial: MonitorState): MonitorState {
+  if (!isRecord(saved)) return initial
+  const credentials = normalizeCredentials(saved.credentials, initial.credentials)
+  const flow = booleanOr(saved.flow, initial.flow)
+  return {
+    targetsText: stringOr(saved.targetsText, initial.targetsText),
+    neverScanText: stringOr(saved.neverScanText, initial.neverScanText),
+    credentials,
+    nextCredentialSeq: normalizeSeq(saved.nextCredentialSeq, initial.nextCredentialSeq, credentials),
+    flow,
+    syslog: booleanOr(saved.syslog, initial.syslog),
+    // The extra flow listener runs beside the flow one, so it can't be on while flow is off.
+    extraFlowListener: flow && booleanOr(saved.extraFlowListener, initial.extraFlowListener),
+  }
+}
+
 // The normalizer the store runs on a saved object. `initial` is initialState(), so a field that is
 // missing or not valid comes out at its default. A top-level key that is not part of the state is
 // not kept.
@@ -95,5 +167,6 @@ export function normalizeNetworkAgent(
         : initial.currentStep,
     machines: normalizeMachines(saved.machines, initial.machines),
     install: normalizeInstall(saved.install, initial.install),
+    monitor: normalizeMonitor(saved.monitor, initial.monitor),
   }
 }

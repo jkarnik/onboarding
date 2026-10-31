@@ -1,0 +1,196 @@
+import {
+  EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
+} from '../data/sampleData'
+import type { MonitorState, NetworkAgentState } from '../types'
+import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
+import {
+  countTargetIps, discoveryEstimate, parseTargets, type TargetEntry, type TargetProblem,
+} from './targets'
+
+// Step 2, "Tell us what to monitor": the ranges to scan and never scan, the SNMP credentials to
+// try, and the flow and syslog questions. Every function here is pure. A reducer takes the whole
+// Network Agent state and gives back the next one. When nothing would change it gives back the very
+// state it was handed, so the store can skip the save.
+
+// Whether two values hold the same data. State is JSON-safe, so its JSON can be compared. Equal
+// objects with their keys in another order compare as different, which at worst means a new state
+// is returned where the old one could have been.
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+// The state with `change` laid over its monitor slice, or `s` itself when the slice already holds
+// every value in `change`. Lists compare by identity, so a new list always counts as a change.
+function patchMonitor(s: NetworkAgentState, change: Partial<MonitorState>): NetworkAgentState {
+  const keys = Object.keys(change) as Array<keyof MonitorState>
+  if (keys.every((key) => s.monitor[key] === change[key])) return s
+  return { ...s, monitor: { ...s.monitor, ...change } }
+}
+
+// The first value of the credential counter that is past every id of the form "cred-3" in the
+// list, so a new credential never gets an id that is already in use. 1 for an empty list.
+export function seqPast(credentials: SnmpCredential[]): number {
+  let past = 1
+  for (const { id } of credentials) {
+    const match = /^cred-(\d{1,15})$/.exec(id)
+    if (match !== null) past = Math.max(past, Number(match[1]) + 1)
+  }
+  return past
+}
+
+export function setTargetsText(s: NetworkAgentState, text: string): NetworkAgentState {
+  return patchMonitor(s, { targetsText: text })
+}
+
+export function setNeverScanText(s: NetworkAgentState, text: string): NetworkAgentState {
+  return patchMonitor(s, { neverScanText: text })
+}
+
+// Adds an empty credential of this version at the end of the list. It gets the counter's id, and
+// the counter moves on, so an id is not handed out twice even after its credential is removed.
+export function addCredential(
+  s: NetworkAgentState,
+  version: SnmpCredential['version'],
+): NetworkAgentState {
+  const { credentials, nextCredentialSeq } = s.monitor
+  return patchMonitor(s, {
+    credentials: [...credentials, newCredential(`cred-${nextCredentialSeq}`, version)],
+    nextCredentialSeq: nextCredentialSeq + 1,
+  })
+}
+
+// Puts the credential in the place of the one with the same id, at the same position in the
+// list. An id that is not in the list, or a credential that is no different, changes nothing.
+export function replaceCredential(
+  s: NetworkAgentState,
+  credential: SnmpCredential,
+): NetworkAgentState {
+  const { credentials } = s.monitor
+  const i = credentials.findIndex((c) => c.id === credential.id)
+  if (i < 0 || sameJson(credentials[i], credential)) return s
+  return patchMonitor(s, { credentials: credentials.map((c, j) => (j === i ? credential : c)) })
+}
+
+// Moves a credential one place up (-1) or down (1), because credentials are tried in list order.
+// One already at that end of the list, or an id that is not in it, changes nothing.
+export function moveCredential(
+  s: NetworkAgentState,
+  id: string,
+  direction: -1 | 1,
+): NetworkAgentState {
+  const { credentials } = s.monitor
+  const from = credentials.findIndex((c) => c.id === id)
+  const to = from + direction
+  if (from < 0 || to < 0 || to >= credentials.length) return s
+  const moved = [...credentials]
+  moved[from] = credentials[to]
+  moved[to] = credentials[from]
+  return patchMonitor(s, { credentials: moved })
+}
+
+export function removeCredential(s: NetworkAgentState, id: string): NetworkAgentState {
+  const { credentials } = s.monitor
+  if (!credentials.some((c) => c.id === id)) return s
+  return patchMonitor(s, { credentials: credentials.filter((c) => c.id !== id) })
+}
+
+// "Collect flow?" Yes starts the flow listener. No stops it, and the extra listener beside it.
+export function setFlow(s: NetworkAgentState, on: boolean): NetworkAgentState {
+  return patchMonitor(s, on ? { flow: true } : { flow: false, extraFlowListener: false })
+}
+
+// "Collect syslog?"
+export function setSyslog(s: NetworkAgentState, on: boolean): NetworkAgentState {
+  return patchMonitor(s, { syslog: on })
+}
+
+// "Also sending Cisco ASA, NBAR or Palo Alto flow?" Its listener runs beside the flow one, so it
+// can only be turned on while flow is on. Turning it off is always allowed.
+export function setExtraFlowListener(s: NetworkAgentState, on: boolean): NetworkAgentState {
+  if (on && !s.monitor.flow) return s
+  return patchMonitor(s, { extraFlowListener: on })
+}
+
+// The presenter's shortcut: fills step 2 with the sample ranges and credentials, flow and syslog
+// on and the extra flow listener off, in place of whatever was there. It only works during
+// setup, and on a step 2 that is already filled in it changes nothing.
+export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
+  if (s.status !== 'setup') return s
+  // Copies, so the saved state never shares an object with the sample data.
+  const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const monitor: MonitorState = {
+    targetsText: SAMPLE_TARGETS_TEXT,
+    neverScanText: '',
+    credentials,
+    // The counter has to be past the sample's ids, and it never moves back.
+    nextCredentialSeq: Math.max(s.monitor.nextCredentialSeq, seqPast(credentials)),
+    flow: true,
+    syslog: true,
+    extraFlowListener: false,
+  }
+  return sameJson(monitor, s.monitor) ? s : { ...s, monitor }
+}
+
+// What step 2 knows about the ranges typed so far. `entries` and `problems` are the lines of the
+// targets box that could and could not be read, and `excluded` is the same for the never-scan box.
+// `ipCount` is how many addresses discovery would visit: every target once, less every never-scan
+// address. `estimate` is how long that takes, like "≈1 h 30 min", or '' with nothing to scan.
+export interface MonitorTargets {
+  entries: TargetEntry[]
+  problems: TargetProblem[]
+  excluded: { entries: TargetEntry[]; problems: TargetProblem[] }
+  ipCount: number
+  estimate: string
+}
+
+export function monitorTargets(s: NetworkAgentState): MonitorTargets {
+  const { entries, problems } = parseTargets(s.monitor.targetsText)
+  const excluded = parseTargets(s.monitor.neverScanText)
+  const ipCount = countTargetIps(entries, excluded.entries)
+  return { entries, problems, excluded, ipCount, estimate: discoveryEstimate(ipCount) }
+}
+
+const NEED_TARGET = 'Add at least one IP range or address.'
+const FIX_LINES = 'Fix the lines marked in red.'
+const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
+
+// Why Start discovery can't be pressed yet, worded for the customer, or null when it can. Only the
+// first problem is returned, in the order the customer meets them: something to scan, then lines
+// to correct in either box, then a credential. One complete credential is enough, so an unfinished
+// one beside it does not hold this back.
+export function startDiscoveryProblem(s: NetworkAgentState): string | null {
+  const { problems, excluded, ipCount } = monitorTargets(s)
+  // Nothing to scan: nothing typed, or every address typed is on the never-scan list. A target
+  // line that can't be read is a mistake to fix, not a missing target, so it is not counted here.
+  if (problems.length === 0 && ipCount === 0) return NEED_TARGET
+  if (problems.length > 0 || excluded.problems.length > 0) return FIX_LINES
+  if (!s.monitor.credentials.some((c) => credentialProblem(c) === null)) return NEED_CREDENTIAL
+  return null
+}
+
+export type ListenerId = 'flow' | 'flow-extra' | 'syslog'
+
+// A listener running on the first machine, and the address devices send their data to.
+export interface Listener {
+  id: ListenerId
+  label: string
+  address: string
+}
+
+function listener(id: ListenerId, label: string, port: number): Listener {
+  return { id, label, address: `${LISTENER_IP} UDP ${port}` }
+}
+
+// The listeners the customer's yes answers have started, in the order they are shown: flow, then
+// the extra flow listener, then syslog. Each one starts at once, before discovery finishes.
+export function listeners(s: NetworkAgentState): Listener[] {
+  const { flow, extraFlowListener, syslog } = s.monitor
+  const list: Listener[] = []
+  if (flow) list.push(listener('flow', 'Flow', FLOW_PORT))
+  // The extra listener runs beside the flow one, so it is never listed without flow.
+  if (flow && extraFlowListener) {
+    list.push(listener('flow-extra', 'Cisco ASA, NBAR and Palo Alto flow', EXTRA_FLOW_PORT))
+  }
+  if (syslog) list.push(listener('syslog', 'Syslog', SYSLOG_PORT))
+  return list
+}

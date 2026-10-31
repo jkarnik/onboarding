@@ -1,0 +1,295 @@
+import { expect, test } from 'vitest'
+import { initialState } from '../data/networkAgentStore'
+import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import type { NetworkAgentState } from '../types'
+import { newCredential, type SnmpCredential } from './credentials'
+import {
+  addCredential,
+  fillSampleMonitor,
+  listeners,
+  monitorTargets,
+  moveCredential,
+  removeCredential,
+  replaceCredential,
+  seqPast,
+  setExtraFlowListener,
+  setFlow,
+  setNeverScanText,
+  setSyslog,
+  setTargetsText,
+  startDiscoveryProblem,
+} from './monitor'
+import { startSetup } from './setup'
+
+const empty = initialState()
+const started = startSetup(empty)
+
+// The ids of the credentials in the order they are tried.
+const idsOf = (s: NetworkAgentState) => s.monitor.credentials.map((c) => c.id)
+
+// Three empty credentials with the ids cred-1, cred-2 and cred-3.
+const three = addCredential(addCredential(addCredential(started, 'v2c'), 'v3'), 'v2c')
+
+test('sets the targets and never-scan text; the same text changes nothing', () => {
+  const targets = setTargetsText(empty, '10.10.0.0/16')
+  expect(targets.monitor.targetsText).toBe('10.10.0.0/16')
+  expect(empty.monitor.targetsText).toBe('') // the state that went in is not changed
+  expect(setTargetsText(targets, '10.10.0.0/16')).toBe(targets)
+
+  const never = setNeverScanText(targets, '10.10.5.0/24')
+  expect(never.monitor).toEqual({ ...targets.monitor, neverScanText: '10.10.5.0/24' })
+  expect(setNeverScanText(never, '10.10.5.0/24')).toBe(never)
+})
+
+test('adds an empty credential with the next id, and never hands an id out twice', () => {
+  const one = addCredential(empty, 'v2c')
+  expect(one.monitor.credentials).toEqual([newCredential('cred-1', 'v2c')])
+  expect(one.monitor.nextCredentialSeq).toBe(2)
+  expect(empty.monitor.credentials).toEqual([])
+
+  const two = addCredential(one, 'v3')
+  expect(two.monitor.credentials).toEqual([newCredential('cred-1', 'v2c'), newCredential('cred-2', 'v3')])
+  expect(two.monitor.nextCredentialSeq).toBe(3)
+
+  // cred-2 is gone, but its id is not used again.
+  const again = addCredential(removeCredential(two, 'cred-2'), 'v3')
+  expect(idsOf(again)).toEqual(['cred-1', 'cred-3'])
+  expect(again.monitor.nextCredentialSeq).toBe(4)
+})
+
+test('replaces a credential by id and keeps its place; no change gives back the same state', () => {
+  const filled: SnmpCredential = { id: 'cred-2', version: 'v2c', community: 'acme-ro-7Rq2' }
+  const next = replaceCredential(three, filled)
+
+  const [first, , last] = three.monitor.credentials
+  expect(next.monitor.credentials).toEqual([first, filled, last])
+  expect(next.monitor.credentials[0]).toBe(first) // the others are left as they were
+  expect(next.monitor.nextCredentialSeq).toBe(three.monitor.nextCredentialSeq)
+  expect(idsOf(three)).toEqual(['cred-1', 'cred-2', 'cred-3']) // the state that went in is not changed
+
+  // The same data in a new object is no change. An id that is not in the list is no change either.
+  expect(replaceCredential(next, { ...filled })).toBe(next)
+  expect(replaceCredential(next, { ...filled, id: 'cred-9' })).toBe(next)
+})
+
+test('moves a credential one place; at either end, or for an unknown id, nothing changes', () => {
+  expect(idsOf(moveCredential(three, 'cred-2', -1))).toEqual(['cred-2', 'cred-1', 'cred-3'])
+  expect(idsOf(moveCredential(three, 'cred-2', 1))).toEqual(['cred-1', 'cred-3', 'cred-2'])
+  expect(idsOf(moveCredential(three, 'cred-1', 1))).toEqual(['cred-2', 'cred-1', 'cred-3'])
+  expect(idsOf(moveCredential(three, 'cred-3', -1))).toEqual(['cred-1', 'cred-3', 'cred-2'])
+  expect(idsOf(three)).toEqual(['cred-1', 'cred-2', 'cred-3']) // the state that went in is not changed
+
+  expect(moveCredential(three, 'cred-1', -1)).toBe(three)
+  expect(moveCredential(three, 'cred-3', 1)).toBe(three)
+  expect(moveCredential(three, 'cred-9', -1)).toBe(three)
+  expect(moveCredential(empty, 'cred-1', 1)).toBe(empty)
+})
+
+test('removes a credential by id; an unknown id changes nothing', () => {
+  const without = removeCredential(three, 'cred-2')
+  expect(idsOf(without)).toEqual(['cred-1', 'cred-3'])
+  expect(without.monitor.nextCredentialSeq).toBe(4)
+  expect(idsOf(three)).toEqual(['cred-1', 'cred-2', 'cred-3']) // the state that went in is not changed
+
+  expect(removeCredential(three, 'cred-9')).toBe(three)
+  expect(removeCredential(empty, 'cred-1')).toBe(empty)
+})
+
+test('turning flow off turns the extra flow listener off, and the extra needs flow to turn on', () => {
+  expect(setExtraFlowListener(empty, true)).toBe(empty) // no flow yet, so no extra listener
+
+  const flow = setFlow(empty, true)
+  expect(flow.monitor.flow).toBe(true)
+  expect(setFlow(flow, true)).toBe(flow)
+
+  const extra = setExtraFlowListener(flow, true)
+  expect(extra.monitor).toMatchObject({ flow: true, extraFlowListener: true })
+  expect(setExtraFlowListener(extra, true)).toBe(extra)
+  expect(setExtraFlowListener(extra, false).monitor).toMatchObject({ flow: true, extraFlowListener: false })
+
+  const off = setFlow(extra, false)
+  expect(off.monitor).toMatchObject({ flow: false, extraFlowListener: false })
+  expect(setFlow(off, false)).toBe(off)
+  // Turning flow back on does not bring the extra listener back.
+  expect(setFlow(off, true).monitor.extraFlowListener).toBe(false)
+})
+
+test('syslog is its own yes or no and does not touch flow', () => {
+  const on = setSyslog(setFlow(empty, true), true)
+  expect(on.monitor).toMatchObject({ flow: true, syslog: true })
+  expect(setSyslog(on, true)).toBe(on)
+
+  const off = setSyslog(on, false)
+  expect(off.monitor).toMatchObject({ flow: true, syslog: false })
+  expect(setSyslog(off, false)).toBe(off)
+  expect(setFlow(on, false).monitor.syslog).toBe(true)
+})
+
+test('fills the sample values during setup, and only then', () => {
+  const filled = fillSampleMonitor(started)
+  expect(filled.monitor).toEqual({
+    targetsText: SAMPLE_TARGETS_TEXT,
+    neverScanText: '',
+    credentials: SAMPLE_CREDENTIALS,
+    nextCredentialSeq: 3,
+    flow: true,
+    syslog: true,
+    extraFlowListener: false,
+  })
+  expect(filled.status).toBe('setup')
+  expect(started.monitor).toEqual(initialState().monitor) // the state that went in is not changed
+  // The state holds its own copies, so changing it can never change the sample data.
+  expect(filled.monitor.credentials[0]).not.toBe(SAMPLE_CREDENTIALS[0])
+  expect(filled.monitor.credentials[1]).not.toBe(SAMPLE_CREDENTIALS[1])
+  expect(fillSampleMonitor(filled)).toBe(filled)
+
+  const live: NetworkAgentState = { ...empty, status: 'live' }
+  expect(fillSampleMonitor(empty)).toBe(empty)
+  expect(fillSampleMonitor(live)).toBe(live)
+})
+
+test('filling replaces what was typed, and the next credential still gets a new id', () => {
+  // Flow and its extra listener are on, syslog is off, and both text boxes have something in them.
+  const typed = setExtraFlowListener(setFlow(three, true), true)
+  const filled = fillSampleMonitor(setNeverScanText(setTargetsText(typed, '192.168.0.0/24'), '192.168.0.9'))
+
+  expect(filled.monitor).toEqual({
+    targetsText: SAMPLE_TARGETS_TEXT,
+    neverScanText: '',
+    credentials: SAMPLE_CREDENTIALS,
+    nextCredentialSeq: 4, // the counter was already past the sample's ids, and it does not move back
+    flow: true,
+    syslog: true,
+    extraFlowListener: false,
+  })
+  expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
+
+  // From a fresh start the counter is moved past the sample's two ids.
+  expect(idsOf(addCredential(fillSampleMonitor(started), 'v2c'))).toEqual(['cred-1', 'cred-2', 'cred-3'])
+})
+
+const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'
+
+test('counts the sample targets and estimates the discovery time', () => {
+  const t = monitorTargets(fillSampleMonitor(started))
+
+  expect(t.entries.map((e) => e.text)).toEqual(['10.10.0.0/16', '10.64.0.0/16', '10.200.0.0/16'])
+  expect(t.problems).toEqual([])
+  expect(t.excluded).toEqual({ entries: [], problems: [] })
+  expect(t.ipCount).toBe(196608)
+  expect(t.estimate).toBe('≈1 h 30 min')
+
+  // With nothing typed there is nothing to scan and no estimate.
+  expect(monitorTargets(started)).toEqual({
+    entries: [], problems: [], excluded: { entries: [], problems: [] }, ipCount: 0, estimate: '',
+  })
+})
+
+test('takes the never-scan list off the count and reports the bad lines of both lists', () => {
+  const typed = setTargetsText(started, '10.10.0.0/16\nbanana\n10.10.5.20')
+  const t = monitorTargets(setNeverScanText(typed, '10.10.250.0/24\n\n10.1.1.300'))
+
+  expect(t.entries.map((e) => e.text)).toEqual(['10.10.0.0/16', '10.10.5.20'])
+  expect(t.problems).toEqual([{ line: 2, text: 'banana', message: NOT_A_TARGET }])
+  expect(t.excluded.entries.map((e) => e.text)).toEqual(['10.10.250.0/24'])
+  expect(t.excluded.problems).toEqual([{ line: 3, text: '10.1.1.300', message: NOT_A_TARGET }])
+  // The /16 is 65,536 addresses and the single IP sits inside it; the never-scan /24 takes 256 off.
+  expect(t.ipCount).toBe(65280)
+  expect(t.estimate).toBe('≈30 min')
+})
+
+test('lists a listener for each yes: flow, then the extra flow listener, then syslog', () => {
+  expect(listeners(empty)).toEqual([])
+
+  const all = setSyslog(setExtraFlowListener(setFlow(started, true), true), true)
+  expect(listeners(all)).toEqual([
+    { id: 'flow', label: 'Flow', address: '10.20.0.15 UDP 9995' },
+    { id: 'flow-extra', label: 'Cisco ASA, NBAR and Palo Alto flow', address: '10.20.0.15 UDP 9996' },
+    { id: 'syslog', label: 'Syslog', address: '10.20.0.15 UDP 514' },
+  ])
+
+  expect(listeners(setFlow(started, true)).map((l) => l.id)).toEqual(['flow'])
+  expect(listeners(setSyslog(started, true)).map((l) => l.id)).toEqual(['syslog'])
+  expect(listeners(fillSampleMonitor(started)).map((l) => l.id)).toEqual(['flow', 'syslog'])
+})
+
+test('the extra flow listener is only listed while flow is on', () => {
+  // A state like this is repaired when it loads, but the list should not depend on that.
+  const odd: NetworkAgentState = { ...started, monitor: { ...started.monitor, extraFlowListener: true } }
+  expect(listeners(odd)).toEqual([])
+})
+
+test('seqPast is the first counter value past every cred-N id', () => {
+  expect(seqPast([])).toBe(1)
+  expect(seqPast(three.monitor.credentials)).toBe(4)
+
+  // Order does not matter, and an id of any other form does not count.
+  const ids = ['cred-7', 'x', 'cred-2', 'cred-', 'cred-1a', 'my-cred-9']
+  expect(seqPast(ids.map((id) => newCredential(id, 'v2c')))).toBe(8)
+})
+
+const NEED_TARGET = 'Add at least one IP range or address.'
+const FIX_LINES = 'Fix the lines marked in red.'
+const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
+
+type V3Credential = Extract<SnmpCredential, { version: 'v3' }>
+
+const v2c: SnmpCredential = { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }
+const v3 = (change: Partial<V3Credential> = {}): SnmpCredential => ({
+  id: 'cred-2',
+  version: 'v3',
+  user: 'nr-poller',
+  authProtocol: 'SHA',
+  authPassphrase: '12345678',
+  privProtocol: 'AES',
+  privPassphrase: '12345678',
+  ...change,
+})
+
+// Step 2 with these lines typed in and these credentials listed.
+function typed(targets: string, credentials: SnmpCredential[] = [], neverScan = ''): NetworkAgentState {
+  const monitor = { ...started.monitor, targetsText: targets, neverScanText: neverScan, credentials }
+  return { ...started, monitor }
+}
+
+test('Start discovery asks for a target first', () => {
+  expect(startDiscoveryProblem(started)).toBe(NEED_TARGET)
+  expect(startDiscoveryProblem(typed('', [v2c]))).toBe(NEED_TARGET)
+  expect(startDiscoveryProblem(typed(' \n\n  ', [v2c]))).toBe(NEED_TARGET) // blank lines are not a target
+  // A never-scan list is no target, and neither is a target the never-scan list covers in full.
+  expect(startDiscoveryProblem(typed('', [v2c], '10.10.5.0/24'))).toBe(NEED_TARGET)
+  expect(startDiscoveryProblem(typed('10.10.5.0/24\n10.10.5.20', [v2c], '10.10.0.0/16'))).toBe(NEED_TARGET)
+})
+
+test('Start discovery asks to fix any line marked in red, in either list', () => {
+  expect(startDiscoveryProblem(typed('10.10.0.0/16\nbanana', [v2c]))).toBe(FIX_LINES)
+  expect(startDiscoveryProblem(typed('10.10.0.0/16', [v2c], '10.10.5.0/24\nbanana'))).toBe(FIX_LINES)
+  // A line that cannot be read is a mistake to fix, not a missing target.
+  expect(startDiscoveryProblem(typed('banana', [v2c]))).toBe(FIX_LINES)
+  // Red lines come before a missing credential.
+  expect(startDiscoveryProblem(typed('10.10.0.0/16\nbanana'))).toBe(FIX_LINES)
+})
+
+test('Start discovery asks for one complete credential', () => {
+  const targets = SAMPLE_TARGETS_TEXT
+  expect(startDiscoveryProblem(typed(targets))).toBe(NEED_CREDENTIAL)
+  expect(startDiscoveryProblem(typed(targets, [newCredential('cred-1', 'v2c')]))).toBe(NEED_CREDENTIAL)
+  expect(startDiscoveryProblem(typed(targets, [newCredential('cred-1', 'v3')]))).toBe(NEED_CREDENTIAL)
+
+  // A 7-character passphrase is too short, in either field, so the gate stays closed.
+  expect(startDiscoveryProblem(typed(targets, [v3({ authPassphrase: '1234567' })]))).toBe(NEED_CREDENTIAL)
+  expect(startDiscoveryProblem(typed(targets, [v3({ privPassphrase: '1234567' })]))).toBe(NEED_CREDENTIAL)
+})
+
+test('Start discovery opens with a target and one complete credential', () => {
+  expect(startDiscoveryProblem(typed('10.10.5.20', [v2c]))).toBeNull()
+  expect(startDiscoveryProblem(typed('10.10.1.1-10.10.1.200', [v3()]))).toBeNull()
+  expect(startDiscoveryProblem(typed(SAMPLE_TARGETS_TEXT, SAMPLE_CREDENTIALS))).toBeNull()
+  expect(startDiscoveryProblem(fillSampleMonitor(started))).toBeNull()
+
+  // One complete credential is enough, even with an unfinished one beside it.
+  const unfinished = newCredential('cred-3', 'v3')
+  expect(startDiscoveryProblem(typed('10.10.5.20', [unfinished, v2c]))).toBeNull()
+  // A never-scan list that leaves something to scan does not block.
+  expect(startDiscoveryProblem(typed('10.10.0.0/16', [v2c], '10.10.5.0/24'))).toBeNull()
+})
