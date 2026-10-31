@@ -16,6 +16,10 @@ const sampleRule: RegexRule = firstSample
 // A message from the pattern field sits inside its label, so the label is matched by its start.
 const patternField = () => screen.getByLabelText(/^Pattern \(regex\)/)
 
+// The preview's summary for the sample pattern over all sources: the three devices it leaves out
+// are named, in the order the table lists them.
+const SAMPLE_SUMMARY = 'Matches 13 of 16 devices · No match: printer-3f-east, lab-switch-old, Mist-AP-guest-12'
+
 // Regex text goes in by pasting: user.type reads "[" and "{" as key syntax.
 async function enterPattern(user: User, text: string) {
   await user.click(patternField())
@@ -43,7 +47,7 @@ test('previews matches and non-matches as you type', async () => {
 
   await enterPattern(user, SAMPLE_REGEX_PATTERN)
 
-  expect(screen.getByText('Matches 13 of 16 devices')).toBeInTheDocument()
+  expect(screen.getByText(SAMPLE_SUMMARY)).toBeInTheDocument()
   expect(screen.getAllByText('No match')).toHaveLength(3)
   // TX-DAL-STR405-SW1 and TX-DAL-STR405-UPS1 share a site; without mappings the codes stay as they are.
   expect(screen.getAllByText('site: STR405')).toHaveLength(2)
@@ -163,7 +167,7 @@ test('starts from the rule it is given', () => {
   expect(patternField()).toHaveValue(SAMPLE_REGEX_PATTERN)
   expect(screen.getByText('type · SW → Switch')).toBeInTheDocument()
   expect(screen.getByText('type · PH → IP phone')).toBeInTheDocument()
-  expect(screen.getByText('Matches 13 of 16 devices')).toBeInTheDocument()
+  expect(screen.getByText(SAMPLE_SUMMARY)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Save rule' })).toBeEnabled()
 })
 
@@ -173,7 +177,7 @@ test('limits the preview to the chosen source', async () => {
 
   await user.selectOptions(screen.getByLabelText('Apply to devices from'), 'juniper-mist')
 
-  expect(screen.getByText('Matches 2 of 3 devices')).toBeInTheDocument()
+  expect(screen.getByText('Matches 2 of 3 devices · No match: Mist-AP-guest-12')).toBeInTheDocument()
   expect(screen.getAllByRole('row')).toHaveLength(1 + 3) // the header and three Juniper Mist devices
 })
 
@@ -346,7 +350,39 @@ test('says "No match" for a device the pattern does not match', () => {
 test('says so when a device matches but earns no tags', () => {
   previewOf('^(?<unit>\\d+)?printer')
 
-  expect(screen.getByText('Matches 1 of 16 devices')).toBeInTheDocument()
+  expect(screen.getByText(/^Matches 1 of 16 devices/)).toBeInTheDocument()
   const row = screen.getByRole('row', { name: /printer-3f-east/ })
   expect(within(row).getByText('No tags')).toBeInTheDocument()
+})
+
+test("names the devices that don't match", () => {
+  previewOf(SAMPLE_REGEX_PATTERN)
+
+  expect(screen.getByText(SAMPLE_SUMMARY)).toBeInTheDocument()
+})
+
+test('leaves out the names when every device matches', () => {
+  previewOf(SAMPLE_REGEX_PATTERN, 'cisco-meraki')
+
+  expect(screen.getByText('Matches 3 of 3 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/No match:/)).not.toBeInTheDocument()
+})
+
+// The height and minHeight written on the preview's outer element, which sets how tall the modal is.
+function previewSize(pattern: string, source: RegexRule['source'] = 'all') {
+  const { container, unmount } = previewOf(pattern, source)
+  const { height, minHeight } = (container.firstElementChild as HTMLElement).style
+  unmount()
+  return { height, minHeight }
+}
+
+test('keeps the same height for empty, invalid and valid patterns', () => {
+  const empty = previewSize('')
+
+  expect(empty.height).toMatch(/^\d+px$/) // one explicit height, not whatever the content needs
+  expect(previewSize('   ')).toEqual(empty)
+  expect(previewSize('(')).toEqual(empty)
+  expect(previewSize('^TX-')).toEqual(empty)
+  expect(previewSize(SAMPLE_REGEX_PATTERN)).toEqual(empty)
+  expect(previewSize(SAMPLE_REGEX_PATTERN, 'juniper-mist')).toEqual(empty) // a short table too
 })
