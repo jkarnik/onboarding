@@ -111,9 +111,9 @@ test('resumes the current step during setup', () => {
 })
 
 test('resumes at the first step when the saved step is not a step', () => {
-  // Saved state can hold anything. The setup page falls back to the first step in the same way,
-  // so the two redirects agree and cannot loop.
-  startAt('bogus' as SetupStepKey)
+  // Saved state can hold anything, and the store repairs it when it loads, so this goes into
+  // storage as a customer's browser would hold it. updateState would skip the repair.
+  localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', currentStep: 'bogus' }))
   renderAt('/network-agent')
 
   expect(screen.getByText('setup step: install')).toBeInTheDocument()

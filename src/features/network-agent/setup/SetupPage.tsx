@@ -3,8 +3,10 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, stepIndex } from '../logic/setup'
-import type { NetworkAgentState, SetupStepKey } from '../types'
+import {
+  SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, setupPath, stepIndex,
+} from '../logic/setup'
+import type { SetupStepKey } from '../types'
 import { StepInstall } from './StepInstall'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
@@ -39,19 +41,13 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   'go-live': placeholderFor('go-live'),
 }
 
-const setupPath = (key: SetupStepKey) => `/network-agent/setup/${key}`
-
-// The saved step comes from storage, which can hold anything. One that isn't a step counts as
-// the first step, so the redirects below always lead to a real step and can't loop.
-function withValidStep(s: NetworkAgentState): NetworkAgentState {
-  return isSetupStepKey(s.currentStep) ? s : { ...s, currentStep: SETUP_STEPS[0].key }
-}
-
 // The page at /network-agent/setup/:step: the progress indicator, then the view for that step.
+// The store hands back a saved step that is always a real one, so the redirects below always
+// lead to a real step and can't loop.
 export function SetupPage() {
   const { step } = useParams()
   const navigate = useNavigate()
-  const saved = withValidStep(useNetworkAgent())
+  const saved = useNetworkAgent()
 
   // An empty demo has no setup to show. This guard comes first, so no step view or Continue
   // button renders for it.
@@ -74,7 +70,7 @@ export function SetupPage() {
   // Finishing the saved step saves the next one as the place to resume. Finishing an earlier step
   // changes nothing in storage, and still moves on to the step after it.
   const onContinue = () => {
-    updateState((x) => completeStep(withValidStep(x), step))
+    updateState((x) => completeStep(x, step))
     const next = SETUP_STEPS[index + 1]
     if (next) navigate(setupPath(next.key))
   }

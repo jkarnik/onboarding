@@ -177,8 +177,8 @@ test('treats a saved step that is not a step as the first step', async () => {
   expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
   expect(where()).toBe('POP /network-agent/setup/install')
 
-  // Continue still works: once the agent has connected and every check has run, it saves step 2
-  // over the unreadable value.
+  // Continue still works from the repaired step: once the agent has connected and every check has
+  // run, it saves step 2.
   act(() => {
     updateState(connectAgentNow)
     for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)

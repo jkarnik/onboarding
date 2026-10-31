@@ -2,10 +2,7 @@ import type { CSSProperties } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { SETUP_STEPS, isSetupStepKey, startSetup } from '../logic/setup'
-import type { SetupStepKey } from '../types'
-
-const setupPath = (key: SetupStepKey) => `/network-agent/setup/${key}`
+import { SETUP_STEPS, setupPath, startSetup } from '../logic/setup'
 
 const STEP_LIST: CSSProperties = {
   margin: '0 0 16px', padding: '12px 16px 12px 44px',
@@ -18,12 +15,8 @@ export function OverviewPage() {
   const state = useNetworkAgent()
   const navigate = useNavigate()
 
-  if (state.status === 'setup') {
-    // The saved step comes from storage, which can hold anything. The setup page counts one that
-    // isn't a step as the first step, so this does too and the two redirects can't loop.
-    const step = isSetupStepKey(state.currentStep) ? state.currentStep : SETUP_STEPS[0].key
-    return <Navigate to={setupPath(step)} replace />
-  }
+  // The store only ever hands back a real step, so this redirect and the setup page's can't loop.
+  if (state.status === 'setup') return <Navigate to={setupPath(state.currentStep)} replace />
   if (state.status === 'live') return <h1 style={{ marginTop: 0 }}>Network Agent</h1>
 
   // Replaces the overview in the history: once setup has started the overview only redirects, so
