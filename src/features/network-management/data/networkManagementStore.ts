@@ -1,12 +1,21 @@
 import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
+import { DEFAULT_NAMING_RULE } from '../logic/siteNaming'
 import type { NetworkManagementState, NewRule } from '../types'
 import { SAMPLE_RULES } from './sampleData'
 
 export const NETWORK_MANAGEMENT_KEY = 'onboarding.networkManagement.v1'
 
-// Starts with the two sample rules (rule-1, rule-2), so the next new rule is rule-3.
+// Starts with the two sample rules (rule-1, rule-2), so the next new rule is rule-3. The topology
+// job has never run, so there are no sites yet, and no site has been renamed.
 export function initialNmState(): NetworkManagementState {
-  return { rules: SAMPLE_RULES, nextRuleSeq: 3 }
+  return {
+    rules: SAMPLE_RULES,
+    nextRuleSeq: 3,
+    topology: { status: 'never', runTicks: 0, runs: 0 },
+    // A copy, so the saved state never shares an object with the default.
+    naming: { ...DEFAULT_NAMING_RULE },
+    renames: {},
+  }
 }
 
 export const nmStore = createPersistedStore<NetworkManagementState>(

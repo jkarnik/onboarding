@@ -56,6 +56,11 @@ export function siteNameFromHostname(rule: NamingRule, hostname: string): string
   return name === null || name.trim() === '' ? null : name
 }
 
+// The devices at a site from every source: the Network Agent, Cisco Meraki and Juniper Mist.
+export function siteDevices(site: AcmeSite): number {
+  return site.naDevices + site.merakiDevices + site.mistDevices
+}
+
 // Runs the rule over each site's example hostname, in the order of the sites. `devices` counts the
 // devices from every source. `named` counts the rows with a name; `unnamed` counts the rest.
 export function previewNaming(
@@ -65,7 +70,7 @@ export function previewNaming(
   const rows = sites.map((site) => ({
     hostname: site.hostnameExample,
     name: siteNameFromHostname(rule, site.hostnameExample),
-    devices: site.naDevices + site.merakiDevices + site.mistDevices,
+    devices: siteDevices(site),
   }))
   const named = rows.filter((row) => row.name !== null).length
   return { rows, named, unnamed: rows.length - named }

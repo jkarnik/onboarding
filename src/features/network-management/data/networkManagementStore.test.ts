@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { DEFAULT_NAMING_RULE } from '../logic/siteNaming'
+import {
+  TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow, setNamingRule, sitesView,
+} from '../logic/topology'
 import type { NewRule } from '../types'
 import { SAMPLE_DEVICES, SAMPLE_REGEX_PATTERN, SAMPLE_RULES } from './sampleData'
 import {
@@ -30,9 +34,16 @@ beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
 test('starts with the two sample rules', () => {
-  expect(nmStore.get()).toEqual({ rules: SAMPLE_RULES, nextRuleSeq: 3 })
+  expect(nmStore.get()).toEqual({
+    rules: SAMPLE_RULES,
+    nextRuleSeq: 3,
+    topology: { status: 'never', runTicks: 0, runs: 0 },
+    naming: DEFAULT_NAMING_RULE,
+    renames: {},
+  })
   expect(nmStore.get()).toEqual(initialNmState())
   expect(ids()).toEqual(['rule-1', 'rule-2'])
+  expect(initialNmState().naming).not.toBe(DEFAULT_NAMING_RULE) // a copy, so the default stays put
 })
 
 test('addRule assigns rule-3, then rule-4', () => {
@@ -97,6 +108,29 @@ test('reset restores the sample rules', () => {
   expect(localStorage.getItem(NETWORK_MANAGEMENT_KEY)).toBeNull()
 })
 
+test('reset returns to the never-run state with the sample rules', () => {
+  nmStore.update((s) => addRule(deleteRule(s, 'rule-1'), customRule))
+  nmStore.update(runTopologyNow)
+  for (let i = 0; i < TOPOLOGY_RUN_TICKS; i++) nmStore.update(advanceTopology)
+  nmStore.update((s) => setNamingRule(s, { mode: 'parts', from: 1, to: 2, separator: '-' }))
+  nmStore.update((s) => renameSite(s, 'site-hq01', 'New York HQ'))
+  expect(nmStore.get().topology).toEqual({ status: 'done', runTicks: 4, runs: 1 })
+  expect(sitesView(nmStore.get())).toHaveLength(123)
+
+  resetNetworkManagement()
+  expect(nmStore.get()).toEqual(initialNmState())
+  expect(nmStore.get().topology).toEqual({ status: 'never', runTicks: 0, runs: 0 })
+  expect(nmStore.get().naming).toEqual(DEFAULT_NAMING_RULE)
+  expect(nmStore.get().renames).toEqual({})
+  expect(ids()).toEqual(['rule-1', 'rule-2'])
+  expect(sitesView(nmStore.get())).toEqual([])
+})
+
+test('a state saved before the topology fields existed loads with their defaults', () => {
+  localStorage.setItem(NETWORK_MANAGEMENT_KEY, JSON.stringify({ rules: [], nextRuleSeq: 7 }))
+  expect(nmStore.get()).toEqual({ ...initialNmState(), rules: [], nextRuleSeq: 7 })
+})
+
 test('sample devices: 16, three of them off-pattern', () => {
   expect(SAMPLE_DEVICES).toHaveLength(16)
 
@@ -115,6 +149,18 @@ test('saves the rules under the versioned key, as plain JSON', () => {
   const saved = JSON.parse(localStorage.getItem(NETWORK_MANAGEMENT_KEY) ?? '{}')
   expect(saved).toEqual(nmStore.get())
   expect(saved.rules[2]).toEqual({ ...customRule, id: 'rule-3' })
+})
+
+test('saves the topology job, the naming rule and the renames as plain JSON', () => {
+  nmStore.update(runTopologyNow)
+  nmStore.update(advanceTopology)
+  nmStore.update((s) => setNamingRule(s, { mode: 'regex', pattern: '^(.+)$' }))
+  nmStore.update((s) => renameSite(s, 'site-hq01', 'New York HQ'))
+
+  const saved = JSON.parse(localStorage.getItem(NETWORK_MANAGEMENT_KEY) ?? '{}')
+  expect(saved.topology).toEqual({ status: 'running', runTicks: 1, runs: 0 })
+  expect(saved.naming).toEqual({ mode: 'regex', pattern: '^(.+)$' })
+  expect(saved.renames).toEqual({ 'site-hq01': 'New York HQ' })
 })
 
 test('useNetworkManagement follows the store', () => {

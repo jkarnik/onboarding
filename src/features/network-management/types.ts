@@ -1,3 +1,5 @@
+import type { NamingRule } from './logic/siteNaming'
+
 export type SourceId = 'network-agent' | 'cisco-meraki' | 'juniper-mist'
 
 export type SourceFilter = 'all' | SourceId
@@ -43,7 +45,21 @@ type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never
 // A rule as the forms produce it, before the store assigns its id.
 export type NewRule = WithoutId<NmRule>
 
+// The background job that builds the site list from every source. `runTicks` counts the ticks of
+// the run in progress; `runs` counts the runs that have finished.
+export interface TopologyState {
+  status: 'never' | 'running' | 'done'
+  runTicks: number
+  runs: number
+}
+
 export interface NetworkManagementState {
   rules: NmRule[]
   nextRuleSeq: number
+  topology: TopologyState
+  // How a site with no rename of its own is named from its devices' hostnames.
+  naming: NamingRule
+  // The customer's own site names, by site id. A rename wins over the naming rule, and later
+  // topology runs keep it.
+  renames: Record<string, string>
 }
