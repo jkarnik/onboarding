@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
+import { Button } from '../../../components/ui/Button'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { Select } from '../../../components/ui/Select'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import {
   ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, REGIONS, TOKEN_EXPIRY, installCommand,
 } from '../data/sampleData'
-import { isAgentConnected, machineSummary } from '../logic/install'
+import { isAgentConnected, machineSummary, preflightDone } from '../logic/install'
 import type { Machine } from '../types'
+import { PreflightList } from './PreflightList'
 import type { StepProps } from './SetupPage'
 
 const PREREQUISITES = [
@@ -15,6 +17,10 @@ const PREREQUISITES = [
   'Outbound HTTPS to New Relic',
   'Network reach to the devices you want to monitor',
 ]
+
+// What the step says once every check has its result, depending on whether the clock still warns.
+const ALL_PASSED = 'All checks passed.'
+const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
@@ -47,12 +53,17 @@ function MachineCard({ machine }: { machine: Machine }) {
 }
 
 // Step 1: what the machine needs, where the data goes, and the one command that installs the
-// agent. Nothing here calls onContinue yet: the Continue button arrives with the preflight checks.
-export function StepInstall(_props: StepProps) {
+// agent. Once the agent connects, the preflight checks run under its machine card, and Continue
+// unlocks when they have all run.
+export function StepInstall({ onContinue }: StepProps) {
   const state = useNetworkAgent()
   // The account and region are picked on screen only; neither choice is saved.
   const [account, setAccount] = useState(ACCOUNTS[0])
   const [region, setRegion] = useState(REGIONS[0])
+  const connected = isAgentConnected(state)
+  // Continue needs the agent connected and every check finished. A warning does not hold it back.
+  const canContinue = connected && preflightDone(state)
+  const hasWarning = Object.values(state.install.preflight).includes('warn')
 
   return (
     <section style={{ maxWidth: 640 }}>
@@ -74,11 +85,20 @@ export function StepInstall(_props: StepProps) {
       <p style={{ ...NOTE, margin: '4px 0 0' }}>
         That's the only command. Everything after it happens here, with no config files.
       </p>
-      {isAgentConnected(state) ? (
+      {connected ? (
         <MachineCard machine={state.machines[0]} />
       ) : (
         <p role="status" style={{ ...NOTE, margin: '20px 0 0' }}>Waiting for the agent to connect…</p>
       )}
+      <PreflightList />
+      {canContinue && (
+        <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
+          {hasWarning ? ONE_WARNING : ALL_PASSED}
+        </p>
+      )}
+      <div style={{ marginTop: 20 }}>
+        <Button disabled={!canContinue} onClick={onContinue}>Continue</Button>
+      </div>
     </section>
   )
 }

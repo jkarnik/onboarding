@@ -3,6 +3,8 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { advance } from '../logic/simulation'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
 
@@ -156,7 +158,8 @@ test('the last step has no Continue button', () => {
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
-test('treats a saved step that is not a step as the first step', () => {
+test('treats a saved step that is not a step as the first step', async () => {
+  const user = userEvent.setup()
   localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', currentStep: 'bogus' }))
 
   // Every address ends on step 1, a real step, so the redirect cannot repeat.
@@ -174,6 +177,14 @@ test('treats a saved step that is not a step as the first step', () => {
   expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
   expect(where()).toBe('POP /network-agent/setup/install')
 
-  // Step 1 has no Continue button yet. Task 10 adds it, and re-adds the check here that Continue
-  // saves step 2 over the unreadable value.
+  // Continue still works: once the agent has connected and every check has run, it saves step 2
+  // over the unreadable value.
+  act(() => {
+    updateState(connectAgentNow)
+    for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)
+  })
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('monitor')
 })

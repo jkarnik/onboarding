@@ -1,9 +1,10 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NETWORK_AGENT_KEY, updateState } from '../data/networkAgentStore'
 import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { connectAgentNow } from '../logic/install'
+import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { advance } from '../logic/simulation'
 import { startSetup } from '../logic/setup'
 import { StepInstall } from './StepInstall'
 
@@ -11,10 +12,24 @@ beforeEach(() => localStorage.clear())
 
 const WAITING = 'Waiting for the agent to connect…'
 const SUMMARY = 'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected'
+const ALL_PASSED = 'All checks passed.'
+const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 
-function renderStep() {
-  return render(<StepInstall onContinue={() => {}} />)
+// Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
+const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
+
+function renderStep(onContinue: () => void = () => {}) {
+  return render(<StepInstall onContinue={onContinue} />)
 }
+
+// Applies `n` ticks of the real simulation, the way the runtime's ticker does.
+function tick(n: number) {
+  act(() => {
+    for (let i = 0; i < n; i++) updateState(advance)
+  })
+}
+
+const continueButton = () => screen.getByRole('button', { name: 'Continue' })
 
 test('shows prerequisites, the preselected account and region, and the masked command', () => {
   const { container } = renderStep()
@@ -88,4 +103,80 @@ test('copy puts the full command on the clipboard', async () => {
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   // The full token goes to the clipboard and stays off the screen.
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+test('lists the preflight checks under the machine card once the agent has connected', () => {
+  updateState(startSetup)
+  renderStep()
+  expect(screen.queryByRole('heading', { name: 'Preflight checks' })).not.toBeInTheDocument()
+
+  act(() => updateState(connectAgentNow))
+
+  // Document order: machine card, then the checklist, then the Continue button.
+  const isBefore = (a: Element, b: Element) =>
+    Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+  const heading = screen.getByRole('heading', { level: 3, name: 'Preflight checks' })
+  expect(isBefore(screen.getByText(SUMMARY), heading)).toBe(true)
+  expect(isBefore(heading, continueButton())).toBe(true)
+})
+
+test('continue unlocks once every check has run', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  updateState(startSetup)
+  renderStep(onContinue)
+
+  // Locked while the agent connects, and through the checks, even with the last one running.
+  expect(continueButton()).toBeDisabled()
+  act(() => updateState(connectAgentNow))
+  expect(continueButton()).toBeDisabled()
+  tick(ALL_CHECKS_TICKS - 1)
+  expect(continueButton()).toBeDisabled()
+
+  // The last result unlocks it. The clock warns, and a warning does not hold Continue back.
+  tick(1)
+  expect(continueButton()).toBeEnabled()
+  expect(onContinue).not.toHaveBeenCalled()
+
+  await user.click(continueButton())
+
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+test('continue stays locked without a connected agent, whatever the saved checks say', () => {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  tick(ALL_CHECKS_TICKS)
+  updateState((s) => ({ ...s, machines: [] }))
+  renderStep()
+
+  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
+  expect(continueButton()).toBeDisabled()
+})
+
+test('says how the checks ended once they have all run', async () => {
+  const user = userEvent.setup()
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  renderStep()
+
+  tick(ALL_CHECKS_TICKS - 1)
+  expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()
+  expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
+
+  tick(1)
+  expect(screen.getByText(ONE_WARNING)).toBeInTheDocument()
+  expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()
+
+  // Re-checking the clock reopens the list for a tick, so neither line shows and Continue waits.
+  await user.click(screen.getByRole('button', { name: 'Re-check' }))
+  expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
+  expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()
+  expect(continueButton()).toBeDisabled()
+
+  tick(1)
+  expect(screen.getByText(ALL_PASSED)).toBeInTheDocument()
+  expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
+  expect(continueButton()).toBeEnabled()
 })
