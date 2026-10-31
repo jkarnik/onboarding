@@ -1,0 +1,43 @@
+import type { NetworkAgentState, SetupStepKey } from '../types'
+
+// The six setup steps in the order a customer works through them. `target` is the time goal
+// shown next to each step.
+export const SETUP_STEPS: Array<{ key: SetupStepKey; label: string; target: string }> = [
+  { key: 'install', label: 'Install', target: 'About 2 min' },
+  { key: 'monitor', label: 'What to monitor', target: 'About 3 min' },
+  { key: 'discover', label: 'Discover', target: 'Up to 2 hours, in the background' },
+  { key: 'review', label: 'Review and customize', target: 'About 20 min' },
+  { key: 'unrecognized', label: 'Unrecognized devices', target: 'Automatic, nothing to do' },
+  { key: 'go-live', label: 'Go live', target: 'About 2 min, plus about 2 min per extra machine' },
+]
+
+// Takes `string | undefined` because that is what a route param is.
+export function isSetupStepKey(v: string | undefined): v is SetupStepKey {
+  return SETUP_STEPS.some((step) => step.key === v)
+}
+
+// Position of a step in SETUP_STEPS (0 for the first), or -1 for a key that is not a step.
+export function stepIndex(key: SetupStepKey): number {
+  return SETUP_STEPS.findIndex((step) => step.key === key)
+}
+
+// Moves an empty demo to step 1. A demo that has started, or gone live, comes back unchanged.
+export function startSetup(s: NetworkAgentState): NetworkAgentState {
+  if (s.status !== 'empty') return s
+  return { ...s, status: 'setup', currentStep: SETUP_STEPS[0].key }
+}
+
+// Finishing the current step moves to the next one. Finishing any other step, or the last
+// one, changes nothing, and neither does a key that is not a step.
+export function completeStep(s: NetworkAgentState, step: SetupStepKey): NetworkAgentState {
+  const i = stepIndex(step)
+  const hasNext = i >= 0 && i < SETUP_STEPS.length - 1
+  if (step !== s.currentStep || !hasNext) return s
+  return { ...s, currentStep: SETUP_STEPS[i + 1].key }
+}
+
+// A customer can open the current step and any step before it, never one further ahead.
+export function isStepReachable(s: NetworkAgentState, step: SetupStepKey): boolean {
+  const i = stepIndex(step)
+  return i >= 0 && i <= stepIndex(s.currentStep)
+}
