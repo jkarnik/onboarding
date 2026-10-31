@@ -311,7 +311,7 @@ test('Start discovery says so when the never-scan list covers every address list
   // Something to scan comes before a missing credential.
   expect(startDiscoveryProblem(typed('10.10.5.20', [], '10.10.5.20'))).toBe(ALL_NEVER_SCAN)
 
-  // One address left over is enough to scan.
+  // Half of the /24 is left over, and that is still something to scan.
   expect(startDiscoveryProblem(typed('10.10.5.0/24', [v2c], '10.10.5.0/25'))).toBeNull()
   // A target line that cannot be read is a mistake to fix, whatever the never-scan list covers.
   expect(startDiscoveryProblem(typed('10.10.5.20\nbanana', [v2c], '10.10.5.20'))).toBe(FIX_LINES)
