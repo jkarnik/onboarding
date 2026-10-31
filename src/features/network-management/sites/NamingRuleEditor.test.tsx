@@ -1,0 +1,197 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, expect, test } from 'vitest'
+import { nmStore } from '../data/networkManagementStore'
+import { DEFAULT_NAMING_PATTERN } from '../logic/siteNaming'
+import type { NamingRule } from '../logic/siteNaming'
+import { setNamingRule } from '../logic/topology'
+import { NamingRuleEditor } from './NamingRuleEditor'
+
+beforeEach(() => localStorage.clear())
+
+type User = ReturnType<typeof userEvent.setup>
+
+const SPEC_SUMMARY = '121 sites named by the rule · 2 need a name'
+const NOT_A_REGEX = "This isn't a valid regular expression."
+const NEEDS_A_NAME = 'Needs a name'
+
+const DEFAULT_PARTS: NamingRule = { mode: 'parts', from: 1, to: 3, separator: '-' }
+const DEFAULT_REGEX: NamingRule = { mode: 'regex', pattern: DEFAULT_NAMING_PATTERN }
+
+const fromBox = () => screen.getByLabelText('From part')
+const toBox = () => screen.getByLabelText('To part')
+const separatorBox = () => screen.getByLabelText('Separator')
+// A message from the pattern field sits inside its label, so the label is matched by its start.
+const patternField = () => screen.getByLabelText(/^Pattern/)
+const modeRadio = (name: 'Hostname parts' | 'Regex pattern') => screen.getByRole('radio', { name })
+const savedRule = (): NamingRule => nmStore.get().naming
+
+// Replaces what is in a number box.
+async function enterNumber(user: User, box: HTMLElement, text: string) {
+  await user.clear(box)
+  await user.type(box, text)
+}
+
+// Regex text goes in by pasting: user.type reads "[" and "{" as key syntax.
+async function enterPattern(user: User, text: string) {
+  await user.clear(patternField())
+  await user.paste(text)
+}
+
+const previewTable = () => screen.getByRole('table', { name: 'Site name preview' })
+
+// The preview as text: a [hostname, site name, devices] triple for each row below the header.
+const previewRows = (): string[][] =>
+  within(previewTable())
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent ?? ''))
+
+const previewNames = () => previewRows().map(([, name]) => name)
+
+test('shows the default rule and the spec summary', () => {
+  render(<NamingRuleEditor />)
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Site names' })).toBeInTheDocument()
+  expect(modeRadio('Hostname parts')).toBeChecked()
+  expect(modeRadio('Regex pattern')).not.toBeChecked()
+  expect(screen.getByText("Name each site from its devices' hostnames: use parts")).toBeInTheDocument()
+  expect(fromBox()).toHaveValue(1)
+  expect(screen.getByText('to')).toBeInTheDocument()
+  expect(toBox()).toHaveValue(3)
+  expect(screen.getByText('split on')).toBeInTheDocument()
+  expect(separatorBox()).toHaveValue('-')
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+  // Nothing has been edited, so the saved rule is still the default one.
+  expect(savedRule()).toEqual(DEFAULT_PARTS)
+})
+
+test('previews the first five sites and the two that need a name', () => {
+  render(<NamingRuleEditor />)
+
+  const headers = within(previewTable()).getAllByRole('columnheader')
+  expect(headers.map((header) => header.textContent)).toEqual(['Example hostname', 'Site name', 'Devices'])
+  expect(previewRows()).toEqual([
+    ['NY-NYC-HQ01-RTR1', 'NY-NYC-HQ01', '652'], // 640 Network Agent and 12 Cisco Meraki
+    ['TX-DAL-DC01-FW2', 'TX-DAL-DC01', '1,420'],
+    ['NJ-SEC-DC02-SW14', 'NJ-SEC-DC02', '860'],
+    ['TX-DAL-STR405-SW1', 'TX-DAL-STR405', '58'],
+    ['GA-ATL-STR233-SW1', 'GA-ATL-STR233', '58'],
+    ['kiosk7', NEEDS_A_NAME, '58'],
+    ['lab_switch_02', NEEDS_A_NAME, '58'],
+  ])
+})
+
+test('changing parts updates names live', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+
+  // Parts 1 to 2 keep the first two parts: TX-DAL-DC01-FW2 is the site TX-DAL.
+  await enterNumber(user, toBox(), '2')
+  expect(previewNames()).toEqual(['NY-NYC', 'TX-DAL', 'NJ-SEC', 'TX-DAL', 'GA-ATL', NEEDS_A_NAME, NEEDS_A_NAME])
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 2, separator: '-' })
+  // The same 121 hostnames still have a name, so the summary holds.
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+
+  // No hostname has five parts, so the rule names nothing and the summary follows.
+  await enterNumber(user, toBox(), '5')
+  expect(previewNames()).toEqual(Array(7).fill(NEEDS_A_NAME))
+  expect(screen.getByText('0 sites named by the rule · 123 need a name')).toBeInTheDocument()
+  expect(screen.queryByText(SPEC_SUMMARY)).not.toBeInTheDocument()
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 5, separator: '-' })
+})
+
+test('an invalid regex shows an error and keeps the saved rule', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+  await user.click(modeRadio('Regex pattern'))
+  expect(savedRule()).toEqual(DEFAULT_REGEX)
+
+  await enterPattern(user, '^(')
+  expect(screen.getByText(NOT_A_REGEX)).toBeInTheDocument()
+  // The saved rule keeps naming the sites. The preview shows it, paused until the pattern works.
+  expect(savedRule()).toEqual(DEFAULT_REGEX)
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+  expect(screen.getByText(/^Paused/)).toBeInTheDocument()
+  expect(previewRows()[0]).toEqual(['NY-NYC-HQ01-RTR1', 'NY-NYC-HQ01', '652'])
+
+  // A pattern that works is saved at once, and the error and the pause go.
+  await enterPattern(user, '^([A-Z]{2}-[A-Z]{3})')
+  expect(screen.queryByText(NOT_A_REGEX)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Paused/)).not.toBeInTheDocument()
+  expect(savedRule()).toEqual({ mode: 'regex', pattern: '^([A-Z]{2}-[A-Z]{3})' })
+  expect(previewRows()[0]).toEqual(['NY-NYC-HQ01-RTR1', 'NY-NYC', '652'])
+})
+
+test('switching to regex keeps 121 named', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+  const namesBefore = previewNames()
+
+  await user.click(modeRadio('Regex pattern'))
+
+  expect(modeRadio('Regex pattern')).toBeChecked()
+  expect(patternField()).toHaveValue(DEFAULT_NAMING_PATTERN)
+  expect(screen.queryByLabelText('From part')).not.toBeInTheDocument()
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+  expect(previewNames()).toEqual(namesBefore)
+  expect(savedRule()).toEqual(DEFAULT_REGEX)
+})
+
+test('a parts rule with a problem shows a message and is not saved', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+
+  // Parts run in order, from the lower number to the higher one.
+  await enterNumber(user, fromBox(), '4')
+  expect(screen.getByText('Pick parts in order, like 1 to 3.')).toBeInTheDocument()
+  expect(savedRule()).toEqual(DEFAULT_PARTS)
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+  expect(screen.getByText(/^Paused/)).toBeInTheDocument()
+
+  await enterNumber(user, fromBox(), '1')
+  expect(screen.queryByText('Pick parts in order, like 1 to 3.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Paused/)).not.toBeInTheDocument()
+
+  // Hostnames need a separator to be split on.
+  await user.clear(separatorBox())
+  expect(screen.getByText('Enter a separator.')).toBeInTheDocument()
+  expect(savedRule()).toEqual(DEFAULT_PARTS)
+
+  // Split on an underscore, only lab_switch_02 has three parts.
+  await user.type(separatorBox(), '_')
+  expect(screen.queryByText('Enter a separator.')).not.toBeInTheDocument()
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 3, separator: '_' })
+  expect(screen.getByText('1 site named by the rule · 122 need a name')).toBeInTheDocument()
+  expect(previewNames()).toEqual([...Array(6).fill(NEEDS_A_NAME), 'lab_switch_02'])
+})
+
+test('keeps what was typed in each mode when switching back and forth', async () => {
+  const user = userEvent.setup()
+  render(<NamingRuleEditor />)
+
+  await enterNumber(user, toBox(), '2')
+  await user.click(modeRadio('Regex pattern'))
+  await enterPattern(user, '^([A-Z]{2})')
+
+  await user.click(modeRadio('Hostname parts'))
+  expect(toBox()).toHaveValue(2)
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 2, separator: '-' })
+
+  await user.click(modeRadio('Regex pattern'))
+  expect(patternField()).toHaveValue('^([A-Z]{2})')
+  expect(savedRule()).toEqual({ mode: 'regex', pattern: '^([A-Z]{2})' })
+})
+
+test('opens with the rule that is saved', () => {
+  nmStore.update((s) => setNamingRule(s, { mode: 'parts', from: 2, to: 3, separator: '_' }))
+  const parts = render(<NamingRuleEditor />)
+  expect(modeRadio('Hostname parts')).toBeChecked()
+  expect([fromBox(), toBox(), separatorBox()].map((box) => (box as HTMLInputElement).value)).toEqual(['2', '3', '_'])
+  parts.unmount()
+
+  nmStore.update((s) => setNamingRule(s, { mode: 'regex', pattern: '^([A-Z]{2})' }))
+  render(<NamingRuleEditor />)
+  expect(modeRadio('Regex pattern')).toBeChecked()
+  expect(patternField()).toHaveValue('^([A-Z]{2})')
+})

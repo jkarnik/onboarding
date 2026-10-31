@@ -2,6 +2,7 @@ import { Button } from '../../../components/ui/Button'
 import { nmStore, useNetworkManagement } from '../data/networkManagementStore'
 import { runTopologyNow, sitesView } from '../logic/topology'
 import type { SiteRow } from '../logic/topology'
+import { NamingRuleEditor } from './NamingRuleEditor'
 import { SitesTable } from './SitesTable'
 import { TopologyStatus } from './TopologyStatus'
 
@@ -39,7 +40,14 @@ export function SitesPage() {
         LLDP/CDP neighbors, into one cross-vendor topology and creates sites from it.
       </p>
       <TopologyStatus topology={state.topology} onRunNow={runNow} />
-      {rows.length === 0 ? <FirstRun running={running} onRunNow={runNow} /> : <SitesList rows={rows} />}
+      {rows.length === 0 ? (
+        <FirstRun running={running} onRunNow={runNow} />
+      ) : (
+        <>
+          <NamingRuleEditor />
+          <SitesList rows={rows} />
+        </>
+      )}
     </div>
   )
 }
