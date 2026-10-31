@@ -22,7 +22,7 @@ const NEED_USER = 'Enter the user name.'
 const NEED_AUTH = 'Auth passphrase needs at least 8 characters.'
 const NEED_PRIV = 'Privacy passphrase needs at least 8 characters.'
 
-const addV2c = () => screen.getByRole('button', { name: '+ Add v2c community' })
+const addV2c = () => screen.getByRole('button', { name: '+ Add SNMPv2c community' })
 const addV3 = () => screen.getByRole('button', { name: '+ Add SNMPv3 user' })
 
 // The title of each row, top to bottom, like "1. SNMPv2c community".

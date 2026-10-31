@@ -156,7 +156,7 @@ function CredentialRow({ credential, position, count }: {
   )
 }
 
-// What step 2 tries on each device: the v2c community strings and SNMPv3 users, in the order
+// What step 2 tries on each device: the SNMPv2c community strings and SNMPv3 users, in the order
 // listed. Every change is saved as it is made. The secrets are masked, and the note under the
 // fields says where they are kept.
 export function CredentialsSection() {
@@ -184,7 +184,7 @@ export function CredentialsSection() {
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         <Button variant="ghost" onClick={() => updateState((s) => addCredential(s, 'v2c'))}>
-          + Add v2c community
+          + Add SNMPv2c community
         </Button>
         <Button variant="ghost" onClick={() => updateState((s) => addCredential(s, 'v3'))}>
           + Add SNMPv3 user

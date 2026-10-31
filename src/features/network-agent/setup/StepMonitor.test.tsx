@@ -150,7 +150,7 @@ test('one complete credential unblocks Start discovery', async () => {
   expect(screen.getByText(NEED_CREDENTIAL)).toBeInTheDocument()
 
   // A credential that is added but not filled in does not count.
-  await user.click(screen.getByRole('button', { name: '+ Add v2c community' }))
+  await user.click(screen.getByRole('button', { name: '+ Add SNMPv2c community' }))
   expect(screen.getByText('1. SNMPv2c community')).toBeInTheDocument()
   expect(startButton()).toBeDisabled()
   expect(screen.getByText(NEED_CREDENTIAL)).toBeInTheDocument()
@@ -170,7 +170,7 @@ test('removing it blocks again', async () => {
   const onContinue = vi.fn()
   renderStep(onContinue)
   await enter(user, targetsBox(), '10.10.0.0/16')
-  await user.click(screen.getByRole('button', { name: '+ Add v2c community' }))
+  await user.click(screen.getByRole('button', { name: '+ Add SNMPv2c community' }))
   await enter(user, screen.getByLabelText('Community string'), 'acme-ro-7Rq2')
   expect(startButton()).toBeEnabled()
 
