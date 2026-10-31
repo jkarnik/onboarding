@@ -86,3 +86,15 @@ test('a hidden label is out of sight but still names the box', () => {
     clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
   })
 })
+
+test('sets monospace text at 14 px, and keeps the page size for a plain box', () => {
+  const { rerender } = render(<TextArea label="Ranges" value="" onChange={() => {}} monospace />)
+
+  // Left to inherit, a monospace box would render at the 16 px of the page, bigger than the 13-14 px
+  // text around it.
+  expect(screen.getByLabelText('Ranges')).toHaveStyle({ fontSize: '14px' })
+
+  rerender(<TextArea label="Ranges" value="" onChange={() => {}} />)
+
+  expect(screen.getByLabelText('Ranges')).not.toHaveStyle({ fontSize: '14px' })
+})

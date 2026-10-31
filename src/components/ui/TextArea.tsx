@@ -36,6 +36,10 @@ export function TextArea({
           // default is a monospace face. Inherit here so the plain box looks like TextField.
           font: 'inherit',
           fontFamily: monospace ? MONOSPACE : 'inherit',
+          // Inherited, a monospace box would render at the page's 16 px, larger than the 13-14 px text
+          // around it. It comes after `font`, which sets the size too, so that the 14 px is the one
+          // that applies.
+          fontSize: monospace ? 14 : 'inherit',
           resize: 'vertical',
         }}
       />
