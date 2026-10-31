@@ -52,9 +52,25 @@ const DNS_TIP =
   'Tip: point devices at a DNS name or virtual IP for this address, like ' +
   'netagent-ingest.acme.internal. A replacement machine can then take over without changing any device.'
 
-// A yes or no question. Its two buttons are one group, named by the question, and the one that is
-// the answer is pressed and filled in. Nothing is collected until the customer says yes, so a
-// question that has not been touched reads as No.
+// One of the two answers. The one that is picked is outlined in blue, bold and marked with a check,
+// so it stands out by more than colour, and it is not a solid button: Start discovery is the only
+// one of those on the screen. The check is for the eye. aria-pressed says which answer is picked,
+// so the button keeps the name "Yes" or "No" for a screen reader.
+function Answer({ label, pressed, onClick }: {
+  label: string
+  pressed: boolean
+  onClick: () => void
+}) {
+  return (
+    <Button type="button" variant={pressed ? 'selected' : 'ghost'} aria-pressed={pressed} onClick={onClick}>
+      {pressed && <span aria-hidden="true">{'✓ '}</span>}
+      {label}
+    </Button>
+  )
+}
+
+// A yes or no question. Its two buttons are one group, named by the question. Nothing is collected
+// until the customer says yes, so a question that has not been touched reads as No.
 function YesNo({ question, yes, onAnswer }: {
   question: string
   yes: boolean
@@ -66,22 +82,8 @@ function YesNo({ question, yes, onAnswer }: {
     <div style={QUESTION}>
       <span id={questionId} style={{ fontWeight: 600 }}>{question}</span>
       <div role="group" aria-labelledby={questionId} style={{ display: 'flex', gap: 6 }}>
-        <Button
-          type="button"
-          variant={yes ? 'primary' : 'ghost'}
-          aria-pressed={yes}
-          onClick={() => onAnswer(true)}
-        >
-          Yes
-        </Button>
-        <Button
-          type="button"
-          variant={yes ? 'ghost' : 'primary'}
-          aria-pressed={!yes}
-          onClick={() => onAnswer(false)}
-        >
-          No
-        </Button>
+        <Answer label="Yes" pressed={yes} onClick={() => onAnswer(true)} />
+        <Answer label="No" pressed={!yes} onClick={() => onAnswer(false)} />
       </div>
     </div>
   )

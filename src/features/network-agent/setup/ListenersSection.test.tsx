@@ -50,6 +50,42 @@ test('opens with its heading, an intro line and both questions answered No', () 
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
 })
 
+test('marks the answer with an outline, bold text and a check, and leaves the other plain', async () => {
+  const user = userEvent.setup()
+  render(<ListenersSection />)
+  const PRESSED = { background: 'transparent', border: '2px solid var(--blue)', fontWeight: '700' }
+  const PLAIN = { background: 'transparent', border: '1px solid var(--border)' }
+
+  // Both questions open on No.
+  for (const question of ['Collect flow?', 'Collect syslog?']) {
+    expect(answer(question, 'No')).toHaveStyle(PRESSED)
+    expect(answer(question, 'No').textContent).toBe('✓ No')
+    expect(answer(question, 'Yes')).toHaveStyle(PLAIN)
+    expect(answer(question, 'Yes').textContent).toBe('Yes')
+  }
+
+  // Yes moves the look over on flow only.
+  await user.click(answer('Collect flow?', 'Yes'))
+
+  expect(answer('Collect flow?', 'Yes')).toHaveStyle(PRESSED)
+  expect(answer('Collect flow?', 'Yes').textContent).toBe('✓ Yes')
+  expect(answer('Collect flow?', 'No')).toHaveStyle(PLAIN)
+  expect(answer('Collect flow?', 'No').textContent).toBe('No')
+  expect(answer('Collect syslog?', 'No').textContent).toBe('✓ No')
+})
+
+test('the check mark is for the eye: the buttons are still named Yes and No', async () => {
+  const user = userEvent.setup()
+  render(<ListenersSection />)
+  await user.click(answer('Collect flow?', 'Yes'))
+
+  // aria-pressed says which is the answer, so a screen reader is not also told "check mark".
+  expect(answer('Collect flow?', 'Yes')).toHaveAccessibleName('Yes')
+  expect(answer('Collect flow?', 'No')).toHaveAccessibleName('No')
+  expect(answer('Collect flow?', 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(within(answer('Collect flow?', 'Yes')).getByText('✓')).toHaveAttribute('aria-hidden', 'true')
+})
+
 test('yes on flow shows its running listener and address', async () => {
   const user = userEvent.setup()
   render(<ListenersSection />)

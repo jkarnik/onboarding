@@ -52,6 +52,19 @@ test('opens with its heading, an intro line and the targets section', () => {
   expect(neverScanBox()).toBeInTheDocument()
 })
 
+test('Start discovery is the only solid blue button, whatever is answered', async () => {
+  const user = userEvent.setup()
+  renderStep()
+  const solidButtons = () =>
+    screen.getAllByRole('button').filter((button) => button.style.background === 'var(--blue)')
+
+  // Both questions open on No, and that answer is outlined rather than filled.
+  expect(solidButtons()).toEqual([startButton()])
+
+  for (const yes of screen.getAllByRole('button', { name: 'Yes' })) await user.click(yes)
+  expect(solidButtons()).toEqual([startButton()])
+})
+
 test('Start discovery is blocked until there is something to scan', async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
