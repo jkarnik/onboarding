@@ -236,6 +236,7 @@ test('seqPast is the first counter value past every cred-N id', () => {
 })
 
 const NEED_TARGET = 'Add at least one IP range or address.'
+const ALL_NEVER_SCAN = 'Every address you listed is on the never-scan list.'
 const FIX_LINES = 'Fix the lines marked in red.'
 const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
 
@@ -263,9 +264,24 @@ test('Start discovery asks for a target first', () => {
   expect(startDiscoveryProblem(started)).toBe(NEED_TARGET)
   expect(startDiscoveryProblem(typed('', [v2c]))).toBe(NEED_TARGET)
   expect(startDiscoveryProblem(typed(' \n\n  ', [v2c]))).toBe(NEED_TARGET) // blank lines are not a target
-  // A never-scan list is no target, and neither is a target the never-scan list covers in full.
+  // A never-scan list is no target.
   expect(startDiscoveryProblem(typed('', [v2c], '10.10.5.0/24'))).toBe(NEED_TARGET)
-  expect(startDiscoveryProblem(typed('10.10.5.0/24\n10.10.5.20', [v2c], '10.10.0.0/16'))).toBe(NEED_TARGET)
+  expect(startDiscoveryProblem(typed(' \n', [v2c], '10.10.0.0/16'))).toBe(NEED_TARGET)
+})
+
+test('Start discovery says so when the never-scan list covers every address listed', () => {
+  // The /24 and the single IP both sit inside the never-scan /16.
+  expect(startDiscoveryProblem(typed('10.10.5.0/24\n10.10.5.20', [v2c], '10.10.0.0/16'))).toBe(ALL_NEVER_SCAN)
+  // Several never-scan lines can cover a target between them, and one can match it exactly.
+  expect(startDiscoveryProblem(typed('10.10.5.0/24', [v2c], '10.10.5.0/25\n10.10.5.128/25'))).toBe(ALL_NEVER_SCAN)
+  expect(startDiscoveryProblem(typed('10.10.5.20', [v2c], '10.10.5.20'))).toBe(ALL_NEVER_SCAN)
+  // Something to scan comes before a missing credential.
+  expect(startDiscoveryProblem(typed('10.10.5.20', [], '10.10.5.20'))).toBe(ALL_NEVER_SCAN)
+
+  // One address left over is enough to scan.
+  expect(startDiscoveryProblem(typed('10.10.5.0/24', [v2c], '10.10.5.0/25'))).toBeNull()
+  // A target line that cannot be read is a mistake to fix, whatever the never-scan list covers.
+  expect(startDiscoveryProblem(typed('10.10.5.20\nbanana', [v2c], '10.10.5.20'))).toBe(FIX_LINES)
 })
 
 test('Start discovery asks to fix any line marked in red, in either list', () => {

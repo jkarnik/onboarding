@@ -151,6 +151,7 @@ export function monitorTargets(s: NetworkAgentState): MonitorTargets {
 }
 
 const NEED_TARGET = 'Add at least one IP range or address.'
+const ALL_NEVER_SCAN = 'Every address you listed is on the never-scan list.'
 const FIX_LINES = 'Fix the lines marked in red.'
 const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
 
@@ -159,10 +160,13 @@ const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
 // to correct in either box, then a credential. One complete credential is enough, so an unfinished
 // one beside it does not hold this back.
 export function startDiscoveryProblem(s: NetworkAgentState): string | null {
-  const { problems, excluded, ipCount } = monitorTargets(s)
-  // Nothing to scan: nothing typed, or every address typed is on the never-scan list. A target
-  // line that can't be read is a mistake to fix, not a missing target, so it is not counted here.
-  if (problems.length === 0 && ipCount === 0) return NEED_TARGET
+  const { entries, problems, excluded, ipCount } = monitorTargets(s)
+  // Nothing to scan. Either nothing is typed in the targets box, or the never-scan list takes off
+  // every address that is, and the second case says so. A target line that can't be read is a
+  // mistake to fix, not a missing target, so it is not counted here.
+  if (problems.length === 0 && ipCount === 0) {
+    return entries.length === 0 ? NEED_TARGET : ALL_NEVER_SCAN
+  }
   if (problems.length > 0 || excluded.problems.length > 0) return FIX_LINES
   if (!s.monitor.credentials.some((c) => credentialProblem(c) === null)) return NEED_CREDENTIAL
   return null
