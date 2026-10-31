@@ -11,8 +11,8 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 01 | Groundwork + Install | `2026-10-31-network-agent-01-groundwork.md` | done (10 tasks + final-review fix wave) | 37ed108 |
 | 02a | Store hardening, nav polish, step 2 logic | `2026-10-31-network-agent-02a-monitor-logic.md` | done (8 tasks + fix wave) | c8b841a |
 | 02b | Step 2 screen | `2026-10-31-network-agent-02b-monitor-screen.md` | done (5 tasks + fix wave) | 6668dcc |
-| 03a | Discovery data and simulation | `2026-10-31-network-agent-03a-discovery-logic.md` | in progress (T1–T5 built, T6 building) | b65c286 |
-| 03b | Step 3 Discover screen | `2026-10-31-network-agent-03b-discover-screen.md` | planned | — |
+| 03a | Discovery data and simulation | `2026-10-31-network-agent-03a-discovery-logic.md` | done (6 tasks + fix wave) | 0dad00e |
+| 03b | Step 3 Discover screen | `2026-10-31-network-agent-03b-discover-screen.md` | in progress (T1–T3 built) | 41ba8c4 |
 | 04 | Step 4 Devices + Flow tabs | — | todo | — |
 | 05 | Step 4 Profiles + editor | — | todo | — |
 | 06 | Step 5 Unrecognized devices | — | todo | — |
@@ -26,19 +26,21 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | — | Final click-through, push, PR | — | todo | — |
 
 After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build OK.
+After 03a (and 03b T1–T3): 77 test files / 972 tests passing, build OK.
 
 ## Current phase
 
 - Phase 11 (Network management + wizard change) is finished and merged; the worktree is idle.
-- Main checkout: phase 03a (discovery data and simulation) — plan 6925943; Tasks 1–5 committed
-  (3b744b1, 06668b1, 3c4dd2c, 659b90f, b65c286), Task 6 (draft profiles) building; ledger in
-  `.superpowers/sdd/2026-10-31-network-agent-03a-discovery-logic/progress.md`.
-- Phase 03b (the step 3 screen) is planned in `2026-10-31-network-agent-03b-discover-screen.md`;
-  it starts once 03a's phase-end review is done.
+- Phase 03a (discovery data and simulation) is done: plan 6925943, tasks 3b744b1..d79de22, fix
+  wave e2d19b1..0dad00e, every review and re-review clean.
+- Main checkout: phase 03b (the step 3 Discover screen), plan 004d893 (+ 90cde55). Tasks 1–3
+  committed (39f0090, 8991464, 41ba8c4); Task 4 building; ledger in
+  `.superpowers/sdd/2026-10-31-network-agent-03b-discover-screen/progress.md`.
 
 ## Notes for resuming
 
-- Read this file, then the current phase's plan; its unchecked `- [ ]` steps are what's left.
+- Read this file, then the current phase's SDD ledger (below); plan checkboxes aren't ticked —
+  the phases table, the task log and the ledgers say what's done.
 - Each plan's SDD ledger lives in `.superpowers/sdd/<plan-name>/progress.md` (git-ignored) in the
   checkout that runs it. Deferred minors for the final triage: `.superpowers/sdd/network-agent-deferred.md`.
 - Screen checks drive headless Chrome with `/tmp/na-run/driver.mjs` (dev server on :5173 main, :5174 worktree).
@@ -52,6 +54,7 @@ After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build
 - 11b/T1–T7 — d4e9a2a, 59ae1db, 0248e00, e2cb64f, 3633e64, 92b2d48, b34a1b3; fix wave 8ecc6a8..e9841d6
 - 02b/T1–T5 — 8cae802, 6f5a98f, 57b0e8f, 2b9b52c, 6aa4e46; fix wave 8ea759c..6668dcc
 - 11c/T1–T5 — 13958c2, f590b11, af19969, 500b9a8, 060a0e4 (final reviews clean)
+- 03a/T1–T6 — 3b744b1, 06668b1, 3c4dd2c, 659b90f, b65c286, d79de22; fix wave e2d19b1..0dad00e (re-reviews clean)
 
 ## Rulings so far (decisions made without the user, with what each costs if wrong)
 
@@ -75,3 +78,9 @@ After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build
 - Step 2: only secrets are masked; "SNMPv2c" spelled one way; yes/no answers use a quiet selected look so Start discovery is the only solid blue button; every page opens at the top.
 - Wizard: three steps (Connect, Select scope, Review); its success screen links to Tagging rules; old saved tagging rules are kept but ignored.
 - A bad saved topology is replaced whole; the tagging modal's last ~9 px shift is a known limitation for the final polish.
+- Discovery: a second Start with step 2 unchanged keeps the running discovery; a changed scan
+  (ranges, never-scan, credentials) restarts it and sends a setup past step 3 back to it; a
+  flow/syslog change only updates the snapshot — cost if wrong: a rescan or a step jump.
+- The finished banner says the new device types "are getting" profiles until their drafts are
+  monitoring, then the spec's "got profiles automatically" — one wording branch if wrong.
+- Step 3 leads to step 4 only through the finished banner, so go live always follows discovery.
