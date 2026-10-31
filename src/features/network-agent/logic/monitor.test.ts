@@ -102,6 +102,13 @@ test('turning flow off turns the extra flow listener off, and the extra needs fl
   expect(flow.monitor.flow).toBe(true)
   expect(setFlow(flow, true)).toBe(flow)
 
+  // Turning flow off works with the extra listener already off. Only flow changes here, so a check
+  // that stopped at the extra listener being unchanged would give back the same state with flow on.
+  const flowOff = setFlow(flow, false)
+  expect(flowOff).not.toBe(flow)
+  expect(flowOff.monitor).toMatchObject({ flow: false, extraFlowListener: false })
+  expect(flow.monitor.flow).toBe(true) // the state that went in is not changed
+
   const extra = setExtraFlowListener(flow, true)
   expect(extra.monitor).toMatchObject({ flow: true, extraFlowListener: true })
   expect(setExtraFlowListener(extra, true)).toBe(extra)
