@@ -40,14 +40,17 @@ function addCompleteCredential() {
   updateState((s) => replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }))
 }
 
-test('opens with its heading, an intro line and the targets section', () => {
+test('opens with its heading, an intro line and all three sections', () => {
   renderStep()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Tell us what to monitor' })).toBeInTheDocument()
   expect(
     screen.getByText('Nothing else is needed before discovery: the ranges to scan and the credentials to try.'),
   ).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 3, name: 'IP ranges and individual IPs' })).toBeInTheDocument()
+  // Each of the three sections puts its own heading over its card.
+  for (const heading of ['IP ranges and individual IPs', 'SNMP credentials to try, in order', 'Flow and syslog']) {
+    expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument()
+  }
   expect(targetsBox()).toBeInTheDocument()
   expect(neverScanBox()).toBeInTheDocument()
 })
