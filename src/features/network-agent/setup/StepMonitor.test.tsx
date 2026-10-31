@@ -17,6 +17,7 @@ type User = ReturnType<typeof userEvent.setup>
 
 const NEED_TARGET = 'Add at least one IP range or address.'
 const FIX_LINES = 'Fix the lines marked in red.'
+const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
 
 function renderStep(onContinue: () => void = () => {}) {
   return render(<StepMonitor onContinue={onContinue} />)
@@ -32,7 +33,8 @@ async function enter(user: User, box: HTMLElement, text: string) {
   await user.paste(text)
 }
 
-// Lists one complete v2c credential, the way the credentials editor will once it is built.
+// Lists one complete v2c credential straight in the saved state, so a test about the ranges does
+// not have to fill in the credentials editor.
 function addCompleteCredential() {
   updateState((s) => addCredential(s, 'v2c'))
   updateState((s) => replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }))
@@ -138,4 +140,45 @@ test('Start discovery runs onContinue once the ranges and a credential are in', 
 
   await user.click(startButton())
   expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+test('one complete credential unblocks Start discovery', async () => {
+  const user = userEvent.setup()
+  renderStep()
+  await enter(user, targetsBox(), '10.10.0.0/16')
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(NEED_CREDENTIAL)).toBeInTheDocument()
+
+  // A credential that is added but not filled in does not count.
+  await user.click(screen.getByRole('button', { name: '+ Add v2c community' }))
+  expect(screen.getByText('1. SNMPv2c community')).toBeInTheDocument()
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(NEED_CREDENTIAL)).toBeInTheDocument()
+
+  await enter(user, screen.getByLabelText('Community string'), 'acme-ro-7Rq2')
+  expect(startButton()).toBeEnabled()
+  expect(screen.queryByText(NEED_CREDENTIAL)).not.toBeInTheDocument()
+
+  // One that is still being filled in beside it does not hold Start discovery back.
+  await user.click(screen.getByRole('button', { name: '+ Add SNMPv3 user' }))
+  expect(screen.getByText('Enter the user name.')).toBeInTheDocument()
+  expect(startButton()).toBeEnabled()
+})
+
+test('removing it blocks again', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderStep(onContinue)
+  await enter(user, targetsBox(), '10.10.0.0/16')
+  await user.click(screen.getByRole('button', { name: '+ Add v2c community' }))
+  await enter(user, screen.getByLabelText('Community string'), 'acme-ro-7Rq2')
+  expect(startButton()).toBeEnabled()
+
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv2c community 1' }))
+
+  expect(screen.getByText('No credentials yet.')).toBeInTheDocument()
+  expect(startButton()).toBeDisabled()
+  expect(screen.getByText(NEED_CREDENTIAL)).toBeInTheDocument()
+  await user.click(startButton())
+  expect(onContinue).not.toHaveBeenCalled()
 })

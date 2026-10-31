@@ -71,11 +71,12 @@ export function credentialProblem(c: SnmpCredential): string | null {
 }
 
 const VERSION_LABEL: Record<SnmpCredential['version'], string> = {
-  v2c: 'SNMP v2c community',
+  v2c: 'SNMPv2c community',
   v3: 'SNMPv3 user',
 }
 
-// What kind of credential this is, as shown on its row.
+// What kind of credential this is, as shown on its row. Both labels spell the protocol "SNMPv…",
+// the one spelling used on the screen.
 export function credentialLabel(c: SnmpCredential): string {
   return VERSION_LABEL[c.version]
 }

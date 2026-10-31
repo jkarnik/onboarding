@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { startDiscoveryProblem } from '../logic/monitor'
+import { CredentialsSection } from './CredentialsSection'
 import type { StepProps } from './SetupPage'
 import { TargetsSection } from './TargetsSection'
 
@@ -25,8 +26,7 @@ export function StepMonitor({ onContinue }: StepProps) {
         Nothing else is needed before discovery: the ranges to scan and the credentials to try.
       </p>
       <TargetsSection />
-      {/* The credentials editor replaces this section. */}
-      <section style={PLACEHOLDER}>SNMP credentials to try</section>
+      <CredentialsSection />
       {/* The flow and syslog questions replace this section. */}
       <section style={PLACEHOLDER}>Flow and syslog</section>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>

@@ -87,10 +87,11 @@ test('a complete credential has no problem', () => {
 })
 
 test('labels each version', () => {
-  expect(credentialLabel(newCredential('c1', 'v2c'))).toBe('SNMP v2c community')
+  // Both read "SNMPv…", one spelling for the whole screen.
+  expect(credentialLabel(newCredential('c1', 'v2c'))).toBe('SNMPv2c community')
   expect(credentialLabel(newCredential('c2', 'v3'))).toBe('SNMPv3 user')
   // The label follows the version, not what has been filled in.
-  expect(credentialLabel(v2cCredential('acme-ro-7Rq2'))).toBe('SNMP v2c community')
+  expect(credentialLabel(v2cCredential('acme-ro-7Rq2'))).toBe('SNMPv2c community')
   expect(credentialLabel(v3Credential())).toBe('SNMPv3 user')
 })
 
