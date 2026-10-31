@@ -1,6 +1,7 @@
 import { Button } from '../../components/ui/Button'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
 import { connectAgentNow } from './logic/install'
+import { fillSampleMonitor } from './logic/monitor'
 
 // The Network Agent's section of the shared Demo controls panel: one ghost button per jump
 // ahead, stacked in a column. Later phases add their buttons below the existing ones.
@@ -22,6 +23,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(connectAgentNow)}
       >
         Connect the agent now
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={fillSampleMonitor(state) === state}
+        onClick={() => updateState(fillSampleMonitor)}
+      >
+        Fill in Acme Retail's ranges and credentials
       </Button>
     </div>
   )

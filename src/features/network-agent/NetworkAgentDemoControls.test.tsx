@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NETWORK_AGENT_KEY, getState, initialState, updateState } from './data/networkAgentStore'
 import { connectAgentNow } from './logic/install'
+import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startSetup } from './logic/setup'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import type { NetworkAgentState } from './types'
@@ -10,6 +11,8 @@ import type { NetworkAgentState } from './types'
 beforeEach(() => localStorage.clear())
 
 const connectButton = () => screen.getByRole('button', { name: 'Connect the agent now' })
+const fillButton = () =>
+  screen.getByRole('button', { name: "Fill in Acme Retail's ranges and credentials" })
 
 test('connect the agent now is disabled before setup and connects during setup', async () => {
   const user = userEvent.setup()
@@ -64,4 +67,51 @@ test.each<[string, string, boolean]>([
   render(<NetworkAgentDemoControls />)
 
   expect(connectButton()).toHaveProperty('disabled', disabled)
+})
+
+test('fills step 2 with the sample during setup', async () => {
+  const user = userEvent.setup()
+  render(<NetworkAgentDemoControls />)
+  // An empty demo has no step 2 to fill.
+  expect(fillButton()).toBeDisabled()
+
+  // Starting setup elsewhere in the app turns the button on.
+  act(() => updateState(startSetup))
+  expect(fillButton()).toBeEnabled()
+
+  await user.click(fillButton())
+
+  const { monitor } = getState()
+  expect(monitor.targetsText.split('\n')).toEqual(['10.10.0.0/16', '10.64.0.0/16', '10.200.0.0/16'])
+  expect(monitor.credentials.map((c) => c.version)).toEqual(['v2c', 'v3'])
+  expect(monitor).toMatchObject({ flow: true, syslog: true })
+  // Nothing left to fill once the sample is in.
+  expect(fillButton()).toBeDisabled()
+})
+
+// The fill button follows its reducer the same way: off exactly when filling would change nothing.
+// A step 2 that is only part-way typed still gets filled, and a live demo has no step 2 to fill.
+test.each<[string, NetworkAgentState]>([
+  ['an empty demo', initialState()],
+  ['setup, step 2 empty', setupState],
+  ['setup, step 2 part-way typed', setTargetsText(setupState, '10.10.0.0/16')],
+  ['setup, step 2 filled in', fillSampleMonitor(setupState)],
+  ['a live demo', { ...initialState(), status: 'live' }],
+])('fill in is disabled exactly when filling changes nothing: %s', (_name, state) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(fillButton()).toHaveProperty('disabled', fillSampleMonitor(state) === state)
+})
+
+// Only a demo in setup looks at its monitor slice, so that is the save that could throw. Repaired
+// on load, it is an empty step 2, and filling an empty step 2 is a real change, so the button is on.
+test.each<[string, string, boolean]>([
+  ['an empty demo', '{"monitor":null}', true],
+  ['a demo in setup', '{"status":"setup","monitor":null}', false],
+])('renders with a monitor:null save: %s', (_name, saved, disabled) => {
+  localStorage.setItem(NETWORK_AGENT_KEY, saved)
+  render(<NetworkAgentDemoControls />)
+
+  expect(fillButton()).toHaveProperty('disabled', disabled)
 })
