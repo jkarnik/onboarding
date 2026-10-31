@@ -1,4 +1,5 @@
-import type { FeatureManifest, RouteDef, NavItem } from './types'
+import type { ComponentType } from 'react'
+import type { FeatureManifest, RouteDef, NavItem, DemoSection } from './types'
 import { dashboardFeature } from '../features/dashboard/dashboard.feature'
 import { integrationsFeature } from '../features/integrations/integrations.feature'
 
@@ -16,6 +17,16 @@ export function assertNoDuplicateRoutes(list: FeatureManifest[]): void {
 
 assertNoDuplicateRoutes(features)
 
+export function collectBackgrounds(list: FeatureManifest[]): ComponentType[] {
+  return list.flatMap((f) => (f.background ? [f.background] : []))
+}
+
+export function collectDemoSections(list: FeatureManifest[]): DemoSection[] {
+  return list.flatMap((f) => (f.demo ? [f.demo] : []))
+}
+
 export const registeredFeatures: FeatureManifest[] = [...features].sort((a, b) => a.order - b.order)
 export const allRoutes: RouteDef[] = registeredFeatures.flatMap((f) => f.routes)
 export const allNav: NavItem[] = registeredFeatures.flatMap((f) => f.nav)
+export const allBackgrounds: ComponentType[] = collectBackgrounds(registeredFeatures)
+export const allDemoSections: DemoSection[] = collectDemoSections(registeredFeatures)
