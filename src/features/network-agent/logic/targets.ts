@@ -69,7 +69,8 @@ function readCidr(address: string, prefix: string): Span | string {
   return { kind: 'cidr', start, end: start + size - 1 }
 }
 
-// "10.10.1.1-10.10.1.200", with or without spaces around the dash.
+// "10.10.1.1-10.10.1.200", with or without spaces around the dash. The dash can also be an en dash
+// or an em dash, which is what word processors and chat tools turn a typed hyphen into.
 function readRange(from: string, to: string): Span | string {
   const start = ipToNumber(from.trim())
   const end = ipToNumber(to.trim())
@@ -79,11 +80,15 @@ function readRange(from: string, to: string): Span | string {
   return { kind: 'range', start, end }
 }
 
+// What can sit between the start and the end of a range: a hyphen, an en dash (U+2013) or an em
+// dash (U+2014).
+const RANGE_DASH = /[-\u2013\u2014]/
+
 // What a trimmed, non-blank line covers, or the message for why it can't be read.
 function readLine(text: string): Span | string {
   const cidr = text.split('/')
   if (cidr.length === 2) return readCidr(cidr[0], cidr[1])
-  const range = text.split('-')
+  const range = text.split(RANGE_DASH)
   if (range.length === 2) return readRange(range[0], range[1])
   const ip = ipToNumber(text)
   return ip === null ? NOT_A_TARGET : { kind: 'ip', start: ip, end: ip }

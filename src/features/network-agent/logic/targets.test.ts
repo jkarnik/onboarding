@@ -101,6 +101,57 @@ test('reads ranges, spaces and the top of the address space the way a customer t
   expect(parseTargets('\n  \n\t\n')).toEqual({ entries: [], problems: [] })
 })
 
+const EN_DASH = '\u2013'
+const EM_DASH = '\u2014'
+
+// Text pasted from a document or a chat often has an en dash or an em dash where a hyphen was typed.
+test('reads an en dash or an em dash between the start and the end', () => {
+  const range = (text: string, line = 1): TargetEntry => ({
+    line, text, kind: 'range', start: ip('10.10.1.1'), end: ip('10.10.1.200'), count: 200,
+  })
+
+  for (const dash of [EN_DASH, EM_DASH]) {
+    // With or without spaces around the dash. The entry keeps the line as typed, dash and all,
+    // minus the outer spaces.
+    for (const typed of [`10.10.1.1${dash}10.10.1.200`, `10.10.1.1 ${dash} 10.10.1.200`]) {
+      expect(parseTargets(typed), typed).toEqual({ entries: [range(typed)], problems: [] })
+    }
+    expect(parseTargets(`  10.10.1.1${dash} 10.10.1.200  `)).toEqual({
+      entries: [range(`10.10.1.1${dash} 10.10.1.200`)], problems: [],
+    })
+  }
+
+  // One list can mix the three, and each line still counts on its own.
+  const mixed = ['10.10.1.1-10.10.1.200', `10.10.1.1${EN_DASH}10.10.1.200`, `10.10.1.1${EM_DASH}10.10.1.200`]
+  const { entries, problems } = parseTargets(mixed.join('\n'))
+  expect(problems).toEqual([])
+  expect(entries.map(({ line, kind, count }) => ({ line, kind, count }))).toEqual([
+    { line: 1, kind: 'range', count: 200 },
+    { line: 2, kind: 'range', count: 200 },
+    { line: 3, kind: 'range', count: 200 },
+  ])
+  // The same addresses written three ways are counted once.
+  expect(countTargetIps(entries)).toBe(200)
+})
+
+test('gives the same reasons for a bad range whichever dash is used', () => {
+  for (const dash of [EN_DASH, EM_DASH]) {
+    const cases: Array<[string, string]> = [
+      [`10.1.1.2${dash}10.1.1.1`, START_AFTER_END],
+      [`10.0.0.0${dash}11.0.0.0`, TOO_LARGE], // one address over a /8
+      [`10.1.1.1${dash}`, NOT_A_TARGET],
+      [`${dash}10.1.1.1`, NOT_A_TARGET],
+      [`10.1.1.1${dash}10.1.1`, NOT_A_TARGET],
+      [`10.1.1.1${dash}10.1.1.5${dash}10.1.1.9`, NOT_A_TARGET], // two dashes are not a range
+      [`10.1.1.1${dash}10.1.1.5-10.1.1.9`, NOT_A_TARGET],
+      [`10.1.1.1${dash}10.1.1.5/24`, NOT_A_TARGET],
+    ]
+    for (const [text, message] of cases) {
+      expect(parseTargets(text), text).toEqual({ entries: [], problems: [{ line: 1, text, message }] })
+    }
+  }
+})
+
 test('reports bad lines with their line numbers', () => {
   // Blank lines count as lines, so a number matches what the customer sees in the box.
   const text = ['banana', '', '  10.1.1.300 ', '10.10.1.9-10.10.1.1', '   ', '10.0.0.0/7', '10.2.0.0/24']
