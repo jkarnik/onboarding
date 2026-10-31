@@ -1,0 +1,91 @@
+import type { CSSProperties } from 'react'
+import { TextArea } from '../../../components/ui/TextArea'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { monitorTargets, setNeverScanText, setTargetsText } from '../logic/monitor'
+import { formatCount, type TargetEntry, type TargetProblem } from '../logic/targets'
+
+const PANEL: CSSProperties = {
+  margin: '0 0 20px', padding: '12px 16px',
+  background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+}
+
+const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
+
+const LINES: CSSProperties = { margin: '0 0 12px', paddingLeft: 20, fontSize: 13 }
+
+// One example for each way to write a line, shown in the empty box.
+const EXAMPLES = ['10.64.0.0/16', '10.10.5.20', '10.10.1.1-10.10.1.200'].join('\n')
+
+// A number of addresses written out: "1 IP", "65,536 IPs".
+const ips = (n: number) => `${formatCount(n)} ${n === 1 ? 'IP' : 'IPs'}`
+
+// The lines of the box that were read, each with the number of IPs it covers.
+function EntryList({ entries }: { entries: TargetEntry[] }) {
+  if (entries.length === 0) return null
+  return (
+    <ul style={LINES}>
+      {entries.map((entry) => (
+        <li key={entry.line} style={{ padding: '2px 0' }}>{`${entry.text} — ${ips(entry.count)}`}</li>
+      ))}
+    </ul>
+  )
+}
+
+// The lines of the box that could not be read, in red, each with its line number in the box and
+// the reason. Blank lines are counted, so the number is where the customer will find the line.
+function ProblemList({ problems }: { problems: TargetProblem[] }) {
+  if (problems.length === 0) return null
+  return (
+    <ul style={LINES}>
+      {problems.map((problem) => (
+        <li key={problem.line} style={{ padding: '2px 0', color: 'var(--red)' }}>
+          {`Line ${problem.line}: ${problem.text} — ${problem.message}`}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+// What step 2 scans: the ranges and addresses to visit, the ones never to touch, and how many IPs
+// and how long that makes. Each box is saved as it is typed, and every line is checked at once.
+export function TargetsSection() {
+  const state = useNetworkAgent()
+  const { entries, problems, excluded, ipCount, skipped, estimate } = monitorTargets(state)
+
+  return (
+    <section style={PANEL}>
+      <h3 style={SUBHEADING}>IP ranges and individual IPs</h3>
+      <TextArea
+        label="IP ranges and individual IPs"
+        value={state.monitor.targetsText}
+        onChange={(text) => updateState((s) => setTargetsText(s, text))}
+        placeholder={EXAMPLES}
+        rows={6}
+        hint="One per line: a CIDR range, a single IP, or a start–end range."
+        monospace
+      />
+      <EntryList entries={entries} />
+      <ProblemList problems={problems} />
+      <h3 style={{ ...SUBHEADING, margin: '16px 0 8px' }}>Never scan (optional)</h3>
+      <TextArea
+        label="Never scan"
+        value={state.monitor.neverScanText}
+        onChange={(text) => updateState((s) => setNeverScanText(s, text))}
+        rows={3}
+        hint="Same formats. These addresses are never touched."
+        monospace
+      />
+      <ProblemList problems={excluded.problems} />
+      {ipCount === 0 ? (
+        <p style={{ margin: '12px 0 0', color: 'var(--muted)' }}>No addresses yet</p>
+      ) : (
+        <p style={{ margin: '12px 0 0' }}>{`${ips(ipCount)} to scan · Discovery ${estimate}`}</p>
+      )}
+      {skipped > 0 && (
+        <p style={{ margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }}>
+          {`Never scan skips ${ips(skipped)}`}
+        </p>
+      )}
+    </section>
+  )
+}

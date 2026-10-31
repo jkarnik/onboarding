@@ -1,3 +1,4 @@
+import type { SnmpCredential } from '../logic/credentials'
 import type { Machine } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
@@ -27,3 +28,28 @@ export function installCommand(token: string): string {
     `  -e NR_JOIN_TOKEN=${token} newrelic/network-agent:latest`,
   ].join('\n')
 }
+
+// The listener address on the first machine, and the UDP ports it listens on. Flow has its own
+// port, Cisco ASA, NBAR and Palo Alto flow another, and syslog a third.
+export const LISTENER_IP = '10.20.0.15'
+export const FLOW_PORT = 9995
+export const EXTRA_FLOW_PORT = 9996
+export const SYSLOG_PORT = 514
+
+// What the presenter's sample control puts into step 2: three /16 ranges (196,608 IPs) and two
+// complete credentials. Their ids, cred-1 and cred-2, are the first two the credential counter
+// hands out.
+export const SAMPLE_TARGETS_TEXT = '10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16'
+
+export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
+  { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' },
+  {
+    id: 'cred-2',
+    version: 'v3',
+    user: 'nr-poller',
+    authProtocol: 'SHA-256',
+    authPassphrase: 'Acme-auth-2026',
+    privProtocol: 'AES-256',
+    privPassphrase: 'Acme-priv-2026',
+  },
+]

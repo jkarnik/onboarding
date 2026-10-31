@@ -6,17 +6,22 @@ export type RouteDef = {
   index?: boolean
 }
 
-export type NavLinkItem = {
-  kind: 'link'
+// A link in the left nav. Top-level links and links inside a section take the same fields.
+export type NavLinkDef = {
   to: string
   label: string
   end?: boolean
+  // Extra path prefixes (e.g. '/network-agent/setup') on which the link also looks active. NavLink
+  // still decides for `to` and `end` on its own; these only add to that.
+  alsoActiveOn?: string[]
 }
+
+export type NavLinkItem = { kind: 'link' } & NavLinkDef
 
 export type NavSection = {
   kind: 'section'
   label: string
-  links: Array<{ to: string; label: string; end?: boolean }>
+  links: NavLinkDef[]
 }
 
 export type NavItem = NavLinkItem | NavSection

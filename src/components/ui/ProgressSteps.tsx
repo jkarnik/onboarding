@@ -1,13 +1,18 @@
 interface Step { key: string; label: string; optional?: boolean }
 
+// `reachedIndex` is the furthest step the user has got to. It lets steps they have already passed
+// show as done while an earlier step is open. Leave it out and only the steps before the open
+// one are done.
 export function ProgressSteps({
-  steps, activeIndex, onStepClick,
-}: { steps: Step[]; activeIndex: number; onStepClick?: (i: number) => void }) {
+  steps, activeIndex, reachedIndex = activeIndex, onStepClick,
+}: {
+  steps: Step[]; activeIndex: number; reachedIndex?: number; onStepClick?: (i: number) => void
+}) {
   return (
     <ol style={{ display: 'flex', gap: 16, listStyle: 'none', padding: 0, margin: 0 }}>
       {steps.map((s, i) => {
         const active = i === activeIndex
-        const done = i < activeIndex
+        const done = !active && i < reachedIndex
         return (
           <li
             key={s.key}

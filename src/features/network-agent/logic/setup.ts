@@ -21,6 +21,11 @@ export function stepIndex(key: SetupStepKey): number {
   return SETUP_STEPS.findIndex((step) => step.key === key)
 }
 
+// The address of a step's page, which the route /network-agent/setup/:step opens.
+export function setupPath(key: SetupStepKey): string {
+  return `/network-agent/setup/${key}`
+}
+
 // Moves an empty demo to step 1. A demo that has started, or gone live, comes back unchanged.
 export function startSetup(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'empty') return s

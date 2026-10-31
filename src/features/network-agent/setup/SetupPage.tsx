@@ -3,9 +3,12 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, stepIndex } from '../logic/setup'
-import type { NetworkAgentState, SetupStepKey } from '../types'
+import {
+  SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, setupPath, stepIndex,
+} from '../logic/setup'
+import type { SetupStepKey } from '../types'
 import { StepInstall } from './StepInstall'
+import { StepMonitor } from './StepMonitor'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
 export interface StepProps {
@@ -32,26 +35,20 @@ function placeholderFor(key: SetupStepKey): ComponentType<StepProps> {
 // The view for each step. Building a step means replacing its entry here.
 const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   install: StepInstall,
-  monitor: placeholderFor('monitor'),
+  monitor: StepMonitor,
   discover: placeholderFor('discover'),
   review: placeholderFor('review'),
   unrecognized: placeholderFor('unrecognized'),
   'go-live': placeholderFor('go-live'),
 }
 
-const setupPath = (key: SetupStepKey) => `/network-agent/setup/${key}`
-
-// The saved step comes from storage, which can hold anything. One that isn't a step counts as
-// the first step, so the redirects below always lead to a real step and can't loop.
-function withValidStep(s: NetworkAgentState): NetworkAgentState {
-  return isSetupStepKey(s.currentStep) ? s : { ...s, currentStep: SETUP_STEPS[0].key }
-}
-
 // The page at /network-agent/setup/:step: the progress indicator, then the view for that step.
+// A saved step is repaired when it loads and every updater writes a real step, so the redirects
+// below always lead to a real step and can't loop.
 export function SetupPage() {
   const { step } = useParams()
   const navigate = useNavigate()
-  const saved = withValidStep(useNetworkAgent())
+  const saved = useNetworkAgent()
 
   // An empty demo has no setup to show. This guard comes first, so no step view or Continue
   // button renders for it.
@@ -74,7 +71,7 @@ export function SetupPage() {
   // Finishing the saved step saves the next one as the place to resume. Finishing an earlier step
   // changes nothing in storage, and still moves on to the step after it.
   const onContinue = () => {
-    updateState((x) => completeStep(withValidStep(x), step))
+    updateState((x) => completeStep(x, step))
     const next = SETUP_STEPS[index + 1]
     if (next) navigate(setupPath(next.key))
   }
@@ -85,7 +82,12 @@ export function SetupPage() {
       <p style={{ margin: '0 0 16px', color: 'var(--muted)' }}>
         {`Step ${index + 1} of ${SETUP_STEPS.length} · ${SETUP_STEPS[index].target}`}
       </p>
-      <ProgressSteps steps={SETUP_STEPS} activeIndex={index} onStepClick={openStep} />
+      <ProgressSteps
+        steps={SETUP_STEPS}
+        activeIndex={index}
+        reachedIndex={stepIndex(saved.currentStep)}
+        onStepClick={openStep}
+      />
       <p style={{ margin: '16px 0 0', color: 'var(--muted)', fontSize: 13 }}>
         Setup saves as you go. You can leave and come back to this step.
       </p>

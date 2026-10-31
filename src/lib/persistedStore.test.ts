@@ -60,6 +60,69 @@ test('shallow-merges partial saved state over the initial state', () => {
   expect(makeStore().get()).toEqual({ count: 7, label: 'none', limits: { min: 2 } })
 })
 
+test('normalize receives the saved object and the defaults', () => {
+  localStorage.setItem(KEY, '{"count":7,"limits":{"min":2}}')
+  const normalize = vi.fn(
+    (saved: Record<string, unknown>, defaults: TestState): TestState => ({
+      ...defaults,
+      count: Number(saved.count),
+    }),
+  )
+  const store = createPersistedStore<TestState>(KEY, initial, normalize)
+
+  // What normalize returns is the state: the saved limits are not merged over the defaults.
+  expect(store.get()).toEqual({ count: 7, label: 'none', limits: { min: 1, max: 5 } })
+  expect(normalize).toHaveBeenCalledTimes(1)
+  expect(normalize).toHaveBeenCalledWith({ count: 7, limits: { min: 2 } }, initial())
+})
+
+test('a throwing normalize falls back to the defaults', () => {
+  localStorage.setItem(KEY, '{"count":7}')
+  const normalize = vi.fn((): TestState => {
+    throw new Error('cannot read this saved state')
+  })
+  const store = createPersistedStore<TestState>(KEY, initial, normalize)
+
+  const loaded = store.get()
+  expect(loaded).toEqual(initial())
+  expect(normalize).toHaveBeenCalledTimes(1)
+  // The fallback is cached like any other load, so a later get() does not call normalize again.
+  expect(store.get()).toBe(loaded)
+  expect(normalize).toHaveBeenCalledTimes(1)
+})
+
+test('normalize does not run on update', () => {
+  localStorage.setItem(KEY, '{"count":1}')
+  const normalize = vi.fn(
+    (saved: Record<string, unknown>, defaults: TestState): TestState => ({ ...defaults, ...saved }),
+  )
+  const store = createPersistedStore<TestState>(KEY, initial, normalize)
+
+  // The load calls normalize once. The update, and the get() after it, do not call it again.
+  expect(store.get().count).toBe(1)
+  expect(normalize).toHaveBeenCalledTimes(1)
+
+  store.update((s) => ({ ...s, count: 2 }))
+  expect(store.get().count).toBe(2)
+  expect(JSON.parse(localStorage.getItem(KEY) ?? '{}').count).toBe(2)
+  expect(normalize).toHaveBeenCalledTimes(1)
+})
+
+test('normalize is skipped when nothing usable is saved', () => {
+  const normalize = vi.fn(
+    (saved: Record<string, unknown>, defaults: TestState): TestState => ({ ...defaults, ...saved }),
+  )
+  const store = createPersistedStore<TestState>(KEY, initial, normalize)
+
+  // Nothing saved, then the same corrupt and non-object values the default merge rejects.
+  expect(store.get()).toEqual(initial())
+  for (const saved of ['{not json', 'null', '[]', '42', '["x"]', '"text"']) {
+    localStorage.setItem(KEY, saved)
+    expect(store.get()).toEqual(initial())
+  }
+  expect(normalize).not.toHaveBeenCalled()
+})
+
 test('get returns the same object until the saved string changes', () => {
   const store = makeStore()
   const first = store.get()

@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
-import { SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, startSetup, stepIndex } from './setup'
+import {
+  SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, setupPath, startSetup, stepIndex,
+} from './setup'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
 const inSetup = (currentStep: SetupStepKey): NetworkAgentState => ({
@@ -84,6 +86,18 @@ test('isSetupStepKey rejects unknown values', () => {
   // The guard narrows a route param to a step key. This line compiles only if it does.
   const param = 'monitor' as string | undefined
   expect(isSetupStepKey(param) ? stepIndex(param) : -1).toBe(1)
+})
+
+test('setupPath builds the step URL', () => {
+  // The address the setup page route opens, one per step, in step order.
+  expect(SETUP_STEPS.map(({ key }) => setupPath(key))).toEqual([
+    '/network-agent/setup/install',
+    '/network-agent/setup/monitor',
+    '/network-agent/setup/discover',
+    '/network-agent/setup/review',
+    '/network-agent/setup/unrecognized',
+    '/network-agent/setup/go-live',
+  ])
 })
 
 test('a key that is not a step is never reachable and never advances', () => {

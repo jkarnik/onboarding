@@ -36,7 +36,9 @@ export const networkAgentFeature: FeatureManifest = {
       kind: 'section',
       label: 'Network Agent',
       links: [
-        { to: '/network-agent', label: 'Overview', end: true },
+        // `end` keeps Overview off the Devices and Profiles pages; setup has no link of its own, so
+        // Overview stays lit while the presenter is in it.
+        { to: '/network-agent', label: 'Overview', end: true, alsoActiveOn: ['/network-agent/setup'] },
         { to: '/network-agent/devices', label: 'Devices' },
         { to: '/network-agent/profiles', label: 'Profiles' },
       ],

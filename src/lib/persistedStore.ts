@@ -11,11 +11,30 @@ export interface PersistedStore<T> {
   reset(): void
 }
 
+// The default normalize: a value saved before a new top-level field existed still loads, with
+// that field at its default.
+function shallowMerge<T extends object>(saved: Record<string, unknown>, initial: T): T {
+  return { ...initial, ...saved }
+}
+
 // A localStorage-backed store for one JSON object under `key`, shaped for
 // useSyncExternalStore: get() is the snapshot and subscribe() the subscription.
+//
+// State must be JSON-safe (no Dates, Maps, functions or undefined) and object-rooted (a plain
+// object, not an array or primitive): it is saved with JSON.stringify, and anything else found
+// under `key` loads as initial().
+//
+// `normalize(saved, initial)` builds the state from the saved object when a saved value loads,
+// where `initial` is initial()'s value. Without one, the saved object is shallow-merged over the
+// defaults, so a top-level field added later loads at its default. A change to the shape of an
+// existing field needs a normalizer that fills in defaults, or a new key. It runs on load only,
+// never on what update() saves, and if it throws the store loads initial(). A normalizer must
+// return valid state, and state that is already valid must come back unchanged in meaning,
+// because the next load runs what update() saved back through it.
 export function createPersistedStore<T extends object>(
   key: string,
   initial: () => T,
+  normalize: (saved: Record<string, unknown>, initial: T) => T = shallowMerge,
 ): PersistedStore<T> {
   const listeners = new Set<() => void>()
 
@@ -32,12 +51,10 @@ export function createPersistedStore<T extends object>(
     try {
       const saved: unknown = JSON.parse(raw)
       if (typeof saved === 'object' && saved !== null && !Array.isArray(saved)) {
-        // Shallow merge: a value saved before a new top-level field existed still loads, with
-        // that field at its default.
-        return { ...initial(), ...(saved as Partial<T>) }
+        return normalize(saved as Record<string, unknown>, initial())
       }
     } catch {
-      // Corrupt saved state falls through to the defaults.
+      // Corrupt saved state, or a normalize that threw, falls through to the defaults.
     }
     return initial()
   }

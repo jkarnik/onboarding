@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { fillSampleMonitor } from '../logic/monitor'
 import { advance } from '../logic/simulation'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
@@ -92,10 +93,12 @@ test('redirects an unreached or unknown step to the current step', () => {
 test('continue moves to the next step and remembers it', async () => {
   const user = userEvent.setup()
   startAt('monitor')
+  // Step 2 continues with Start discovery, which needs ranges and a credential first.
+  updateState(fillSampleMonitor)
   renderAt('monitor')
   expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
+  await user.click(screen.getByRole('button', { name: 'Start discovery' }))
 
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
@@ -132,6 +135,17 @@ test('clicking a reached step in the progress indicator opens it; unreached step
   expect(stepItem('Install')).toHaveAttribute('data-active', 'true')
   expect(where()).toBe('PUSH /network-agent/setup/install')
   expect(getState().currentStep).toBe('monitor')
+})
+
+test('shows reached steps as done when an earlier step is open', () => {
+  startAt('discover')
+  renderAt('install')
+
+  // Install is open. What to monitor is behind the saved step, so it is done. Discover is the
+  // saved step itself, which the customer hasn't finished.
+  expect(stepItem('Install')).toHaveAttribute('data-active', 'true')
+  expect(stepItem('What to monitor')).toHaveStyle({ color: 'var(--green)' })
+  expect(stepItem('Discover')).toHaveStyle({ color: 'var(--muted)' })
 })
 
 test('reset while on a setup page lands on the overview', () => {
@@ -177,8 +191,8 @@ test('treats a saved step that is not a step as the first step', async () => {
   expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
   expect(where()).toBe('POP /network-agent/setup/install')
 
-  // Continue still works: once the agent has connected and every check has run, it saves step 2
-  // over the unreadable value.
+  // Continue still works from the repaired step: once the agent has connected and every check has
+  // run, it saves step 2.
   act(() => {
     updateState(connectAgentNow)
     for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)
