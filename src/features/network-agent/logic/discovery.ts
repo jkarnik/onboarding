@@ -8,6 +8,7 @@ import type { Device } from './inventory'
 import { startDiscoveryProblem } from './monitor'
 import { buildSenders } from './senders'
 import type { Sender } from './senders'
+import { stepIndex } from './setup'
 import { countTargetIps, formatCount, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
@@ -171,12 +172,13 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
   return scopeOf(snapshot).totalTicks
 }
 
-function sameSnapshot(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+// Whether two snapshots scan the same network the same way: the same ranges, the same never-scan
+// list and the same credentials in the same order. The flow and syslog answers are left out,
+// because listeners take in what devices send and scan nothing.
+function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     a.targetsText === b.targetsText &&
     a.neverScanText === b.neverScanText &&
-    a.flow === b.flow &&
-    a.syslog === b.syslog &&
     a.credentialIds.length === b.credentialIds.length &&
     a.credentialIds.every((id, i) => id === b.credentialIds[i])
   )
@@ -185,9 +187,13 @@ function sameSnapshot(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
 // "Start discovery": takes a snapshot of step 2 and starts the clock. It does nothing while
 // startDiscoveryProblem has something to say, so the snapshot always has a range to scan and a
 // complete credential. Only the complete credentials go in the snapshot, by id and in list order,
-// the order they are tried in. Pressing it again with step 2 as it was is the customer coming back
-// to the step, so a discovery that is under way or done is left alone. Pressing it after step 2 has
-// changed starts a new discovery from the new snapshot.
+// the order they are tried in. Pressing it again is the customer coming back to the step. If step 2
+// is as it was, a discovery that is under way or done is left alone. If only the flow or syslog
+// answer changed, the discovery goes on as it was and the snapshot takes the new answers, because
+// listeners scan nothing. If the ranges, the never-scan list or the credentials changed, a new
+// discovery starts from the new snapshot, and a setup that had moved past Discover goes back to it,
+// so that what follows reviews this discovery's results. The drafts are not touched: profiles
+// already built stay built.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (startDiscoveryProblem(s) !== null) return s
   const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
@@ -198,9 +204,15 @@ export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
     flow,
     syslog,
   }
-  const { status, snapshot: current } = s.discovery
-  if (status !== 'idle' && current !== null && sameSnapshot(current, snapshot)) return s
-  return { ...s, discovery: { status: 'running', ticks: 0, snapshot } }
+  const current = s.discovery.snapshot
+  const fresh: NetworkAgentState = { ...s, discovery: { status: 'running', ticks: 0, snapshot } }
+  if (s.discovery.status === 'idle' || current === null) return fresh
+  if (sameScan(current, snapshot)) {
+    if (current.flow === flow && current.syslog === syslog) return s
+    return { ...s, discovery: { ...s.discovery, snapshot: { ...current, flow, syslog } } }
+  }
+  const pastDiscover = s.status === 'setup' && stepIndex(s.currentStep) > stepIndex('discover')
+  return pastDiscover ? { ...fresh, currentStep: 'discover' } : fresh
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.

@@ -192,6 +192,33 @@ test('skipping discovery while models are under way lets them carry on and start
   for (const { id } of waiting) expect(next.drafts[id]).toEqual(progress('walk'))
 })
 
+// The order the stages come in, to tell a model that has gone back a stage from one that has not.
+const STAGE_ORDER: DraftStage[] = ['waiting', 'walk', 'draft', 'monitoring']
+
+test('restarting discovery keeps the drafts', () => {
+  // Run the sample until a draft is monitoring.
+  let s = startedSample()
+  for (let i = 0; i < 60 && !stagesOf(s).includes('monitoring'); i++) s = advance(s)
+  expect(stagesOf(s)).toContain('monitoring')
+
+  // Other ranges start discovery over; the profiles built or being built are not touched.
+  const restarted = startDiscovery(setTargetsText(s, '10.64.0.0/16'))
+  expect(restarted.discovery).toMatchObject({ status: 'running', ticks: 0 })
+  expect(restarted.drafts).toBe(s.drafts)
+
+  // The new discovery runs to its end, and no model goes back a stage on any tick of it.
+  let next = restarted
+  for (let i = 0; i < 40; i++) {
+    const before = stagesOf(next)
+    next = advance(next)
+    stagesOf(next).forEach((stage, m) => {
+      expect(STAGE_ORDER.indexOf(stage)).toBeGreaterThanOrEqual(STAGE_ORDER.indexOf(before[m]))
+    })
+  }
+  expect(next.discovery.status).toBe('done')
+  expect(stagesOf(next)).toContain('monitoring')
+})
+
 test('over the sample each model starts when its first device is found, and all end up monitoring', () => {
   let s = startedSample()
   const startedOn = new Set<number>()

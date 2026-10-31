@@ -4,7 +4,7 @@ import {
 } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
-import type { DraftStage, NetworkAgentState } from '../types'
+import type { DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
   advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
@@ -168,6 +168,109 @@ test('starting again after step 2 has changed takes a new snapshot and starts ov
   // A discovery that was done starts over too.
   const done = skipDiscovery(running)
   expect(startDiscovery(setTargetsText(done, '10.64.0.0/16')).discovery.status).toBe('running')
+})
+
+// The step setup has got to is saved apart from the discovery, so a test sets it with a spread.
+const savedAt = (s: NetworkAgentState, currentStep: SetupStepKey): NetworkAgentState => ({
+  ...s, currentStep,
+})
+
+// Steps 4 to 6 review the results of the discovery that was run. When the scan changes and a new
+// discovery starts, setup goes back to Discover so that what follows reviews the new results. The
+// drafts already built stay built.
+test('a changed scan pressed from a later step goes back to Discover', () => {
+  for (const step of ['review', 'unrecognized', 'go-live'] as const) {
+    const later = savedAt(skipDiscovery(started()), step)
+    const restarted = startDiscovery(setTargetsText(later, '10.64.0.0/16'))
+
+    expect(restarted.currentStep).toBe('discover')
+    expect(restarted.status).toBe('setup')
+    expect(restarted.discovery).toMatchObject({
+      status: 'running', ticks: 0, snapshot: { targetsText: '10.64.0.0/16' },
+    })
+    expect(restarted.drafts).toBe(later.drafts) // the same object: nothing built is lost
+  }
+})
+
+test('an unchanged step 2 keeps the saved step', () => {
+  const later = savedAt(skipDiscovery(started()), 'review')
+
+  expect(startDiscovery(later)).toBe(later)
+})
+
+// The listeners take what arrives from the devices; they do not scan the network. A changed answer
+// to the flow or syslog question is taken into the snapshot and the discovery goes on as it was.
+test('a listener change keeps the discovery going', () => {
+  const running = tick(started(), 30)
+  const changed = startDiscovery(setSyslog(running, false))
+
+  expect(changed.discovery.status).toBe('running')
+  expect(changed.discovery.ticks).toBe(30)
+  expect(changed.discovery.snapshot).toEqual({ ...running.discovery.snapshot, syslog: false })
+  expect(discoveryView(changed).senders.syslog).toEqual({ total: 0, matched: 0 })
+  expect(discoveryView(changed).senders.flow).toEqual(discoveryView(running).senders.flow)
+})
+
+test('a listener change from a later step keeps the finished discovery and the saved step', () => {
+  const later = savedAt(skipDiscovery(started()), 'review')
+  const changed = startDiscovery(setFlow(later, false))
+
+  expect(changed.currentStep).toBe('review')
+  expect(changed.discovery).toEqual({
+    status: 'done',
+    ticks: later.discovery.ticks,
+    snapshot: { ...later.discovery.snapshot, flow: false },
+  })
+  expect(changed.drafts).toBe(later.drafts)
+  expect(discoveryView(changed).senders.flow).toEqual({ total: 0, matched: 0 })
+})
+
+test('a credential change restarts', () => {
+  const running = tick(started(), 30)
+  const restarted = startDiscovery(moveCredential(running, 'cred-2', -1))
+
+  expect(restarted.discovery).toMatchObject({
+    status: 'running', ticks: 0, snapshot: { credentialIds: ['cred-2', 'cred-1'] },
+  })
+})
+
+test('a change to the never-scan list restarts', () => {
+  const running = tick(started(), 30)
+  const restarted = startDiscovery(setNeverScanText(running, '10.64.0.0/24'))
+
+  expect(restarted.discovery).toMatchObject({
+    status: 'running', ticks: 0, snapshot: { neverScanText: '10.64.0.0/24' },
+  })
+})
+
+test('a scan change and a listener change together restart with both new answers', () => {
+  const running = tick(started(), 30)
+  const edited = setSyslog(setTargetsText(running, '10.64.0.0/16'), false)
+
+  expect(startDiscovery(edited).discovery).toMatchObject({
+    status: 'running', ticks: 0, snapshot: { targetsText: '10.64.0.0/16', syslog: false },
+  })
+})
+
+// Only a setup that is under way and has gone past Discover is taken back to it.
+test.each<SetupStepKey>(['install', 'monitor', 'discover'])(
+  'a changed scan pressed from %s leaves the saved step alone',
+  (step) => {
+    const saved = savedAt(skipDiscovery(started()), step)
+
+    expect(startDiscovery(setTargetsText(saved, '10.64.0.0/16')).currentStep).toBe(step)
+  },
+)
+
+test('a changed scan leaves the saved step alone unless setup is under way', () => {
+  const done = savedAt(skipDiscovery(started()), 'go-live')
+
+  for (const status of ['live', 'empty'] as const) {
+    const restarted = startDiscovery(setTargetsText({ ...done, status }, '10.64.0.0/16'))
+
+    expect(restarted.currentStep).toBe('go-live')
+    expect(restarted.discovery).toMatchObject({ status: 'running', ticks: 0 })
+  }
 })
 
 // What a snapshot covers is worked out once, the first time a tick needs it, and kept by the
