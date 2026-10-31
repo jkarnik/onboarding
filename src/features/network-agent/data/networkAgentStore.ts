@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
 import type { NetworkAgentState } from '../types'
+import { normalizeNetworkAgent } from './normalize'
 
 export const NETWORK_AGENT_KEY = 'onboarding.networkAgent.v1'
 
@@ -23,59 +24,22 @@ export function initialState(): NetworkAgentState {
   }
 }
 
-const listeners = new Set<() => void>()
+// The saved demo state. createPersistedStore does the saving, the caching and the notifying, and
+// normalizeNetworkAgent repairs a save of the wrong shape when it loads. The exports below keep
+// the names the rest of the feature uses.
+const store = createPersistedStore<NetworkAgentState>(
+  NETWORK_AGENT_KEY,
+  initialState,
+  normalizeNetworkAgent,
+)
 
-function notify() {
-  Array.from(listeners).forEach((listener) => listener())
-}
-
-// The parsed state is cached against the raw saved string, so getState() returns the same
-// object until the saved state changes. useSyncExternalStore needs that to avoid render loops.
-let cache: { raw: string | null; state: NetworkAgentState } | undefined
-
-function parse(raw: string | null): NetworkAgentState {
-  if (raw === null) return initialState()
-  try {
-    const saved: unknown = JSON.parse(raw)
-    if (typeof saved === 'object' && saved !== null && !Array.isArray(saved)) {
-      // Shallow merge: a demo saved before a new top-level slice existed still loads, with
-      // that slice at its default.
-      return { ...initialState(), ...(saved as Partial<NetworkAgentState>) }
-    }
-  } catch {
-    // Corrupt saved state falls through to the defaults.
-  }
-  return initialState()
-}
-
-export function getState(): NetworkAgentState {
-  const raw = localStorage.getItem(NETWORK_AGENT_KEY)
-  if (cache === undefined || cache.raw !== raw) cache = { raw, state: parse(raw) }
-  return cache.state
-}
-
-export function updateState(fn: (s: NetworkAgentState) => NetworkAgentState): void {
-  const current = getState()
-  const next = fn(current)
-  if (next === current) return
-  const raw = JSON.stringify(next)
-  localStorage.setItem(NETWORK_AGENT_KEY, raw)
-  cache = { raw, state: next }
-  notify()
-}
-
-export function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-export function resetNetworkAgent(): void {
-  localStorage.removeItem(NETWORK_AGENT_KEY)
-  notify()
-}
+// getState() returns the same object until the saved state changes. updateState(fn) saves fn(state)
+// and notifies, unless fn returns the very state it was given, which does nothing.
+export const getState = store.get
+export const updateState = store.update
+export const subscribe = store.subscribe
+export const resetNetworkAgent = store.reset
 
 export function useNetworkAgent(): NetworkAgentState {
-  return useSyncExternalStore(subscribe, getState)
+  return usePersistedStore(store)
 }

@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import App from './App'
-import { NETWORK_AGENT_KEY } from './features/network-agent/data/networkAgentStore'
+import { NETWORK_AGENT_KEY, updateState } from './features/network-agent/data/networkAgentStore'
+import type { Machine } from './features/network-agent/types'
 
 beforeEach(() => localStorage.clear())
 
@@ -23,10 +24,11 @@ test('navigates to the integrations route', () => {
   expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
 })
 
-// A demo saved by an older version of the mocks can hold data this version cannot show. Saved
-// machines of null crash the install step the moment it renders.
+// Loading a save repairs a slice of the wrong shape, so a bad save no longer crashes a screen. What
+// a reducer hands to updateState is kept as it is, with no repair, so a bug that saves machines of
+// null still reaches the install step this way, and crashes it the moment it renders.
 function renderCrashedInstallStep() {
-  localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', machines: null }))
+  updateState((s) => ({ ...s, status: 'setup', machines: null as unknown as Machine[] }))
   return render(
     <MemoryRouter initialEntries={['/network-agent/setup/install']}><App /></MemoryRouter>,
   )

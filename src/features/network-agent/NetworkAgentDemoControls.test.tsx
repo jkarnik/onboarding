@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getState, initialState, updateState } from './data/networkAgentStore'
+import { NETWORK_AGENT_KEY, getState, initialState, updateState } from './data/networkAgentStore'
 import { connectAgentNow } from './logic/install'
 import { startSetup } from './logic/setup'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -50,4 +50,18 @@ test.each<[string, NetworkAgentState]>([
   render(<NetworkAgentDemoControls />)
 
   expect(connectButton()).toHaveProperty('disabled', connectAgentNow(state) === state)
+})
+
+// A save from an older version or a hand edit can hold a slice of the wrong shape. The store
+// repairs it on load, so the panel renders instead of throwing. Only a demo in setup looks at its
+// machines, so that is the save that used to throw. Repaired, it is a demo still waiting for the
+// agent, and connecting the agent is a real change, so the button is on.
+test.each<[string, string, boolean]>([
+  ['an empty demo', '{"machines":null}', true],
+  ['a demo in setup', '{"status":"setup","machines":null}', false],
+])('renders with a machines:null save: %s', (_name, saved, disabled) => {
+  localStorage.setItem(NETWORK_AGENT_KEY, saved)
+  render(<NetworkAgentDemoControls />)
+
+  expect(connectButton()).toHaveProperty('disabled', disabled)
 })
