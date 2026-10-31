@@ -33,6 +33,8 @@ function renderOpen() {
 const fromBox = () => screen.getByLabelText('From part')
 const toBox = () => screen.getByLabelText('To part')
 const separatorBox = () => screen.getByLabelText('Separator')
+// What the three boxes of the parts sentence hold, as text, in the order of the sentence.
+const partsBoxValues = () => [fromBox(), toBox(), separatorBox()].map((box) => (box as HTMLInputElement).value)
 // A message from the pattern field sits inside its label, so the label is matched by its start.
 const patternField = () => screen.getByLabelText(/^Pattern/)
 const modeRadio = (name: 'Hostname parts' | 'Regex pattern') => screen.getByRole('radio', { name })
@@ -357,6 +359,73 @@ test('the summary follows the rule while the editor is open and after Done, and 
 
   await user.click(editButton())
   expect(toBox()).toHaveValue(5)
+})
+
+test('Done throws away an invalid draft, so no error waits behind the fold', async () => {
+  const user = userEvent.setup()
+  renderOpen()
+  await user.click(modeRadio('Regex pattern'))
+  await enterPattern(user, '^(')
+  expect(screen.getByText(NOT_A_REGEX)).toBeInTheDocument()
+
+  // The editor folds, and the sites keep the names the saved rule gives.
+  await user.click(doneButton())
+  expect(editButton()).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByText(SPEC_SUMMARY)).toBeInTheDocument()
+  expect(savedRule()).toEqual(DEFAULT_REGEX)
+
+  // Reopened, the editor shows the saved rule, with no error and no pause.
+  await user.click(editButton())
+  expect(modeRadio('Regex pattern')).toBeChecked()
+  expect(patternField()).toHaveValue(DEFAULT_NAMING_PATTERN)
+  expect(screen.queryByText(NOT_A_REGEX)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Paused/)).not.toBeInTheDocument()
+})
+
+test('Done throws away a parts draft with a problem too, back to the rule that is saved', async () => {
+  const user = userEvent.setup()
+  renderOpen()
+  // A rule that works is saved as it is typed. Then two boxes go wrong, and the draft can't be saved.
+  await enterNumber(user, toBox(), '2')
+  await enterNumber(user, fromBox(), '4')
+  await user.clear(separatorBox())
+  expect(screen.getByText('Pick parts in order, like 1 to 3.')).toBeInTheDocument()
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 2, separator: '-' })
+
+  await user.click(doneButton())
+  expect(savedRule()).toEqual({ mode: 'parts', from: 1, to: 2, separator: '-' })
+
+  // All three boxes are back at the saved rule, not at the default and not at what was typed.
+  await user.click(editButton())
+  expect(partsBoxValues()).toEqual(['1', '2', '-'])
+  expect(screen.queryByText('Pick parts in order, like 1 to 3.')).not.toBeInTheDocument()
+  expect(screen.queryByText('Enter a separator.')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Paused/)).not.toBeInTheDocument()
+})
+
+test('after Done on a draft of the other mode, both modes can still be picked', async () => {
+  const user = userEvent.setup()
+  renderOpen()
+  // Switching to regex saves a regex rule and parks the parts draft, problem and all. Switching back
+  // brings that draft back while the saved rule is still the regex one.
+  await enterNumber(user, fromBox(), '4')
+  await user.click(modeRadio('Regex pattern'))
+  await user.click(modeRadio('Hostname parts'))
+  expect(screen.getByText('Pick parts in order, like 1 to 3.')).toBeInTheDocument()
+  expect(savedRule()).toEqual(DEFAULT_REGEX)
+
+  await user.click(doneButton())
+  await user.click(editButton())
+  expect(modeRadio('Regex pattern')).toBeChecked()
+  expect(patternField()).toHaveValue(DEFAULT_NAMING_PATTERN)
+  expect(screen.queryByText('Pick parts in order, like 1 to 3.')).not.toBeInTheDocument()
+
+  // The other mode still opens, with a rule that works rather than the draft that was thrown away.
+  await user.click(modeRadio('Hostname parts'))
+  expect(modeRadio('Hostname parts')).toBeChecked()
+  expect(partsBoxValues()).toEqual(['1', '3', '-'])
+  expect(screen.queryByText('Pick parts in order, like 1 to 3.')).not.toBeInTheDocument()
+  expect(savedRule()).toEqual(DEFAULT_PARTS)
 })
 
 test('the number boxes use the dark color scheme, so their spinners match the page', () => {
