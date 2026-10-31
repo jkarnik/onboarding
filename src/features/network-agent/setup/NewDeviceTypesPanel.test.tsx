@@ -4,7 +4,7 @@ import { updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
+import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import type { DraftStage } from '../types'
@@ -16,14 +16,17 @@ const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
 const LTE: DraftModelId = 'northlink-lte-200'
 
 const NONE_YET = 'None yet. A device model with no profile shows up here and gets one automatically.'
+const NO_NEW_TYPES = 'No new device types. Every device matched a profile.'
 const BUILDING = 'Building a profile automatically'
 const MONITORING = 'Monitoring with a draft profile'
 
-// A demo in setup with the presenter's sample in step 2, discovery started and `ticks` ticks in.
-function discovering(ticks: number) {
+// A demo in setup with the presenter's sample in step 2 (or just `targets` in place of its ranges),
+// discovery started and `ticks` ticks in.
+function discovering(ticks: number, targets?: string) {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
+  if (targets !== undefined) updateState((s) => setTargetsText(s, targets))
   updateState(startDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advanceDiscovery)
 }
@@ -59,6 +62,7 @@ test('lists nothing before a model is found', () => {
 
   expect(screen.getByRole('heading', { level: 3, name: 'New device types' })).toBeInTheDocument()
   expect(screen.getByText(NONE_YET)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.queryByText(NO_NEW_TYPES)).not.toBeInTheDocument()
   expect(namesListed()).toEqual([])
 })
 
@@ -74,6 +78,7 @@ test('lists the models found, in catalog order', () => {
   act(() => updateState(skipDiscovery))
 
   expect(namesListed()).toEqual(['RUCKUS ICX 8200-48PF', 'Northlink LTE-200', 'Voltrix PDU-24'])
+  expect(screen.queryByText(NO_NEW_TYPES)).not.toBeInTheDocument()
   expect(screen.getByText('RUCKUS ICX 8200-48PF').tagName).toBe('STRONG')
   for (const name of namesListed()) {
     expect(within(sectionOf(name)).getByText(BUILDING)).toHaveStyle({ color: 'var(--amber)' })
@@ -98,7 +103,8 @@ test('shows each line with its mark', () => {
   )
   expect(walk.text).not.toHaveStyle({ color: 'var(--muted)' })
 
-  expect(draft.mark).toHaveTextContent('•')
+  // A solid circle, as big as the other two marks, so that a line under way can be seen.
+  expect(draft.mark.textContent).toBe('●')
   expect(draft.mark).toHaveStyle({ color: 'var(--blue)' })
   expect(draft.text.textContent).toBe('Drafting a profile with the SNMP profile creation skill…')
   expect(draft.text).not.toHaveStyle({ color: 'var(--muted)' })
@@ -148,5 +154,41 @@ test('starts every walk on the tick after a skip', () => {
 
   act(() => updateState(advance))
 
-  for (const name of namesListed()) expect(marksOf(name)).toEqual(['•', '○', '○'])
+  for (const name of namesListed()) expect(marksOf(name)).toEqual(['●', '○', '○'])
+})
+
+test('gives each mark a text alternative', () => {
+  discovering(0)
+  updateState(skipDiscovery)
+  setStage(RUCKUS, 'draft')
+  render(<NewDeviceTypesPanel />)
+
+  // The walk is done, the draft is under way and monitoring has not begun. A screen reader says
+  // what the mark means and not what shape it is.
+  const [walk, draft, monitoring] = within(sectionOf('RUCKUS ICX 8200-48PF')).getAllByRole('listitem')
+  expect(within(walk).getByRole('img', { name: 'Done' })).toHaveTextContent('✓')
+  expect(within(draft).getByRole('img', { name: 'In progress' })).toHaveTextContent('●')
+  expect(within(monitoring).getByRole('img', { name: 'Not started' })).toHaveTextContent('○')
+
+  // Every line of every model has one, and the two models still waiting have not started any.
+  expect(screen.getAllByRole('img')).toHaveLength(9)
+  expect(screen.getAllByRole('img', { name: 'Done' })).toHaveLength(1)
+  expect(screen.getAllByRole('img', { name: 'In progress' })).toHaveLength(1)
+  expect(screen.getAllByRole('img', { name: 'Not started' })).toHaveLength(7)
+})
+
+test('says there are no new device types once discovery is done and none turned up', () => {
+  // The HQ holds only devices that already have a profile, so a scan of it meets no new model.
+  discovering(0, '10.10.24.0/22')
+  render(<NewDeviceTypesPanel />)
+
+  // While it runs, a model may yet turn up.
+  expect(screen.getByText(NONE_YET)).toBeInTheDocument()
+  expect(screen.queryByText(NO_NEW_TYPES)).not.toBeInTheDocument()
+
+  act(() => updateState(skipDiscovery))
+
+  expect(screen.getByText(NO_NEW_TYPES)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.queryByText(/None yet/)).not.toBeInTheDocument()
+  expect(namesListed()).toEqual([])
 })

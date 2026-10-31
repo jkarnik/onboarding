@@ -7,6 +7,7 @@ import type { DraftLineStatus, DraftStageLine } from '../logic/drafts'
 import type { DraftProgress } from '../types'
 
 const NONE_YET = 'None yet. A device model with no profile shows up here and gets one automatically.'
+const NO_NEW_TYPES = 'No new device types. Every device matched a profile.'
 const MONITORING_WITH_DRAFT = 'Monitoring with a draft profile'
 
 const CARD: CSSProperties = {
@@ -41,20 +42,23 @@ const MARK: CSSProperties = { flex: 'none', width: 14, textAlign: 'center', font
 
 const PENDING_TEXT: CSSProperties = { color: 'var(--muted)' }
 
-// The mark for a line that is done, under way or yet to start, and its color.
-const MARKS: Record<DraftLineStatus, { mark: string; color: string }> = {
-  done: { mark: '✓', color: 'var(--green)' },
-  running: { mark: '•', color: 'var(--blue)' },
-  pending: { mark: '○', color: 'var(--muted)' },
+// The mark for a line that is done, under way or yet to start, its color, and what it means in
+// words, which a screen reader says in place of the mark. A line under way gets a solid circle, as
+// big as the other two marks, so that it can be seen.
+const MARKS: Record<DraftLineStatus, { mark: string; label: string; color: string }> = {
+  done: { mark: '✓', label: 'Done', color: 'var(--green)' },
+  running: { mark: '●', label: 'In progress', color: 'var(--blue)' },
+  pending: { mark: '○', label: 'Not started', color: 'var(--muted)' },
 }
 
 // One of a model's three lines: the mark in front, then the words, which are muted until the line
-// has started.
+// has started. The mark is an image with a name, so that it is read as "Done", "In progress" or "Not
+// started" and not as the shape it is drawn as.
 function StageLine({ line }: { line: DraftStageLine }) {
-  const { mark, color } = MARKS[line.status]
+  const { mark, label, color } = MARKS[line.status]
   return (
     <li style={STAGE}>
-      <span style={{ ...MARK, color }}>{mark}</span>
+      <span role="img" aria-label={label} style={{ ...MARK, color }}>{mark}</span>
       <span style={line.status === 'pending' ? PENDING_TEXT : undefined}>{line.label}</span>
     </li>
   )
@@ -84,10 +88,12 @@ function ModelSection({ model, progress }: { model: Readonly<DraftModelDef>; pro
 // Step 3's second side panel: the device models with no profile that discovery has found so far,
 // each with the three stages of getting a profile built automatically. The models and lines come
 // from newDeviceTypes and draftStages, and the simulation moves the stages along: the panel only
-// shows them. Before the first model is found it says what will appear here.
+// shows them. With no model listed it says what will appear here while discovery goes on, and that
+// every device matched a profile once discovery is done, when no model can turn up any more.
 export function NewDeviceTypesPanel() {
   const state = useNetworkAgent()
   const models = newDeviceTypes(state)
+  const discoveryDone = state.discovery.status === 'done'
 
   return (
     <div style={CARD}>
@@ -99,7 +105,7 @@ export function NewDeviceTypesPanel() {
           ))}
         </div>
       ) : (
-        <p style={NOTHING}>{NONE_YET}</p>
+        <p style={NOTHING}>{discoveryDone ? NO_NEW_TYPES : NONE_YET}</p>
       )}
     </div>
   )
