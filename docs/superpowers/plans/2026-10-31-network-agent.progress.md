@@ -9,7 +9,8 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 |---|---|---|---|---|
 | 00 | Index plan | `2026-10-31-network-agent-00-index.md` | done | 72ec691 |
 | 01 | Groundwork + Install | `2026-10-31-network-agent-01-groundwork.md` | done (10 tasks + final-review fix wave) | 37ed108 |
-| 02 | Step 2 What to monitor | — | next | — |
+| 02a | Store hardening, nav polish, step 2 logic | `2026-10-31-network-agent-02a-monitor-logic.md` | done (8 tasks + fix wave) | c8b841a |
+| 02b | Step 2 screen | `2026-10-31-network-agent-02b-monitor-screen.md` | in progress (T1–T2 built) | 6f5a98f |
 | 03 | Step 3 Discover | — | todo | — |
 | 04 | Step 4 Devices + Flow tabs | — | todo | — |
 | 05 | Step 4 Profiles + editor | — | todo | — |
@@ -19,17 +20,20 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 09 | Step 8 Recover | — | todo | — |
 | 10 | Integrations + editing later | — | todo | — |
 | 11a | Network management: module + Tagging rules | `2026-10-31-network-agent-11a-network-management-tagging.md` | done, merged (6bc10fe) | e8562b5 |
-| 11b | Network management: Sites & topology + wizard change | — | next (parallel, worktree) | — |
+| 11b | Network management: Sites & topology | `2026-10-31-network-agent-11b-sites-topology.md` | done, merged (e849646) | e9841d6 |
+| 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` (worktree) | planning (parallel) | — |
 | — | Final click-through, push, PR | — | todo | — |
 
-After phase 01 + 11a: 49 test files / 285 tests passing, build OK.
+After 01, 02a, 11a, 11b (+ 02b T1–T2): 64 test files / 552 tests passing, build OK.
 
 ## Current phase
 
-- Main checkout: plan phase 02. Its Task 1 rebuilds `networkAgentStore.ts` on `createPersistedStore`
-  (now in `src/lib/` via the 11a merge) with a `normalize` hook; a later task does the nav polish.
-- Worktree `/Users/jkarnik/Code/onboarding-network-management` (branch `network-management`): plan
-  and build 11b; merge `network-agent-deployment` into it first, merge back when done.
+- Main checkout: phase 02b (step 2 screen) — Tasks 3–5 next; then phase 03 (discovery).
+- Worktree `/Users/jkarnik/Code/onboarding-network-management` (branch `network-management`): phase
+  11c (wizard change, polish, saved-state checks); merge back when done.
+- Carried into phase 03's plan: snapshot step 2 inputs at Start discovery; use only complete
+  credentials; clamp an old save that is past step 2 with an empty monitor; split
+  `data/normalize.ts` by slice; reuse `src/sample/acmeRetail.ts` (sites, subnets, device counts).
 
 ## Notes for resuming
 
@@ -43,6 +47,9 @@ After phase 01 + 11a: 49 test files / 285 tests passing, build OK.
 - 01/T1–T10 — ed4b17b, adbda82, 17eac97, 816bf68, 6857dff, 1c692c2, c0216a3, 5453aa1, 5ef0aa9, 1e6d639 (each review clean)
 - 01 final-review fix wave — 1941303, 3c5120a, dccfedb, 815e280, 37ed108 (re-review: all addressed)
 - 11a/T1–T8 — 31ec102, ce7a40a, f01be4c, c8d6f06, 6baf259, 0586e8d, f841e15, e8562b5 (each review clean; final reviews clean)
+- 02a/T1–T8 — 5fd0295, 8a48e2d, b88c950, ed18179, 1cfec52, bdb0cf0, c747363, a57858e; fix wave 0b72f93..c8b841a
+- 11b/T1–T7 — d4e9a2a, 59ae1db, 0248e00, e2cb64f, 3633e64, 92b2d48, b34a1b3; fix wave 8ecc6a8..e9841d6
+- 02b/T1–T2 — 8cae802, 6f5a98f
 
 ## Rulings so far (decisions made without the user, with what each costs if wrong)
 
@@ -58,3 +65,8 @@ After phase 01 + 11a: 49 test files / 285 tests passing, build OK.
 - Tagging codes are stored uppercase and matched case-insensitively.
 - 11b adds Network management's demo reset and saved-state checks, plus a polish task: the rule modal no longer jumps while typing, and non-matching devices are named above the preview.
 - Shared Modal keyboard issues (focus trap, Escape) stay deferred to the final triage.
+- Saved-state value lists are exhaustive over their types; normalizers repair field by field.
+- Targets accept en/em dashes in start–end ranges; never-scan covering everything gets its own message; an unfinished credential beside a complete one doesn't block discovery (discovery uses complete ones).
+- Step 1's preflight keeps the spec's port list (162, 514, 9995).
+- Every Acme Retail site has a subnet; Network management's sample device IPs sit inside their stores' subnets.
+- Sites: renamed sites stop counting as "need a name" (summary adds "N renamed"); the naming editor folds into a summary row; sites needing a name are listed first.
