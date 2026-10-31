@@ -3,8 +3,13 @@ import {
 } from './registry'
 import type { DemoSection, FeatureManifest } from './types'
 
-test('features are registered in ascending order (dashboard, network agent, integrations)', () => {
-  expect(registeredFeatures.map((f) => f.id)).toEqual(['dashboard', 'network-agent', 'integrations'])
+test('features are registered in ascending order (dashboard, network agent, network management, integrations)', () => {
+  expect(registeredFeatures.map((f) => f.id)).toEqual([
+    'dashboard',
+    'network-agent',
+    'network-management',
+    'integrations',
+  ])
 })
 
 test('allRoutes includes root and integrations paths', () => {

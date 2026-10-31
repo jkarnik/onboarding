@@ -3,8 +3,11 @@ import type { FeatureManifest, RouteDef, NavItem, DemoSection } from './types'
 import { dashboardFeature } from '../features/dashboard/dashboard.feature'
 import { integrationsFeature } from '../features/integrations/integrations.feature'
 import { networkAgentFeature } from '../features/network-agent/networkAgent.feature'
+import { networkManagementFeature } from '../features/network-management/networkManagement.feature'
 
-const features: FeatureManifest[] = [dashboardFeature, networkAgentFeature, integrationsFeature]
+const features: FeatureManifest[] = [
+  dashboardFeature, networkAgentFeature, networkManagementFeature, integrationsFeature,
+]
 
 export function assertNoDuplicateRoutes(list: FeatureManifest[]): void {
   const seen = new Set<string>()
