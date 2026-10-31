@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import App from './App'
+import { NETWORK_AGENT_KEY } from './features/network-agent/data/networkAgentStore'
 
 beforeEach(() => localStorage.clear())
 
@@ -19,4 +21,54 @@ test('mounts the Demo controls from the real registry', () => {
 test('navigates to the integrations route', () => {
   render(<MemoryRouter initialEntries={['/integrations']}><App /></MemoryRouter>)
   expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
+})
+
+// A demo saved by an older version of the mocks can hold data this version cannot show. Saved
+// machines of null crash the install step the moment it renders.
+function renderCrashedInstallStep() {
+  localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', machines: null }))
+  return render(
+    <MemoryRouter initialEntries={['/network-agent/setup/install']}><App /></MemoryRouter>,
+  )
+}
+
+const fallbackHeading = () =>
+  screen.queryByRole('heading', { level: 1, name: 'Something went wrong on this screen' })
+
+describe('when a screen crashes', () => {
+  // React logs the error it hands to the boundary; that log is expected here.
+  let consoleError: ReturnType<typeof vi.spyOn>
+  beforeEach(() => {
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+  afterEach(() => consoleError.mockRestore())
+
+  test('only the screen is replaced, so the nav and the Demo controls stay reachable', () => {
+    renderCrashedInstallStep()
+
+    expect(fallbackHeading()).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Integrations' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /demo controls/i })).toBeInTheDocument()
+  })
+
+  test('Reset demo to empty clears the saved demo and lands on the overview', async () => {
+    const user = userEvent.setup()
+    renderCrashedInstallStep()
+
+    await user.click(screen.getByRole('button', { name: 'Reset demo to empty' }))
+
+    expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+    expect(fallbackHeading()).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })).toBeInTheDocument()
+  })
+
+  test('moving to another page leaves the fallback behind', async () => {
+    const user = userEvent.setup()
+    renderCrashedInstallStep()
+
+    await user.click(screen.getByRole('link', { name: 'Integrations' }))
+
+    expect(fallbackHeading()).not.toBeInTheDocument()
+    expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
+  })
 })
