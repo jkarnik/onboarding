@@ -9,14 +9,12 @@ import { getAvailableTree } from '../data/fixtures'
 import { initDraft, STEP_KEYS, canAdvance, type WizardDraft, type StepKey } from './draft'
 import { StepConnect } from './steps/StepConnect'
 import { StepScope } from './steps/StepScope'
-import { StepTaggingRules } from './steps/StepTaggingRules'
 import { StepReview } from './steps/StepReview'
 import { WizardSuccess } from './steps/WizardSuccess'
 
 const STEP_META = [
   { key: 'connect', label: 'Connect' },
   { key: 'scope', label: 'Select scope' },
-  { key: 'tagging', label: 'Tagging', optional: true },
   { key: 'review', label: 'Review' },
 ]
 
@@ -48,7 +46,6 @@ export function SetupWizard({
     if (isLast) { submit(); return }
     setIndex((i) => i + 1)
   }
-  const skip = () => setIndex(STEP_KEYS.indexOf('review'))
 
   if (done) {
     return (
@@ -72,7 +69,6 @@ export function SetupWizard({
         footer={
           <>
             {index > 0 && <Button variant="ghost" onClick={() => setIndex((i) => i - 1)}>Back</Button>}
-            {step === 'tagging' && <Button variant="ghost" onClick={skip}>Skip</Button>}
             <Button onClick={next} disabled={!canAdvance(step, draft)}>
               {isLast ? 'Connect integration' : 'Next'}
             </Button>
@@ -84,7 +80,6 @@ export function SetupWizard({
           {/* Step bodies plugged in Tasks 9–13 */}
           {step === 'connect' && <StepConnect draft={draft} setDraft={setDraft} />}
           {step === 'scope' && <StepScope draft={draft} setDraft={setDraft} />}
-          {step === 'tagging' && <StepTaggingRules draft={draft} setDraft={setDraft} />}
           {step === 'review' && <StepReview draft={draft} onEditStep={goTo} />}
         </div>
       </Modal>

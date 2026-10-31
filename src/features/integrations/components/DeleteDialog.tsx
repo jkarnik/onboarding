@@ -15,7 +15,7 @@ export function DeleteDialog({
         <Button variant="danger" onClick={onConfirm}>Delete</Button>
       </>}
     >
-      <p>Delete <strong>{integration.name}</strong>? This removes the integration and its tagging rules. This can't be undone.</p>
+      <p>Delete <strong>{integration.name}</strong>? This removes the integration. This can't be undone.</p>
     </Modal>
   )
 }
