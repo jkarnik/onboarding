@@ -30,7 +30,9 @@ Logic plan: `2026-10-31-network-agent-03a-discovery-logic.md`.
 - "A second panel shows new device types. When a device has no profile match, its model appears
   with "Building a profile automatically" and the step-5 stages tick through on their own."
 - When discovery finishes, a banner says the view's `summary` (sample: "Discovery finished: 9,870
-  devices. 3 new device types got profiles automatically") and links to step 4.
+  devices. 3 new device types got profiles automatically") and links to step 4. While the drafts
+  are still building, the summary says "… 3 new device types are getting profiles automatically"
+  (03a fix wave ruling); the screen shows whichever the view gives.
 - An unreachable range is called out with the view's message (sample: "10.200.0.0/16 didn't answer
   from nyc-netagent-01. It looks like a separate network. Install an agent inside it.") and "the
   same install command is offered".
@@ -261,8 +263,10 @@ router (tick 18), then the Ruckus switch (tick 43).
   - `runs in the background and says so`: running → the running note; no "Continue to Review and
     customize" button; the bar, the senders panel and the new device types panel are there.
   - `shows the banner and moves on to step 4`: `skipDiscovery` → the banner reads "Discovery
-    finished: 9,870 devices. 3 new device types got profiles automatically"; clicking "Continue to
-    Review and customize" shows "Step 4 of 6" and saves `currentStep` `'review'`.
+    finished: 9,870 devices. 3 new device types are getting profiles automatically"; with all
+    three drafts at stage `'monitoring'` (seeded as in Task 3) it reads "… got profiles
+    automatically"; clicking "Continue to Review and customize" shows "Step 4 of 6" and saves
+    `currentStep` `'review'`.
   - `calls out a separate network once a quarter is scanned`: 14 ticks → no note; 15 → one.
   - `shows a scan that found nothing`: targets `10.200.0.0/16`, skip → "Discovery finished: 0
     devices", one note, and Continue still moves on.
