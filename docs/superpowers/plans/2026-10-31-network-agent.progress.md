@@ -25,7 +25,7 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 
 - Phase: 01 Groundwork + Install
 - Plan written and committed (10 tasks).
-- Task in progress: Task 1 (Demo controls panel and manifest types)
+- Task in progress: Task 3 (types, sample data and the persisted store)
 - Next: run tasks 1–10 with superpowers:subagent-driven-development
 
 ## Notes for resuming
@@ -35,4 +35,5 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 
 ## Task log
 
-(none yet)
+- 01/T1 Demo controls panel + manifest types — ed4b17b (review clean)
+- 01/T2 Registry collects backgrounds/demo sections, app mounts them — adbda82 (review clean)
