@@ -154,7 +154,8 @@ test('lists the six preflight checks in order, with the copy for each', () => {
   expect(PREFLIGHT_CHECKS).toEqual([
     { id: 'docker', label: 'Docker version', passDetail: 'Docker 26.1' },
     { id: 'permissions', label: 'Permission to start containers', passDetail: 'Docker socket is mounted' },
-    { id: 'outbound', label: 'Outbound access to New Relic', passDetail: 'Reached New Relic (US) over HTTPS' },
+    // No region in the line: the Region select on the same screen also offers EU.
+    { id: 'outbound', label: 'Outbound access to New Relic', passDetail: 'Reached New Relic over HTTPS' },
     { id: 'ports', label: 'Required ports free (UDP 162, 514, 9995)', passDetail: 'All three are free' },
     { id: 'resources', label: 'Enough CPU and memory', passDetail: '4 vCPU / 8 GB' },
     { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },

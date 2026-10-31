@@ -14,7 +14,7 @@ function machineSize(m: Machine): string {
 export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; passDetail: string }> = [
   { id: 'docker', label: 'Docker version', passDetail: `Docker ${FIRST_MACHINE.dockerVersion}` },
   { id: 'permissions', label: 'Permission to start containers', passDetail: 'Docker socket is mounted' },
-  { id: 'outbound', label: 'Outbound access to New Relic', passDetail: 'Reached New Relic (US) over HTTPS' },
+  { id: 'outbound', label: 'Outbound access to New Relic', passDetail: 'Reached New Relic over HTTPS' },
   { id: 'ports', label: 'Required ports free (UDP 162, 514, 9995)', passDetail: 'All three are free' },
   { id: 'resources', label: 'Enough CPU and memory', passDetail: machineSize(FIRST_MACHINE) },
   { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
