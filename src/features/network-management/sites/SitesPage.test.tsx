@@ -119,6 +119,19 @@ test('shows the two sites that need a name', () => {
   expect(hq.queryByText('Needs a name')).not.toBeInTheDocument()
 })
 
+test('lists the two sites that need a name at the top, then the rest in order', () => {
+  finishRun()
+  renderPage()
+
+  // Row 0 is the header. The two sites that need a name are rows 1 and 2, then the HQ and the data
+  // centers, as the sample list has them.
+  const firstCells = sitesList()
+    .getAllByRole('row')
+    .slice(1, 6)
+    .map((row) => within(row).getAllByRole('cell')[0].textContent)
+  expect(firstCells).toEqual(['Needs a name', 'Needs a name', 'NY-NYC-HQ01', 'TX-DAL-DC01', 'NJ-SEC-DC02'])
+})
+
 test('scrolls the list inside a box, so the status strip stays in view', () => {
   finishRun()
   renderPage()
@@ -216,19 +229,20 @@ test('a new naming rule renames the sites in the list, and a rule with a problem
   const user = userEvent.setup()
   finishRun()
   renderPage()
-  const firstSiteName = () => within(sitesList().getAllByRole('row')[1]).getAllByRole('cell')[0].textContent
-  expect(firstSiteName()).toBe('NY-NYC-HQ01')
+  // The HQ is the fourth row: after the header and the two sites that need a name, which come first.
+  const hqName = () => within(sitesList().getAllByRole('row')[3]).getAllByRole('cell')[0].textContent
+  expect(hqName()).toBe('NY-NYC-HQ01')
   await user.click(screen.getByRole('button', { name: 'Edit naming rule' }))
 
   // Parts 1 to 2 name the HQ site NY-NYC.
   await user.clear(screen.getByLabelText('To part'))
   await user.type(screen.getByLabelText('To part'), '2')
-  expect(firstSiteName()).toBe('NY-NYC')
+  expect(hqName()).toBe('NY-NYC')
 
   // With no separator the rule can't work. It isn't saved, so the list keeps the names it had.
   await user.clear(screen.getByLabelText('Separator'))
   expect(screen.getByText('Enter a separator.')).toBeInTheDocument()
-  expect(firstSiteName()).toBe('NY-NYC')
+  expect(hqName()).toBe('NY-NYC')
   expect(sitesList().getAllByText('Needs a name')).toHaveLength(2)
   expect(screen.getByText('123 sites')).toBeInTheDocument()
 })

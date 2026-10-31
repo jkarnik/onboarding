@@ -171,13 +171,33 @@ test('every site has a Rename button named after it', () => {
   const buttons = sitesList().getAllByRole('button')
   expect(buttons).toHaveLength(SHOWN.size)
   buttons.forEach((button) => expect(button).toHaveTextContent('Rename'))
+  // The two sites that need a name come first.
   expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    `Rename ${UNNAMED}`,
+    `Rename ${UNNAMED}`,
     'Rename NY-NYC-HQ01',
     'Rename TX-DAL-DC01',
-    `Rename ${UNNAMED}`,
-    `Rename ${UNNAMED}`,
   ])
   expect(sitesList().queryByText('Renamed')).not.toBeInTheDocument()
+})
+
+test('a site that gets a name drops out of the top of the list and keeps the focus', async () => {
+  const user = userEvent.setup()
+  finishRun()
+  render(<MiniPage />)
+  const labels = () => sitesList().getAllByRole('button').map((button) => button.getAttribute('aria-label'))
+
+  await rename(user, renameButton(UNNAMED), 'Kiosk store')
+  // It no longer needs a name, so it takes its place in the list, after the sites above it.
+  expect(labels()).toEqual([`Rename ${UNNAMED}`, 'Rename NY-NYC-HQ01', 'Rename TX-DAL-DC01', 'Rename Kiosk store'])
+  expect(renameButton('Kiosk store')).toHaveFocus()
+
+  // A blank save takes the name away, and the site goes back to the top.
+  await rename(user, renameButton('Kiosk store'), '')
+  expect(labels()).toEqual([
+    `Rename ${UNNAMED}`, `Rename ${UNNAMED}`, 'Rename NY-NYC-HQ01', 'Rename TX-DAL-DC01',
+  ])
+  expect(sitesList().getAllByRole('button', { name: `Rename ${UNNAMED}` })[0]).toHaveFocus()
 })
 
 test('the box opens with the name the site has, and Save and Cancel beside it', async () => {

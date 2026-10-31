@@ -74,16 +74,19 @@ function siteName(s: NetworkManagementState, site: AcmeSite): Pick<SiteRow, 'nam
   return fromRule === null ? { name: null, nameSource: null } : { name: fromRule, nameSource: 'rule' }
 }
 
-// The sites list, in the order of the sample sites. It stays empty until a run has finished. After
-// that it is always the same 123 sites, whatever the job, the rule or a rename does: those change
-// names, not sites. A site lists the vendors that have devices there, the Network Agent first.
+// The sites list. It stays empty until a run has finished. After that it is always the same 123
+// sites, whatever the job, the rule or a rename does: those change names, not sites. The sites that
+// need a name come first, so they are the first thing on the list; the rest follow. Each group keeps
+// the order of the sample sites, so a site that gets a name goes back to its own place in the list.
+// A site lists the vendors that have devices there, the Network Agent first.
 export function sitesView(s: NetworkManagementState): SiteRow[] {
   if (s.topology.runs === 0) return []
-  return ACME_SITES.map((site) => ({
+  const rows = ACME_SITES.map((site) => ({
     id: site.id,
     ...siteName(s, site),
     devices: siteDevices(site),
     sources: site.sources.map((source) => SOURCES[source]).join(' · '),
     lastUpdated: 'Just now',
   }))
+  return [...rows.filter((row) => row.name === null), ...rows.filter((row) => row.name !== null)]
 }

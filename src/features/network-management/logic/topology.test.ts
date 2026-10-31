@@ -78,7 +78,44 @@ test('running twice keeps renames and 123 sites', () => {
   const rows = sitesView(second)
   expect(rows).toHaveLength(123)
   expect(new Set(rows.map((r) => r.id)).size).toBe(123) // no site is listed twice
-  expect(rows[0]).toMatchObject({ id: HQ_ID, name: 'New York HQ', nameSource: 'you' })
+  expect(rows.find((r) => r.id === HQ_ID)).toMatchObject({ name: 'New York HQ', nameSource: 'you' })
+})
+
+test('lists the sites that need a name first, then every other site in list order', () => {
+  const rows = sitesView(run(initialNmState()))
+
+  // The two stores with factory-style hostnames are the last two sites in the shared list.
+  const needName = ['site-str214', 'site-str215']
+  expect(rows.slice(0, 2).map((r) => ({ id: r.id, name: r.name }))).toEqual([
+    { id: 'site-str214', name: null },
+    { id: 'site-str215', name: null },
+  ])
+  expect(rows.slice(2).every((r) => r.name !== null)).toBe(true)
+  expect(rows.slice(2, 5).map((r) => r.id)).toEqual([HQ_ID, DC_ID, 'site-dc02']) // then list order
+  expect(rows.map((r) => r.id)).toEqual([
+    ...needName,
+    ...ACME_SITES.map((site) => site.id).filter((id) => !needName.includes(id)),
+  ])
+})
+
+test('a site that gets a name drops back to its place in the list, and clearing it brings it up', () => {
+  const done = run(initialNmState())
+  const ids = (s: State) => sitesView(s).map((r) => r.id)
+
+  const named = renameSite(done, 'site-str214', 'Kiosk store')
+  expect(ids(named).slice(0, 3)).toEqual(['site-str215', HQ_ID, DC_ID])
+  expect(ids(named).slice(-1)).toEqual(['site-str214']) // the second to last of the list, last of the rest
+
+  // Both named: nothing needs a name, so the list is the sample list.
+  const bothNamed = renameSite(named, 'site-str215', 'Lab store')
+  expect(ids(bothNamed)).toEqual(ACME_SITES.map((site) => site.id))
+
+  // A blank rename takes the name away, so the site needs one again and moves back to the top.
+  const cleared = renameSite(bothNamed, 'site-str214', '  ')
+  expect(ids(cleared)).toEqual([
+    'site-str214',
+    ...ACME_SITES.map((site) => site.id).filter((id) => id !== 'site-str214'),
+  ])
 })
 
 test('a blank rename clears it', () => {
@@ -156,8 +193,10 @@ test('a site has the devices from every source', () => {
   expect(siteDevices(site('site-str420'))).toBe(site('site-str420').naDevices + 3) // Mist
   expect(siteDevices(site('site-str318'))).toBe(site('site-str318').naDevices + 4) // Meraki
 
-  const rows = sitesView(run(initialNmState()))
-  expect(rows.map((r) => r.devices)).toEqual(ACME_SITES.map(siteDevices))
+  // The view lists the sites that need a name first, so the counts are matched to sites by id.
+  const devices = new Map(sitesView(run(initialNmState())).map((r) => [r.id, r.devices]))
+  expect(devices.size).toBe(123)
+  expect(ACME_SITES.map((s) => devices.get(s.id))).toEqual(ACME_SITES.map(siteDevices))
 })
 
 test('setNamingRule renames the sites that have no rename of their own', () => {
