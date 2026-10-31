@@ -32,6 +32,12 @@ test('network agent manifest exposes its routes and nav section', () => {
     ])
     // Without `end`, the Overview link would also light up on Devices and Profiles.
     expect(section.links.map((l) => l.end)).toEqual([true, undefined, undefined])
+    // `end` also keeps it off the setup pages, so setup is listed as an extra path to stay lit on.
+    expect(section.links.map((l) => l.alsoActiveOn)).toEqual([
+      ['/network-agent/setup'],
+      undefined,
+      undefined,
+    ])
   }
 })
 
