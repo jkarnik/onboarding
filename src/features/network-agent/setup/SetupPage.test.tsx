@@ -67,6 +67,14 @@ test('shows the current step, the progress indicator and the target time', () =>
   expect(where()).toBe('POP /network-agent/setup/install')
 })
 
+test('the first step shows the install view', () => {
+  startAt('install')
+  renderAt('install')
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Waiting for the agent to connect…')
+})
+
 test('redirects an unreached or unknown step to the current step', () => {
   startAt('monitor')
 
@@ -148,8 +156,7 @@ test('the last step has no Continue button', () => {
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
-test('treats a saved step that is not a step as the first step', async () => {
-  const user = userEvent.setup()
+test('treats a saved step that is not a step as the first step', () => {
   localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', currentStep: 'bogus' }))
 
   // Every address ends on step 1, a real step, so the redirect cannot repeat.
@@ -161,10 +168,12 @@ test('treats a saved step that is not a step as the first step', async () => {
     unmount()
   }
 
-  // Continue still works: it saves step 2 over the unreadable value.
+  // The first step itself opens as it is, with no redirect.
   renderAt('install')
-  await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('monitor')
+  expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('POP /network-agent/setup/install')
+
+  // Step 1 has no Continue button yet. Task 10 adds it, and re-adds the check here that Continue
+  // saves step 2 over the unreadable value.
 })

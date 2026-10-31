@@ -5,6 +5,7 @@ import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, stepIndex } from '../logic/setup'
 import type { NetworkAgentState, SetupStepKey } from '../types'
+import { StepInstall } from './StepInstall'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
 export interface StepProps {
@@ -30,7 +31,7 @@ function placeholderFor(key: SetupStepKey): ComponentType<StepProps> {
 
 // The view for each step. Building a step means replacing its entry here.
 const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
-  install: placeholderFor('install'),
+  install: StepInstall,
   monitor: placeholderFor('monitor'),
   discover: placeholderFor('discover'),
   review: placeholderFor('review'),
