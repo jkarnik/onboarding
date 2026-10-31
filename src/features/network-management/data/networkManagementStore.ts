@@ -1,6 +1,7 @@
 import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
 import { DEFAULT_NAMING_RULE } from '../logic/siteNaming'
 import type { NetworkManagementState, NewRule } from '../types'
+import { normalizeNm } from './normalize'
 import { SAMPLE_RULES } from './sampleData'
 
 export const NETWORK_MANAGEMENT_KEY = 'onboarding.networkManagement.v1'
@@ -18,9 +19,11 @@ export function initialNmState(): NetworkManagementState {
   }
 }
 
+// A save of the wrong shape is repaired field by field on load (see data/normalize.ts).
 export const nmStore = createPersistedStore<NetworkManagementState>(
   NETWORK_MANAGEMENT_KEY,
   initialNmState,
+  normalizeNm,
 )
 
 export function useNetworkManagement(): NetworkManagementState {
