@@ -10,7 +10,8 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 00 | Index plan | `2026-10-31-network-agent-00-index.md` | done | 72ec691 |
 | 01 | Groundwork + Install | `2026-10-31-network-agent-01-groundwork.md` | done (10 tasks + final-review fix wave) | 37ed108 |
 | 02a | Store hardening, nav polish, step 2 logic | `2026-10-31-network-agent-02a-monitor-logic.md` | done (8 tasks + fix wave) | c8b841a |
-| 02b | Step 2 screen | `2026-10-31-network-agent-02b-monitor-screen.md` | in progress (T1–T2 built) | 6f5a98f |
+| 02b | Step 2 screen | `2026-10-31-network-agent-02b-monitor-screen.md` | done (5 tasks + fix wave) | 6668dcc |
+| 03a | Discovery data and simulation | `2026-10-31-network-agent-03a-discovery-logic.md` | next | — |
 | 03 | Step 3 Discover | — | todo | — |
 | 04 | Step 4 Devices + Flow tabs | — | todo | — |
 | 05 | Step 4 Profiles + editor | — | todo | — |
@@ -21,19 +22,16 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 10 | Integrations + editing later | — | todo | — |
 | 11a | Network management: module + Tagging rules | `2026-10-31-network-agent-11a-network-management-tagging.md` | done, merged (6bc10fe) | e8562b5 |
 | 11b | Network management: Sites & topology | `2026-10-31-network-agent-11b-sites-topology.md` | done, merged (e849646) | e9841d6 |
-| 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` (worktree) | planning (parallel) | — |
+| 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` | done, merged (7e14c15) | 060a0e4 |
 | — | Final click-through, push, PR | — | todo | — |
 
-After 01, 02a, 11a, 11b (+ 02b T1–T2): 64 test files / 552 tests passing, build OK.
+After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build OK.
 
 ## Current phase
 
-- Main checkout: phase 02b (step 2 screen) — Tasks 3–5 next; then phase 03 (discovery).
-- Worktree `/Users/jkarnik/Code/onboarding-network-management` (branch `network-management`): phase
-  11c (wizard change, polish, saved-state checks); merge back when done.
-- Carried into phase 03's plan: snapshot step 2 inputs at Start discovery; use only complete
-  credentials; clamp an old save that is past step 2 with an empty monitor; split
-  `data/normalize.ts` by slice; reuse `src/sample/acmeRetail.ts` (sites, subnets, device counts).
+- Phase 11 (Network management + wizard change) is finished and merged; the worktree is idle.
+- Main checkout: phase 03a (discovery data and simulation) — plan committed (6925943); its Task 1
+  carries the store housekeeping from 02a. Then phase 03b (the step 3 screen).
 
 ## Notes for resuming
 
@@ -49,7 +47,8 @@ After 01, 02a, 11a, 11b (+ 02b T1–T2): 64 test files / 552 tests passing, buil
 - 11a/T1–T8 — 31ec102, ce7a40a, f01be4c, c8d6f06, 6baf259, 0586e8d, f841e15, e8562b5 (each review clean; final reviews clean)
 - 02a/T1–T8 — 5fd0295, 8a48e2d, b88c950, ed18179, 1cfec52, bdb0cf0, c747363, a57858e; fix wave 0b72f93..c8b841a
 - 11b/T1–T7 — d4e9a2a, 59ae1db, 0248e00, e2cb64f, 3633e64, 92b2d48, b34a1b3; fix wave 8ecc6a8..e9841d6
-- 02b/T1–T2 — 8cae802, 6f5a98f
+- 02b/T1–T5 — 8cae802, 6f5a98f, 57b0e8f, 2b9b52c, 6aa4e46; fix wave 8ea759c..6668dcc
+- 11c/T1–T5 — 13958c2, f590b11, af19969, 500b9a8, 060a0e4 (final reviews clean)
 
 ## Rulings so far (decisions made without the user, with what each costs if wrong)
 
@@ -70,3 +69,6 @@ After 01, 02a, 11a, 11b (+ 02b T1–T2): 64 test files / 552 tests passing, buil
 - Step 1's preflight keeps the spec's port list (162, 514, 9995).
 - Every Acme Retail site has a subnet; Network management's sample device IPs sit inside their stores' subnets.
 - Sites: renamed sites stop counting as "need a name" (summary adds "N renamed"); the naming editor folds into a summary row; sites needing a name are listed first.
+- Step 2: only secrets are masked; "SNMPv2c" spelled one way; yes/no answers use a quiet selected look so Start discovery is the only solid blue button; every page opens at the top.
+- Wizard: three steps (Connect, Select scope, Review); its success screen links to Tagging rules; old saved tagging rules are kept but ignored.
+- A bad saved topology is replaced whole; the tagging modal's last ~9 px shift is a known limitation for the final polish.
