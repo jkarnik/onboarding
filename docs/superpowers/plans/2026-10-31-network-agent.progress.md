@@ -11,8 +11,8 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 01 | Groundwork + Install | `2026-10-31-network-agent-01-groundwork.md` | done (10 tasks + final-review fix wave) | 37ed108 |
 | 02a | Store hardening, nav polish, step 2 logic | `2026-10-31-network-agent-02a-monitor-logic.md` | done (8 tasks + fix wave) | c8b841a |
 | 02b | Step 2 screen | `2026-10-31-network-agent-02b-monitor-screen.md` | done (5 tasks + fix wave) | 6668dcc |
-| 03a | Discovery data and simulation | `2026-10-31-network-agent-03a-discovery-logic.md` | next | — |
-| 03 | Step 3 Discover | — | todo | — |
+| 03a | Discovery data and simulation | `2026-10-31-network-agent-03a-discovery-logic.md` | in progress (T1–T5 built, T6 building) | b65c286 |
+| 03b | Step 3 Discover screen | `2026-10-31-network-agent-03b-discover-screen.md` | planned | — |
 | 04 | Step 4 Devices + Flow tabs | — | todo | — |
 | 05 | Step 4 Profiles + editor | — | todo | — |
 | 06 | Step 5 Unrecognized devices | — | todo | — |
@@ -30,8 +30,11 @@ After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build
 ## Current phase
 
 - Phase 11 (Network management + wizard change) is finished and merged; the worktree is idle.
-- Main checkout: phase 03a (discovery data and simulation) — plan committed (6925943); its Task 1
-  carries the store housekeeping from 02a. Then phase 03b (the step 3 screen).
+- Main checkout: phase 03a (discovery data and simulation) — plan 6925943; Tasks 1–5 committed
+  (3b744b1, 06668b1, 3c4dd2c, 659b90f, b65c286), Task 6 (draft profiles) building; ledger in
+  `.superpowers/sdd/2026-10-31-network-agent-03a-discovery-logic/progress.md`.
+- Phase 03b (the step 3 screen) is planned in `2026-10-31-network-agent-03b-discover-screen.md`;
+  it starts once 03a's phase-end review is done.
 
 ## Notes for resuming
 
