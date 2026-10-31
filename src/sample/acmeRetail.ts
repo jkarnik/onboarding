@@ -31,7 +31,8 @@ export interface StoreBlock {
   devices: number
 }
 
-export const STORE_BLOCKS: StoreBlock[] = [
+// Shared by every consumer, so typed read-only: copy before sorting.
+export const STORE_BLOCKS: ReadonlyArray<Readonly<StoreBlock>> = [
   { cidr: '10.64.0.0/22', stores: 15, devices: 868 },
   { cidr: '10.64.4.0/22', stores: 15, devices: 852 },
   { cidr: '10.64.8.0/22', stores: 15, devices: 846 },
@@ -200,8 +201,8 @@ function buildStores(): AcmeSite[] {
   })
 }
 
-/** The HQ, the two data centers, then the 120 stores. */
-export const ACME_SITES: AcmeSite[] = [
+/** The HQ, the two data centers, then the 120 stores. Shared by every consumer, so read-only. */
+export const ACME_SITES: ReadonlyArray<Readonly<AcmeSite>> = [
   ...HQ_AND_DATA_CENTERS.map((seed) => makeSite(seed)),
   ...buildStores(),
 ]

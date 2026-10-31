@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
+import { expect, expectTypeOf, test } from 'vitest'
 import { ACME_SITES, STORE_BLOCKS } from './acmeRetail'
-import type { AcmeSite, SiteKind, SiteSource } from './acmeRetail'
+import type { AcmeSite, SiteKind, SiteSource, StoreBlock } from './acmeRetail'
 
 const storeSites = ACME_SITES.filter((site) => site.kind === 'store')
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
@@ -174,4 +174,11 @@ test('each store gets the next /26 of its block, in list order', () => {
     first += stores
     expect(subnets).toEqual(subnets.map((_, k) => nthSlash26(cidr, k)))
   }
+})
+
+// Checked when the project compiles (`tsc -b`), not when the tests run: every consumer shares these
+// two lists, so a sort or a push in one place would reorder or grow them for all the others.
+test('the shared site lists are typed read-only, so no consumer can sort or push in place', () => {
+  expectTypeOf(ACME_SITES).toEqualTypeOf<ReadonlyArray<Readonly<AcmeSite>>>()
+  expectTypeOf(STORE_BLOCKS).toEqualTypeOf<ReadonlyArray<Readonly<StoreBlock>>>()
 })
