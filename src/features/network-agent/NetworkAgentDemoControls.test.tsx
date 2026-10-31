@@ -1,9 +1,11 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getState, updateState } from './data/networkAgentStore'
+import { getState, initialState, updateState } from './data/networkAgentStore'
+import { connectAgentNow } from './logic/install'
 import { startSetup } from './logic/setup'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
+import type { NetworkAgentState } from './types'
 
 beforeEach(() => localStorage.clear())
 
@@ -30,4 +32,22 @@ test('connect the agent now stays disabled once the demo is live', () => {
   render(<NetworkAgentDemoControls />)
 
   expect(connectButton()).toBeDisabled()
+})
+
+// The button follows its reducer: it is off exactly when connecting would change nothing, so a
+// change to the reducer's guard can't leave the button behind. Reducers hand back the same state
+// when they have nothing to do, which is how a no-op shows.
+const setupState: NetworkAgentState = { ...initialState(), status: 'setup' }
+
+test.each<[string, NetworkAgentState]>([
+  ['an empty demo', initialState()],
+  ['setup, still waiting for the agent', setupState],
+  ['setup, part-way through the wait', { ...setupState, install: { ...setupState.install, waitTicks: 5 } }],
+  ['setup, agent connected', connectAgentNow(setupState)],
+  ['a live demo', { ...initialState(), status: 'live' }],
+])('connect the agent now is disabled exactly when connecting changes nothing: %s', (_name, state) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(connectButton()).toHaveProperty('disabled', connectAgentNow(state) === state)
 })

@@ -53,12 +53,12 @@ function Result({ status, passDetail }: { status: PreflightStatus; passDetail: s
 }
 
 // What to do about the clock warning, with the button that asks for another look.
-function FixNote({ canRecheck }: { canRecheck: boolean }) {
+function FixNote({ recheckDisabled }: { recheckDisabled: boolean }) {
   return (
     <div style={FIX_NOTE}>
       <strong>How to fix</strong>
       <p style={{ margin: '4px 0 10px', color: 'var(--muted)' }}>{CLOCK_FIX}</p>
-      <Button variant="ghost" disabled={!canRecheck} onClick={() => updateState(recheckClock)}>
+      <Button variant="ghost" disabled={recheckDisabled} onClick={() => updateState(recheckClock)}>
         Re-check
       </Button>
     </div>
@@ -72,8 +72,9 @@ export function PreflightList() {
   const state = useNetworkAgent()
   if (!isAgentConnected(state)) return null
 
-  // A re-check needs a tick to finish it, and ticks only run during setup (see recheckClock).
-  const canRecheck = state.status === 'setup'
+  // Off while a re-check would change nothing: the reducer returns the same state then, so its own
+  // answer decides, and the button never restates the reducer's guard (see recheckClock).
+  const recheckDisabled = recheckClock(state) === state
 
   return (
     <div>
@@ -87,7 +88,7 @@ export function PreflightList() {
                 <span>{label}</span>
                 <Result status={status} passDetail={passDetail} />
               </div>
-              {status === 'warn' && <FixNote canRecheck={canRecheck} />}
+              {status === 'warn' && <FixNote recheckDisabled={recheckDisabled} />}
             </li>
           )
         })}

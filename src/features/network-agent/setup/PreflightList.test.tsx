@@ -1,8 +1,10 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { updateState } from '../data/networkAgentStore'
-import { CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { getState, updateState } from '../data/networkAgentStore'
+import {
+  CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, connectAgentNow, recheckClock,
+} from '../logic/install'
 import { advance } from '../logic/simulation'
 import { startSetup } from '../logic/setup'
 import { PreflightList } from './PreflightList'
@@ -125,4 +127,38 @@ test('re-check is disabled once setup is over, because there is no tick left to 
 
   expect(screen.getByText(CLOCK_WARNING)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Re-check' })).toBeDisabled()
+})
+
+// The button follows its reducer: it is off exactly when a re-check would change nothing. A saved
+// demo can hold states the simulation never makes, such as a warning on a check other than the
+// clock, where a re-check would do nothing at all.
+test.each<[string, () => void]>([
+  [
+    'the clock is warning during setup',
+    () => {
+      connectedSetup()
+      tick(ALL_CHECKS_TICKS)
+    },
+  ],
+  [
+    'setup is over',
+    () => {
+      connectedSetup()
+      tick(ALL_CHECKS_TICKS)
+      updateState((s) => ({ ...s, status: 'live' }))
+    },
+  ],
+  [
+    'another check is warning, not the clock',
+    () => {
+      connectedSetup()
+      updateState((s) => ({ ...s, install: { ...s.install, preflight: { ...s.install.preflight, docker: 'warn' } } }))
+    },
+  ],
+])('re-check is disabled exactly when re-checking changes nothing: %s', (_name, arrange) => {
+  arrange()
+  render(<PreflightList />)
+
+  const state = getState()
+  expect(screen.getByRole('button', { name: 'Re-check' })).toHaveProperty('disabled', recheckClock(state) === state)
 })
