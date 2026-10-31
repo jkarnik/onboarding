@@ -105,3 +105,23 @@ test('writes one sender in the singular and counts with separators', () => {
   expect(lineOf('Flow')).toBe('1 sender arriving · 1 matched to discovered devices')
   expect(lineOf('Syslog')).toBe('1,200 senders arriving · 1,000 matched to discovered devices')
 })
+
+test('says syslog is off when step 2 turned it off before discovery started', () => {
+  readyToDiscover()
+  updateState((s) => setSyslog(s, false))
+  updateState(discovery.startDiscovery)
+  updateState(discovery.skipDiscovery)
+  render(<SendersPanel />)
+
+  expect(lineOf('Syslog')).toBe('Off — turned off in step 2')
+  expect(lineOf('Flow')).toBe('37 senders arriving · 37 matched to discovered devices')
+})
+
+test('sets the count lines in tabular figures so they do not shift as they tick', () => {
+  discovering(1)
+  render(<SendersPanel />)
+
+  const tabular = { fontVariantNumeric: 'tabular-nums' }
+  expect(screen.getByText('Flow').nextElementSibling).toHaveStyle(tabular)
+  expect(screen.getByText('Syslog').nextElementSibling).toHaveStyle(tabular)
+})

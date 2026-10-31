@@ -14,9 +14,10 @@ const CARD: CSSProperties = {
 
 const HEADING: CSSProperties = { margin: '0 0 12px', fontSize: 15 }
 
-// One row for each listener, a step lighter than the card, like the running counts beside it.
+// One row for each listener, one under the other.
 const ROWS: CSSProperties = { margin: 0, display: 'grid', gap: 12 }
 
+// A step lighter than the card, like the running counts beside it.
 const ROW: CSSProperties = {
   padding: '10px 12px',
   background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
@@ -24,7 +25,10 @@ const ROW: CSSProperties = {
 
 const ROW_LABEL: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
 
-const ROW_LINE: CSSProperties = { margin: '2px 0 0' }
+// Every digit the same width, so a count that changes every tick does not shift what is beside it.
+const TABULAR: CSSProperties = { fontVariantNumeric: 'tabular-nums' }
+
+const ROW_LINE: CSSProperties = { margin: '2px 0 0', ...TABULAR }
 
 const NOTE: CSSProperties = { margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }
 
