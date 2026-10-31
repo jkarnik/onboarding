@@ -2,7 +2,7 @@ import type { FeatureManifest } from '../../app/types'
 import { resetNetworkManagement } from './data/networkManagementStore'
 import { NetworkManagementDemoControls } from './NetworkManagementDemoControls'
 import { NetworkManagementRuntime } from './NetworkManagementRuntime'
-import { SitesPlaceholder } from './sites/SitesPlaceholder'
+import { SitesPage } from './sites/SitesPage'
 import { TaggingRulesPage } from './tagging/TaggingRulesPage'
 
 export const networkManagementFeature: FeatureManifest = {
@@ -11,7 +11,7 @@ export const networkManagementFeature: FeatureManifest = {
   order: 15,
   routes: [
     { path: '/network-management/tagging-rules', element: <TaggingRulesPage /> },
-    { path: '/network-management/sites', element: <SitesPlaceholder /> },
+    { path: '/network-management/sites', element: <SitesPage /> },
   ],
   nav: [
     {

@@ -76,9 +76,11 @@ test('/network-management/tagging-rules shows the tagging rules page', () => {
   expect(screen.getByRole('button', { name: '+ Add rule' })).toBeInTheDocument()
 })
 
-test('/network-management/sites shows the sites placeholder until phase 11b', () => {
+test('/network-management/sites shows the Sites & topology page', () => {
   renderAt('/network-management/sites')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Sites & topology' })).toBeInTheDocument()
-  expect(screen.getByText('Sites appear after the topology job runs.')).toBeInTheDocument()
+  // The job has not run yet, so the page asks for the first run.
+  expect(screen.getByText('Sites appear after the topology job runs')).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Run now' })).toHaveLength(2)
 })
