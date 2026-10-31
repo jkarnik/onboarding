@@ -1,6 +1,7 @@
 import { isSetupStepKey, stepIndex } from '../logic/setup'
 import type { AgentStatus, NetworkAgentState } from '../types'
-import { isOneOf, isRecord } from './normalizeHelpers'
+import { normalizeDiscovery } from './normalizeDiscovery'
+import { isOneOf } from './normalizeHelpers'
 import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
 
@@ -13,10 +14,11 @@ import { normalizeMonitor } from './normalizeMonitor'
 // check takes `unknown`.
 //
 // Each slice of the state has a file of its own with its own `normalizeX`, which
-// `normalizeNetworkAgent` calls: normalizeInstall.ts for the machines and the install step, and
-// normalizeMonitor.ts for step 2. A later slice adds its own file the same way, and the checks the
-// slices share are in normalizeHelpers.ts. A slice whose shape changes updates its normalizer in
-// the same commit, so a save from before the change still loads, with defaults where it needs them.
+// `normalizeNetworkAgent` calls: normalizeInstall.ts for the machines and the install step,
+// normalizeMonitor.ts for step 2 and normalizeDiscovery.ts for step 3. A later slice adds its own
+// file the same way, and the checks the slices share are in normalizeHelpers.ts. A slice whose shape
+// changes updates its normalizer in the same commit, so a save from before the change still loads,
+// with defaults where it needs them.
 //
 // A rule that spans slices, for example "a saved step past step 2 needs a discovery snapshot",
 // can't be checked by one slice's normalizer, because each only sees its own slice. Such a rule
@@ -35,23 +37,19 @@ const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: tr
 export const AGENT_STATUSES: readonly AgentStatus[] =
   Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
 
-// The machine and preflight status lists are built the same way, in normalizeInstall.ts beside the
-// slice that checks them. They are exported from here too, so a test takes all three from one file.
+// The machine, preflight and discovery status lists are built the same way, in the file of the
+// slice that checks them. They are exported from here too, so a test takes all four from one file.
 export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
+export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2, where discovery
 // can be started again. Only the step moves; the rest of the state is kept. A save that is on step
-// 2 or earlier, or that has a snapshot, comes back as it is. The state has no discovery slice yet,
-// so the snapshot is looked for in the saved object itself: an object under `discovery.snapshot`.
-function stopAtStep2WithoutSnapshot(
-  state: NetworkAgentState,
-  saved: Record<string, unknown>,
-): NetworkAgentState {
-  const { discovery } = saved
-  const hasSnapshot = isRecord(discovery) && isRecord(discovery.snapshot)
+// 2 or earlier, or that has a snapshot, comes back as it is. This reads the discovery slice after it
+// is repaired, so a snapshot that was not whole has already become none.
+function stopAtStep2WithoutSnapshot(state: NetworkAgentState): NetworkAgentState {
   const pastStep2 = stepIndex(state.currentStep) > stepIndex('monitor')
-  return pastStep2 && !hasSnapshot ? { ...state, currentStep: 'monitor' } : state
+  return pastStep2 && state.discovery.snapshot === null ? { ...state, currentStep: 'monitor' } : state
 }
 
 // The normalizer the store runs on a saved object. `initial` is initialState(), so a field that is
@@ -70,6 +68,7 @@ export function normalizeNetworkAgent(
     machines: normalizeMachines(saved.machines, initial.machines),
     install: normalizeInstall(saved.install, initial.install),
     monitor: normalizeMonitor(saved.monitor, initial.monitor),
+    discovery: normalizeDiscovery(saved.discovery, initial.discovery),
   }
-  return stopAtStep2WithoutSnapshot(repaired, saved)
+  return stopAtStep2WithoutSnapshot(repaired)
 }

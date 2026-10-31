@@ -1,10 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { updateState } from '../data/networkAgentStore'
+import { getState, updateState } from '../data/networkAgentStore'
+import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { connectAgentNow } from '../logic/install'
-import { addCredential, replaceCredential } from '../logic/monitor'
+import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
 beforeEach(() => {
@@ -196,5 +198,42 @@ test('removing it blocks again', async () => {
   expect(startButton()).toBeDisabled()
   expect(screen.getByText(NEED_CREDENTIAL)).toBeInTheDocument()
   await user.click(startButton())
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+test('Start discovery starts discovery over what step 2 holds, before it moves on', async () => {
+  const user = userEvent.setup()
+  // What the discovery says at the moment the step is told to continue: the page saves the next
+  // step then, so the snapshot has to be saved already for a reload on step 3 to find it.
+  const atContinue: DiscoveryState[] = []
+  updateState(fillSampleMonitor)
+  renderStep(() => atContinue.push(getState().discovery))
+  expect(getState().discovery.status).toBe('idle')
+
+  await user.click(startButton())
+
+  const expected = {
+    status: 'running',
+    ticks: 0,
+    snapshot: {
+      targetsText: SAMPLE_TARGETS_TEXT,
+      neverScanText: '',
+      credentialIds: ['cred-1', 'cred-2'],
+      flow: true,
+      syslog: true,
+    },
+  }
+  expect(getState().discovery).toEqual(expected)
+  expect(atContinue).toEqual([expected])
+})
+
+test('a blocked Start discovery starts nothing', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderStep(onContinue)
+
+  await user.click(startButton()) // disabled, so nothing happens
+
+  expect(getState().discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null })
   expect(onContinue).not.toHaveBeenCalled()
 })

@@ -30,6 +30,7 @@ export function initialState(): NetworkAgentState {
       syslog: false,
       extraFlowListener: false,
     },
+    discovery: { status: 'idle', ticks: 0, snapshot: null },
   }
 }
 

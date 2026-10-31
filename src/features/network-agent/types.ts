@@ -37,10 +37,33 @@ export interface MonitorState {
   extraFlowListener: boolean
 }
 
+// What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
+// afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
+// credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
+// yes/no answers, because they decide which senders the discovery screen counts.
+export interface DiscoverySnapshot {
+  targetsText: string
+  neverScanText: string
+  credentialIds: string[]
+  flow: boolean
+  syslog: boolean
+}
+
+// Step 3's progress, and nothing else is saved: the devices found are worked out from the snapshot
+// and the tick count each time they are shown. `idle` is before Start discovery, with no snapshot
+// and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
+// ticks its size needs, which the snapshot decides.
+export interface DiscoveryState {
+  status: 'idle' | 'running' | 'done'
+  ticks: number
+  snapshot: DiscoverySnapshot | null
+}
+
 export interface NetworkAgentState {
   status: AgentStatus
   currentStep: SetupStepKey
   machines: Machine[]
   install: InstallState
   monitor: MonitorState
+  discovery: DiscoveryState
 }

@@ -10,8 +10,9 @@ import {
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
-import type { MonitorState, NetworkAgentState } from '../types'
-import { AGENT_STATUSES, MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalize'
+import { SETUP_STEPS, stepIndex } from '../logic/setup'
+import type { DiscoverySnapshot, MonitorState, NetworkAgentState } from '../types'
+import { AGENT_STATUSES, DISCOVERY_STATUSES, MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalize'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -20,7 +21,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending and nothing to monitor', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor and discovery idle', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -42,6 +43,7 @@ test('initialState is empty, on the install step, with every check pending and n
       syslog: false,
       extraFlowListener: false,
     },
+    discovery: { status: 'idle', ticks: 0, snapshot: null },
   })
 })
 
@@ -141,6 +143,7 @@ test('repairs a bad field without touching the good ones around it', () => {
       clockRechecked: false,
     },
     monitor: initialState().monitor, // not in this save, so the defaults
+    discovery: initialState().discovery,
   })
 })
 
@@ -209,9 +212,19 @@ const FILLED_MONITOR: MonitorState = {
   extraFlowListener: true,
 }
 
+// Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses
+// are 60 ticks of discovery.
+const SNAPSHOT: DiscoverySnapshot = {
+  targetsText: SAMPLE_TARGETS_TEXT,
+  neverScanText: '10.10.250.0/24',
+  credentialIds: ['cred-1', 'cred-2'],
+  flow: true,
+  syslog: true,
+}
+
 // A save that is already valid has to come back as it went in. Between them these states hold
-// every preflight status, a machine of each status, both values of clockRechecked, and step 2
-// both empty and filled in.
+// every preflight status, a machine of each status, both values of clockRechecked, step 2 both
+// empty and filled in, and discovery idle, part of the way through and finished.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     status: 'setup',
@@ -226,6 +239,7 @@ test('keeps valid saved state as it is', () => {
       clockRechecked: false,
     },
     monitor: initialState().monitor,
+    discovery: initialState().discovery,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -240,6 +254,7 @@ test('keeps valid saved state as it is', () => {
       clockRechecked: false,
     },
     monitor: FILLED_MONITOR,
+    discovery: initialState().discovery,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -250,7 +265,18 @@ test('keeps valid saved state as it is', () => {
     },
   }
 
-  for (const saved of [midPreflight, clockWarning, rechecking]) {
+  const discovering: NetworkAgentState = {
+    ...clockWarning,
+    currentStep: 'discover',
+    discovery: { status: 'running', ticks: 12, snapshot: SNAPSHOT },
+  }
+  const finished: NetworkAgentState = {
+    ...clockWarning,
+    currentStep: 'review',
+    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
+  }
+
+  for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished]) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
 })
@@ -439,53 +465,190 @@ test('turns the extra flow listener off in a save where flow is off', () => {
   })
 })
 
+// Step 3's progress is repaired on its own, field by field, like every other slice. These tests
+// read the discovery slice back from a save, with step 2 and the current step left at their defaults.
+const discoveryOf = (discovery: unknown) => loadSaved(JSON.stringify({ discovery })).discovery
+
+test('accepts the discovery statuses idle, running and done', () => {
+  expect(DISCOVERY_STATUSES).toEqual(['idle', 'running', 'done'])
+})
+
+test('loads discovery as idle for a saved demo that has none', () => {
+  expect(loadSaved('{"status":"setup"}').discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null })
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads discovery saved as %s as idle', (value) => {
+  const state = loadSaved(`{"status":"setup","discovery":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.discovery).toEqual(initialState().discovery)
+})
+
+test('keeps a running discovery, with its tick and snapshot, across a reload', () => {
+  const running = { status: 'running', ticks: 12, snapshot: SNAPSHOT }
+
+  expect(discoveryOf(running)).toEqual(running)
+  expect(discoveryOf({ ...running, ticks: 0 })).toEqual({ ...running, ticks: 0 })
+})
+
+test.each<[string, unknown]>([
+  ['a number', 7],
+  ['null', null],
+  ['text', 'taken'],
+  ['a list', []],
+  ['an object with no targets text', { ...SNAPSHOT, targetsText: undefined }],
+  ['an object with a number for its targets text', { ...SNAPSHOT, targetsText: 7 }],
+])('loads a discovery with a snapshot of %s as idle', (_name, snapshot) => {
+  expect(discoveryOf({ status: 'running', ticks: 12, snapshot })).toEqual(initialState().discovery)
+})
+
+// A snapshot that has its targets keeps what is whole in it. JSON.stringify leaves out a key whose
+// value is undefined, so those cases are fields that are missing.
+test.each<[string, Partial<Record<keyof DiscoverySnapshot, unknown>>, Partial<DiscoverySnapshot>]>([
+  ['no never-scan text', { neverScanText: undefined }, { neverScanText: '' }],
+  ['never-scan text as a number', { neverScanText: 7 }, { neverScanText: '' }],
+  ['no credential ids', { credentialIds: undefined }, { credentialIds: [] }],
+  ['credential ids as text', { credentialIds: 'cred-1' }, { credentialIds: [] }],
+  [
+    'a credential id that is a number',
+    { credentialIds: ['cred-1', 2, 'cred-2'] },
+    { credentialIds: ['cred-1', 'cred-2'] },
+  ],
+  ['flow as text', { flow: 'yes' }, { flow: false }],
+  ['syslog as null', { syslog: null }, { syslog: false }],
+])('repairs a snapshot with %s and keeps the rest', (_name, broken, repaired) => {
+  const saved = { status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, ...broken } }
+
+  expect(discoveryOf(saved)).toEqual({
+    status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, ...repaired },
+  })
+})
+
+test('keeps only the known fields of a saved snapshot', () => {
+  const saved = { status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, credentials: [V2C] } }
+
+  expect(discoveryOf(saved).snapshot).toStrictEqual(SNAPSHOT)
+})
+
+test.each<[string, unknown]>([
+  ['a status that is not one of the three', 'paused'],
+  ['a status as a number', 1],
+  ['no status', undefined],
+  ['idle, which has no snapshot', 'idle'],
+])('loads a discovery with %s as idle, without its snapshot', (_name, status) => {
+  expect(discoveryOf({ status, ticks: 12, snapshot: SNAPSHOT })).toEqual(initialState().discovery)
+})
+
+test.each<[string, string]>([
+  ['a negative number', '-1'],
+  ['a fraction', '2.5'],
+  ['text', '"7"'],
+  ['null', 'null'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('loads the ticks of a running discovery saved as %s as 0', (_name, ticks) => {
+  const saved = `{"discovery":{"status":"running","ticks":${ticks},"snapshot":${JSON.stringify(SNAPSHOT)}}}`
+
+  expect(loadSaved(saved).discovery).toEqual({ status: 'running', ticks: 0, snapshot: SNAPSHOT })
+})
+
+// How many ticks a discovery takes follows from its snapshot (60 for SNAPSHOT, 20 for a single /16),
+// and a discovery is never further along than that: a running one that has made them all is done,
+// and a done one is at its last tick.
+const ONE_SLASH_16 = { ...SNAPSHOT, targetsText: '10.64.0.0/16', neverScanText: '' }
+
+test.each<[string, number, number]>([
+  ['the last tick of the sample', 60, 60],
+  ['more ticks than the sample takes', 500, 60],
+  ['the last tick of a single /16', 20, 20],
+  ['more ticks than a single /16 takes', 21, 20],
+])('a running discovery saved at %s is done', (_name, ticks, total) => {
+  const snapshot = total === 20 ? ONE_SLASH_16 : SNAPSHOT
+
+  expect(discoveryOf({ status: 'running', ticks, snapshot })).toEqual({
+    status: 'done', ticks: total, snapshot,
+  })
+})
+
+test.each<[number, number]>([[0, 60], [12, 60], [59, 60], [61, 60], [5000, 60]])(
+  'a done discovery saved at tick %i is at its last tick, %i',
+  (ticks, total) => {
+    expect(discoveryOf({ status: 'done', ticks, snapshot: SNAPSHOT })).toEqual({
+      status: 'done', ticks: total, snapshot: SNAPSHOT,
+    })
+  },
+)
+
+test('a running discovery one tick short of its total stays running', () => {
+  expect(discoveryOf({ status: 'running', ticks: 59, snapshot: SNAPSHOT }).status).toBe('running')
+  expect(discoveryOf({ status: 'running', ticks: 19, snapshot: ONE_SLASH_16 }).status).toBe('running')
+})
+
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2 and starts again.
-// The state has no discovery slice yet, so for now the snapshot is read from the saved object.
-const PAST_STEP_2 = ['discover', 'review', 'unrecognized', 'go-live']
+// The snapshot is the one the discovery slice holds once it is repaired, so a snapshot that is not
+// whole counts as none. The steps after step 2 come from the setup steps themselves.
+const PAST_STEP_2 = SETUP_STEPS.slice(stepIndex('monitor') + 1).map(({ key }) => key)
 
-test('an old save past step 2 without a snapshot reopens on step 2', () => {
-  for (const step of PAST_STEP_2) {
-    const state = loadSaved(
-      JSON.stringify({ status: 'setup', currentStep: step, monitor: FILLED_MONITOR }),
-    )
+test('the steps after step 2 are discover, review, unrecognized and go-live', () => {
+  expect(PAST_STEP_2).toEqual(['discover', 'review', 'unrecognized', 'go-live'])
+})
 
-    expect(state.currentStep).toBe('monitor')
-    // Only the step moves back. What the customer filled in on step 2 stays.
-    expect(state.monitor).toEqual(FILLED_MONITOR)
-    expect(state.status).toBe('setup')
-  }
+test.each(PAST_STEP_2)('an old save on %s without a snapshot reopens on step 2', (step) => {
+  const state = loadSaved(
+    JSON.stringify({ status: 'setup', currentStep: step, monitor: FILLED_MONITOR }),
+  )
 
-  // The state it comes back as is valid, so loading it again changes nothing.
+  expect(state.currentStep).toBe('monitor')
+  // Only the step moves back. What the customer filled in on step 2 stays.
+  expect(state.monitor).toEqual(FILLED_MONITOR)
+  expect(state.status).toBe('setup')
+})
+
+test('the state an old save reopens as is valid, so loading it again changes nothing', () => {
   const repaired = loadSaved('{"status":"setup","currentStep":"review"}')
+
+  expect(repaired.currentStep).toBe('monitor')
   expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
 })
 
-// Only an object under discovery.snapshot is a snapshot. JSON.stringify leaves out a key whose
-// value is undefined, so the first case is a save with no discovery key at all.
+// What a save holds under `discovery` when there is no usable snapshot in it. JSON.stringify leaves
+// out a key whose value is undefined, so the first case is a save with no discovery key at all.
 test.each<[string, unknown]>([
   ['no discovery', undefined],
   ['discovery as null', null],
   ['discovery as text', 'started'],
   ['discovery as a list', []],
   ['discovery without a snapshot', {}],
-  ['a snapshot of null', { snapshot: null }],
-  ['a snapshot as text', { snapshot: 'taken' }],
+  ['a running discovery with a snapshot of null', { status: 'running', ticks: 3, snapshot: null }],
+  ['a snapshot as text', { status: 'running', ticks: 3, snapshot: 'taken' }],
+  [
+    'a snapshot with no targets',
+    { status: 'running', ticks: 3, snapshot: { ...SNAPSHOT, targetsText: undefined } },
+  ],
+  ['an idle discovery', { status: 'idle', ticks: 0, snapshot: SNAPSHOT }],
+  ['a status that is not one of the three', { status: 'paused', ticks: 3, snapshot: SNAPSHOT }],
 ])('a save past step 2 with %s reopens on step 2', (_name, discovery) => {
   const saved = JSON.stringify({ status: 'setup', currentStep: 'review', discovery })
 
   expect(loadSaved(saved).currentStep).toBe('monitor')
 })
 
-test('keeps a step past step 2 when the save holds a discovery snapshot', () => {
-  for (const step of PAST_STEP_2) {
-    const saved = JSON.stringify({
-      status: 'setup', currentStep: step, discovery: { snapshot: FILLED_MONITOR },
-    })
+// Every step past step 2, with a discovery that is running and with one that is done.
+const STEP_AND_DISCOVERY = PAST_STEP_2.flatMap((step) => [
+  [step, 'running', { status: 'running', ticks: 12, snapshot: SNAPSHOT }] as const,
+  [step, 'done', { status: 'done', ticks: 60, snapshot: SNAPSHOT }] as const,
+])
 
-    expect(loadSaved(saved).currentStep).toBe(step)
-  }
-})
+test.each(STEP_AND_DISCOVERY)(
+  'keeps %s when discovery is %s and holds its snapshot',
+  (step, _status, discovery) => {
+    const state = loadSaved(JSON.stringify({ status: 'setup', currentStep: step, discovery }))
+
+    expect(state.currentStep).toBe(step)
+    expect(state.discovery).toEqual(discovery)
+  },
+)
 
 test('getState returns the same object until the saved state changes', () => {
   const first = getState()

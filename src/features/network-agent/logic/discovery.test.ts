@@ -1,0 +1,602 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import {
+  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
+} from '../data/networkAgentStore'
+import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import type { NetworkAgentState } from '../types'
+import {
+  advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
+import { buildInventory } from './inventory'
+import {
+  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
+  setNeverScanText, setSyslog, setTargetsText,
+} from './monitor'
+import { buildSenders } from './senders'
+import { startSetup } from './setup'
+import { advance } from './simulation'
+import * as targets from './targets'
+
+beforeEach(() => localStorage.clear())
+afterEach(() => vi.restoreAllMocks())
+
+// A demo in setup with the presenter's sample in step 2: three /16 ranges (196,608 addresses), two
+// complete credentials, and flow and syslog on.
+const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const started = (): NetworkAgentState => startDiscovery(sampleReady())
+
+// The state after `n` ticks of discovery.
+function tick(s: NetworkAgentState, n: number): NetworkAgentState {
+  let next = s
+  for (let i = 0; i < n; i++) next = advanceDiscovery(next)
+  return next
+}
+
+test.each<[number, number]>([
+  [196608, 60], // the sample
+  [65536, 20], // one /16, a third of it
+  [98304, 30],
+  [100000, 31], // 30.52 rounds up
+  [90000, 27], // 27.47 rounds down
+  [16384, 5], // just above the minimum
+  [13107, 4],
+  [0, 4], // never fewer than 4
+  [256, 4],
+  [393216, 120],
+  [589824, 120], // never more than 120
+  [16777216, 120],
+])('%i addresses take %i ticks', (ipCount, ticks) => {
+  expect(discoveryTicksFor(ipCount)).toBe(ticks)
+})
+
+test('starting needs a step 2 that passes: without one nothing changes', () => {
+  const empty = startSetup(initialState())
+  expect(startDiscovery(empty)).toBe(empty) // nothing to scan
+
+  const noCredential = setTargetsText(empty, '10.64.0.0/16')
+  expect(startDiscovery(noCredential)).toBe(noCredential)
+
+  const unfinished = addCredential(noCredential, 'v2c') // a blank community string
+  expect(startDiscovery(unfinished)).toBe(unfinished)
+
+  const badLine = setTargetsText(sampleReady(), '10.64.0.0/16\nbanana')
+  expect(startDiscovery(badLine)).toBe(badLine)
+})
+
+test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
+  const ready = sampleReady()
+  const s = startDiscovery(ready)
+
+  expect(s.discovery).toEqual({
+    status: 'running',
+    ticks: 0,
+    snapshot: {
+      targetsText: SAMPLE_TARGETS_TEXT,
+      neverScanText: '',
+      credentialIds: ['cred-1', 'cred-2'],
+      flow: true,
+      syslog: true,
+    },
+  })
+  // Nothing but the discovery slice changes, and the state it was given is not touched.
+  expect({ ...s, discovery: ready.discovery }).toEqual(ready)
+  expect(ready.discovery.status).toBe('idle')
+})
+
+test('the snapshot keeps only the complete credentials, in the order they are tried', () => {
+  // Two more: cred-3 is an SNMPv3 user left blank, cred-4 a community string that gets filled in.
+  const withMore = addCredential(addCredential(sampleReady(), 'v3'), 'v2c')
+  const filled = replaceCredential(withMore, { id: 'cred-4', version: 'v2c', community: 'branch-ro' })
+  expect(startDiscovery(filled).discovery.snapshot?.credentialIds).toEqual(['cred-1', 'cred-2', 'cred-4'])
+
+  // The list order is the order they are tried in.
+  const swapped = moveCredential(filled, 'cred-2', -1)
+  expect(startDiscovery(swapped).discovery.snapshot?.credentialIds).toEqual(['cred-2', 'cred-1', 'cred-4'])
+})
+
+test('the snapshot keeps the answers to the flow and syslog questions', () => {
+  const noListeners = setFlow(setSyslog(sampleReady(), false), false)
+
+  expect(startDiscovery(noListeners).discovery.snapshot).toMatchObject({ flow: false, syslog: false })
+})
+
+test('the sample takes 60 ticks, and then it is done', () => {
+  const s0 = started()
+  const s59 = tick(s0, 59)
+  expect(s59.discovery).toMatchObject({ status: 'running', ticks: 59 })
+
+  const s60 = advanceDiscovery(s59)
+  expect(s60.discovery).toEqual({ status: 'done', ticks: 60, snapshot: s0.discovery.snapshot })
+  // Nothing is left to tick, so the state comes back as it is.
+  expect(advanceDiscovery(s60)).toBe(s60)
+  // A tick builds a new state and leaves the one it was given alone.
+  expect(s0.discovery.ticks).toBe(0)
+})
+
+test('a tick of a discovery that is not running changes nothing', () => {
+  const idle = startSetup(initialState())
+  expect(advanceDiscovery(idle)).toBe(idle)
+})
+
+test('one /16 takes 20 ticks', () => {
+  const s = startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/16'))
+
+  expect(tick(s, 19).discovery.status).toBe('running')
+  expect(tick(s, 20).discovery).toMatchObject({ status: 'done', ticks: 20 })
+})
+
+test('a very small scan still takes 4 ticks', () => {
+  const s = startDiscovery(setTargetsText(sampleReady(), '10.64.0.5'))
+
+  expect(tick(s, 3).discovery).toMatchObject({ status: 'running', ticks: 3 })
+  expect(tick(s, 4).discovery).toMatchObject({ status: 'done', ticks: 4 })
+})
+
+test('skipping finishes a running discovery at once, as if every tick had run', () => {
+  const s = tick(started(), 5)
+  const skipped = skipDiscovery(s)
+
+  expect(skipped.discovery).toEqual({ status: 'done', ticks: 60, snapshot: s.discovery.snapshot })
+  expect(skipped).toEqual(tick(started(), 60))
+})
+
+test('skipping does nothing before discovery starts or after it is done', () => {
+  const idle = sampleReady()
+  expect(skipDiscovery(idle)).toBe(idle)
+
+  const done = skipDiscovery(started())
+  expect(skipDiscovery(done)).toBe(done)
+})
+
+test('starting again with the same step 2 leaves a discovery that is under way alone', () => {
+  const running = tick(started(), 12)
+  expect(startDiscovery(running)).toBe(running)
+
+  const done = skipDiscovery(running)
+  expect(startDiscovery(done)).toBe(done)
+})
+
+test('starting again after step 2 has changed takes a new snapshot and starts over', () => {
+  const running = tick(started(), 12)
+  const edited = setTargetsText(running, '10.64.0.0/16')
+  const restarted = startDiscovery(edited)
+
+  expect(restarted.discovery).toMatchObject({
+    status: 'running', ticks: 0, snapshot: { targetsText: '10.64.0.0/16' },
+  })
+  // A discovery that was done starts over too.
+  const done = skipDiscovery(running)
+  expect(startDiscovery(setTargetsText(done, '10.64.0.0/16')).discovery.status).toBe('running')
+})
+
+// What a snapshot covers is worked out once, the first time a tick needs it, and kept by the
+// snapshot's two texts. After that a tick does not read the ranges again, so ticks cost the same
+// however many devices are in the inventory.
+test('a tick does not read the snapshot ranges again once they are worked out', () => {
+  const afterFirst = tick(started(), 1)
+  const other = startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/16'))
+  const parse = vi.spyOn(targets, 'parseTargets')
+
+  tick(afterFirst, 30)
+  expect(parse).not.toHaveBeenCalled()
+
+  // The spy does see the ranges being read: a snapshot with other texts is read once.
+  tick(other, 1)
+  expect(parse).toHaveBeenCalledTimes(2) // its targets, and its never-scan list
+})
+
+test('the ticker runs a tick of discovery along with the install step', () => {
+  const s = started()
+  const one = advance(s)
+
+  expect(one.install.waitTicks).toBe(1)
+  expect(one.discovery.ticks).toBe(1)
+
+  // 60 ticks of the ticker finish the sample's discovery.
+  let later = one
+  for (let i = 1; i < 60; i++) later = advance(later)
+  expect(later.discovery).toMatchObject({ status: 'done', ticks: 60 })
+})
+
+// The view: every number and line the Discover screen shows, worked out from the snapshot and the
+// tick. The sample's three /16 ranges hold the whole inventory, in inventory order, except
+// 10.200.0.0/16, which holds no device.
+const SAMPLE_DEVICES = 9870
+
+test('the view is empty before discovery starts', () => {
+  expect(discoveryView(sampleReady())).toEqual({
+    fraction: 0,
+    timeLeft: '',
+    workers: 0,
+    ipCount: 0,
+    ipsScanned: 0,
+    responding: 0,
+    snmpReachable: 0,
+    identified: 0,
+    unrecognized: 0,
+    recent: [],
+    found: 0,
+    separateNetworks: [],
+    senders: { flow: { total: 0, matched: 0 }, syslog: { total: 0, matched: 0 } },
+    summary: '',
+  })
+})
+
+test('the sample at the end: 9,870 devices found, 9,752 identified and 118 unrecognized', () => {
+  const view = discoveryView(tick(started(), 60))
+
+  expect(view).toMatchObject({
+    fraction: 1,
+    timeLeft: 'Finished',
+    found: SAMPLE_DEVICES,
+    snmpReachable: SAMPLE_DEVICES,
+    identified: 9752,
+    unrecognized: 118,
+    responding: 10412, // 542 more answer a ping than answer SNMP
+    workers: 96,
+    ipCount: 196608,
+    ipsScanned: 196608,
+    summary: 'Discovery finished: 9,870 devices. 3 new device types got profiles automatically',
+    senders: { flow: { total: 37, matched: 37 }, syslog: { total: 120, matched: 118 } },
+  })
+  expect(view.separateNetworks).toEqual([
+    {
+      text: '10.200.0.0/16',
+      message:
+        "10.200.0.0/16 didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.",
+    },
+  ])
+  // The last devices found are the last in the inventory.
+  expect(view.recent).toHaveLength(8)
+  expect(view.recent[0].hostname).toBe(buildInventory()[SAMPLE_DEVICES - 1].hostname)
+})
+
+test('skipping to the end gives the same view as waiting for it', () => {
+  expect(discoveryView(skipDiscovery(tick(started(), 5)))).toEqual(discoveryView(tick(started(), 60)))
+})
+
+test('the sample at the start has scanned and found nothing yet', () => {
+  expect(discoveryView(started())).toMatchObject({
+    fraction: 0, found: 0, ipsScanned: 0, responding: 0, snmpReachable: 0, identified: 0,
+    unrecognized: 0, recent: [], ipCount: 196608, workers: 96,
+  })
+})
+
+test('half way through the sample, half of everything is found', () => {
+  const view = discoveryView(tick(started(), 30))
+  // The first 4,935 devices in inventory order; some of them are of the three unrecognized models.
+  const found = buildInventory().slice(0, 4935)
+  const unrecognized = found.filter((device) => device.draftModelId !== null).length
+
+  expect(unrecognized).toBe(70) // pins the inventory's order: 70 of the 118 come before the half way mark
+  expect(view).toMatchObject({
+    fraction: 0.5,
+    found: 4935,
+    ipsScanned: 98304,
+    snmpReachable: 4935,
+    responding: 5206, // 4,935 found and 271 more that answer a ping
+    unrecognized,
+    identified: 4935 - unrecognized,
+    workers: 96,
+    ipCount: 196608,
+  })
+})
+
+test('the counts only grow, tick by tick, and stay whole numbers', () => {
+  let s = started()
+  let before = discoveryView(s)
+  for (let i = 0; i < 60; i++) {
+    s = advanceDiscovery(s)
+    const view = discoveryView(s)
+    expect(view.found).toBeGreaterThanOrEqual(before.found)
+    expect(view.ipsScanned).toBeGreaterThanOrEqual(before.ipsScanned)
+    expect(view.responding).toBeGreaterThanOrEqual(before.responding)
+    expect(view.unrecognized).toBeGreaterThanOrEqual(before.unrecognized)
+    expect(view.identified + view.unrecognized).toBe(view.found)
+    expect(Number.isInteger(view.ipsScanned) && Number.isInteger(view.responding)).toBe(true)
+    before = view
+  }
+})
+
+// The time left is the shown duration (90 minutes for the sample) less what the ticks have used,
+// rounded to the minute, and "Less than a minute left" once under a minute.
+test.each<[number, string]>([
+  [0, 'About 1 h 30 min left'],
+  [12, 'About 1 h 12 min left'],
+  [30, 'About 45 min left'],
+  [45, 'About 23 min left'], // 22.5 minutes rounds up
+  [58, 'About 3 min left'],
+  [59, 'About 2 min left'], // 1.5 minutes
+  [60, 'Finished'],
+])('the sample at tick %i says "%s"', (n, timeLeft) => {
+  expect(discoveryView(tick(started(), n)).timeLeft).toBe(timeLeft)
+})
+
+test('a scan shown as exactly two hours says "About 2 h left"', () => {
+  // A /14 is 262,144 addresses, which is 120 minutes.
+  const s = startDiscovery(setTargetsText(sampleReady(), '10.0.0.0/14'))
+
+  expect(discoveryView(s).timeLeft).toBe('About 2 h left')
+  expect(discoveryView(tick(s, 40)).timeLeft).toBe('About 1 h left') // half of 80 ticks
+})
+
+test('a /16 on its own is shown as half an hour', () => {
+  const s = startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/16'))
+
+  expect(discoveryView(s).timeLeft).toBe('About 30 min left')
+  expect(discoveryView(tick(s, 10)).timeLeft).toBe('About 15 min left') // 20 ticks in all
+  expect(discoveryView(tick(s, 20)).timeLeft).toBe('Finished')
+})
+
+test('a very small scan is shown as a minute, and then as less than a minute', () => {
+  // A /24 is 256 addresses and 4 ticks. The minute is the least the step 2 estimate shows too.
+  const s = startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/24'))
+
+  expect(discoveryView(s).timeLeft).toBe('About 1 min left')
+  expect(discoveryView(tick(s, 1)).timeLeft).toBe('Less than a minute left')
+  expect(discoveryView(tick(s, 3)).timeLeft).toBe('Less than a minute left')
+  expect(discoveryView(tick(s, 4)).timeLeft).toBe('Finished')
+})
+
+// A scan of one address finds one device, on the last tick.
+const scanOf = (targetsText: string): NetworkAgentState =>
+  startDiscovery(setTargetsText(sampleReady(), targetsText))
+
+test.each<[string, string, string]>([
+  ['10.10.24.1', 'Cisco ISR4451-X', 'Cisco ISR 4000 routers'],
+  ['10.64.0.10', 'RUCKUS ICX 7150-48P', 'Ruckus ICX switches'],
+  // The three models with no profile show that one is being built, not a profile name.
+  ['10.64.21.14', 'RUCKUS ICX 8200-48PF', 'Building a profile automatically'],
+  ['10.64.0.5', 'Northlink LTE-200', 'Building a profile automatically'],
+  ['10.10.17.235', 'Voltrix PDU-24', 'Building a profile automatically'],
+])('a device found at %s shows as %s with the profile "%s"', (ip, vendorModel, profileName) => {
+  const device = buildInventory().find((d) => d.ip === ip)
+  const s = scanOf(ip)
+
+  expect(discoveryView(tick(s, 3)).recent).toEqual([])
+  expect(discoveryView(tick(s, 4)).recent).toEqual([
+    { hostname: device?.hostname, ip, vendorModel, profileName },
+  ])
+})
+
+test('the list of devices just found has the newest first, and fewer than 8 while there are fewer', () => {
+  // Three addresses, three devices, found on ticks 2, 3 and 4 of 4: the first three routers of the HQ.
+  const s = scanOf('10.10.24.1-10.10.24.3')
+
+  expect(discoveryView(tick(s, 1)).recent).toEqual([])
+  expect(discoveryView(tick(s, 2)).recent.map((d) => d.hostname)).toEqual(['NY-NYC-HQ01-RTR1'])
+  expect(discoveryView(tick(s, 3)).recent.map((d) => d.hostname)).toEqual([
+    'NY-NYC-HQ01-RTR2', 'NY-NYC-HQ01-RTR1',
+  ])
+  expect(discoveryView(tick(s, 4)).recent.map((d) => d.hostname)).toEqual([
+    'NY-NYC-HQ01-RTR3', 'NY-NYC-HQ01-RTR2', 'NY-NYC-HQ01-RTR1',
+  ])
+})
+
+test('the list of devices just found holds the last 8 found, newest first', () => {
+  // After one tick of the sample, 164 of the 9,870 devices are found: dev-164 is the newest.
+  const view = discoveryView(tick(started(), 1))
+  const inventory = buildInventory()
+
+  expect(view.found).toBe(164)
+  expect(view.recent).toHaveLength(8)
+  expect(view.recent.map((d) => d.ip)).toEqual(inventory.slice(156, 164).reverse().map((d) => d.ip))
+  expect(view.recent.map((d) => d.hostname)).toEqual(
+    inventory.slice(156, 164).reverse().map((d) => d.hostname),
+  )
+})
+
+const separateNetworkMessage = (text: string) =>
+  `${text} didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.`
+
+const endOf = (s: NetworkAgentState) => discoveryView(skipDiscovery(s))
+
+test('the sample ends with 10.200.0.0/16 flagged as a separate network', () => {
+  expect(endOf(started()).separateNetworks).toEqual([
+    { text: '10.200.0.0/16', message: separateNetworkMessage('10.200.0.0/16') },
+  ])
+  expect(separateNetworkMessage('10.200.0.0/16')).toBe(
+    "10.200.0.0/16 didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.",
+  )
+})
+
+test('a separate network is flagged once a quarter of the scan is done', () => {
+  expect(discoveryView(tick(started(), 14)).separateNetworks).toEqual([]) // 14 of 60 ticks
+  expect(discoveryView(tick(started(), 15)).separateNetworks).toHaveLength(1) // 15 of 60 is a quarter
+  expect(discoveryView(tick(started(), 16)).separateNetworks).toHaveLength(1)
+})
+
+test('without 10.200.0.0/16 among the targets nothing is flagged', () => {
+  expect(endOf(scanOf('10.10.0.0/16\n10.64.0.0/16')).separateNetworks).toEqual([])
+})
+
+test('with only 10.64.0.0/16, only its 6,950 devices are found and nothing is flagged', () => {
+  const view = endOf(scanOf('10.64.0.0/16'))
+
+  expect(view).toMatchObject({
+    found: 6950,
+    unrecognized: 78, // the 30 Northlink LTE-200 and the 48 RUCKUS ICX 8200-48PF are in the stores
+    identified: 6872,
+    snmpReachable: 6950,
+    responding: 7332, // 6,950 found and 382 more that answer a ping
+    ipCount: 65536,
+    ipsScanned: 65536,
+    workers: 64,
+    separateNetworks: [],
+  })
+})
+
+test('each target with no device is flagged once, by its text, in the order typed', () => {
+  const s = scanOf('10.64.0.0/16\n10.200.0.0/16\n172.16.5.0/24\n10.200.0.0/16\n10.200.0.21')
+
+  expect(endOf(s).separateNetworks).toEqual([
+    { text: '10.200.0.0/16', message: separateNetworkMessage('10.200.0.0/16') },
+    { text: '172.16.5.0/24', message: separateNetworkMessage('172.16.5.0/24') },
+    { text: '10.200.0.21', message: separateNetworkMessage('10.200.0.21') },
+  ])
+})
+
+test('a target that the never-scan list takes off whole is not scanned, so it is not flagged', () => {
+  const sample = sampleReady()
+
+  expect(endOf(startDiscovery(setNeverScanText(sample, '10.200.0.0/16'))).separateNetworks).toEqual([])
+  // Half of it is still scanned and still does not answer.
+  expect(endOf(startDiscovery(setNeverScanText(sample, '10.200.0.0/17'))).separateNetworks).toHaveLength(1)
+})
+
+test('the sample ends with all 37 flow senders matched and 118 of the 120 syslog senders', () => {
+  // The other two syslog senders are in 10.200.0.0/16, where no device answers.
+  expect(endOf(started()).senders).toEqual({
+    flow: { total: 37, matched: 37 },
+    syslog: { total: 120, matched: 118 },
+  })
+})
+
+test('senders are all there from the start, and each matches as its device is found', () => {
+  expect(discoveryView(started()).senders).toEqual({
+    flow: { total: 37, matched: 0 },
+    syslog: { total: 120, matched: 0 },
+  })
+
+  // Half way, the senders matched are the ones whose device is among the first 4,935 found.
+  const foundIds = new Set(buildInventory().slice(0, 4935).map((device) => device.id))
+  const matched = (kind: 'flow' | 'syslog') =>
+    buildSenders().filter((s) => s.kind === kind && s.deviceId !== null && foundIds.has(s.deviceId)).length
+  const { senders } = discoveryView(tick(started(), 30))
+
+  expect(senders.flow).toEqual({ total: 37, matched: matched('flow') })
+  expect(senders.syslog).toEqual({ total: 120, matched: matched('syslog') })
+  expect(senders.syslog.matched).toBeGreaterThan(0)
+  expect(senders.syslog.matched).toBeLessThan(118) // the stores are found one after another
+})
+
+// A device is found when it is among the first so many in scope, not the first so many in the
+// inventory. With only the stores in scope, the HQ and data centre senders have device numbers
+// lower than the number of devices found, and still must not match.
+test('senders whose devices are outside the targets stay unmatched', () => {
+  const stores = scanOf('10.64.0.0/16')
+
+  expect(discoveryView(tick(stores, 10)).senders.flow).toEqual({ total: 37, matched: 5 }) // half way
+  expect(endOf(stores).senders).toEqual({
+    flow: { total: 37, matched: 5 }, // only the routers of the first five stores
+    syslog: { total: 120, matched: 118 },
+  })
+  expect(endOf(scanOf('10.10.0.0/16')).senders).toEqual({
+    flow: { total: 37, matched: 32 }, // the HQ's 8 and the data centres' 12 routers each
+    syslog: { total: 120, matched: 0 },
+  })
+})
+
+test('a kind of sender is counted only when its listener was on in step 2', () => {
+  const noSyslog = startDiscovery(setSyslog(sampleReady(), false))
+  expect(endOf(noSyslog).senders).toEqual({
+    flow: { total: 37, matched: 37 },
+    syslog: { total: 0, matched: 0 },
+  })
+
+  const noFlow = startDiscovery(setFlow(sampleReady(), false))
+  expect(endOf(noFlow).senders).toEqual({
+    flow: { total: 0, matched: 0 },
+    syslog: { total: 120, matched: 118 },
+  })
+})
+
+test('once discovery is done the summary gives the devices and the new device types', () => {
+  expect(discoveryView(started()).summary).toBe('')
+  expect(discoveryView(tick(started(), 59)).summary).toBe('')
+  expect(endOf(started()).summary).toBe(
+    'Discovery finished: 9,870 devices. 3 new device types got profiles automatically',
+  )
+})
+
+// The counts come from what the snapshot covers: the stores hold two of the three unrecognized
+// models and the data centres one (the PDUs), and the HQ none.
+test.each<[string, string, string]>([
+  ['the stores', '10.64.0.0/16', 'Discovery finished: 6,950 devices. 2 new device types got profiles automatically'],
+  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 2,920 devices. 1 new device type got a profile automatically'],
+  ['the HQ', '10.10.24.0/22', 'Discovery finished: 640 devices'],
+  ['one device', '10.10.24.1', 'Discovery finished: 1 device'],
+  ['no device', '10.200.0.0/16', 'Discovery finished: 0 devices'],
+])('the summary for %s (%s) reads "%s"', (_name, targetsText, summary) => {
+  expect(endOf(scanOf(targetsText)).summary).toBe(summary)
+})
+
+// A reload: what the store saved is read again, as the store does when the page opens. Resetting
+// first drops the copy the store keeps in memory, so the next read is a real load of the string.
+function reload(): NetworkAgentState {
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  localStorage.setItem(NETWORK_AGENT_KEY, raw)
+  return getState()
+}
+
+test('a reload part of the way through keeps the tick, and discovery carries on from it', () => {
+  updateState(startSetup)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  for (let i = 0; i < 30; i++) updateState(advance) // 30 ticks of the ticker
+  const before = getState()
+
+  const after = reload()
+
+  expect(after).not.toBe(before) // read back from the saved string
+  expect(after.discovery).toEqual(before.discovery)
+  expect(after.discovery).toMatchObject({ status: 'running', ticks: 30 })
+  expect(discoveryView(after)).toEqual(discoveryView(before))
+  expect(discoveryView(after).timeLeft).toBe('About 45 min left')
+  expect(tick(after, 29).discovery.status).toBe('running')
+  expect(tick(after, 30).discovery.status).toBe('done')
+})
+
+test('a reload after discovery is done keeps it done', () => {
+  updateState(startSetup)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+
+  expect(reload().discovery).toMatchObject({ status: 'done', ticks: 60 })
+  expect(discoveryView(getState()).summary).toBe(
+    'Discovery finished: 9,870 devices. 3 new device types got profiles automatically',
+  )
+})
+
+test('editing step 2 after discovery has started does not change the view', () => {
+  const s = tick(started(), 30)
+  const before = discoveryView(s)
+
+  let edited = setTargetsText(s, '172.16.0.0/16')
+  edited = setNeverScanText(edited, '10.64.0.0/16')
+  edited = setFlow(setSyslog(edited, false), false)
+  edited = removeCredential(removeCredential(edited, 'cred-1'), 'cred-2')
+
+  expect(edited.monitor).not.toEqual(s.monitor) // the edits did happen
+  expect(discoveryView(edited)).toEqual(before)
+  // It goes on over the snapshot, not over what step 2 says now.
+  expect(discoveryView(tick(edited, 30))).toEqual(endOf(started()))
+})
+
+test('only the progress is saved, not the devices found', () => {
+  const saved = JSON.stringify(tick(started(), 30).discovery)
+
+  expect(saved).not.toContain('NY-NYC-HQ01') // no hostnames
+  expect(saved).not.toContain('Cisco') // no models
+  expect(saved.length).toBeLessThan(300)
+})
+
+test('foundDevices lists the devices found so far, in the order they were found', () => {
+  const inventory = buildInventory()
+  expect(foundDevices(sampleReady())).toEqual([])
+  expect(foundDevices(started())).toEqual([])
+
+  const half = foundDevices(tick(started(), 30))
+  expect(half).toHaveLength(4935)
+  expect(half[0]).toBe(inventory[0])
+  expect(half[4934]).toBe(inventory[4934])
+  expect(foundDevices(skipDiscovery(started()))).toHaveLength(9870)
+
+  // With only the stores in scope, every device found is a store device, and all 6,950 of them are.
+  const stores = foundDevices(skipDiscovery(scanOf('10.64.0.0/16')))
+  expect(stores).toHaveLength(6950)
+  expect(stores.every((device) => device.ip.startsWith('10.64.'))).toBe(true)
+})

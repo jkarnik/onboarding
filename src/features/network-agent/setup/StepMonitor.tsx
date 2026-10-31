@@ -1,5 +1,6 @@
 import { Button } from '../../../components/ui/Button'
-import { useNetworkAgent } from '../data/networkAgentStore'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { startDiscovery } from '../logic/discovery'
 import { startDiscoveryProblem } from '../logic/monitor'
 import { CredentialsSection } from './CredentialsSection'
 import { ListenersSection } from './ListenersSection'
@@ -8,10 +9,16 @@ import { TargetsSection } from './TargetsSection'
 
 // Step 2: what to scan, which credentials to try, and whether to collect flow and syslog. Start
 // discovery unlocks when startDiscoveryProblem has nothing left to say, and until then it shows
-// that problem beside the button.
+// that problem beside the button. Pressing it starts discovery over a snapshot of this step, and
+// only then moves on, so the snapshot is saved before the page saves step 3 as the place to resume.
 export function StepMonitor({ onContinue }: StepProps) {
   const state = useNetworkAgent()
   const problem = startDiscoveryProblem(state)
+
+  const startAndContinue = () => {
+    updateState(startDiscovery)
+    onContinue()
+  }
 
   return (
     <section style={{ maxWidth: 640 }}>
@@ -23,7 +30,7 @@ export function StepMonitor({ onContinue }: StepProps) {
       <CredentialsSection />
       <ListenersSection />
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <Button disabled={problem !== null} onClick={onContinue}>Start discovery</Button>
+        <Button disabled={problem !== null} onClick={startAndContinue}>Start discovery</Button>
         {problem !== null && <span style={{ color: 'var(--muted)', fontSize: 13 }}>{problem}</span>}
       </div>
     </section>
