@@ -79,6 +79,8 @@ test('lists the models found, in catalog order', () => {
     expect(within(sectionOf(name)).getByText(BUILDING)).toHaveStyle({ color: 'var(--amber)' })
     expect(marksOf(name)).toEqual(['○', '○', '○'])
   }
+  // Nothing has started, so no line says a pull request is open.
+  expect(screen.queryByText(/PR #/)).not.toBeInTheDocument()
 })
 
 test('shows each line with its mark', () => {
@@ -104,7 +106,7 @@ test('shows each line with its mark', () => {
   expect(monitoring.mark).toHaveTextContent('○')
   expect(monitoring.mark).toHaveStyle({ color: 'var(--muted)' })
   expect(monitoring.text.textContent).toBe(
-    'Monitoring now with the draft · PR #482 opened to the New Relic profile repo',
+    'Monitor with the draft and open a pull request to the New Relic profile repo',
   )
   expect(monitoring.text).toHaveStyle({ color: 'var(--muted)' })
 

@@ -98,26 +98,34 @@ const LINE_STATUSES: Record<DraftStage, [DraftLineStatus, DraftLineStatus, Draft
 }
 
 // The three lines of a model's list for step 5, with the model's own vendor, model, host, OID counts
-// and pull request. A line that has not finished says what it does, and a finished walk or draft
-// adds what it found. The last line has no result to add, so it reads the same at every stage and
-// the screen decides how to show it before it is done. A model that is not in DRAFT_MODELS has none.
+// and pull request. A line that has not started says what will happen, one that is under way says
+// what is happening, and a finished walk or draft adds what it found. The last line has no running
+// state, and it names the pull request only once it is done: before that none has been opened. A
+// model that is not in DRAFT_MODELS has none.
 export function draftStages(modelId: DraftModelId, progress: DraftProgress): DraftStageLine[] {
   const model = DRAFT_MODELS.find(({ id }) => id === modelId)
   if (model === undefined) return []
   const [walk, draft, monitoring] = LINE_STATUSES[progress.stage]
-  const walking = `Pulling an SNMP walk from a ${model.vendor} ${model.model} at ${model.walkHost}…`
+  const where = `${model.vendor} ${model.model} at ${model.walkHost}`
+  const walking = `Pulling an SNMP walk from a ${where}…`
   const drafting = 'Drafting a profile with the SNMP profile creation skill…'
+  const walkWords: Record<DraftLineStatus, string> = {
+    pending: `Pull an SNMP walk from a ${where}`,
+    running: walking,
+    done: `${walking} ${model.oidsAnswered} OIDs answered`,
+  }
+  const draftWords: Record<DraftLineStatus, string> = {
+    pending: 'Draft a profile with the SNMP profile creation skill',
+    running: drafting,
+    done: `${drafting} ${model.oidsPicked} OIDs picked`,
+  }
   return [
+    { label: walkWords[walk], status: walk },
+    { label: draftWords[draft], status: draft },
     {
-      label: walk === 'done' ? `${walking} ${model.oidsAnswered} OIDs answered` : walking,
-      status: walk,
-    },
-    {
-      label: draft === 'done' ? `${drafting} ${model.oidsPicked} OIDs picked` : drafting,
-      status: draft,
-    },
-    {
-      label: `Monitoring now with the draft · PR #${model.pr} opened to the New Relic profile repo`,
+      label: monitoring === 'done'
+        ? `Monitoring now with the draft · PR #${model.pr} opened to the New Relic profile repo`
+        : 'Monitor with the draft and open a pull request to the New Relic profile repo',
       status: monitoring,
     },
   ]

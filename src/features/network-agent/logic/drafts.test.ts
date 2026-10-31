@@ -107,27 +107,31 @@ test('the ticks carry a model\'s merged flag through every stage unchanged', () 
   expect(advanceDrafts(monitoring)).toBe(monitoring)
 })
 
-// The copy of spec section 5 step 5, for the main demo model. A line that has not started shows the
-// same words as one that is running, and a finished line adds what it found.
+// The copy of spec section 5 step 5, for the main demo model, as a line reads once it is running or
+// done: a finished walk or draft adds what it found. A line that has not started says what will
+// happen, in words of its own, and shows no pull request number.
 const WALK = 'Pulling an SNMP walk from a RUCKUS ICX 8200-48PF at 10.64.21.14…'
 const DRAFT = 'Drafting a profile with the SNMP profile creation skill…'
 const MONITORING = 'Monitoring now with the draft · PR #482 opened to the New Relic profile repo'
+const NEXT_WALK = 'Pull an SNMP walk from a RUCKUS ICX 8200-48PF at 10.64.21.14'
+const NEXT_DRAFT = 'Draft a profile with the SNMP profile creation skill'
+const NEXT_MONITORING = 'Monitor with the draft and open a pull request to the New Relic profile repo'
 
 test.each<[DraftStage, Array<{ label: string; status: string }>]>([
   ['waiting', [
-    { label: WALK, status: 'pending' },
-    { label: DRAFT, status: 'pending' },
-    { label: MONITORING, status: 'pending' },
+    { label: NEXT_WALK, status: 'pending' },
+    { label: NEXT_DRAFT, status: 'pending' },
+    { label: NEXT_MONITORING, status: 'pending' },
   ]],
   ['walk', [
     { label: WALK, status: 'running' },
-    { label: DRAFT, status: 'pending' },
-    { label: MONITORING, status: 'pending' },
+    { label: NEXT_DRAFT, status: 'pending' },
+    { label: NEXT_MONITORING, status: 'pending' },
   ]],
   ['draft', [
     { label: `${WALK} 84 OIDs answered`, status: 'done' },
     { label: DRAFT, status: 'running' },
-    { label: MONITORING, status: 'pending' },
+    { label: NEXT_MONITORING, status: 'pending' },
   ]],
   ['monitoring', [
     { label: `${WALK} 84 OIDs answered`, status: 'done' },
@@ -166,6 +170,25 @@ test('each model has its own vendor, model, host, counts and pull request in its
       status: 'done',
     },
   ])
+})
+
+test('a walk that has not started names the model\'s own vendor, model and host', () => {
+  expect(draftStages(LTE, progress('waiting'))[0]).toEqual({
+    label: 'Pull an SNMP walk from a Northlink LTE-200 at 10.64.0.5',
+    status: 'pending',
+  })
+})
+
+test('the monitoring line is pending, with no pull request number, until the model is monitoring', () => {
+  const stages: DraftStage[] = ['waiting', 'walk', 'draft', 'monitoring']
+  for (const { id, pr } of DRAFT_MODELS) {
+    for (const stage of stages) {
+      const lines = draftStages(id, progress(stage))
+      const numbered = lines.map((line) => line.label.includes(`PR #${pr}`))
+      expect(numbered).toEqual([false, false, stage === 'monitoring'])
+      expect(lines[2].status).toBe(stage === 'monitoring' ? 'done' : 'pending') // it never runs
+    }
+  }
 })
 
 test('skipping discovery starts all three walks on the next tick', () => {
