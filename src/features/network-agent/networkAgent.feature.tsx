@@ -1,3 +1,4 @@
+import { Navigate } from 'react-router-dom'
 import type { FeatureManifest } from '../../app/types'
 import { resetNetworkAgent } from './data/networkAgentStore'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -12,6 +13,9 @@ export const networkAgentFeature: FeatureManifest = {
   order: 10,
   routes: [
     { path: '/network-agent', element: <OverviewPage /> },
+    // Setup has no page of its own without a step. The overview shows the empty state, or
+    // resumes the step the customer is on.
+    { path: '/network-agent/setup', element: <Navigate to="/network-agent" replace /> },
     { path: '/network-agent/setup/:step', element: <SetupPage /> },
     {
       path: '/network-agent/devices',

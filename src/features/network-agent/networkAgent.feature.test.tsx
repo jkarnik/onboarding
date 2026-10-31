@@ -14,6 +14,7 @@ test('network agent manifest exposes its routes and nav section', () => {
   expect(networkAgentFeature.order).toBe(10)
   expect(networkAgentFeature.routes.map((r) => r.path)).toEqual([
     '/network-agent',
+    '/network-agent/setup',
     '/network-agent/setup/:step',
     '/network-agent/devices',
     '/network-agent/profiles',
@@ -67,6 +68,23 @@ test('/network-agent/setup/:step shows the setup page', () => {
   renderAt('/network-agent/setup/install')
 
   expect(screen.getByText('Step 1 of 6 · About 2 min')).toBeInTheDocument()
+})
+
+// A trimmed address, or a bookmark of one, must not be a blank page: it goes to the overview, which
+// shows the empty state or resumes the step the customer is on.
+test('/network-agent/setup with no step lands on the overview', () => {
+  renderAt('/network-agent/setup')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Start setup' })).toBeInTheDocument()
+})
+
+test('/network-agent/setup with no step resumes the step setup is on', () => {
+  updateState((s) => ({ ...s, status: 'setup', currentStep: 'monitor' }))
+  renderAt('/network-agent/setup')
+
+  expect(screen.getByText('Step 2 of 6 · About 3 min')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
 })
 
 test.each([
