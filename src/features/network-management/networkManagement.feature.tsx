@@ -1,8 +1,10 @@
 import type { FeatureManifest } from '../../app/types'
+import { resetNetworkManagement } from './data/networkManagementStore'
+import { NetworkManagementDemoControls } from './NetworkManagementDemoControls'
+import { NetworkManagementRuntime } from './NetworkManagementRuntime'
 import { SitesPlaceholder } from './sites/SitesPlaceholder'
 import { TaggingRulesPage } from './tagging/TaggingRulesPage'
 
-// No `background` or `demo` yet: phase 11b adds both with the topology job.
 export const networkManagementFeature: FeatureManifest = {
   id: 'network-management',
   // Between the Network Agent section (10) and the Integrate section (20).
@@ -21,4 +23,11 @@ export const networkManagementFeature: FeatureManifest = {
       ],
     },
   ],
+  // The topology job's clock, and its section of the shared Demo controls panel.
+  background: NetworkManagementRuntime,
+  demo: {
+    label: 'Network management',
+    Controls: NetworkManagementDemoControls,
+    reset: resetNetworkManagement,
+  },
 }

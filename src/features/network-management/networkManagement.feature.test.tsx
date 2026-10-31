@@ -1,7 +1,12 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { DemoControls } from '../../components/DemoControls/DemoControls'
+import { nmStore, resetNetworkManagement } from './data/networkManagementStore'
 import { networkManagementFeature } from './networkManagement.feature'
+import { NetworkManagementDemoControls } from './NetworkManagementDemoControls'
+import { NetworkManagementRuntime } from './NetworkManagementRuntime'
 
 beforeEach(() => localStorage.clear())
 
@@ -26,10 +31,29 @@ test('network management manifest exposes its routes and nav section', () => {
   }
 })
 
-test('network management has no background ticker or Demo controls section yet', () => {
-  // The topology job (phase 11b) adds both.
-  expect(networkManagementFeature.background).toBeUndefined()
-  expect(networkManagementFeature.demo).toBeUndefined()
+test('network management manifest adds its background ticker and its Demo controls section', () => {
+  expect(networkManagementFeature.background).toBe(NetworkManagementRuntime)
+  expect(networkManagementFeature.demo?.label).toBe('Network management')
+  expect(networkManagementFeature.demo?.Controls).toBe(NetworkManagementDemoControls)
+  // The panel's "Reset demo to empty" must clear this feature's saved state.
+  expect(networkManagementFeature.demo?.reset).toBe(resetNetworkManagement)
+})
+
+test('the shared Demo controls panel starts the job, and Reset demo to empty clears it', async () => {
+  const user = userEvent.setup()
+  const { demo } = networkManagementFeature
+  render(<DemoControls sections={demo ? [demo] : []} />)
+
+  await user.click(screen.getByRole('button', { name: /demo controls/i }))
+  expect(screen.getByText('Network management')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Run the topology job' }))
+  expect(nmStore.get().topology.status).toBe('running')
+
+  await user.click(screen.getByRole('button', { name: 'Reset demo to empty' }))
+  await user.click(screen.getByRole('button', { name: 'Reset' }))
+
+  expect(nmStore.get().topology).toEqual({ status: 'never', runTicks: 0, runs: 0 })
+  expect(screen.getByRole('button', { name: 'Run the topology job' })).toBeEnabled()
 })
 
 // Renders the manifest's own routes, so each route's element is what the manifest says it is.
