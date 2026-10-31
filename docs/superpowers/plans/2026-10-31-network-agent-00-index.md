@@ -41,8 +41,11 @@ After 11: click through the §1 journey once, fix what breaks, push, open a PR t
   tests. No randomness: sample data comes from seeded, index-based generators.
 - **Time.** Simulations advance on short `setInterval` timers driven from the store, so a refresh
   resumes them; Demo controls jump them to the end.
-- **Order.** The order above is kept: the code gives no reason to change it. Phase 11 only needs 01
-  and could move earlier if a later phase stalls.
+- **Order.** Phases 01–10 run in order. Phase 11 only needs 01's registry and Demo controls, so it
+  runs in parallel (user-approved) in the worktree `/Users/jkarnik/Code/onboarding-network-management`
+  on branch `network-management`, split into 11a (module + Tagging rules) and 11b (Sites &
+  topology + wizard change). Before 11a registers its module, `network-agent-deployment` is merged
+  into it; after each part, it is merged back. It stays off shared primitives and other features.
 - **Execution.** Plans are written with superpowers:writing-plans and run with
   superpowers:subagent-driven-development (fallback: superpowers:executing-plans), one task per
   subagent, no pauses between tasks.

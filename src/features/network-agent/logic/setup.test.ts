@@ -1,0 +1,97 @@
+import { expect, test } from 'vitest'
+import { initialState } from '../data/networkAgentStore'
+import type { NetworkAgentState, SetupStepKey } from '../types'
+import { SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, startSetup, stepIndex } from './setup'
+
+// A demo partway through setup, built directly so these tests don't depend on startSetup.
+const inSetup = (currentStep: SetupStepKey): NetworkAgentState => ({
+  ...initialState(),
+  status: 'setup',
+  currentStep,
+})
+
+test('lists the six steps in order', () => {
+  expect(SETUP_STEPS).toEqual([
+    { key: 'install', label: 'Install', target: 'About 2 min' },
+    { key: 'monitor', label: 'What to monitor', target: 'About 3 min' },
+    { key: 'discover', label: 'Discover', target: 'Up to 2 hours, in the background' },
+    { key: 'review', label: 'Review and customize', target: 'About 20 min' },
+    { key: 'unrecognized', label: 'Unrecognized devices', target: 'Automatic, nothing to do' },
+    { key: 'go-live', label: 'Go live', target: 'About 2 min, plus about 2 min per extra machine' },
+  ])
+  expect(SETUP_STEPS.map(({ key }) => stepIndex(key))).toEqual([0, 1, 2, 3, 4, 5])
+})
+
+test('startSetup moves an empty demo to step 1 and leaves a started one alone', () => {
+  const empty = initialState()
+  const started = startSetup(empty)
+
+  expect(started).toEqual({ ...initialState(), status: 'setup', currentStep: 'install' })
+  expect(empty).toEqual(initialState()) // the input is not changed
+  // Step 1 is the first step, whatever step an empty demo had saved.
+  expect(startSetup({ ...empty, currentStep: 'review' }).currentStep).toBe('install')
+
+  // A demo that has started or gone live comes back as the same object, so the store skips the write.
+  expect(startSetup(started)).toBe(started)
+  const resumed = inSetup('review')
+  expect(startSetup(resumed)).toBe(resumed)
+  const live: NetworkAgentState = { ...initialState(), status: 'live' }
+  expect(startSetup(live)).toBe(live)
+})
+
+test('completeStep advances only from the current step and stops at the last', () => {
+  const atInstall = inSetup('install')
+
+  // Moves one step forward and keeps the rest of the state.
+  const atMonitor = completeStep(atInstall, 'install')
+  expect(atMonitor).toEqual({ ...atInstall, currentStep: 'monitor' })
+  expect(atInstall.currentStep).toBe('install') // the input is not changed
+
+  // Any step other than the current one changes nothing, whether it is ahead or behind.
+  expect(completeStep(atInstall, 'monitor')).toBe(atInstall)
+  expect(completeStep(atInstall, 'go-live')).toBe(atInstall)
+  expect(completeStep(atMonitor, 'install')).toBe(atMonitor)
+
+  // Completing each step in turn visits every step once, in order.
+  const visited: SetupStepKey[] = [atInstall.currentStep]
+  let s = atInstall
+  for (const { key } of SETUP_STEPS.slice(0, -1)) {
+    s = completeStep(s, key)
+    visited.push(s.currentStep)
+  }
+  expect(visited).toEqual(SETUP_STEPS.map(({ key }) => key))
+
+  // The last step has no next step.
+  expect(completeStep(s, 'go-live')).toBe(s)
+  expect(s.currentStep).toBe('go-live')
+})
+
+test('isStepReachable allows the current and earlier steps only', () => {
+  const reachableFrom = (current: SetupStepKey) =>
+    SETUP_STEPS.map(({ key }) => key).filter((key) => isStepReachable(inSetup(current), key))
+
+  expect(reachableFrom('install')).toEqual(['install'])
+  expect(reachableFrom('discover')).toEqual(['install', 'monitor', 'discover'])
+  expect(reachableFrom('go-live')).toEqual(['install', 'monitor', 'discover', 'review', 'unrecognized', 'go-live'])
+})
+
+test('isSetupStepKey rejects unknown values', () => {
+  for (const unknown of ['nope', undefined, '', 'Install', 'go_live', 'constructor']) {
+    expect(isSetupStepKey(unknown)).toBe(false)
+  }
+  for (const { key } of SETUP_STEPS) expect(isSetupStepKey(key)).toBe(true)
+
+  // The guard narrows a route param to a step key. This line compiles only if it does.
+  const param = 'monitor' as string | undefined
+  expect(isSetupStepKey(param) ? stepIndex(param) : -1).toBe(1)
+})
+
+test('a key that is not a step is never reachable and never advances', () => {
+  const bogus: SetupStepKey = JSON.parse('"bogus"') // saved state is parsed, not checked against the type
+  const atInstall = inSetup('install')
+  expect(isStepReachable(atInstall, bogus)).toBe(false)
+  expect(completeStep(atInstall, bogus)).toBe(atInstall)
+
+  const stuck = inSetup(bogus)
+  expect(completeStep(stuck, bogus)).toBe(stuck)
+})

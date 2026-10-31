@@ -1,0 +1,190 @@
+import { beforeEach, expect, test } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { advance } from '../logic/simulation'
+import type { SetupStepKey } from '../types'
+import { SetupPage } from './SetupPage'
+
+beforeEach(() => localStorage.clear())
+
+// Shows how the router got to the current page and where it is, e.g. "REPLACE /network-agent".
+// POP is the first page, PUSH a link or button, REPLACE a redirect.
+function Where() {
+  const type = useNavigationType()
+  const { pathname } = useLocation()
+  return <div data-testid="where">{`${type} ${pathname}`}</div>
+}
+
+const where = () => screen.getByTestId('where').textContent
+
+function renderAt(step: string) {
+  return render(
+    <MemoryRouter initialEntries={[`/network-agent/setup/${step}`]}>
+      <Routes>
+        <Route path="/network-agent" element={<div>overview</div>} />
+        <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+      </Routes>
+      <Where />
+    </MemoryRouter>,
+  )
+}
+
+// Puts the demo into setup, with the customer's saved progress at `currentStep`.
+function startAt(currentStep: SetupStepKey) {
+  updateState((s) => ({ ...s, status: 'setup', currentStep }))
+}
+
+// The progress indicator's items, found by their data-active marker. A step's own view can repeat
+// a step's label in its heading and can have lists of its own, so don't search by text or by list.
+const stepItems = () => screen.getAllByRole('listitem').filter((li) => li.hasAttribute('data-active'))
+const stepItem = (label: string) => stepItems().find((li) => li.textContent?.endsWith(label))!
+
+test("redirects to the overview when setup hasn't started", () => {
+  renderAt('install')
+
+  expect(screen.getByText('overview')).toBeInTheDocument()
+  expect(where()).toBe('REPLACE /network-agent')
+  // The guard runs before the shell: no heading, no step view, no Continue.
+  expect(screen.queryByRole('heading', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+})
+
+test('shows the current step, the progress indicator and the target time', () => {
+  startAt('install')
+  const { container } = renderAt('install')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })).toBeInTheDocument()
+  expect(screen.getByText('Step 1 of 6 · About 2 min')).toBeInTheDocument()
+  expect(
+    screen.getByText('Setup saves as you go. You can leave and come back to this step.'),
+  ).toBeInTheDocument()
+  expect(stepItems()).toHaveLength(6)
+  // The step's own heading can also say "Install", so find the active item by its marker.
+  const active = container.querySelectorAll('[data-active="true"]')
+  expect(active).toHaveLength(1)
+  expect(active[0]).toHaveTextContent('Install')
+  expect(where()).toBe('POP /network-agent/setup/install')
+})
+
+test('the first step shows the install view', () => {
+  startAt('install')
+  renderAt('install')
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Waiting for the agent to connect…')
+})
+
+test('redirects an unreached or unknown step to the current step', () => {
+  startAt('monitor')
+
+  for (const step of ['go-live', 'nope']) {
+    const { unmount } = renderAt(step)
+
+    expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+    expect(where()).toBe('REPLACE /network-agent/setup/monitor')
+    unmount()
+  }
+})
+
+test('continue moves to the next step and remembers it', async () => {
+  const user = userEvent.setup()
+  startAt('monitor')
+  renderAt('monitor')
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/discover')
+  expect(getState().currentStep).toBe('discover')
+})
+
+test('continue on an earlier step opens the next step and keeps the saved progress', async () => {
+  const user = userEvent.setup()
+  startAt('unrecognized')
+  renderAt('discover')
+
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/review')
+  expect(getState().currentStep).toBe('unrecognized')
+})
+
+test('clicking a reached step in the progress indicator opens it; unreached steps do nothing', async () => {
+  const user = userEvent.setup()
+  startAt('monitor')
+  renderAt('monitor')
+
+  // The step already open and a step further ahead: nothing happens, not even a history entry.
+  await user.click(stepItem('What to monitor'))
+  await user.click(stepItem('Discover'))
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('POP /network-agent/setup/monitor')
+
+  // An earlier step opens, and the saved progress stays where it was.
+  await user.click(stepItem('Install'))
+  expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
+  expect(stepItem('Install')).toHaveAttribute('data-active', 'true')
+  expect(where()).toBe('PUSH /network-agent/setup/install')
+  expect(getState().currentStep).toBe('monitor')
+})
+
+test('reset while on a setup page lands on the overview', () => {
+  startAt('review')
+  renderAt('review')
+  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
+
+  act(() => resetNetworkAgent())
+
+  expect(screen.getByText('overview')).toBeInTheDocument()
+  expect(where()).toBe('REPLACE /network-agent')
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+})
+
+test('the last step has no Continue button', () => {
+  startAt('go-live')
+  renderAt('go-live')
+
+  expect(
+    screen.getByText('Step 6 of 6 · About 2 min, plus about 2 min per extra machine'),
+  ).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Go live' })).toBeInTheDocument()
+  expect(screen.getByText('This step is built in a later phase.')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+})
+
+test('treats a saved step that is not a step as the first step', async () => {
+  const user = userEvent.setup()
+  localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', currentStep: 'bogus' }))
+
+  // Every address ends on step 1, a real step, so the redirect cannot repeat.
+  for (const step of ['bogus', 'nope', 'monitor']) {
+    const { unmount } = renderAt(step)
+
+    expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
+    expect(where()).toBe('REPLACE /network-agent/setup/install')
+    unmount()
+  }
+
+  // The first step itself opens as it is, with no redirect.
+  renderAt('install')
+
+  expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('POP /network-agent/setup/install')
+
+  // Continue still works: once the agent has connected and every check has run, it saves step 2
+  // over the unreadable value.
+  act(() => {
+    updateState(connectAgentNow)
+    for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)
+  })
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('monitor')
+})
