@@ -1,5 +1,6 @@
 import { DEFAULT_SETTING, POLLING_CHOICES, isDefaultSetting, isDeviceId } from '../logic/devices'
 import { EXCLUSION_RULE_KINDS, ruleKey, ruleSeqPast, ruleShapeProblem } from '../logic/exclusions'
+import { isInterfaceId } from '../logic/flowSources'
 import type {
   DeviceSetting, ExclusionRule, MonitorMode, PollingSeconds, ReviewState,
 } from '../types'
@@ -94,6 +95,17 @@ function normalizeRuleSeq(saved: unknown, initial: number, rules: ExclusionRule[
   return Math.max(seq, ruleSeqPast(rules))
 }
 
+// The dropped flow interfaces that are kept: the ids shaped `dev-<n>:<1 to 6>`, each once, sorted
+// as text, which is how the reducers keep them. Anything else in the list is left out, one entry at
+// a time. Whether the device sends flow is not looked at, so a choice for a device that is not
+// found yet, or not found any more, is kept for when it is.
+function normalizeDroppedInterfaces(saved: unknown, initial: string[]): string[] {
+  if (!Array.isArray(saved)) return initial
+  const ids = new Set<string>()
+  for (const item of saved) if (typeof item === 'string' && isInterfaceId(item)) ids.add(item)
+  return [...ids].sort()
+}
+
 export function normalizeReview(saved: unknown, initial: ReviewState): ReviewState {
   if (!isRecord(saved)) return initial
   const rules = normalizeRules(saved.rules, initial.rules)
@@ -101,6 +113,10 @@ export function normalizeReview(saved: unknown, initial: ReviewState): ReviewSta
     settings: normalizeSettings(saved.settings, initial.settings),
     rules,
     nextRuleSeq: normalizeRuleSeq(saved.nextRuleSeq, initial.nextRuleSeq, rules),
+    droppedInterfaces: normalizeDroppedInterfaces(
+      saved.droppedInterfaces,
+      initial.droppedInterfaces,
+    ),
     deferred: booleanOr(saved.deferred, initial.deferred),
   }
 }

@@ -97,11 +97,15 @@ export interface ExclusionRule {
 // stays small beside 9,870 devices. `rules` are the exclusion rules in the order they were added,
 // and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind
 // their ids. It never moves back, so the id of a rule that was removed is not used again.
-// `deferred` is whether the customer pressed "Do this later".
+// `droppedInterfaces` are the flow interfaces the customer chose to drop at the edge, in the Flow
+// tab. Each is a device id and the place of the interface on the device, 1 to 6, as in `dev-1:2`.
+// They are sorted as text and each is there once, and every other interface is kept. `deferred` is
+// whether the customer pressed "Do this later".
 export interface ReviewState {
   settings: Record<string, DeviceSetting>
   rules: ExclusionRule[]
   nextRuleSeq: number
+  droppedInterfaces: string[]
   deferred: boolean
 }
 

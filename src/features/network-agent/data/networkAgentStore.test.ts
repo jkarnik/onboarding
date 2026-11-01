@@ -11,6 +11,8 @@ import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
 import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
+import { setDeviceKept, setInterfaceKept } from '../logic/flowSources'
+import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, stepIndex } from '../logic/setup'
 import type {
   DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState, NetworkAgentState,
@@ -50,7 +52,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       extraFlowListener: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null },
-    review: { settings: {}, rules: [], nextRuleSeq: 1, deferred: false },
+    review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -731,7 +733,9 @@ test('a save from before step 4 loads with an empty review', () => {
     drafts: DRAFTS_MONITORING,
   }))
 
-  expect(state.review).toEqual({ settings: {}, rules: [], nextRuleSeq: 1, deferred: false })
+  expect(state.review).toEqual({
+    settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false,
+  })
   expect(state).toMatchObject({ currentStep: 'review', discovery: { status: 'done', ticks: 60 } })
 })
 
@@ -745,6 +749,7 @@ test('repairs a hand-edited review', () => {
     settings: { 'dev-3': { mode: 'ping', pollingSeconds: 120 } },
     rules: [],
     nextRuleSeq: 1,
+    droppedInterfaces: [],
     deferred: false,
   })
 })
@@ -764,6 +769,7 @@ test('keeps a valid review as it is', () => {
       { id: 'rule-4', kind: 'hostname', value: '_Printer' },
     ],
     nextRuleSeq: 5,
+    droppedInterfaces: ['dev-1:6', 'dev-2921:6', 'dev-641:2', 'dev-641:6'],
     deferred: true,
   }
 
@@ -781,7 +787,9 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the default review sa
 test.each(['[]', '"x"', '5', 'true', 'null'])('loads no settings saved as %s, and keeps deferred', (value) => {
   const state = loadSaved(`{"review":{"settings":${value},"deferred":true}}`)
 
-  expect(state.review).toEqual({ settings: {}, rules: [], nextRuleSeq: 1, deferred: true })
+  expect(state.review).toEqual({
+    settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: true,
+  })
 })
 
 test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])(
@@ -791,6 +799,7 @@ test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])
       settings: { 'dev-3': SNMP_AT_300 },
       rules: [],
       nextRuleSeq: 1,
+      droppedInterfaces: [],
       deferred: false,
     })
   },
@@ -912,6 +921,7 @@ test.each(['{}', '"x"', '5', 'true', 'null'])('loads no rules saved as %s, and k
     settings: { 'dev-3': PING_ONLY },
     rules: [],
     nextRuleSeq: 1,
+    droppedInterfaces: [],
     deferred: false,
   })
 })
@@ -955,6 +965,88 @@ test('keeps the rules that are added on the screen as they are', () => {
   s = addExclusionRule(s, 'range', '10.64.60.0/24')
 
   expect(s.review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-3', 'rule-4'])
+  expect(loadSaved(JSON.stringify(s)).review).toEqual(s.review)
+})
+
+// The flow interfaces the customer dropped are kept as their ids, `dev-<n>:<1 to 6>`, once each and
+// in text order. An id of any other shape is left out, and the rest of the list is kept.
+const droppedOf = (droppedInterfaces: unknown) => reviewOf({ droppedInterfaces }).droppedInterfaces
+
+test('repairs dropped interfaces', () => {
+  expect(droppedOf([5, 'dev-1:2', 'dev-1:2', 'dev-1:9', 'x'])).toEqual(['dev-1:2'])
+})
+
+test('keeps dropped interfaces once each, sorted', () => {
+  const saved = ['dev-641:6', 'dev-1:6', 'dev-2921:6', 'dev-1:6', 'dev-641:2', 'dev-1:1']
+
+  expect(droppedOf(saved)).toEqual(['dev-1:1', 'dev-1:6', 'dev-2921:6', 'dev-641:2', 'dev-641:6'])
+})
+
+test.each([
+  'dev-1:0', 'dev-1:7', 'dev-1:01', 'dev-1:-1', 'dev-0:1', 'dev-01:1', 'dev-1', 'dev-1:', ':1',
+  'dev-1:1:1', 'Dev-1:1', ' dev-1:1', 'dev-1:1 ', '', '__proto__',
+])('a dropped interface saved as "%s" is not kept, and the others are', (id) => {
+  expect(droppedOf([id, 'dev-2:3', id])).toEqual(['dev-2:3'])
+})
+
+test.each<[string, unknown]>([
+  ['a number', 5], ['null', null], ['true', true], ['a list', ['dev-1:1']],
+  ['an object', { id: 'dev-1:1' }],
+])('a dropped interface saved as %s is not kept, and the others are', (_name, damaged) => {
+  expect(droppedOf([damaged, 'dev-3:4'])).toEqual(['dev-3:4'])
+})
+
+test.each(['{}', '"x"', '5', 'true', 'null'])('loads no dropped interfaces saved as %s', (v) => {
+  const saved = `{"review":{"droppedInterfaces":${v},"deferred":true,"nextRuleSeq":4}}`
+
+  expect(loadSaved(saved).review).toEqual({
+    settings: {}, rules: [], nextRuleSeq: 4, droppedInterfaces: [], deferred: true,
+  })
+})
+
+test('a review saved before the dropped interfaces were kept loads with none', () => {
+  expect(reviewOf({ settings: { 'dev-3': PING_ONLY }, deferred: true })).toEqual({
+    settings: { 'dev-3': PING_ONLY },
+    rules: [],
+    nextRuleSeq: 1,
+    droppedInterfaces: [],
+    deferred: true,
+  })
+  expect(initialState().review.droppedInterfaces).toEqual([])
+})
+
+test('repairs dropped interfaces without touching the settings and rules beside them', () => {
+  const review = {
+    settings: { 'dev-3': PING_ONLY },
+    rules: [KIOSK_RULE],
+    nextRuleSeq: 4,
+    droppedInterfaces: ['dev-2:1', 5, 'dev-1:9', 'dev-1:3', 'dev-2:1'],
+    deferred: true,
+  }
+
+  expect(reviewOf(review)).toEqual({ ...review, droppedInterfaces: ['dev-1:3', 'dev-2:1'] })
+})
+
+test('keeps the dropped interfaces that are chosen on the screen as they are', () => {
+  let s = initialState()
+  s = setInterfaceKept(s, 'dev-641:6', false)
+  s = setDeviceKept(s, 'dev-5', false)
+  s = setInterfaceKept(s, 'dev-1:2', false)
+  s = setInterfaceKept(s, 'dev-5:3', true)
+
+  expect(s.review.droppedInterfaces).toEqual([
+    'dev-1:2', 'dev-5:1', 'dev-5:2', 'dev-5:4', 'dev-5:5', 'dev-5:6', 'dev-641:6',
+  ])
+  expect(loadSaved(JSON.stringify(s)).review).toEqual(s.review)
+})
+
+test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
+  const flowSenders = buildSenders().filter(({ kind }) => kind === 'flow')
+  const ids = flowSenders.flatMap(({ deviceId }) => (deviceId === null ? [] : [deviceId]))
+  const s = ids.reduce((next, id) => setDeviceKept(next, id, false), initialState())
+
+  expect(ids).toHaveLength(37)
+  expect(s.review.droppedInterfaces).toHaveLength(37 * 6)
   expect(loadSaved(JSON.stringify(s)).review).toEqual(s.review)
 })
 
