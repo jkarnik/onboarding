@@ -65,3 +65,16 @@ test('sets the note off with a 3px amber left border', () => {
 
   expect(screen.getByRole('note')).toHaveStyle({ borderLeft: '3px solid var(--amber)' })
 })
+
+test('puts an amber "!" mark in front of the message, for the eye only', () => {
+  render(<SeparateNetworkCallout network={sampleNetwork()} />)
+
+  const note = screen.getByRole('note')
+  const mark = within(note).getByText('!')
+  expect(mark).toHaveStyle({ color: 'var(--amber)', fontWeight: 600 })
+  // The message already says there is a problem, so a screen reader skips the mark.
+  expect(mark).toHaveAttribute('aria-hidden', 'true')
+  // In front of the message, not after it.
+  const message = within(note).getByText(MESSAGE)
+  expect(mark.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})

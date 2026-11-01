@@ -1,14 +1,12 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
-import { CopyButton } from '../../../components/ui/CopyButton'
 import { Select } from '../../../components/ui/Select'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import {
-  ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, REGIONS, TOKEN_EXPIRY, installCommand,
-} from '../data/sampleData'
+import { ACCOUNTS, REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
 import { isAgentConnected, machineSummary, preflightDone } from '../logic/install'
 import type { Machine } from '../types'
+import { InstallCommand } from './InstallCommand'
 import { PreflightList } from './PreflightList'
 import type { StepProps } from './SetupPage'
 
@@ -30,11 +28,6 @@ const PANEL: CSSProperties = {
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
 const NOTE: CSSProperties = { margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }
-
-const COMMAND: CSSProperties = {
-  margin: '0 0 12px', padding: '12px 16px', overflowX: 'auto', fontSize: 13,
-  background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
-}
 
 // The Selects take { value, label } pairs, and for these lists the two are the same text.
 const toOptions = (values: string[]) => values.map((value) => ({ value, label: value }))
@@ -77,8 +70,7 @@ export function StepInstall({ onContinue }: StepProps) {
       <Select label="Account" value={account} onChange={setAccount} options={toOptions(ACCOUNTS)} />
       <Select label="Data region" value={region} onChange={setRegion} options={toOptions(REGIONS)} />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
-      <pre style={COMMAND}>{installCommand(MASKED_JOIN_TOKEN)}</pre>
-      <CopyButton text={installCommand(JOIN_TOKEN)} />
+      <InstallCommand />
       <p style={NOTE}>
         {`Registration token expires in ${TOKEN_EXPIRY}. Use the same command for every machine you add.`}
       </p>
