@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
@@ -12,17 +13,21 @@ import { formatCount } from '../logic/targets'
 
 const NOTHING = 'No devices match.'
 
-// The widths are fixed, so the columns stay where they are however long the rows turn out to be.
-// The box has a column before the others, just wide enough for a checkbox.
+// The widths are fixed, so the columns stay where they are however long the rows turn out to be,
+// and with the box's they add up to 100%. The box has a column before the others, just wide enough
+// for a checkbox. Vendor / model and Profile hold the long names, so they get the most room, and
+// what still does not fit ends in dots. A cell keeps 20px of its width for padding. In a table
+// 1,000px wide, Status has 100px for text, enough for "Building profile", its longest value, and
+// Polling has room for "120 s · device".
 const BOX_WIDTH = '4%'
 const COLUMNS = [
-  { name: 'Name', width: '16%' },
+  { name: 'Name', width: '17%' },
   { name: 'IP', width: '11%' },
-  { name: 'Vendor / model', width: '19%' },
-  { name: 'Profile', width: '19%' },
-  { name: 'Monitoring', width: '10%' },
+  { name: 'Vendor / model', width: '18%' },
+  { name: 'Profile', width: '18%' },
+  { name: 'Monitoring', width: '9%' },
   { name: 'Polling', width: '11%' },
-  { name: 'Status', width: '10%' },
+  { name: 'Status', width: '12%' },
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell into dots.
@@ -123,7 +128,10 @@ function HeaderRow({
 }
 
 // "Showing 1–50 of 9,870" with Previous and Next. Previous has nowhere to go from the first page
-// and Next from the last.
+// and Next from the last. The line is a polite live region, read whole, so a screen reader says the
+// new range after a page turn. A button that is disabled can't keep the focus, so when the one in
+// focus runs out of pages, the other takes it. Button takes no ref, so the two are found in the
+// box that holds them, Previous first.
 function Pager({
   from, to, total, page, pages, onPage,
 }: {
@@ -131,14 +139,29 @@ function Pager({
   onPage: (page: number) => void
 }) {
   const range = `${formatCount(from)}–${formatCount(to)}`
+  const atStart = page <= 1
+  const atEnd = page >= pages
+  const buttons = useRef<HTMLDivElement>(null)
+
+  // A layout effect, so it runs as soon as the buttons are updated, before the browser can drop the
+  // focus.
+  useLayoutEffect(() => {
+    const [previous, next] = Array.from(buttons.current?.querySelectorAll('button') ?? [])
+    const inFocus = document.activeElement
+    if (inFocus === previous && atStart) next.focus()
+    else if (inFocus === next && atEnd) previous.focus()
+  }, [atStart, atEnd])
+
   return (
     <div style={PAGER}>
-      <span style={SHOWING}>{`Showing ${range} of ${formatCount(total)}`}</span>
-      <div style={PAGER_BUTTONS}>
+      <span style={SHOWING} aria-live="polite" aria-atomic="true">
+        {`Showing ${range} of ${formatCount(total)}`}
+      </span>
+      <div ref={buttons} style={PAGER_BUTTONS}>
         <Button
           type="button"
           variant="ghost"
-          disabled={page <= 1}
+          disabled={atStart}
           onClick={() => onPage(page - 1)}
         >
           Previous
@@ -146,7 +169,7 @@ function Pager({
         <Button
           type="button"
           variant="ghost"
-          disabled={page >= pages}
+          disabled={atEnd}
           onClick={() => onPage(page + 1)}
         >
           Next

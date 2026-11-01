@@ -108,16 +108,42 @@ test('moves with the arrow keys, wrapping', async () => {
   expect(screen.getByRole('tabpanel', { name: 'Profiles' })).toBeInTheDocument()
 })
 
-test('leaves the arrow keys to the browser when a modifier is held', async () => {
+// A held modifier makes the arrow a different command: Alt+Left is the browser's Back (Cmd+Left on
+// a Mac), and Shift+arrow extends a selection. A tab must take none of them.
+test.each(['Alt', 'Control', 'Meta', 'Shift'])(
+  'leaves the arrow keys to the browser when %s is held',
+  async (modifier) => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    render(<Harness onChange={onChange} />)
+
+    await user.tab()
+    await user.keyboard(`{${modifier}>}{ArrowRight}{ArrowLeft}{/${modifier}}`)
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(tab('Devices')).toHaveFocus()
+    expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
+  },
+)
+
+test('keeps a stop for the Tab key when the open tab is not in the row', async () => {
   const user = userEvent.setup()
   const onChange = vi.fn()
-  render(<Harness onChange={onChange} />)
+  // The caller's open tab can leave the row, like Flow when flow is turned off.
+  render(<Tabs label="Review" tabs={TABS} active="gone" onChange={onChange} />)
 
-  // Alt+Left is the browser's Back, so a tab must not take it.
+  // Nothing is open, so no tab is marked, but the first is a stop so the row can still be reached.
+  for (const name of ['Devices', 'Profiles', 'Flow']) {
+    expect(tab(name)).toHaveAttribute('aria-selected', 'false')
+  }
+  expect(tab('Devices')).toHaveAttribute('tabindex', '0')
+  expect(tab('Profiles')).toHaveAttribute('tabindex', '-1')
+  expect(tab('Flow')).toHaveAttribute('tabindex', '-1')
+
+  // The Tab key lands on it, and the arrows take it from there.
   await user.tab()
-  await user.keyboard('{Alt>}{ArrowRight}{ArrowLeft}{/Alt}')
-
-  expect(onChange).not.toHaveBeenCalled()
   expect(tab('Devices')).toHaveFocus()
-  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
+  await user.keyboard('{ArrowRight}')
+  expect(tab('Profiles')).toHaveFocus()
+  expect(onChange).toHaveBeenCalledWith('profiles')
 })

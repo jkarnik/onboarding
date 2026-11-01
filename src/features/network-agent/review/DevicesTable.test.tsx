@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -49,7 +50,31 @@ function renderTable(
   return { onPage, onSelect, unmount }
 }
 
+// 9,870 devices at 50 a page.
+const LAST_PAGE = 198
+
+// A table on the page that Previous and Next turn, as the screen that holds it keeps one, starting
+// on `first`. The button outside the table jumps to the last page, so a test can change the page
+// while the focus is somewhere else.
+function PagedTable({ rows, first }: { rows: readonly DeviceRow[]; first: number }) {
+  const [page, setPage] = useState(first)
+  return (
+    <>
+      <button type="button" onClick={() => setPage(LAST_PAGE)}>Jump to the end</button>
+      <DevicesTable
+        rows={rows}
+        page={page}
+        onPage={setPage}
+        selected={new Set()}
+        onSelect={() => {}}
+      />
+    </>
+  )
+}
+
 const devicesTable = () => screen.getByRole('table', { name: 'Devices' })
+const previousButton = () => screen.getByRole('button', { name: 'Previous' })
+const nextButton = () => screen.getByRole('button', { name: 'Next' })
 
 // The rows of the table's body: its first row group holds the header.
 function bodyRows() {
@@ -230,4 +255,85 @@ test('says when nothing matches', () => {
   expect(screen.queryByRole('button', { name: 'Previous' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument()
   expect(screen.queryByText(/^Showing/)).not.toBeInTheDocument()
+})
+
+test('does not mute a row that is building its profile', () => {
+  discovered()
+  renderTable(deviceRows(getState(), '', 'building'))
+
+  // The profile is on its way, so the device is monitored: its row is as loud as a ready one.
+  const rows = bodyRows()
+  expect(rows).toHaveLength(50)
+  for (const row of rows) {
+    expect(cellsOf(row)[7].textContent).toBe('Building profile')
+    expect(cellsOf(row)[7]).toHaveAttribute('title', 'Building profile')
+    expect(row.style.color).toBe('')
+  }
+})
+
+test('gives the Status column room for Building profile', () => {
+  discovered()
+  renderTable(allRows())
+
+  // jsdom can't measure text, so this pins the widths. At 12% of a 1,000 px table the column has
+  // 100 px for text once its padding is out, and the longest status needs about 90. The widths must
+  // add up to 100%, or a browser squeezes every column to make them.
+  const widths = within(devicesTable())
+    .getAllByRole('columnheader')
+    .map((header) => parseFloat(header.style.width))
+  expect(widths).toHaveLength(8)
+  expect(widths.reduce((sum, width) => sum + width, 0)).toBe(100)
+  expect(widths[7]).toBeGreaterThanOrEqual(12)
+})
+
+test('announces the range it shows', () => {
+  discovered()
+  renderTable(allRows())
+
+  // A polite live region, read whole: a page turn changes only some digits of the line.
+  const showing = screen.getByText('Showing 1–50 of 9,870')
+  expect(showing).toHaveAttribute('aria-live', 'polite')
+  expect(showing).toHaveAttribute('aria-atomic', 'true')
+})
+
+test('hands the focus to Previous when Next reaches the last page', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<PagedTable rows={allRows()} first={LAST_PAGE - 1} />)
+
+  // Next has nowhere to go from the last page, and a button that is disabled can't keep the focus.
+  await user.click(nextButton())
+
+  expect(screen.getByText('Showing 9,851–9,870 of 9,870')).toBeInTheDocument()
+  expect(nextButton()).toBeDisabled()
+  expect(previousButton()).toHaveFocus()
+})
+
+test('hands the focus to Next when Previous reaches the first page', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<PagedTable rows={allRows()} first={2} />)
+
+  await user.click(previousButton())
+
+  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(previousButton()).toBeDisabled()
+  expect(nextButton()).toHaveFocus()
+})
+
+test('leaves the focus alone when it is not on the button that ran out', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<PagedTable rows={allRows()} first={3} />)
+
+  // In the middle both buttons stay enabled, so Next keeps the focus it was given by the click.
+  await user.click(nextButton())
+  expect(nextButton()).toBeEnabled()
+  expect(nextButton()).toHaveFocus()
+
+  // Next runs out of pages while the focus is on another button: it stays there.
+  const jump = screen.getByRole('button', { name: 'Jump to the end' })
+  await user.click(jump)
+  expect(nextButton()).toBeDisabled()
+  expect(jump).toHaveFocus()
 })
