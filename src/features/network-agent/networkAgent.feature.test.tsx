@@ -2,6 +2,10 @@ import { beforeEach, expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
+import { skipDiscovery, startDiscovery } from './logic/discovery'
+import { connectAgentNow } from './logic/install'
+import { fillSampleMonitor } from './logic/monitor'
+import { startSetup } from './logic/setup'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -96,10 +100,26 @@ test('/network-agent/setup with no step resumes the step setup is on', () => {
 test.each([
   ['/network-agent/devices', 'Devices', 'Devices appear here after discovery.'],
   ['/network-agent/profiles', 'Profiles', 'Profiles appear here after discovery matches your devices.'],
-])('%s shows an empty state until its phase is built', (path, title, message) => {
+])('%s shows an empty state while there is nothing to show yet', (path, title, message) => {
   renderAt(path)
 
   expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
   expect(screen.getByText(message)).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Deploy the Network Agent' })).toBeInTheDocument()
+})
+
+// The empty state has the same h1, so the h1 alone would not tell the Devices page from it. The
+// tabs are only on the page, which makes this the proof that the route's element is DevicesPage.
+test('/network-agent/devices shows the Devices page once discovery is done', () => {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt('/network-agent/devices')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
+  expect(screen.getByRole('tablist', { name: 'Devices' })).toBeInTheDocument()
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Devices', 'Flow'])
+  expect(screen.queryByText('Devices appear here after discovery.')).not.toBeInTheDocument()
 })

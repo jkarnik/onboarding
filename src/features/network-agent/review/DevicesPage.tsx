@@ -1,61 +1,53 @@
-import { useState } from 'react'
-import type { ReactNode } from 'react'
-import { Tabs } from '../../../components/ui/Tabs'
+import type { CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { setupPath } from '../logic/setup'
 import { AreaEmptyState } from '../overview/AreaEmptyState'
 import { DevicesTab } from './DevicesTab'
 import { FlowTab } from './FlowTab'
+import { ReviewTabs } from './ReviewTabs'
 
 const EMPTY_MESSAGE = 'Devices appear here after discovery.'
 
-// Devices is always there, and is the tab that opens first and the one the row falls back to when
-// the open tab goes. Flow follows it only while flow is being collected, which is step 2's answer
-// to "Collect flow?": with flow off there is nothing to keep or drop.
-const DEVICES_TAB = { id: 'devices', label: 'Devices' }
-const FLOW_TAB = { id: 'flow', label: 'Flow' }
-
-// One tab's panel, named by its tab. Every panel stays in the page and the one not open is hidden,
-// so what the customer has searched, selected or opened in a tab is still there when they come back
-// to it. The panel sets no display of its own, which would show it again.
-function Panel({ id, open, children }: { id: string; open: boolean; children: ReactNode }) {
-  return (
-    <div role="tabpanel" id={`panel-${id}`} aria-labelledby={`tab-${id}`} hidden={!open}>
-      {children}
-    </div>
-  )
+// A link that looks like a ghost Button: an outline on the page, in the text colour, with the
+// button's padding and corners.
+const BACK_LINK: CSSProperties = {
+  display: 'inline-block', padding: '8px 14px', borderRadius: 'var(--radius)',
+  background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)',
+  textDecoration: 'none',
 }
 
 // The Devices page, from the Network Agent's left nav: the Devices and Flow tabs of setup step 4,
 // without its Profiles tab, as Profiles has a page of its own. The tabs save their own choices on
 // the demo, so a choice made here shows in step 4 and the other way round. Until discovery is done
-// there is nothing to show and the page is the empty state. Which tab is open is not saved, so a
-// visit opens Devices; Devices also takes the place of Flow if flow is turned off while Flow is the
-// open tab.
+// there is nothing to show and the page is the empty state. While setup is still under way, a link
+// under the h1 leads back to the step setup is saved on, as the page has no other way back to it.
+// The tabs are ReviewTabs, so they share its rules: the open tab is in the address (`?tab=`) and a
+// visit with none opens Devices. Flow is there only while flow is turned on, which is step 2's
+// answer to "Collect flow?": with flow off there is nothing to keep or drop.
 export function DevicesPage() {
   const state = useNetworkAgent()
-  const [picked, setPicked] = useState(DEVICES_TAB.id)
   if (state.discovery.status !== 'done') {
     return <AreaEmptyState title="Devices" message={EMPTY_MESSAGE} />
   }
 
-  const flowOn = state.monitor.flow
-  const tabs = flowOn ? [DEVICES_TAB, FLOW_TAB] : [DEVICES_TAB]
-  // Tabs leaves no tab to focus when the open tab isn't one of its tabs, so only one of them is
-  // ever passed as `active`.
-  const open = tabs.some(({ id }) => id === picked) ? picked : DEVICES_TAB.id
-
   return (
     <div>
       <h1 style={{ margin: '0 0 16px' }}>Devices</h1>
-      <Tabs label="Devices" tabs={tabs} active={open} onChange={setPicked} />
-      <Panel id={DEVICES_TAB.id} open={open === DEVICES_TAB.id}>
-        <DevicesTab />
-      </Panel>
-      {flowOn && (
-        <Panel id={FLOW_TAB.id} open={open === FLOW_TAB.id}>
-          <FlowTab />
-        </Panel>
+      {state.status === 'setup' && (
+        <div style={{ margin: '0 0 16px' }}>
+          <Link to={setupPath(state.currentStep)} style={BACK_LINK}>Back to setup</Link>
+        </div>
       )}
+      <ReviewTabs
+        idPrefix="devices"
+        label="Devices"
+        tabs={[
+          { id: 'devices', label: 'Devices' },
+          { id: 'flow', label: 'Flow', show: state.monitor.flow },
+        ]}
+        panels={{ devices: <DevicesTab />, flow: <FlowTab /> }}
+      />
     </div>
   )
 }

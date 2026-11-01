@@ -6,7 +6,7 @@ import { updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setFlow } from '../logic/monitor'
-import { completeStep, startSetup } from '../logic/setup'
+import { completeStep, setupPath, startSetup } from '../logic/setup'
 import { SetupPage } from '../setup/SetupPage'
 import { DevicesPage } from './DevicesPage'
 
@@ -77,6 +77,7 @@ test('shows the empty state before discovery is done', () => {
   expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
   // Setup is under way, so the way on leads back to it. None of the tabs is in the page.
   expect(screen.getByRole('button', { name: 'Resume setup' })).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
@@ -97,7 +98,7 @@ test('shows the devices once discovery is done', () => {
   // The open panel is the Devices tab as step 4 has it: the rules card, the Show list with every
   // device counted, the table and its pager.
   const panel = screen.getByRole('tabpanel', { name: 'Devices' })
-  expect(panel).toHaveAttribute('id', 'panel-devices')
+  expect(panel).toHaveAttribute('id', 'panel-devices-devices')
   expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
   expect(optionsOf(within(panel).getByLabelText('Show'))[0]).toBe('All devices (9,870)')
   expect(within(panel).getByRole('table', { name: 'Devices' })).toBeInTheDocument()
@@ -105,8 +106,77 @@ test('shows the devices once discovery is done', () => {
 
   // Flow's panel is in the page, hidden, so its tab has the panel it points to.
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  expect(document.getElementById('panel-flow')).toHaveAttribute('hidden')
-  expect(document.getElementById('panel-flow')).toHaveAttribute('aria-labelledby', 'tab-flow')
+  expect(document.getElementById('panel-devices-flow')).toHaveAttribute('hidden')
+  expect(document.getElementById('panel-devices-flow')).toHaveAttribute('aria-labelledby', 'tab-devices-flow')
+})
+
+test('goes from the h1 to the h3 through a heading for the open tab', () => {
+  discovered()
+  renderAt('/network-agent/devices')
+
+  // The page's h1, the open tab's h2 (which only a screen reader sees), then the rules card's h3.
+  const headings = screen.getAllByRole('heading').map((h) => [h.tagName, h.textContent])
+  expect(headings.slice(0, 3)).toEqual([['H1', 'Devices'], ['H2', 'Devices'], ['H3', 'Exclusion rules']])
+  // Each panel can be reached with the Tab key, the one hidden too, for when it opens.
+  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toHaveAttribute('tabindex', '0')
+  expect(document.getElementById('panel-devices-flow')).toHaveAttribute('tabindex', '0')
+})
+
+test('opens the tab that the address names', () => {
+  discovered()
+  renderAt('/network-agent/devices?tab=flow')
+
+  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
+})
+
+test('opens on Devices when the address names Flow and flow is off', () => {
+  discovered()
+  updateState((s) => setFlow(s, false))
+  renderAt('/network-agent/devices?tab=flow')
+
+  expect(tabNames()).toEqual(['Devices'])
+  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument()
+})
+
+test('links back to setup, under the h1, while setup is under way', async () => {
+  const user = userEvent.setup()
+  atReview()
+  renderAt('/network-agent/devices')
+
+  const back = screen.getByRole('link', { name: 'Back to setup' })
+  expect(back).toHaveAttribute('href', setupPath('review'))
+  // A ghost button's look: an outline on the page, in the text colour.
+  expect(back.style.background).toBe('transparent')
+  expect(back).toHaveStyle({ color: 'var(--text)' })
+  // Between the h1 and the tabs.
+  const follows = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+  expect(follows(screen.getByRole('heading', { level: 1 }), back)).toBeTruthy()
+  expect(follows(back, screen.getByRole('tablist'))).toBeTruthy()
+
+  await user.click(back)
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
+})
+
+test('links back to the step that setup is saved on', () => {
+  discovered()
+  updateState((s) => ({ ...s, currentStep: 'discover' }))
+  renderAt('/network-agent/devices')
+
+  expect(screen.getByRole('link', { name: 'Back to setup' })).toHaveAttribute('href', setupPath('discover'))
+})
+
+test('has no link back to setup once setup is over', () => {
+  atReview()
+  updateState((s) => ({ ...s, status: 'live' }))
+  renderAt('/network-agent/devices')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
+  expect(tabNames()).toEqual(['Devices', 'Flow'])
+  expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
 })
 
 test('hides Flow when flow is off', () => {
@@ -117,10 +187,10 @@ test('hides Flow when flow is off', () => {
   // Devices is the one tab, and open. No Flow panel is in the page, hidden or not.
   expect(tabNames()).toEqual(['Devices'])
   expect(screen.queryByRole('tab', { name: 'Flow' })).not.toBeInTheDocument()
-  expect(document.getElementById('panel-flow')).toBeNull()
+  expect(document.getElementById('panel-devices-flow')).toBeNull()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toHaveAttribute('id', 'panel-devices')
+  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toHaveAttribute('id', 'panel-devices-devices')
   expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument()
 })
 
@@ -152,7 +222,7 @@ test("shows the Flow tab's devices", async () => {
 
   expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
   const panel = screen.getByRole('tabpanel', { name: 'Flow' })
-  expect(panel).toHaveAttribute('id', 'panel-flow')
+  expect(panel).toHaveAttribute('id', 'panel-devices-flow')
   expect(
     within(panel).getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
   ).toBeInTheDocument()
@@ -208,5 +278,5 @@ test('falls back to Devices when flow is turned off with Flow open', async () =>
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
   expect(tab('Devices')).toHaveAttribute('tabindex', '0')
   expect(screen.getByRole('tabpanel', { name: 'Devices' })).toBeInTheDocument()
-  expect(document.getElementById('panel-flow')).toBeNull()
+  expect(document.getElementById('panel-devices-flow')).toBeNull()
 })

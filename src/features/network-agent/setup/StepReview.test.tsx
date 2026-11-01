@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { setReviewDeferred } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -33,12 +33,20 @@ function atReview() {
   }
 }
 
-function renderStep() {
+// Says where the router is (path and query), so a test can read what a click wrote to the address.
+function Address() {
+  const { pathname, search } = useLocation()
+  return <p data-testid="address">{`${pathname}${search}`}</p>
+}
+
+// Step 4 at its address, or at another: with a tab named in the query, say.
+function renderStep(path = '/network-agent/setup/review') {
   return render(
-    <MemoryRouter initialEntries={['/network-agent/setup/review']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
       </Routes>
+      <Address />
     </MemoryRouter>,
   )
 }
@@ -67,7 +75,7 @@ test('opens on the Devices tab with three tabs', () => {
 
   // The open panel is Devices: the rules card, then the table with its pager.
   const panel = screen.getByRole('tabpanel', { name: 'Devices' })
-  expect(panel).toHaveAttribute('id', 'panel-devices')
+  expect(panel).toHaveAttribute('id', 'panel-review-devices')
   expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
   expect(within(panel).getByRole('table', { name: 'Devices' })).toBeInTheDocument()
   expect(within(panel).getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
@@ -75,8 +83,8 @@ test('opens on the Devices tab with three tabs', () => {
   // The other two panels are in the page, hidden, so each tab has the panel it points to.
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
   for (const id of ['profiles', 'flow']) {
-    expect(document.getElementById(`panel-${id}`)).toHaveAttribute('hidden')
-    expect(document.getElementById(`panel-${id}`)).toHaveAttribute('aria-labelledby', `tab-${id}`)
+    expect(document.getElementById(`panel-review-${id}`)).toHaveAttribute('hidden')
+    expect(document.getElementById(`panel-review-${id}`)).toHaveAttribute('aria-labelledby', `tab-review-${id}`)
   }
 })
 
@@ -90,6 +98,68 @@ test('has Continue as its one solid button, Do this later beside it and a note',
   expect(screen.getByText(LATER_NOTE)).toHaveStyle({ color: 'var(--muted)' })
 })
 
+// Continue, Do this later and the note are one bar that stays at the foot of the view, so they are
+// in reach however far down the table or the flow cards go.
+test('keeps its footer stuck to the bottom of the view', () => {
+  atReview()
+  renderStep()
+
+  const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
+  expect(footer).toContainElement(screen.getByRole('button', { name: 'Do this later' }))
+  expect(footer).toContainElement(screen.getByText(LATER_NOTE))
+  expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  // The page's own background hides what scrolls under it, and a line above marks its top. The page
+  // has 24px of padding below the stuck bar that the background does not reach (rows were seen
+  // scrolling past in it), so a shadow of the same colour fills those 24px.
+  expect(footer.style.background).toBe('var(--bg)')
+  expect(footer.style.borderTop).toBe('1px solid var(--border)')
+  expect(footer.style.boxShadow).toBe('0 24px 0 var(--bg)')
+  // It comes after the tabs and their panels, so at the end of the page it rests under them.
+  const followsTabs = screen.getByRole('tablist').compareDocumentPosition(footer)
+  expect(followsTabs & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test('ties the note to Do this later, and only to that button', () => {
+  atReview()
+  renderStep()
+
+  expect(screen.getByRole('button', { name: 'Do this later' })).toHaveAccessibleDescription(LATER_NOTE)
+  expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
+})
+
+test('opens on the tab the address names', () => {
+  atReview()
+  renderStep('/network-agent/setup/review?tab=profiles')
+
+  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
+  expect(tab('Devices')).toHaveAttribute('aria-selected', 'false')
+  const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
+  expect(within(panel).getByText(PROFILES_NOTE)).toBeInTheDocument()
+  expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
+  expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
+})
+
+test('opens on Devices when the address names Flow and flow is off', () => {
+  atReview()
+  updateState((s) => setFlow(s, false))
+  renderStep('/network-agent/setup/review?tab=flow')
+
+  expect(tabNames()).toEqual(['Devices', 'Profiles'])
+  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toBeInTheDocument()
+})
+
+test('writes the open tab to the address, so coming back to the step reopens it', async () => {
+  const user = userEvent.setup()
+  atReview()
+  renderStep()
+  expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review')
+
+  await user.click(tab('Flow'))
+
+  expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review?tab=flow')
+})
+
 test('hides Flow when flow is off', () => {
   atReview()
   updateState((s) => setFlow(s, false))
@@ -98,10 +168,10 @@ test('hides Flow when flow is off', () => {
   expect(tabNames()).toEqual(['Devices', 'Profiles'])
   expect(screen.queryByRole('tab', { name: 'Flow' })).not.toBeInTheDocument()
   // No Flow panel is in the page either, hidden or not, and nothing of it is on the screen.
-  expect(document.getElementById('panel-flow')).toBeNull()
+  expect(document.getElementById('panel-review-flow')).toBeNull()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
-  expect(openPanel()).toHaveAttribute('id', 'panel-devices')
+  expect(openPanel()).toHaveAttribute('id', 'panel-review-devices')
 })
 
 test('shows the Profiles placeholder', async () => {
@@ -115,10 +185,10 @@ test('shows the Profiles placeholder', async () => {
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'false')
   // Profiles is the one panel in view, with its muted line and nothing else of the editor yet.
   const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
-  expect(panel).toHaveAttribute('id', 'panel-profiles')
+  expect(panel).toHaveAttribute('id', 'panel-review-profiles')
   expect(within(panel).getByText(PROFILES_NOTE)).toHaveStyle({ color: 'var(--muted)' })
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  expect(document.getElementById('panel-devices')).toHaveAttribute('hidden')
+  expect(document.getElementById('panel-review-devices')).toHaveAttribute('hidden')
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
@@ -131,7 +201,7 @@ test("shows the Flow tab's devices", async () => {
 
   expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
   const panel = screen.getByRole('tabpanel', { name: 'Flow' })
-  expect(panel).toHaveAttribute('id', 'panel-flow')
+  expect(panel).toHaveAttribute('id', 'panel-review-flow')
   expect(
     within(panel).getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
   ).toBeInTheDocument()
@@ -221,10 +291,12 @@ test('falls back to Devices when flow is turned off with Flow open', async () =>
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
   expect(tab('Devices')).toHaveAttribute('tabindex', '0')
   expect(screen.getByRole('tabpanel', { name: 'Devices' })).toBeInTheDocument()
-  expect(document.getElementById('panel-flow')).toBeNull()
+  expect(document.getElementById('panel-review-flow')).toBeNull()
 })
 
-test('the open tab is screen state: a new visit opens on Devices', async () => {
+// The open tab lives in the address (?tab=), not in storage: a visit to the step with no ?tab=
+// opens on Devices, whatever tab the last visit left open.
+test('a new visit to the step opens on Devices', async () => {
   const user = userEvent.setup()
   atReview()
   const first = renderStep()
