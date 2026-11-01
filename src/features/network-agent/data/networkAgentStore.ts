@@ -44,6 +44,8 @@ export function initialState(): NetworkAgentState {
       'northlink-lte-200': waiting(),
       'voltrix-pdu-24': waiting(),
     },
+    // Every profile is as it ships until the customer saves a change to it in the profile editor.
+    profiles: { customized: {} },
   }
 }
 

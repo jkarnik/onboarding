@@ -5,6 +5,7 @@ import { normalizeDrafts } from './normalizeDrafts'
 import { isOneOf } from './normalizeHelpers'
 import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
+import { normalizeProfiles } from './normalizeProfiles'
 import { normalizeReview } from './normalizeReview'
 
 // Repairs saved Network Agent state when it loads.
@@ -17,11 +18,12 @@ import { normalizeReview } from './normalizeReview'
 //
 // Each slice of the state has a file of its own with its own `normalizeX`, which
 // `normalizeNetworkAgent` calls: normalizeInstall.ts for the machines and the install step,
-// normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for step 4
-// and normalizeDrafts.ts for the profiles drafted for step 5. A later slice adds its own file the
-// same way, and the checks the slices share are in normalizeHelpers.ts. A slice whose shape
-// changes updates its normalizer in the same commit, so a save from before the change still
-// loads, with defaults where it needs them.
+// normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for step 4,
+// normalizeDrafts.ts for the profiles drafted for step 5 and normalizeProfiles.ts for the profiles
+// the customer has changed in the profile editor. A later slice adds its own file the same way,
+// and the checks the slices share are in normalizeHelpers.ts. A slice whose shape changes updates
+// its normalizer in the same commit, so a save from before the change still loads, with defaults
+// where it needs them.
 //
 // A rule that spans slices, for example "a saved step past step 2 needs a discovery snapshot",
 // can't be checked by one slice's normalizer, because each only sees its own slice. Such a rule
@@ -77,6 +79,7 @@ export function normalizeNetworkAgent(
     discovery: normalizeDiscovery(saved.discovery, initial.discovery),
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
+    profiles: normalizeProfiles(saved.profiles, initial.profiles),
   }
   return stopAtStep2WithoutSnapshot(repaired)
 }

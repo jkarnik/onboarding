@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
@@ -11,6 +11,7 @@ import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 
 beforeEach(() => localStorage.clear())
+afterEach(() => vi.unstubAllGlobals())
 
 test('network agent manifest exposes its routes and nav section', () => {
   expect(networkAgentFeature.id).toBe('network-agent')
@@ -22,6 +23,7 @@ test('network agent manifest exposes its routes and nav section', () => {
     '/network-agent/setup/:step',
     '/network-agent/devices',
     '/network-agent/profiles',
+    '/network-agent/profiles/:profileId/edit',
   ])
   expect(networkAgentFeature.nav).toHaveLength(1)
   const section = networkAgentFeature.nav[0]
@@ -122,4 +124,15 @@ test('/network-agent/devices shows the Devices page once discovery is done', () 
   expect(screen.getByRole('tablist', { name: 'Devices' })).toBeInTheDocument()
   expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Devices', 'Flow'])
   expect(screen.queryByText('Devices appear here after discovery.')).not.toBeInTheDocument()
+})
+
+// The editor page has tests of its own. Here it is only shown that the route reaches it, with a
+// fetch that never answers so that the page stays as it first renders.
+test('/network-agent/profiles/:profileId/edit shows the profile editor in a frame', () => {
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  renderAt('/network-agent/profiles/ruckus-icx/edit')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Ruckus ICX switches' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
+  expect(screen.getByTitle('SNMP profile editor')).toHaveAttribute('src', '/profile-editor/editor.html')
 })

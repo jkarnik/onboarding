@@ -127,6 +127,47 @@ export interface DraftProgress {
   merged: boolean
 }
 
+// One extra tag the customer added in the profile editor: a name and a value put on everything the
+// profile collects.
+export interface SavedTag {
+  tag: string
+  value: string
+}
+
+// What the profile editor saves ("Save to your account"): its save payload without a timestamp,
+// because the app keeps no clock. `device` is the device line's name. `sys_object_id` is the OID the
+// editor was opened with for a draft, or "" when it was opened for a walk from a device. The
+// editor's own records of the OIDs the customer picked are `selected_oids`: each names its `oid`
+// and `role` (`metric` or `metric_tag`), and may carry a rename label (`tag`) and a polling interval
+// (`poll_time_sec`). `extends` are the base profiles that are in, and `static_tags` the additional
+// tags. Only the shape is checked when it is saved, not what is in a record, because the editor
+// drops what it cannot use when it opens the selection again.
+export interface SavedSelection {
+  version: 1
+  device: string
+  sys_object_id: string
+  selected_oids: Array<Record<string, unknown>>
+  extends: string[]
+  static_tags: SavedTag[]
+}
+
+// A profile the customer has changed in the editor, kept beside the standard one. `selection` is
+// what the editor saved. The counts are worked out when it is saved, from the data the editor was
+// opened with, so the Profiles table does not need that data: `metrics` is every metric the
+// profile now collects, and `customMetrics` is how many of those the customer added.
+export interface CustomizedProfile {
+  selection: SavedSelection
+  metrics: number
+  customMetrics: number
+}
+
+// The profiles the customer has customized, keyed by profile id (`ruckus-icx`, or the id of a draft
+// model such as `northlink-lte-200`). A profile with no entry is as it ships. A draft that is changed
+// is copied under its own id, and the draft and its pull request stay as they were.
+export interface ProfilesState {
+  customized: Record<string, CustomizedProfile>
+}
+
 export interface NetworkAgentState {
   status: AgentStatus
   currentStep: SetupStepKey
@@ -136,4 +177,5 @@ export interface NetworkAgentState {
   discovery: DiscoveryState
   review: ReviewState
   drafts: Record<DraftModelId, DraftProgress>
+  profiles: ProfilesState
 }

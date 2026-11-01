@@ -3,6 +3,7 @@ import type { FeatureManifest } from '../../app/types'
 import { resetNetworkAgent } from './data/networkAgentStore'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
+import { ProfileEditorPage } from './editor/ProfileEditorPage'
 import { AreaEmptyState } from './overview/AreaEmptyState'
 import { OverviewPage } from './overview/OverviewPage'
 import { DevicesPage } from './review/DevicesPage'
@@ -28,6 +29,9 @@ export const networkAgentFeature: FeatureManifest = {
         />
       ),
     },
+    // The SNMP profile editor, full width in a page of its own. It has no link of its own in the
+    // nav, so Profiles stays lit while the presenter is in it.
+    { path: '/network-agent/profiles/:profileId/edit', element: <ProfileEditorPage /> },
   ],
   nav: [
     {

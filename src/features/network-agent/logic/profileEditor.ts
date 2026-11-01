@@ -1,0 +1,223 @@
+import { isRecord } from '../data/normalizeHelpers'
+import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../types'
+import { foundDevices } from './discovery'
+import { buildInventory } from './inventory'
+import type { Device } from './inventory'
+
+// The profile editor: which profiles open in it, what it is opened with, and how a profile the
+// customer has changed in it is kept. The editor itself is the page public/profile-editor/editor.html,
+// which editor/ProfileEditorPage.tsx hosts in a frame and talks to with messages. Every function
+// here is pure. A reducer takes the whole Network Agent state and gives back the next one. When
+// nothing would change it gives back the very state it was handed, so the store can skip the save.
+
+// An OID data file as the editor reads it: sections, each holding the OIDs of a MIB group. An OID is
+// a device OID, or (`origin` is `extends` or `extends_available`) one of a base profile, which is
+// named by its `extends_profile`. A section has more fields than the app reads.
+export interface OidSection {
+  oids: ReadonlyArray<Record<string, unknown>>
+  [field: string]: unknown
+}
+export type OidData = ReadonlyArray<OidSection>
+
+// True for a list of sections, each holding a list of OID objects, which is the editor's own check
+// of the data it is sent.
+export function isOidData(value: unknown): value is OidData {
+  return (
+    Array.isArray(value) &&
+    value.every((section) => isRecord(section) && Array.isArray(section.oids) && section.oids.every(isRecord))
+  )
+}
+
+const isBaseOid = (oid: Record<string, unknown>) => oid.origin === 'extends' || oid.origin === 'extends_available'
+
+// The role the data suggests for an OID. The editor takes an OID with none as a metric.
+const isMetricByData = (oid: Record<string, unknown>) =>
+  (typeof oid.suggested_role === 'string' && oid.suggested_role !== '' ? oid.suggested_role : 'metric') === 'metric'
+
+// The name of the base profile an OID belongs to, as the editor names it.
+const profileOf = (oid: Record<string, unknown>) =>
+  typeof oid.extends_profile === 'string' && oid.extends_profile !== '' ? oid.extends_profile : '(unknown)'
+
+// What the Profiles table says about a Customized profile, worked out from the data the editor was
+// opened with and the selection it saved. `metrics` is every metric the profile collects: the
+// selected device OIDs whose role is `metric`, plus every `metric` OID of the base profiles that are
+// in `extends`. `customMetrics` is how many of the selected device metrics the data did not pick
+// itself (`auto_selected`), which are the ones the customer added. The editor opens a selection
+// again as this does: a device OID counts only if the data has it, an OID that is saved twice counts
+// once, with its last record, and a role that is neither `metric` nor `metric_tag` is the one the
+// data suggests.
+export function selectionCounts(
+  oidData: OidData,
+  selection: SavedSelection,
+): { metrics: number; customMetrics: number } {
+  const profiles = new Set(selection.extends)
+  const deviceOids = new Map<string, Record<string, unknown>>()
+  let metrics = 0
+  for (const section of oidData) {
+    for (const oid of section.oids) {
+      if (isBaseOid(oid)) {
+        if (isMetricByData(oid) && profiles.has(profileOf(oid))) metrics++
+      } else if (typeof oid.oid === 'string' && !deviceOids.has(oid.oid)) {
+        deviceOids.set(oid.oid, oid)
+      }
+    }
+  }
+
+  const roles = new Map<string, unknown>()
+  for (const saved of selection.selected_oids) {
+    if (typeof saved.oid === 'string') roles.set(saved.oid, saved.role)
+  }
+  let customMetrics = 0
+  for (const [oid, role] of roles) {
+    const row = deviceOids.get(oid)
+    if (row === undefined) continue
+    if (role === 'metric_tag' || (role !== 'metric' && !isMetricByData(row))) continue
+    metrics++
+    if (row.auto_selected !== true) customMetrics++
+  }
+  return { metrics, customMetrics }
+}
+
+// What the editor page needs to open one profile. `dataFile` is the OID data file to fetch, `device`
+// is the device line of the editor (its name, and the detail after it: the sysObjectID of a draft
+// or the walk a standard profile is drawn from) and `selection` is the profile's Customized
+// selection, or null to start from the data's own: its picks and its applied base profiles.
+export interface EditorTarget {
+  profileId: string
+  name: string
+  dataFile: string
+  device: { name: string; detail: string }
+  selection: SavedSelection | null
+}
+
+const DATA_DIR = '/profile-editor/oid-data'
+
+// The standard profiles that open in the editor, with the OID data each opens with. Ruckus ICX is
+// the one profile the sample has walked, and the walk of its 8200 draft is the data it uses too.
+const STANDARD_DATA: ReadonlyMap<string, string> = new Map([['ruckus-icx', 'ruckus-icx-8200-48pf']])
+
+// The device a standard profile's walk is pulled from: the first device found with that profile, in
+// the order discovery found them. A page opened before discovery has found one (a saved link, or a
+// demo that skipped ahead) walks from the first device of the inventory with the profile instead,
+// so the profile still opens. Null when no device at all has the profile.
+function walkSource(s: NetworkAgentState, profileId: string): Readonly<Device> | null {
+  const has = (device: Readonly<Device>) => device.profileId === profileId
+  return foundDevices(s).find(has) ?? buildInventory().find(has) ?? null
+}
+
+function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTarget, 'selection'> | null {
+  const data = STANDARD_DATA.get(profileId)
+  const profile = STANDARD_PROFILES.find(({ id }) => id === profileId)
+  if (data === undefined || profile === undefined) return null
+  const source = walkSource(s, profileId)
+  if (source === null) return null
+  return {
+    profileId,
+    name: profile.name,
+    dataFile: `${DATA_DIR}/${data}.json`,
+    device: {
+      name: `${profile.vendor} ${profile.model}`,
+      detail: `walk from ${source.hostname} (${source.ip})`,
+    },
+  }
+}
+
+// A draft opens on its own data file, which is named for its model, and its device line gives the
+// sysObjectID every device of the model answers with.
+function draftTarget(profileId: string): Omit<EditorTarget, 'selection'> | null {
+  const model = DRAFT_MODELS.find(({ id }) => id === profileId)
+  if (model === undefined) return null
+  return {
+    profileId,
+    name: model.draftName,
+    dataFile: `${DATA_DIR}/${model.id}.json`,
+    device: { name: `${model.vendor} ${model.model}`, detail: `sysObjectID: ${model.sysObjectId}` },
+  }
+}
+
+// The ids a Customized profile can be kept under: the profiles in use, the standard ones and the
+// draft models. The reducers below pass over any other id, because it could not be kept, and the
+// normalizer leaves it out of a save alike. That also keeps a name every object has, like
+// "constructor" or "__proto__", from being taken for a profile.
+const PROFILE_IDS: ReadonlySet<string> = new Set([
+  ...STANDARD_PROFILES.map(({ id }) => id),
+  ...DRAFT_MODELS.map(({ id }) => id),
+])
+
+export function isProfileId(id: string): boolean {
+  return PROFILE_IDS.has(id)
+}
+
+// The Customized profile saved under an id, or undefined for a profile that is as it ships.
+function customizedOf(s: NetworkAgentState, profileId: string): CustomizedProfile | undefined {
+  return isProfileId(profileId) ? s.profiles.customized[profileId] : undefined
+}
+
+// What the editor opens for a profile, or null when the profile does not open in it. The profiles
+// that do are the standard Ruckus ICX switches and the three drafts, and the rest return null. A
+// profile the customer has changed opens from the selection they saved, and any other from the
+// data's own start. A draft's Customized copy is kept under the draft's own id.
+export function editorTargetFor(s: NetworkAgentState, profileId: string): EditorTarget | null {
+  const target = standardTarget(s, profileId) ?? draftTarget(profileId)
+  if (target === null) return null
+  return { ...target, selection: customizedOf(s, profileId)?.selection ?? null }
+}
+
+// Whether two saved values hold the same thing: the same primitives, and objects and lists of the
+// same keys and entries, all the way down. A selection is JSON, so this is all it needs.
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  const keys = Object.keys(left)
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && sameValue(left[key], right[key]))
+  )
+}
+
+// "Save to your account" in the editor: the profile is kept as the customer changed it, in place of
+// any copy it had. When it is what is kept already, or the id is not a profile's, the state comes
+// back as it is.
+export function saveCustomizedProfile(
+  s: NetworkAgentState,
+  profileId: string,
+  customized: CustomizedProfile,
+): NetworkAgentState {
+  if (!isProfileId(profileId)) return s
+  const current = customizedOf(s, profileId)
+  if (current !== undefined && sameValue(current, customized)) return s
+  return {
+    ...s,
+    profiles: { ...s.profiles, customized: { ...s.profiles.customized, [profileId]: customized } },
+  }
+}
+
+// Back to the standard profile: the customer's copy is removed and the profile is as it ships. The
+// state comes back as it is when the profile has no copy.
+export function resetToStandard(s: NetworkAgentState, profileId: string): NetworkAgentState {
+  if (customizedOf(s, profileId) === undefined) return s
+  const customized = Object.fromEntries(
+    Object.entries(s.profiles.customized).filter(([id]) => id !== profileId),
+  )
+  return { ...s, profiles: { ...s.profiles, customized } }
+}
+
+const PROFILES_PATH = '/network-agent/profiles'
+
+// Where "Back to profiles" leads: the page the editor was opened from, when it was given and is a
+// page of the Network Agent (the query of the address is part of it, so a tab reopens), else
+// Profiles. An address outside the Network Agent is never followed.
+export function backPathFrom(back: string | null): string {
+  return back !== null && back.startsWith('/network-agent/') ? back : PROFILES_PATH
+}
+
+// What the frame says until the editor has been opened. A standard profile is drawn from an SNMP
+// walk of one of its devices, so it says it is pulling one, and a draft just opens.
+export function loadingLine(target: EditorTarget): string {
+  const isDraft = DRAFT_MODELS.some(({ id }) => id === target.profileId)
+  return isDraft ? 'Opening the draft…' : `Pulling an SNMP ${target.device.detail}…`
+}

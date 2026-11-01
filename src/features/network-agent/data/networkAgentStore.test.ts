@@ -16,11 +16,12 @@ import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
+import { saveCustomizedProfile } from '../logic/profileEditor'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import type {
-  DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState, NetworkAgentState,
-  ReviewState,
+  CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState,
+  NetworkAgentState, ReviewState, SavedSelection,
 } from '../types'
 import {
   AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
@@ -33,7 +34,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules and every draft waiting', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting and no customized profiles', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -62,6 +63,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
       'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
+    profiles: { customized: {} },
   })
 })
 
@@ -164,6 +166,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     discovery: initialState().discovery,
     review: initialState().review,
     drafts: initialState().drafts,
+    profiles: initialState().profiles,
   })
 })
 
@@ -276,6 +279,7 @@ test('keeps valid saved state as it is', () => {
     discovery: initialState().discovery,
     review: initialState().review,
     drafts: initialState().drafts,
+    profiles: initialState().profiles,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -293,6 +297,7 @@ test('keeps valid saved state as it is', () => {
     discovery: initialState().discovery,
     review: initialState().review,
     drafts: initialState().drafts,
+    profiles: initialState().profiles,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -1119,6 +1124,148 @@ test("keeps every device's choice through a reload at full scale", () => {
   expect(loadSaved(written).review.settings).toEqual({
     'dev-1': { mode: 'ignored', pollingSeconds: 30 },
   })
+})
+
+// The Customized profiles: what the customer saved from the profile editor, keyed by profile id. A
+// selection is the editor's save payload, and the two counts are worked out when it is saved.
+const profilesOf = (profiles: unknown) => loadSaved(JSON.stringify({ profiles })).profiles
+const GOOD_SELECTION: SavedSelection = {
+  version: 1,
+  device: 'RUCKUS ICX 7150-48P',
+  sys_object_id: '',
+  selected_oids: [{
+    oid: '1.3.6.1.2.1.31.1.1.1.3', name: 'ifInBroadcastPkts', role: 'metric', selected: true,
+    tag: 'in_bcast', poll_time_sec: 120,
+  }],
+  extends: ['_general/system-mib.yml', '_general/if-mib.yml'],
+  static_tags: [{ tag: 'site', value: 'dal' }],
+}
+const GOOD_PROFILE: CustomizedProfile = { selection: GOOD_SELECTION, metrics: 111, customMetrics: 1 }
+const withSelection = (more: object) => ({ ...GOOD_PROFILE, selection: { ...GOOD_SELECTION, ...more } })
+
+test('a save from before this phase loads with no customized profiles', () => {
+  const state = loadSaved(JSON.stringify({
+    status: 'setup',
+    currentStep: 'review',
+    monitor: FILLED_MONITOR,
+    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
+    drafts: DRAFTS_MONITORING,
+  }))
+
+  expect(state.profiles).toEqual({ customized: {} })
+  expect(state).toMatchObject({ currentStep: 'review', drafts: DRAFTS_MONITORING })
+})
+
+test('repairs saved profiles', () => {
+  const { customized } = profilesOf({
+    customized: {
+      'ruckus-icx': GOOD_PROFILE,
+      'northlink-lte-200': withSelection({ version: 2 }),
+      'voltrix-pdu-24': withSelection({ selected_oids: 'x' }),
+      'ruckus-icx-8200-48pf': { ...GOOD_PROFILE, metrics: -1 },
+    },
+  })
+
+  expect(customized).toEqual({ 'ruckus-icx': GOOD_PROFILE })
+})
+
+const BAD_PROFILES: Array<[string, unknown]> = [
+  ['no selection', { metrics: 111, customMetrics: 1 }],
+  ['a selection that is not an object', { ...GOOD_PROFILE, selection: 'x' }],
+  ['a selection of version 2', withSelection({ version: 2 })],
+  ['a version written as text', withSelection({ version: '1' })],
+  ['a device that is not text', withSelection({ device: 5 })],
+  ['a sys_object_id that is not text', withSelection({ sys_object_id: null })],
+  ['selected_oids written as text', withSelection({ selected_oids: 'x' })],
+  ['extends that is an object', withSelection({ extends: {} })],
+  ['static_tags that is a number', withSelection({ static_tags: 3 })],
+  ['a count below 0', { ...GOOD_PROFILE, customMetrics: -1 }],
+  ['a count with a fraction', { ...GOOD_PROFILE, metrics: 1.5 }],
+  ['a count written as text', { ...GOOD_PROFILE, metrics: '111' }],
+  ['a count that cannot be counted on', { ...GOOD_PROFILE, metrics: 2 ** 60 }],
+  ['no count', { selection: GOOD_SELECTION, metrics: 111 }],
+  ['no value at all', null],
+]
+
+test.each(BAD_PROFILES)('drops a saved profile with %s and keeps the one beside it', (_what, bad) => {
+  const { customized } = profilesOf({ customized: { 'ruckus-icx': bad, 'northlink-lte-200': GOOD_PROFILE } })
+
+  expect(customized).toEqual({ 'northlink-lte-200': GOOD_PROFILE })
+})
+
+test('keeps a saved profile only under the id of a profile', () => {
+  const text = JSON.stringify(GOOD_PROFILE)
+  // The first key is written as text, because an object literal would take "__proto__" for its parent.
+  const state = loadSaved(
+    `{"profiles":{"customized":{"__proto__":${text},"banana":${text},"cisco-asa":${text},` +
+      `"constructor":${text},"ruckus-icx":${text}}}}`,
+  )
+
+  expect(Object.keys(state.profiles.customized)).toEqual(['cisco-asa', 'ruckus-icx'])
+  expect(Object.getPrototypeOf(state.profiles.customized)).toBe(Object.prototype)
+})
+
+test.each(['[]', 'null', '"x"', '5', '{}', '{"customized":[]}', '{"customized":null}', '{"customized":"x"}'])(
+  'loads no customized profiles for profiles saved as %s',
+  (value) => {
+    const state = loadSaved(`{"status":"setup","profiles":${value}}`)
+
+    expect(state.status).toBe('setup')
+    expect(state.profiles).toEqual({ customized: {} })
+  },
+)
+
+test('keeps only the known fields of a saved profile, and only the entries of a list that fit it', () => {
+  const [oid] = GOOD_SELECTION.selected_oids
+  const { customized } = profilesOf({
+    customized: {
+      'ruckus-icx': {
+        ...GOOD_PROFILE,
+        note: 'x',
+        selection: {
+          ...GOOD_SELECTION,
+          generated_at: '2026-10-31',
+          selected_oids: [oid, 5, null, 'x', [], { ...oid, oid: '1.3.6.1.2.1.31.1.1.1.2' }],
+          extends: ['_general/if-mib.yml', 5, null, {}],
+          static_tags: [{ tag: 'site', value: 'dal', note: 'x' }, { tag: 'rack' }, 'x', { tag: 1, value: 'x' }, null],
+        },
+      },
+    },
+  })
+
+  expect(customized['ruckus-icx']).toEqual({
+    selection: {
+      ...GOOD_SELECTION,
+      selected_oids: [oid, { ...oid, oid: '1.3.6.1.2.1.31.1.1.1.2' }],
+      extends: ['_general/if-mib.yml'],
+      static_tags: [{ tag: 'site', value: 'dal' }],
+    },
+    metrics: 111,
+    customMetrics: 1,
+  })
+})
+
+test('loads a count saved as -0 as 0', () => {
+  const text = JSON.stringify(GOOD_PROFILE).replace('"metrics":111', '"metrics":-0')
+  const loaded = loadSaved(`{"profiles":{"customized":{"ruckus-icx":${text}}}}`).profiles.customized['ruckus-icx']
+
+  expect(Object.is(loaded.metrics, 0)).toBe(true)
+  expect(loaded.customMetrics).toBe(1)
+})
+
+test('keeps the profiles the customer saved through a reload', () => {
+  const second: CustomizedProfile = { selection: { ...GOOD_SELECTION, extends: [] }, metrics: 24, customMetrics: 0 }
+  updateState((s) => saveCustomizedProfile(saveCustomizedProfile(s, 'ruckus-icx', GOOD_PROFILE), 'northlink-lte-200', second))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the credentials test does.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.profiles).toEqual({ customized: { 'ruckus-icx': GOOD_PROFILE, 'northlink-lte-200': second } })
+  expect(reloaded).toEqual(saved)
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
