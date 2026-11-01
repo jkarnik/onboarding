@@ -165,10 +165,16 @@ test('a second open replaces the first', async () => {
     walkControls: [false, false, false],
   })
 
-  // Clear All goes back to this data's applied profile, and to none of the earlier data's.
+  // Clear All goes back to this data's applied profile, and to none of the earlier data's: what
+  // would be saved says so.
   click(editor, '#sel-footer button')
   expect(seen(editor)).toMatchObject({ selectedCount: '0', profilesTicked: 1 })
-  expect(editor.window.eval('[...selectedProfiles].join()')).toBe('tiny-base.yml')
+  click(editor, '#sel-footer .primary')
+  await settle()
+  const saves = editor.messages.filter((message) => message.type === 'save')
+  expect(saves.map((message) => message.selection)).toMatchObject([
+    { device: 'Tiny switch', selected_oids: [], extends: ['tiny-base.yml'] },
+  ])
 
   editor.send(openMessage({ oidData: readOidData(RUCKUS.dataFile), device: RUCKUS.device }))
   expect(seen(editor)).toEqual(first)

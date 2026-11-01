@@ -633,7 +633,7 @@
       </div>
       <div id="sel-footer">
         <button onclick="clearAll()">Clear All</button>
-        <button class="primary" onclick="saveSelections()">Save selections</button>
+        <button class="primary" onclick="saveSelections()">Save to your account</button>
       </div>
     </div>
   </div>
@@ -658,6 +658,9 @@
     // True when a walk ran. A run with no walk records `confirmed: null` on every device row (an
     // extends preview carries none), so then no row has a boolean `confirmed`. Worked out on every open.
     let WALK_RAN = false;
+
+    // The device the app opened the editor for ({ name, detail }); a save names it.
+    let DEVICE = { name: '', detail: '' };
 
     // oid string -> self-contained selection record (see metaFor): carries the
     // structural fields (table base OID, table_name, type) so the saved JSON needs
@@ -748,6 +751,41 @@
           selected.set(o.oid, metaFor(o, sec));
         }
       }));
+    }
+
+    // A saved selection in the shape saveSelections posts, or null when `value` is not one.
+    function savedSelectionFrom(value) {
+      return value && typeof value === 'object' && Array.isArray(value.selected_oids) ? value : null;
+    }
+
+    // The other start, from the app's saved selection instead of the auto-pick. Its extends are the
+    // profiles in extends: (those this data has); each saved device OID the data still has is selected
+    // with its saved role, rename label and polling interval, in the saved order. Saved OIDs the data
+    // lacks (or has only inside a base profile) are dropped. Clear All still resets to the applied set.
+    function initFromSelection(sel) {
+      selectedProfiles.clear();
+      (Array.isArray(sel.extends) ? sel.extends : []).forEach(p => { if (profileOidMap.has(p)) selectedProfiles.add(p); });
+
+      const deviceOids = new Map();   // oid string -> [the data's OID, its section]
+      OID_DATA.forEach(sec => sec.oids.forEach(o => {
+        if (o.origin !== 'extends' && o.origin !== 'extends_available' && !deviceOids.has(o.oid)) deviceOids.set(o.oid, [o, sec]);
+      }));
+      sel.selected_oids.forEach(saved => {
+        const hit = saved && deviceOids.get(saved.oid);
+        if (!hit) return;
+        const meta = metaFor(hit[0], hit[1], saved.role === 'metric' || saved.role === 'metric_tag' ? saved.role : undefined);
+        // Only what the page's own inputs would take: a rename label is a TAG_RE word, a polling interval a whole number over 0.
+        if (typeof saved.tag === 'string' && TAG_RE.test(saved.tag)) meta.tag = saved.tag;
+        if (Number.isInteger(saved.poll_time_sec) && saved.poll_time_sec > 0) meta.poll_time_sec = saved.poll_time_sec;
+        selected.set(meta.oid, meta);
+      });
+
+      (Array.isArray(sel.static_tags) ? sel.static_tags : []).forEach(t => {
+        if (t && typeof t.tag === 'string' && typeof t.value === 'string' && CT_TAG_RE.test(t.tag) && CT_VALUE_RE.test(t.value)) {
+          customTags.push({ tag: t.tag, value: t.value });
+        }
+      });
+      renderCustomTags();
     }
 
     // Tag values become New Relic metric key names: letters/digits/underscores, must start with a letter.
@@ -1267,6 +1305,14 @@
       allExpanded = open;
     }
 
+    // The sysObjectID in a device detail like "sysObjectID: 1.3.6.1.4.1.1991.1.3.68.2.3"; "" for any other detail.
+    function sysObjectIdOf(detail) {
+      const match = /^sysObjectID:\s*(\d+(?:\.\d+)*)\s*$/.exec(detail);
+      return match ? match[1] : '';
+    }
+
+    // "Save to your account": the checks below, then the selection goes to the app (the page that hosts
+    // this one) as a message. Nothing is downloaded.
     function saveSelections() {
       if (selected.size === 0 && selectedProfiles.size === 0) { alert('Nothing selected.'); return; }
       const invalidTags = [...document.querySelectorAll('.sel-extra-input.invalid')];
@@ -1278,27 +1324,19 @@
       const deviceOut = [...selected.values()]
         .filter(m => m.origin !== 'extends' && m.origin !== 'extends_available')
         .map(m => Object.assign({}, m, { selected: true }));
-      const payload = {
+      // The payload the file used to download, without its timestamp (the app keeps no clock).
+      const selection = {
         version: 1,
-        generated_at: new Date().toISOString(),
-        device: "RUCKUS ICX 8200-48PF",
-        sys_object_id: "1.3.6.1.4.1.1991.1.3.68.2.3",
+        device: DEVICE.name,
+        sys_object_id: sysObjectIdOf(DEVICE.detail),
         selected_oids: deviceOut,
         extends: [...selectedProfiles],
-        static_tags: customTags.slice()
+        static_tags: customTags.map(t => ({ tag: t.tag, value: t.value }))
       };
-      const jsonStr = JSON.stringify(payload, null, 2)
-        .replace(/[-￿]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
-      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'oid-selections.json';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      window.parent.postMessage({ source: 'snmp-profile-editor', type: 'save', selection }, window.location.origin);
       const btn = document.querySelector('#sel-footer .primary');
       const orig = btn.textContent;
-      btn.textContent = 'Saved!';
+      btn.textContent = 'Saved';
       setTimeout(() => btn.textContent = orig, 1500);
     }
 
@@ -1329,7 +1367,8 @@
     const isOidData = data => Array.isArray(data) &&
       data.every(sec => sec && Array.isArray(sec.oids) && sec.oids.every(o => o && typeof o === 'object'));
 
-    // The app's open message: its data replaces the page's, then the file's own start runs.
+    // The app's open message: its data replaces the page's, then the start runs: from the app's saved
+    // selection when it sends one, else the file's own (the applied extends and the auto-pick).
     function openFromApp(msg) {
       if (!isOidData(msg.oidData)) return;
       resetEditor();
@@ -1337,12 +1376,14 @@
       WALK_RAN = OID_DATA.some(sec => sec.oids.some(o => typeof o.confirmed === 'boolean'));
       const device = msg.device || {};
       const name = String(device.name || ''), detail = String(device.detail || '');
+      DEVICE = { name, detail };
       document.title = name ? 'SNMP profile editor — ' + name : 'SNMP profile editor';
       document.getElementById('device-line').textContent = [name, detail].filter(Boolean).join(' · ');
       showWalkControls(WALK_RAN);
 
       initProfiles();
-      initAutoSelected();
+      const saved = savedSelectionFrom(msg.selection);
+      if (saved) initFromSelection(saved); else initAutoSelected();
       buildTree();
       renderSelected();
       filterOids('');

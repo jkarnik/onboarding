@@ -54,7 +54,7 @@ test('the editor holds no data', () => {
 
   expect(editor).toContain('let OID_DATA = [];')
   expect(lines.filter((line) => line.includes('"oid": "1.3.6.1')).length).toBe(0)
-  expect(lines.length).toBeLessThan(1400)
+  expect(lines.length).toBeLessThan(1700)
   expect(editor).toContain('function saveSelections')
   expect(editor).toContain('<style>')
 })
