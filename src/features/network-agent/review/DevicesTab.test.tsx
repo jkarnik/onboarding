@@ -2,11 +2,13 @@ import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
-import { deviceRows } from '../logic/deviceRows'
+import { PAGE_SIZE, deviceRows } from '../logic/deviceRows'
+import { devicesInRange } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { formatCount } from '../logic/targets'
 import { DevicesTab } from './DevicesTab'
 
 beforeEach(() => localStorage.clear())
@@ -44,6 +46,10 @@ const nextButton = () => screen.getByRole('button', { name: 'Next' })
 const rowBox = (hostname: string) => screen.getByRole('checkbox', { name: `Select ${hostname}` })
 const pageBox = () =>
   screen.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement
+
+// The bar over the table. It is in the page while nothing is selected, but hidden, and a hidden
+// element has no name for a role query to find it by, so it is found by its label.
+const bulkBar = () => screen.getByLabelText('Bulk actions')
 
 // The words on the options of a picker, top to bottom.
 const optionsOf = (picker: HTMLElement) =>
@@ -99,7 +105,7 @@ test('selects by range across pages', async () => {
   render(<DevicesTab />)
 
   // Nothing is typed: no complaint, nothing to select, and no bar for a selection.
-  expect(rangeBox()).toHaveAttribute('placeholder', RANGE)
+  expect(rangeBox()).toHaveAttribute('placeholder', `e.g. ${RANGE}`)
   expect(screen.queryByText(/^Enter /)).not.toBeInTheDocument()
   expect(selectButton()).toBeDisabled()
   expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument()
@@ -131,6 +137,52 @@ test('selects by range across pages', async () => {
   expect(screen.getByText('232 selected')).toBeInTheDocument()
 })
 
+test('opens the page with the first device of the range, with that device ticked', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+
+  // The 232 devices of the range are the last rows of the table. The first of them is on page 193,
+  // worked out from the rows, and that page is open once the range is selected.
+  const rows = deviceRows(getState(), '', 'all')
+  const inRange = new Set(devicesInRange(getState(), RANGE))
+  const first = rows.findIndex((row) => inRange.has(row.id))
+  const from = Math.floor(first / PAGE_SIZE) * PAGE_SIZE + 1
+  const showing = `Showing ${formatCount(from)}–${formatCount(from + PAGE_SIZE - 1)} of 9,870`
+  expect(showing).toBe('Showing 9,601–9,650 of 9,870')
+  await enter(user, rangeBox(), RANGE)
+  await user.click(selectButton())
+  expect(screen.getByText(showing)).toBeInTheDocument()
+  expect(rowBox(rows[first].hostname)).toBeChecked()
+  expect(pageBoxState()).toBe('some')
+  expect(screen.getByText('232 selected')).toBeInTheDocument()
+})
+
+test('looks for the range in the rows listed now, and opens page 1 if none is there', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+
+  // The search brings the 232 together with 228 others, 460 rows. The first of the 232 is the
+  // 229th, on page 5.
+  await enter(user, search(), '10.64.6')
+  await enter(user, rangeBox(), RANGE)
+  await user.click(selectButton())
+  expect(screen.getByText('Showing 201–250 of 460')).toBeInTheDocument()
+  expect(pageBoxState()).toBe('some')
+
+  // None of the 118 devices still building their profile is in the range. With the last of their 3
+  // pages open, selecting the range opens page 1, and the range is still selected.
+  await enter(user, search(), '')
+  await user.selectOptions(showPicker(), 'Building profile (118)')
+  await user.click(nextButton())
+  await user.click(nextButton())
+  expect(screen.getByText('Showing 101–118 of 118')).toBeInTheDocument()
+  await user.click(selectButton())
+  expect(screen.getByText('Showing 1–50 of 118')).toBeInTheDocument()
+  expect(screen.getByText('232 selected')).toBeInTheDocument()
+})
+
 test('points out a range that is no good', async () => {
   const user = userEvent.setup()
   discovered()
@@ -159,6 +211,72 @@ test('points out a range that is no good', async () => {
   expect(screen.getByText('No devices found in 192.168.1.0/24')).toBeInTheDocument()
   expect(selectButton()).toBeDisabled()
   expect(screen.getByText('1 selected')).toBeInTheDocument()
+})
+
+test('previews how many devices a range holds before Select', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+
+  // An empty box has nothing to preview.
+  expect(screen.queryByText(/devices? in /)).not.toBeInTheDocument()
+
+  // A range says how many devices it holds, and nothing is selected yet.
+  await enter(user, rangeBox(), RANGE)
+  expect(screen.getByText('232 devices in 10.64.60.0/24')).toHaveAttribute('aria-live', 'polite')
+  expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument()
+
+  // One address holds one device. A range that is no good has its problem, and one with no device
+  // in it says so.
+  await enter(user, rangeBox(), ' 10.64.60.5 ')
+  expect(screen.getByText('1 device in 10.64.60.5')).toBeInTheDocument()
+  await enter(user, rangeBox(), 'banana')
+  expect(screen.queryByText(/devices? in /)).not.toBeInTheDocument()
+  expect(screen.getByText('Enter one range like 10.64.60.0/24 or one IP')).toBeInTheDocument()
+  await enter(user, rangeBox(), '192.168.1.0/24')
+  expect(screen.getByText('No devices found in 192.168.1.0/24')).toBeInTheDocument()
+
+  // Select turns the preview into what was done.
+  await enter(user, rangeBox(), RANGE)
+  await user.click(selectButton())
+  expect(screen.queryByText('232 devices in 10.64.60.0/24')).not.toBeInTheDocument()
+  expect(screen.getByText('Selected 232 devices in 10.64.60.0/24')).toBeInTheDocument()
+})
+
+test('selects the range on Enter in the box, as Select does', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+
+  // Enter adds the range to the selection and opens the page of its first device.
+  await enter(user, rangeBox(), RANGE)
+  await user.keyboard('{Enter}')
+  expect(screen.getByText('232 selected')).toBeInTheDocument()
+  expect(screen.getByText('Selected 232 devices in 10.64.60.0/24')).toBeInTheDocument()
+  expect(screen.getByText('Showing 9,601–9,650 of 9,870')).toBeInTheDocument()
+
+  // Where Select waits, Enter does nothing: for text that is no range, and for a range with no
+  // device in it. The table stays on its page.
+  await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+  await enter(user, rangeBox(), 'banana')
+  await user.keyboard('{Enter}')
+  await enter(user, rangeBox(), '192.168.1.0/24')
+  await user.keyboard('{Enter}')
+  expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument()
+  expect(screen.getByText('Showing 9,601–9,650 of 9,870')).toBeInTheDocument()
+})
+
+test('moves focus to the range box when the selection is cleared', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+
+  // Clear selection hides the bar, and the button that had focus with it, so focus goes to the
+  // range box, where a new selection can be started from.
+  await enter(user, rangeBox(), RANGE)
+  await user.click(selectButton())
+  await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+  expect(rangeBox()).toHaveFocus()
 })
 
 test('applies bulk actions to the selection', async () => {
@@ -210,7 +328,98 @@ test('applies bulk actions to the selection', async () => {
   expect(rowBox(ROUTER_1)).not.toBeChecked()
 })
 
-test('goes back to page 1 on a new search', async () => {
+test('says under the bar what a bulk action did', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+  const press = (name: string) => user.click(screen.getByRole('button', { name }))
+  const pollingPicker = () => screen.getByLabelText('Polling interval')
+
+  // The line under the bar is a live region that is in the page from the start, with nothing in it.
+  const line = bulkBar().nextElementSibling as HTMLElement
+  expect(line).toHaveAttribute('aria-live', 'polite')
+  expect(line).toBeEmptyDOMElement()
+
+  // Each action says what it did to the 232 devices of the range, and the next one replaces it.
+  await enter(user, rangeBox(), RANGE)
+  await press('Select')
+  await press('Ignore')
+  expect(line).toHaveTextContent(/^232 devices ignored$/)
+  await press('Monitor with Ping only')
+  expect(line).toHaveTextContent(/^232 devices set to Ping only$/)
+  await press('Monitor with SNMP')
+  expect(line).toHaveTextContent(/^232 devices set to SNMP$/)
+  await user.selectOptions(pollingPicker(), '120 s')
+  await press('Set')
+  expect(line).toHaveTextContent(/^Polling set to 120 s for 232 devices$/)
+  await user.selectOptions(pollingPicker(), 'Profile default')
+  await press('Set')
+  expect(line).toHaveTextContent(/^Polling back to the profile default for 232 devices$/)
+
+  // The line goes with the selection, whether it is cleared or emptied box by box, and one device
+  // is "1 device".
+  await press('Clear selection')
+  expect(line).toBeEmptyDOMElement()
+  const [one, two] = bodyRows().map((row) => within(row).getByRole('checkbox'))
+  await user.click(one)
+  expect(line).toBeEmptyDOMElement()
+  await press('Ignore')
+  expect(line).toHaveTextContent(/^1 device ignored$/)
+  await user.click(one)
+  await user.click(two)
+  expect(line).toBeEmptyDOMElement()
+})
+
+test('keeps the hidden bar and its live count in the page while nothing is selected', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+
+  // The bar has its buttons and so its full height, but cannot be seen or reached. Its count is a
+  // live region with nothing in it.
+  expect(bulkBar()).toHaveStyle({ visibility: 'hidden' })
+  const buttons = within(bulkBar()).getAllByRole('button', { hidden: true })
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    'Ignore', 'Monitor with Ping only', 'Monitor with SNMP', 'Set', 'Clear selection',
+  ])
+  expect(screen.queryByRole('button', { name: 'Ignore' })).not.toBeInTheDocument()
+  const count = bulkBar().querySelector('[aria-live="polite"]')
+  expect(count).toBeEmptyDOMElement()
+  // The count is not hidden with the bar. A region a screen reader had no sight of before it
+  // was filled might not be read out.
+  expect(count).toHaveStyle({ visibility: 'visible' })
+
+  // Selecting shows the bar and fills the count that was already there, the one a screen reader
+  // is listening to.
+  await user.click(rowBox(ROUTER_1))
+  expect(bulkBar()).toHaveStyle({ visibility: 'visible' })
+  expect(screen.getByRole('button', { name: 'Ignore' })).toBeInTheDocument()
+  expect(count).toHaveTextContent(/^1 selected$/)
+  expect(bulkBar().querySelector('[aria-live="polite"]')).toBe(count)
+
+  // Clearing hides the bar again, and empties the same count.
+  await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+  expect(bulkBar()).toHaveStyle({ visibility: 'hidden' })
+  expect(count).toBeEmptyDOMElement()
+})
+
+test('starts the polling interval at Profile default each time the bar comes back', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+  const pollingPicker = () => screen.getByLabelText('Polling interval')
+
+  // The bar stays in the page while nothing is selected, but what was picked for one selection is
+  // not carried over to the next.
+  await user.click(rowBox(ROUTER_1))
+  await user.selectOptions(pollingPicker(), '120 s')
+  expect(pollingPicker()).toHaveValue('120')
+  await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+  await user.click(rowBox(ROUTER_1))
+  expect(pollingPicker()).toHaveValue('')
+})
+
+test('goes back to page 1 on a new search or Show value', async () => {
   const user = userEvent.setup()
   discovered()
   render(<DevicesTab />)
@@ -230,13 +439,6 @@ test('goes back to page 1 on a new search', async () => {
   await pageSeven()
   await user.selectOptions(showPicker(), 'Building profile (118)')
   expect(screen.getByText('Showing 1–50 of 118')).toBeInTheDocument()
-
-  // So does selecting a range.
-  await user.selectOptions(showPicker(), 'All devices (9,870)')
-  await pageSeven()
-  await enter(user, rangeBox(), RANGE)
-  await user.click(selectButton())
-  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
 })
 
 test('keeps the selection when a rule excludes selected rows', async () => {
@@ -342,4 +544,39 @@ test('never shows an empty page when the rows run short', async () => {
   expect(screen.getByText('Showing 151–200 of 200')).toBeInTheDocument()
   await press('Previous')
   expect(screen.getByText('Showing 101–150 of 200')).toBeInTheDocument()
+})
+
+test('follows the rows to the last page, and stays there when they grow back', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+  const press = (name: string) => user.click(screen.getByRole('button', { name }))
+
+  // The 232 devices of the range are listed by Show on 5 pages, with the fifth open.
+  await enter(user, rangeBox(), RANGE)
+  await press('Select')
+  await press('Monitor with Ping only')
+  await user.selectOptions(showPicker(), 'Ping only (232)')
+  for (let i = 0; i < 4; i++) await user.click(nextButton())
+  expect(screen.getByText('Showing 201–232 of 232')).toBeInTheDocument()
+
+  // The last 32 leave the list, so page 4 is the last, and it shows. When the 32 are back the table
+  // is still on page 4. It does not go to page 5 by itself, as it would if page 5 were kept.
+  await press('Clear selection')
+  await user.click(pageBox())
+  await press('Monitor with SNMP')
+  expect(screen.getByText('Showing 151–200 of 200')).toBeInTheDocument()
+  await press('Monitor with Ping only')
+  expect(screen.getByText('Showing 151–200 of 232')).toBeInTheDocument()
+
+  // With no row left the one page there is, page 1, is the page kept, so the list opens on page 1
+  // when the devices return, and not on the page it was on before.
+  await press('Select')
+  await user.click(nextButton())
+  await user.click(nextButton())
+  expect(screen.getByText('Showing 101–150 of 232')).toBeInTheDocument()
+  await press('Monitor with SNMP')
+  expect(screen.getByText('No devices match.')).toBeInTheDocument()
+  await press('Monitor with Ping only')
+  expect(screen.getByText('Showing 1–50 of 232')).toBeInTheDocument()
 })
