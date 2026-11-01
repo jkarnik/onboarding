@@ -27,12 +27,15 @@ const KIND_MEMBERS: Record<ExclusionRuleKind, true> = {
 export const EXCLUSION_RULE_KINDS: readonly ExclusionRuleKind[] =
   Object.keys(KIND_MEMBERS) as ExclusionRuleKind[]
 
-// What is said when a value is not whole for its kind, and when a rule is in the list already.
+// What is said when a value is not whole for its kind, when the kind is none of the three, and when
+// a rule is in the list already.
 const SHAPE_PROBLEMS: Record<ExclusionRuleKind, string> = {
   range: 'Enter a range like 10.64.60.0/24',
   'mac-vendor': 'Choose a vendor',
   hostname: 'Enter part of a hostname',
 }
+
+const CHOOSE_A_KIND = 'Choose a rule type'
 
 const ALREADY_IN_LIST = 'This rule is already in the list'
 
@@ -54,18 +57,24 @@ export function ruleShapeProblem(kind: ExclusionRuleKind, value: string): string
 }
 
 // What makes two rules the same rule: the same kind and the same value, in any case and with any
-// spaces around it. Two texts for one range, like 10.64.60.0/24 and 10.64.60.9/24, are two rules.
+// spaces around it. A range goes by the addresses it covers and not by how it is written, so
+// 10.64.60.0/24 and 10.64.60.9/24, the same 256 addresses, are one rule. A range that is not whole
+// covers no addresses, and goes by its text like the other kinds.
 export function ruleKey(kind: ExclusionRuleKind, value: string): string {
-  return `${kind} ${value.trim().toLowerCase()}`
+  const text = value.trim()
+  const range = kind === 'range' ? rangeOf(text) : null
+  return range === null ? `${kind} ${text.toLowerCase()}` : `${kind} ${range.start}-${range.end}`
 }
 
-// What is wrong with a rule about to be added, or null when it can be added. The shape comes
-// first, then a rule that is already in the list.
+// What is wrong with a rule about to be added, or null when it can be added. The kind is checked
+// first: the type says what it should be, but a picker can hand over anything, and a value cannot
+// be judged for a kind that does not exist. Then the shape, then a rule already in the list.
 export function exclusionRuleProblem(
   s: NetworkAgentState,
   kind: ExclusionRuleKind,
   value: string,
 ): string | null {
+  if (!EXCLUSION_RULE_KINDS.includes(kind)) return CHOOSE_A_KIND
   const shape = ruleShapeProblem(kind, value)
   if (shape !== null) return shape
   const key = ruleKey(kind, value)
@@ -95,8 +104,9 @@ export function removeExclusionRule(s: NetworkAgentState, id: string): NetworkAg
   return { ...s, review: { ...s.review, rules: rules.filter((rule) => rule.id !== id) } }
 }
 
-// The words a rule's label starts with, by kind.
-const LABEL_PREFIXES: Record<ExclusionRuleKind, string> = {
+// What each kind of rule is called, which is also the words a rule's label starts with. The screen
+// shows the kinds by these names and does not type them again.
+export const RULE_KIND_LABELS: Readonly<Record<ExclusionRuleKind, string>> = {
   range: 'Range',
   'mac-vendor': 'MAC vendor',
   hostname: 'Hostname contains',
@@ -104,7 +114,7 @@ const LABEL_PREFIXES: Record<ExclusionRuleKind, string> = {
 
 // How a rule reads in a list, like "Range 10.64.60.0/24": its kind, then its value as it was added.
 export function ruleLabel(rule: ExclusionRule): string {
-  return `${LABEL_PREFIXES[rule.kind]} ${rule.value}`
+  return `${RULE_KIND_LABELS[rule.kind]} ${rule.value}`
 }
 
 // The part of a device a rule looks at. Every device of the inventory has all of it.

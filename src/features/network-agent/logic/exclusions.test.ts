@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { ExclusionRule, NetworkAgentState } from '../types'
+import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 import { macVendorOf } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  EXCLUSION_RULE_KINDS, addExclusionRule, excludingRule, exclusionRuleProblem, macVendorChoices,
-  previewNewRule, removeExclusionRule, ruleLabel, ruleMatches, rulePreviews,
+  EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, excludingRule, exclusionRuleProblem,
+  macVendorChoices, previewNewRule, removeExclusionRule, ruleKey, ruleLabel, ruleMatches,
+  rulePreviews,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -85,6 +86,61 @@ test('refuses a rule already in the list', () => {
   expect(exclusionRuleProblem(s, 'range', '10.64.61.0/24')).toBeNull()
   // A problem of its own comes before the one about a repeat.
   expect(exclusionRuleProblem(s, 'hostname', '   ')).toBe('Enter part of a hostname')
+})
+
+// The type says a kind is one of the three, but a picker can hand over whatever it was holding.
+test.each<unknown>(['mac', 'Range', 'MAC-VENDOR', '', 'toString', '__proto__', undefined, null, 7])(
+  'a rule of kind %j is refused, because the kind is none of the three',
+  (kind) => {
+    const unknown = kind as ExclusionRuleKind
+    const s = addExclusionRule(discovered(), 'range', RANGE)
+
+    // Whatever the value is, even none: the kind is what is wrong, so that is what is said.
+    for (const value of ['Polycom', 'kiosk', RANGE, '', '  ']) {
+      expect(exclusionRuleProblem(s, unknown, value)).toBe('Choose a rule type')
+      expect(addExclusionRule(s, unknown, value)).toBe(s)
+      expect(previewNewRule(s, unknown, value)).toBeNull()
+    }
+
+    // Nothing was added, so the previews, which would throw on a rule of that kind, still work.
+    expect(rulePreviews(addExclusionRule(s, unknown, 'Polycom'))).toEqual(rulePreviews(s))
+    expect(rulePreviews(s).map(({ removes }) => removes)).toEqual([232])
+  },
+)
+
+test('two ways of writing one range are one rule', () => {
+  const again = 'This rule is already in the list'
+  const s = addExclusionRule(discovered(), 'range', RANGE)
+
+  // The host bits are dropped, so each of these is the same 256 addresses as 10.64.60.0/24.
+  for (const value of ['10.64.60.9/24', '10.64.60.255/24', ' 10.64.60.77/24\n']) {
+    expect(exclusionRuleProblem(s, 'range', value)).toBe(again)
+    expect(addExclusionRule(s, 'range', value)).toBe(s)
+    expect(previewNewRule(s, 'range', value)).toBeNull()
+  }
+  expect(ruleKey('range', '10.64.60.9/24')).toBe(ruleKey('range', RANGE))
+
+  // One address is the /32 around it, and nothing else is.
+  const one = addExclusionRule(discovered(), 'range', '10.10.24.164')
+  expect(exclusionRuleProblem(one, 'range', '10.10.24.164/32')).toBe(again)
+  expect(exclusionRuleProblem(one, 'range', '10.10.24.164/31')).toBeNull()
+
+  // Other addresses are another rule, whether they sit inside the range, around it or beside it.
+  expect(exclusionRuleProblem(s, 'range', '10.64.60.0/25')).toBeNull()
+  expect(exclusionRuleProblem(s, 'range', '10.64.60.0/23')).toBeNull()
+  expect(exclusionRuleProblem(s, 'range', '10.64.61.0/24')).toBeNull()
+  // And so is the same text under another kind.
+  expect(exclusionRuleProblem(s, 'hostname', RANGE)).toBeNull()
+})
+
+test('a range rule keeps its value as it was typed, whatever it is the same as', () => {
+  const typed = addExclusionRule(discovered(), 'range', ' 10.64.60.9/24 ')
+  expect(typed.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.64.60.9/24' }])
+  expect(ruleLabel(typed.review.rules[0])).toBe('Range 10.64.60.9/24')
+
+  // The rule is the range's, so the same range written another way is the rule already there.
+  expect(exclusionRuleProblem(typed, 'range', RANGE)).toBe('This rule is already in the list')
+  expect(rulePreviews(typed).map(({ removes }) => removes)).toEqual([232])
 })
 
 test('lists MAC vendors with counts', () => {
@@ -172,6 +228,18 @@ test('labels each kind of rule', () => {
   expect(ruleLabel(SUBNET)).toBe('Range 10.64.60.0/24')
   expect(ruleLabel(PHONES)).toBe('MAC vendor Polycom')
   expect(ruleLabel({ ...KIOSKS, value: '_printer' })).toBe('Hostname contains _printer')
+})
+
+test('names each kind of rule once, for the screen and for the labels', () => {
+  expect(RULE_KIND_LABELS).toEqual({
+    range: 'Range',
+    'mac-vendor': 'MAC vendor',
+    hostname: 'Hostname contains',
+  })
+  // A label is the name of the kind and then the value, so the two cannot drift apart.
+  for (const kind of EXCLUSION_RULE_KINDS) {
+    expect(ruleLabel({ id: 'rule-1', kind, value: 'x' })).toBe(`${RULE_KIND_LABELS[kind]} x`)
+  }
 })
 
 test('a rule matches a device by range, MAC vendor or hostname', () => {
