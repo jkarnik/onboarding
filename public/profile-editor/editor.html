@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <title>Kentik OID Selector &mdash; RUCKUS ICX 8200-48PF</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: monospace;
+      font-size: 13px;
+      background: #1a1a1a;
+      color: #d4d4d4;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    #header {
+      background: #252526;
+      border-bottom: 1px solid #3c3c3c;
+      padding: 10px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    #header h1 {
+      font-size: 14px;
+      color: #ccc;
+      font-weight: normal;
+    }
+
+    #header .device {
+      color: #569cd6;
+      font-size: 12px;
+    }
+
+    #search {
+      margin-left: auto;
+      padding: 4px 8px;
+      background: #3c3c3c;
+      border: 1px solid #555;
+      color: #d4d4d4;
+      font-family: monospace;
+      font-size: 12px;
+      width: 220px;
+      border-radius: 3px;
+    }
+
+    #search:focus {
+      outline: none;
+      border-color: #007acc;
+    }
+
+    #filters {
+      padding: 6px 16px;
+      background: #252526;
+      border-bottom: 1px solid #3c3c3c;
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    #filters label {
+      font-size: 12px;
+      color: #aaa;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    #filters label input {
+      cursor: pointer;
+    }
+
+    .count-badge {
+      background: #37373d;
+      color: #888;
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 10px;
+      margin-left: 4px;
+    }
+
+    #main {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    #tree-panel {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 0;
+    }
+
+    #selection-panel {
+      width: 340px;
+      border-left: 1px solid #3c3c3c;
+      background: #252526;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #selection-panel h2 {
+      padding: 10px 12px;
+      font-size: 12px;
+      color: #aaa;
+      border-bottom: 1px solid #3c3c3c;
+      font-weight: normal;
+    }
+
+    #selected-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 0;
+    }
+
+    #selected-list .sel-item {
+      padding: 6px 12px;
+      font-size: 12px;
+      color: #9cdcfe;
+      border-bottom: 1px solid #2a2a2a;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #selected-list .sel-item:hover {
+      background: #2a2d2e;
+    }
+
+    #selected-list .sel-remove {
+      color: #f66;
+      cursor: pointer;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    #selected-list .sel-oid {
+      color: #888;
+      font-size: 11px;
+    }
+
+    #sel-footer {
+      padding: 8px 12px;
+      border-top: 1px solid #3c3c3c;
+      display: flex;
+      gap: 6px;
+    }
+
+    #sel-footer button {
+      flex: 1;
+      padding: 5px 8px;
+      font-size: 11px;
+      font-family: monospace;
+      cursor: pointer;
+      border: 1px solid #555;
+      background: #37373d;
+      color: #d4d4d4;
+      border-radius: 3px;
+    }
+
+    #sel-footer button:hover {
+      background: #444;
+    }
+
+    #sel-footer button.primary {
+      background: #0e639c;
+      border-color: #007acc;
+      color: #fff;
+    }
+
+    #sel-footer button.primary:hover {
+      background: #1177bb;
+    }
+
+    .empty-sel {
+      padding: 24px 12px;
+      color: #555;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .mib-group {
+      margin-bottom: 2px;
+    }
+
+    .group-header {
+      padding: 5px 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ce9178;
+      font-size: 12px;
+      font-weight: bold;
+      user-select: none;
+    }
+
+    .group-header:hover {
+      background: #2a2d2e;
+    }
+
+    .chevron {
+      width: 12px;
+      color: #888;
+      transition: transform 0.15s;
+      display: inline-block;
+    }
+
+    .group-header.open .chevron,
+    .sub-header.open .chevron {
+      transform: rotate(90deg);
+    }
+
+    .group-children,
+    .sub-children {
+      display: none;
+    }
+
+    .group-children.open,
+    .sub-children.open {
+      display: block;
+    }
+
+    .sub-group {
+      margin-left: 16px;
+    }
+
+    .sub-header {
+      padding: 3px 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #4ec9b0;
+      font-size: 12px;
+      user-select: none;
+    }
+
+    .sub-header:hover {
+      background: #2a2d2e;
+    }
+
+    .sub-children {
+      margin-left: 16px;
+    }
+
+    .oid-row {
+      padding: 3px 16px 3px 32px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    .oid-row:hover {
+      background: #2a2d2e;
+    }
+
+    .oid-row.hidden {
+      display: none;
+    }
+
+    input[type=checkbox] {
+      cursor: pointer;
+      accent-color: #007acc;
+      flex-shrink: 0;
+    }
+
+    .oid-name {
+      color: #9cdcfe;
+      min-width: 260px;
+    }
+
+    .oid-name.deprecated {
+      color: #666;
+      text-decoration: line-through;
+    }
+
+    .oid-num {
+      color: #555;
+      font-size: 11px;
+      min-width: 180px;
+    }
+
+    .type-badge {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      font-weight: bold;
+      flex-shrink: 0;
+    }
+
+    .type-Counter32,
+    .type-Counter64 {
+      background: #5a1d1d;
+      color: #f48771;
+    }
+
+    .type-Gauge32 {
+      background: #1d3a1d;
+      color: #6a9f6a;
+    }
+
+    .type-Integer32,
+    .type-INTEGER {
+      background: #3a3a1d;
+      color: #dcdcaa;
+    }
+
+    .type-DisplayString,
+    .type-OCTET {
+      background: #1d2a3a;
+      color: #569cd6;
+    }
+
+    .type-TimeTicks {
+      background: #2a1d3a;
+      color: #c586c0;
+    }
+
+    .type-OID {
+      background: #1d3a35;
+      color: #4ec9b0;
+    }
+
+    .type-RowStatus,
+    .type-EntryStatus {
+      background: #3a1d2a;
+      color: #ce9178;
+    }
+
+    .type-BITS {
+      background: #2a2a2a;
+      color: #888;
+    }
+
+    .confirmed-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4caf50;
+      flex-shrink: 0;
+    }
+
+    .confirmed-dot.none {
+      background: transparent;
+      border: 1px solid #555;
+    }
+
+    .dot-legend {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+      font-size: 11px;
+      color: #888;
+    }
+
+    .dot-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .legend-sep {
+      color: #3c3c3c;
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .deprecated-tag {
+      font-size: 10px;
+      color: #f44336;
+      background: #3a1a1a;
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    .enum-tag {
+      font-size: 10px;
+      color: #4fc3f7;
+      background: #102a36;
+      padding: 1px 4px;
+      border-radius: 3px;
+      cursor: help;
+    }
+
+    .regex-tag {
+      font-size: 10px;
+      color: #ffb74d;
+      background: #3a2a10;
+      padding: 1px 4px;
+      border-radius: 3px;
+      cursor: help;
+    }
+
+    .desc {
+      color: #5a5a5a;
+      font-size: 11px;
+      max-width: 340px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .expand-btn {
+      color: #666;
+      font-size: 11px;
+      padding: 1px 6px;
+      cursor: pointer;
+      border: 1px solid #444;
+      border-radius: 3px;
+      background: none;
+    }
+
+    .expand-btn:hover {
+      color: #aaa;
+      border-color: #666;
+    }
+
+    .sel-section {
+      border-bottom: 1px solid #2a2a2a;
+    }
+
+    .sel-section-header {
+      padding: 5px 12px;
+      font-size: 10px;
+      font-weight: bold;
+      color: #569cd6;
+      letter-spacing: 0.5px;
+      background: #1e1e1e;
+      position: sticky;
+      top: 0;
+    }
+
+    .sel-section-header.tags { color: #c8952a; }
+    .sel-section-header.inherited { color: #4ec9b0; }
+
+    .sel-section-count {
+      color: #555;
+      font-weight: normal;
+      margin-left: 4px;
+    }
+
+    .sel-section-empty {
+      padding: 5px 12px;
+      color: #444;
+      font-size: 10px;
+      font-style: italic;
+    }
+
+    .sel-item-info {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .move-btn {
+      font-size: 10px;
+      padding: 2px 9px;
+      border-radius: 3px;
+      border: 1px solid #5a5a5a;
+      background: #3c3c3c;
+      color: #c8c8c8;
+      cursor: pointer;
+      flex-shrink: 0;
+      white-space: nowrap;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.06);
+      vertical-align: middle;
+    }
+
+    .move-btn:hover {
+      background: #4e4e4e;
+      border-color: #7a7a7a;
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.08);
+    }
+
+    .move-btn:active {
+      background: #2e2e2e;
+      box-shadow: inset 0 1px 3px rgba(0,0,0,0.5);
+    }
+
+    .tree-section-header {
+      padding: 5px 16px;
+      font-size: 10px;
+      font-weight: bold;
+      letter-spacing: 1px;
+      color: #569cd6;
+      background: #1e1e1e;
+      border-top: 1px solid #3c3c3c;
+      border-bottom: 1px solid #2a2a2a;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+
+    .tree-section-header.tags { color: #c8952a; }
+    .tree-section-header.inherited { color: #4ec9b0; }
+    .tree-section-header.available { color: #b083f0; }
+
+    .avail-cb { accent-color: #b083f0; }
+
+    .tree-section:first-child .tree-section-header { border-top: none; }
+
+    #selected-list .sel-item {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 3px;
+    }
+
+    .sel-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #selected-list .sel-item {
+      font-size: 12px;
+    }
+
+    #selected-list .sel-oid {
+      font-size: 11px;
+      color: #888;
+    }
+
+    .sel-item-extras {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding-bottom: 3px;
+    }
+
+    .sel-extra-label {
+      font-size: 11px;
+      color: #aaa;
+    }
+
+    .sel-extra-input {
+      font-size: 11px;
+      font-family: monospace;
+      background: #2d2d2d;
+      border: 1px solid #555;
+      color: #d4d4d4;
+      border-radius: 2px;
+      padding: 2px 5px;
+    }
+
+    .sel-extra-input[type=number] { width: 56px; }
+    .sel-extra-input[type=text]   { width: 120px; }
+
+    .sel-extra-input:focus {
+      outline: none;
+      border-color: #007acc;
+    }
+
+    .sel-extra-input::placeholder { color: #555; }
+
+    .sel-extra-input.invalid {
+      border-color: #f44336;
+      background: #2d1a1a;
+      color: #f48771;
+    }
+
+    .sel-extra-error {
+      font-size: 10px;
+      color: #f44336;
+      margin-left: 2px;
+    }
+
+    #custom-tags { padding: 8px 12px; border-bottom: 1px solid #3c3c3c; }
+    .ct-header { font-size: 10px; font-weight: bold; color: #c8952a; letter-spacing: 0.5px; margin-bottom: 6px; }
+    .ct-input-row { display: flex; gap: 6px; align-items: center; }
+    .ct-input { flex: 1; min-width: 0; font-size: 11px; font-family: monospace; background: #2d2d2d; border: 1px solid #555; color: #d4d4d4; border-radius: 2px; padding: 3px 5px; }
+    .ct-input:focus { outline: none; border-color: #007acc; }
+    .ct-input.invalid { border-color: #f44336; background: #2d1a1a; color: #f48771; }
+    .ct-input::placeholder { color: #555; }
+    .ct-add { flex-shrink: 0; width: 26px; height: 24px; font-size: 16px; line-height: 1; cursor: pointer; border: 1px solid #007acc; background: #0e639c; color: #fff; border-radius: 3px; }
+    .ct-add:disabled { background: #37373d; border-color: #555; color: #777; cursor: not-allowed; }
+    .ct-add:not(:disabled):hover { background: #1177bb; }
+    .ct-error { font-size: 10px; color: #f44336; margin-top: 3px; min-height: 12px; }
+    .ct-pair { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; font-size: 11px; color: #9cdcfe; }
+    .ct-pair-remove { color: #f66; cursor: pointer; font-size: 14px; line-height: 1; }
+  </style>
+</head>
+
+<body>
+  <div id="header">
+    <h1>Kentik OID Selector</h1>
+    <span class="device">RUCKUS ICX 8200-48PF &middot; sysObjectID: 1.3.6.1.4.1.1991.1.3.68.2.3</span>
+    <input id="search" type="text" placeholder="Search OIDs..." oninput="filterOids(this.value)">
+  </div>
+  <div id="filters">
+    <button class="expand-btn" id="toggle-expand-btn" onclick="toggleExpandAll()">Collapse All</button>
+    <label id="filter-confirmed"><input type="checkbox" id="chk-confirmed" onchange="reFilter()"> Confirmed in snmpwalk only</label>
+    <label><input type="checkbox" id="chk-hide-deprecated" checked onchange="reFilter()"> Hide deprecated</label>
+    <span id="visible-count" class="count-badge">0 shown</span>
+    <span class="legend-sep" id="dot-legend-sep">|</span>
+    <div class="dot-legend" id="dot-legend">
+      <span class="dot-legend-item"><span class="confirmed-dot"></span> seen in snmpwalk</span>
+      <span class="dot-legend-item"><span class="confirmed-dot none"></span> MIB-only, not in walk</span>
+    </div>
+  </div>
+  <div id="main">
+    <div id="tree-panel"></div>
+    <div id="selection-panel">
+      <h2>Selected OIDs <span id="sel-count" class="count-badge">0</span></h2>
+      <div id="custom-tags">
+        <div class="ct-header">ADDITIONAL TAGS</div>
+        <div class="ct-input-row">
+          <input id="ct-tag" class="ct-input" type="text" placeholder="Tag" oninput="validateCustomTag()">
+          <input id="ct-value" class="ct-input" type="text" placeholder="Value" oninput="validateCustomTag()">
+          <button id="ct-add" class="ct-add" title="Add tag/value pair" onclick="addCustomTag()" disabled>+</button>
+        </div>
+        <div id="ct-error" class="ct-error"></div>
+        <div id="ct-list"></div>
+      </div>
+      <div id="selected-list">
+        <div class="empty-sel">No OIDs selected.<br>Click checkboxes in the tree.</div>
+      </div>
+      <div id="sel-footer">
+        <button onclick="clearAll()">Clear All</button>
+        <button class="primary" onclick="saveSelections()">Save selections</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // The ONLY injected value. Schema per section:
+    //   { mib, group, table|null, table_name?, oids: [ { name, oid, type?, enum?, confirmed?, deprecated?, desc?, units?, display_hint?, syntax_range?, status?, confidence?, walk_octets?, suggested_role?, locked?, origin?, extends_profile?, auto_selected? } ] }
+    //   `enum` (when present) is the MIB-defined { "<label>": <int> } map; shown as a badge and carried into the saved selection.
+    //   `confirmed` (device OIDs only) is true if the walk saw the OID, false if it did not, and null when no walk ran.
+    //   `desc` is the full MIB description (one line with an ellipsis; the full text on hover). `status: 'obsolete'` shows OBSOLETE
+    //   instead of DEPRECATED, and `confidence: 'regex'` shows a REGEX badge. `units`, `display_hint`, `syntax_range`, `status`,
+    //   `confidence` and `walk_octets` (the octet count the walk shows for a MAC column) are carried into the saved selection.
+    // `table` is the table base OID (null for scalar groups); `table_name` is the bare
+    // MIB table object name (optional — derived from `group` if omitted).
+    // `origin`: 'extends' = inherited via an applied extends: profile (pre-checked);
+    //           'extends_available' = a considered-but-dropped base profile, offered in the
+    //               AVAILABLE EXTENDS section (full-profile opt-in, NOT pre-checked);
+    //           absent/'device' = a device-specific candidate.
+    // `auto_selected` (device OIDs only): true => Mode-1 auto-pick chose it; pre-check it.
+    let OID_DATA = [];
+
+    // True when a walk ran. A run with no walk records `confirmed: null` on every device row (an
+    // extends preview carries none), so then no row has a boolean `confirmed`.
+    const WALK_RAN = OID_DATA.some(sec => sec.oids.some(o => typeof o.confirmed === 'boolean'));
+
+    // oid string -> self-contained selection record (see metaFor): carries the
+    // structural fields (table base OID, table_name, type) so the saved JSON needs
+    // no separate inventory file to join against downstream.
+    const selected = new Map();
+
+    // Extends are whole-profile. profileOidMap holds each profile's OIDs (read-only
+    // previews); selectedProfiles is the set currently in extends: (initially the
+    // applied ones). Toggling a profile moves it between Inherited and Non-inherited.
+    const profileOidMap = new Map();    // profile -> [oid objs]
+    const selectedProfiles = new Set(); // profiles currently in extends:
+    const initialInherited = new Set(); // applied-at-load profiles (for Clear All reset)
+
+    const customTags = [];                                   // user-added static tag/value pairs
+    const CT_TAG_RE = /^[A-Za-z][A-Za-z0-9_]*$/;             // NR metric tag key
+    const CT_VALUE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._\-\/]*$/;  // safe static value (no : # quotes)
+
+    function validateCustomTag() {
+      const t = document.getElementById('ct-tag');
+      const v = document.getElementById('ct-value');
+      const err = document.getElementById('ct-error');
+      const addBtn = document.getElementById('ct-add');
+      const tv = t.value.trim(), vv = v.value.trim();
+      const tagOk = tv === '' || CT_TAG_RE.test(tv);
+      const valOk = vv === '' || CT_VALUE_RE.test(vv);
+      t.classList.toggle('invalid', tv !== '' && !tagOk);
+      v.classList.toggle('invalid', vv !== '' && !valOk);
+      let msg = '';
+      if (tv !== '' && !tagOk) msg = 'Tag: letters, digits, underscores; must start with a letter';
+      else if (vv !== '' && !valOk) msg = 'Value: alphanumerics and . _ - / (no colons or quotes)';
+      err.textContent = msg;
+      addBtn.disabled = !(tv && vv && tagOk && valOk);
+    }
+
+    function addCustomTag() {
+      const t = document.getElementById('ct-tag');
+      const v = document.getElementById('ct-value');
+      const tv = t.value.trim(), vv = v.value.trim();
+      if (!tv || !vv || !CT_TAG_RE.test(tv) || !CT_VALUE_RE.test(vv)) return;
+      customTags.push({ tag: tv, value: vv });
+      t.value = ''; v.value = '';
+      validateCustomTag();
+      renderCustomTags();
+    }
+
+    function removeCustomTag(i) {
+      customTags.splice(i, 1);
+      renderCustomTags();
+    }
+
+    function renderCustomTags() {
+      const list = document.getElementById('ct-list');
+      list.innerHTML = '';
+      customTags.forEach((p, i) => {
+        const row = document.createElement('div');
+        row.className = 'ct-pair';
+        const label = document.createElement('span');
+        label.textContent = p.tag + ' : ' + p.value;
+        const del = document.createElement('span');
+        del.className = 'ct-pair-remove';
+        del.title = 'Remove';
+        del.innerHTML = '&times;';
+        del.onclick = () => removeCustomTag(i);
+        row.append(label, del);
+        list.appendChild(row);
+      });
+    }
+
+    // Build the profile registry from OID_DATA once: every extends / extends_available
+    // OID belongs to its extends_profile. Applied (origin 'extends') profiles start
+    // selected (in extends:); available ones start unselected.
+    function initProfiles() {
+      OID_DATA.forEach(sec => sec.oids.forEach(o => {
+        if (o.origin === 'extends' || o.origin === 'extends_available') {
+          const p = o.extends_profile || '(unknown)';
+          if (!profileOidMap.has(p)) profileOidMap.set(p, []);
+          profileOidMap.get(p).push(o);
+          if (o.origin === 'extends') { selectedProfiles.add(p); initialInherited.add(p); }
+        }
+      }));
+    }
+
+    // Pre-check the Mode-1 auto-pick (Change B): device candidates flagged auto_selected
+    // land in `selected` with their suggested role, so Mode 3 starts from the auto-pick.
+    function initAutoSelected() {
+      OID_DATA.forEach(sec => sec.oids.forEach(o => {
+        if (o.origin !== 'extends' && o.origin !== 'extends_available' && o.auto_selected) {
+          selected.set(o.oid, metaFor(o, sec));
+        }
+      }));
+    }
+
+    // Tag values become New Relic metric key names: letters/digits/underscores, must start with a letter.
+    const TAG_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+    function esc(s) { return String(s == null ? '' : s); }
+
+    // Bare MIB table object name from a section: explicit table_name, else the
+    // group label with any " — Human Suffix" stripped ("ifXTable — HC Counters" -> "ifXTable").
+    function deriveTableName(section) {
+      if (section.table_name) return section.table_name;
+      const g = section.group || section.mib || '';
+      return g.split(/\s+[—–-]\s+/)[0].trim();
+    }
+
+    // Build the self-contained selection record for an OID. Embeds the structural
+    // fields (table base OID, table name) so the downstream YAML generator needs
+    // no separate inventory file to join against. It also carries the MIB facts the
+    // generator reads (units, display_hint, syntax_range, status, confidence, walk_octets), so a
+    // save from this page gets the same conversions and notes as Auto mode. A row
+    // from an older index lacks them and saves null.
+    function metaFor(oid, section, role) {
+      return {
+        name: oid.name,
+        oid: oid.oid,
+        mib: section.mib,
+        category: section.group || section.mib,
+        table: section.table || null,
+        table_name: section.table ? deriveTableName(section) : null,
+        type: oid.type || null,
+        enum: oid.enum || null,
+        units: oid.units || null,
+        display_hint: oid.display_hint || null,
+        syntax_range: oid.syntax_range || null,
+        status: oid.status || null,
+        confidence: oid.confidence || null,
+        walk_octets: oid.walk_octets || null,
+        role: role || oid.suggested_role || 'metric',
+        locked: oid.locked || false,
+        origin: oid.origin === 'extends' ? 'extends'
+              : oid.origin === 'extends_available' ? 'extends_available'
+              : 'device',
+        extends_profile: oid.extends_profile || null
+      };
+    }
+
+    // Device rows split into metric/tag candidates. Extends render from the profile
+    // registry (renderProfileGroups), not from these buckets.
+    function bucketSections() {
+      const met = [], tag = [];
+      OID_DATA.forEach(sec => {
+        const m = [], t = [];
+        sec.oids.forEach(o => {
+          if (o.origin === 'extends' || o.origin === 'extends_available') return;
+          if ((o.suggested_role || 'metric') === 'metric_tag') t.push(o); else m.push(o);
+        });
+        if (m.length) met.push(Object.assign({}, sec, { oids: m }));
+        if (t.length) tag.push(Object.assign({}, sec, { oids: t }));
+      });
+      return { met, tag };
+    }
+
+    function buildTree() {
+      const panel = document.getElementById('tree-panel');
+      panel.innerHTML = '';
+
+      // Renders a flat list of sections (already filtered by role) into MIB groups.
+      function renderMibGroups(sections) {
+        const frag = document.createDocumentFragment();
+        const byMib = {};
+        sections.forEach(sec => { (byMib[sec.mib] = byMib[sec.mib] || []).push(sec); });
+
+        Object.entries(byMib).forEach(([mib, mibSections]) => {
+          const mibEl = document.createElement('div');
+          mibEl.className = 'mib-group';
+
+          const children = document.createElement('div');
+          children.className = 'group-children open';
+
+          const hdr = document.createElement('div');
+          hdr.className = 'group-header open';
+          const total = mibSections.reduce((a, s) => a + s.oids.length, 0);
+          const grpCb = document.createElement('input');
+          grpCb.type = 'checkbox';
+          grpCb.className = 'grp-cb';
+          grpCb.title = 'Select all visible in ' + mib;
+          grpCb.onclick = e => e.stopPropagation();
+          grpCb.onchange = () => { setScope(children, grpCb.checked); };
+          const chev = document.createElement('span');
+          chev.className = 'chevron'; chev.innerHTML = '&#9656;';
+          const lbl = document.createElement('span');
+          lbl.innerHTML = esc(mib) + ' <span class="count-badge">' + total + '</span>';
+          hdr.append(grpCb, chev, lbl);
+          hdr.onclick = () => toggleOpen(hdr, children);
+
+          mibSections.forEach(section => {
+            const category = section.group || section.mib;
+            const sub = document.createElement('div');
+            sub.className = 'sub-group';
+
+            const subChildren = document.createElement('div');
+            subChildren.className = 'sub-children open';
+
+            const subHdr = document.createElement('div');
+            subHdr.className = 'sub-header open';
+            const subCb = document.createElement('input');
+            subCb.type = 'checkbox';
+            subCb.className = 'sub-cb';
+            subCb.title = 'Select all visible in ' + category;
+            subCb.onclick = e => e.stopPropagation();
+            subCb.onchange = () => { setScope(subChildren, subCb.checked); };
+            const subChev = document.createElement('span');
+            subChev.className = 'chevron'; subChev.innerHTML = '&#9656;';
+            const subLbl = document.createElement('span');
+            subLbl.innerHTML = esc(section.group || '') +
+              ' <span style="color:#555;font-size:11px;margin-left:4px;">' + esc(section.table || '') + '</span>';
+            subHdr.append(subCb, subChev, subLbl);
+            subHdr.onclick = () => toggleOpen(subHdr, subChildren);
+
+            section.oids.forEach(oid => {
+              const row = document.createElement('div');
+              row.className = 'oid-row';
+              row.dataset.name = (oid.name || '').toLowerCase();
+              row.dataset.oid = oid.oid;
+              row.dataset.confirmed = oid.confirmed ? '1' : '0';
+              row.dataset.deprecated = oid.deprecated ? '1' : '0';
+              row._meta = metaFor(oid, section);
+
+              const cb = document.createElement('input');
+              cb.type = 'checkbox';
+              cb.className = 'oid-checkbox';
+              cb.checked = selected.has(oid.oid);
+              cb.onclick = e => { e.stopPropagation(); handleToggle(oid, section, cb); };
+
+              const dot = document.createElement('span');
+              dot.className = 'confirmed-dot' + (oid.confirmed ? '' : ' none');
+              if (oid.confirmed) dot.title = 'Confirmed in snmpwalk';
+
+              const nameEl = document.createElement('span');
+              nameEl.className = 'oid-name' + (oid.deprecated ? ' deprecated' : '');
+              nameEl.textContent = oid.name;
+
+              const oidEl = document.createElement('span');
+              oidEl.className = 'oid-num';
+              oidEl.textContent = oid.oid;
+
+              // With no walk the dot would read "not in walk" on every row, so the row leaves it out.
+              row.append(cb, ...(WALK_RAN ? [dot] : []), nameEl, oidEl);
+
+              if (oid.type) {
+                const typeEl = document.createElement('span');
+                const typeKey = String(oid.type).replace(/\s/g, '').replace('STRING', 'DisplayString');
+                typeEl.className = 'type-badge type-' + typeKey;
+                typeEl.textContent = oid.type;
+                row.append(typeEl);
+              }
+              if (oid.enum && typeof oid.enum === 'object' && Object.keys(oid.enum).length) {
+                const enumEl = document.createElement('span');
+                enumEl.className = 'enum-tag';
+                const labels = Object.keys(oid.enum);
+                enumEl.textContent = 'enum: ' + labels.slice(0, 4).join('/') + (labels.length > 4 ? '/…' : '');
+                enumEl.title = labels.map(k => k + '=' + oid.enum[k]).join(', ');
+                row.append(enumEl);
+              }
+              if (oid.deprecated) {
+                // The reader flags obsolete objects deprecated too, so the Hide deprecated
+                // filter (row.dataset.deprecated) covers both. Only the label tells them apart.
+                const depEl = document.createElement('span');
+                depEl.className = 'deprecated-tag';
+                depEl.textContent = oid.status === 'obsolete' ? 'OBSOLETE' : 'DEPRECATED';
+                row.append(depEl);
+              }
+              if (oid.confidence === 'regex') {
+                const regexEl = document.createElement('span');
+                regexEl.className = 'regex-tag';
+                regexEl.textContent = 'REGEX';
+                regexEl.title = 'Regex-recovered OID: read from the MIB text by pattern matching, not by the MIB parser. Verify it against the walk.';
+                row.append(regexEl);
+              }
+              if (oid.desc) {
+                const descEl = document.createElement('span');
+                descEl.className = 'desc';
+                descEl.textContent = oid.desc;
+                descEl.title = oid.desc;
+                row.append(descEl);
+              }
+
+              row.onclick = () => { cb.checked = !cb.checked; handleToggle(oid, section, cb); };
+              subChildren.appendChild(row);
+            });
+
+            sub.append(subHdr, subChildren);
+            children.appendChild(sub);
+          });
+
+          mibEl.append(hdr, children);
+          frag.appendChild(mibEl);
+        });
+
+        return frag;
+      }
+
+      // EXTENDS render: one checkbox PER PROFILE (whole-profile, no per-OID selection).
+      // Child OID rows are read-only previews. Checking/unchecking toggles the profile's
+      // membership in extends:, moving it between the Inherited and Non-inherited sections.
+      function renderProfileGroups(profiles) {
+        const frag = document.createDocumentFragment();
+        profiles.forEach(profile => {
+          const oids = profileOidMap.get(profile) || [];
+          const grpEl = document.createElement('div');
+          grpEl.className = 'mib-group';
+
+          const children = document.createElement('div');
+          children.className = 'group-children avail-children open';
+
+          const hdr = document.createElement('div');
+          hdr.className = 'group-header open';
+          const inSet = selectedProfiles.has(profile);
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.className = 'avail-cb';
+          cb.checked = inSet;
+          cb.title = (inSet ? 'Uncheck to drop the whole ' + profile + ' profile from extends:'
+                            : 'Check to add the whole ' + profile + ' profile to extends:');
+          cb.onclick = e => e.stopPropagation();
+          cb.onchange = () => {
+            if (cb.checked) selectedProfiles.add(profile); else selectedProfiles.delete(profile);
+            buildTree(); renderSelected();
+          };
+          const chev = document.createElement('span');
+          chev.className = 'chevron'; chev.innerHTML = '&#9656;';
+          const lbl = document.createElement('span');
+          lbl.innerHTML = esc(profile) + ' <span class="count-badge">' + oids.length + ' OIDs</span>' +
+            ' <span style="color:#777;font-weight:normal;">— whole profile</span>';
+          hdr.append(cb, chev, lbl);
+          hdr.onclick = () => toggleOpen(hdr, children);
+
+          oids.forEach(oid => {
+            const row = document.createElement('div');
+            row.className = 'oid-row';
+            row.dataset.name = (oid.name || '').toLowerCase();
+            row.dataset.oid = oid.oid;
+            row.dataset.confirmed = '0';
+            row.dataset.deprecated = oid.deprecated ? '1' : '0';
+
+            const spacer = document.createElement('span');
+            spacer.style.cssText = 'width:13px;flex-shrink:0;';
+            const nameEl = document.createElement('span');
+            nameEl.className = 'oid-name';
+            nameEl.textContent = oid.name;
+            const oidEl = document.createElement('span');
+            oidEl.className = 'oid-num';
+            oidEl.textContent = oid.oid;
+            row.append(spacer, nameEl, oidEl);
+
+            if (oid.type) {
+              const typeEl = document.createElement('span');
+              const typeKey = String(oid.type).replace(/\s/g, '').replace('STRING', 'DisplayString');
+              typeEl.className = 'type-badge type-' + typeKey;
+              typeEl.textContent = oid.type;
+              row.append(typeEl);
+            }
+            if (oid.enum && typeof oid.enum === 'object' && Object.keys(oid.enum).length) {
+              const enumEl = document.createElement('span');
+              enumEl.className = 'enum-tag';
+              const labels = Object.keys(oid.enum);
+              enumEl.textContent = 'enum: ' + labels.slice(0, 4).join('/') + (labels.length > 4 ? '/…' : '');
+              enumEl.title = labels.map(k => k + '=' + oid.enum[k]).join(', ');
+              row.append(enumEl);
+            }
+            children.appendChild(row);
+          });
+
+          grpEl.append(hdr, children);
+          frag.appendChild(grpEl);
+        });
+
+        return frag;
+      }
+
+      const { met, tag } = bucketSections();
+      // One EXTENDS section listing every profile (applied ones first, by registry
+      // order). The per-profile checkbox conveys membership: checked = in extends:.
+      const allProfiles = [...profileOidMap.keys()];
+      [['EXTENDS — whole profiles (checked = in extends:)', allProfiles, 'inherited', renderProfileGroups],
+       ['METRICS', met, '', renderMibGroups],
+       ['TAGS', tag, 'tags', renderMibGroups]].forEach(([label, data, cls, renderer]) => {
+        if (!data.length) return;
+        const secEl = document.createElement('div');
+        secEl.className = 'tree-section';
+        const secHdr = document.createElement('div');
+        secHdr.className = 'tree-section-header' + (cls ? ' ' + cls : '');
+        secHdr.textContent = label;
+        secEl.appendChild(secHdr);
+        secEl.appendChild(renderer(data));
+        panel.appendChild(secEl);
+      });
+      refreshHeaderStates();
+    }
+
+    function toggleOpen(hdr, body) {
+      hdr.classList.toggle('open');
+      body.classList.toggle('open');
+    }
+
+    // Select/deselect every NON-hidden device oid checkbox within a scope element.
+    // (Extends rows have no per-OID checkboxes, so scope toggles only touch device OIDs.)
+    function setScope(scopeEl, checked) {
+      const rows = [...scopeEl.querySelectorAll('.oid-row')].filter(r => !r.classList.contains('hidden'));
+      rows.forEach(r => { const o = r._meta; if (!o) return; if (checked) selected.set(o.oid, o); else selected.delete(o.oid); });
+      buildTree(); renderSelected();
+    }
+
+    function handleToggle(oid, section, cb) {
+      if (cb.checked) {
+        const ex = selected.get(oid.oid);
+        selected.set(oid.oid, metaFor(oid, section, ex ? ex.role : undefined));
+      } else {
+        selected.delete(oid.oid);
+      }
+      buildTree(); renderSelected();
+    }
+
+    // Reflect partial/full selection on group + sub-group checkboxes (indeterminate state).
+    function refreshHeaderStates() {
+      document.querySelectorAll('.sub-children, .group-children').forEach(scope => {
+        if (scope.classList.contains('avail-children')) return;   // read-only, profile-level cb only
+        const rows = [...scope.querySelectorAll('.oid-row')].filter(r => !r.classList.contains('hidden'));
+        const cbs = rows.map(r => r.querySelector('.oid-checkbox')).filter(Boolean);
+        const total = cbs.length;
+        const on = cbs.filter(c => c.checked).length;
+        const header = scope.previousElementSibling;
+        const hdrCb = header && header.querySelector('input[type=checkbox]');
+        if (!hdrCb) return;
+        hdrCb.checked = total > 0 && on === total;
+        hdrCb.indeterminate = on > 0 && on < total;
+      });
+    }
+
+    function makeSelItem(meta) {
+      const item = document.createElement('div');
+      item.className = 'sel-item';
+
+      // Top row: name/OID info  +  [convert button]  [remove button]
+      const top = document.createElement('div');
+      top.className = 'sel-item-top';
+
+      const info = document.createElement('div');
+      info.className = 'sel-item-info';
+      info.innerHTML = '<div>' + esc(meta.name) + '</div><div class="sel-oid">' + esc(meta.oid) + '</div>';
+
+      const controls = document.createElement('div');
+      controls.style.cssText = 'display:flex;align-items:center;gap:6px;flex-shrink:0;';
+      if (!meta.locked) {
+        const target = meta.role === 'metric_tag' ? 'metric' : 'metric_tag';
+        const moveBtn = document.createElement('button');
+        moveBtn.className = 'move-btn';
+        moveBtn.textContent = meta.role === 'metric_tag' ? 'Convert OID to Metric' : 'Convert OID to Tag';
+        moveBtn.onclick = e => { e.stopPropagation(); moveOid(meta.oid, target); };
+        controls.appendChild(moveBtn);
+      }
+      const removeBtn = document.createElement('span');
+      removeBtn.className = 'sel-remove';
+      removeBtn.title = 'Remove';
+      removeBtn.innerHTML = '&times;';
+      removeBtn.onclick = () => removeSelected(meta.oid);
+      controls.appendChild(removeBtn);
+
+      top.append(info, controls);
+      item.appendChild(top);
+
+      // Extras row: optional poll_time_sec and tag overrides (metrics only)
+      if (meta.role === 'metric') {
+        const extras = document.createElement('div');
+        extras.className = 'sel-item-extras';
+
+        const pollLabel = document.createElement('span');
+        pollLabel.className = 'sel-extra-label';
+        pollLabel.textContent = 'Polling Interval:';
+        const pollInput = document.createElement('input');
+        pollInput.className = 'sel-extra-input';
+        pollInput.type = 'number';
+        pollInput.placeholder = 'default';
+        pollInput.min = '1';
+        pollInput.title = 'Override poll_time_sec for this OID (seconds)';
+        if (meta.poll_time_sec != null) pollInput.value = meta.poll_time_sec;
+        pollInput.oninput = () => {
+          const v = parseInt(pollInput.value, 10);
+          if (pollInput.value.trim() !== '' && !isNaN(v) && v > 0) meta.poll_time_sec = v;
+          else delete meta.poll_time_sec;
+        };
+        pollInput.onclick = e => e.stopPropagation();
+
+        const tagLabel = document.createElement('span');
+        tagLabel.className = 'sel-extra-label';
+        tagLabel.textContent = 'Tag:';
+        const tagInput = document.createElement('input');
+        tagInput.className = 'sel-extra-input';
+        tagInput.type = 'text';
+        tagInput.placeholder = 'NR rename label';
+        tagInput.title = 'Optional tag: label in emitted YAML (renames metric in New Relic)';
+        if (meta.tag) tagInput.value = meta.tag;
+        const tagError = document.createElement('span');
+        tagError.className = 'sel-extra-error';
+        tagInput.oninput = () => {
+          const v = tagInput.value.trim();
+          if (!v) {
+            delete meta.tag;
+            tagInput.classList.remove('invalid');
+            tagError.textContent = '';
+          } else if (TAG_RE.test(v)) {
+            meta.tag = v;
+            tagInput.classList.remove('invalid');
+            tagError.textContent = '';
+          } else {
+            delete meta.tag;
+            tagInput.classList.add('invalid');
+            tagError.textContent = 'letters, digits, underscores only; must start with a letter';
+          }
+        };
+        tagInput.onclick = e => e.stopPropagation();
+
+        extras.append(pollLabel, pollInput, tagLabel, tagInput, tagError);
+        item.appendChild(extras);
+      }
+
+      return item;
+    }
+
+    function moveOid(oidStr, targetRole) {
+      const meta = selected.get(oidStr);
+      if (!meta || meta.locked) return;
+      meta.role = targetRole;
+      renderSelected();
+    }
+
+    function renderSelected() {
+      const list = document.getElementById('selected-list');
+      document.getElementById('sel-count').textContent = selected.size;
+      list.innerHTML = '';
+      if (selected.size === 0) {
+        list.innerHTML = '<div class="empty-sel">No OIDs selected.<br>Click checkboxes in the tree.</div>';
+        return;
+      }
+      const vals = [...selected.values()];
+      const metrics = vals.filter(m => m.role === 'metric');
+      const tags = vals.filter(m => m.role === 'metric_tag');
+
+      function makeSection(label, items, cls) {
+        const section = document.createElement('div');
+        section.className = 'sel-section';
+        const hdr = document.createElement('div');
+        hdr.className = 'sel-section-header' + (cls ? ' ' + cls : '');
+        hdr.innerHTML = label + ' <span class="sel-section-count">' + items.length + '</span>';
+        section.appendChild(hdr);
+        if (items.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'sel-section-empty';
+          empty.textContent = 'None';
+          section.appendChild(empty);
+        } else {
+          items.forEach(meta => section.appendChild(makeSelItem(meta)));
+        }
+        return section;
+      }
+
+      list.appendChild(makeSection('METRICS', metrics, ''));
+      list.appendChild(makeSection('TAGS', tags, 'tags'));
+    }
+
+    function removeSelected(oidStr) {
+      selected.delete(oidStr);
+      document.querySelectorAll('.oid-row').forEach(row => {
+        if (row.dataset.oid === oidStr) row.querySelector('.oid-checkbox').checked = false;
+      });
+      buildTree();
+      renderSelected();
+      refreshHeaderStates();
+    }
+
+    function clearAll() {
+      selected.clear();
+      selectedProfiles.clear();
+      initialInherited.forEach(p => selectedProfiles.add(p));   // reset extends to the applied set
+      document.querySelectorAll('.oid-checkbox').forEach(cb => cb.checked = false);
+      buildTree();
+      renderSelected();
+      refreshHeaderStates();
+    }
+
+    function reFilter() { filterOids(document.getElementById('search').value); }
+
+    function filterOids(q) {
+      const confirmedOnly = document.getElementById('chk-confirmed').checked;
+      const hideDeprecated = document.getElementById('chk-hide-deprecated').checked;
+      const lower = q.toLowerCase();
+      let visible = 0;
+      document.querySelectorAll('.oid-row').forEach(row => {
+        const nameMatch = row.dataset.name.includes(lower) || row.dataset.oid.includes(lower);
+        const confOk = !confirmedOnly || row.dataset.confirmed === '1';
+        const depOk = !hideDeprecated || row.dataset.deprecated === '0';
+        const show = nameMatch && confOk && depOk;
+        row.classList.toggle('hidden', !show);
+        if (show) visible++;
+      });
+      document.getElementById('visible-count').textContent = visible + ' shown';
+      refreshHeaderStates();
+    }
+
+    let allExpanded = true;
+    function toggleExpandAll() {
+      const btn = document.getElementById('toggle-expand-btn');
+      const open = !allExpanded;
+      document.querySelectorAll('.group-header, .sub-header').forEach(h => h.classList.toggle('open', open));
+      document.querySelectorAll('.group-children, .sub-children').forEach(c => c.classList.toggle('open', open));
+      btn.textContent = open ? 'Collapse All' : 'Expand All';
+      allExpanded = open;
+    }
+
+    function saveSelections() {
+      if (selected.size === 0 && selectedProfiles.size === 0) { alert('Nothing selected.'); return; }
+      const invalidTags = [...document.querySelectorAll('.sel-extra-input.invalid')];
+      if (invalidTags.length > 0) {
+        alert('Fix invalid tag values (highlighted in red) before saving.');
+        invalidTags[0].focus();
+        return;
+      }
+      const deviceOut = [...selected.values()]
+        .filter(m => m.origin !== 'extends' && m.origin !== 'extends_available')
+        .map(m => Object.assign({}, m, { selected: true }));
+      const payload = {
+        version: 1,
+        generated_at: new Date().toISOString(),
+        device: "RUCKUS ICX 8200-48PF",
+        sys_object_id: "1.3.6.1.4.1.1991.1.3.68.2.3",
+        selected_oids: deviceOut,
+        extends: [...selectedProfiles],
+        static_tags: customTags.slice()
+      };
+      const jsonStr = JSON.stringify(payload, null, 2)
+        .replace(/[-￿]/g, ch => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'oid-selections.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      const btn = document.querySelector('#sel-footer .primary');
+      const orig = btn.textContent;
+      btn.textContent = 'Saved!';
+      setTimeout(() => btn.textContent = orig, 1500);
+    }
+
+    // With no walk, also hide the filter and the legend: checked, the filter would hide every row.
+    // style.display, not the hidden attribute: the CSS display rules on #filters label and
+    // .dot-legend would beat the attribute.
+    if (!WALK_RAN) ['filter-confirmed', 'dot-legend-sep', 'dot-legend'].forEach(id => { document.getElementById(id).style.display = 'none'; });
+
+    initProfiles();
+    initAutoSelected();
+    buildTree();
+    filterOids('');
+  </script>
+</body>
+
+</html>
