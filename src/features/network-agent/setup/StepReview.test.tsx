@@ -185,7 +185,9 @@ test("keeps each tab's work while another tab is open", async () => {
 
   // Flow: open the interfaces of another router's card.
   await user.click(tab('Flow'))
-  await user.click(within(card(ROUTER)).getByRole('button', { name: 'Show interfaces' }))
+  await user.click(
+    within(card(ROUTER)).getByRole('button', { name: `Show interfaces for ${ROUTER}` }),
+  )
   expect(interfaces()).toBeInTheDocument()
 
   // With Devices out of view its search is still in the page, still holding the text.
@@ -200,7 +202,9 @@ test("keeps each tab's work while another tab is open", async () => {
   await user.click(tab('Flow'))
 
   expect(interfaces()).toBeInTheDocument()
-  expect(within(card(ROUTER)).getByRole('button', { name: 'Hide interfaces' })).toBeInTheDocument()
+  expect(
+    within(card(ROUTER)).getByRole('button', { name: `Hide interfaces for ${ROUTER}` }),
+  ).toBeInTheDocument()
 })
 
 test('falls back to Devices when flow is turned off with Flow open', async () => {

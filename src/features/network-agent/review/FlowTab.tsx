@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
@@ -7,15 +7,17 @@ import {
   deviceFlowState, flowDevices, flowIngest, flowSavingLine, formatIngest, interfaceKept,
   setDeviceKept, setInterfaceKept,
 } from '../logic/flowSources'
-import type { FlowDevice, FlowInterface } from '../logic/flowSources'
+import type { FlowDevice, FlowDeviceState, FlowInterface } from '../logic/flowSources'
 import { listeners } from '../logic/monitor'
 import { formatCount } from '../logic/targets'
+import type { NetworkAgentState } from '../types'
 
 // Step 4's Flow tab: the flow senders discovery matched to devices, a box to keep or drop the flow
 // of each device and of each of its interfaces, and the ingest a month that dropping the rest at
 // the edge saves. The flow senders, their interfaces, every figure and the saving line come from
 // the logic. The choices are saved with the demo, so they are there after a reload. Which cards
-// have their interfaces showing is not saved, and is gone when the tab leaves the screen.
+// have their interfaces showing is not saved: an open card stays open for as long as the tab stays
+// mounted, and a reload closes it.
 
 const NOTHING = 'No flow senders found.'
 
@@ -29,20 +31,27 @@ const KEPT: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', fontSiz
 
 // A card narrower than this would squeeze its values into dots, so the list scrolls sideways
 // instead, as the table of devices does.
-const CARD_MIN_WIDTH = 960
+const CARD_MIN_WIDTH = 980
 
 const CARDS: CSSProperties = { display: 'grid', rowGap: 8, overflowX: 'auto' }
 
+// The card sets no font size of its own. Its words are 13px, set on each of them, because the
+// button in it takes the size of whatever it sits in, and a button is the page's size everywhere
+// else.
 const CARD: CSSProperties = {
-  minWidth: CARD_MIN_WIDTH, padding: '10px 12px', fontSize: 13,
+  minWidth: CARD_MIN_WIDTH, padding: '10px 12px',
   background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
 // The columns of a card's first line: the box with its label, the hostname, the IP, the vendor and
 // model, how many interfaces and how much flow, and the button. A column shrinks before it pushes
-// the next one over. Each interface under it is a line of the same columns, so its name stands
-// under the hostname, its role under the IP and its volume under the card's.
-const COLUMNS = '100px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.6fr) 150px'
+// the next one over, but the hostname, the IP and the volume keep the room their longest values
+// need, the volume 288px for a line like "6 interfaces · 442 GB of 478 GB a month kept". On a
+// narrow card the vendor and model gives way first. The button is the page's size and has 156px.
+// Each interface under it is a line of the same columns, so its name stands under the hostname, its
+// role under the IP and its volume under the card's.
+const COLUMNS =
+  '100px minmax(150px, 1.3fr) minmax(86px, 0.7fr) minmax(0, 1.5fr) minmax(288px, 2.2fr) 156px'
 const VOLUME_COLUMN = 5
 
 const LINE: CSSProperties = {
@@ -55,8 +64,11 @@ const QUIET: CSSProperties = { color: 'var(--muted)' }
 
 // A value is one line. What does not fit ends in an ellipsis; the title has all of it.
 const VALUE: CSSProperties = {
-  minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
+  minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', fontSize: 13,
 }
+
+// The device's box with its label, the label as small as the other words of the card.
+const KEEP_BOX: CSSProperties = { display: 'flex', fontSize: 13 }
 
 const HOSTNAME: CSSProperties = { ...VALUE, fontWeight: 600 }
 
@@ -91,39 +103,70 @@ function InterfaceRow({
   )
 }
 
+// What a card says of the flow its device sends: how many interfaces, and how much flow a month.
+// Once some of them are dropped it says how much of that is kept, and with all of them dropped,
+// that all of it is. An amount is written as the saving line writes one.
+function sendsLine(
+  state: NetworkAgentState,
+  device: Readonly<FlowDevice>,
+  flow: FlowDeviceState,
+): string {
+  const interfaces = `${device.interfaces.length} interfaces`
+  const total = formatIngest(device.monthlyGb)
+  if (flow === 'kept') return `${interfaces} · ${total} a month`
+  if (flow === 'dropped') return `${interfaces} · all ${total} a month dropped`
+  const keptGb = device.interfaces.reduce(
+    (gb, { id, monthlyGb }) => (interfaceKept(state, id) ? gb + monthlyGb : gb),
+    0,
+  )
+  return `${interfaces} · ${formatIngest(keptGb)} of ${total} a month kept`
+}
+
 // One flow sender: a box that keeps or drops the flow of all its interfaces, shown partly checked
-// while only some are dropped, then who it is, the flow it sends in a month and a button that
+// while only some are dropped, then who it is, the flow it sends in a month, and a button that
 // shows or hides its interfaces. A partly checked box is not checked, so a click on it checks it
 // and keeps all of them. The card is a group named for the device, so a screen reader says which
-// of the many boxes called "Keep flow" is in hand. It reads its choices from the saved demo and
-// holds only whether its interfaces are showing.
+// of the many boxes called "Keep flow" is in hand. The button is named for the device too, as every
+// card has one: it says "Show interfaces" or "Hide interfaces", whether the rows are showing, and
+// which list the rows are. The card reads its choices from the saved demo and holds only whether
+// its interfaces are showing.
 function DeviceCard({ device }: { device: Readonly<FlowDevice> }) {
   const state = useNetworkAgent()
   const [open, setOpen] = useState(false)
+  const rowsId = useId()
   const flow = deviceFlowState(state, device)
-  const volume = formatIngest(device.monthlyGb)
-  const sends = `${device.interfaces.length} interfaces · ${volume} a month`
+  const sends = sendsLine(state, device, flow)
+  const toggle = open ? 'Hide interfaces' : 'Show interfaces'
   return (
     <div role="group" aria-label={device.hostname} style={CARD}>
       <div style={flow === 'dropped' ? { ...LINE, ...QUIET } : LINE}>
-        <Checkbox
-          label="Keep flow"
-          checked={flow === 'kept'}
-          indeterminate={flow === 'partly'}
-          onChange={(on) => updateState((s) => setDeviceKept(s, device.deviceId, on))}
-        />
+        <span style={KEEP_BOX}>
+          <Checkbox
+            label="Keep flow"
+            checked={flow === 'kept'}
+            indeterminate={flow === 'partly'}
+            onChange={(on) => updateState((s) => setDeviceKept(s, device.deviceId, on))}
+          />
+        </span>
         <span style={HOSTNAME} title={device.hostname}>{device.hostname}</span>
         <span style={VALUE} title={device.ip}>{device.ip}</span>
         <span style={VALUE} title={device.vendorModel}>{device.vendorModel}</span>
         <span style={VALUE} title={sends}>{sends}</span>
         <div style={TOGGLE}>
-          <Button type="button" variant="ghost" onClick={() => setOpen((was) => !was)}>
-            {open ? 'Hide interfaces' : 'Show interfaces'}
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label={`${toggle} for ${device.hostname}`}
+            aria-expanded={open}
+            aria-controls={rowsId}
+            onClick={() => setOpen((was) => !was)}
+          >
+            {toggle}
           </Button>
         </div>
       </div>
       {open && (
-        <ul aria-label={`Interfaces of ${device.hostname}`} style={INTERFACES}>
+        <ul id={rowsId} aria-label={`Interfaces of ${device.hostname}`} style={INTERFACES}>
           {device.interfaces.map((iface) => (
             <InterfaceRow
               key={iface.id}

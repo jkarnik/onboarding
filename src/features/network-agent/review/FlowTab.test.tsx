@@ -1,12 +1,16 @@
 import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
+import { setMonitorMode, settingOf } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { addExclusionRule, rulePreviews } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import {
+  fillSampleMonitor, listeners, setFlow, setSyslog, setTargetsText,
+} from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { FlowTab } from './FlowTab'
 
@@ -14,6 +18,8 @@ beforeEach(() => localStorage.clear())
 
 const ROUTER = 'NY-NYC-HQ01-RTR1'
 const NEXT_ROUTER = 'NY-NYC-HQ01-RTR2'
+// A store's router sends a fifth of the HQ's flow, so its volume is in GB: 478 a month.
+const STORE_ROUTER = 'TX-DAL-STR405-RTR1'
 const GUEST_WIFI = 'GigabitEthernet0/0/5'
 const SAVES = 'Dropping these at the edge saves about'
 
@@ -45,8 +51,15 @@ const deviceBox = (hostname: string) =>
   within(card(hostname)).getByRole('checkbox', { name: 'Keep flow' })
 const interfaceBox = (hostname: string, name: string) =>
   within(card(hostname)).getByRole('checkbox', { name: `Keep flow from ${name} on ${hostname}` })
+// The button that shows a card's interfaces says "Show interfaces", and "Hide interfaces" once they
+// are showing. It is named for its device as well, as every card has one.
 const showInterfaces = (hostname: string) =>
-  within(card(hostname)).getByRole('button', { name: 'Show interfaces' })
+  within(card(hostname)).getByRole('button', { name: `Show interfaces for ${hostname}` })
+const hideInterfaces = (hostname: string) =>
+  within(card(hostname)).getByRole('button', { name: `Hide interfaces for ${hostname}` })
+const showButtons = () => screen.getAllByRole('button', { name: /^Show interfaces for / })
+// The line on a card that says how many interfaces it has and how much flow they send a month.
+const cardLine = (hostname: string, text: string) => within(card(hostname)).queryByText(text)
 
 test('lists the flow senders', () => {
   discovered()
@@ -78,7 +91,7 @@ test('lists the flow senders', () => {
   const boxes = screen.getAllByRole('checkbox', { name: 'Keep flow' })
   expect(boxes).toHaveLength(37)
   expect(boxes.every((box) => (box as HTMLInputElement).checked)).toBe(true)
-  expect(screen.getAllByRole('button', { name: 'Show interfaces' })).toHaveLength(37)
+  expect(showButtons()).toHaveLength(37)
 })
 
 test('drops one interface', async () => {
@@ -96,8 +109,8 @@ test('drops one interface', async () => {
   expect(within(rows[5]).getByText(GUEST_WIFI)).toBeInTheDocument()
   expect(within(rows[5]).getByText('Guest Wi-Fi')).toBeInTheDocument()
   expect(within(rows[5]).getByText('180 GB')).toBeInTheDocument()
-  expect(within(card(ROUTER)).getByRole('button', { name: 'Hide interfaces' })).toBeInTheDocument()
-  expect(screen.getAllByRole('button', { name: 'Show interfaces' })).toHaveLength(36)
+  expect(hideInterfaces(ROUTER)).toBeInTheDocument()
+  expect(showButtons()).toHaveLength(36)
   expect(within(card(NEXT_ROUTER)).queryByRole('listitem')).not.toBeInTheDocument()
 
   // Dropping Guest Wi-Fi leaves the router partly kept, and saves its 180 GB a month.
@@ -127,9 +140,9 @@ test('drops one interface', async () => {
   expect(getState().review.droppedInterfaces).toEqual([])
 
   // Hide interfaces closes the card again.
-  await user.click(within(card(ROUTER)).getByRole('button', { name: 'Hide interfaces' }))
+  await user.click(hideInterfaces(ROUTER))
   expect(within(card(ROUTER)).queryByRole('listitem')).not.toBeInTheDocument()
-  expect(screen.getAllByRole('button', { name: 'Show interfaces' })).toHaveLength(37)
+  expect(showButtons()).toHaveLength(37)
 })
 
 test('keeps or drops a whole device', async () => {
@@ -207,7 +220,7 @@ test('keeps the choices after a reload', async () => {
   expect(deviceBox(NEXT_ROUTER)).not.toBePartiallyChecked()
   expect(screen.getByText(`${SAVES} 2.6 TB of ingest a month`)).toBeInTheDocument()
   expect(screen.getByText('Kept: about 76.3 TB a month')).toBeInTheDocument()
-  expect(screen.getAllByRole('button', { name: 'Show interfaces' })).toHaveLength(37)
+  expect(showButtons()).toHaveLength(37)
   await user.click(showInterfaces(ROUTER))
   expect(interfaceBox(ROUTER, GUEST_WIFI)).not.toBeChecked()
   expect(interfaceBox(ROUTER, 'GigabitEthernet0/0/4')).toBeChecked()
@@ -237,4 +250,163 @@ test('counts one flow sender as one device', () => {
   expect(screen.getAllByRole('group')).toHaveLength(1)
   expect(screen.getByText('Flow from 1 device arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
   expect(screen.getByText('Kept: about 2.4 TB a month')).toBeInTheDocument()
+})
+
+test('names each toggle for its device and says whether its interfaces are showing', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<FlowTab />)
+  const rowsOf = (hostname: string) =>
+    within(card(hostname)).getByRole('list', { name: `Interfaces of ${hostname}` })
+
+  // All 37 buttons are named differently, and the words on each are still "Show interfaces".
+  const toggles = showButtons()
+  expect(toggles).toHaveLength(37)
+  expect(new Set(toggles.map((button) => button.getAttribute('aria-label'))).size).toBe(37)
+  expect(toggles.every((button) => button.textContent === 'Show interfaces')).toBe(true)
+  expect(toggles.every((button) => button.getAttribute('aria-expanded') === 'false')).toBe(true)
+
+  // Open, the same button is "Hide interfaces for ...", says it is expanded and points at its rows.
+  const toggle = showInterfaces(ROUTER)
+  await user.click(toggle)
+  expect(hideInterfaces(ROUTER)).toBe(toggle)
+  expect(toggle.textContent).toBe('Hide interfaces')
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const rows = rowsOf(ROUTER)
+  expect(rows.id).not.toBe('')
+  expect(toggle).toHaveAttribute('aria-controls', rows.id)
+  expect(document.getElementById(rows.id)).toBe(rows)
+
+  // Another card's button is its own: still closed, and when opened it points at its own rows.
+  expect(showInterfaces(NEXT_ROUTER)).toHaveAttribute('aria-expanded', 'false')
+  await user.click(showInterfaces(NEXT_ROUTER))
+  const nextRows = rowsOf(NEXT_ROUTER)
+  expect(nextRows.id).not.toBe(rows.id)
+  expect(hideInterfaces(NEXT_ROUTER)).toHaveAttribute('aria-controls', nextRows.id)
+  expect(toggle).toHaveAttribute('aria-controls', rows.id)
+
+  // Closed again, it is "Show interfaces for ..." and not expanded.
+  await user.click(toggle)
+  expect(showInterfaces(ROUTER)).toBe(toggle)
+  expect(toggle.textContent).toBe('Show interfaces')
+  expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  expect(hideInterfaces(NEXT_ROUTER)).toHaveAttribute('aria-expanded', 'true')
+})
+
+test('says how much of a device is kept once some of its interfaces are dropped', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<FlowTab />)
+  const ALL = '6 interfaces · 2.4 TB a month'
+  expect(cardLine(ROUTER, ALL)).toBeInTheDocument()
+  expect(screen.getAllByText(ALL)).toHaveLength(32)
+  expect(screen.getAllByText('6 interfaces · 478 GB a month')).toHaveLength(5)
+
+  // Dropping Guest Wi-Fi leaves 2,210 of the 2,390 GB, and the card says so. The title has it all.
+  await user.click(showInterfaces(ROUTER))
+  await user.click(interfaceBox(ROUTER, GUEST_WIFI))
+  const PARTLY = '6 interfaces · 2.2 TB of 2.4 TB a month kept'
+  expect(cardLine(ROUTER, PARTLY)).toBeInTheDocument()
+  expect(cardLine(ROUTER, PARTLY)).toHaveAttribute('title', PARTLY)
+  expect(cardLine(ROUTER, ALL)).not.toBeInTheDocument()
+  // No other card changes: of the 32 devices that send 2.4 TB, the other 31 still say so.
+  expect(cardLine(NEXT_ROUTER, ALL)).toBeInTheDocument()
+  expect(screen.getAllByText(ALL)).toHaveLength(31)
+
+  // A second interface dropped, WAN uplink 2 (600 GB), leaves 1,610.
+  await user.click(interfaceBox(ROUTER, 'GigabitEthernet0/0/1'))
+  expect(cardLine(ROUTER, '6 interfaces · 1.6 TB of 2.4 TB a month kept')).toBeInTheDocument()
+
+  // Keeping both again gives the line it began with.
+  await user.click(interfaceBox(ROUTER, GUEST_WIFI))
+  await user.click(interfaceBox(ROUTER, 'GigabitEthernet0/0/1'))
+  expect(cardLine(ROUTER, ALL)).toBeInTheDocument()
+  expect(screen.getAllByText(ALL)).toHaveLength(32)
+})
+
+test("says a store's kept flow in GB", async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<FlowTab />)
+  expect(cardLine(STORE_ROUTER, '6 interfaces · 478 GB a month')).toBeInTheDocument()
+
+  // Guest Wi-Fi is 36 GB of the store's 478.
+  await user.click(showInterfaces(STORE_ROUTER))
+  await user.click(interfaceBox(STORE_ROUTER, GUEST_WIFI))
+
+  expect(cardLine(STORE_ROUTER, '6 interfaces · 442 GB of 478 GB a month kept')).toBeInTheDocument()
+})
+
+test('says when all of a device is dropped', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<FlowTab />)
+
+  await user.click(deviceBox(ROUTER))
+
+  const DROPPED = '6 interfaces · all 2.4 TB a month dropped'
+  expect(cardLine(ROUTER, DROPPED)).toBeInTheDocument()
+  expect(cardLine(ROUTER, DROPPED)).toHaveAttribute('title', DROPPED)
+  expect(cardLine(ROUTER, '6 interfaces · 2.4 TB a month')).not.toBeInTheDocument()
+  expect(cardLine(NEXT_ROUTER, '6 interfaces · 2.4 TB a month')).toBeInTheDocument()
+
+  // Checking the device keeps all six again, and the line is as it was.
+  await user.click(deviceBox(ROUTER))
+  expect(cardLine(ROUTER, '6 interfaces · 2.4 TB a month')).toBeInTheDocument()
+  expect(cardLine(ROUTER, DROPPED)).not.toBeInTheDocument()
+})
+
+test('leaves out where flow arrives when no flow listener runs', () => {
+  discovered()
+  // Turning flow off stops the flow listener. The devices discovery found still send flow.
+  updateState((s) => setFlow(s, false))
+  render(<FlowTab />)
+
+  // Syslog still listens, and its address is not where flow arrives.
+  expect(listeners(getState()).map(({ id }) => id)).toEqual(['syslog'])
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+
+  // With no listener at all it reads the same.
+  act(() => updateState((s) => setSyslog(s, false)))
+  expect(listeners(getState())).toEqual([])
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+})
+
+test('keeps listing a router that an exclusion rule removed or Ignore turned off', () => {
+  discovered()
+  render(<FlowTab />)
+
+  // A rule on the first router's address, and Ignore on the second router. Both are about how a
+  // device is monitored with SNMP. The flow list is the devices that send flow, so both stay.
+  act(() => updateState((s) => addExclusionRule(s, 'range', '10.10.24.1')))
+  act(() => updateState((s) => setMonitorMode(s, ['dev-2'], 'ignored')))
+  expect(rulePreviews(getState()).map(({ removes }) => removes)).toEqual([1])
+  expect(settingOf(getState(), 'dev-2').mode).toBe('ignored')
+
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(
+    screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
+  ).toBeInTheDocument()
+  expect(deviceBox(ROUTER)).toBeChecked()
+  expect(deviceBox(NEXT_ROUTER)).toBeChecked()
+  expect(cardLine(ROUTER, '6 interfaces · 2.4 TB a month')).toBeInTheDocument()
+  expect(cardLine(NEXT_ROUTER, '6 interfaces · 2.4 TB a month')).toBeInTheDocument()
+  expect(screen.getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
+})
+
+test("leaves the toggle at the page's font size", () => {
+  discovered()
+  render(<FlowTab />)
+
+  // A card's words are 13px. That size is on each of them and not on the card, because a button
+  // takes the size of what it sits in and every other button on the screen is the page's size.
+  expect(within(card(ROUTER)).getByText(ROUTER).style.fontSize).toBe('13px')
+  const sizes: string[] = []
+  for (let el: HTMLElement | null = showInterfaces(ROUTER); el; el = el.parentElement) {
+    sizes.push(el.style.fontSize)
+  }
+  expect(sizes.filter((size) => size !== '')).toEqual([])
 })
