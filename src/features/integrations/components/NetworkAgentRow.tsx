@@ -6,7 +6,7 @@ import { setupPath } from '../../network-agent/logic/setup'
 import { agentIntegration } from '../../network-agent/logic/summary'
 import type { AgentIntegrationStatus } from '../../network-agent/logic/summary'
 import type { IntegrationStatus } from '../types'
-import { VendorIcon } from './VendorIcon'
+import { ProtocolIcon } from '../catalog/ProtocolIcon'
 
 // The pill has the three looks the other rows use: grey while the setup is going, green while it
 // runs and red when it needs a look.
@@ -34,7 +34,13 @@ export function NetworkAgentRow({ onDelete }: { onDelete: () => void }) {
       borderBottom: '1px solid var(--border)',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-        <VendorIcon type="network-agent" />
+        {/* The catalog tile's glyph, on the same neutral 32px badge as the other rows' icons. */}
+        <span style={{
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          width: 32, height: 32, flexShrink: 0, borderRadius: 8, background: 'var(--panel-2)',
+        }}>
+          <ProtocolIcon type="network-agent" size={20} />
+        </span>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>Network Agent</div>

@@ -8,8 +8,12 @@ import { Button } from '../../components/ui/Button'
 import { CatalogModal } from './catalog/CatalogModal'
 import { SetupWizard } from './wizard/SetupWizard'
 import { DeleteDialog } from './components/DeleteDialog'
+import { NetworkAgentRow } from './components/NetworkAgentRow'
+import { NetworkAgentDeleteDialog } from './components/NetworkAgentDeleteDialog'
 import { CATALOG, WIZARD_SUPPORTED_TYPES } from './data/fixtures'
 import { SetupComingSoon } from './catalog/SetupComingSoon'
+import { resetNetworkAgent, useNetworkAgent } from '../network-agent/data/networkAgentStore'
+import { agentIntegration } from '../network-agent/logic/summary'
 
 type View =
   | { mode: 'list' }
@@ -21,7 +25,12 @@ export function IntegrationsPage() {
   const [items, setItems] = useState<Integration[]>(() => listIntegrations())
   const [view, setView] = useState<View>({ mode: 'list' })
   const [deleteTarget, setDeleteTarget] = useState<Integration | null>(null)
+  const [deletingAgent, setDeletingAgent] = useState(false)
+  // The Network Agent's setup as a row, or null while there is none. There is one per account.
+  const agent = agentIntegration(useNetworkAgent())
   const navigate = useNavigate()
+  // The empty state is for a page with nothing at all: no integration and no Network Agent setup.
+  const nothingListed = items.length === 0 && agent === null
 
   const reload = () => setItems(listIntegrations())
   const openCatalog = () => setView({ mode: 'catalog' })
@@ -41,16 +50,21 @@ export function IntegrationsPage() {
     if (deleteTarget) { removeIntegration(deleteTarget.id); setDeleteTarget(null); reload() }
   }
 
+  // The mock's delete: the Network Agent goes back to empty, so its row goes and the catalog's tile
+  // starts a fresh setup.
+  const confirmDeleteAgent = () => { resetNetworkAgent(); setDeletingAgent(false) }
+
   return (
     <div>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
         <h1 style={{ margin: 0 }}>Integrations</h1>
-        {items.length > 0 && <Button onClick={openCatalog}>+ Add integration</Button>}
+        {!nothingListed && <Button onClick={openCatalog}>+ Add integration</Button>}
       </header>
 
-      {view.mode !== 'wizard' && (items.length === 0
+      {view.mode !== 'wizard' && (nothingListed
         ? <EmptyState onBrowse={openCatalog} />
         : <IntegrationList
+            leading={agent && <NetworkAgentRow onDelete={() => setDeletingAgent(true)} />}
             integrations={items}
             onEdit={(i) => setView({ mode: 'wizard', type: i.type, editing: i })}
             onDelete={(i) => setDeleteTarget(i)}
@@ -81,6 +95,14 @@ export function IntegrationsPage() {
           integration={deleteTarget}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={confirmDelete}
+        />
+      )}
+      {deletingAgent && agent && (
+        <NetworkAgentDeleteDialog
+          name={agent.name}
+          message={agent.deleteMessage}
+          onCancel={() => setDeletingAgent(false)}
+          onConfirm={confirmDeleteAgent}
         />
       )}
     </div>

@@ -9,6 +9,7 @@ import { connectAgentNow } from '../../network-agent/logic/install'
 import { fillSampleMonitor } from '../../network-agent/logic/monitor'
 import { SETUP_STEPS, completeStep, startSetup } from '../../network-agent/logic/setup'
 import type { NetworkAgentState } from '../../network-agent/types'
+import { ProtocolIcon } from '../catalog/ProtocolIcon'
 import { NetworkAgentRow } from './NetworkAgentRow'
 
 // needsAttention() is false until phase 09, so no saved state reaches the red pill yet. This lets one
@@ -84,6 +85,17 @@ test('shows the setup in progress', async () => {
   await user.click(button('Resume'))
 
   expect(where()).toBe('/network-agent/setup/discover') // the step setup got to
+})
+
+test("draws the catalog's Network Agent glyph, not a monogram", () => {
+  updateState(() => live())
+  const { container } = renderRow()
+  const catalog = render(<ProtocolIcon type="network-agent" />).container.querySelector('svg')
+
+  const glyph = container.querySelector('svg')
+  expect(glyph).toBeInTheDocument()
+  expect(glyph?.innerHTML).toBe(catalog?.innerHTML) // the same drawing as the catalog tile
+  expect(screen.queryByText('NA')).not.toBeInTheDocument()
 })
 
 test('shows a running setup', () => {
