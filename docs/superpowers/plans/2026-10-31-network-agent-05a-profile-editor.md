@@ -92,7 +92,9 @@ has unlocked OIDs), §11 (look and feel: the editor keeps the selector's own loo
   (to the `back` query value when it starts with `/network-agent/`, else `/network-agent/profiles`)
   and the profile's name; the iframe fills the rest of the content area (`calc(100vh - 140px)`,
   no border). It fetches the profile's data file, posts `open` once the editor says `ready`, saves
-  with `saveCustomizedProfile`, and goes back with the notice "Saved to your account".
+  with `saveCustomizedProfile`, and goes back with the notice "Saved to your account". Until the
+  editor has opened, the frame area says "Pulling an SNMP walk from <hostname> (<ip>)…" for a
+  standard profile and "Opening the draft…" for a draft.
 - Profiles that open in the editor (`editorTargetFor`): the standard "Ruckus ICX switches"
   (`ruckus-icx`, the Ruckus data, "walk from" its first found device; it opens from its saved
   Customized selection if there is one, else from the file's own start — the 41 picks and the
@@ -100,8 +102,13 @@ has unlocked OIDs), §11 (look and feel: the editor keeps the selector's own loo
   file and "sysObjectID: …"). Every other profile returns null: the page shows "This profile
   can't be opened in the editor." with the back link.
 - Saved Customized profiles: `NetworkAgentState.profiles = { customized: Record<profileId,
-  SavedSelection> }`, normalized field by field (a selection needs `version` 1, strings for
-  `device`/`sys_object_id`, arrays for the rest; else it is dropped). Saving a draft's editor
+  CustomizedProfile> }` with `CustomizedProfile { selection: SavedSelection; metrics: number;
+  customMetrics: number }`, normalized field by field (a selection needs `version` 1, strings for
+  `device`/`sys_object_id`, arrays for the rest; counts are whole numbers ≥ 0; else the entry is
+  dropped). The page works out the counts when it saves, from the data it loaded:
+  `selectionCounts(oidData, selection)` — `metrics` = selected device OIDs whose role is `metric`
+  plus every `metric` OID of the selected base profiles; `customMetrics` = selected device `metric`
+  OIDs that aren't `auto_selected` (Ruckus with the four IF-MIB counters: 114 and 4). Saving a draft's editor
   creates a Customized copy under the draft's profile id; the draft and its PR are untouched
   (spec: changes "are saved as a Customized profile in their account and don't go into the PR").
 
@@ -234,9 +241,10 @@ window (with no parent frame, `window.parent === window`). Keep one shared helpe
 
 **Interfaces:**
 - Consumes: Tasks 1–4; `foundDevices`; `DRAFT_MODELS`, `STANDARD_PROFILES`.
-- Produces: `SavedSelection` (Decisions); `ProfilesState { customized: Record<string,
-  SavedSelection> }` as `NetworkAgentState.profiles` (initial `{ customized: {} }`);
-  `saveCustomizedProfile(s, profileId, selection)`; `resetToStandard(s, profileId)` (removes it);
+- Produces: `SavedSelection`, `CustomizedProfile` (Decisions); `ProfilesState { customized:
+  Record<string, CustomizedProfile> }` as `NetworkAgentState.profiles` (initial `{ customized: {} }`);
+  `selectionCounts(oidData, selection): { metrics; customMetrics }`;
+  `saveCustomizedProfile(s, profileId, customized: CustomizedProfile)`; `resetToStandard(s, profileId)` (removes it);
   `EditorTarget { profileId; name; dataFile; device: { name; detail }; selection: SavedSelection | null }`;
   `editorTargetFor(s, profileId): EditorTarget | null` (Decisions; `dataFile` like
   `/profile-editor/oid-data/ruckus-icx-8200-48pf.json`, the standard Ruckus profile using the same
@@ -252,7 +260,7 @@ window (with no parent frame, `window.parent === window`). Keep one shared helpe
   - Page (mock `fetch` and the iframe's `contentWindow.postMessage`; dispatch the editor's
     messages on `window` with `source` set to the iframe's window): `shows the back link and the
     frame`; `opens the editor once it is ready` (posts `open` with the target's device, data and
-    selection); `saves and goes back` (a `save` message → `profiles.customized['ruckus-icx']` set,
+    selection); `saves and goes back` (a `save` message → `profiles.customized['ruckus-icx']` set with its counts,
     navigation to `/network-agent/profiles`, the notice "Saved to your account"); `ignores
     messages from elsewhere`; `says when a profile can't be opened`.
 - [ ] **Step 2: Run** `npx vitest run src/features/network-agent 2>&1 | tail -n 40` → FAIL.
