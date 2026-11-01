@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { getState, initialState, updateState } from '../../network-agent/data/networkAgentStore'
@@ -8,6 +8,7 @@ import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discove
 import { connectAgentNow } from '../../network-agent/logic/install'
 import { fillSampleMonitor } from '../../network-agent/logic/monitor'
 import { SETUP_STEPS, completeStep, startSetup } from '../../network-agent/logic/setup'
+import { agentIntegration } from '../../network-agent/logic/summary'
 import type { NetworkAgentState } from '../../network-agent/types'
 import { ProtocolIcon } from '../catalog/ProtocolIcon'
 import { NetworkAgentRow } from './NetworkAgentRow'
@@ -41,10 +42,13 @@ function Where() {
 }
 const where = () => screen.getByTestId('where').textContent
 
-function renderRow(onDelete: () => void = vi.fn()) {
+// The page works the row out from the saved setup and passes it, so this does the same.
+function renderRow(state: NetworkAgentState, onDelete: () => void = vi.fn()) {
+  const agent = agentIntegration(state)
+  if (agent === null) throw new Error('an empty setup has no row')
   return render(
     <MemoryRouter>
-      <NetworkAgentRow onDelete={onDelete} />
+      <NetworkAgentRow agent={agent} onDelete={onDelete} />
       <Where />
     </MemoryRouter>,
   )
@@ -73,8 +77,7 @@ const live = (): NetworkAgentState => ({
 
 test('shows the setup in progress', async () => {
   const user = userEvent.setup()
-  updateState(() => finished(sampleReady(), 2)) // stands at step 3, Discover
-  renderRow()
+  renderRow(finished(sampleReady(), 2)) // stands at step 3, Discover
 
   expect(screen.getByText(NAME)).toBeInTheDocument()
   expect(screen.getByText('Network Agent')).toBeInTheDocument() // the type line
@@ -88,8 +91,7 @@ test('shows the setup in progress', async () => {
 })
 
 test("draws the catalog's Network Agent glyph, not a monogram", () => {
-  updateState(() => live())
-  const { container } = renderRow()
+  const { container } = renderRow(live())
   const catalog = render(<ProtocolIcon type="network-agent" />).container.querySelector('svg')
 
   const glyph = container.querySelector('svg')
@@ -99,8 +101,7 @@ test("draws the catalog's Network Agent glyph, not a monogram", () => {
 })
 
 test('shows a running setup', () => {
-  updateState(() => live())
-  renderRow()
+  renderRow(live())
 
   expect(screen.getByText('Running')).toHaveStyle({ color: 'var(--green)' })
   expect(screen.getByText('9,870 devices · 3 machines · flow + syslog')).toBeInTheDocument()
@@ -111,8 +112,7 @@ test('shows a running setup', () => {
 
 test('shows a setup that needs attention in red, with nothing to resume', () => {
   forced.attention = true
-  updateState(() => live())
-  renderRow()
+  renderRow(live())
 
   expect(screen.getByText('Needs attention')).toHaveStyle({ color: 'var(--red)' })
   expect(resumeButton()).not.toBeInTheDocument()
@@ -120,8 +120,7 @@ test('shows a setup that needs attention in red, with nothing to resume', () => 
 
 test('Edit opens the Overview', async () => {
   const user = userEvent.setup()
-  updateState(() => live())
-  renderRow()
+  renderRow(live())
 
   await user.click(button('Edit'))
 
@@ -132,7 +131,7 @@ test('Delete calls onDelete', async () => {
   const user = userEvent.setup()
   const onDelete = vi.fn()
   updateState(() => live())
-  renderRow(onDelete)
+  renderRow(getState(), onDelete)
 
   await user.click(button('Delete'))
 
@@ -141,31 +140,9 @@ test('Delete calls onDelete', async () => {
   expect(getState().status).toBe('live') // nothing is deleted here
 })
 
-test('nothing while empty', () => {
-  const { container } = render(
-    <MemoryRouter>
-      <NetworkAgentRow onDelete={vi.fn()} />
-    </MemoryRouter>,
-  )
-
-  expect(container).toBeEmptyDOMElement()
-})
-
-test('follows the setup as it changes', () => {
-  renderRow()
-  expect(screen.queryByText('2 min ago')).not.toBeInTheDocument()
-
-  act(() => updateState(startSetup))
-  expect(screen.getByText('Setting up · step 1 of 6')).toBeInTheDocument()
-
-  act(() => updateState(connectAgentNow))
-  expect(screen.getByText('1 machine')).toBeInTheDocument()
-})
-
 test('before the agent connects the summary is blank, its cell stays, and Resume opens step 1', async () => {
   const user = userEvent.setup()
-  updateState(startSetup)
-  const { container } = renderRow()
+  const { container } = renderRow(startSetup(initialState()))
 
   const row = container.firstElementChild as HTMLElement
   expect(row.children).toHaveLength(5) // name, status, summary, last updated, buttons

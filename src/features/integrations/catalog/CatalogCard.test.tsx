@@ -10,7 +10,7 @@ const vendorEntry: CatalogEntry = {
 }
 
 const agentEntry: CatalogEntry = {
-  type: 'syslogs', name: 'Syslogs', description: 'Collect syslog messages from devices.',
+  type: 'network-agent', name: 'Network Agent', description: 'SNMP polling, NetFlow and syslog from one agent.',
   available: true, panel: 'agent',
 }
 
@@ -20,8 +20,9 @@ test('renders a vendor logo image when the entry has a logo', () => {
 })
 
 test('renders a protocol icon (no img) when the entry has no logo', () => {
-  render(<CatalogCard entry={agentEntry} onSelect={() => {}} />)
-  expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  const { container } = render(<CatalogCard entry={agentEntry} onSelect={() => {}} />)
+  expect(container.querySelector('svg')).toBeInTheDocument() // the icon is drawn
+  expect(screen.queryByRole('img')).not.toBeInTheDocument() // and it is not a logo image
 })
 
 test('clicking an available card calls onSelect with its type', async () => {

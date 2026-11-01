@@ -12,7 +12,7 @@ test('the agent panel has one Network Agent tile', () => {
     {
       type: 'network-agent',
       name: 'Network Agent',
-      description: 'SNMP polling, NetFlow and syslog from one agent',
+      description: 'SNMP polling, NetFlow and syslog from one agent.',
       available: true,
       panel: 'agent',
     },

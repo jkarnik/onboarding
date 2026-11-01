@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -153,6 +153,49 @@ test('a setup that has only just started is listed, and Resume opens its step', 
   expect(screen.getByTestId('where')).toHaveTextContent('/network-agent/setup/install')
 })
 
+test('follows the setup as it changes', () => {
+  renderPage()
+  expect(screen.queryByText(NAME)).not.toBeInTheDocument()
+
+  act(() => updateState(startSetup))
+  expect(screen.getByText('Setting up · step 1 of 6')).toBeInTheDocument()
+
+  act(() => updateState(connectAgentNow))
+  expect(screen.getByText('1 machine')).toBeInTheDocument()
+})
+
+// The row that holds `text`: the nearest ancestor that lays out columns.
+const rowOf = (text: string) =>
+  screen.getByText(text).closest<HTMLElement>('[style*="grid-template-columns"]') as HTMLElement
+
+// Each row is its own grid, so its columns only line up with the other rows' if nothing in a row
+// sizes them. While Resume shows, the Network Agent has three buttons where the others have two.
+test('every row lays out its columns the same way, even while Resume shows', () => {
+  seed()
+  updateState(() => settingUp())
+  renderPage()
+
+  expect(screen.getByRole('button', { name: `Resume ${NAME}` })).toBeInTheDocument()
+  const template = rowOf('Live Demo Org').style.gridTemplateColumns
+  expect(rowOf(NAME).style.gridTemplateColumns).toBe(template)
+  expect(template).not.toMatch(/auto|content/) // no column sizes itself to what is in its row
+  expect(template).toMatch(/ \d+px$/) // the buttons get a fixed width, wide enough for all three
+  // The buttons sit at the right end of that column, so Edit and Delete line up whether or not
+  // Resume is beside them.
+  expect(rowOf(NAME).lastElementChild).toHaveStyle({ justifyContent: 'flex-end' })
+  expect(rowOf('Live Demo Org').lastElementChild).toHaveStyle({ justifyContent: 'flex-end' })
+})
+
+test("a row's status pill does not wrap", () => {
+  seed()
+  updateState(() => settingUp())
+  renderPage()
+
+  // The Network Agent's longest label and an integration's: both cells stay on one line.
+  expect(screen.getByText('Setting up · step 1 of 6').parentElement).toHaveStyle({ whiteSpace: 'nowrap' })
+  expect(screen.getByText('Connected').parentElement).toHaveStyle({ whiteSpace: 'nowrap' })
+})
+
 test.each([
   { label: 'a live setup', state: live, message: LIVE_MESSAGE },
   { label: 'a setup in progress', state: settingUp, message: SETUP_MESSAGE },
@@ -180,6 +223,19 @@ test('Cancel keeps it', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: `Delete ${NAME}` }))
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.getByText(NAME)).toBeInTheDocument()
+  expect(getState()).toBe(before) // the setup is exactly as it was
+})
+
+test("the dialog's close button keeps it too", async () => {
+  updateState(() => live())
+  const before = getState()
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: `Delete ${NAME}` }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(screen.getByText(NAME)).toBeInTheDocument()

@@ -26,7 +26,8 @@ export function IntegrationsPage() {
   const [view, setView] = useState<View>({ mode: 'list' })
   const [deleteTarget, setDeleteTarget] = useState<Integration | null>(null)
   const [deletingAgent, setDeletingAgent] = useState(false)
-  // The Network Agent's setup as a row, or null while there is none. There is one per account.
+  // The Network Agent's setup as a row, or null while there is none. There is one per account. It is
+  // worked out here once, from the saved setup, and handed to the row and to the delete dialog.
   const agent = agentIntegration(useNetworkAgent())
   const navigate = useNavigate()
   // The empty state is for a page with nothing at all: no integration and no Network Agent setup.
@@ -64,7 +65,7 @@ export function IntegrationsPage() {
       {view.mode !== 'wizard' && (nothingListed
         ? <EmptyState onBrowse={openCatalog} />
         : <IntegrationList
-            leading={agent && <NetworkAgentRow onDelete={() => setDeletingAgent(true)} />}
+            leading={agent && <NetworkAgentRow agent={agent} onDelete={() => setDeletingAgent(true)} />}
             integrations={items}
             onEdit={(i) => setView({ mode: 'wizard', type: i.type, editing: i })}
             onDelete={(i) => setDeleteTarget(i)}

@@ -4,13 +4,13 @@ import { expect, test, vi } from 'vitest'
 import { SetupComingSoon } from './SetupComingSoon'
 
 test('shows the integration name in the message', () => {
-  render(<SetupComingSoon name="SNMP Metrics" onClose={() => {}} />)
-  expect(screen.getByText(/setup for snmp metrics is coming soon/i)).toBeInTheDocument()
+  render(<SetupComingSoon name="AWS VPC Flow Logs" onClose={() => {}} />)
+  expect(screen.getByText(/setup for aws vpc flow logs is coming soon/i)).toBeInTheDocument()
 })
 
 test('clicking Close calls onClose', async () => {
   const onClose = vi.fn()
-  render(<SetupComingSoon name="SNMP Metrics" onClose={onClose} />)
+  render(<SetupComingSoon name="AWS VPC Flow Logs" onClose={onClose} />)
   const closeButtons = screen.getAllByRole('button', { name: /close/i })
   await userEvent.click(closeButtons[closeButtons.length - 1])
   expect(onClose).toHaveBeenCalled()
