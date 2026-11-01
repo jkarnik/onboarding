@@ -1,5 +1,5 @@
 import type { NetworkAgentState, SetupStepKey } from '../types'
-import { foundDevices } from './discovery'
+import { deviceCounts } from './deviceRows'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { formatCount } from './targets'
 
@@ -21,7 +21,7 @@ export interface AgentIntegration {
   deleteMessage: string
 }
 
-// There is one setup per account, and the demo has one account.
+// The account picked in step 1 isn't saved, so the row always uses the sample account's name.
 const NAME = 'Network Agent – Acme Retail Production'
 
 // "3 machines", "1 machine", "9,870 devices". Every noun here takes a plain "s".
@@ -35,11 +35,32 @@ export function needsAttention(_s: NetworkAgentState): boolean {
   return false
 }
 
-// A setup that is still going is "setup" whatever the fleet says, because it has no fleet yet. Only
-// a live one can need attention.
-function statusOf(s: NetworkAgentState): AgentIntegrationStatus {
-  if (s.status === 'setup') return 'setup'
-  return needsAttention(s) ? 'attention' : 'running'
+// The row's status for the saved one, and the only place the saved status is read: the pill, Resume
+// and the Delete sentence all follow from what this returns, so they cannot disagree. An empty setup
+// has no row, so it maps to null. A setup that is still going is "setup" whatever the fleet says,
+// because it has no fleet yet; only a live one can need attention. A status added to AgentStatus
+// fails to compile here until it is mapped.
+function statusOf(s: NetworkAgentState): AgentIntegrationStatus | null {
+  switch (s.status) {
+    case 'empty':
+      return null
+    case 'setup':
+      return 'setup'
+    case 'live':
+      return needsAttention(s) ? 'attention' : 'running'
+    default: {
+      const unmapped: never = s.status
+      throw new Error(`The Network Agent status "${String(unmapped)}" has no row status`)
+    }
+  }
+}
+
+// The devices being monitored: those on SNMP and those on Ping only. A device that a rule excludes
+// or the customer ignores is found but not monitored, so it is in neither count, and Delete does not
+// claim to stop monitoring it. While discovery runs, only the devices found so far are counted.
+function monitoredDevices(s: NetworkAgentState): number {
+  const { snmp, ping } = deviceCounts(s)
+  return snmp + ping
 }
 
 function statusLabelOf(s: NetworkAgentState, status: AgentIntegrationStatus): string {
@@ -61,7 +82,7 @@ function listenersPart({ monitor }: NetworkAgentState): string | null {
   return null
 }
 
-// The devices found so far, the machines connected and the listeners that are on, in that order,
+// The devices being monitored, the machines connected and the listeners that are on, in that order,
 // each left out when there is nothing to say. A machine that is offline is still one of the
 // setup's machines, so it still counts.
 function summaryOf(s: NetworkAgentState, devices: number, machines: number): string {
@@ -76,9 +97,9 @@ function summaryOf(s: NetworkAgentState, devices: number, machines: number): str
 // What Delete asks, with the current numbers. A live setup is monitoring devices, and one still in
 // setup is not, so it says it stops the setup instead. With no machine connected yet there is
 // nothing to disconnect, so that part is left out.
-function deleteMessageOf(s: NetworkAgentState, devices: number, machines: number): string {
+function deleteMessageOf(status: AgentIntegrationStatus, devices: number, machines: number): string {
   const stops =
-    s.status === 'live' ? `stops monitoring ${countOf(devices, 'device')}` : 'stops the setup in progress'
+    status === 'setup' ? 'stops the setup in progress' : `stops monitoring ${countOf(devices, 'device')}`
   const disconnects = machines > 0 ? ` and disconnects ${countOf(machines, 'machine')}` : ''
   return `This ${stops}${disconnects}. The saved setup and its history are deleted.`
 }
@@ -87,16 +108,16 @@ function deleteMessageOf(s: NetworkAgentState, devices: number, machines: number
 // numbers are worked out from the saved state each time, so the row follows a discovery that is
 // running.
 export function agentIntegration(s: NetworkAgentState): AgentIntegration | null {
-  if (s.status === 'empty') return null
-  const devices = foundDevices(s).length
-  const machines = s.machines.length
   const status = statusOf(s)
+  if (status === null) return null
+  const devices = monitoredDevices(s)
+  const machines = s.machines.length
   return {
     name: NAME,
     status,
     statusLabel: statusLabelOf(s, status),
     summary: summaryOf(s, devices, machines),
-    resumeStep: s.status === 'setup' ? s.currentStep : null,
-    deleteMessage: deleteMessageOf(s, devices, machines),
+    resumeStep: status === 'setup' ? s.currentStep : null,
+    deleteMessage: deleteMessageOf(status, devices, machines),
   }
 }

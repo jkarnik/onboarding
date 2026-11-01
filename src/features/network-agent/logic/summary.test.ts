@@ -2,7 +2,9 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
+import { setMonitorMode } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
@@ -132,6 +134,48 @@ test('one device reads "1 device"', () => {
     deleteMessage:
       'This stops monitoring 1 device and disconnects 1 machine. The saved setup and its history are deleted.',
   })
+})
+
+test('devices a rule excludes are found but not monitored, so they are not counted', () => {
+  // The Polycom rule removes 5,030 of the 9,870 devices found, which leaves 4,840 monitored.
+  const excluded = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
+
+  expect(foundDevices(excluded)).toHaveLength(9870) // they are still found
+  expect(agentIntegration(finished(excluded, 3))?.summary).toBe('4,840 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(excluded))).toMatchObject({
+    summary: '4,840 devices · 1 machine · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 4,840 devices and disconnects 1 machine. The saved setup and its history are deleted.',
+  })
+})
+
+test('devices the customer ignores are not counted, and devices on Ping only still are', () => {
+  const found = discovered()
+  const ids = foundDevices(found).slice(0, 10).map((device) => device.id)
+
+  const ignored = setMonitorMode(found, ids, 'ignored')
+  expect(agentIntegration(ignored)?.summary).toBe('9,860 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(ignored))?.deleteMessage).toBe(
+    'This stops monitoring 9,860 devices and disconnects 1 machine. The saved setup and its history are deleted.',
+  )
+
+  // Ping only is still monitoring, so all 9,870 count.
+  expect(agentIntegration(setMonitorMode(found, ids, 'ping'))?.summary).toBe(
+    '9,870 devices · 1 machine · flow + syslog',
+  )
+})
+
+test("a machine that is offline is still one of the setup's machines", () => {
+  const offline: Machine = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' }
+
+  expect(agentIntegration({ ...live(discovered()), machines: [FIRST_MACHINE, offline] })).toMatchObject({
+    summary: '9,870 devices · 2 machines · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 9,870 devices and disconnects 2 machines. The saved setup and its history are deleted.',
+  })
+  // Even when the only machine is the one that is offline.
+  const lone = { ...live(discovered()), machines: [{ ...FIRST_MACHINE, status: 'offline' as const }] }
+  expect(agentIntegration(lone)?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
 })
 
 test('nothing needs attention yet: phase 09 fills that in', () => {
