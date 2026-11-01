@@ -3,7 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
-  <title>Kentik OID Selector &mdash; RUCKUS ICX 8200-48PF</title>
+  <title>SNMP profile editor</title>
   <style>
     * {
       box-sizing: border-box;
@@ -599,8 +599,8 @@
 
 <body>
   <div id="header">
-    <h1>Kentik OID Selector</h1>
-    <span class="device">RUCKUS ICX 8200-48PF &middot; sysObjectID: 1.3.6.1.4.1.1991.1.3.68.2.3</span>
+    <h1>SNMP profile editor</h1>
+    <span class="device" id="device-line"></span>
     <input id="search" type="text" placeholder="Search OIDs..." oninput="filterOids(this.value)">
   </div>
   <div id="filters">
@@ -639,7 +639,7 @@
   </div>
 
   <script>
-    // The ONLY injected value. Schema per section:
+    // The data to show: the app sends it in its open message (see openFromApp). Schema per section:
     //   { mib, group, table|null, table_name?, oids: [ { name, oid, type?, enum?, confirmed?, deprecated?, desc?, units?, display_hint?, syntax_range?, status?, confidence?, walk_octets?, suggested_role?, locked?, origin?, extends_profile?, auto_selected? } ] }
     //   `enum` (when present) is the MIB-defined { "<label>": <int> } map; shown as a badge and carried into the saved selection.
     //   `confirmed` (device OIDs only) is true if the walk saw the OID, false if it did not, and null when no walk ran.
@@ -656,8 +656,8 @@
     let OID_DATA = [];
 
     // True when a walk ran. A run with no walk records `confirmed: null` on every device row (an
-    // extends preview carries none), so then no row has a boolean `confirmed`.
-    const WALK_RAN = OID_DATA.some(sec => sec.oids.some(o => typeof o.confirmed === 'boolean'));
+    // extends preview carries none), so then no row has a boolean `confirmed`. Worked out on every open.
+    let WALK_RAN = false;
 
     // oid string -> self-contained selection record (see metaFor): carries the
     // structural fields (table base OID, table_name, type) so the saved JSON needs
@@ -1302,15 +1302,61 @@
       setTimeout(() => btn.textContent = orig, 1500);
     }
 
-    // With no walk, also hide the filter and the legend: checked, the filter would hide every row.
-    // style.display, not the hidden attribute: the CSS display rules on #filters label and
-    // .dot-legend would beat the attribute.
-    if (!WALK_RAN) ['filter-confirmed', 'dot-legend-sep', 'dot-legend'].forEach(id => { document.getElementById(id).style.display = 'none'; });
+    // The "Confirmed in snmpwalk only" filter and the dot legend show only when a walk ran: with no
+    // walk the filter, checked, would hide every row. style.display, not the hidden attribute: the
+    // CSS display rules on #filters label and .dot-legend would beat the attribute.
+    function showWalkControls(show) {
+      ['filter-confirmed', 'dot-legend-sep', 'dot-legend'].forEach(id => { document.getElementById(id).style.display = show ? '' : 'none'; });
+    }
 
-    initProfiles();
-    initAutoSelected();
-    buildTree();
-    filterOids('');
+    // Back to the page as it loaded, so an open replaces whatever an earlier open and its user left.
+    function resetEditor() {
+      selected.clear();
+      profileOidMap.clear();
+      selectedProfiles.clear();
+      initialInherited.clear();
+      customTags.length = 0;
+      ['search', 'ct-tag', 'ct-value'].forEach(id => { document.getElementById(id).value = ''; });
+      document.getElementById('chk-confirmed').checked = false;
+      document.getElementById('chk-hide-deprecated').checked = true;
+      allExpanded = true;
+      document.getElementById('toggle-expand-btn').textContent = 'Collapse All';
+      validateCustomTag();
+      renderCustomTags();
+    }
+
+    // True for a list of sections, each holding a list of OID objects.
+    const isOidData = data => Array.isArray(data) &&
+      data.every(sec => sec && Array.isArray(sec.oids) && sec.oids.every(o => o && typeof o === 'object'));
+
+    // The app's open message: its data replaces the page's, then the file's own start runs.
+    function openFromApp(msg) {
+      if (!isOidData(msg.oidData)) return;
+      resetEditor();
+      OID_DATA = msg.oidData;
+      WALK_RAN = OID_DATA.some(sec => sec.oids.some(o => typeof o.confirmed === 'boolean'));
+      const device = msg.device || {};
+      const name = String(device.name || ''), detail = String(device.detail || '');
+      document.title = name ? 'SNMP profile editor — ' + name : 'SNMP profile editor';
+      document.getElementById('device-line').textContent = [name, detail].filter(Boolean).join(' · ');
+      showWalkControls(WALK_RAN);
+
+      initProfiles();
+      initAutoSelected();
+      buildTree();
+      renderSelected();
+      filterOids('');
+    }
+
+    // The app hosts this page in a frame. The page hears only the app's own open message (same origin,
+    // source 'network-agent'), and tells the app when it can hear it.
+    window.addEventListener('message', event => {
+      const msg = event.data;
+      if (event.origin !== window.location.origin) return;
+      if (!msg || msg.source !== 'network-agent' || msg.type !== 'open') return;
+      openFromApp(msg);
+    });
+    window.parent.postMessage({ source: 'snmp-profile-editor', type: 'ready' }, window.location.origin);
   </script>
 </body>
 
