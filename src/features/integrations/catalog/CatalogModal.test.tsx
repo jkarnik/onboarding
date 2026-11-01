@@ -28,9 +28,7 @@ test('coming-soon vendor tiles are disabled', () => {
 
 test('agent and cloudflow tiles are available', () => {
   render(<CatalogModal open onClose={() => {}} onSelect={() => {}} />)
-  expect(screen.getByRole('button', { name: /snmp metrics/i })).toBeEnabled()
-  expect(screen.getByRole('button', { name: /netflow logs/i })).toBeEnabled()
-  expect(screen.getByRole('button', { name: /^syslogs/i })).toBeEnabled()
+  expect(screen.getByRole('button', { name: /^network agent/i })).toBeEnabled()
   expect(screen.getByRole('button', { name: /aws vpc flow logs/i })).toBeEnabled()
   expect(screen.getByRole('button', { name: /gcp vpc flow logs/i })).toBeEnabled()
   expect(screen.getByRole('button', { name: /azure vnet flow logs/i })).toBeEnabled()
@@ -44,7 +42,7 @@ test('groups tiles into the correct sections, in order', () => {
 
   const expectedSections = [
     { heading: 'Direct Vendor Integrations', tiles: ['Juniper Mist', 'Cisco Meraki', 'Fortinet', 'Arista', 'Aruba', 'Palo Alto'] },
-    { heading: 'Agent Based Integrations', tiles: ['SNMP Metrics', 'NetFlow Logs', 'Syslogs'] },
+    { heading: 'Agent Based Integrations', tiles: ['Network Agent'] },
     { heading: 'CloudFlow Logs', tiles: ['AWS VPC Flow Logs', 'GCP VPC Flow Logs', 'Azure VNET Flow Logs'] },
   ]
 
@@ -62,5 +60,21 @@ test('groups tiles into the correct sections, in order', () => {
     totalTiles += buttons.length
   })
 
-  expect(totalTiles).toBe(12)
+  expect(totalTiles).toBe(10)
+})
+
+test('the agent panel has one Network Agent tile', async () => {
+  const onSelect = vi.fn()
+  const { container } = render(<CatalogModal open onClose={() => {}} onSelect={onSelect} />)
+
+  const agentPanel = container.querySelectorAll('section')[1] as HTMLElement
+  expect(within(agentPanel).getByRole('heading')).toHaveTextContent('Agent Based Integrations')
+  const tiles = within(agentPanel).getAllByRole('button')
+  expect(tiles).toHaveLength(1)
+  expect(tiles[0]).toHaveTextContent('Network Agent')
+  expect(tiles[0]).toHaveTextContent('SNMP polling, NetFlow and syslog from one agent')
+  expect(tiles[0].querySelector('svg')).toBeInTheDocument()
+
+  await userEvent.click(tiles[0])
+  expect(onSelect).toHaveBeenCalledWith('network-agent')
 })

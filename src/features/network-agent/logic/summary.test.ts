@@ -1,0 +1,185 @@
+import { beforeEach, expect, test } from 'vitest'
+import { initialState } from '../data/networkAgentStore'
+import { FIRST_MACHINE } from '../data/sampleData'
+import type { Machine, NetworkAgentState } from '../types'
+import { setMonitorMode } from './devices'
+import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { addExclusionRule } from './exclusions'
+import { connectAgentNow } from './install'
+import { buildInventory } from './inventory'
+import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { SETUP_STEPS, completeStep, startSetup } from './setup'
+import { agentIntegration, needsAttention } from './summary'
+import { formatCount } from './targets'
+
+beforeEach(() => localStorage.clear())
+
+const NAME = 'Network Agent – Acme Retail Production'
+
+// A demo in setup with the agent connected (one machine) and the presenter's sample in step 2: flow
+// and syslog on. It still stands at step 1.
+const sampleReady = (): NetworkAgentState =>
+  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+
+// The same demo with the first `n` steps finished, so it stands at step n + 1.
+const finished = (s: NetworkAgentState, n: number): NetworkAgentState =>
+  SETUP_STEPS.slice(0, n).reduce((acc, { key }) => completeStep(acc, key), s)
+
+// The same demo with discovery run to the end, so all 9,870 devices are found.
+const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
+
+// A demo that has gone live. Going live is the last step, so setup stays at it.
+const live = (s: NetworkAgentState): NetworkAgentState => ({ ...s, status: 'live', currentStep: 'go-live' })
+
+// What Delete says while a setup is in progress, with one machine connected.
+const SETUP_DELETE =
+  'This stops the setup in progress and disconnects 1 machine. The saved setup and its history are deleted.'
+
+test('nothing while empty', () => {
+  expect(agentIntegration(initialState())).toBeNull()
+})
+
+test('setting up at step 2', () => {
+  const atStep2 = finished(sampleReady(), 1)
+
+  expect(atStep2.currentStep).toBe('monitor')
+  expect(agentIntegration(atStep2)).toEqual({
+    name: NAME,
+    status: 'setup',
+    statusLabel: 'Setting up · step 2 of 6',
+    summary: '1 machine · flow + syslog',
+    resumeStep: 'monitor',
+    deleteMessage: SETUP_DELETE,
+  })
+})
+
+test('before the agent connects there is nothing to say about machines, devices or listeners', () => {
+  const atStep1 = startSetup(initialState())
+
+  expect(agentIntegration(atStep1)).toEqual({
+    name: NAME,
+    status: 'setup',
+    statusLabel: 'Setting up · step 1 of 6',
+    summary: '',
+    resumeStep: 'install',
+    deleteMessage: 'This stops the setup in progress. The saved setup and its history are deleted.',
+  })
+})
+
+test('after discovery', () => {
+  const atStep4 = finished(discovered(), 3)
+
+  expect(atStep4.currentStep).toBe('review')
+  expect(agentIntegration(atStep4)).toEqual({
+    name: NAME,
+    status: 'setup',
+    statusLabel: 'Setting up · step 4 of 6',
+    summary: '9,870 devices · 1 machine · flow + syslog',
+    resumeStep: 'review',
+    deleteMessage: SETUP_DELETE, // still a setup in progress, so it does not claim to stop monitoring
+  })
+})
+
+test('running', () => {
+  expect(agentIntegration(live(discovered()))).toEqual({
+    name: NAME,
+    status: 'running',
+    statusLabel: 'Running',
+    summary: '9,870 devices · 1 machine · flow + syslog',
+    resumeStep: null,
+    deleteMessage:
+      'This stops monitoring 9,870 devices and disconnects 1 machine. The saved setup and its history are deleted.',
+  })
+})
+
+test('several machines are counted, and Delete says so, as the spec does', () => {
+  const machine = (name: string): Machine => ({ ...FIRST_MACHINE, name })
+  const machines = [FIRST_MACHINE, machine('nyc-netagent-02'), machine('nyc-netagent-03')]
+
+  expect(agentIntegration({ ...live(discovered()), machines })).toMatchObject({
+    summary: '9,870 devices · 3 machines · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 9,870 devices and disconnects 3 machines. The saved setup and its history are deleted.',
+  })
+  expect(agentIntegration({ ...finished(discovered(), 3), machines })?.deleteMessage).toBe(
+    'This stops the setup in progress and disconnects 3 machines. The saved setup and its history are deleted.',
+  )
+})
+
+test('listeners off', () => {
+  const summaryOf = (s: NetworkAgentState) => agentIntegration(s)?.summary
+
+  expect(summaryOf(setFlow(discovered(), false))).toBe('9,870 devices · 1 machine · syslog')
+  expect(summaryOf(setSyslog(discovered(), false))).toBe('9,870 devices · 1 machine · flow')
+  // With both off there is no listener part, and no dangling separator.
+  expect(summaryOf(setSyslog(setFlow(discovered(), false), false))).toBe('9,870 devices · 1 machine')
+})
+
+test('while discovery runs, the devices found so far are counted', () => {
+  const running = advanceDiscovery(advanceDiscovery(startDiscovery(sampleReady())))
+  const found = foundDevices(running).length
+
+  expect(found).toBeGreaterThan(0)
+  expect(found).toBeLessThan(9870)
+  expect(agentIntegration(running)?.summary).toBe(`${formatCount(found)} devices · 1 machine · flow + syslog`)
+})
+
+test('one device reads "1 device"', () => {
+  const [first] = buildInventory()
+  const done = skipDiscovery(startDiscovery(setTargetsText(sampleReady(), first.ip)))
+
+  expect(foundDevices(done)).toHaveLength(1) // the fixture holds what it says
+  expect(agentIntegration(live(done))).toMatchObject({
+    summary: '1 device · 1 machine · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 1 device and disconnects 1 machine. The saved setup and its history are deleted.',
+  })
+})
+
+test('devices a rule excludes are found but not monitored, so they are not counted', () => {
+  // The Polycom rule removes 5,030 of the 9,870 devices found, which leaves 4,840 monitored.
+  const excluded = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
+
+  expect(foundDevices(excluded)).toHaveLength(9870) // they are still found
+  expect(agentIntegration(finished(excluded, 3))?.summary).toBe('4,840 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(excluded))).toMatchObject({
+    summary: '4,840 devices · 1 machine · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 4,840 devices and disconnects 1 machine. The saved setup and its history are deleted.',
+  })
+})
+
+test('devices the customer ignores are not counted, and devices on Ping only still are', () => {
+  const found = discovered()
+  const ids = foundDevices(found).slice(0, 10).map((device) => device.id)
+
+  const ignored = setMonitorMode(found, ids, 'ignored')
+  expect(agentIntegration(ignored)?.summary).toBe('9,860 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(ignored))?.deleteMessage).toBe(
+    'This stops monitoring 9,860 devices and disconnects 1 machine. The saved setup and its history are deleted.',
+  )
+
+  // Ping only is still monitoring, so all 9,870 count.
+  expect(agentIntegration(setMonitorMode(found, ids, 'ping'))?.summary).toBe(
+    '9,870 devices · 1 machine · flow + syslog',
+  )
+})
+
+test("a machine that is offline is still one of the setup's machines", () => {
+  const offline: Machine = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' }
+
+  expect(agentIntegration({ ...live(discovered()), machines: [FIRST_MACHINE, offline] })).toMatchObject({
+    summary: '9,870 devices · 2 machines · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 9,870 devices and disconnects 2 machines. The saved setup and its history are deleted.',
+  })
+  // Even when the only machine is the one that is offline.
+  const lone = { ...live(discovered()), machines: [{ ...FIRST_MACHINE, status: 'offline' as const }] }
+  expect(agentIntegration(lone)?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
+})
+
+test('nothing needs attention yet: phase 09 fills that in', () => {
+  for (const s of [initialState(), sampleReady(), live(discovered())]) {
+    expect(needsAttention(s)).toBe(false)
+  }
+})

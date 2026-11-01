@@ -75,9 +75,10 @@ describe('when a screen crashes', () => {
     const user = userEvent.setup()
     renderCrashedInstallStep()
 
-    await user.click(screen.getByRole('link', { name: 'Integrations' }))
+    // Not Integrations: that page lists the Network Agent's setup, so it reads the same broken save.
+    await user.click(screen.getByRole('link', { name: 'Tagging rules' }))
 
     expect(fallbackHeading()).not.toBeInTheDocument()
-    expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Tagging rules' })).toBeInTheDocument()
   })
 })
