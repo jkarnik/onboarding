@@ -153,6 +153,15 @@ test('a vendor with no entry is named as it is', () => {
   expect(macVendorOf({ vendor: 'Acme' })).toBe('Acme')
 })
 
+// MAC_VENDORS is a plain object, and a plain object answers to names like these without having an
+// entry for them. A vendor called one of them is named as it is, not by a function or an object.
+test.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__'])(
+  'a vendor named "%s" has no entry, so it is named as it is',
+  (vendor) => {
+    expect(macVendorOf({ vendor })).toBe(vendor)
+  },
+)
+
 test('Do this later is saved and cleared', () => {
   const base = discovered()
   const ping = setMonitorMode(base, ['dev-1'], 'ping')

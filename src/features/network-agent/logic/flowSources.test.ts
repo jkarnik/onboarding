@@ -155,6 +155,27 @@ test('adds up the monthly flow', () => {
   expect(flowIngest(initialState())).toEqual({ totalGb: 0, droppedGb: 0, keptGb: 0 })
 })
 
+// The Flow card shows what each device sends in a month, so the list hands over that total.
+test('gives each flow device the sum of its interfaces as its monthly total', () => {
+  const s = discovered()
+  const devices = flowDevices(s)
+
+  expect(devices[0].monthlyGb).toBe(2390) // an HQ router
+  expect(listed(s, 'NY-NYC-HQ01-FW1').monthlyGb).toBe(2390)
+  expect(listed(s, 'TX-DAL-DC01-RTR1').monthlyGb).toBe(2390) // a data center router
+  expect(listed(s, 'TX-DAL-STR405-RTR1').monthlyGb).toBe(478) // a store router, a fifth of that
+
+  // Each total is its own interfaces' sum, and the totals add up to the flow of the whole list.
+  expect(devices.map((d) => d.monthlyGb)).toEqual(devices.map(sumGb))
+  expect(devices.filter((d) => d.monthlyGb === 2390)).toHaveLength(32)
+  expect(devices.filter((d) => d.monthlyGb === 478)).toHaveLength(5)
+  expect(devices.reduce((gb, d) => gb + d.monthlyGb, 0)).toBe(flowIngest(s).totalGb)
+
+  // Dropping flow changes what is saved and never what a device sends, so its total stays.
+  const dropped = setDeviceKept(s, 'dev-1', false)
+  expect(flowDevices(dropped)[0].monthlyGb).toBe(2390)
+})
+
 test.each<[gb: number, text: string]>([
   [0, '0 GB'], [1, '1 GB'], [820, '820 GB'], [999, '999 GB'],
   [1000, '1.0 TB'], [1400, '1.4 TB'], [1449, '1.4 TB'], [1450, '1.5 TB'], [5940, '5.9 TB'],

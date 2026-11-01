@@ -10,10 +10,14 @@ import {
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
+import { setMonitorMode, setPolling } from '../logic/devices'
+import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
-import { setDeviceKept, setInterfaceKept } from '../logic/flowSources'
+import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
+import { connectAgentNow } from '../logic/install'
+import { fillSampleMonitor } from '../logic/monitor'
 import { buildSenders } from '../logic/senders'
-import { SETUP_STEPS, stepIndex } from '../logic/setup'
+import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import type {
   DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState, NetworkAgentState,
   ReviewState,
@@ -914,6 +918,18 @@ test('drops a rule with an id or a kind and value that an earlier rule has', () 
   ])
 })
 
+// A range goes by the addresses it covers and not by how it is written. A /24 holds the same 256
+// addresses whichever address in it is typed, so a later rule for them could not have been added,
+// and it does not load either.
+test('drops a range that covers the same addresses as an earlier range', () => {
+  const sameAddresses: ExclusionRule = { id: 'rule-2', kind: 'range', value: '10.64.60.9/24' }
+  const nextSubnet: ExclusionRule = { id: 'rule-3', kind: 'range', value: '10.64.61.0/24' }
+
+  expect(rulesOf([SUBNET_RULE, sameAddresses])).toEqual([SUBNET_RULE])
+  expect(rulesOf([sameAddresses, SUBNET_RULE])).toEqual([sameAddresses]) // the first one stays
+  expect(rulesOf([SUBNET_RULE, sameAddresses, nextSubnet])).toEqual([SUBNET_RULE, nextSubnet])
+})
+
 test.each(['{}', '"x"', '5', 'true', 'null'])('loads no rules saved as %s, and keeps the rest', (v) => {
   const settings = '{"dev-3":{"mode":"ping","pollingSeconds":null}}'
 
@@ -1048,6 +1064,61 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
   expect(ids).toHaveLength(37)
   expect(s.review.droppedInterfaces).toHaveLength(37 * 6)
   expect(loadSaved(JSON.stringify(s)).review).toEqual(s.review)
+})
+
+// A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
+// the end, so all 9,870 devices are found.
+const discovered = (): NetworkAgentState =>
+  skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
+
+// All of step 4 at the size of the sample. The reducers each take every id at once, so the state is
+// built in a few calls and not in 9,870, and it is read back from its saved text as a reload does.
+test("keeps every device's choice through a reload at full scale", () => {
+  const found = discovered()
+  const ids = foundDevices(found).map(({ id }) => id)
+  expect(ids).toHaveLength(9870)
+
+  let s = setMonitorMode(found, ids, 'ping') // Ping only on every device
+  s = setPolling(s, ids.filter((_id, i) => i % 10 === 9), 120) // 120 s on every tenth
+  s = setMonitorMode(s, ids.slice(0, 100), 'ignored') // Ignore on the first 100
+  s = addExclusionRule(s, 'range', '10.64.60.0/24')
+  s = addExclusionRule(s, 'mac-vendor', 'Polycom')
+  s = addExclusionRule(s, 'hostname', '_Printer')
+  for (const device of flowDevices(s)) s = setInterfaceKept(s, device.interfaces[5].id, false)
+
+  // The state is the size it should be, and the choices overlap as they were made.
+  const { settings } = s.review
+  expect(Object.keys(settings)).toHaveLength(9870)
+  const slow = Object.values(settings).filter(({ pollingSeconds }) => pollingSeconds === 120)
+  expect(slow).toHaveLength(987)
+  expect(settings[ids[0]]).toEqual({ mode: 'ignored', pollingSeconds: null })
+  expect(settings[ids[9]]).toEqual({ mode: 'ignored', pollingSeconds: 120 })
+  expect(settings[ids[100]]).toEqual(PING_ONLY)
+  expect(settings[ids[109]]).toEqual({ mode: 'ping', pollingSeconds: 120 })
+  expect(s.review.rules.map(({ kind }) => kind)).toEqual(['range', 'mac-vendor', 'hostname'])
+  expect(s.review.droppedInterfaces).toHaveLength(37)
+
+  updateState(() => s)
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the credentials test does.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(s)
+  expect(reloaded).toEqual(s)
+
+  // A settings object written by hand can name a key twice. The text reads as one entry per key,
+  // the last one written, and the key that is not a device id does not load.
+  const written =
+    '{"review":{"settings":{' +
+    '"dev-1":{"mode":"ping","pollingSeconds":null},' + // a good id
+    '"banana":{"mode":"ping","pollingSeconds":null},' + // a bad id
+    '"dev-1":{"mode":"ignored","pollingSeconds":30},' + // the good id again
+    '"banana":{"mode":"ignored","pollingSeconds":30}}}}' // and the bad one
+  expect(loadSaved(written).review.settings).toEqual({
+    'dev-1': { mode: 'ignored', pollingSeconds: 30 },
+  })
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2

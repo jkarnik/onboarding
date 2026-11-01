@@ -133,7 +133,10 @@ export const MAC_VENDORS: Readonly<Record<string, string>> = {
   Voltrix: 'Voltrix Power',
 }
 
-// The MAC vendor of a device. A vendor with no entry is named as the catalog names it.
+// The MAC vendor of a device. A vendor with no entry is named as the catalog names it. Only the
+// entries of MAC_VENDORS itself count: a plain object also answers to names every object has, so a
+// vendor called "constructor" would be given a function and not its own name.
 export function macVendorOf(device: Pick<Device, 'vendor'>): string {
-  return MAC_VENDORS[device.vendor] ?? device.vendor
+  const { vendor } = device
+  return Object.prototype.hasOwnProperty.call(MAC_VENDORS, vendor) ? MAC_VENDORS[vendor] : vendor
 }

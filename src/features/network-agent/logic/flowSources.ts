@@ -38,6 +38,11 @@ export interface FlowDevice {
   ip: string
   vendorModel: string
   interfaces: ReadonlyArray<Readonly<FlowInterface>>
+  /**
+   * The flow its six interfaces send in a month, in GB: 2,390 at the HQ and at a data center, and
+   * 478 at a store.
+   */
+  monthlyGb: number
 }
 
 /** Whether a device's flow is kept, dropped, or dropped on some of its interfaces only. */
@@ -129,12 +134,14 @@ function buildCatalog(): Catalog {
     if (device === undefined) continue
     const siteKind = siteKinds.get(device.siteId)
     if (siteKind === undefined) throw new Error(`No site has the id ${device.siteId}`)
+    const interfaces = buildInterfaces(id, device.vendor, siteKind)
     devices.push({
       deviceId: id,
       hostname: device.hostname,
       ip: device.ip,
       vendorModel: `${device.vendor} ${device.model}`,
-      interfaces: buildInterfaces(id, device.vendor, siteKind),
+      interfaces,
+      monthlyGb: interfaces.reduce((gb, i) => gb + i.monthlyGb, 0),
     })
   }
   return {
