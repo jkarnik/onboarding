@@ -217,3 +217,77 @@ test("stores with different keys don't share state", () => {
   expect(b.get().count).toBe(4)
   expect(listenerB).not.toHaveBeenCalled()
 })
+
+// Makes the browser's storage refuse every write, as it does when it is full. Calling
+// mockRestore() on the spy gives the room back.
+function fillStorage() {
+  return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+  })
+}
+
+// A click handler must not throw because the browser's storage is full. The app carries on with the
+// new state in memory, the console says so once, and the next write that works saves everything.
+test('a full storage keeps the new state in memory and warns once', () => {
+  const store = makeStore()
+  store.update((s) => ({ ...s, count: 1 })) // saved while there was room
+  const listener = vi.fn()
+  store.subscribe(listener)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const full = fillStorage()
+
+  expect(() => store.update((s) => ({ ...s, count: 2 }))).not.toThrow()
+  const kept = store.get()
+  expect(kept).toEqual({ ...initial(), count: 2 })
+  expect(store.get()).toBe(kept) // still one object until something changes
+  expect(JSON.parse(localStorage.getItem(KEY) ?? '{}').count).toBe(1) // the last save is untouched
+  expect(listener).toHaveBeenCalledTimes(1) // the screen still hears about the change
+  expect(warn).toHaveBeenCalledTimes(1)
+  expect(warn.mock.calls[0][0]).toContain(KEY)
+
+  // Still full: the next change is kept as well, and the console is not told again.
+  store.update((s) => ({ ...s, count: 3 }))
+  expect(store.get().count).toBe(3)
+  expect(warn).toHaveBeenCalledTimes(1)
+
+  // Room again: the next write saves everything, the changes that could not be saved included.
+  full.mockRestore()
+  store.update((s) => ({ ...s, label: 'saved' }))
+  const expected = { ...initial(), count: 3, label: 'saved' }
+  expect(JSON.parse(localStorage.getItem(KEY) ?? '{}')).toEqual(expected)
+  expect(store.get()).toEqual(expected)
+  expect(warn).toHaveBeenCalledTimes(1)
+})
+
+// The warning is once for each spell of failures, not once for good: after a write has worked, the
+// next failure is news again.
+test('warns again when a write fails after one has worked', () => {
+  const store = makeStore()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const full = fillStorage()
+  store.update((s) => ({ ...s, count: 1 }))
+  expect(warn).toHaveBeenCalledTimes(1)
+
+  full.mockRestore()
+  store.update((s) => ({ ...s, count: 2 }))
+  expect(warn).toHaveBeenCalledTimes(1)
+
+  fillStorage()
+  store.update((s) => ({ ...s, count: 3 }))
+  expect(store.get().count).toBe(3)
+  expect(warn).toHaveBeenCalledTimes(2)
+})
+
+// When nothing was saved before, the failed write leaves the key empty, as reset does. reset still
+// has to drop the state that was only in memory, or get() would go on returning it.
+test('reset also drops a state that could not be saved', () => {
+  const store = makeStore()
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  fillStorage()
+  store.update((s) => ({ ...s, count: 5 }))
+  expect(store.get().count).toBe(5)
+
+  store.reset()
+
+  expect(store.get()).toEqual(initial())
+})

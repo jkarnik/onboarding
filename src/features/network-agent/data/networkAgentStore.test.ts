@@ -1089,7 +1089,7 @@ test("keeps every device's choice through a reload at full scale", () => {
   // The state is the size it should be, and the choices overlap as they were made.
   const { settings } = s.review
   expect(Object.keys(settings)).toHaveLength(9870)
-  const slow = Object.values(settings).filter(({ pollingSeconds }) => pollingSeconds === 120)
+  const slow = Object.values(settings).filter((setting) => setting?.pollingSeconds === 120)
   expect(slow).toHaveLength(987)
   expect(settings[ids[0]]).toEqual({ mode: 'ignored', pollingSeconds: null })
   expect(settings[ids[9]]).toEqual({ mode: 'ignored', pollingSeconds: 120 })

@@ -1,4 +1,6 @@
-import type { DeviceSetting, MonitorMode, NetworkAgentState, PollingSeconds } from '../types'
+import type {
+  DeviceSetting, MonitorMode, NetworkAgentState, PollingSeconds, ReviewState,
+} from '../types'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
 import { ipToNumber, parseTargets } from './targets'
@@ -53,7 +55,7 @@ function patchSettings(
 ): NetworkAgentState {
   const { settings } = s.review
   // Copied on the first device that changes, so the settings of `s` are never touched.
-  let next: Record<string, DeviceSetting> | null = null
+  let next: ReviewState['settings'] | null = null
   for (const id of ids) {
     if (!isDeviceId(id)) continue
     const current = (next ?? settings)[id] ?? DEFAULT_SETTING
