@@ -60,6 +60,30 @@ export interface DiscoveryState {
   snapshot: DiscoverySnapshot | null
 }
 
+// How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it
+// with its profile, `ping` only checks that it answers, and `ignored` leaves it alone.
+export type MonitorMode = 'snmp' | 'ping' | 'ignored'
+
+// The seconds between polls a customer can choose for a device in place of its profile's.
+export type PollingSeconds = 30 | 60 | 120 | 300
+
+// One device's choices. `pollingSeconds` is null when the device keeps the polling interval of its
+// profile, 60 seconds today. A device the customer has not touched is `snmp` with null, and that
+// setting is not kept in `settings`.
+export interface DeviceSetting {
+  mode: MonitorMode
+  pollingSeconds: PollingSeconds | null
+}
+
+// What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
+// table of devices is worked out from the devices found and these choices. `settings` is keyed by
+// device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
+// stays small beside 9,870 devices. `deferred` is whether the customer pressed "Do this later".
+export interface ReviewState {
+  settings: Record<string, DeviceSetting>
+  deferred: boolean
+}
+
 // Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
 // `waiting` is until discovery finds one of its devices. Then come `walk` (pulling an SNMP walk from
 // one of them), `draft` (drafting a profile from the walk with the SNMP profile creation skill) and
@@ -83,5 +107,6 @@ export interface NetworkAgentState {
   install: InstallState
   monitor: MonitorState
   discovery: DiscoveryState
+  review: ReviewState
   drafts: Record<DraftModelId, DraftProgress>
 }

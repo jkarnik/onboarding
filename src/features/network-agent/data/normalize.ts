@@ -5,6 +5,7 @@ import { normalizeDrafts } from './normalizeDrafts'
 import { isOneOf } from './normalizeHelpers'
 import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
+import { normalizeReview } from './normalizeReview'
 
 // Repairs saved Network Agent state when it loads.
 //
@@ -16,10 +17,11 @@ import { normalizeMonitor } from './normalizeMonitor'
 //
 // Each slice of the state has a file of its own with its own `normalizeX`, which
 // `normalizeNetworkAgent` calls: normalizeInstall.ts for the machines and the install step,
-// normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3 and normalizeDrafts.ts for the
-// profiles drafted for step 5. A later slice adds its own file the same way, and the checks the
-// slices share are in normalizeHelpers.ts. A slice whose shape changes updates its normalizer in
-// the same commit, so a save from before the change still loads, with defaults where it needs them.
+// normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for step 4
+// and normalizeDrafts.ts for the profiles drafted for step 5. A later slice adds its own file the
+// same way, and the checks the slices share are in normalizeHelpers.ts. A slice whose shape
+// changes updates its normalizer in the same commit, so a save from before the change still
+// loads, with defaults where it needs them.
 //
 // A rule that spans slices, for example "a saved step past step 2 needs a discovery snapshot",
 // can't be checked by one slice's normalizer, because each only sees its own slice. Such a rule
@@ -38,12 +40,13 @@ const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: tr
 export const AGENT_STATUSES: readonly AgentStatus[] =
   Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
 
-// The machine, preflight and discovery status lists and the draft stage list are built the same
-// way, in the file of the slice that checks them. They are exported from here too, so a test takes
-// all five from one file.
+// The machine, preflight and discovery status lists, the draft stage list and the monitor mode list
+// are built the same way, in the file of the slice that checks them. They are exported from here
+// too, so a test takes all six from one file.
 export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'
+export { MONITOR_MODES } from './normalizeReview'
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2, where discovery
@@ -72,6 +75,7 @@ export function normalizeNetworkAgent(
     install: normalizeInstall(saved.install, initial.install),
     monitor: normalizeMonitor(saved.monitor, initial.monitor),
     discovery: normalizeDiscovery(saved.discovery, initial.discovery),
+    review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
   }
   return stopAtStep2WithoutSnapshot(repaired)

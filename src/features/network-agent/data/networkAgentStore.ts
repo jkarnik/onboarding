@@ -34,6 +34,8 @@ export function initialState(): NetworkAgentState {
       extraFlowListener: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null },
+    // No device has a choice of its own yet, so every one is monitored with SNMP.
+    review: { settings: {}, deferred: false },
     // Every model with no profile waits for discovery to find it. Listing the models here, as a
     // record keyed by the type, means a model added to DraftModelId must be added here too.
     drafts: {

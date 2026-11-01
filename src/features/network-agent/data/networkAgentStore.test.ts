@@ -11,9 +11,11 @@ import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
 import { SETUP_STEPS, stepIndex } from '../logic/setup'
-import type { DiscoverySnapshot, DraftStage, MonitorState, NetworkAgentState } from '../types'
+import type {
+  DeviceSetting, DiscoverySnapshot, DraftStage, MonitorState, NetworkAgentState, ReviewState,
+} from '../types'
 import {
-  AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, PREFLIGHT_STATUSES,
+  AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
 } from './normalize'
 
 beforeEach(() => localStorage.clear())
@@ -23,7 +25,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle and every draft waiting', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices and every draft waiting', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -46,6 +48,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       extraFlowListener: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null },
+    review: { settings: {}, deferred: false },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -151,6 +154,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     },
     monitor: initialState().monitor, // not in this save, so the defaults
     discovery: initialState().discovery,
+    review: initialState().review,
     drafts: initialState().drafts,
   })
 })
@@ -262,6 +266,7 @@ test('keeps valid saved state as it is', () => {
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
+    review: initialState().review,
     drafts: initialState().drafts,
   }
   const clockWarning: NetworkAgentState = {
@@ -278,6 +283,7 @@ test('keeps valid saved state as it is', () => {
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,
+    review: initialState().review,
     drafts: initialState().drafts,
   }
   const rechecking: NetworkAgentState = {
@@ -702,6 +708,117 @@ test('keeps only the models and the fields that are known', () => {
   expect(Object.keys(drafts).sort()).toEqual(Object.keys(initialState().drafts).sort())
   expect(drafts[LTE_ID]).toEqual({ stage: 'walk', ticksInStage: 1, merged: false })
 })
+
+// Step 4's choices: how each device is monitored, and whether "Do this later" was pressed. Each
+// device's setting is repaired on its own, field by field, and one that is the default is not kept.
+const reviewOf = (review: unknown) => loadSaved(JSON.stringify({ review })).review
+const settingsOf = (settings: unknown) => reviewOf({ settings }).settings
+const SNMP_AT_300: DeviceSetting = { mode: 'snmp', pollingSeconds: 300 }
+const PING_ONLY: DeviceSetting = { mode: 'ping', pollingSeconds: null }
+
+test('accepts the monitor modes snmp, ping and ignored', () => {
+  expect(MONITOR_MODES).toEqual(['snmp', 'ping', 'ignored'])
+})
+
+test('a save from before step 4 loads with an empty review', () => {
+  const state = loadSaved(JSON.stringify({
+    status: 'setup',
+    currentStep: 'review',
+    monitor: FILLED_MONITOR,
+    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
+    drafts: DRAFTS_MONITORING,
+  }))
+
+  expect(state.review).toEqual({ settings: {}, deferred: false })
+  expect(state).toMatchObject({ currentStep: 'review', discovery: { status: 'done', ticks: 60 } })
+})
+
+test('repairs a hand-edited review', () => {
+  const state = loadSaved(
+    '{"review":{"settings":{"dev-1":{"mode":"off","pollingSeconds":45},"dev-2":"x",' +
+      '"dev-3":{"mode":"ping","pollingSeconds":120},"x":{"mode":"ping"}},"deferred":"yes"}}',
+  )
+
+  expect(state.review).toEqual({
+    settings: { 'dev-3': { mode: 'ping', pollingSeconds: 120 } },
+    deferred: false,
+  })
+})
+
+test('keeps a valid review as it is', () => {
+  const chosen: ReviewState = {
+    settings: {
+      'dev-1': PING_ONLY,
+      'dev-2': { mode: 'ignored', pollingSeconds: null },
+      'dev-3': SNMP_AT_300,
+      'dev-164': { mode: 'ping', pollingSeconds: 30 },
+      'dev-9870': { mode: 'ignored', pollingSeconds: 60 },
+    },
+    deferred: true,
+  }
+
+  expect(reviewOf(chosen)).toEqual(chosen)
+  expect(reviewOf({ ...chosen, deferred: false })).toEqual({ ...chosen, deferred: false })
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the default review saved as %s', (value) => {
+  const state = loadSaved(`{"status":"setup","review":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.review).toEqual(initialState().review)
+})
+
+test.each(['[]', '"x"', '5', 'true', 'null'])('loads no settings saved as %s, and keeps deferred', (value) => {
+  const state = loadSaved(`{"review":{"settings":${value},"deferred":true}}`)
+
+  expect(state.review).toEqual({ settings: {}, deferred: true })
+})
+
+test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])(
+  'a review saved with deferred as %s has deferred false, and keeps its settings',
+  (_name, deferred) => {
+    expect(reviewOf({ settings: { 'dev-3': SNMP_AT_300 }, deferred })).toEqual({
+      settings: { 'dev-3': SNMP_AT_300 },
+      deferred: false,
+    })
+  },
+)
+
+test.each<[string, unknown, DeviceSetting]>([
+  ['an unknown mode', { mode: 'off', pollingSeconds: 300 }, SNMP_AT_300],
+  ['a mode of the wrong kind', { mode: 3, pollingSeconds: 300 }, SNMP_AT_300],
+  ['no mode', { pollingSeconds: 300 }, SNMP_AT_300],
+  ['a polling interval that is not a choice', { mode: 'ping', pollingSeconds: 45 }, PING_ONLY],
+  ['a polling interval as text', { mode: 'ping', pollingSeconds: '120' }, PING_ONLY],
+  ['a polling interval of 0', { mode: 'ping', pollingSeconds: 0 }, PING_ONLY],
+  ['no polling interval', { mode: 'ping' }, PING_ONLY],
+  ['a field that is not part of a setting', { ...PING_ONLY, note: 'x' }, PING_ONLY],
+])('a setting saved with %s keeps what is valid in it', (_name, damaged, expected) => {
+  expect(settingsOf({ 'dev-7': damaged })).toEqual({ 'dev-7': expected })
+})
+
+test.each<[string, unknown]>([
+  ['the default', { mode: 'snmp', pollingSeconds: null }],
+  ['a mode and an interval that both repair to the default', { mode: 'off', pollingSeconds: 45 }],
+  ['an empty object', {}],
+  ['text', 'x'],
+  ['a number', 1],
+  ['null', null],
+  ['a list', []],
+])('a setting saved as %s is not kept, and the others are', (_name, value) => {
+  expect(settingsOf({ 'dev-1': value, 'dev-2': PING_ONLY })).toEqual({ 'dev-2': PING_ONLY })
+})
+
+test.each(['x', 'dev-', 'dev-0', 'dev-01', 'dev-1x', 'dev-1.5', 'Dev-1', ' dev-1', '__proto__'])(
+  'a setting saved under the key "%s" is not kept',
+  (key) => {
+    const saved = `{"review":{"settings":{${JSON.stringify(key)}:{"mode":"ping","pollingSeconds":null}}}}`
+    const { settings } = loadSaved(saved).review
+
+    expect(Object.keys(settings)).toEqual([])
+    expect(Object.getPrototypeOf(settings)).toBe(Object.prototype) // "__proto__" set nothing
+  },
+)
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2 and starts again.
