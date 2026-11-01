@@ -1,5 +1,5 @@
 import type { ProfileDef } from '../data/profiles'
-import type { ExclusionRule, MonitorMode, NetworkAgentState, PollingSeconds } from '../types'
+import type { ExclusionRule, MonitorMode, NetworkAgentState } from '../types'
 import { settingOf } from './devices'
 import { BUILDING_PROFILE, foundDevices, profileNameOf } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
@@ -18,8 +18,9 @@ export type DeviceStatus = 'Excluded' | 'Ignored' | 'Building profile' | 'Ready'
 
 // One row of the table. A device that is excluded or ignored is not monitored, so its `monitoring`
 // and `polling` read "—". Otherwise `polling` is "60 s" for a device that polls at the interval of
-// its profile, and "120 s · device" for one with an interval of its own. `excludedBy` is the label
-// of the rule that removes the device, like "Range 10.64.60.0/24", and null when no rule does.
+// its profile, and "120 s · device" for one with an interval of its own. Both columns are written
+// from `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
+// "Range 10.64.60.0/24", and null when no rule does.
 export interface DeviceRow {
   id: string
   hostname: string
@@ -37,24 +38,53 @@ export interface DeviceRow {
 // Excluded, which together are All, and Building profile is a part of SNMP and Ping only.
 export type DeviceShow = 'all' | 'snmp' | 'ping' | 'ignored' | 'excluded' | 'building'
 
+// How a device is monitored once the rules and the customer's choices are applied. `mode` is `none`
+// for a device that is not monitored, which is one a rule removes or the customer ignores, and its
+// `pollingSeconds` is null. Otherwise `mode` is the way the customer chose to monitor it, and
+// `pollingSeconds` the seconds between its polls: the interval chosen for the device, or else that
+// of its profile.
+export interface EffectiveMonitoring {
+  mode: 'snmp' | 'ping' | 'none'
+  pollingSeconds: number | null
+}
+
 // Shown where a device has nothing to say for a column.
 const NONE = '—'
 
 // Every profile polls once a minute, and a device with no interval of its own polls at that.
 const PROFILE_POLLING_SECONDS: ProfileDef['pollingSeconds'] = 60
 
-// What the monitoring column says for each way of monitoring a device. A device a rule removes
-// shows "—" whatever its choice is, so the table never says it is monitored.
-const MONITORING_TEXT: Record<MonitorMode, DeviceRow['monitoring']> = {
+// What the monitoring column says for each way a device is monitored. A device that is not
+// monitored shows "—" whatever was chosen for it, so the table never says it is monitored.
+const MONITORING_TEXT: Record<EffectiveMonitoring['mode'], DeviceRow['monitoring']> = {
   snmp: 'SNMP',
   ping: 'Ping only',
-  ignored: NONE,
+  none: NONE,
 }
 
-// How a device polls: "60 s" at the interval of its profile, or "120 s · device" at the interval
-// chosen for the device.
-function pollingText(override: PollingSeconds | null): string {
-  return override === null ? `${PROFILE_POLLING_SECONDS} s` : `${override} s · device`
+// How a device is really monitored, and the one place that says so. A rule outranks the customer's
+// choice, and a device a rule removes or the customer ignores is not monitored, so it is not polled
+// either, whatever interval was chosen for it. Those choices are kept: with the rule gone, or the
+// device back on SNMP or Ping only, the device is monitored as they say. The table is written from
+// this, and whatever else needs to know what is polled should ask this and not work it out again.
+export function effectiveMonitoring(
+  s: NetworkAgentState,
+  device: Readonly<Device>,
+): EffectiveMonitoring {
+  const { mode, pollingSeconds } = settingOf(s, device.id)
+  if (mode === 'ignored' || excludingRule(s, device) !== null) {
+    return { mode: 'none', pollingSeconds: null }
+  }
+  return { mode, pollingSeconds: pollingSeconds ?? PROFILE_POLLING_SECONDS }
+}
+
+// How a device polls: "—" when it is not polled, "60 s" at the interval of its profile, or "120 s ·
+// device" at an interval chosen for the device. An interval of 60 that was chosen is still the
+// device's own and reads so, though the profile polls at 60 too, because it would stay at 60 if the
+// interval of the profile changed.
+function pollingText(seconds: number | null, chosen: boolean): string {
+  if (seconds === null) return NONE
+  return chosen ? `${seconds} s · device` : `${seconds} s`
 }
 
 // The status of a device, the first of these that applies. A rule outranks the customer's choice to
@@ -74,17 +104,17 @@ function statusOf(
 // The row of one device found.
 function rowOf(s: NetworkAgentState, device: Readonly<Device>): DeviceRow {
   const rule = excludingRule(s, device)
-  const { mode, pollingSeconds } = settingOf(s, device.id)
+  const { mode, pollingSeconds: chosen } = settingOf(s, device.id)
   const profileName = profileNameOf(device, s.drafts)
-  const monitoring = rule === null ? MONITORING_TEXT[mode] : NONE
+  const effective = effectiveMonitoring(s, device)
   return {
     id: device.id,
     hostname: device.hostname,
     ip: device.ip,
     vendorModel: `${device.vendor} ${device.model}`,
     profileName,
-    monitoring,
-    polling: monitoring === NONE ? NONE : pollingText(pollingSeconds),
+    monitoring: MONITORING_TEXT[effective.mode],
+    polling: pollingText(effective.pollingSeconds, chosen !== null),
     status: statusOf(rule, mode, profileName),
     excludedBy: rule === null ? null : ruleLabel(rule),
   }
@@ -150,12 +180,21 @@ function buildTable(s: NetworkAgentState): Table {
 
 const tableOf = oncePerState(buildTable)
 
+// The choice of "Show" that a value stands for: the value when it is one of the six, and All when
+// it is not. A select hands over text, so the value can be anything. The six are looked up in
+// their own list, and not on SHOW_FILTERS, because an object has names of its own, like
+// "constructor", that are no choice.
+function showOf(show: DeviceShow): DeviceShow {
+  return SHOWS.includes(show) ? show : 'all'
+}
+
 // The rows to show: those of the devices found that the choice of "Show" keeps and the search
 // finds, in the order the devices were found. A search is read without the spaces around it and in
-// any case, and an empty one finds every row. The same state, search and choice give back the very
-// same array while the state still keeps that answer: always for All with no search, and for any
-// other until 8 newer answers have been made (see ANSWERS_KEPT). So a screen can ask on every
-// render. The array and its rows are shared, so they are read-only.
+// any case, and an empty one finds every row. A choice that is none of the six is read as All, and
+// gets All's answer. The same state, search and choice give back the very same array while the
+// state still keeps that answer: always for All with no search, and for any other until 8 newer
+// answers have been made (see ANSWERS_KEPT). So a screen can ask on every render. The array and its
+// rows are shared, so they are read-only.
 export function deviceRows(
   s: NetworkAgentState,
   search: string,
@@ -163,11 +202,12 @@ export function deviceRows(
 ): ReadonlyArray<Readonly<DeviceRow>> {
   const table = tableOf(s)
   const needle = search.trim().toLowerCase()
-  if (needle === '' && show === 'all') return table.rows
-  const key = `${show}:${needle}`
+  const choice = showOf(show)
+  if (needle === '' && choice === 'all') return table.rows
+  const key = `${choice}:${needle}`
   let answer = table.asked.find((known) => known.key === key)
   if (answer === undefined) {
-    const keeps = SHOW_FILTERS[show]
+    const keeps = SHOW_FILTERS[choice]
     const rows = table.rows.filter(
       (row) => keeps(row) && (needle === '' || searchFinds(row, needle)),
     )
