@@ -17,6 +17,7 @@ import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSourc
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
+import { setProfilePolling } from '../logic/profiles'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import type {
@@ -34,7 +35,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting and no customized profiles', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles and no profile intervals', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -63,7 +64,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
       'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
-    profiles: { customized: {} },
+    profiles: { customized: {}, polling: {} },
   })
 })
 
@@ -1152,7 +1153,7 @@ test('a save from before this phase loads with no customized profiles', () => {
     drafts: DRAFTS_MONITORING,
   }))
 
-  expect(state.profiles).toEqual({ customized: {} })
+  expect(state.profiles).toEqual({ customized: {}, polling: {} })
   expect(state).toMatchObject({ currentStep: 'review', drafts: DRAFTS_MONITORING })
 })
 
@@ -1211,7 +1212,7 @@ test.each(['[]', 'null', '"x"', '5', '{}', '{"customized":[]}', '{"customized":n
     const state = loadSaved(`{"status":"setup","profiles":${value}}`)
 
     expect(state.status).toBe('setup')
-    expect(state.profiles).toEqual({ customized: {} })
+    expect(state.profiles).toEqual({ customized: {}, polling: {} })
   },
 )
 
@@ -1264,7 +1265,88 @@ test('keeps the profiles the customer saved through a reload', () => {
   const reloaded = loadSaved(raw)
 
   expect(reloaded).not.toBe(saved)
-  expect(reloaded.profiles).toEqual({ customized: { 'ruckus-icx': GOOD_PROFILE, 'northlink-lte-200': second } })
+  expect(reloaded.profiles).toEqual({
+    customized: { 'ruckus-icx': GOOD_PROFILE, 'northlink-lte-200': second }, polling: {},
+  })
+  expect(reloaded).toEqual(saved)
+})
+
+// The polling intervals of the profiles: what the customer set in the Profiles table, keyed by
+// profile id. An interval is kept only under the id of a profile, and only when it is one of the
+// choices and not 60 s, which is what a profile with no entry polls at.
+const pollingOf = (polling: unknown) => profilesOf({ customized: {}, polling }).polling
+
+test('repairs saved polling', () => {
+  expect(pollingOf({ 'ruckus-icx': 120, nope: 60, 'cisco-asa': 45 })).toEqual({ 'ruckus-icx': 120 })
+})
+
+test('a save without polling loads with {}', () => {
+  const state = loadSaved(JSON.stringify({ profiles: { customized: { 'ruckus-icx': GOOD_PROFILE } } }))
+
+  expect(state.profiles).toEqual({ customized: { 'ruckus-icx': GOOD_PROFILE }, polling: {} })
+})
+
+test('keeps every interval that is a choice, for a standard profile and for a draft', () => {
+  const saved = {
+    'ruckus-icx': 30, 'cisco-asa': 120, 'juniper-mx': 300, 'northlink-lte-200': 300, 'voltrix-pdu-24': 30,
+  }
+
+  expect(pollingOf(saved)).toEqual(saved)
+})
+
+const BAD_INTERVALS: Array<[string, unknown]> = [
+  ['an interval that is not a choice', 45],
+  ['an interval of 60 s, which is never kept', 60],
+  ['an interval of 0', 0],
+  ['a fraction', 30.5],
+  ['an interval written as text', '120'],
+  ['null', null],
+  ['true', true],
+  ['a list', [120]],
+  ['an object', { seconds: 120 }],
+]
+
+test.each(BAD_INTERVALS)('drops a saved interval that is %s and keeps the one beside it', (_what, bad) => {
+  expect(pollingOf({ 'cisco-asa': bad, 'ruckus-icx': 120 })).toEqual({ 'ruckus-icx': 120 })
+})
+
+test('keeps a saved interval only under the id of a profile', () => {
+  // Written as text, because an object literal would take "__proto__" for its parent.
+  const state = loadSaved(
+    '{"profiles":{"polling":{"__proto__":120,"banana":120,"cisco-asa":120,"constructor":120,"ruckus-icx":30}}}',
+  )
+
+  expect(Object.keys(state.profiles.polling)).toEqual(['cisco-asa', 'ruckus-icx'])
+  expect(Object.getPrototypeOf(state.profiles.polling)).toBe(Object.prototype)
+})
+
+test.each(['[]', 'null', '"x"', '5', '{}'])('loads no intervals for polling saved as %s', (value) => {
+  const state = loadSaved(`{"status":"setup","profiles":{"customized":{},"polling":${value}}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.profiles.polling).toEqual({})
+})
+
+test('repairs the customized profiles and the polling on their own', () => {
+  const polling = { 'ruckus-icx': 120 }
+
+  expect(profilesOf({ customized: 'x', polling })).toEqual({ customized: {}, polling })
+  expect(profilesOf({ customized: { 'ruckus-icx': GOOD_PROFILE }, polling: 'x' })).toEqual({
+    customized: { 'ruckus-icx': GOOD_PROFILE }, polling: {},
+  })
+})
+
+test('keeps the intervals the customer set through a reload', () => {
+  updateState((s) => setProfilePolling(setProfilePolling(s, 'ruckus-icx', 120), 'northlink-lte-200', 300))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the test above does.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.profiles.polling).toEqual({ 'ruckus-icx': 120, 'northlink-lte-200': 300 })
   expect(reloaded).toEqual(saved)
 })
 

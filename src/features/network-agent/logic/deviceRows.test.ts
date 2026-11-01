@@ -10,6 +10,7 @@ import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusion
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor } from './monitor'
+import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
@@ -173,6 +174,32 @@ test('says how a device is monitored once its choices and the rules are applied'
   const both = addExclusionRule(setMonitorMode(base, [member], 'ignored'), 'range', RANGE)
   expect(how(both, member)).toEqual(NOT_MONITORED)
   expect(how(removeExclusionRule(both, 'rule-1'), member)).toEqual(NOT_MONITORED)
+})
+
+test("a device with no interval of its own polls at its profile's, if it is monitored at all", () => {
+  const base = discovered()
+  const [a, b, c, d, e] = foundDevices(base).filter((device) => device.profileId === 'ruckus-icx')
+  const [other] = foundDevices(base).filter((device) => device.profileId === 'cisco-asa')
+  // Ruckus ICX switches poll every 120 s. Of five of them, `b` is on Ping only, `c` has an interval
+  // of its own that is 60 s, `d` is ignored, and `e` is taken out by a rule on its address.
+  let s = setProfilePolling(base, 'ruckus-icx', 120)
+  s = setMonitorMode(s, [b.id], 'ping')
+  s = setPolling(s, [c.id], 60)
+  s = setMonitorMode(s, [d.id], 'ignored')
+  s = addExclusionRule(s, 'range', e.ip)
+  const how = (id: string) => effectiveMonitoring(s, deviceOf(s, id))
+
+  expect(how(a.id)).toEqual({ mode: 'snmp', pollingSeconds: 120 })
+  expect(how(b.id)).toEqual({ mode: 'ping', pollingSeconds: 120 })
+  expect(how(c.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(how(d.id)).toEqual({ mode: 'none', pollingSeconds: null })
+  expect(how(e.id)).toEqual({ mode: 'none', pollingSeconds: null })
+  expect([a, b, c, d, e].map((device) => rowOf(s, device.id).polling)).toEqual([
+    '120 s', '120 s', '60 s · device', '—', '—',
+  ])
+  // A device of another profile still polls at 60 s.
+  expect(how(other.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(rowOf(s, other.id).polling).toBe('60 s')
 })
 
 test('every row reads its monitoring and polling from how the device is monitored', () => {

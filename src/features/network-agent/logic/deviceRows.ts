@@ -1,10 +1,10 @@
-import type { ProfileDef } from '../data/profiles'
 import type { ExclusionRule, MonitorMode, NetworkAgentState } from '../types'
 import { settingOf } from './devices'
 import { BUILDING_PROFILE, foundDevices, profileNameOf } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
+import { profileIdOf, profilePolling } from './profiles'
 
 // Step 4's table of devices: a row for each device discovery has found, searched, filtered and
 // paged. Nothing here is saved. A row is worked out from the device, what the customer chose for
@@ -18,8 +18,9 @@ export type DeviceStatus = 'Excluded' | 'Ignored' | 'Building profile' | 'Ready'
 
 // One row of the table. A device that is excluded or ignored is not monitored, so its `monitoring`
 // and `polling` read "—". Otherwise `polling` is "60 s" for a device that polls at the interval of
-// its profile, and "120 s · device" for one with an interval of its own. Both columns are written
-// from `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
+// its profile, which is 60 s unless the customer set another for the profile in the Profiles table,
+// and "120 s · device" for one with an interval of its own. Both columns are written from
+// `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
 // "Range 10.64.60.0/24", and null when no rule does.
 export interface DeviceRow {
   id: string
@@ -51,9 +52,6 @@ export interface EffectiveMonitoring {
 // Shown where a device has nothing to say for a column.
 const NONE = '—'
 
-// Every profile polls once a minute, and a device with no interval of its own polls at that.
-const PROFILE_POLLING_SECONDS: ProfileDef['pollingSeconds'] = 60
-
 // What the monitoring column says for each way a device is monitored. A device that is not
 // monitored shows "—" whatever was chosen for it, so the table never says it is monitored.
 const MONITORING_TEXT: Record<EffectiveMonitoring['mode'], DeviceRow['monitoring']> = {
@@ -75,13 +73,13 @@ export function effectiveMonitoring(
   if (mode === 'ignored' || excludingRule(s, device) !== null) {
     return { mode: 'none', pollingSeconds: null }
   }
-  return { mode, pollingSeconds: pollingSeconds ?? PROFILE_POLLING_SECONDS }
+  return { mode, pollingSeconds: pollingSeconds ?? profilePolling(s, profileIdOf(device)) }
 }
 
 // How a device polls: "—" when it is not polled, "60 s" at the interval of its profile, or "120 s ·
 // device" at an interval chosen for the device. An interval of 60 that was chosen is still the
-// device's own and reads so, though the profile polls at 60 too, because it would stay at 60 if the
-// interval of the profile changed.
+// device's own and reads so, though the profile may poll at 60 too, because it stays at 60 when the
+// interval of the profile changes.
 function pollingText(seconds: number | null, chosen: boolean): string {
   if (seconds === null) return NONE
   return chosen ? `${seconds} s · device` : `${seconds} s`

@@ -68,8 +68,8 @@ export type MonitorMode = 'snmp' | 'ping' | 'ignored'
 export type PollingSeconds = 30 | 60 | 120 | 300
 
 // One device's choices. `pollingSeconds` is null when the device keeps the polling interval of its
-// profile, 60 seconds today. A device the customer has not touched is `snmp` with null, and that
-// setting is not kept in `settings`.
+// profile (ProfilesState.polling), 60 seconds unless the customer set another. A device the
+// customer has not touched is `snmp` with null, and that setting is not kept in `settings`.
 export interface DeviceSetting {
   mode: MonitorMode
   pollingSeconds: PollingSeconds | null
@@ -161,11 +161,17 @@ export interface CustomizedProfile {
   customMetrics: number
 }
 
-// The profiles the customer has customized, keyed by profile id (`ruckus-icx`, or the id of a draft
-// model such as `northlink-lte-200`). A profile with no entry is as it ships. A draft that is changed
-// is copied under its own id, and the draft and its pull request stay as they were.
+// What the customer has changed about the profiles, each part keyed by profile id (`ruckus-icx`, or
+// the id of a draft model such as `northlink-lte-200`). A profile with no entry is as it ships.
+// `customized` holds the profiles they changed in the editor. A draft that is changed is copied
+// under its own id, and the draft and its pull request stay as they were. `polling` holds the
+// interval they set for a profile in the Profiles table, which every device of the profile polls at
+// unless the device has an interval of its own (DeviceSetting). A profile with no entry polls every
+// 60 seconds, and 60 seconds is never kept: setting it takes the entry out, so the save holds only
+// the intervals that differ.
 export interface ProfilesState {
   customized: Record<string, CustomizedProfile>
+  polling: Partial<Record<string, PollingSeconds>>
 }
 
 export interface NetworkAgentState {
