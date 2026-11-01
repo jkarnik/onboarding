@@ -22,7 +22,7 @@
         "index_col": false,
         "suggested_role": "metric_tag",
         "locked": true,
-        "auto_selected": true
+        "auto_selected": false
       },
       {
         "name": "nlSysSerialNumber",
@@ -62,7 +62,7 @@
         "index_col": false,
         "suggested_role": "metric_tag",
         "locked": true,
-        "auto_selected": true
+        "auto_selected": false
       },
       {
         "name": "nlSysCpuLoad",
@@ -436,7 +436,7 @@
         "index_col": false,
         "suggested_role": "metric_tag",
         "locked": false,
-        "auto_selected": false
+        "auto_selected": true
       },
       {
         "name": "nlModemBand",
@@ -456,7 +456,7 @@
         "index_col": false,
         "suggested_role": "metric_tag",
         "locked": false,
-        "auto_selected": false
+        "auto_selected": true
       },
       {
         "name": "nlModemCellId",
@@ -476,7 +476,7 @@
         "index_col": false,
         "suggested_role": "metric_tag",
         "locked": false,
-        "auto_selected": false
+        "auto_selected": true
       },
       {
         "name": "nlModemAccessTech",
@@ -936,7 +936,7 @@
         "index_col": false,
         "suggested_role": "metric_tag",
         "locked": true,
-        "auto_selected": true
+        "auto_selected": false
       },
       {
         "name": "nlWanState",

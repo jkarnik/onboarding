@@ -6,8 +6,9 @@ import { RUCKUS, closeEditors, openEditor, readOidData } from './editorTestHarne
 // The repo has no type definitions for Node, so its modules are loaded without types.
 const node = (name: string): Promise<any> => import(/* @vite-ignore */ name)
 const { execFileSync } = await node('node:child_process')
-const { readFileSync, statSync } = await node('node:fs')
-const { dirname, resolve } = await node('node:path')
+const { mkdtempSync, readFileSync, rmSync } = await node('node:fs')
+const { tmpdir } = await node('node:os')
+const { dirname, join, resolve } = await node('node:path')
 const { fileURLToPath } = await node('node:url')
 
 // The repo root, four folders above this test.
@@ -49,16 +50,16 @@ test('LTE data', () => {
 
   expect(device).toHaveLength(80)
   expect(new Set(sectionsFrom(data, 'device').map((section) => section.mib))).toEqual(new Set(['NORTHLINK-LTE-MIB']))
-  expect(device.every((oid) => String(oid.oid).startsWith('1.3.6.1.4.1.65001.'))).toBe(true)
+  expect(device.every((oid) => String(oid.oid).startsWith('1.3.6.1.4.1.65001.')), LTE.dataFile).toBe(true)
   expect(device.filter((oid) => oid.confirmed === true)).toHaveLength(62)
   expect(device.filter((oid) => oid.auto_selected === true)).toHaveLength(27)
   expect(device.filter((oid) => oid.auto_selected === true && oid.confirmed !== true)).toHaveLength(0)
 
-  // A few the agent left for the person to decide: the band, operator and cell tags.
+  // The band, operator and cell tags are picked and left unlocked, so the person may convert them.
   expect(unlocked).toHaveLength(3)
   expect(named(unlocked).sort()).toEqual(['nlModemBand', 'nlModemCellId', 'nlModemOperator'])
-  expect(unlocked.every((oid) => oid.suggested_role === 'metric_tag')).toBe(true)
-  expect(unlocked.some((oid) => oid.auto_selected === true)).toBe(false)
+  expect(unlocked.every((oid) => oid.suggested_role === 'metric_tag'), `${LTE.dataFile} unlocked tags`).toBe(true)
+  expect(unlocked.every((oid) => oid.auto_selected === true), `${LTE.dataFile} unlocked picks`).toBe(true)
 
   // The signal readings carry their units, and the system and IF-MIB profiles are applied as for Ruckus.
   expect(unitsOf(device)).toEqual(expect.arrayContaining(['dB', 'dBm', '°C']))
@@ -69,7 +70,7 @@ test('LTE data', () => {
     ['nlModemSinr', 'dB'],
     ['nlModemRssi', 'dBm'],
   ])
-  expect(signal.every((oid) => oid.confirmed === true && oid.auto_selected === true)).toBe(true)
+  expect(signal.every((oid) => oid.confirmed === true && oid.auto_selected === true), `${LTE.dataFile} signal`).toBe(true)
   expect(sectionsFrom(data, 'extends')).toEqual(appliedRuckus())
   expect(oidsFrom(data, 'extends')).toHaveLength(25)
   expect(oidsFrom(data, 'extends_available')).toHaveLength(0)
@@ -81,7 +82,7 @@ test('PDU data', () => {
 
   expect(device).toHaveLength(50)
   expect(new Set(sectionsFrom(data, 'device').map((section) => section.mib))).toEqual(new Set(['VOLTRIX-PDU-MIB']))
-  expect(device.every((oid) => String(oid.oid).startsWith('1.3.6.1.4.1.65002.'))).toBe(true)
+  expect(device.every((oid) => String(oid.oid).startsWith('1.3.6.1.4.1.65002.')), PDU.dataFile).toBe(true)
   expect(device.filter((oid) => oid.confirmed === true)).toHaveLength(38)
   expect(device.filter((oid) => oid.auto_selected === true)).toHaveLength(19)
   expect(device.filter((oid) => oid.auto_selected === true && oid.confirmed !== true)).toHaveLength(0)
@@ -117,6 +118,10 @@ test("both files have the Ruckus data's shape", () => {
     expect(new Set(named(device)).size, `${file} names`).toBe(device.length)
     expect(device.every((oid) => typeof oid.confirmed === 'boolean' && typeof oid.locked === 'boolean'), file).toBe(true)
     expect(device.every((oid) => oid.suggested_role === 'metric' || oid.suggested_role === 'metric_tag'), file).toBe(true)
+    // A Counter carries no display hint, and no group is named like one of the file's OIDs.
+    expect(named(device.filter((oid) => /^Counter/.test(String(oid.type)) && oid.display_hint !== null)), `${file} Counters with a hint`).toEqual([])
+    const alike = sectionsFrom(data, 'device').filter((section) => named(device).includes(section.group))
+    expect(alike.map((section) => section.group), `${file} groups named like an OID`).toEqual([])
     // A table's columns sit under its entry; a scalar group's OIDs end in the instance .0.
     expect(
       sectionsFrom(data, 'device').every((section) =>
@@ -129,13 +134,13 @@ test("both files have the Ruckus data's shape", () => {
   }
 })
 
-// The tick box beside a device OID in the tree.
-function tick(editor: Editor, name: string): void {
-  const rows = [...editor.document.querySelectorAll('.oid-row')]
-  const row = rows.find((candidate) => candidate.querySelector('.oid-name')?.textContent === name && candidate.querySelector('.oid-checkbox'))
-  const box = row?.querySelector<HTMLInputElement>('.oid-checkbox')
-  if (!box) throw new Error(`Nothing on the page matches a tick box for ${name}`)
-  box.click()
+// Clicks the Convert button beside a picked OID.
+function convert(editor: Editor, name: string): void {
+  const items = [...editor.document.querySelectorAll('#selected-list .sel-item')]
+  const item = items.find((candidate) => candidate.querySelector('.sel-item-info div')?.textContent === name)
+  const button = item?.querySelector<HTMLButtonElement>('.move-btn')
+  if (!button) throw new Error(`Nothing on the page matches a Convert button for ${name}`)
+  button.click()
 }
 // The picked OIDs that offer a Convert button, with the button's words.
 const converts = (editor: Editor): string[][] =>
@@ -159,17 +164,26 @@ test('the editor opens each file with its walk and picks', async () => {
 
 test('the editor shows the LTE convert buttons', async () => {
   const lte = await openEditor(LTE)
-  const unlocked = named(oidsFrom(readOidData(LTE.dataFile), 'device').filter((oid) => oid.locked === false))
 
-  // The 27 picks start locked, so nothing offers a Convert button yet.
+  // The band, cell id and operator start picked and unlocked, so each offers a Convert button.
   expect(picked(lte)).toBe('27')
-  expect(converts(lte)).toEqual([])
-
-  unlocked.forEach((name) => tick(lte, name))
-
-  expect(picked(lte)).toBe('30')
-  expect(converts(lte).sort()).toEqual(unlocked.map((name) => [name, 'Convert OID to Metric']).sort())
   expect(count(lte, '.move-btn')).toBe(3)
+  expect(converts(lte).sort()).toEqual([
+    ['nlModemBand', 'Convert OID to Metric'],
+    ['nlModemCellId', 'Convert OID to Metric'],
+    ['nlModemOperator', 'Convert OID to Metric'],
+  ])
+
+  // Converting one makes it a metric, and its button then offers the way back. Nothing is added or dropped.
+  convert(lte, 'nlModemBand')
+  expect(picked(lte)).toBe('27')
+  expect(count(lte, '.move-btn')).toBe(3)
+  expect(converts(lte).sort()).toEqual([
+    ['nlModemBand', 'Convert OID to Tag'],
+    ['nlModemCellId', 'Convert OID to Metric'],
+    ['nlModemOperator', 'Convert OID to Metric'],
+  ])
+  expect(lte.errors).toEqual([])
 
   // The Ruckus data locks every OID, so with all 41 picked none does; neither does the PDU's.
   const ruckus = await openEditor(RUCKUS)
@@ -180,15 +194,23 @@ test('the editor shows the LTE convert buttons', async () => {
   expect(count(pdu, '.move-btn')).toBe(0)
 })
 
-test('the script is repeatable', () => {
-  const files: string[] = [LTE.dataFile, PDU.dataFile].map((file) => resolve(DATA_DIR, file))
-  const before = files.map((file) => ({ bytes: readFileSync(file), time: statSync(file).mtimeMs }))
+// The script builds into a folder of its own, so the tracked files are only read and a stale one
+// fails here rather than being rewritten.
+test('the script builds the tracked files, and builds them again the same', () => {
+  const out: string = mkdtempSync(join(tmpdir(), 'synthetic-oid-data-'))
+  const build = (): string => execFileSync('node', [SCRIPT, '--out', out], { cwd: ROOT, encoding: 'utf8' })
 
-  const report: string = execFileSync('node', [SCRIPT], { cwd: ROOT, encoding: 'utf8' })
+  try {
+    const first = build()
+    for (const file of [LTE.dataFile, PDU.dataFile]) {
+      const built = readFileSync(resolve(out, file))
+      expect(built.equals(readFileSync(resolve(DATA_DIR, file))), `${file} is out of date: run node ${SCRIPT}`).toBe(true)
+    }
+    expect(first.match(/\(written\)/g)).toHaveLength(2)
 
-  files.forEach((file, index) => {
-    expect(readFileSync(file).equals(before[index].bytes), file).toBe(true)
-    expect(statSync(file).mtimeMs, `${file} was left as it was`).toBe(before[index].time)
-  })
-  expect(report.match(/unchanged/g)).toHaveLength(2)
+    // Into the same folder again, both files are as they should be, so it writes nothing.
+    expect(build().match(/\(unchanged\)/g)).toHaveLength(2)
+  } finally {
+    rmSync(out, { recursive: true, force: true })
+  }
 })

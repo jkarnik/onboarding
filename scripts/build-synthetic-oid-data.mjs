@@ -10,9 +10,11 @@
 // adds the Ruckus data's applied system and IF-MIB base profiles (copied), stops if the counts do not
 // match what the app shows for the model, and writes the file.
 //
-// Usage: node scripts/build-synthetic-oid-data.mjs
-// It reads the Ruckus data that scripts/split-selector.mjs writes. A file is written only when its
-// content changes, so a re-run leaves both files byte for byte as they were.
+// Usage: node scripts/build-synthetic-oid-data.mjs [--out <folder>]
+// It reads the Ruckus data that scripts/split-selector.mjs writes, and writes the two files beside it,
+// or into <folder> with --out (the tests build into a folder of their own and compare the result with
+// the tracked files). A file is written only when its content changes, so a re-run leaves both files
+// byte for byte as they were.
 //
 // A row is [name, type, role, flags, units?, extra?]:
 //   role   't' = suggested as a tag (metric_tag), 'm' = suggested as a metric
@@ -82,9 +84,9 @@ const LTE_SYSTEM = {
   group: 'nlSystem',
   base: `${LTE_ARC}.1`,
   rows: [
-    ['nlSysModel', 'DisplayString', 't', 'cp'],
+    ['nlSysModel', 'DisplayString', 't', 'c'],
     ['nlSysSerialNumber', 'DisplayString', 't', 'c'],
-    ['nlSysFirmwareVersion', 'DisplayString', 't', 'cp'],
+    ['nlSysFirmwareVersion', 'DisplayString', 't', 'c'],
     ['nlSysCpuLoad', 'Gauge32', 'm', 'cp', '%'],
     ['nlSysMemoryUsed', 'Gauge32', 'm', 'cp', '%'],
     ['nlSysTemperature', 'Integer32', 'm', 'cp', '°C'],
@@ -113,15 +115,15 @@ const LTE_SIGNAL = {
   ],
 }
 
-// The cell the modem is attached to. The operator, band and cell id are tags the agent left unlocked:
-// they are not in its picks, and the person may take them as tags or convert them to metrics.
+// The cell the modem is attached to. The operator, band and cell id are tags the agent picked and left
+// unlocked, so the person may keep them as tags or convert them to metrics.
 const LTE_NETWORK = {
   group: 'nlModemNetwork',
   base: `${LTE_ARC}.3`,
   rows: [
-    ['nlModemOperator', 'DisplayString', 't', 'cu'],
-    ['nlModemBand', 'DisplayString', 't', 'cu'],
-    ['nlModemCellId', 'Unsigned32', 't', 'cu'],
+    ['nlModemOperator', 'DisplayString', 't', 'cup'],
+    ['nlModemBand', 'DisplayString', 't', 'cup'],
+    ['nlModemCellId', 'Unsigned32', 't', 'cup'],
     ['nlModemAccessTech', 'INTEGER', 't', 'cp', null, { enum: 'none:0 gsm:1 umts:2 lte:3 nr5gNsa:4 nr5gSa:5' }],
     ['nlModemRegistration', 'INTEGER', 'm', 'cp', null, { enum: 'notRegistered:0 registered:1 searching:2 denied:3 roaming:5' }],
     ['nlModemRoaming', 'TruthValue', 'm', 'c'],
@@ -158,7 +160,7 @@ const LTE_WAN = {
   table: `${LTE_ARC}.5`,
   rows: [
     ['nlWanName', 'DisplayString', 't', 'cp'],
-    ['nlWanType', 'INTEGER', 't', 'cp', null, { enum: 'cellular:1 ethernet:2 wifi:3' }],
+    ['nlWanType', 'INTEGER', 't', 'c', null, { enum: 'cellular:1 ethernet:2 wifi:3' }],
     ['nlWanState', 'INTEGER', 'm', 'cp', null, { enum: 'down:1 standby:3 testing:4 up:2' }],
     ['nlWanIpAddress', 'IpAddress', 't', 'c'],
     ['nlWanGateway', 'IpAddress', 't', 'c'],
@@ -260,7 +262,7 @@ const PDU_INPUT = {
     ['vtInputActivePower', 'Gauge32', 'm', 'cp', 'W'],
     ['vtInputApparentPower', 'Gauge32', 'm', 'c', 'VA'],
     ['vtInputPowerFactor', 'Gauge32', 'm', 'c', null, { hint: 'd-2' }],
-    ['vtInputEnergy', 'Counter32', 'm', 'cp', 'kWh', { hint: 'd-1' }],
+    ['vtInputEnergy', 'Counter32', 'm', 'cp', 'kWh'],
     ['vtInputPeakCurrent', 'Gauge32', 'm', 'c', 'A', { hint: 'd-1' }],
     ['vtInputPhase2Voltage', 'Gauge32', 'm', '', 'V', { hint: 'd-1' }],
     ['vtInputPhase2Current', 'Gauge32', 'm', '', 'A', { hint: 'd-1' }],
@@ -279,7 +281,7 @@ const PDU_OUTLET = {
     ['vtOutletCurrent', 'Gauge32', 'm', 'cp', 'A', { hint: 'd-2' }],
     ['vtOutletPower', 'Gauge32', 'm', 'cp', 'W'],
     ['vtOutletApparentPower', 'Gauge32', 'm', 'c', 'VA'],
-    ['vtOutletEnergy', 'Counter32', 'm', 'c', 'kWh', { hint: 'd-2' }],
+    ['vtOutletEnergy', 'Counter32', 'm', 'c', 'kWh'],
     ['vtOutletVoltage', 'Gauge32', 'm', 'c', 'V', { hint: 'd-1' }],
     ['vtOutletPowerFactor', 'Gauge32', 'm', 'c', null, { hint: 'd-2' }],
     ['vtOutletControl', 'INTEGER', 'm', 'c', null, { enum: 'none:0 off:1 on:2 reboot:3' }],
@@ -320,7 +322,7 @@ const PDU_ENVIRONMENT = {
 
 // How the unit itself is doing. Its event log, clock sync, board temperature and link speed are not answered.
 const PDU_STATUS = {
-  group: 'vtPduStatus',
+  group: 'vtPduHealth',
   base: `${PDU_ARC}.6`,
   rows: [
     ['vtPduStatus', 'INTEGER', 'm', 'cp', null, { enum: 'alarm:3 normal:1 warning:2' }],
@@ -341,6 +343,16 @@ const PDU = {
 }
 
 // ---- Building ----
+
+// The folder the two files are written to: beside the Ruckus data, or the one `--out` names.
+function outDirOf(args) {
+  if (args.length === 0) return DATA_DIR
+  if (args.length === 2 && args[0] === '--out' && !args[1].startsWith('--')) return resolve(args[1])
+  throw new Error('usage: node scripts/build-synthetic-oid-data.mjs [--out <folder>]')
+}
+
+// A path as the report shows it: from the repo root when it is inside the repo, else in full.
+const shown = (path) => (relative(ROOT, path).startsWith('..') ? path : relative(ROOT, path))
 
 // Writes the file unless it already holds exactly this text. Returns whether it wrote.
 function writeIfChanged(path, text) {
@@ -374,6 +386,7 @@ function check(model, sections) {
 }
 
 function main() {
+  const outDir = outDirOf(process.argv.slice(2))
   if (!existsSync(RUCKUS)) throw new Error(`${relative(ROOT, RUCKUS)} is missing: run scripts/split-selector.mjs first`)
   const ruckus = JSON.parse(readFileSync(RUCKUS, 'utf8'))
   const base = BASE_PROFILES.map((mib) => {
@@ -386,10 +399,10 @@ function main() {
   for (const model of [LTE, PDU]) {
     const device = model.groups.map((group) => section(model.mib, group))
     const found = check(model, device)
-    const path = resolve(DATA_DIR, model.file)
+    const path = resolve(outDir, model.file)
     const state = writeIfChanged(path, `${JSON.stringify([...device, ...base], null, 2)}\n`) ? 'written' : 'unchanged'
     console.log(
-      `${relative(ROOT, path)}: ${found.oids} device OIDs (${found.confirmed} confirmed, ${found.picked} picked, ` +
+      `${shown(path)}: ${found.oids} device OIDs (${found.confirmed} confirmed, ${found.picked} picked, ` +
         `${found.unlocked} unlocked) and ${baseOids} from ${base.length} base profiles (${state})`,
     )
   }

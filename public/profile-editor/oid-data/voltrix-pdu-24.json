@@ -261,7 +261,7 @@
         "base_gap": false,
         "desc": null,
         "units": "kWh",
-        "display_hint": "d-1",
+        "display_hint": null,
         "syntax_range": null,
         "status": null,
         "confidence": null,
@@ -492,7 +492,7 @@
         "base_gap": false,
         "desc": null,
         "units": "kWh",
-        "display_hint": "d-2",
+        "display_hint": null,
         "syntax_range": null,
         "status": null,
         "confidence": null,
@@ -923,7 +923,7 @@
   },
   {
     "mib": "VOLTRIX-PDU-MIB",
-    "group": "vtPduStatus",
+    "group": "vtPduHealth",
     "table": null,
     "oids": [
       {

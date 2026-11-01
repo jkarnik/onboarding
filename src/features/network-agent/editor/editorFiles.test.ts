@@ -2,13 +2,16 @@ import { expect, test } from 'vitest'
 
 // The repo has no type definitions for Node, so its modules are loaded without types.
 const node = (name: string): Promise<any> => import(/* @vite-ignore */ name)
-const { execFileSync } = await node('node:child_process')
-const { readFileSync } = await node('node:fs')
-const { dirname, resolve } = await node('node:path')
+const { execFileSync, spawnSync } = await node('node:child_process')
+const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } = await node('node:fs')
+const { tmpdir } = await node('node:os')
+const { dirname, join, resolve } = await node('node:path')
 const { fileURLToPath } = await node('node:url')
 
 // The repo root, four folders above this test.
 const ROOT: string = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+const SPLIT = 'scripts/split-selector.mjs'
+const SELECTOR = 'docs/reference/selector.html'
 const EDITOR: string = resolve(ROOT, 'public/profile-editor/editor.html')
 const RUCKUS: string = resolve(ROOT, 'public/profile-editor/oid-data/ruckus-icx-8200-48pf.json')
 
@@ -61,9 +64,33 @@ test('the editor holds no data', () => {
 
 test('the split is repeatable', () => {
   const before = [bytes(EDITOR), bytes(RUCKUS)]
-  execFileSync('node', ['scripts/split-selector.mjs'], { cwd: ROOT })
+  execFileSync('node', [SPLIT], { cwd: ROOT })
   const after = [bytes(EDITOR), bytes(RUCKUS)]
 
-  expect(after[0].equals(before[0])).toBe(true)
-  expect(after[1].equals(before[1])).toBe(true)
+  expect(after[0].equals(before[0]), `${EDITOR} was left as it was`).toBe(true)
+  expect(after[1].equals(before[1]), `${RUCKUS} was left as it was`).toBe(true)
+})
+
+// The script finds its folders from where it sits. A copy of it in a folder of its own therefore reads
+// a copy of the selector there and writes there, so nothing in the repo is rewritten.
+test('the split stops with its message, and writes nothing, when line 656 does not start the array', () => {
+  const dir: string = mkdtempSync(join(tmpdir(), 'split-selector-'))
+
+  try {
+    mkdirSync(join(dir, 'scripts'))
+    mkdirSync(join(dir, 'docs/reference'), { recursive: true })
+    copyFileSync(resolve(ROOT, SPLIT), join(dir, SPLIT))
+    const lines = text(resolve(ROOT, SELECTOR)).split('\n')
+    lines[655] = '    const SOMETHING_ELSE = ['
+    writeFileSync(join(dir, SELECTOR), lines.join('\n'))
+
+    const run = spawnSync('node', [SPLIT], { cwd: dir, encoding: 'utf8' })
+
+    expect(run.status, `${SPLIT} exit code (it said: ${run.stderr})`).toBe(1)
+    expect(run.stderr).toContain('line 656 of the selector does not start the OID_DATA array')
+    expect(run.stderr).toContain('SOMETHING_ELSE')
+    expect(existsSync(join(dir, 'public')), `${SPLIT} wrote under ${dir}/public`).toBe(false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
