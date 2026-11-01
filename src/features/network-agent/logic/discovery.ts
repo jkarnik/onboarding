@@ -295,7 +295,7 @@ const DRAFT_NAMES = new Map(DRAFT_MODELS.map((model) => [model.id, model.draftNa
 
 // The profile a device is listed with. A device of a model with no profile shows "Building a profile
 // automatically" until the model is monitoring with its draft, and the draft's name from then on.
-function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentState['drafts']): string {
+export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentState['drafts']): string {
   if (device.profileId !== null) return PROFILE_NAMES.get(device.profileId) ?? device.profileId
   const model = device.draftModelId
   if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
