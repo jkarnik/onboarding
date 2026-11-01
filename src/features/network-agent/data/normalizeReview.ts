@@ -1,5 +1,8 @@
 import { DEFAULT_SETTING, POLLING_CHOICES, isDefaultSetting, isDeviceId } from '../logic/devices'
-import type { DeviceSetting, MonitorMode, PollingSeconds, ReviewState } from '../types'
+import { EXCLUSION_RULE_KINDS, ruleKey, ruleSeqPast, ruleShapeProblem } from '../logic/exclusions'
+import type {
+  DeviceSetting, ExclusionRule, MonitorMode, PollingSeconds, ReviewState,
+} from '../types'
 import { booleanOr, isOneOf, isRecord } from './normalizeHelpers'
 
 // The review part of the saved state: the customer's choices in step 4. The rules every normalizer
@@ -50,10 +53,54 @@ function normalizeSettings(
   return settings
 }
 
+// The rule a saved value stands for, built again from its known fields, or null when the value is
+// not whole: a kind that is not on the list, an id or a value that is not text, or a value with a
+// problem of its shape, such as a range that is not one CIDR or IP address or no text at all. The
+// value loses the spaces around it. Fields that are not part of a rule are not kept.
+function normalizeRule(saved: unknown): ExclusionRule | null {
+  if (!isRecord(saved)) return null
+  const { id, kind, value } = saved
+  if (typeof id !== 'string' || typeof value !== 'string' || !isOneOf(EXCLUSION_RULE_KINDS, kind)) {
+    return null
+  }
+  return ruleShapeProblem(kind, value) === null ? { id, kind, value: value.trim() } : null
+}
+
+// The rules that are whole, in their saved order. One whose id an earlier one already has is left
+// out, because the id is what tells the rules apart when one is removed. So is one with the same
+// kind and value as an earlier one, which could not have been added.
+function normalizeRules(saved: unknown, initial: ExclusionRule[]): ExclusionRule[] {
+  if (!Array.isArray(saved)) return initial
+  const ids = new Set<string>()
+  const keys = new Set<string>()
+  const rules: ExclusionRule[] = []
+  for (const item of saved) {
+    const rule = normalizeRule(item)
+    if (rule === null) continue
+    const key = ruleKey(rule.kind, rule.value)
+    if (ids.has(rule.id) || keys.has(key)) continue
+    ids.add(rule.id)
+    keys.add(key)
+    rules.push(rule)
+  }
+  return rules
+}
+
+// A whole number from 1 up, and past the number in every "rule-3" style id in the list. Without
+// the second part, the next rule added could be given an id that is already in use. That part is
+// never below 1, so it also lifts a saved 0 or a negative number to a number a counter can hold.
+function normalizeRuleSeq(saved: unknown, initial: number, rules: ExclusionRule[]): number {
+  const seq = typeof saved === 'number' && Number.isSafeInteger(saved) ? saved : initial
+  return Math.max(seq, ruleSeqPast(rules))
+}
+
 export function normalizeReview(saved: unknown, initial: ReviewState): ReviewState {
   if (!isRecord(saved)) return initial
+  const rules = normalizeRules(saved.rules, initial.rules)
   return {
     settings: normalizeSettings(saved.settings, initial.settings),
+    rules,
+    nextRuleSeq: normalizeRuleSeq(saved.nextRuleSeq, initial.nextRuleSeq, rules),
     deferred: booleanOr(saved.deferred, initial.deferred),
   }
 }

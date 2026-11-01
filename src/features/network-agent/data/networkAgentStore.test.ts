@@ -10,9 +10,11 @@ import {
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
+import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
 import { SETUP_STEPS, stepIndex } from '../logic/setup'
 import type {
-  DeviceSetting, DiscoverySnapshot, DraftStage, MonitorState, NetworkAgentState, ReviewState,
+  DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState, NetworkAgentState,
+  ReviewState,
 } from '../types'
 import {
   AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
@@ -25,7 +27,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices and every draft waiting', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules and every draft waiting', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -48,7 +50,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       extraFlowListener: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null },
-    review: { settings: {}, deferred: false },
+    review: { settings: {}, rules: [], nextRuleSeq: 1, deferred: false },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -729,7 +731,7 @@ test('a save from before step 4 loads with an empty review', () => {
     drafts: DRAFTS_MONITORING,
   }))
 
-  expect(state.review).toEqual({ settings: {}, deferred: false })
+  expect(state.review).toEqual({ settings: {}, rules: [], nextRuleSeq: 1, deferred: false })
   expect(state).toMatchObject({ currentStep: 'review', discovery: { status: 'done', ticks: 60 } })
 })
 
@@ -741,6 +743,8 @@ test('repairs a hand-edited review', () => {
 
   expect(state.review).toEqual({
     settings: { 'dev-3': { mode: 'ping', pollingSeconds: 120 } },
+    rules: [],
+    nextRuleSeq: 1,
     deferred: false,
   })
 })
@@ -754,6 +758,12 @@ test('keeps a valid review as it is', () => {
       'dev-164': { mode: 'ping', pollingSeconds: 30 },
       'dev-9870': { mode: 'ignored', pollingSeconds: 60 },
     },
+    rules: [
+      { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
+      { id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' },
+      { id: 'rule-4', kind: 'hostname', value: '_Printer' },
+    ],
+    nextRuleSeq: 5,
     deferred: true,
   }
 
@@ -771,7 +781,7 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the default review sa
 test.each(['[]', '"x"', '5', 'true', 'null'])('loads no settings saved as %s, and keeps deferred', (value) => {
   const state = loadSaved(`{"review":{"settings":${value},"deferred":true}}`)
 
-  expect(state.review).toEqual({ settings: {}, deferred: true })
+  expect(state.review).toEqual({ settings: {}, rules: [], nextRuleSeq: 1, deferred: true })
 })
 
 test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])(
@@ -779,6 +789,8 @@ test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])
   (_name, deferred) => {
     expect(reviewOf({ settings: { 'dev-3': SNMP_AT_300 }, deferred })).toEqual({
       settings: { 'dev-3': SNMP_AT_300 },
+      rules: [],
+      nextRuleSeq: 1,
       deferred: false,
     })
   },
@@ -819,6 +831,132 @@ test.each(['x', 'dev-', 'dev-0', 'dev-01', 'dev-1x', 'dev-1.5', 'Dev-1', ' dev-1
     expect(Object.getPrototypeOf(settings)).toBe(Object.prototype) // "__proto__" set nothing
   },
 )
+
+// The exclusion rules are repaired one rule at a time: a rule needs a known kind, a string id and a
+// value that is whole for its kind, and a rule without them is left out while the others are kept.
+const rulesOf = (rules: unknown) => reviewOf({ rules }).rules
+const SUBNET_RULE: ExclusionRule = { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' }
+const KIOSK_RULE: ExclusionRule = { id: 'rule-3', kind: 'hostname', value: 'kiosk' }
+
+test('repairs saved rules', () => {
+  const state = loadSaved(JSON.stringify({
+    review: {
+      rules: [
+        { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
+        { id: 'rule-2', kind: 'mac', value: 'Polycom' }, // not a kind of rule
+        { id: 'rule-3', kind: 'hostname', value: '   ' }, // nothing to look for
+        { id: 'rule-4', kind: 'range', value: '10.64.0.0/33' }, // not a range
+        { id: 'rule-1', kind: 'mac-vendor', value: 'Polycom' }, // an id that is taken
+        { id: 'rule-7', kind: 'hostname', value: 'kiosk' },
+      ],
+      nextRuleSeq: 1,
+    },
+  }))
+
+  expect(state.review.rules).toEqual([
+    { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
+    { id: 'rule-7', kind: 'hostname', value: 'kiosk' },
+  ])
+  expect(state.review.nextRuleSeq).toBe(8) // past rule-7, so the next rule's id is free
+})
+
+test.each<[string, unknown]>([
+  ['an unknown kind', { id: 'rule-1', kind: 'mac', value: 'Polycom' }],
+  ['no kind', { id: 'rule-1', value: 'kiosk' }],
+  ['a kind of the wrong type', { id: 'rule-1', kind: 3, value: 'kiosk' }],
+  ['no id', { kind: 'hostname', value: 'kiosk' }],
+  ['an id that is a number', { id: 1, kind: 'hostname', value: 'kiosk' }],
+  ['no value', { id: 'rule-1', kind: 'hostname' }],
+  ['a value that is a number', { id: 'rule-1', kind: 'hostname', value: 5 }],
+  ['a blank hostname', { id: 'rule-1', kind: 'hostname', value: ' ' }],
+  ['no vendor', { id: 'rule-1', kind: 'mac-vendor', value: '' }],
+  ['a range that is not a range', { id: 'rule-1', kind: 'range', value: 'banana' }],
+  ['a range with a prefix past /32', { id: 'rule-1', kind: 'range', value: '10.64.0.0/33' }],
+  ['a start–end range', { id: 'rule-1', kind: 'range', value: '10.64.60.1-10.64.60.9' }],
+  ['two ranges', { id: 'rule-1', kind: 'range', value: '10.64.60.0/24\n10.64.61.0/24' }],
+  ['text', 'x'],
+  ['a number', 1],
+  ['null', null],
+  ['a list', []],
+])('a rule saved with %s is left out, and the others are kept', (_name, damaged) => {
+  expect(rulesOf([damaged, KIOSK_RULE])).toEqual([KIOSK_RULE])
+  expect(rulesOf([KIOSK_RULE, damaged])).toEqual([KIOSK_RULE])
+})
+
+test('keeps a rule with a single IP address, and trims a value that has spaces around it', () => {
+  expect(rulesOf([{ id: 'rule-1', kind: 'range', value: ' 10.10.24.164 ' }])).toEqual([
+    { id: 'rule-1', kind: 'range', value: '10.10.24.164' },
+  ])
+  expect(rulesOf([{ ...KIOSK_RULE, value: '  kiosk\t' }])).toEqual([KIOSK_RULE])
+})
+
+test('drops a rule with an id or a kind and value that an earlier rule has', () => {
+  expect(rulesOf([
+    SUBNET_RULE,
+    { id: 'rule-1', kind: 'mac-vendor', value: 'Polycom' }, // the id again
+    { id: 'rule-5', kind: 'range', value: ' 10.64.60.0/24 ' }, // the same range, with spaces
+    { id: 'rule-6', kind: 'hostname', value: 'Kiosk' },
+    { id: 'rule-7', kind: 'hostname', value: 'KIOSK' }, // the same hostname, in another case
+    { id: 'rule-8', kind: 'mac-vendor', value: 'kiosk' }, // the same text, for another kind
+  ])).toEqual([
+    SUBNET_RULE,
+    { id: 'rule-6', kind: 'hostname', value: 'Kiosk' },
+    { id: 'rule-8', kind: 'mac-vendor', value: 'kiosk' },
+  ])
+})
+
+test.each(['{}', '"x"', '5', 'true', 'null'])('loads no rules saved as %s, and keeps the rest', (v) => {
+  const settings = '{"dev-3":{"mode":"ping","pollingSeconds":null}}'
+
+  expect(loadSaved(`{"review":{"settings":${settings},"rules":${v}}}`).review).toEqual({
+    settings: { 'dev-3': PING_ONLY },
+    rules: [],
+    nextRuleSeq: 1,
+    deferred: false,
+  })
+})
+
+test.each<[saved: string, loads: number, nextRuleSeq: unknown]>([
+  ['missing', 4, undefined],
+  ['text', 4, '9'],
+  ['null', 4, null],
+  ['0', 4, 0],
+  ['negative', 4, -2],
+  ['a fraction', 4, 2.5],
+  ['too large to count on', 4, 1e300],
+  ['below what the rules need', 4, 2],
+  ['past what the rules need', 9, 9],
+])('a rule counter saved as %s loads as %i beside rule-3', (_saved, loads, nextRuleSeq) => {
+  expect(reviewOf({ rules: [KIOSK_RULE], nextRuleSeq }).nextRuleSeq).toBe(loads)
+})
+
+test.each<[string, unknown]>([
+  ['text', '9'], ['null', null], ['0', 0], ['negative', -2], ['a fraction', 2.5],
+  ['too large to count on', 1e300],
+])('with no rules, a rule counter saved as %s loads as 1', (_saved, nextRuleSeq) => {
+  expect(reviewOf({ nextRuleSeq }).nextRuleSeq).toBe(1)
+})
+
+test('the rule counter starts at 1 and ignores ids that are not rule-<number>', () => {
+  expect(reviewOf({}).nextRuleSeq).toBe(1)
+  expect(reviewOf({ nextRuleSeq: 6 }).nextRuleSeq).toBe(6) // no rules, and the counter is kept
+  const odd = ['custom', 'Rule-40', 'rule-5x', 'rule-', 'rule-12345678901234567890']
+  const rules = odd.map((id, i) => ({ id, kind: 'hostname', value: `host${i}` }))
+  expect(reviewOf({ rules }).nextRuleSeq).toBe(1)
+  expect(reviewOf({ rules: [{ ...KIOSK_RULE, id: 'rule-007' }] }).nextRuleSeq).toBe(8)
+})
+
+test('keeps the rules that are added on the screen as they are', () => {
+  let s = initialState()
+  s = addExclusionRule(s, 'range', ' 10.10.24.164 ')
+  s = addExclusionRule(s, 'mac-vendor', 'Hewlett Packard')
+  s = addExclusionRule(s, 'hostname', '  _Printer ')
+  s = removeExclusionRule(s, 'rule-2')
+  s = addExclusionRule(s, 'range', '10.64.60.0/24')
+
+  expect(s.review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-3', 'rule-4'])
+  expect(loadSaved(JSON.stringify(s)).review).toEqual(s.review)
+})
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2 and starts again.

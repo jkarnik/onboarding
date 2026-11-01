@@ -75,12 +75,33 @@ export interface DeviceSetting {
   pollingSeconds: PollingSeconds | null
 }
 
+// What an exclusion rule looks at in step 4: the address of a device (`range`), the company that
+// owns the MAC address block (OUI) of its vendor (`mac-vendor`) or a part of its hostname
+// (`hostname`).
+export type ExclusionRuleKind = 'range' | 'mac-vendor' | 'hostname'
+
+// One exclusion rule: it takes the devices it matches out of monitoring, both those found already
+// and those found later. `value` is what the customer entered, without the spaces around it: one
+// CIDR such as 10.64.60.0/24 or one IP address for a range, a company such as Polycom for a MAC
+// vendor, and the text to look for in the hostname, in any case, for a hostname. `id` is
+// `rule-${nextRuleSeq}` of the review slice, as it was when the rule was added.
+export interface ExclusionRule {
+  id: string
+  kind: ExclusionRuleKind
+  value: string
+}
+
 // What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
 // table of devices is worked out from the devices found and these choices. `settings` is keyed by
 // device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
-// stays small beside 9,870 devices. `deferred` is whether the customer pressed "Do this later".
+// stays small beside 9,870 devices. `rules` are the exclusion rules in the order they were added,
+// and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind
+// their ids. It never moves back, so the id of a rule that was removed is not used again.
+// `deferred` is whether the customer pressed "Do this later".
 export interface ReviewState {
   settings: Record<string, DeviceSetting>
+  rules: ExclusionRule[]
+  nextRuleSeq: number
   deferred: boolean
 }
 
