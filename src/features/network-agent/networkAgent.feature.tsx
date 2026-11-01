@@ -5,6 +5,7 @@ import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 import { AreaEmptyState } from './overview/AreaEmptyState'
 import { OverviewPage } from './overview/OverviewPage'
+import { DevicesPage } from './review/DevicesPage'
 import { SetupPage } from './setup/SetupPage'
 
 export const networkAgentFeature: FeatureManifest = {
@@ -17,10 +18,7 @@ export const networkAgentFeature: FeatureManifest = {
     // resumes the step the customer is on.
     { path: '/network-agent/setup', element: <Navigate to="/network-agent" replace /> },
     { path: '/network-agent/setup/:step', element: <SetupPage /> },
-    {
-      path: '/network-agent/devices',
-      element: <AreaEmptyState title="Devices" message="Devices appear here after discovery." />,
-    },
+    { path: '/network-agent/devices', element: <DevicesPage /> },
     {
       path: '/network-agent/profiles',
       element: (
