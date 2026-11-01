@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test } from 'vitest'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { IntegrationsPage } from './IntegrationsPage'
 import { createIntegration } from './data/integrationsStore'
 
@@ -13,7 +13,17 @@ const seed = () => createIntegration({
   scope: { orgIds: ['o1'], siteIds: ['s1'], deviceIds: [] }, taggingRules: [],
 })
 
-const renderPage = () => render(<MemoryRouter><IntegrationsPage /></MemoryRouter>)
+// The page sits outside the routes, so it stays on screen when the location changes and a test can
+// see what it did before leaving. The route for /network-agent shows a marker.
+const renderPage = () => render(
+  <MemoryRouter>
+    <IntegrationsPage />
+    <Routes>
+      <Route path="/network-agent" element={<div>Network Agent page</div>} />
+      <Route path="*" element={null} />
+    </Routes>
+  </MemoryRouter>,
+)
 
 test('shows empty state when there are no integrations', () => {
   renderPage()
@@ -50,11 +60,21 @@ test('edit opens the wizard on the Review step prefilled', async () => {
   expect(screen.getByText(/Live Demo Org/)).toBeInTheDocument() // shown in review summary
 })
 
+test('the tile opens the Network Agent', async () => {
+  renderPage()
+  expect(screen.queryByText('Network Agent page')).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /add integration/i }))
+  await userEvent.click(screen.getByRole('button', { name: /^network agent/i }))
+  expect(screen.getByText('Network Agent page')).toBeInTheDocument()
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument() // the catalog closed, no placeholder
+})
+
 test('selecting an available integration without a wizard shows the coming-soon placeholder', async () => {
   renderPage()
   await userEvent.click(screen.getByRole('button', { name: /add integration/i }))
-  await userEvent.click(screen.getByRole('button', { name: /snmp metrics/i }))
-  expect(screen.getByText(/setup for snmp metrics is coming soon/i)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: /aws vpc flow logs/i }))
+  expect(screen.getByText(/setup for aws vpc flow logs is coming soon/i)).toBeInTheDocument()
+  expect(screen.queryByText('Network Agent page')).not.toBeInTheDocument()
 })
 
 test('selecting Cisco Meraki still opens the real setup wizard', async () => {

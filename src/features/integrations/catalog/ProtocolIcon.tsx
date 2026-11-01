@@ -1,24 +1,16 @@
 import type { ReactNode } from 'react'
 
 const PATHS: Record<string, ReactNode> = {
-  'snmp-metrics': (
+  // Three sources feeding one agent: SNMP polling, NetFlow and syslog all arrive at the same box.
+  'network-agent': (
     <>
-      <path d="M3 3v18h18" />
-      <path d="M7 16l4-6 3 4 5-8" />
-    </>
-  ),
-  'netflow-logs': (
-    <>
-      <path d="M4 7h11a4 4 0 0 1 4 4v0a4 4 0 0 1-4 4H9" />
-      <polyline points="12 4 4 7 12 10" />
-      <polyline points="12 18 20 15 12 12" />
-    </>
-  ),
-  syslogs: (
-    <>
-      <line x1="4" y1="6" x2="20" y2="6" />
-      <line x1="4" y1="12" x2="20" y2="12" />
-      <line x1="4" y1="18" x2="14" y2="18" />
+      <circle cx="4" cy="5" r="1.3" />
+      <circle cx="4" cy="12" r="1.3" />
+      <circle cx="4" cy="19" r="1.3" />
+      <path d="M5.2 5.8L10.5 11.2" />
+      <path d="M5.3 12H10.5" />
+      <path d="M5.2 18.2L10.5 12.8" />
+      <rect x="10.5" y="7.5" width="10" height="9" rx="1.8" />
     </>
   ),
 }

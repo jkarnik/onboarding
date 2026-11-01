@@ -1,10 +1,22 @@
 import { expect, test } from 'vitest'
 import { CATALOG, PANEL_LABELS, WIZARD_SUPPORTED_TYPES } from './fixtures'
 
-test('catalog has 12 entries across the 3 panels', () => {
-  expect(CATALOG).toHaveLength(12)
+test('catalog has 10 entries across the 3 panels', () => {
+  expect(CATALOG).toHaveLength(10)
   const panels = new Set(CATALOG.map((c) => c.panel))
   expect(panels).toEqual(new Set(['vendor', 'agent', 'cloudflow']))
+})
+
+test('the agent panel has one Network Agent tile', () => {
+  expect(CATALOG.filter((c) => c.panel === 'agent')).toEqual([
+    {
+      type: 'network-agent',
+      name: 'Network Agent',
+      description: 'SNMP polling, NetFlow and syslog from one agent',
+      available: true,
+      panel: 'agent',
+    },
+  ])
 })
 
 test('only Juniper Mist and Cisco Meraki are available in the vendor panel', () => {
