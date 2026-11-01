@@ -3,7 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { macVendorChoices } from '../logic/exclusions'
+import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
@@ -38,6 +38,29 @@ async function enter(user: User, field: HTMLElement, text: string) {
   await user.clear(field)
   await user.click(field)
   await user.paste(text)
+}
+
+// The three rules of a customer who has added a range, a vendor and a part of a hostname, in that
+// order, as the list shows them.
+const RANGE_RULE = 'Range 10.64.60.0/24'
+const VENDOR_RULE = 'MAC vendor Polycom'
+const HOSTNAME_RULE = 'Hostname contains _Printer'
+
+function threeRules() {
+  updateState((s) => addExclusionRule(s, 'range', RANGE))
+  updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
+  updateState((s) => addExclusionRule(s, 'hostname', '_Printer'))
+}
+
+// The button that takes a rule away is named for the rule: "Remove Range 10.64.60.0/24".
+const removeButton = (rule: string) => screen.getByRole('button', { name: `Remove ${rule}` })
+
+// Each form submit that reaches the page, as whether it was stopped before the browser could load
+// a page for it. It is listened for on the container, which React has listened on first.
+function watchSubmits(container: HTMLElement) {
+  const stopped: boolean[] = []
+  container.addEventListener('submit', (event) => stopped.push(event.defaultPrevented))
+  return stopped
 }
 
 test('previews a rule before adding it', async () => {
@@ -155,4 +178,163 @@ test('matches hostnames', async () => {
   await user.click(addButton())
   expect(screen.getByText('Hostname contains _Printer · removes 3 devices')).toBeInTheDocument()
   expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'hostname', value: '_Printer' }])
+})
+
+test('Enter in the box adds a rule that can be added, without loading a page', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const { container } = render(<ExclusionRules />)
+  const submits = watchSubmits(container)
+
+  await enter(user, screen.getByLabelText('Range'), RANGE)
+  await user.keyboard('{Enter}')
+
+  // The rule is in the list as if the button had been pressed, and the box is ready for the next.
+  expect(screen.getByText('Range 10.64.60.0/24 · removes 232 devices')).toBeInTheDocument()
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: RANGE }])
+  expect(screen.getByLabelText('Range')).toHaveValue('')
+  expect(screen.getByLabelText('Range')).toHaveFocus()
+
+  // Enter made one submit, and it was stopped before it could reload the page.
+  expect(submits).toEqual([true])
+})
+
+test('Enter in the box does nothing while the rule has a problem', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const { container } = render(<ExclusionRules />)
+  const submits = watchSubmits(container)
+  const range = screen.getByLabelText('Range')
+
+  // Nothing typed, then text that is no range: no rule is added, and the text stays where it is.
+  await user.click(range)
+  await user.keyboard('{Enter}')
+  await enter(user, range, 'banana')
+  await user.keyboard('{Enter}')
+  expect(range).toHaveValue('banana')
+  expect(screen.getByText('Enter a range like 10.64.60.0/24')).toBeInTheDocument()
+  expect(getState().review.rules).toEqual([])
+
+  // A rule that Enter has added is not added again by typing it and pressing Enter once more.
+  await enter(user, range, RANGE)
+  await user.keyboard('{Enter}')
+  await enter(user, range, RANGE)
+  await user.keyboard('{Enter}')
+  expect(screen.getByText('This rule is already in the list')).toBeInTheDocument()
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: RANGE }])
+
+  // Whatever submits there were, none of them was left to reload the page.
+  expect(submits).not.toContain(false)
+})
+
+test('the focus goes back to the value after the button adds a rule', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<ExclusionRules />)
+
+  // The button is off as soon as the rule is in the list, so the focus does not stay on it.
+  await enter(user, screen.getByLabelText('Range'), RANGE)
+  await user.click(addButton())
+  expect(getState().review.rules).toHaveLength(1)
+  expect(screen.getByLabelText('Range')).toHaveFocus()
+
+  // The same when the button is reached by Tab and pressed with the space bar.
+  await user.selectOptions(kindPicker(), 'Hostname contains')
+  await enter(user, screen.getByLabelText('Hostname contains'), '_Printer')
+  await user.tab()
+  expect(addButton()).toHaveFocus()
+  await user.keyboard(' ')
+  expect(getState().review.rules).toHaveLength(2)
+  expect(screen.getByLabelText('Hostname contains')).toHaveFocus()
+
+  // A vendor is chosen from a list, so the focus goes back to the list.
+  await user.selectOptions(kindPicker(), 'MAC vendor')
+  await user.selectOptions(screen.getByLabelText('MAC vendor'), 'Polycom (5,030)')
+  await user.click(addButton())
+  expect(getState().review.rules).toHaveLength(3)
+  expect(screen.getByLabelText('MAC vendor')).toHaveFocus()
+})
+
+// The Remove of a rule that is clicked is gone with its rule. The focus goes to the Remove of the
+// rule below it, or else of the one above it, so it is not dropped on the page.
+test.each<[string, string, string]>([
+  ['the first rule', RANGE_RULE, VENDOR_RULE],
+  ['a rule in the middle', VENDOR_RULE, HOSTNAME_RULE],
+  ['the last rule', HOSTNAME_RULE, VENDOR_RULE],
+])('removing %s moves the focus to the Remove beside it', async (_which, gone, beside) => {
+  const user = userEvent.setup()
+  discovered()
+  threeRules()
+  render(<ExclusionRules />)
+
+  await user.click(removeButton(gone))
+  expect(screen.queryByRole('button', { name: `Remove ${gone}` })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+  expect(removeButton(beside)).toHaveFocus()
+})
+
+test('removing the only rule moves the focus to the rule type', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => addExclusionRule(s, 'range', RANGE))
+  render(<ExclusionRules />)
+
+  await user.click(removeButton(RANGE_RULE))
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  expect(kindPicker()).toHaveFocus()
+})
+
+test('every rule can be removed with the Enter key alone', async () => {
+  const user = userEvent.setup()
+  discovered()
+  threeRules()
+  render(<ExclusionRules />)
+
+  // Tab reaches the first Remove. Each Enter takes its rule away and leaves the focus on the next.
+  await user.tab()
+  expect(removeButton(RANGE_RULE)).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(removeButton(VENDOR_RULE)).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(removeButton(HOSTNAME_RULE)).toHaveFocus()
+  await user.keyboard('{Enter}')
+  expect(getState().review.rules).toEqual([])
+  expect(kindPicker()).toHaveFocus()
+})
+
+test('a box of spaces shows no problem and cannot be added', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const { container } = render(<ExclusionRules />)
+
+  // Spaces are nothing yet, as an empty box is: no complaint, no count, and the button is off.
+  await user.selectOptions(kindPicker(), 'Hostname contains')
+  const hostname = screen.getByLabelText('Hostname contains')
+  await enter(user, hostname, '   ')
+  expect(hostname).toHaveValue('   ')
+  expect(container.querySelector('[aria-live]')).toBeEmptyDOMElement()
+  expect(addButton()).toBeDisabled()
+  await user.keyboard('{Enter}')
+  expect(getState().review.rules).toEqual([])
+
+  // A name with spaces around it is a rule, and the spaces are not part of it.
+  await enter(user, hostname, '  _Printer  ')
+  expect(screen.getByText('Removes 3 devices')).toBeInTheDocument()
+  await user.click(addButton())
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'hostname', value: '_Printer' }])
+})
+
+test('a range with no device found in it removes none and can still be added', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<ExclusionRules />)
+
+  // The range is whole, so it is a rule to add: devices found later may be in it.
+  await enter(user, screen.getByLabelText('Range'), '10.250.0.0/24')
+  expect(screen.getByText('Removes 0 devices')).toBeInTheDocument()
+  expect(addButton()).toBeEnabled()
+
+  await user.click(addButton())
+  expect(screen.getByText('Range 10.250.0.0/24 · removes 0 devices')).toBeInTheDocument()
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.250.0.0/24' }])
 })
