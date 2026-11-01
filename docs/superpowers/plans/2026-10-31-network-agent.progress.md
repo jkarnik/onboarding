@@ -12,8 +12,9 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 02a | Store hardening, nav polish, step 2 logic | `2026-10-31-network-agent-02a-monitor-logic.md` | done (8 tasks + fix wave) | c8b841a |
 | 02b | Step 2 screen | `2026-10-31-network-agent-02b-monitor-screen.md` | done (5 tasks + fix wave) | 6668dcc |
 | 03a | Discovery data and simulation | `2026-10-31-network-agent-03a-discovery-logic.md` | done (6 tasks + fix wave) | 0dad00e |
-| 03b | Step 3 Discover screen | `2026-10-31-network-agent-03b-discover-screen.md` | in progress (T1–T3 built) | 41ba8c4 |
-| 04 | Step 4 Devices + Flow tabs | — | todo | — |
+| 03b | Step 3 Discover screen | `2026-10-31-network-agent-03b-discover-screen.md` | done (6 tasks + fix wave) | 69c55b5 |
+| 04a | Step 4 logic: device choices, exclusions, flow | `2026-10-31-network-agent-04a-review-logic.md` | in progress | — |
+| 04b | Step 4 screens + Devices page | `2026-10-31-network-agent-04b-review-screens.md` | planned | — |
 | 05 | Step 4 Profiles + editor | — | todo | — |
 | 06 | Step 5 Unrecognized devices | — | todo | — |
 | 07 | Step 6 Go live | — | todo | — |
@@ -26,16 +27,18 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | — | Final click-through, push, PR | — | todo | — |
 
 After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build OK.
-After 03a (and 03b T1–T3): 77 test files / 972 tests passing, build OK.
+After 03a and 03b: 80 test files / 1,005 tests passing, build OK.
 
 ## Current phase
 
 - Phase 11 (Network management + wizard change) is finished and merged; the worktree is idle.
 - Phase 03a (discovery data and simulation) is done: plan 6925943, tasks 3b744b1..d79de22, fix
   wave e2d19b1..0dad00e, every review and re-review clean.
-- Main checkout: phase 03b (the step 3 Discover screen), plan 004d893 (+ 90cde55). Tasks 1–3
-  committed (39f0090, 8991464, 41ba8c4); Task 4 building; ledger in
-  `.superpowers/sdd/2026-10-31-network-agent-03b-discover-screen/progress.md`.
+- Phase 03b (the step 3 Discover screen) is done: plan 004d893 (+ 90cde55), tasks 39f0090..40e30ca,
+  fix wave 7b12c36..69c55b5, every review and re-review clean; checked in the app at full speed.
+- Main checkout: phase 04a (step 4 logic), plan fd54170; Task 1 building; ledger in
+  `.superpowers/sdd/2026-10-31-network-agent-04a-review-logic/progress.md`. Phase 04b (screens) is
+  planned (5f41f3b).
 
 ## Notes for resuming
 
@@ -55,6 +58,7 @@ After 03a (and 03b T1–T3): 77 test files / 972 tests passing, build OK.
 - 02b/T1–T5 — 8cae802, 6f5a98f, 57b0e8f, 2b9b52c, 6aa4e46; fix wave 8ea759c..6668dcc
 - 11c/T1–T5 — 13958c2, f590b11, af19969, 500b9a8, 060a0e4 (final reviews clean)
 - 03a/T1–T6 — 3b744b1, 06668b1, 3c4dd2c, 659b90f, b65c286, d79de22; fix wave e2d19b1..0dad00e (re-reviews clean)
+- 03b/T1–T6 — 39f0090, 8991464, 41ba8c4, 7542bcc, 00980c2, 40e30ca; fix wave 7b12c36..69c55b5 (re-reviews clean)
 
 ## Rulings so far (decisions made without the user, with what each costs if wrong)
 
@@ -84,3 +88,7 @@ After 03a (and 03b T1–T3): 77 test files / 972 tests passing, build OK.
 - The finished banner says the new device types "are getting" profiles until their drafts are
   monitoring, then the spec's "got profiles automatically" — one wording branch if wrong.
 - Step 3 leads to step 4 only through the finished banner, so go live always follows discovery.
+- Drafting stages not started yet say what will happen ("Pull an SNMP walk…"); no PR number
+  shows before the PR exists — three strings if wrong.
+- Headless screen checks run Chrome with timer throttling off, so the demo's pace is judged as a
+  presenter sees it.
