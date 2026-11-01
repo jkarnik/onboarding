@@ -10,6 +10,7 @@ import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
 import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
+import { StepReview } from './StepReview'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
 export interface StepProps {
@@ -38,7 +39,7 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   install: StepInstall,
   monitor: StepMonitor,
   discover: StepDiscover,
-  review: placeholderFor('review'),
+  review: StepReview,
   unrecognized: placeholderFor('unrecognized'),
   'go-live': placeholderFor('go-live'),
 }
