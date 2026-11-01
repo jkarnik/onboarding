@@ -1,10 +1,10 @@
 import { DEFAULT_SETTING, POLLING_CHOICES, isDefaultSetting, isDeviceId } from '../logic/devices'
-import { EXCLUSION_RULE_KINDS, ruleKey, ruleSeqPast, ruleShapeProblem } from '../logic/exclusions'
+import { EXCLUSION_RULE_KINDS, ruleKey, ruleShapeProblem } from '../logic/exclusions'
 import { isInterfaceId } from '../logic/flowSources'
 import type {
   DeviceSetting, ExclusionRule, MonitorMode, PollingSeconds, ReviewState,
 } from '../types'
-import { booleanOr, isOneOf, isRecord } from './normalizeHelpers'
+import { booleanOr, isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
 
 // The review part of the saved state: the customer's choices in step 4. The rules every normalizer
 // follows are in normalize.ts.
@@ -88,11 +88,9 @@ function normalizeRules(saved: unknown, initial: ExclusionRule[]): ExclusionRule
 }
 
 // A whole number from 1 up, and past the number in every "rule-3" style id in the list. Without
-// the second part, the next rule added could be given an id that is already in use. That part is
-// never below 1, so it also lifts a saved 0 or a negative number to a number a counter can hold.
+// the second part, the next rule added could be given an id that is already in use.
 function normalizeRuleSeq(saved: unknown, initial: number, rules: ExclusionRule[]): number {
-  const seq = typeof saved === 'number' && Number.isSafeInteger(saved) ? saved : initial
-  return Math.max(seq, ruleSeqPast(rules))
+  return nextSeqOr(saved, initial, rules.map(({ id }) => id), 'rule')
 }
 
 // The dropped flow interfaces that are kept: the ids shaped `dev-<n>:<1 to 6>`, each once, sorted

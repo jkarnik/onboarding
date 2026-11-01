@@ -3,6 +3,7 @@ import {
 } from '../data/sampleData'
 import type { MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
+import { seqPastIds } from './ids'
 import {
   countTargetIps, discoveryEstimate, parseTargets, type TargetEntry, type TargetProblem,
 } from './targets'
@@ -30,12 +31,7 @@ function patchMonitor(s: NetworkAgentState, change: Partial<MonitorState>): Netw
 // The first value of the credential counter that is past every id of the form "cred-3" in the
 // list, so a new credential never gets an id that is already in use. 1 for an empty list.
 export function seqPast(credentials: SnmpCredential[]): number {
-  let past = 1
-  for (const { id } of credentials) {
-    const match = /^cred-(\d{1,15})$/.exec(id)
-    if (match !== null) past = Math.max(past, Number(match[1]) + 1)
-  }
-  return past
+  return seqPastIds(credentials.map(({ id }) => id), 'cred')
 }
 
 export function setTargetsText(s: NetworkAgentState, text: string): NetworkAgentState {

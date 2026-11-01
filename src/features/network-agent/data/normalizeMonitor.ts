@@ -1,7 +1,6 @@
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type SnmpCredential } from '../logic/credentials'
-import { seqPast } from '../logic/monitor'
 import type { MonitorState } from '../types'
-import { booleanOr, isOneOf, isRecord, stringOr } from './normalizeHelpers'
+import { booleanOr, isOneOf, isRecord, nextSeqOr, stringOr } from './normalizeHelpers'
 
 // The monitor part of the saved state: what the customer told us on step 2. The rules every
 // normalizer follows are in normalize.ts.
@@ -48,8 +47,7 @@ function normalizeCredentials(saved: unknown, initial: SnmpCredential[]): SnmpCr
 // A whole number from 1 up, and past the number in every "cred-3" style id in the list. Without
 // the second part, the next credential added could be given an id that is already in use.
 function normalizeSeq(saved: unknown, initial: number, credentials: SnmpCredential[]): number {
-  const seq = typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : initial
-  return Math.max(seq, seqPast(credentials))
+  return nextSeqOr(saved, initial, credentials.map(({ id }) => id), 'cred')
 }
 
 export function normalizeMonitor(saved: unknown, initial: MonitorState): MonitorState {

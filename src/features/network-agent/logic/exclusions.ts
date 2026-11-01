@@ -72,18 +72,6 @@ export function exclusionRuleProblem(
   return taken ? ALREADY_IN_LIST : null
 }
 
-// The first value of the rule counter that is past every id of the form "rule-3" in the list, so a
-// new rule never gets an id that is already in use. 1 for an empty list. A longer number than 15
-// digits is not counted, because it could not be added to without losing its last digits.
-export function ruleSeqPast(rules: readonly ExclusionRule[]): number {
-  let past = 1
-  for (const { id } of rules) {
-    const match = /^rule-(\d{1,15})$/.exec(id)
-    if (match !== null) past = Math.max(past, Number(match[1]) + 1)
-  }
-  return past
-}
-
 // "Add rule": the rule goes at the end of the list under the next id, with its value as the
 // customer typed it, less the spaces around it. A rule with a problem is not added, and the very
 // state comes back.

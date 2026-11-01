@@ -1,3 +1,5 @@
+import { seqPastIds } from '../logic/ids'
+
 // The small checks the slice normalizers share. Each takes `unknown`, because a saved value can be
 // anything, and none of them throws.
 
@@ -28,4 +30,19 @@ export function booleanOr(v: unknown, fallback: boolean): boolean {
 // as "-0". So it comes back as 0: adding 0 changes -0 and no other number.
 export function tickCountOr(saved: unknown, fallback: number): number {
   return typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 0 ? saved + 0 : fallback
+}
+
+// The counter that goes with a list of ids shaped `<prefix>-<n>`, like "cred-3": the saved one when
+// it is a whole number from 1 up that can be counted on, or `initial` for anything else, and either
+// way past the number in every such id in the list. Without that last part, the next item added
+// could be given an id that is already in use. That part is never below 1, so neither is the
+// counter.
+export function nextSeqOr(
+  saved: unknown,
+  initial: number,
+  ids: readonly string[],
+  prefix: string,
+): number {
+  const seq = typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : initial
+  return Math.max(seq, seqPastIds(ids, prefix))
 }
