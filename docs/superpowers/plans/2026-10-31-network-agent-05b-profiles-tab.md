@@ -54,10 +54,13 @@ plus its applied base profiles), §11 (the Profiles link). Earlier plans: 04a, 0
   Source, and actions.
 - Source: "Standard"; "Customized · your account"; "Draft · PR #482 open · your account" (each
   draft its own PR). A Customized draft reads "Customized · your account" with "Draft · PR #482
-  open" muted under it.
+  open" muted under it. A profile is Customized when it has a saved Customized selection or an
+  interval other than 60 s (§4: "a standard profile with the customer's changes, such as added or
+  removed metrics or a different polling interval"); with only the interval changed its metrics
+  read as the base's, 0 custom.
 - Actions: "Customize" where `editorTargetFor` can open a standard or Customized profile; "View
   draft" for a draft; "Reset to standard" for a Customized standard profile and "Reset to draft"
-  for a Customized draft, each confirmed in a `Modal` ("Reset <profile>?" / "Your changes are
+  for a Customized draft (both remove the saved selection and the interval override), each confirmed in a `Modal` ("Reset <profile>?" / "Your changes are
   removed from your account." / danger "Reset", ghost "Cancel"). Other rows have no action.
 - Customize and View draft go to `/network-agent/profiles/<id>/edit?back=<this page's path with
   ?tab=profiles>`; the editor page's "Saved to your account" notice (router state) shows above the
@@ -120,12 +123,15 @@ plus its applied base profiles), §11 (the Profiles link). Earlier plans: 04a, 0
   ProfileSource; draftPr: number | null; sourceText: string; draftNote: string | null; action:
   'customize' | 'view-draft' | null; reset: 'standard' | 'draft' | null }`;
   `profileRows(s): ReadonlyArray<ProfileRow>` (Decisions' rows and order; memoized per state). A
-  Customized row's `metrics`/`customMetrics` come from its saved record; a draft's from
-  `DRAFT_MODELS[i].metrics` with 0 custom.
+  Customized row's `metrics`/`customMetrics` come from its saved record (the base's with 0 custom
+  when only the interval changed); a draft's from `DRAFT_MODELS[i].metrics` with 0 custom.
+  `resetProfile(s, profileId)` removes the profile's saved selection and its interval override (the
+  same state when there is neither).
 
 - [ ] **Step 1: Write the failing tests**: `lists the 31 profiles in use` (done sample → 31 rows,
   the three drafts first, then standard by devices descending); `the Ruckus ICX switches row`
-  (110 metrics, "Standard", action customize, no reset); `a draft row` ("Draft · PR #482 open ·
+  (110 metrics, "Standard", action customize, no reset; at 120 s it reads "Customized · your
+  account", 110 · 0 custom, reset 'standard'; `resetProfile` → "Standard" at 60 s); `a draft row` ("Draft · PR #482 open ·
   your account", view-draft); `a Customized profile` (save 114/4 → "114 · 4 custom" as numbers,
   "Customized · your account", reset 'standard'; reset → Standard 110 again); `a Customized draft`
   (draftNote "Draft · PR #482 open", reset 'draft'); `keeps a Customized profile with no device
@@ -147,7 +153,7 @@ plus its applied base profiles), §11 (the Profiles link). Earlier plans: 04a, 0
 - Create: `src/features/network-agent/review/ProfilesTab.tsx` (+ `ProfilesTab.test.tsx`)
 
 **Interfaces:**
-- Consumes: Task 2 (`profileRows`), Task 1 (`setProfilePolling`); 05a's `resetToStandard`;
+- Consumes: Task 2 (`profileRows`, `resetProfile`), Task 1 (`setProfilePolling`);
   `POLLING_CHOICES`; `Select`, `Button`, `Modal`; `formatCount`; `useNavigate`, `useLocation`.
 - Produces: `ProfilesTab()` — the table (`aria-label="Profiles"`) and the reset dialog as in
   Decisions; the notice from `location.state?.notice`.
