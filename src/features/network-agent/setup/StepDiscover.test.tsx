@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { getState, updateState } from '../data/networkAgentStore'
+import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
@@ -55,9 +55,27 @@ function renderStep() {
   )
 }
 
+// A reload: what the store saved is read again, as it is when the page opens. Resetting first drops
+// the copy the store keeps in memory, so the next read is a real load of the saved string. This is
+// logic/discovery.test.ts's helper of the same name.
+function reload() {
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  localStorage.setItem(NETWORK_AGENT_KEY, raw)
+  return getState()
+}
+
 const bar = () => screen.queryByRole('progressbar', { name: 'Discovery progress' })
 const continueButton = () => screen.queryByRole('button', { name: CONTINUE })
 const heading = (name: string) => screen.queryByRole('heading', { level: 3, name })
+
+// An item of the progress indicator, found by its data-active marker because the steps have lists of
+// their own.
+const stepItem = (label: string) =>
+  screen
+    .getAllByRole('listitem')
+    .find((li) => li.hasAttribute('data-active') && li.textContent?.endsWith(label))!
 
 test('runs in the background and says so', () => {
   discovering(10)
@@ -65,9 +83,8 @@ test('runs in the background and says so', () => {
 
   expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
   expect(screen.getByText(LEAD)).toHaveStyle({ color: 'var(--muted)' })
-  expect(screen.getByText(RUNNING_NOTE)).toBeInTheDocument()
-  // Nothing has finished, so there is no banner and no way on to step 4.
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // The note is in the status region, in muted words. Nothing has finished, so no way on to step 4.
+  expect(within(screen.getByRole('status')).getByText(RUNNING_NOTE)).toHaveStyle({ color: 'var(--muted)' })
   expect(continueButton()).not.toBeInTheDocument()
   // The bar and the two side panels are there while the scan runs, even before a new type is found.
   expect(bar()).toBeInTheDocument()
@@ -75,18 +92,50 @@ test('runs in the background and says so', () => {
   expect(heading('New device types')).toBeInTheDocument()
 })
 
+test('one status region holds the note, then the summary, and the way on is beside it', () => {
+  discovering(10)
+  renderStep()
+
+  // The region is on the page from the start, because a region that arrives already filled is not
+  // announced by a screen reader. It holds the note, and nothing else is a status.
+  const region = screen.getByRole('status')
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+  expect(region).toHaveTextContent(RUNNING_NOTE)
+  expect(within(region).queryByText('✓')).not.toBeInTheDocument()
+
+  act(() => updateState(skipDiscovery))
+
+  // It is the same element, now holding the mark and the summary in place of the note.
+  expect(screen.getAllByRole('status')).toHaveLength(1)
+  expect(screen.getByRole('status')).toBe(region)
+  expect(region.isConnected).toBe(true)
+  expect(region).toHaveTextContent(BUILDING_SUMMARY)
+  expect(within(region).getByText('✓')).toBeInTheDocument()
+  expect(region).not.toHaveTextContent(RUNNING_NOTE)
+
+  // Continue is next to the region in the banner row, and not in the region, so it is not read out
+  // with the summary.
+  const button = screen.getByRole('button', { name: CONTINUE })
+  expect(region).not.toContainElement(button)
+  expect(button.parentElement).toBe(region.parentElement)
+})
+
 test('shows the banner and moves on to step 4', async () => {
   const user = userEvent.setup()
   discovering(10)
   renderStep()
   expect(screen.getByText(RUNNING_NOTE)).toBeInTheDocument()
+  // While the scan runs the note is plain words, not the banner's card.
+  expect(screen.getByRole('status').parentElement).not.toHaveStyle({ borderLeft: '3px solid var(--green)' })
 
   act(() => updateState(skipDiscovery))
 
-  // The drafts have not started, so the new types are still getting their profiles.
-  const banner = screen.getByRole('status')
-  expect(within(banner).getByText(BUILDING_SUMMARY)).toBeInTheDocument()
-  expect(within(banner).getByText('✓')).toHaveStyle({ color: 'var(--green)' })
+  // The drafts have not started, so the new types are still getting their profiles. The banner is
+  // the row around the status region and the button: a card with a green edge on the left.
+  const status = screen.getByRole('status')
+  const banner = status.parentElement as HTMLElement
+  expect(within(status).getByText(BUILDING_SUMMARY)).toBeInTheDocument()
+  expect(within(status).getByText('✓')).toHaveStyle({ color: 'var(--green)' })
   expect(banner).toHaveStyle({ borderLeft: '3px solid var(--green)' })
   expect(within(banner).getByRole('button', { name: CONTINUE })).toBeInTheDocument()
   expect(screen.queryByText(RUNNING_NOTE)).not.toBeInTheDocument()
@@ -151,10 +200,14 @@ test('sends an idle discovery back to step 2', async () => {
   renderStep()
 
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
+  expect(screen.getByText(LEAD)).toBeInTheDocument()
   expect(screen.getByText(NOT_STARTED)).toBeInTheDocument()
-  // Zeros would be misleading, so no panel shows, and nothing offers to move on.
+  // Zeros would be misleading, so no panel shows, and nothing offers to move on. The live list's
+  // heading reads "Found so far" while the scan runs and "Found" once it is done.
   expect(bar()).not.toBeInTheDocument()
   expect(heading('Found so far')).not.toBeInTheDocument()
+  expect(heading('Found')).not.toBeInTheDocument()
   expect(heading('Flow and syslog senders')).not.toBeInTheDocument()
   expect(heading('New device types')).not.toBeInTheDocument()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -168,16 +221,18 @@ test('sends an idle discovery back to step 2', async () => {
 })
 
 test('reopens half way through with half the counts', () => {
-  // Leaving the page and coming back, or a reload, shows the saved tick: 30 of the sample's 60.
+  // A reload shows the saved tick: 30 of the sample's 60. It is saved, then read back from storage
+  // as the page does when it opens, before the step is rendered.
   discovering(30)
-  const { unmount } = renderStep()
-  unmount()
+  const saved = getState()
+
+  expect(reload()).not.toBe(saved) // a new object, parsed from the saved string
   renderStep()
 
   expect(bar()).toHaveAttribute('aria-valuenow', '50')
   expect(screen.getByText('About 45 min left · 96 workers in use')).toBeInTheDocument()
   expect(screen.getByText('98,304 of 196,608')).toBeInTheDocument()
-  expect(screen.getByText(RUNNING_NOTE)).toBeInTheDocument()
+  expect(within(screen.getByRole('status')).getByText(RUNNING_NOTE)).toBeInTheDocument()
 })
 
 test('puts the banner and the notes above the panels, and senders above new device types', () => {
@@ -187,7 +242,7 @@ test('puts the banner and the notes above the panels, and senders above new devi
 
   const follows = (first: HTMLElement, second: HTMLElement) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
-  const banner = screen.getByRole('status')
+  const banner = screen.getByRole('status').parentElement as HTMLElement
   const note = screen.getByRole('note')
   const progress = bar() as HTMLElement
   const senders = heading('Flow and syslog senders') as HTMLElement
@@ -197,4 +252,36 @@ test('puts the banner and the notes above the panels, and senders above new devi
   expect(follows(note, progress)).toBe(true)
   expect(follows(progress, senders)).toBe(true)
   expect(follows(senders, newTypes)).toBe(true)
+})
+
+test('after finishing and going on, a changed scan brings step 3 back to a running discovery', async () => {
+  const user = userEvent.setup()
+  discovering(10)
+  renderStep()
+  act(() => updateState(skipDiscovery))
+
+  // Continue opens step 4 and saves it as the place to resume.
+  await user.click(screen.getByRole('button', { name: CONTINUE }))
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('review')
+
+  // Step 2 opens from the progress steps. Other ranges make it a new scan, and Start discovery
+  // starts it.
+  await user.click(stepItem('What to monitor'))
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  act(() => updateState((s) => setTargetsText(s, '10.64.0.0/16')))
+  await user.click(screen.getByRole('button', { name: 'Start discovery' }))
+
+  // Setup is back on step 3, running the new scan from its first tick.
+  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(getState()).toMatchObject({ currentStep: 'discover', discovery: { status: 'running', ticks: 0 } })
+  expect(screen.getByRole('status')).toHaveTextContent(RUNNING_NOTE)
+  expect(screen.queryByText(/Discovery finished/)).not.toBeInTheDocument()
+  expect(bar()).toHaveAttribute('aria-valuenow', '0')
+  expect(continueButton()).not.toBeInTheDocument()
+
+  // Step 4 is shut again until this scan finishes.
+  await user.click(stepItem('Review and customize'))
+  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('discover')
 })

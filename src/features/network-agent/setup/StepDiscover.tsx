@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { discoveryView } from '../logic/discovery'
-import { setupPath } from '../logic/setup'
+import { SETUP_STEPS, setupPath, stepIndex } from '../logic/setup'
+import type { SetupStepKey } from '../types'
 import { DiscoveryProgress } from './DiscoveryProgress'
 import { NewDeviceTypesPanel } from './NewDeviceTypesPanel'
 import { SendersPanel } from './SendersPanel'
@@ -14,21 +15,33 @@ const LEAD = 'Finding the devices in your ranges and matching each one to a prof
 const RUNNING_NOTE = 'Discovery keeps running if you leave this page. Come back any time to see where it is.'
 const NOT_STARTED = "Discovery hasn't started yet."
 
-// The finished banner: a card like the panels under it, with a green edge on the left. The left
-// border comes after the shorthand so that it wins on that side. The words take the room the button
-// leaves, and the button drops under them on a narrow screen.
+// A button names the step it leads to by that step's own label, so the words follow SETUP_STEPS.
+const labelOf = (key: SetupStepKey) => SETUP_STEPS[stepIndex(key)].label
+const CONTINUE = `Continue to ${labelOf('review')}`
+const BACK = `Back to ${labelOf('monitor')}`
+
+// The row that holds the status region and, once the discovery is done, the way on. While the scan
+// runs it is only the note. The status region takes the room the button leaves, and the button drops
+// under it on a narrow screen.
+const ROW: CSSProperties = {
+  margin: '0 0 20px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
+}
+
+// The finished banner: the row as a card like the panels under it, with a green edge on the left.
+// The left border comes after the shorthand so that it wins on that side.
 const BANNER: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 20px',
-  display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
+  ...ROW, padding: '12px 20px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
   borderLeft: '3px solid var(--green)',
 }
 
+const REGION: CSSProperties = { flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 12 }
+
 const CHECK: CSSProperties = { color: 'var(--green)', fontWeight: 600 }
 
-const SUMMARY: CSSProperties = { flex: '1 1 240px', margin: 0 }
+const SUMMARY: CSSProperties = { margin: 0 }
 
-const RUNNING: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
+const RUNNING: CSSProperties = { margin: 0, color: 'var(--muted)' }
 
 // The notes about ranges that look like separate networks, one under the other.
 const NOTES: CSSProperties = { margin: '0 0 20px', display: 'grid', gap: 12 }
@@ -41,14 +54,22 @@ const GRID: CSSProperties = {
 
 const SIDE: CSSProperties = { display: 'grid', gap: 20 }
 
-// What the step says once discovery is done: the view's summary, and the way on to step 4. The mark
-// is only decoration, because the summary already says the discovery finished.
-function FinishedBanner({ summary, onContinue }: { summary: string; onContinue: () => void }) {
+// What the step says about the discovery, in one status region. The region is on the page from the
+// moment discovery has started, because a screen reader announces a change inside a region and not
+// one that arrives already filled. It holds the note while the scan runs, and the same element then
+// takes the mark and the view's summary, which is what gets announced. The mark is only decoration,
+// because the summary already says the discovery finished. Once done, the way on to step 4 sits
+// beside the region, not in it, so that it is not read out with the summary.
+function DiscoveryStatus({ done, summary, onContinue }: {
+  done: boolean; summary: string; onContinue: () => void
+}) {
   return (
-    <div role="status" style={BANNER}>
-      <span aria-hidden="true" style={CHECK}>✓</span>
-      <p style={SUMMARY}>{summary}</p>
-      <Button onClick={onContinue}>Continue to Review and customize</Button>
+    <div style={done ? BANNER : ROW}>
+      <div role="status" style={REGION}>
+        {done && <span aria-hidden="true" style={CHECK}>✓</span>}
+        <p style={done ? SUMMARY : RUNNING}>{done ? summary : RUNNING_NOTE}</p>
+      </div>
+      {done && <Button onClick={onContinue}>{CONTINUE}</Button>}
     </div>
   )
 }
@@ -59,7 +80,7 @@ function NotStarted() {
   return (
     <div>
       <p style={{ margin: '0 0 12px' }}>{NOT_STARTED}</p>
-      <Button variant="ghost" onClick={() => navigate(setupPath('monitor'))}>Back to What to monitor</Button>
+      <Button variant="ghost" onClick={() => navigate(setupPath('monitor'))}>{BACK}</Button>
     </div>
   )
 }
@@ -84,11 +105,7 @@ export function StepDiscover({ onContinue }: StepProps) {
         <NotStarted />
       ) : (
         <>
-          {status === 'done' ? (
-            <FinishedBanner summary={summary} onContinue={onContinue} />
-          ) : (
-            <p style={RUNNING}>{RUNNING_NOTE}</p>
-          )}
+          <DiscoveryStatus done={status === 'done'} summary={summary} onContinue={onContinue} />
           {separateNetworks.length > 0 && (
             <div style={NOTES}>
               {separateNetworks.map((network) => (
