@@ -16,11 +16,11 @@ import { ExclusionRules } from './ExclusionRules'
 // what is needed to work on it. The toolbar over the table searches it, keeps the devices with one
 // status, and selects the devices in a range. While any device is selected, a bar offers what can
 // be done to all of them: ignore them, monitor them with ping only or with SNMP, or give them a
-// polling interval, and a line under it says what was done. Which rows there are and what each says
-// is worked out by the logic from the saved demo, and the rules and the choices made here are saved
-// there too. What is searched, shown, paged and selected, and what is typed in the range box or
-// picked for polling, is not saved. It belongs to the screen, and lasts as long as the tab stays
-// mounted.
+// polling interval, and a line in the bar says what was done. While none is, the bar's place holds
+// a hint of what it is for. Which rows there are and what each says is worked out by the logic from
+// the saved demo, and the rules and the choices made here are saved there too. What is searched,
+// shown, paged and selected, and what is typed in the range box or picked for polling, is not
+// saved. It belongs to the screen, and lasts as long as the tab stays mounted.
 
 // The choices of Show, by the words the customer reads, in the order they are listed. Built as a
 // record keyed by the type, so a choice added to the type and left out here fails to compile.
@@ -91,8 +91,11 @@ function pageOfFirst(rows: readonly { id: string }[], ids: readonly string[]): n
 const NOBODY: ReadonlySet<string> = new Set()
 
 // The selection with these devices put in, or taken out. The set it starts from is left as it is,
-// so the screen draws again from the new one.
+// so the screen draws again from the new one. If they are all as wanted already, nothing changes
+// and the set it starts from is given back, so a new set always means a selection that is not the
+// one before it, which the line of the bar relies on.
 function changed(selected: ReadonlySet<string>, ids: readonly string[], on: boolean) {
+  if (ids.every((id) => selected.has(id) === on)) return selected
   const next = new Set(selected)
   for (const id of ids) {
     if (on) next.add(id)
@@ -202,36 +205,55 @@ function RangeSelect({
   )
 }
 
-// The bar over the table: how many are selected, the actions, the polling interval and Clear
-// selection, side by side and wrapping on a narrow screen. The picker has its label above it, so
-// everything stands on the bottom edge, with the margin under it that a field has to stand level
-// with the picker's box. The bar has no padding under it for that reason.
+// The bar over the table is a panel with one row in it, and under the row the line that says what
+// the last action did. The panel has no padding under it: the parts of the row have the margin
+// under them that a field has to stand level with the picker's box.
 const BAR: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 12,
   margin: '0 0 12px', padding: '10px 12px 0',
   background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
-// With nothing selected the bar stays where it is with everything in it, only hidden. It keeps its
-// height, so the table under it does not move as the bar comes and goes, and nothing in it can be
-// seen, reached with Tab or clicked.
-const BAR_HIDDEN: CSSProperties = { ...BAR, visibility: 'hidden' }
+// The row is as high with the hint as with the actions, so the table under the bar does not move
+// as the first device is selected or the last is cleared. This is the height of the row of the
+// actions as the browser draws it, 70px, and the tallest part of it is the picker of the polling
+// interval, with its label over it and the margin under it.
+const BAR_ROW_HEIGHT = 70
+
+// With a selection: how many are selected, the actions, the polling interval and Clear selection,
+// side by side and wrapping on a narrow screen. The picker has its label above it, so everything
+// stands on the bottom edge.
+const ROW: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 12,
+  minHeight: BAR_ROW_HEIGHT,
+}
+
+// With none selected: the hint is level with the middle of the row, without the margin under it
+// that the parts of the row of actions have. The count has no words in it and no gap beside it.
+const ROW_HINT: CSSProperties = {
+  display: 'flex', alignItems: 'center', minHeight: BAR_ROW_HEIGHT, paddingBottom: 12,
+}
+
+// The hint is quiet, in the size of the other notes on the screen.
+const HINT_TEXT: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+
+const HINT =
+  'Select devices in the table or by range to ignore them, monitor them with Ping only or SNMP, or set their polling interval.'
 
 // The count is as tall as a button, so its words are level with theirs. Every digit is the same
-// width, so the bar does not shift as the number changes. It is shown even in a hidden bar, and has
-// nothing in it then, so it is a live region from the start: what is put in it is read out, which
-// a region that appears with its words in it may not be.
+// width, so the bar does not shift as the number changes. It is in the page with nothing in it
+// while none is selected, so it is a live region from the start: what is put in it is read out,
+// which a region that appears with its words in it may not be.
 const COUNT: CSSProperties = {
   marginBottom: 12, padding: '9px 0', fontWeight: 600, fontVariantNumeric: 'tabular-nums',
-  visibility: 'visible',
 }
 
-// The line under the bar says what the last action did. It keeps its height while it is empty, so
-// the table does not jump when the first action is done. It is drawn up into the margin under the
-// bar, close to what it is about.
-const STATUS_LINE: CSSProperties = {
-  margin: '-8px 0 8px', minHeight: 20, lineHeight: '20px', fontSize: 13,
-}
+// The line at the foot of the bar says what the last action did. It is drawn up into the margin
+// under the row, to stand as far from the actions as from the edge of the bar. It has no height
+// while it has nothing to say, so the bar is as high as its row until an action is done, and no
+// room is kept for it. It is a live region that is in the page from the start.
+const STATUS_LINE: CSSProperties = { margin: '-2px 0 10px', lineHeight: '20px', fontSize: 13 }
+
+const STATUS_NONE: CSSProperties = { margin: 0 }
 
 const ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }
 
@@ -244,71 +266,85 @@ const SET_BUTTON: CSSProperties = { marginBottom: 12 }
 // Clear selection stands at the right end of the bar, away from the actions.
 const CLEAR_BUTTON: CSSProperties = { marginLeft: 'auto', marginBottom: 12 }
 
-// The bar over the table: "312 selected", then Ignore, Monitor with Ping only and Monitor with SNMP
-// for the devices selected, and a polling interval with Set, which gives them the interval picked,
-// or back to their profile's. Clear selection empties the selection. An action leaves the selection
-// as it is, ready for the next, and a line under the bar says what it did. The devices are all
-// those selected, on any page and whether the table lists them now or not, and one that a rule
-// excludes is changed as well: its choice is kept, and shows once the rule is gone. The bar is
-// always in the page, hidden while nothing is selected, and so is its count, which has nothing in
-// it then. The line says what was done to a selection, so it goes with the selection, however that
-// is emptied, and so does the interval picked. Both are held here.
+// What the last action said, with the selection it said it of. A selection is never changed, only
+// replaced by another set, so the words are of the selection only while that set is the selection.
+interface Said {
+  text: string
+  of: ReadonlySet<string>
+}
+
+// The bar over the table. With a selection it has "312 selected", then Ignore, Monitor with Ping
+// only and Monitor with SNMP for the devices selected, and a polling interval with Set, which gives
+// them the interval picked, or back to their profile's. Clear selection empties the selection. An
+// action leaves the selection as it is, ready for the next, and a line at the foot of the bar says
+// what it did. With none selected the bar holds a hint of what it is for, in a row as high as the
+// actions', so the table does not move. The devices are all those selected, on any page and
+// whether the table lists them now or not, and one that a rule excludes is changed as well: its
+// choice is kept, and shows once the rule is gone. The bar is always in the page, and so is its
+// count, which has nothing in it while none is selected. The line says what was done to a
+// selection, so it is shown only while that is the selection: it goes as soon as a device is taken
+// off or put on, a range is added, or the selection is cleared. The interval picked goes when the
+// selection is emptied. Both are held here.
 function BulkBar({ selected, onClear }: { selected: ReadonlySet<string>; onClear: () => void }) {
   const [polling, pickPolling] = useState('')
-  const [said, say] = useState('')
+  const [said, say] = useState<Said | null>(null)
   const some = selected.size > 0
-  // A bar that comes back starts afresh: what was said, and the interval picked, were for a
-  // selection that is gone. This sets the state while drawing, which React allows for a
-  // component's own state when the condition holds, and draws again at once.
-  if (!some && (said !== '' || polling !== '')) {
-    say('')
-    pickPolling('')
-  }
+  // A bar that comes back starts afresh: the interval picked was for a selection that is gone.
+  // This sets the state while drawing, which React allows for a component's own state when the
+  // condition holds, and draws again at once.
+  if (!some && polling !== '') pickPolling('')
+  const line = said !== null && said.of === selected ? said.text : ''
   const monitor = (mode: MonitorMode) => {
     updateState((s) => setMonitorMode(s, [...selected], mode))
-    say(`${deviceCount(selected.size)} ${MODE_DONE[mode]}`)
+    say({ text: `${deviceCount(selected.size)} ${MODE_DONE[mode]}`, of: selected })
   }
   const poll = () => {
     const seconds = secondsOf(polling)
     updateState((s) => setPolling(s, [...selected], seconds))
-    say(pollingDone(seconds, selected.size))
+    say({ text: pollingDone(seconds, selected.size), of: selected })
   }
   return (
-    <>
-      <div role="group" aria-label="Bulk actions" style={some ? BAR : BAR_HIDDEN}>
+    <div role="group" aria-label="Bulk actions" style={BAR}>
+      <div style={some ? ROW : ROW_HINT}>
         <span aria-live="polite" style={COUNT}>
           {some ? `${formatCount(selected.size)} selected` : ''}
         </span>
-        <div style={ACTIONS}>
-          <Button type="button" variant="ghost" onClick={() => monitor('ignored')}>
-            Ignore
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => monitor('ping')}>
-            Monitor with Ping only
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => monitor('snmp')}>
-            Monitor with SNMP
-          </Button>
-        </div>
-        <div style={POLLING}>
-          <div style={POLLING_FIELD}>
-            <Select
-              label="Polling interval"
-              value={polling}
-              onChange={pickPolling}
-              options={POLLING_OPTIONS}
-            />
-          </div>
-          <div style={SET_BUTTON}>
-            <Button type="button" variant="ghost" onClick={poll}>Set</Button>
-          </div>
-        </div>
-        <div style={CLEAR_BUTTON}>
-          <Button type="button" variant="ghost" onClick={onClear}>Clear selection</Button>
-        </div>
+        {some ? (
+          <>
+            <div style={ACTIONS}>
+              <Button type="button" variant="ghost" onClick={() => monitor('ignored')}>
+                Ignore
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => monitor('ping')}>
+                Monitor with Ping only
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => monitor('snmp')}>
+                Monitor with SNMP
+              </Button>
+            </div>
+            <div style={POLLING}>
+              <div style={POLLING_FIELD}>
+                <Select
+                  label="Polling interval"
+                  value={polling}
+                  onChange={pickPolling}
+                  options={POLLING_OPTIONS}
+                />
+              </div>
+              <div style={SET_BUTTON}>
+                <Button type="button" variant="ghost" onClick={poll}>Set</Button>
+              </div>
+            </div>
+            <div style={CLEAR_BUTTON}>
+              <Button type="button" variant="ghost" onClick={onClear}>Clear selection</Button>
+            </div>
+          </>
+        ) : (
+          <span style={HINT_TEXT}>{HINT}</span>
+        )}
       </div>
-      <p aria-live="polite" style={STATUS_LINE}>{said}</p>
-    </>
+      <p aria-live="polite" style={line === '' ? STATUS_NONE : STATUS_LINE}>{line}</p>
+    </div>
   )
 }
 
@@ -320,7 +356,7 @@ function BulkBar({ selected, onClear }: { selected: ReadonlySet<string>; onClear
 // short of the page held, the last page is held instead, so the table does not go back to the page
 // on its own when the rows grow. The selection holds the devices of every page, including those
 // that a search, Show or rule hides, and is kept through all of them. Clear selection moves the
-// focus to the range box, as the bar it was on is hidden with it.
+// focus to the range box, as the button it was on leaves the page with the bar's actions.
 export function DevicesTab() {
   const state = useNetworkAgent()
   const [search, setSearch] = useState('')

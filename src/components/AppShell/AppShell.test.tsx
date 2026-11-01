@@ -39,3 +39,12 @@ test('keeps its place when only the query string changes', async () => {
 
   expect(main.scrollTop).toBe(500)
 })
+
+test('scrolls a focused control clear of a sticky footer', () => {
+  const main = renderShell()
+
+  // A footer that sticks to the bottom of this scroll area covers its last 90 px or so. A browser
+  // scrolls a control that takes focus only until it is in view, so without room kept under it the
+  // control can land behind the footer. 96 px clears the step 4 footer and the shadow under it.
+  expect(main.style.scrollPaddingBottom).toBe('96px')
+})

@@ -14,10 +14,12 @@ import type { NetworkAgentState } from '../types'
 
 // Step 4's Flow tab: the flow senders discovery matched to devices, a box to keep or drop the flow
 // of each device and of each of its interfaces, and the ingest a month that dropping the rest at
-// the edge saves. The flow senders, their interfaces, every figure and the saving line come from
-// the logic. The choices are saved with the demo, so they are there after a reload. Which cards
-// have their interfaces showing is not saved: an open card stays open for as long as the tab stays
-// mounted, and a reload closes it.
+// the edge saves. The flow senders, their interfaces, the figures and the saving line come from the
+// logic, and so does whether each interface is kept. The one figure worked out here is the volume a
+// card still keeps once some of its interfaces are dropped: it is summed in this file from the
+// logic's interface figures, those of the interfaces still kept. The choices are saved with the
+// demo, so they are there after a reload. Which cards have their interfaces showing is not saved:
+// an open card stays open for as long as the tab stays mounted, and a reload closes it.
 
 const NOTHING = 'No flow senders found.'
 

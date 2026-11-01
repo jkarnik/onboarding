@@ -47,9 +47,18 @@ const rowBox = (hostname: string) => screen.getByRole('checkbox', { name: `Selec
 const pageBox = () =>
   screen.getByRole('checkbox', { name: 'Select all on this page' }) as HTMLInputElement
 
-// The bar over the table. It is in the page while nothing is selected, but hidden, and a hidden
-// element has no name for a role query to find it by, so it is found by its label.
+// The bar over the table, found by its label. It is in the page while nothing is selected as well,
+// and holds the hint then, so a test that wants the actions looks for their buttons.
 const bulkBar = () => screen.getByLabelText('Bulk actions')
+
+// What the bar says while nothing is selected, written out here so a change to it is noticed.
+const HINT =
+  'Select devices in the table or by range to ignore them, monitor them with Ping only or SNMP, or set their polling interval.'
+
+// The buttons of the bar, in the order they stand in it.
+const BAR_BUTTONS = [
+  'Ignore', 'Monitor with Ping only', 'Monitor with SNMP', 'Set', 'Clear selection',
+]
 
 // The words on the options of a picker, top to bottom.
 const optionsOf = (picker: HTMLElement) =>
@@ -218,8 +227,9 @@ test('previews how many devices a range holds before Select', async () => {
   discovered()
   render(<DevicesTab />)
 
-  // An empty box has nothing to preview.
-  expect(screen.queryByText(/devices? in /)).not.toBeInTheDocument()
+  // An empty box has nothing to preview. (A count in front, as the preview has one: the hint in
+  // the bar says "devices in the table" too.)
+  expect(screen.queryByText(/\d devices? in /)).not.toBeInTheDocument()
 
   // A range says how many devices it holds, and nothing is selected yet.
   await enter(user, rangeBox(), RANGE)
@@ -231,7 +241,7 @@ test('previews how many devices a range holds before Select', async () => {
   await enter(user, rangeBox(), ' 10.64.60.5 ')
   expect(screen.getByText('1 device in 10.64.60.5')).toBeInTheDocument()
   await enter(user, rangeBox(), 'banana')
-  expect(screen.queryByText(/devices? in /)).not.toBeInTheDocument()
+  expect(screen.queryByText(/\d devices? in /)).not.toBeInTheDocument()
   expect(screen.getByText('Enter one range like 10.64.60.0/24 or one IP')).toBeInTheDocument()
   await enter(user, rangeBox(), '192.168.1.0/24')
   expect(screen.getByText('No devices found in 192.168.1.0/24')).toBeInTheDocument()
@@ -328,22 +338,29 @@ test('applies bulk actions to the selection', async () => {
   expect(rowBox(ROUTER_1)).not.toBeChecked()
 })
 
-test('says under the bar what a bulk action did', async () => {
+test('says what a bulk action did in the bar, after the actions', async () => {
   const user = userEvent.setup()
   discovered()
   render(<DevicesTab />)
   const press = (name: string) => user.click(screen.getByRole('button', { name }))
   const pollingPicker = () => screen.getByLabelText('Polling interval')
 
-  // The line under the bar is a live region that is in the page from the start, with nothing in it.
-  const line = bulkBar().nextElementSibling as HTMLElement
+  // The line is the last thing in the bar, a live region that is in the page from the start with
+  // nothing in it, though there is no one selected and the bar holds the hint.
+  const line = bulkBar().lastElementChild as HTMLElement
   expect(line).toHaveAttribute('aria-live', 'polite')
   expect(line).toBeEmptyDOMElement()
 
   // Each action says what it did to the 232 devices of the range, and the next one replaces it.
+  // The line stands in the bar, after the buttons of the actions.
   await enter(user, rangeBox(), RANGE)
   await press('Select')
   await press('Ignore')
+  expect(bulkBar()).toContainElement(line)
+  for (const name of BAR_BUTTONS) {
+    const button = screen.getByRole('button', { name })
+    expect(button.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  }
   expect(line).toHaveTextContent(/^232 devices ignored$/)
   await press('Monitor with Ping only')
   expect(line).toHaveTextContent(/^232 devices set to Ping only$/)
@@ -356,51 +373,105 @@ test('says under the bar what a bulk action did', async () => {
   await press('Set')
   expect(line).toHaveTextContent(/^Polling back to the profile default for 232 devices$/)
 
-  // The line goes with the selection, whether it is cleared or emptied box by box, and one device
-  // is "1 device".
+  // Clear selection takes the line away with the selection it was about.
   await press('Clear selection')
-  expect(line).toBeEmptyDOMElement()
-  const [one, two] = bodyRows().map((row) => within(row).getByRole('checkbox'))
-  await user.click(one)
-  expect(line).toBeEmptyDOMElement()
-  await press('Ignore')
-  expect(line).toHaveTextContent(/^1 device ignored$/)
-  await user.click(one)
-  await user.click(two)
   expect(line).toBeEmptyDOMElement()
 })
 
-test('keeps the hidden bar and its live count in the page while nothing is selected', async () => {
+test('clears the line when the selection changes, and not while it stays as it is', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+  const press = (name: string) => user.click(screen.getByRole('button', { name }))
+  const line = bulkBar().lastElementChild as HTMLElement
+
+  // Two routers are selected. An action leaves the selection as it is, and so the line it wrote.
+  await user.click(rowBox(ROUTER_1))
+  await user.click(rowBox(ROUTER_2))
+  await press('Ignore')
+  expect(line).toHaveTextContent(/^2 devices ignored$/)
+  await press('Monitor with SNMP')
+  expect(line).toHaveTextContent(/^2 devices set to SNMP$/)
+
+  // A box in the table changes the selection, taking one off or putting one on. That clears the
+  // line while others are still selected, as it was said of a selection that is gone.
+  await user.click(rowBox(ROUTER_2))
+  expect(screen.getByText('1 selected')).toBeInTheDocument()
+  expect(line).toBeEmptyDOMElement()
+  await press('Ignore')
+  expect(line).toHaveTextContent(/^1 device ignored$/)
+  await user.click(rowBox(ROUTER_2))
+  expect(screen.getByText('2 selected')).toBeInTheDocument()
+  expect(line).toBeEmptyDOMElement()
+
+  // Select by range works the same. A range that is all selected already changes nothing, so the
+  // line stays. One more device in it is a change.
+  await press('Clear selection')
+  await enter(user, rangeBox(), RANGE)
+  await press('Select')
+  await press('Ignore')
+  expect(line).toHaveTextContent(/^232 devices ignored$/)
+  expect(selectButton()).toBeEnabled()
+  await press('Select')
+  expect(line).toHaveTextContent(/^232 devices ignored$/)
+  await enter(user, rangeBox(), '10.10.24.1')
+  await press('Select')
+  expect(screen.getByText('233 selected')).toBeInTheDocument()
+  expect(line).toBeEmptyDOMElement()
+})
+
+test('shows a hint in the bar until something is selected, and then the actions', async () => {
   const user = userEvent.setup()
   discovered()
   render(<DevicesTab />)
 
-  // The bar has its buttons and so its full height, but cannot be seen or reached. Its count is a
-  // live region with nothing in it.
-  expect(bulkBar()).toHaveStyle({ visibility: 'hidden' })
-  const buttons = within(bulkBar()).getAllByRole('button', { hidden: true })
-  expect(buttons.map((button) => button.textContent)).toEqual([
-    'Ignore', 'Monitor with Ping only', 'Monitor with SNMP', 'Set', 'Clear selection',
-  ])
-  expect(screen.queryByRole('button', { name: 'Ignore' })).not.toBeInTheDocument()
+  // The hint says what the bar is for, in the muted colour, and the buttons are not there to be
+  // reached or pressed. The count is a live region with nothing in it, in the page from the start.
+  const hint = screen.getByText(HINT)
+  expect(bulkBar()).toContainElement(hint)
+  expect(hint).toBeVisible()
+  expect(hint).toHaveStyle({ color: 'var(--muted)' })
+  for (const name of BAR_BUTTONS) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+  expect(screen.queryByLabelText('Polling interval')).not.toBeInTheDocument()
   const count = bulkBar().querySelector('[aria-live="polite"]')
   expect(count).toBeEmptyDOMElement()
-  // The count is not hidden with the bar. A region a screen reader had no sight of before it
-  // was filled might not be read out.
-  expect(count).toHaveStyle({ visibility: 'visible' })
 
-  // Selecting shows the bar and fills the count that was already there, the one a screen reader
-  // is listening to.
+  // Selecting puts the actions in place of the hint, and fills the count that was already there,
+  // the one a screen reader is listening to.
   await user.click(rowBox(ROUTER_1))
-  expect(bulkBar()).toHaveStyle({ visibility: 'visible' })
-  expect(screen.getByRole('button', { name: 'Ignore' })).toBeInTheDocument()
+  expect(screen.queryByText(HINT)).not.toBeInTheDocument()
+  for (const name of BAR_BUTTONS) {
+    expect(screen.getByRole('button', { name })).toBeVisible()
+  }
+  expect(screen.getByLabelText('Polling interval')).toBeVisible()
   expect(count).toHaveTextContent(/^1 selected$/)
   expect(bulkBar().querySelector('[aria-live="polite"]')).toBe(count)
 
-  // Clearing hides the bar again, and empties the same count.
+  // Clearing brings the hint back, takes the buttons away and empties the same count.
   await user.click(screen.getByRole('button', { name: 'Clear selection' }))
-  expect(bulkBar()).toHaveStyle({ visibility: 'hidden' })
+  expect(screen.getByText(HINT)).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Ignore' })).not.toBeInTheDocument()
   expect(count).toBeEmptyDOMElement()
+  expect(bulkBar().querySelector('[aria-live="polite"]')).toBe(count)
+})
+
+test('keeps the bar one row high, the same with the hint as with the actions', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<DevicesTab />)
+  const row = () => bulkBar().firstElementChild as HTMLElement
+
+  // The table must not move when the first device is selected or the last is cleared. A height
+  // cannot be measured here, so the row of the hint and the row of the actions are held to the
+  // one minimum height, which is the height of the bar's row.
+  const height = row().style.minHeight
+  expect(height).toMatch(/^\d+px$/)
+  await user.click(rowBox(ROUTER_1))
+  expect(row().style.minHeight).toBe(height)
+  await user.click(screen.getByRole('button', { name: 'Clear selection' }))
+  expect(row().style.minHeight).toBe(height)
 })
 
 test('starts the polling interval at Profile default each time the bar comes back', async () => {
