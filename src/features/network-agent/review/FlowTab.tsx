@@ -1,0 +1,173 @@
+import { useState } from 'react'
+import type { CSSProperties } from 'react'
+import { Button } from '../../../components/ui/Button'
+import { Checkbox } from '../../../components/ui/Checkbox'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import {
+  deviceFlowState, flowDevices, flowIngest, flowSavingLine, formatIngest, interfaceKept,
+  setDeviceKept, setInterfaceKept,
+} from '../logic/flowSources'
+import type { FlowDevice, FlowInterface } from '../logic/flowSources'
+import { listeners } from '../logic/monitor'
+import { formatCount } from '../logic/targets'
+
+// Step 4's Flow tab: the flow senders discovery matched to devices, a box to keep or drop the flow
+// of each device and of each of its interfaces, and the ingest a month that dropping the rest at
+// the edge saves. The flow senders, their interfaces, every figure and the saving line come from
+// the logic. The choices are saved with the demo, so they are there after a reload. Which cards
+// have their interfaces showing is not saved, and is gone when the tab leaves the screen.
+
+const NOTHING = 'No flow senders found.'
+
+const EMPTY: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
+
+const ARRIVES: CSSProperties = { margin: '0 0 12px' }
+
+const SAVING: CSSProperties = { margin: '0 0 4px', fontWeight: 700 }
+
+const KEPT: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', fontSize: 13 }
+
+// A card narrower than this would squeeze its values into dots, so the list scrolls sideways
+// instead, as the table of devices does.
+const CARD_MIN_WIDTH = 960
+
+const CARDS: CSSProperties = { display: 'grid', rowGap: 8, overflowX: 'auto' }
+
+const CARD: CSSProperties = {
+  minWidth: CARD_MIN_WIDTH, padding: '10px 12px', fontSize: 13,
+  background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+}
+
+// The columns of a card's first line: the box with its label, the hostname, the IP, the vendor and
+// model, how many interfaces and how much flow, and the button. A column shrinks before it pushes
+// the next one over. Each interface under it is a line of the same columns, so its name stands
+// under the hostname, its role under the IP and its volume under the card's.
+const COLUMNS = '100px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.6fr) 150px'
+const VOLUME_COLUMN = 5
+
+const LINE: CSSProperties = {
+  display: 'grid', gridTemplateColumns: COLUMNS, columnGap: 12, alignItems: 'center',
+}
+
+// A device or interface whose flow is all dropped goes quiet, as an ignored device does in the
+// table.
+const QUIET: CSSProperties = { color: 'var(--muted)' }
+
+// A value is one line. What does not fit ends in an ellipsis; the title has all of it.
+const VALUE: CSSProperties = {
+  minWidth: 0, overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
+}
+
+const HOSTNAME: CSSProperties = { ...VALUE, fontWeight: 600 }
+
+// The button keeps its column to itself, whether it says Show or Hide, and sits at the right edge.
+const TOGGLE: CSSProperties = { justifySelf: 'end' }
+
+const INTERFACES: CSSProperties = { listStyle: 'none', margin: '10px 0 0', padding: 0 }
+
+const INTERFACE: CSSProperties = { ...LINE, padding: '6px 0', borderTop: '1px solid var(--border)' }
+
+// An interface has nothing for the vendor and model's column, so its volume skips ahead to the
+// column that holds the card's.
+const VOLUME: CSSProperties = { ...VALUE, gridColumn: VOLUME_COLUMN }
+
+// One interface of a device: a box to keep or drop its flow, its name, what it is used for and the
+// flow it sends in a month. The box has no label beside it, so it is named for the interface and
+// the device, as many devices have an interface of the same name.
+function InterfaceRow({
+  hostname, iface, kept,
+}: { hostname: string; iface: Readonly<FlowInterface>; kept: boolean }) {
+  return (
+    <li style={kept ? INTERFACE : { ...INTERFACE, ...QUIET }}>
+      <Checkbox
+        checked={kept}
+        onChange={(on) => updateState((s) => setInterfaceKept(s, iface.id, on))}
+        ariaLabel={`Keep flow from ${iface.name} on ${hostname}`}
+      />
+      <span style={VALUE} title={iface.name}>{iface.name}</span>
+      <span style={VALUE} title={iface.role}>{iface.role}</span>
+      <span style={VOLUME}>{formatIngest(iface.monthlyGb)}</span>
+    </li>
+  )
+}
+
+// One flow sender: a box that keeps or drops the flow of all its interfaces, shown partly checked
+// while only some are dropped, then who it is, the flow it sends in a month and a button that
+// shows or hides its interfaces. A partly checked box is not checked, so a click on it checks it
+// and keeps all of them. The card is a group named for the device, so a screen reader says which
+// of the many boxes called "Keep flow" is in hand. It reads its choices from the saved demo and
+// holds only whether its interfaces are showing.
+function DeviceCard({ device }: { device: Readonly<FlowDevice> }) {
+  const state = useNetworkAgent()
+  const [open, setOpen] = useState(false)
+  const flow = deviceFlowState(state, device)
+  const volume = formatIngest(device.monthlyGb)
+  const sends = `${device.interfaces.length} interfaces · ${volume} a month`
+  return (
+    <div role="group" aria-label={device.hostname} style={CARD}>
+      <div style={flow === 'dropped' ? { ...LINE, ...QUIET } : LINE}>
+        <Checkbox
+          label="Keep flow"
+          checked={flow === 'kept'}
+          indeterminate={flow === 'partly'}
+          onChange={(on) => updateState((s) => setDeviceKept(s, device.deviceId, on))}
+        />
+        <span style={HOSTNAME} title={device.hostname}>{device.hostname}</span>
+        <span style={VALUE} title={device.ip}>{device.ip}</span>
+        <span style={VALUE} title={device.vendorModel}>{device.vendorModel}</span>
+        <span style={VALUE} title={sends}>{sends}</span>
+        <div style={TOGGLE}>
+          <Button type="button" variant="ghost" onClick={() => setOpen((was) => !was)}>
+            {open ? 'Hide interfaces' : 'Show interfaces'}
+          </Button>
+        </div>
+      </div>
+      {open && (
+        <ul aria-label={`Interfaces of ${device.hostname}`} style={INTERFACES}>
+          {device.interfaces.map((iface) => (
+            <InterfaceRow
+              key={iface.id}
+              hostname={device.hostname}
+              iface={iface}
+              kept={interfaceKept(state, iface.id)}
+            />
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+// The line above the cards: how many devices send flow, and where it arrives. With no flow
+// listener there is no address to give.
+function arrivesLine(count: number, address: string | undefined): string {
+  const from = `Flow from ${formatCount(count)} ${count === 1 ? 'device' : 'devices'}`
+  return address === undefined ? from : `${from} arrives at ${address}`
+}
+
+// The Flow tab: where flow arrives, the ingest a month that dropping the rest at the edge saves and
+// what is kept, then a card for each flow sender. The figures sit in a live region, so a screen
+// reader hears them change as boxes are checked. The choices are made on the saved demo, not held
+// here, so wherever the tab is shown it has the same ones. With no flow sender found, a line says
+// so in place of all that.
+export function FlowTab() {
+  const state = useNetworkAgent()
+  const devices = flowDevices(state)
+  if (devices.length === 0) return <p style={EMPTY}>{NOTHING}</p>
+
+  const address = listeners(state).find(({ id }) => id === 'flow')?.address
+  return (
+    <div>
+      <p style={ARRIVES}>{arrivesLine(devices.length, address)}</p>
+      <div aria-live="polite">
+        <p style={SAVING}>{flowSavingLine(state)}</p>
+        <p style={KEPT}>{`Kept: about ${formatIngest(flowIngest(state).keptGb)} a month`}</p>
+      </div>
+      <div style={CARDS}>
+        {devices.map((device) => (
+          <DeviceCard key={device.deviceId} device={device} />
+        ))}
+      </div>
+    </div>
+  )
+}
