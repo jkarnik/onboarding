@@ -37,8 +37,8 @@ test('lists 28 standard profiles with unique ids', () => {
   expect(STANDARD_PROFILES).toHaveLength(28)
   expect(new Set(STANDARD_PROFILES.map((p) => p.id)).size).toBe(28)
   expect(STANDARD_PROFILES.map((p) => [p.id, p.name, p.category])).toEqual(STANDARD)
-  // Phase 05 revisits this count.
-  expect(STANDARD_PROFILES.find((p) => p.id === 'ruckus-icx')?.metrics).toBe(68)
+  // The selector's 23 picked metrics and the 87 of its six applied base profiles.
+  expect(STANDARD_PROFILES.find((p) => p.id === 'ruckus-icx')?.metrics).toBe(110)
 })
 
 test('each standard profile has a vendor, model, 60-second polling and 20 to 120 metrics', () => {
@@ -64,6 +64,7 @@ test('lists the three draft models with their PRs and counts', () => {
       walkHost: '10.64.21.14',
       oidsAnswered: 84,
       oidsPicked: 41,
+      metrics: 110,
       pr: 482,
       draftName: 'RUCKUS ICX 8200-48PF (draft)',
     },
@@ -77,6 +78,7 @@ test('lists the three draft models with their PRs and counts', () => {
       walkHost: '10.64.0.5',
       oidsAnswered: 62,
       oidsPicked: 27,
+      metrics: 35,
       pr: 483,
       draftName: 'Northlink LTE-200 (draft)',
     },
@@ -90,6 +92,7 @@ test('lists the three draft models with their PRs and counts', () => {
       walkHost: '10.10.17.235',
       oidsAnswered: 38,
       oidsPicked: 19,
+      metrics: 28,
       pr: 484,
       draftName: 'Voltrix PDU-24 (draft)',
     },

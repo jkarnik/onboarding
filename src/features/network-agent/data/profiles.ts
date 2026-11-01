@@ -46,6 +46,12 @@ export interface DraftModelDef {
   oidsAnswered: number
   /** OIDs the drafted profile picks out of those. */
   oidsPicked: number
+  /**
+   * How many metrics the drafted profile collects: the metrics among the picked OIDs, and those of
+   * the base profiles it applies. It is what the model's OID data file starts with, and a test
+   * checks it against the file.
+   */
+  metrics: number
   /** The number of the pull request that adds the drafted profile. */
   pr: number
   /** What the drafted profile is called. */
@@ -56,8 +62,9 @@ export interface DraftModelDef {
 // every consumer, so typed read-only.
 export const STANDARD_PROFILES: ReadonlyArray<Readonly<ProfileDef>> = [
   // Switches
+  // 110 metrics: the 23 among the selector's 41 picks and the 87 of its six applied base profiles.
   { id: 'ruckus-icx', name: 'Ruckus ICX switches', vendor: 'RUCKUS',
-    model: 'ICX 7150-48P', category: 'switch', metrics: 68, pollingSeconds: 60 },
+    model: 'ICX 7150-48P', category: 'switch', metrics: 110, pollingSeconds: 60 },
   { id: 'cisco-catalyst-9300', name: 'Cisco Catalyst 9300 switches', vendor: 'Cisco',
     model: 'Catalyst 9300-48P', category: 'switch', metrics: 96, pollingSeconds: 60 },
   { id: 'arista-7050', name: 'Arista 7050X switches', vendor: 'Arista',
@@ -145,6 +152,7 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     walkHost: '10.64.21.14',
     oidsAnswered: 84,
     oidsPicked: 41,
+    metrics: 110,
     pr: 482,
     draftName: 'RUCKUS ICX 8200-48PF (draft)',
   },
@@ -158,6 +166,7 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     walkHost: '10.64.0.5',
     oidsAnswered: 62,
     oidsPicked: 27,
+    metrics: 35,
     pr: 483,
     draftName: 'Northlink LTE-200 (draft)',
   },
@@ -171,6 +180,7 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     walkHost: '10.10.17.235',
     oidsAnswered: 38,
     oidsPicked: 19,
+    metrics: 28,
     pr: 484,
     draftName: 'Voltrix PDU-24 (draft)',
   },

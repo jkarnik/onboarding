@@ -79,6 +79,37 @@ export function selectionCounts(
   return { metrics, customMetrics }
 }
 
+// The selection the editor starts from when a profile has none saved, which is the data's own: the
+// device OIDs it picks itself (`auto_selected`), each with the role the data suggests, and the base
+// profiles it applies (`origin` is `extends`). A profile as it ships collects what this selects, so
+// selectionCounts of it is the profile's metric count, with none added by hand. An OID is picked
+// once however often the data lists it, and an OID with no `oid` has nothing to pick. A record holds
+// only what the count reads. The data does not say which device it is from, so `device` and
+// `sys_object_id` are empty.
+export function startSelectionOf(oidData: OidData): SavedSelection {
+  const picks = new Map<string, Record<string, unknown>>()
+  const applied = new Set<string>()
+  for (const section of oidData) {
+    for (const oid of section.oids) {
+      if (isBaseOid(oid)) {
+        if (oid.origin === 'extends') applied.add(profileOf(oid))
+      } else if (oid.auto_selected === true && typeof oid.oid === 'string') {
+        const suggested = oid.suggested_role
+        const role = typeof suggested === 'string' && suggested !== '' ? suggested : 'metric'
+        picks.set(oid.oid, { oid: oid.oid, name: oid.name, role, selected: true })
+      }
+    }
+  }
+  return {
+    version: 1,
+    device: '',
+    sys_object_id: '',
+    selected_oids: [...picks.values()],
+    extends: [...applied],
+    static_tags: [],
+  }
+}
+
 // What the editor page needs to open one profile. `dataFile` is the OID data file to fetch, `device`
 // is the device line of the editor (its name, and the detail after it: the sysObjectID of a draft
 // or the walk a standard profile is drawn from) and `selection` is the profile's Customized
