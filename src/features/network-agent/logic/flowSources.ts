@@ -5,6 +5,7 @@ import { isDeviceId } from './devices'
 import { foundDevices } from './discovery'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
+import { oncePerState } from './memo'
 import { buildSenders } from './senders'
 
 // Step 4's Flow tab: the flow senders discovery matched to devices, with a choice to keep or drop
@@ -27,13 +28,16 @@ export interface FlowInterface {
   monthlyGb: number
 }
 
-/** A flow sender that discovery has matched to a device, with the interfaces it sends flow for. */
+/**
+ * A flow sender that discovery has matched to a device, with the interfaces it sends flow for.
+ * Every state is handed the same objects, so the list of interfaces cannot be changed.
+ */
 export interface FlowDevice {
   deviceId: string
   hostname: string
   ip: string
   vendorModel: string
-  interfaces: FlowInterface[]
+  interfaces: ReadonlyArray<Readonly<FlowInterface>>
 }
 
 /** Whether a device's flow is kept, dropped, or dropped on some of its interfaces only. */
@@ -97,11 +101,12 @@ export function isInterfaceId(id: string): boolean {
 
 // Every device that sends flow, in sender order, with its interfaces, and the same by device id and
 // by interface id. It is built once, on the first call, and shared by every state and every render:
-// nothing about it depends on the state.
+// nothing about it depends on the state. Everyone is handed the same one, so none of it can be
+// changed.
 interface Catalog {
-  devices: FlowDevice[]
-  byId: Map<string, FlowDevice>
-  interfaceIds: Set<string>
+  readonly devices: ReadonlyArray<Readonly<FlowDevice>>
+  readonly byId: ReadonlyMap<string, Readonly<FlowDevice>>
+  readonly interfaceIds: ReadonlySet<string>
 }
 
 let catalog: Catalog | null = null
@@ -144,25 +149,18 @@ function catalogOf(): Catalog {
   return catalog
 }
 
-// What each state lists, kept so that asking again about the same state, as a screen does on every
-// render, costs a lookup and not another pass over the devices found. A state is never changed once
-// it is made, and the memory of it goes when the state does.
-const listings = new WeakMap<NetworkAgentState, FlowDevice[]>()
+function computeFlowDevices(s: NetworkAgentState): ReadonlyArray<Readonly<FlowDevice>> {
+  const { devices, byId } = catalogOf()
+  const found = new Set<string>()
+  for (const device of foundDevices(s)) if (byId.has(device.id)) found.add(device.id)
+  return devices.filter((device) => found.has(device.deviceId))
+}
 
 // The flow senders whose device discovery has found by now, in sender order. Each device is the one
 // object it always is, with its six interfaces, so a screen can tell it is the same device from one
-// render to the next. The list is shared, so it is to be read and not changed.
-export function flowDevices(s: NetworkAgentState): FlowDevice[] {
-  let list = listings.get(s)
-  if (list === undefined) {
-    const { devices, byId } = catalogOf()
-    const found = new Set<string>()
-    for (const device of foundDevices(s)) if (byId.has(device.id)) found.add(device.id)
-    list = devices.filter((device) => found.has(device.deviceId))
-    listings.set(s, list)
-  }
-  return list
-}
+// render to the next. The list is worked out once for a state and shared, so it and the devices in
+// it are read-only.
+export const flowDevices = oncePerState(computeFlowDevices)
 
 // Whether the flow of an interface is kept. Every interface is until the customer drops it.
 export function interfaceKept(s: NetworkAgentState, id: string): boolean {

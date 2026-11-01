@@ -4,6 +4,7 @@ import { settingOf } from './devices'
 import { BUILDING_PROFILE, foundDevices, profileNameOf } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import type { Device } from './inventory'
+import { oncePerState } from './memo'
 
 // Step 4's table of devices: a row for each device discovery has found, searched, filtered and
 // paged. Nothing here is saved. A row is worked out from the device, what the customer chose for
@@ -126,36 +127,40 @@ function searchFinds(row: DeviceRow, needle: string): boolean {
 }
 
 // What is kept for a state: its rows, the counts of its rows, and the last answers given for it.
-// `asked` is what the table was last asked for, oldest first, under its filter and search text.
+// Everyone who asks about the state is handed the same rows and counts, so neither can be changed.
+// `asked` is the cache of answers, each under the filter and search text it was asked for, with the
+// one made first at the front. Only `deviceRows` changes it.
 interface Table {
-  rows: DeviceRow[]
-  counts: Record<DeviceShow, number>
-  asked: Array<{ key: string; rows: DeviceRow[] }>
+  readonly rows: ReadonlyArray<Readonly<DeviceRow>>
+  readonly counts: Readonly<Record<DeviceShow, number>>
+  readonly asked: Array<{ key: string; rows: ReadonlyArray<Readonly<DeviceRow>> }>
 }
 
-// How many answers a state keeps. A screen asks for the same one on every render, and the search
-// box asks for a new one with every key, so the oldest goes when there are more.
+// How many answers a state keeps. The cache is first in, first out: a new answer goes in at the
+// back, and when that makes more than 8 the one made first goes, however lately it was asked for,
+// because asking for an answer that is kept does not move it. A screen asks for the same answer on
+// every render and the search box asks for a new one with every key, so what stays is the last 8
+// answers made. All with no search is none of them: it is the rows, kept as long as the state is.
 const ANSWERS_KEPT = 8
 
-// A state is never changed once it is made, and what is kept for it goes when the state does.
-const tables = new WeakMap<NetworkAgentState, Table>()
-
-function tableOf(s: NetworkAgentState): Table {
-  let table = tables.get(s)
-  if (table === undefined) {
-    const rows = foundDevices(s).map((device) => rowOf(s, device))
-    table = { rows, counts: countsOf(rows), asked: [] }
-    tables.set(s, table)
-  }
-  return table
+function buildTable(s: NetworkAgentState): Table {
+  const rows = foundDevices(s).map((device) => rowOf(s, device))
+  return { rows, counts: countsOf(rows), asked: [] }
 }
+
+const tableOf = oncePerState(buildTable)
 
 // The rows to show: those of the devices found that the choice of "Show" keeps and the search
 // finds, in the order the devices were found. A search is read without the spaces around it and in
 // any case, and an empty one finds every row. The same state, search and choice give back the very
-// same array, so a screen can ask on every render. It is shared, so it is to be read and not
-// changed.
-export function deviceRows(s: NetworkAgentState, search: string, show: DeviceShow): DeviceRow[] {
+// same array while the state still keeps that answer: always for All with no search, and for any
+// other until 8 newer answers have been made (see ANSWERS_KEPT). So a screen can ask on every
+// render. The array and its rows are shared, so they are read-only.
+export function deviceRows(
+  s: NetworkAgentState,
+  search: string,
+  show: DeviceShow,
+): ReadonlyArray<Readonly<DeviceRow>> {
   const table = tableOf(s)
   const needle = search.trim().toLowerCase()
   if (needle === '' && show === 'all') return table.rows
@@ -176,8 +181,8 @@ export function deviceRows(s: NetworkAgentState, search: string, show: DeviceSho
 // How many devices each choice of "Show" has, whatever is searched. SNMP and Ping only count the
 // devices by the monitoring column, so the devices Ignored and Excluded are in neither, and the
 // four add up to All. Building profile is a part of SNMP and Ping only. Worked out once for the
-// state, and shared, so it is to be read and not changed.
-export function deviceCounts(s: NetworkAgentState): Record<DeviceShow, number> {
+// state, and shared, so it is read-only.
+export function deviceCounts(s: NetworkAgentState): Readonly<Record<DeviceShow, number>> {
   return tableOf(s).counts
 }
 

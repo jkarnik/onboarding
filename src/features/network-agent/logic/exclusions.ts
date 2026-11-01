@@ -2,6 +2,7 @@ import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../typ
 import { macVendorOf } from './devices'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
+import { oncePerState } from './memo'
 import { ipToNumber, parseTargets, type TargetEntry } from './targets'
 
 // Step 4's exclusion rules: a customer takes devices out of monitoring by range, by MAC vendor or
@@ -145,10 +146,11 @@ export function ruleMatches(rule: ExclusionRule, device: RuleTarget): boolean {
 // rule in the list, the found devices it is the first to match. `ruleIndexOf` has an entry for
 // every found device, when there are rules: the place in the list of the rule that removes it, or
 // -1 for a device that stays. `kept` is the found devices that stay, in the order they were found.
+// Everyone who asks about a state is handed the same one, so none of it can be changed.
 interface Matching {
-  removes: number[]
-  ruleIndexOf: Map<string, number>
-  kept: ReadonlyArray<RuleTarget>
+  readonly removes: ReadonlyArray<number>
+  readonly ruleIndexOf: ReadonlyMap<string, number>
+  readonly kept: ReadonlyArray<RuleTarget>
 }
 
 function computeMatching(s: NetworkAgentState): Matching {
@@ -166,21 +168,6 @@ function computeMatching(s: NetworkAgentState): Matching {
     else removes[index]++
   }
   return { removes, ruleIndexOf, kept }
-}
-
-// Remembers what `compute` gives for a state, so asking again about the same state, as a screen
-// does many times, costs a lookup and not another pass over 9,870 devices. A state is never
-// changed once it is made, and the memory of it goes when the state does.
-function oncePerState<T extends object>(compute: (s: NetworkAgentState) => T) {
-  const known = new WeakMap<NetworkAgentState, T>()
-  return (s: NetworkAgentState): T => {
-    let result = known.get(s)
-    if (result === undefined) {
-      result = compute(s)
-      known.set(s, result)
-    }
-    return result
-  }
 }
 
 const matchingOf = oncePerState(computeMatching)
@@ -220,8 +207,11 @@ export function previewNewRule(
   return matchingOf(s).kept.filter(matches).length
 }
 
-// Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order.
-function computeVendorChoices(s: NetworkAgentState): Array<{ vendor: string; devices: number }> {
+// Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order. The
+// list is shared by everyone who asks about the state, so it cannot be changed.
+function computeVendorChoices(
+  s: NetworkAgentState,
+): ReadonlyArray<Readonly<{ vendor: string; devices: number }>> {
   const counts = new Map<string, number>()
   for (const device of foundDevices(s)) {
     const vendor = macVendorOf(device)
