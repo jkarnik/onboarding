@@ -1,0 +1,230 @@
+import { FIRST_MACHINE } from '../data/sampleData'
+import type { Machine, MonitorState, NetworkAgentState } from '../types'
+import { oncePerState } from './memo'
+import { collectorPlan } from './plan'
+
+// Step 6, "Go live": the machines the plan of collectors needs, and the machine each collector runs
+// on. Only the machines that have joined are saved (NetworkAgentState.machines). What the plan
+// needs and where each collector runs is worked out each time from the plan, those machines and
+// the listeners that step 2 turned on, so changing a polling interval or the metrics of a profile
+// in step 4 re-sizes it. Every function here is pure. The placement of a state is worked out in
+// one pass and kept for as long as the state lives.
+
+// An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
+// machine has.
+export interface Size {
+  readonly vcpu: number
+  readonly memoryGb: number
+}
+
+// What one collector takes of a machine.
+export const COLLECTOR_SIZE: Size = { vcpu: 0.75, memoryGb: 1.5 }
+
+// What a machine the plan asks the customer to add has: 4 vCPU and 8 GB.
+export const NEW_MACHINE_SIZE: Size = { vcpu: 4, memoryGb: 8 }
+
+// The most machines the demo lets the customer add up to, the first one included.
+export const MAX_MACHINES = 9
+
+// Nothing taken: the size of the listeners on a machine that runs none.
+const NOTHING: Size = { vcpu: 0, memoryGb: 0 }
+
+// What each listener takes of the first machine while step 2 has it on. The extra flow listener is
+// for Cisco ASA, NBAR and Palo Alto flow, and runs beside the flow one.
+const FLOW_LISTENER: Size = { vcpu: 0.75, memoryGb: 1 }
+const SYSLOG_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
+const EXTRA_FLOW_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
+
+// The sum of the numbers.
+const sumOf = (numbers: ReadonlyArray<number>): number => numbers.reduce((sum, n) => sum + n, 0)
+
+// The sizes added up.
+function together(sizes: ReadonlyArray<Size>): Size {
+  return {
+    vcpu: sumOf(sizes.map(({ vcpu }) => vcpu)),
+    memoryGb: sumOf(sizes.map(({ memoryGb }) => memoryGb)),
+  }
+}
+
+// What the listeners that step 2 turned on take together, all of them on the first machine. Nothing
+// is taken while flow and syslog are both off. The extra flow listener counts only with flow on,
+// because it is never started without it.
+export function listenerSize(
+  monitor: Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>,
+): Size {
+  const running: Size[] = []
+  if (monitor.flow) running.push(FLOW_LISTENER)
+  if (monitor.flow && monitor.extraFlowListener) running.push(EXTRA_FLOW_LISTENER)
+  if (monitor.syslog) running.push(SYSLOG_LISTENER)
+  return together(running)
+}
+
+// How far apart two amounts can be and still be the same. Sizes are sums of decimals, and a
+// computer adds those with a little noise: 1.15 - 0.4 comes to 0.7499999999999999. The noise is far
+// under this, and sizes that really differ are far over it.
+const SIZE_TOLERANCE = 1e-9
+
+// How many whole `each` fit in `room`, allowing for the noise of adding decimals. If there is no
+// room, or less than none, then none fit.
+function fits(room: number, each: number): number {
+  return Math.max(0, Math.floor(room / each + SIZE_TOLERANCE))
+}
+
+// How many collectors a machine of this size holds beside these listeners: as many as both its CPU
+// and its memory have room for once the listeners have taken theirs. A machine that runs no
+// listeners has them at 0 vCPU and 0 GB.
+export function collectorsHeld(size: Size, listeners: Size): number {
+  return Math.min(
+    fits(size.vcpu - listeners.vcpu, COLLECTOR_SIZE.vcpu),
+    fits(size.memoryGb - listeners.memoryGb, COLLECTOR_SIZE.memoryGb),
+  )
+}
+
+// One machine of the plan: one that has joined, or one the customer still has to add.
+export interface MachinePlan {
+  // The name it joined with, or "Machine 2", "Machine 3" by its place in the list for one that is
+  // still needed.
+  readonly name: string
+  readonly vcpu: number
+  readonly memoryGb: number
+  readonly joined: boolean
+  // The collectors that run on it, in the order of the plan: "collector-4", "collector-5", …
+  readonly collectorIds: ReadonlyArray<string>
+  // Whether it runs the listeners that step 2 turned on. Only the first machine does, and only
+  // while there is a listener on.
+  readonly listeners: boolean
+  // How full it will be, as a whole percent: the larger of the share of its CPU and the share of
+  // its memory that its collectors and listeners take.
+  readonly loadPercent: number
+}
+
+// Where the collectors of the plan run. The placement is shared by everyone who asks about the
+// state, so it is read-only.
+export interface Placement {
+  // The machines that have joined, in the order they joined, then the ones still needed.
+  readonly machines: ReadonlyArray<Readonly<MachinePlan>>
+  // The machine each collector runs on, by the collector's id: the name of a machine that has
+  // joined, or null for a collector whose machine has not joined yet.
+  readonly machineOf: Readonly<Record<string, string | null>>
+  // How many machines the plan needs (the fewest that hold every collector, and at least the first
+  // one, which runs the listeners), and the vCPU of those machines together.
+  readonly needed: number
+  readonly neededVcpu: number
+  // Whether one more machine than the plan needs is still to be added, for failover: while fewer
+  // than `needed + 1` machines have joined.
+  readonly recommendFailover: boolean
+  // How many devices can start now: the ones on collectors that have a machine.
+  readonly startNow: number
+}
+
+// How much of what a machine has the work takes, as a fraction. A machine that has none of it is
+// full as soon as anything is asked of it, and idle while nothing is.
+function shareOf(takes: number, has: number): number {
+  if (has > 0) return takes / has
+  return takes > 0 ? 1 : 0
+}
+
+// How full a machine of this size will be with `count` collectors and these listeners: the larger
+// of the share of its CPU and the share of its memory that they take, as a whole percent.
+function loadPercentOf(size: Size, count: number, listeners: Size): number {
+  const vcpu = listeners.vcpu + count * COLLECTOR_SIZE.vcpu
+  const memoryGb = listeners.memoryGb + count * COLLECTOR_SIZE.memoryGb
+  return Math.round(100 * Math.max(shareOf(vcpu, size.vcpu), shareOf(memoryGb, size.memoryGb)))
+}
+
+// The plan's collectors placed on machines. The machines are the ones that have joined, in the
+// order they joined, then the ones the plan still needs, which are new machines of
+// NEW_MACHINE_SIZE. The first machine also runs the listeners, so it holds fewer collectors. The
+// plan needs the fewest machines that hold every collector, and at least the first.
+//
+// Each machine in turn takes the next collectors of the plan, as many as its share: the collectors
+// left divided by the machines left, rounded up. The machines that have joined share the work
+// among themselves first, so a machine that has joined is not kept below what it holds by machines
+// that are not there yet, and what fits now can start now. Whatever they cannot hold goes to the
+// machines still needed, which share it the same way. A machine takes no more than it holds, and
+// no fewer than the machines after it need it to, so that every collector gets a place.
+function buildPlacement(s: NetworkAgentState): Placement {
+  const { collectors } = collectorPlan(s)
+  const listeners = listenerSize(s.monitor)
+  const joinedMachines = s.machines
+
+  // The machine in place `i`, counting from 0: one that has joined, else a new one.
+  const sizeAt = (i: number): Size =>
+    i < joinedMachines.length ? joinedMachines[i] : NEW_MACHINE_SIZE
+  const heldAt = (i: number): number => collectorsHeld(sizeAt(i), i === 0 ? listeners : NOTHING)
+
+  // The machines the plan needs: the first, and then one more at a time until they hold every
+  // collector. With no collector the first is still needed, for the listeners.
+  let needed = 1
+  let room = heldAt(0)
+  while (room < collectors.length) {
+    room += heldAt(needed)
+    needed += 1
+  }
+
+  // The machines the work is shared over: those that have joined, even if the plan needs fewer, and
+  // those it still needs. `holdsAfter[i]` is what the machines after the one in place `i` hold.
+  const total = Math.max(joinedMachines.length, needed)
+  const holds = Array.from({ length: total }, (_, i) => heldAt(i))
+  const holdsAfter = holds.map((_, i) => sumOf(holds.slice(i + 1)))
+
+  const machines: MachinePlan[] = []
+  const machineOf: Record<string, string | null> = {}
+  let startNow = 0
+  let placed = 0
+  for (let i = 0; i < total; i++) {
+    const left = collectors.length - placed
+    const isJoined = i < joinedMachines.length
+    const sharedWith = (isJoined ? joinedMachines.length : total) - i
+    const share = Math.ceil(left / sharedWith)
+    const count = Math.min(holds[i], left, Math.max(share, left - holdsAfter[i]))
+    const mine = collectors.slice(placed, placed + count)
+    const own = i === 0 ? listeners : NOTHING
+    const name = isJoined ? joinedMachines[i].name : `Machine ${i + 1}`
+    for (const { id } of mine) machineOf[id] = isJoined ? name : null
+    if (isJoined) startNow += sumOf(mine.map(({ devices }) => devices))
+    machines.push({
+      name,
+      vcpu: sizeAt(i).vcpu,
+      memoryGb: sizeAt(i).memoryGb,
+      joined: isJoined,
+      collectorIds: mine.map(({ id }) => id),
+      listeners: own.vcpu > 0 || own.memoryGb > 0,
+      loadPercent: loadPercentOf(sizeAt(i), count, own),
+    })
+    placed += count
+  }
+
+  return {
+    machines,
+    machineOf,
+    needed,
+    neededVcpu: sumOf(Array.from({ length: needed }, (_, i) => sizeAt(i).vcpu)),
+    recommendFailover: joinedMachines.length < needed + 1,
+    startNow,
+  }
+}
+
+// The placement of a state. It is worked out once for each state, so a screen that asks on every
+// render does not place the collectors again. The placement and everything in it is shared by
+// everyone who asks about the state, so it is read-only.
+export const placement = oncePerState(buildPlacement)
+
+// What the names of the machines the demo adds start with: the first machine's name without its
+// number, "nyc-netagent-" for "nyc-netagent-01".
+const NAME_BEFORE_NUMBER = FIRST_MACHINE.name.replace(/\d+$/, '')
+
+// The Demo's "Add a machine": the next machine joins, named after the first (nyc-netagent-02, -03,
+// …), with 4 vCPU / 8 GB and the first machine's Docker, connected. Nothing happens before the
+// first machine has connected, or once nine machines have joined, and the same state comes back.
+export function addMachine(s: NetworkAgentState): NetworkAgentState {
+  const count = s.machines.length
+  if (count === 0 || count >= MAX_MACHINES) return s
+  const machine: Machine = {
+    name: `${NAME_BEFORE_NUMBER}${String(count + 1).padStart(2, '0')}`,
+    ...NEW_MACHINE_SIZE,
+    dockerVersion: FIRST_MACHINE.dockerVersion,
+    status: 'connected',
+  }
+  return { ...s, machines: [...s.machines, machine] }
+}
