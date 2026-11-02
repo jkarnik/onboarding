@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react'
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
 
 const STYLES = {
   primary: { background: 'var(--blue)', color: '#fff', border: '1px solid var(--blue)' },
@@ -9,11 +9,25 @@ const STYLES = {
   selected: { background: 'transparent', color: 'var(--text)', border: '2px solid var(--blue)', fontWeight: 700 },
 } as const
 
+// What every look has alike: the room around the words and the rounded corners.
+const BOX = { padding: '8px 14px', borderRadius: 'var(--radius)' } as const
+
+export type ButtonVariant = keyof typeof STYLES
+
 interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: keyof typeof STYLES
+  variant?: ButtonVariant
   children: ReactNode
 }
 
+// The look of a button for a link that stands in for one, such as the link that takes the place of a
+// button once it has been used. It has the colours and border of the variant and the button's room
+// around the words and corners, taken from the same values as Button, so the two cannot drift apart.
+// It adds only what a link needs to be a box in the line with no underline.
+export function buttonLinkStyle(variant: ButtonVariant = 'primary'): CSSProperties {
+  return { ...STYLES[variant], ...BOX, display: 'inline-block', textDecoration: 'none' }
+}
+
+// A button in one of the looks above, primary unless it says otherwise. It dims when it is off.
 export function Button({ variant = 'primary', children, disabled, ...rest }: Props) {
   return (
     <button
@@ -21,7 +35,7 @@ export function Button({ variant = 'primary', children, disabled, ...rest }: Pro
       disabled={disabled}
       style={{
         ...STYLES[variant],
-        padding: '8px 14px', borderRadius: 'var(--radius)',
+        ...BOX,
         opacity: disabled ? 0.5 : 1,
       }}
     >

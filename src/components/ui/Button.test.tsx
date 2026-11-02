@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import { beforeEach, expect, test } from 'vitest'
-import { Button } from './Button'
+import { Button, buttonLinkStyle } from './Button'
+import type { ButtonVariant } from './Button'
 
 beforeEach(() => localStorage.clear())
 
@@ -31,4 +32,37 @@ test('a selected button is outlined in blue and bold, not filled', () => {
   expect(button('Yes')).toHaveStyle({
     background: 'transparent', color: 'var(--text)', border: '2px solid var(--blue)', fontWeight: '700',
   })
+})
+
+// A record, so a look added to Button and left out here does not compile and slip past the test.
+const LOOKS: Record<ButtonVariant, true> = { primary: true, ghost: true, danger: true, selected: true }
+const VARIANTS = Object.keys(LOOKS) as ButtonVariant[]
+
+test('a link takes the look of the button of the same variant', () => {
+  render(
+    <>
+      {VARIANTS.map((variant) => (
+        <div key={variant}>
+          <Button variant={variant}>{`${variant} button`}</Button>
+          <a href="/x" style={buttonLinkStyle(variant)}>{`${variant} link`}</a>
+        </div>
+      ))}
+    </>,
+  )
+
+  // The colours, the border, the room around the words and the corners are the button's own. The
+  // link adds only what a link needs to be a box in the line with no underline.
+  for (const variant of VARIANTS) {
+    const asButton = button(`${variant} button`)
+    const asLink = screen.getByRole('link', { name: `${variant} link` })
+    for (const property of ['background', 'color', 'border', 'padding', 'borderRadius', 'fontWeight'] as const) {
+      expect(asLink.style[property], `${variant} ${property}`).toBe(asButton.style[property])
+    }
+    expect(asLink.style.display).toBe('inline-block')
+    expect(asLink.style.textDecoration).toBe('none')
+  }
+})
+
+test('a link looks like a primary button unless it says otherwise, as a button does', () => {
+  expect(buttonLinkStyle()).toEqual(buttonLinkStyle('primary'))
 })

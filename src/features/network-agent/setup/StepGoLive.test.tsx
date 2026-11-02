@@ -25,6 +25,7 @@ const STARTED = 'Monitoring has started. Collectors on machines that join later 
 const COPY = 'Copy install command for more machines'
 const DASHBOARD = 'Go to the network dashboard'
 const STILL_RUNNING = 'Discovery is still running.'
+const NO_DEVICES = 'There are no devices to monitor. Choose what to monitor in Review and customize.'
 
 // Ticks the demo until a tick changes nothing, so that after this the only ticks that change it are
 // the collectors'. The cap makes a demo that never settles fail the test and not hang it.
@@ -189,6 +190,23 @@ test('starts what fits now', async () => {
   }
 })
 
+// The link takes the look of the solid button it stands in for: the same colours, border, room around
+// the words and corners.
+test('the dashboard link looks like the Start button it replaces', async () => {
+  const user = userEvent.setup()
+  atGoLive()
+  renderStep6()
+  const start = screen.getByRole('button', { name: START })
+  const looks = ['background', 'color', 'border', 'padding', 'borderRadius'] as const
+  const startLook = looks.map((property) => start.style[property])
+  expect(startLook[0]).toBe('var(--blue)')
+
+  await user.click(start)
+
+  const dashboard = screen.getByRole('link', { name: DASHBOARD })
+  expect(looks.map((property) => dashboard.style[property])).toEqual(startLook)
+})
+
 test('the dashboard link leads to the dashboard', async () => {
   const user = userEvent.setup()
   atGoLive()
@@ -212,6 +230,32 @@ test('a demo that has started opens with its status and no start button', () => 
   expect(screen.getByRole('link', { name: DASHBOARD })).toHaveAttribute('href', '/')
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
+})
+
+// Start takes itself off the page when it is used, and the button that has the focus goes with it. The
+// focus goes to the link that takes its place, so a keyboard user does not lose their place on the
+// page's main action.
+test('pressing Start from the keyboard moves the focus to the dashboard link', async () => {
+  const user = userEvent.setup()
+  atGoLive()
+  renderStep6()
+  screen.getByRole('button', { name: START }).focus()
+
+  await user.keyboard('{Enter}')
+
+  expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: DASHBOARD })).toHaveFocus()
+})
+
+// Only a start with the page open moves the focus. A customer who comes back to a step that has
+// started, or reloads it, keeps the focus where the browser puts it.
+test('a page opened after the start does not take the focus', () => {
+  atGoLive()
+  updateState(startMonitoring)
+  renderStep6()
+
+  expect(screen.getByRole('link', { name: DASHBOARD })).not.toHaveFocus()
+  expect(document.body).toHaveFocus()
 })
 
 test('copies the install command', async () => {
@@ -253,6 +297,9 @@ test("can't start while discovery is running", async () => {
   expect(start).toBeDisabled()
   expect(screen.getByText(STILL_RUNNING)).toBeInTheDocument()
   expect(start).toHaveAccessibleDescription(STILL_RUNNING)
+  // Nothing is found yet, so the plan has no collector, but that is not yet a reason to send the
+  // customer to choose what to monitor.
+  expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
   await user.click(start)
   expect(getState().golive.started).toBe(false)
   expect(getState().status).toBe('setup')
@@ -263,19 +310,51 @@ test("can't start while discovery is running", async () => {
   expect(screen.getByRole('button', { name: START })).toBeEnabled()
 })
 
-test("can't start when every device is ignored", () => {
+test("can't start when every device is ignored", async () => {
+  const user = userEvent.setup()
   atGoLive()
   updateState((s) => setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ignored'))
   renderStep6()
 
   // Nothing is left to poll, so no collector can start. The table says so under its heading, the
   // note about discovery stays away because discovery is done, and the rest of the page is there.
-  expect(screen.getByRole('button', { name: startLabel(getState()) })).toBeDisabled()
+  const start = screen.getByRole('button', { name: startLabel(getState()) })
+  expect(start).toBeDisabled()
   expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 3, name: 'Collectors' })).toBeInTheDocument()
   expect(screen.getByText('No collectors yet: there are no devices to monitor.')).toBeInTheDocument()
   expect(screen.getByRole('list', { name: 'How this was sized' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
+
+  // The button says why, in a note under it that it points to. The way out is in the note: a link to
+  // step 4, where the customer chooses what to monitor. The pointing is checked on the attribute and
+  // not with toHaveAccessibleDescription, because jsdom puts a space after a link when it works out a
+  // description ("customize ."), which a browser does not.
+  const choose = screen.getByRole('link', { name: 'Review and customize' })
+  const note = choose.closest('p')!
+  expect(note.textContent).toBe(NO_DEVICES)
+  expect(note.id).not.toBe('')
+  expect(start).toHaveAttribute('aria-describedby', note.id)
+  expect(choose).toHaveAttribute('href', '/network-agent/setup/review')
+  await user.click(choose)
+  expect(where()).toBe('/network-agent/setup/review')
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+})
+
+// The note follows the plan: with a device monitored again it goes, and the button comes on.
+test('the note about no devices goes when a device is monitored again', () => {
+  atGoLive()
+  const ids = foundDevices(getState()).map(({ id }) => id)
+  updateState((s) => setMonitorMode(s, ids, 'ignored'))
+  renderStep6()
+  expect(screen.getByRole('link', { name: 'Review and customize' })).toBeInTheDocument()
+
+  act(() => updateState((s) => setMonitorMode(s, ids, 'snmp')))
+
+  expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
+  const start = screen.getByRole('button', { name: startLabel(getState()) })
+  expect(start).toBeEnabled()
+  expect(start).not.toHaveAccessibleDescription()
 })
 
 // Every device polled every 120 s loads a collector half as much, so the plan needs fewer of them.

@@ -1,19 +1,24 @@
-import { useId } from 'react'
-import type { CSSProperties } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Button } from '../../../components/ui/Button'
+import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { CollectorTable } from '../golive/CollectorTable'
 import { MachineCards } from '../golive/MachineCards'
 import { canStartMonitoring, startMonitoring } from '../logic/golive'
+import { collectorPlan } from '../logic/plan'
 import { planHeader, sizingNotes, startLabel } from '../logic/planText'
 import { setupPath } from '../logic/setup'
-import { GHOST_LINK } from '../review/BackToSetupLink'
+import type { NetworkAgentState } from '../types'
 import type { StepProps } from './SetupPage'
 
 const STILL_RUNNING = 'Discovery is still running.'
+// The note for a plan with nothing to monitor is these words, then a link to step 4 named for the
+// step, then a full stop.
+const NO_DEVICES = 'There are no devices to monitor. Choose what to monitor in'
+const REVIEW_LABEL = 'Review and customize'
 const STARTED = 'Monitoring has started. Collectors on machines that join later start on their own.'
 const COPY_LABEL = 'Copy install command for more machines'
 const DASHBOARD_LABEL = 'Go to the network dashboard'
@@ -45,10 +50,8 @@ const NOTE_ITEM: CSSProperties = { padding: '3px 0' }
 const LINK: CSSProperties = { color: 'var(--blue)', textDecoration: 'none' }
 
 // The link to the dashboard is the way on once monitoring has started, so it takes the look of the
-// solid button that the start had before it.
-const PRIMARY_LINK: CSSProperties = {
-  ...GHOST_LINK, background: 'var(--blue)', color: '#fff', border: '1px solid var(--blue)',
-}
+// solid button that the start had before it: the primary look of Button itself.
+const PRIMARY_LINK: CSSProperties = buttonLinkStyle('primary')
 
 const FOOTER: CSSProperties = { marginTop: 24 }
 
@@ -61,25 +64,35 @@ const WHY_OFF: CSSProperties = { margin: '6px 0 0', color: 'var(--muted)', fontS
 
 const STARTED_LINE: CSSProperties = { margin: '0 0 12px' }
 
+// Why the start is off, as the words for a note under the button, or nothing when there is no reason
+// to give. While discovery is not done the plan is still being found. Once it is done and the plan
+// has no collector, there is nothing to monitor (every device ignored, say), and the way out is to
+// choose again in step 4, so the note links there.
+function whyOff(state: NetworkAgentState): ReactNode {
+  if (state.discovery.status !== 'done') return STILL_RUNNING
+  if (collectorPlan(state).collectors.length > 0) return null
+  return <>{NO_DEVICES} <Link to={setupPath('review')} style={LINK}>{REVIEW_LABEL}</Link>.</>
+}
+
 // The button that starts monitoring, worded by the plan: what fits now while some collector still
 // has no machine, the whole plan once every collector has one. It is off until the plan can start
-// something. While discovery is not done the plan is still being found, so a note under the button
-// says that, and the button points to it for a screen reader.
+// something. When there is a reason it is off, a note under the button gives it (see `whyOff`), and
+// the button points to the note for a screen reader.
 function StartAction() {
   const state = useNetworkAgent()
   const noteId = useId()
-  const stillFinding = state.discovery.status !== 'done'
+  const why = whyOff(state)
 
   return (
     <div>
       <Button
         disabled={!canStartMonitoring(state)}
-        aria-describedby={stillFinding ? noteId : undefined}
+        aria-describedby={why ? noteId : undefined}
         onClick={() => updateState(startMonitoring)}
       >
         {startLabel(state)}
       </Button>
-      {stillFinding && <p id={noteId} style={WHY_OFF}>{STILL_RUNNING}</p>}
+      {why && <p id={noteId} style={WHY_OFF}>{why}</p>}
     </div>
   )
 }
@@ -90,9 +103,22 @@ function StartAction() {
 // status region that is on the page from the start, because a screen reader announces what is
 // written into a region and not a region that arrives already filled. Copying the install command,
 // to add machines, is there both before and after: it is the same command as in step 1, with the
-// real token, and the token is never written on the screen.
+// real token, and the token is never written on the screen. Start takes itself off the page when it
+// is used, and the focus with it, so when monitoring starts with the page open the focus moves to the
+// link that takes its place, and a keyboard user keeps their place on the page. A page opened after
+// the start leaves the focus alone.
 function Actions() {
   const { golive } = useNetworkAgent()
+  const dashboardLink = useRef<HTMLAnchorElement>(null)
+  const wasStarted = useRef(golive.started)
+
+  // A layout effect, so the focus moves as soon as the link is on the page, before the browser can
+  // drop it. It acts only on the change from not started to started, and the ref holds what it was
+  // before, so the page the step opens with does not count.
+  useLayoutEffect(() => {
+    if (golive.started && !wasStarted.current) dashboardLink.current?.focus()
+    wasStarted.current = golive.started
+  }, [golive.started])
 
   return (
     <div style={FOOTER}>
@@ -101,7 +127,7 @@ function Actions() {
       </div>
       <div style={ACTIONS}>
         {golive.started ? (
-          <Link to={DASHBOARD_PATH} style={PRIMARY_LINK}>{DASHBOARD_LABEL}</Link>
+          <Link ref={dashboardLink} to={DASHBOARD_PATH} style={PRIMARY_LINK}>{DASHBOARD_LABEL}</Link>
         ) : (
           <StartAction />
         )}
