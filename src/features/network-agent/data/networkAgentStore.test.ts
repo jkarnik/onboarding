@@ -35,7 +35,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles and no profile intervals', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals and monitoring not started', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -65,6 +65,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
     profiles: { customized: {}, polling: {} },
+    golive: { started: false, collectors: {} },
   })
 })
 
@@ -168,6 +169,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    golive: initialState().golive,
   })
 })
 
@@ -261,8 +263,8 @@ const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
 
 // A save that is already valid has to come back as it went in. Between them these states hold
 // every preflight status, a machine of each status, both values of clockRechecked, step 2 both
-// empty and filled in, discovery idle, part of the way through and finished, and the drafts all
-// waiting, part of the way through and all monitoring.
+// empty and filled in, discovery idle, part of the way through and finished, the drafts all
+// waiting, part of the way through and all monitoring, and monitoring not started and started.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     status: 'setup',
@@ -281,6 +283,7 @@ test('keeps valid saved state as it is', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    golive: initialState().golive,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -299,6 +302,7 @@ test('keeps valid saved state as it is', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    golive: initialState().golive,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -321,8 +325,21 @@ test('keeps valid saved state as it is', () => {
     discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
     drafts: DRAFTS_MONITORING,
   }
+  const live: NetworkAgentState = {
+    ...finished,
+    status: 'live',
+    currentStep: 'go-live',
+    golive: {
+      started: true,
+      collectors: {
+        '10.10.0.0/21@nyc-netagent-01': 0,
+        '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01': 1,
+        '10.64.0.0/22@nyc-netagent-02': 2,
+      },
+    },
+  }
 
-  for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished]) {
+  for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished, live]) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
 })
@@ -1348,6 +1365,186 @@ test('keeps the intervals the customer set through a reload', () => {
   expect(reloaded).not.toBe(saved)
   expect(reloaded.profiles.polling).toEqual({ 'ruckus-icx': 120, 'northlink-lte-200': 300 })
   expect(reloaded).toEqual(saved)
+})
+
+// Step 6's choices: whether the customer pressed Start monitoring, and how far each collector that
+// has started has got, keyed by the collector's ranges and the machine it runs on. The two parts are
+// repaired on their own, and so is each collector. Nothing has started before the start, so the
+// collectors are kept only when it has.
+const goliveOf = (golive: unknown) => loadSaved(JSON.stringify({ golive })).golive
+const ONE_RANGE = '10.10.0.0/21@nyc-netagent-01'
+const TWO_RANGES = '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01'
+const NOT_STARTED = { started: false, collectors: {} }
+
+test('a save without golive loads as not started', () => {
+  const state = loadSaved('{"status":"setup"}')
+
+  expect(state.status).toBe('setup')
+  expect(state.golive).toEqual(NOT_STARTED)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads golive saved as %s as not started', (value) => {
+  const state = loadSaved(`{"status":"setup","golive":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.golive).toEqual(NOT_STARTED)
+})
+
+test('golive is repaired field by field', () => {
+  // A started that is not true or false is not started. Nothing has started then, so the collectors
+  // beside it go too (the next test), and the whole of it is the default.
+  for (const started of ['yes', 1, null, [], {}]) {
+    expect(goliveOf({ started, collectors: { [ONE_RANGE]: 1 } })).toEqual(NOT_STARTED)
+  }
+  // Collectors that are not a record are none, or missing, and the start beside them is kept.
+  for (const collectors of ['x', 5, true, null, [ONE_RANGE]]) {
+    expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {} })
+  }
+  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {} })
+})
+
+test('nothing has started before the start', () => {
+  const collectors = { [ONE_RANGE]: 1, [TWO_RANGES]: 2 }
+
+  expect(goliveOf({ started: false, collectors })).toEqual(NOT_STARTED)
+  expect(goliveOf({ collectors })).toEqual(NOT_STARTED) // the start is missing
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors })
+})
+
+// What loads is valid, so loading it again changes nothing. That holds when a save is not started
+// because its started was damaged, and not only when it said false.
+test.each<[string, unknown]>([
+  ['started as text, with collectors', { started: 'yes', collectors: { [ONE_RANGE]: 1 } }],
+  ['started false, with collectors', { started: false, collectors: { [ONE_RANGE]: 1 } }],
+  ['a collector past its last tick', { started: true, collectors: { [ONE_RANGE]: 9, bad: 1 } }],
+  ['collectors as text', { started: true, collectors: 'x' }],
+])('golive saved with %s loads the same when it is loaded again', (_what, golive) => {
+  const first = goliveOf(golive)
+
+  // What loads first is a whole go-live state, so the second load has something to be compared with.
+  expect(first).toEqual({ started: expect.any(Boolean), collectors: expect.any(Object) })
+  expect(goliveOf(first)).toEqual(first)
+})
+
+// Each collector is kept or dropped on its own. Its key is one or more ranges joined by commas, then
+// @ and the machine's name. Its ticks are a whole number from 0 up to the last, 2, where it stays.
+test('collector entries are checked', () => {
+  const state = goliveOf({
+    started: true,
+    collectors: {
+      [ONE_RANGE]: 0,
+      [TWO_RANGES]: 2,
+      'nyc-netagent-01': 1, // not shaped <ranges>@<machine>
+      '10.10.8.0/21@nyc-netagent-02': -1,
+      '10.10.16.0/21@nyc-netagent-02': 1.5,
+      '10.64.0.0/22@nyc-netagent-02': '2',
+      '10.64.4.0/22@nyc-netagent-02': 9,
+    },
+  })
+
+  expect(state).toEqual({
+    started: true,
+    collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': 2 },
+  })
+})
+
+test.each([0, 1, 2])('keeps a collector saved with %i ticks', (ticks) => {
+  const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
+
+  expect(state.collectors).toEqual({ [ONE_RANGE]: ticks })
+})
+
+test.each([3, 9, 99, Number.MAX_SAFE_INTEGER])('a collector saved with %i ticks has 2, the last', (ticks) => {
+  const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
+
+  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
+})
+
+// The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
+// neither would reach the normalizer.
+test.each<[string, string]>([
+  ['a negative number', '-1'],
+  ['a fraction', '1.5'],
+  ['text', '"2"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[2]'],
+  ['an object', '{"ticks":2}'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('a collector saved with ticks as %s is dropped, and the one beside it is kept', (_what, ticks) => {
+  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":${ticks},"${TWO_RANGES}":1}}}`
+
+  expect(loadSaved(saved).golive).toEqual({ started: true, collectors: { [TWO_RANGES]: 1 } })
+})
+
+test('a collector saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
+  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":-0}}}` // JSON.parse keeps the sign
+  const ticks = loadSaved(saved).golive.collectors[ONE_RANGE]
+
+  expect(Object.is(ticks, 0)).toBe(true)
+})
+
+test.each<[string, string]>([
+  ['no machine', '10.10.0.0/21'],
+  ['no ranges', '@nyc-netagent-01'],
+  ['an empty machine name', '10.10.0.0/21@'],
+  ['a range with no prefix length', '10.10.0.0@nyc-netagent-01'],
+  ['a range that is not an address', 'banana/21@nyc-netagent-01'],
+  ['a comma with no range after it', '10.10.0.0/21,@nyc-netagent-01'],
+  ['a space in the machine name', '10.10.0.0/21@nyc netagent'],
+  ['a second @', '10.10.0.0/21@nyc@netagent'],
+  ['a line break at the end', '10.10.0.0/21@nyc-netagent-01\n'],
+  ['only a machine name', 'nyc-netagent-01'],
+  ['nothing at all', ''],
+])('a collector with %s as its key is dropped, and the one beside it is kept', (_what, key) => {
+  const state = goliveOf({ started: true, collectors: { [key]: 1, [ONE_RANGE]: 2 } })
+
+  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
+})
+
+test('keeps a collector with several ranges in its key, and a machine name with dots and dashes', () => {
+  const collectors = {
+    '10.10.24.0/22,10.64.60.0/24,10.200.0.0/16@nyc-netagent-01': 1,
+    '10.64.0.0/22@nyc_netagent.02-b': 0,
+  }
+
+  expect(goliveOf({ started: true, collectors }).collectors).toEqual(collectors)
+})
+
+test('keeps only the fields and the collector keys that are known', () => {
+  // Written as text, because an object literal would take "__proto__" for its parent.
+  const state = loadSaved(
+    `{"golive":{"started":true,"extra":1,"collectors":{"__proto__":2,"constructor":1,"${ONE_RANGE}":1}}}`,
+  )
+
+  expect(state.golive).toEqual({ started: true, collectors: { [ONE_RANGE]: 1 } })
+  expect(Object.getPrototypeOf(state.golive.collectors)).toBe(Object.prototype)
+})
+
+test('keeps the go-live state through a reload', () => {
+  const golive = { started: true, collectors: { [ONE_RANGE]: 1, [TWO_RANGES]: 2 } }
+  updateState((s) => ({ ...s, status: 'live', golive }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.golive).toEqual(golive)
+  expect(reloaded).toEqual(saved)
+})
+
+test('Reset empties it: monitoring is not started and no collector has started', () => {
+  updateState((s) => ({ ...s, golive: { started: true, collectors: { [ONE_RANGE]: 2 } } }))
+  expect(getState().golive.started).toBe(true)
+
+  resetNetworkAgent()
+
+  expect(getState().golive).toEqual(NOT_STARTED)
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
