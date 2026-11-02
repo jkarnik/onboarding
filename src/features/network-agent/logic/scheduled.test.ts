@@ -312,6 +312,19 @@ test('the trigger goes by the start of monitoring and not by the status alone', 
   expect(triggerScheduledDiscovery(s)).toBe(s)
 })
 
+// The event looks again at the ranges of the discovery's snapshot, so a state with no snapshot gives
+// it nothing to find, and the trigger would spend the one event on nothing.
+test('the trigger changes nothing while there is no discovery snapshot, and keeps the event', () => {
+  const live = liveOver()
+  const noSnapshot: NetworkAgentState = { ...live, discovery: initialState().discovery }
+
+  expect(noSnapshot.discovery.snapshot).toBeNull()
+  expect(triggerScheduledDiscovery(noSnapshot)).toBe(noSnapshot)
+  expect(noSnapshot.scheduled.found).toBe(false)
+  // Once a discovery has taken its snapshot, the same state has its event to spend.
+  expect(triggerScheduledDiscovery({ ...noSnapshot, discovery: live.discovery }).scheduled.found).toBe(true)
+})
+
 test('the trigger works after the customer presses Start monitoring', () => {
   const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(sample))

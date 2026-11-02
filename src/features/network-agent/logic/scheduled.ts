@@ -24,7 +24,11 @@ const SCHEDULE_LABELS: Record<DiscoverySchedule, string> = {
   daily: 'Every day',
 }
 
-export const SCHEDULE_CHOICES: Array<{ value: DiscoverySchedule; label: string }> = (
+// The schedules to choose from, in the order of the record. Every screen and the check below share this
+// one list, so it is typed read-only, like POLLING_CHOICES: sorting it in place, or removing or changing
+// an entry, somewhere else would not compile. So nobody can change the order of the picker, or which
+// schedules a save keeps, by accident.
+export const SCHEDULE_CHOICES: ReadonlyArray<Readonly<{ value: DiscoverySchedule; label: string }>> = (
   Object.keys(SCHEDULE_LABELS) as DiscoverySchedule[]
 ).map((value) => ({ value, label: SCHEDULE_LABELS[value] }))
 
@@ -47,10 +51,12 @@ export function setSchedule(s: NetworkAgentState, schedule: DiscoverySchedule): 
 // devices (see eventDevices in data/scheduled.ts for which of them a discovery reaches). It works once
 // monitoring has started, which is when the customer has pressed "Start monitoring" in step 6
 // (`golive.started`; the status says only that setup is over), and only once, so the state comes back
-// as it is before then and after the event has happened, which turns the button off. The schedule is
+// as it is before then and after the event has happened, which turns the button off. It needs the
+// snapshot of a discovery too, because it looks again at that snapshot's ranges: with none it would
+// find nothing, so the state comes back as it is and the one event is kept for later. The schedule is
 // kept, and no device is decided about yet: they wait in the review list.
 export function triggerScheduledDiscovery(s: NetworkAgentState): NetworkAgentState {
-  if (!s.golive.started || s.scheduled.found) return s
+  if (!s.golive.started || s.scheduled.found || s.discovery.snapshot === null) return s
   return { ...s, scheduled: { ...s.scheduled, found: true } }
 }
 
@@ -64,10 +70,12 @@ const SCHEDULED_MODELS: ReadonlySet<string> = new Set(
   DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'scheduled').map(({ id }) => id),
 )
 
-// One device in the review list: the device, the range the plan keeps its address in (the range of
-// the collector that will poll it, which unitCidrOf in plan.ts works out, and which is not always the
-// range of the site the device is named for) and whether its type is possibly unexpected, which is
-// when the model is one that only a scheduled discovery finds.
+// One device in the review list: the device, the range the plan keeps its address in, and whether its
+// type is possibly unexpected, which is when the model is one that only a scheduled discovery finds.
+// The range is the CIDR of the packing unit the address sits in, which unitCidrOf in plan.ts works
+// out: the block of stores, the HQ's or the data center's subnet, or else the /24 of the address. It
+// is the whole unit, before the plan halves one that is too heavy for a collector, so it is not always
+// the range a collector holds, and not always the range of the site the device is named for.
 export interface PendingDevice {
   device: Readonly<Device>
   range: string

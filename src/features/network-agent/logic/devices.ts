@@ -121,7 +121,9 @@ export function devicesInRange(s: NetworkAgentState, text: string): string[] | n
 }
 
 // The company that owns the MAC address block (OUI) of each vendor's devices, which is the name a
-// MAC vendor exclusion rule matches on. Keyed by the vendor as the profile catalog writes it.
+// MAC vendor exclusion rule matches on. Keyed by the vendor as the profile catalog writes it. It has
+// an entry for every vendor of a device that a discovery can find, the Linkwave routers that only a
+// scheduled discovery finds included, so none of them leans on the fallback of macVendorOf.
 export const MAC_VENDORS: Readonly<Record<string, string>> = {
   Poly: 'Polycom',
   HP: 'Hewlett Packard',
@@ -141,6 +143,7 @@ export const MAC_VENDORS: Readonly<Record<string, string>> = {
   Cradlepoint: 'Cradlepoint',
   Northlink: 'Northlink Systems',
   Voltrix: 'Voltrix Power',
+  Linkwave: 'Linkwave Technologies',
 }
 
 // The MAC vendor of a device. A vendor with no entry is named as the catalog names it. Only the

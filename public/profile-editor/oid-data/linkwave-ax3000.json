@@ -296,7 +296,7 @@
         "index_col": false,
         "suggested_role": "metric",
         "locked": true,
-        "auto_selected": false
+        "auto_selected": true
       },
       {
         "name": "lwRadioUtilization",
@@ -615,7 +615,7 @@
         "index_col": false,
         "suggested_role": "metric",
         "locked": true,
-        "auto_selected": true
+        "auto_selected": false
       },
       {
         "name": "lwClientTxRate",
@@ -635,7 +635,7 @@
         "index_col": false,
         "suggested_role": "metric",
         "locked": true,
-        "auto_selected": true
+        "auto_selected": false
       },
       {
         "name": "lwClientRxRate",
@@ -806,7 +806,7 @@
         "index_col": false,
         "suggested_role": "metric",
         "locked": true,
-        "auto_selected": false
+        "auto_selected": true
       },
       {
         "name": "lwWanUptime",

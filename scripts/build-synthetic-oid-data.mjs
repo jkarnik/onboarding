@@ -376,7 +376,7 @@ const LW_RADIO = {
     ['lwRadioState', 'INTEGER', 'm', 'cp', null, { enum: 'down:2 radarWait:3 up:1' }],
     ['lwRadioChannel', 'Unsigned32', 'm', 'c'],
     ['lwRadioChannelWidth', 'Unsigned32', 'm', 'c', 'MHz'],
-    ['lwRadioTxPower', 'Integer32', 'm', 'c', 'dBm', { hint: 'd-1' }],
+    ['lwRadioTxPower', 'Integer32', 'm', 'cp', 'dBm', { hint: 'd-1' }],
     ['lwRadioUtilization', 'Gauge32', 'm', 'cp', '%'],
     ['lwRadioNoiseFloor', 'Integer32', 'm', 'cp', 'dBm'],
     ['lwRadioClientCount', 'Gauge32', 'm', 'cp'],
@@ -401,16 +401,18 @@ const LW_SSID = {
   ],
 }
 
-// One row for each device on the router's Wi-Fi. Its address is a tag the agent did not pick: clients
-// come and go, and a tag for each would start a new series for every one. The host name is not answered.
+// One row for each device on the router's Wi-Fi. The agent picked nothing from this table. Clients come
+// and go, so a tag for each (the address) would start a new series for every one, and a reading with no
+// tag would not say which client it belongs to. The client counts of the radios and SSIDs cover them.
+// The host name is not answered.
 const LW_CLIENT = {
   group: 'lwClientTable',
   table: `${LW_ARC}.4`,
   rows: [
     ['lwClientMac', 'MacAddress', 't', 'c'],
     ['lwClientIpAddress', 'IpAddress', 't', 'c'],
-    ['lwClientRssi', 'Integer32', 'm', 'cp', 'dBm'],
-    ['lwClientTxRate', 'Gauge32', 'm', 'cp', 'Mbit/s'],
+    ['lwClientRssi', 'Integer32', 'm', 'c', 'dBm'],
+    ['lwClientTxRate', 'Gauge32', 'm', 'c', 'Mbit/s'],
     ['lwClientRxRate', 'Gauge32', 'm', 'c', 'Mbit/s'],
     ['lwClientHostname', 'DisplayString', 't', ''],
   ],
@@ -426,7 +428,7 @@ const LW_WAN = {
     ['lwWanGateway', 'IpAddress', 't', 'c'],
     ['lwWanRxBytes', 'Counter64', 'm', 'cp', 'bytes'],
     ['lwWanTxBytes', 'Counter64', 'm', 'cp', 'bytes'],
-    ['lwWanLinkSpeed', 'Gauge32', 'm', 'c', 'Mbit/s'],
+    ['lwWanLinkSpeed', 'Gauge32', 'm', 'cp', 'Mbit/s'],
     ['lwWanUptime', 'TimeTicks', 'm', 'c'],
     ['lwWanDnsServer', 'IpAddress', 't', ''],
   ],
