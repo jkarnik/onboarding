@@ -11,6 +11,7 @@ import { StepDiscover } from './StepDiscover'
 import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
 import { StepReview } from './StepReview'
+import { StepUnrecognized } from './StepUnrecognized'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
 export interface StepProps {
@@ -40,7 +41,7 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   monitor: StepMonitor,
   discover: StepDiscover,
   review: StepReview,
-  unrecognized: placeholderFor('unrecognized'),
+  unrecognized: StepUnrecognized,
   'go-live': placeholderFor('go-live'),
 }
 

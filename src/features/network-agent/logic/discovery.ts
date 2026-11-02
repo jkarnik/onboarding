@@ -1,7 +1,7 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { DiscoverySnapshot, NetworkAgentState } from '../types'
+import type { DiscoverySnapshot, DraftProgress, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
@@ -292,13 +292,35 @@ function emptyView(): DiscoveryView {
 
 const PROFILE_NAMES = new Map(STANDARD_PROFILES.map((profile) => [profile.id, profile.name]))
 const DRAFT_NAMES = new Map(DRAFT_MODELS.map((model) => [model.id, model.draftName]))
+const STANDARD_NAMES = new Map(
+  DRAFT_MODELS.map((model) => [model.id, `${model.vendor} ${model.model}`]),
+)
+
+// What a model is called: its vendor and model, "RUCKUS ICX 8200-48PF". This is the one place the name
+// is made, and it is the name of the model's profile once its pull request has merged and the profile
+// is a standard one, and the heading of the model's card on step 5. The name of the draft is this and
+// " (draft)" (a test keeps the models' data to that). A model that is not in DRAFT_MODELS has none, "".
+// It is kept here, beside profileNameOf which needs it, because drafts.ts imports this file and so
+// this file cannot import drafts.ts.
+export function standardNameOf(modelId: DraftModelId): string {
+  return STANDARD_NAMES.get(modelId) ?? ''
+}
+
+// A model's pull request has merged only once the model is monitoring, which is when the pull request
+// is open. A merged flag saved at an earlier stage is not a merge, and every reader ignores it too.
+// It is kept here, beside standardNameOf, as this file cannot import drafts.ts, which exports it too.
+export function isMerged(progress: DraftProgress): boolean {
+  return progress.stage === 'monitoring' && progress.merged
+}
 
 // The profile a device is listed with. A device of a model with no profile shows "Building a profile
-// automatically" until the model is monitoring with its draft, and the draft's name from then on.
+// automatically" until the model is monitoring with its draft, and the draft's name from then on,
+// "(draft)" included until the draft's pull request merges and the profile is a standard one.
 export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentState['drafts']): string {
   if (device.profileId !== null) return PROFILE_NAMES.get(device.profileId) ?? device.profileId
   const model = device.draftModelId
   if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
+  if (isMerged(drafts[model])) return standardNameOf(model)
   return DRAFT_NAMES.get(model) ?? BUILDING_PROFILE
 }
 

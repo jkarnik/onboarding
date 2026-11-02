@@ -1,7 +1,8 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, PollingSeconds } from '../types'
-import { POLLING_CHOICES } from './devices'
-import { foundDevices } from './discovery'
+import { POLLING_CHOICES, settingOf } from './devices'
+import { foundDevices, isMerged, standardNameOf } from './discovery'
+import { excludingRule } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { editorTargetFor, isProfileId, resetToStandard } from './profileEditor'
@@ -61,18 +62,26 @@ export function setProfilePolling(
 // Where a profile in the table comes from. `standard` ships in the catalog as it is. `customized` is
 // the customer's own: they saved it from the profile editor, or set an interval other than 60 seconds
 // for it (spec §4: "a different polling interval" is one of the customer's changes). `draft` is a
-// profile built automatically for a device model that had none, while its pull request is open.
+// profile built automatically for a device model that had none: it is being built until the model is
+// monitoring with it, and after that its pull request is open. Once the pull request merges the
+// profile is `standard`, or `customized` if the customer changed it.
 export type ProfileSource = 'standard' | 'customized' | 'draft'
 
-// One row of the Profiles table. The profile is `name`, used by `devices` devices (those discovery
-// has found) of the model `model`. `metrics` is every metric it collects and `customMetrics` how many
-// of them the customer added, which is none for a profile as it ships or with only its interval
-// changed. `source` is what `sourceText` says in the Source column. A draft's `draftPr` is the number
-// of its pull request, whether the customer has changed it or not, and `draftNote` is the line that
-// names the pull request under a draft's "Customized · your account" (null for any other row).
-// `action` is the button that opens the profile in the editor, "Customize" or "View draft", and is
-// null for a profile the editor does not open. `reset` is what the customer can give the profile back
-// to, the standard profile or its draft, and is null for a profile that is not the customer's own.
+// One row of the Profiles table. The profile is `name`, used by `devices` devices of the model
+// `model`: the devices it monitors, which are those discovery has found less the ones the customer
+// ignores and the ones an exclusion rule removes. `metrics` is every metric it collects and
+// `customMetrics` how many of them the customer added, which is none for a profile as it ships or
+// with only its interval changed. `source` is what `sourceText` says in the Source column. A draft's
+// `draftPr` is the number of its pull request, whether the customer has changed it or not, and
+// `draftNote` is the line that names the pull request under a draft's "Customized · your account"
+// (null for any other row). The pull request is open only once the model is monitoring with the
+// draft. Until then the draft is being built: its `sourceText` is "Draft · being built", and it has
+// no `draftPr`, no `draftNote` and no `action`. `action` is the button that opens the profile in the
+// editor, "Customize" or "View draft", and is null for a profile the editor does not open. `reset`
+// is what the customer can give the profile back to, the standard profile or its draft, and is null
+// for a profile that is not the customer's own. A draft whose pull request has merged is a standard
+// profile, and its row is one: it has the standard name and no `draftPr` or `draftNote`, its action
+// is "Customize", and it resets to standard.
 export interface ProfileRow {
   id: string
   name: string
@@ -91,42 +100,59 @@ export interface ProfileRow {
 
 // A profile in the table as the catalog has it: a standard profile, or the profile being drafted for
 // a device model that has none (its id is the model's). `metrics` is what it collects as it ships,
-// and `pr` the pull request of a draft, null for a standard profile.
+// and `pr` the pull request of a draft, null for a standard profile. A draft is `building` until its
+// model is monitoring with it, which is when its pull request is opened, so `pr` is a number from the
+// start but is not shown until then.
 interface CatalogProfile {
   id: string
   name: string
   model: string
   metrics: number
   pr: number | null
+  building: boolean
 }
 
-const DRAFT_PROFILES: ReadonlyArray<CatalogProfile> = DRAFT_MODELS.map(
-  ({ id, draftName, model, metrics, pr }) => ({ id, name: draftName, model, metrics, pr }),
-)
 const STANDARD_CATALOG: ReadonlyArray<CatalogProfile> = STANDARD_PROFILES.map(
-  ({ id, name, model, metrics }) => ({ id, name, model, metrics, pr: null }),
+  ({ id, name, model, metrics }) => ({ id, name, model, metrics, pr: null, building: false }),
 )
 
+// The profile of each device model that had none, as the state has it. Until the model is monitoring
+// it is a draft being built, with the draft's name. From then on, while the pull request of its draft
+// is open, it is a draft with the draft's name and the number of the pull request. Once the pull
+// request has merged it is a standard profile like any other: it has the standard name and no pull
+// request, and so the rest of the table treats it as one.
+function draftCatalog(s: NetworkAgentState): CatalogProfile[] {
+  return DRAFT_MODELS.map(({ id, draftName, model, metrics, pr }) =>
+    isMerged(s.drafts[id])
+      ? { id, name: standardNameOf(id), model, metrics, pr: null, building: false }
+      : { id, name: draftName, model, metrics, pr, building: s.drafts[id].stage !== 'monitoring' })
+}
+
 // The Source column for a profile: the customer's own, a standard one, or a draft. `draftNote` is
-// the line that says a draft's pull request is open, null for a standard profile.
+// the line that says a draft's pull request is open, null for a standard profile and for a draft
+// that is still being built, which has no pull request yet and says so instead.
 function sourceOf(
   customized: boolean,
   draftNote: string | null,
+  building: boolean,
 ): Pick<ProfileRow, 'source' | 'sourceText'> {
   if (customized) return { source: 'customized', sourceText: 'Customized · your account' }
+  if (building) return { source: 'draft', sourceText: 'Draft · being built' }
   if (draftNote === null) return { source: 'standard', sourceText: 'Standard' }
   return { source: 'draft', sourceText: `${draftNote} · your account` }
 }
 
-// The row of one profile, used by `devices` of the devices found. The counts of a profile the
-// customer saved are the ones saved with it, and any other profile has the counts it ships with.
+// The row of one profile, used by `devices` of the devices monitored. The counts of a profile the
+// customer saved are the ones saved with it, and any other profile has the counts it ships with. A
+// draft that is still being built has no pull request, and nothing to open in the editor yet.
 function rowFor(s: NetworkAgentState, profile: CatalogProfile, devices: number): ProfileRow {
   const saved: CustomizedProfile | undefined = s.profiles.customized[profile.id]
   const polling = profilePolling(s, profile.id)
   const customized = saved !== undefined || polling !== DEFAULT_PROFILE_POLLING
   const isDraft = profile.pr !== null
-  const draftNote = profile.pr === null ? null : `Draft · PR #${profile.pr} open`
-  const opensInEditor = editorTargetFor(s, profile.id) !== null
+  const draftPr = profile.building ? null : profile.pr
+  const draftNote = draftPr === null ? null : `Draft · PR #${draftPr} open`
+  const opensInEditor = !profile.building && editorTargetFor(s, profile.id) !== null
   return {
     id: profile.id,
     name: profile.name,
@@ -135,21 +161,26 @@ function rowFor(s: NetworkAgentState, profile: CatalogProfile, devices: number):
     metrics: saved?.metrics ?? profile.metrics,
     customMetrics: saved?.customMetrics ?? 0,
     polling,
-    ...sourceOf(customized, draftNote),
-    draftPr: profile.pr,
+    ...sourceOf(customized, draftNote, profile.building),
+    draftPr,
     draftNote: customized ? draftNote : null,
     action: !opensInEditor ? null : isDraft ? 'view-draft' : 'customize',
     reset: !customized ? null : isDraft ? 'draft' : 'standard',
   }
 }
 
-// The rows of the Profiles table: every profile with a device found, and every profile the customer
-// changed even if no device of it is found now (a narrower scan, say), so that their changes do not
-// drop out of sight. The drafts come first, in the order of DRAFT_MODELS. The standard profiles
-// follow, the one used by the most devices first and a tie by name.
+// The rows of the Profiles table: every profile with a device it monitors, and every profile the
+// customer changed even if it monitors none now (a narrower scan, a rule that removes its devices or
+// the customer ignoring them, say), so that their changes do not drop out of sight. A profile is used
+// by the devices it monitors: those found that the customer has not ignored and no exclusion rule
+// removes, the same test `effectiveMonitoring` makes in deviceRows.ts (which imports this file, so it
+// is made here again). The profiles of the draft models come first, in the order of DRAFT_MODELS, and
+// stay there when their pull requests merge: a merge changes what the row says, and does not move
+// it. The standard profiles follow, the one used by the most devices first and a tie by name.
 function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
   const devicesOf = new Map<string, number>()
   for (const device of foundDevices(s)) {
+    if (settingOf(s, device.id).mode === 'ignored' || excludingRule(s, device) !== null) continue
     const id = profileIdOf(device)
     devicesOf.set(id, (devicesOf.get(id) ?? 0) + 1)
   }
@@ -159,7 +190,7 @@ function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
       .filter((row) => row.devices > 0 || row.source === 'customized')
   const byDevices = (a: ProfileRow, b: ProfileRow) =>
     b.devices - a.devices || a.name.localeCompare(b.name, 'en')
-  return [...listed(DRAFT_PROFILES), ...listed(STANDARD_CATALOG).sort(byDevices)]
+  return [...listed(draftCatalog(s)), ...listed(STANDARD_CATALOG).sort(byDevices)]
 }
 
 // The table's rows for a state. They are worked out once for each state, so a screen that asks on

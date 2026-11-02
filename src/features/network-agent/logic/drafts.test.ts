@@ -6,7 +6,9 @@ import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { advanceDrafts, draftStages, newDeviceTypes } from './drafts'
+import {
+  advanceDrafts, draftStages, isMerged, mergeDraftPr, newDeviceTypes, nextMergeable,
+} from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { startSetup } from './setup'
@@ -324,4 +326,167 @@ test('only the progress of each model is saved', () => {
     expect(Object.keys(progressOfModel).sort()).toEqual(['merged', 'stage', 'ticksInStage'])
   }
   expect(JSON.stringify(saved.drafts)).not.toContain('OIDs') // no copy
+})
+
+// Merging a draft's pull request, which the Demo menu simulates. A model's pull request is open from
+// the moment it is monitoring, so that is the earliest it can merge.
+const withProgress = (s: NetworkAgentState, id: DraftModelId, p: DraftProgress): NetworkAgentState => ({
+  ...s, drafts: { ...s.drafts, [id]: p },
+})
+
+test('isMerged is true only for a model that is monitoring with its merged flag set', () => {
+  expect(isMerged({ ...progress('monitoring'), merged: true })).toBe(true)
+  expect(isMerged(progress('monitoring'))).toBe(false)
+  // A flag saved at an earlier stage is not a merge: the pull request is not open yet.
+  for (const stage of ['waiting', 'walk', 'draft'] as const) {
+    expect(isMerged({ ...progress(stage), merged: true })).toBe(false)
+    expect(isMerged(progress(stage))).toBe(false)
+  }
+})
+
+test('merges a monitoring draft', () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+  expect(monitoring.drafts[RUCKUS]).toEqual(progress('monitoring'))
+
+  const merged = mergeDraftPr(monitoring, RUCKUS)
+
+  expect(merged.drafts[RUCKUS]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+  // Nothing else changes: the other two models are the very objects they were, and so is every other
+  // part of the state. The state it was given is left as it was.
+  expect(merged.drafts[LTE]).toBe(monitoring.drafts[LTE])
+  expect(merged.drafts[PDU]).toBe(monitoring.drafts[PDU])
+  expect({ ...merged, drafts: monitoring.drafts }).toEqual(monitoring)
+  expect(monitoring.drafts[RUCKUS].merged).toBe(false)
+  // A model that has merged stays where it is, however many ticks come.
+  expect(advanceDrafts(merged)).toBe(merged)
+})
+
+test('a merge changes nothing for a model that is waiting, walking, drafting or already merged', () => {
+  const s = ticks(scanOf('10.64.21.14'), 12) // the Ruckus switch is monitoring, the others wait
+
+  expect(mergeDraftPr(s, LTE)).toBe(s) // still waiting for a device
+  const idle = initialState()
+  expect(mergeDraftPr(idle, PDU)).toBe(idle)
+  for (const stage of ['walk', 'draft'] as const) {
+    const underway = withProgress(s, RUCKUS, progress(stage, 1))
+    expect(mergeDraftPr(underway, RUCKUS)).toBe(underway) // its pull request is not open yet
+  }
+  const merged = mergeDraftPr(s, RUCKUS)
+  expect(mergeDraftPr(merged, RUCKUS)).toBe(merged)
+})
+
+test('nextMergeable is the first model that is monitoring and has not merged, in the catalog order', () => {
+  expect(nextMergeable(initialState())).toBeNull()
+  expect(nextMergeable(startedSample())).toBeNull()
+  expect(nextMergeable(ticks(scanOf('10.64.21.14'), 11))).toBeNull() // the draft is not done yet
+
+  // The PDU alone is monitoring, then the LTE router too: the LTE router comes first in the catalog.
+  // The sample scan has run to its end, so it has found a device of every model.
+  const scanned = skipDiscovery(startedSample())
+  const pduOnly = withProgress(scanned, PDU, progress('monitoring'))
+  expect(nextMergeable(pduOnly)).toBe(PDU)
+  const lteAndPdu = withProgress(pduOnly, LTE, progress('monitoring'))
+  expect(nextMergeable(lteAndPdu)).toBe(LTE)
+  // A model that has merged is skipped, and so the next one is offered.
+  expect(nextMergeable(mergeDraftPr(lteAndPdu, LTE))).toBe(PDU)
+})
+
+test('the Demo merges only models the current scan found', () => {
+  // The full sample scan has run to its end, and then long enough for every draft to be monitoring.
+  const full = ticks(skipDiscovery(startedSample()), 9)
+  expect(stagesOf(full)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+
+  // A narrower re-scan of 10.10.0.0/16 has run to its end. It leaves the drafts as they were, but the
+  // devices it found are of one new model only, so step 5 shows one card.
+  const rescan = skipDiscovery(startDiscovery(setTargetsText(full, '10.10.0.0/16')))
+  expect(rescan.discovery.status).toBe('done')
+  expect(rescan.drafts).toBe(full.drafts)
+  expect(newDeviceTypes(rescan).map((m) => m.id)).toEqual([PDU])
+
+  // The Demo offers that model, and then nothing is left to merge, although the other two are still
+  // monitoring and unmerged: this scan found no device of them, so they have no card to show a merge.
+  expect(nextMergeable(rescan)).toBe(PDU)
+  const merged = mergeDraftPr(rescan, PDU)
+  expect(isMerged(merged.drafts[PDU])).toBe(true)
+  expect(nextMergeable(merged)).toBeNull()
+  for (const id of [RUCKUS, LTE]) {
+    expect(merged.drafts[id].stage).toBe('monitoring')
+    expect(isMerged(merged.drafts[id])).toBe(false)
+  }
+})
+
+test('merging the next model again and again takes the three models in order, then none is left', () => {
+  let s = ticks(startedSample(), 60)
+  expect(stagesOf(s)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+
+  // A merge that changed nothing would leave the same model next for ever, so the loop has a cap and
+  // the test fails when it reaches it, instead of never ending.
+  const MOST_MERGES = 200
+  const order: DraftModelId[] = []
+  for (let id = nextMergeable(s); id !== null; id = nextMergeable(s)) {
+    if (order.length >= MOST_MERGES) {
+      throw new Error(`A model is still left to merge after ${MOST_MERGES} merges`)
+    }
+    order.push(id)
+    s = mergeDraftPr(s, id)
+  }
+
+  expect(order).toEqual([RUCKUS, LTE, PDU])
+  expect(nextMergeable(s)).toBeNull()
+  expect(DRAFT_MODELS.map((m) => s.drafts[m.id].merged)).toEqual([true, true, true])
+})
+
+// A merged draft's lines: the third says the pull request merged and the profile is a standard one
+// now, and the two above it are as they were.
+const mergedProgress = (stage: DraftStage): DraftProgress => ({ ...progress(stage), merged: true })
+
+test('a merged draft\'s lines end with the pull request merged and a standard profile', () => {
+  expect(draftStages(RUCKUS, mergedProgress('monitoring'))).toEqual([
+    { label: `${WALK} 84 OIDs answered`, status: 'done' },
+    { label: `${DRAFT} 41 OIDs picked`, status: 'done' },
+    { label: 'PR #482 merged · now a standard profile', status: 'done' },
+  ])
+
+  // Each model names its own pull request.
+  for (const { id, pr } of DRAFT_MODELS) {
+    const open = draftStages(id, progress('monitoring'))
+    const lines = draftStages(id, mergedProgress('monitoring'))
+    expect(lines.slice(0, 2)).toEqual(open.slice(0, 2))
+    expect(lines[2]).toEqual({ label: `PR #${pr} merged · now a standard profile`, status: 'done' })
+  }
+})
+
+test('the lines of a model that is not monitoring do not depend on its merged flag', () => {
+  // Only a model that is monitoring can merge, so a saved state with the flag set earlier is not
+  // taken for a merge: its pull request has not been opened.
+  for (const stage of ['waiting', 'walk', 'draft'] as const) {
+    expect(draftStages(RUCKUS, mergedProgress(stage))).toEqual(draftStages(RUCKUS, progress(stage)))
+  }
+})
+
+test('a merged flag saved at the draft stage leaves the third line pending, not merged', () => {
+  expect(draftStages(RUCKUS, mergedProgress('draft'))[2]).toEqual({
+    label: 'Monitor with the draft and open a pull request to the New Relic profile repo',
+    status: 'pending',
+  })
+  // The same flag counts once the model is monitoring, which is when its pull request is open.
+  expect(draftStages(RUCKUS, mergedProgress('monitoring'))[2].label).toContain('merged')
+})
+
+test('merging a model changes the third line of that model alone', () => {
+  const s = ticks(startedSample(), 60)
+  const after = mergeDraftPr(s, LTE)
+  const thirdLines = (state: NetworkAgentState) =>
+    DRAFT_MODELS.map(({ id }) => draftStages(id, state.drafts[id])[2].label)
+
+  expect(thirdLines(s)).toEqual([
+    'Monitoring now with the draft · PR #482 opened to the New Relic profile repo',
+    'Monitoring now with the draft · PR #483 opened to the New Relic profile repo',
+    'Monitoring now with the draft · PR #484 opened to the New Relic profile repo',
+  ])
+  expect(thirdLines(after)).toEqual([
+    'Monitoring now with the draft · PR #482 opened to the New Relic profile repo',
+    'PR #483 merged · now a standard profile',
+    'Monitoring now with the draft · PR #484 opened to the New Relic profile repo',
+  ])
 })

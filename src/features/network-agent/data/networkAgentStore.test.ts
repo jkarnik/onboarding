@@ -11,13 +11,14 @@ import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
 import { setMonitorMode, setPolling } from '../logic/devices'
-import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { foundDevices, profileNameOf, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { draftStages, mergeDraftPr } from '../logic/drafts'
 import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
-import { setProfilePolling } from '../logic/profiles'
+import { profileRows, setProfilePolling } from '../logic/profiles'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import type {
@@ -1348,6 +1349,42 @@ test('keeps the intervals the customer set through a reload', () => {
   expect(reloaded).not.toBe(saved)
   expect(reloaded.profiles.polling).toEqual({ 'ruckus-icx': 120, 'northlink-lte-200': 300 })
   expect(reloaded).toEqual(saved)
+})
+
+// The Demo menu merges the pull request of a draft that is monitoring. The merge is saved with the
+// model's progress, and every screen that shows the draft reads it from there.
+test('a merge survives a reload', () => {
+  const RUCKUS_DRAFT = 'ruckus-icx-8200-48pf'
+  const found = discovered()
+  updateState(() => ({
+    ...found,
+    drafts: { ...found.drafts, [RUCKUS_DRAFT]: { stage: 'monitoring', ticksInStage: 0, merged: false } },
+  }))
+  updateState((s) => mergeDraftPr(s, RUCKUS_DRAFT))
+  const merged = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the test above does.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(merged)
+  expect(reloaded.drafts[RUCKUS_DRAFT]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+  expect(reloaded.drafts['northlink-lte-200'].merged).toBe(false) // the other models are not merged
+  expect(reloaded).toEqual(merged)
+
+  // The merge reads as one on each screen: the lines of step 3 and step 5, the profile a device is
+  // listed with, and the Profiles row.
+  expect(draftStages(RUCKUS_DRAFT, reloaded.drafts[RUCKUS_DRAFT])[2].label).toBe(
+    'PR #482 merged · now a standard profile',
+  )
+  const device = foundDevices(reloaded).find(({ draftModelId }) => draftModelId === RUCKUS_DRAFT)
+  expect(device).toBeDefined()
+  expect(device && profileNameOf(device, reloaded.drafts)).toBe('RUCKUS ICX 8200-48PF')
+  expect(profileRows(reloaded).find((row) => row.id === RUCKUS_DRAFT)).toMatchObject({
+    name: 'RUCKUS ICX 8200-48PF', source: 'standard', sourceText: 'Standard', draftPr: null,
+    action: 'customize',
+  })
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
