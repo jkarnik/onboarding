@@ -1,7 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
+import type { ComponentProps } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import type { Location } from 'react-router-dom'
 import { updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -50,22 +52,46 @@ function setStage(id: DraftModelId, stage: DraftStage) {
   }))
 }
 
-// Says where the router is, so that a test can see whether a click moved it.
+// Says where the router is, so that a test can see whether a click moved it, and what the router
+// keeps with the address: the state of the history entry the customer is on, as text. "null" is an
+// entry with none.
 function Where() {
-  const { pathname, search } = useLocation()
-  return <p data-testid="where">{pathname + search}</p>
+  const { pathname, search, state } = useLocation()
+  return (
+    <>
+      <p data-testid="where">{pathname + search}</p>
+      <p data-testid="carried">{JSON.stringify(state)}</p>
+    </>
+  )
 }
 
 const where = () => screen.getByTestId('where').textContent
+const carried = () => screen.getByTestId('carried').textContent
 
-// The list on `at`, any address of the Network Agent, with a marker where the editor would be.
-function renderList(at = STEP_5) {
+// The editor's page, as far as these tests go: a marker, and a way back as the browser's Back button
+// leads.
+function EditorStandIn() {
+  const navigate = useNavigate()
+  return (
+    <>
+      <p>The editor</p>
+      <button type="button" onClick={() => navigate(-1)}>Back</button>
+    </>
+  )
+}
+
+// The list on `at`, any address of the Network Agent, or one with the state the router carries to it,
+// with a marker where the editor would be. `props` are the list's own, for the test that sets any.
+function renderList(
+  at: string | Partial<Location> = STEP_5,
+  props: ComponentProps<typeof UnrecognizedList> = {},
+) {
   return render(
     <MemoryRouter initialEntries={[at]}>
       <Where />
       <Routes>
-        <Route path="/network-agent/profiles/:profileId/edit" element={<p>The editor</p>} />
-        <Route path="*" element={<UnrecognizedList />} />
+        <Route path="/network-agent/profiles/:profileId/edit" element={<EditorStandIn />} />
+        <Route path="*" element={<UnrecognizedList {...props} />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -410,4 +436,75 @@ test('nothing to do with no model', () => {
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(screen.queryAllByRole('region')).toEqual([])
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
+})
+
+// The editor sends the customer back to step 5 with this in the router's state after a save.
+const SAVED = 'Saved to your account'
+const SAVED_ENTRY = { pathname: STEP_5, state: { notice: SAVED } }
+
+test('shows the saved notice above the list', () => {
+  discovered(ALL_MONITORING)
+  renderList(SAVED_ENTRY)
+
+  const saved = screen.getByRole('status')
+  expect(saved).toHaveTextContent(/^Saved to your account$/)
+  expect(saved).toHaveStyle({ color: 'var(--green)' })
+  // It comes before the notice about the drafts, and the cards after that.
+  expect(saved.compareDocumentPosition(screen.getByRole('note'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(saved.compareDocumentPosition(cardOf(RUCKUS_NAME))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+test('leaves the saved notice to its page when the page shows it itself', () => {
+  // The Profiles page: its table shows the notice from the router, so the list under it must not.
+  discovered(ALL_MONITORING)
+  renderList(SAVED_ENTRY, { showSavedNotice: false })
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
+  expect(screen.getByRole('note')).toBeInTheDocument() // the rest of the list is as it was
+})
+
+test('has no saved notice unless the router carries one as text', () => {
+  discovered(ALL_MONITORING)
+  const { unmount } = renderList()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  unmount()
+
+  renderList({ pathname: STEP_5, state: { notice: 42 } })
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('shows the saved notice with no model to list, too', () => {
+  // A demo that has found no device, so there is no card. The notice is about the save, not the list.
+  renderList(SAVED_ENTRY)
+
+  expect(screen.getByRole('status')).toHaveTextContent(/^Saved to your account$/)
+  expect(screen.getByText("Every device discovery found matched a profile. There's nothing to do here."))
+    .toBeInTheDocument()
+})
+
+test('the saved notice shows once: not after a reload, nor after the editor and Back', async () => {
+  const user = userEvent.setup()
+  discovered(ALL_MONITORING)
+  const { unmount } = renderList(SAVED_ENTRY)
+
+  // It shows, and the history entry no longer holds it. The address is as it was.
+  expect(screen.getByRole('status')).toHaveTextContent(/^Saved to your account$/)
+  expect(carried()).toBe('null')
+  expect(where()).toBe(STEP_5)
+  const entry = { pathname: STEP_5, state: JSON.parse(carried() as string) }
+
+  // The editor is a page of its own, so the list is gone from the page, and its notice with it. Back
+  // leads to the same entry, which no longer has the notice.
+  await user.click(within(cardOf(RUCKUS_NAME)).getByRole('button', { name: 'View draft' }))
+  expect(screen.getByText('The editor')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+  // A reload opens the page again at the entry as the router keeps it now: no notice there either.
+  unmount()
+  renderList(entry)
+  expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })

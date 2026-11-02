@@ -49,6 +49,10 @@ export function initialState(): NetworkAgentState {
     // Every profile is as it ships until the customer saves a change to it in the profile editor,
     // and polls every 60 seconds until they set another interval in the Profiles table.
     profiles: { customized: {}, polling: {} },
+    // Monitoring has not been started, so no collector has either.
+    golive: { started: false, collectors: {} },
+    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
     // has not happened yet, so it has found no devices and there is nothing to decide.
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },

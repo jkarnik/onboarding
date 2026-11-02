@@ -21,6 +21,7 @@ import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows, setProfilePolling } from '../logic/profiles'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
+import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState,
   NetworkAgentState, ReviewState, SavedSelection, ScheduledState,
@@ -37,7 +38,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, and scheduled discovery set to every 6 hours with nothing found', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, and scheduled discovery set to every 6 hours with nothing found', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -68,6 +69,8 @@ test('initialState is empty, on the install step, with every check pending, noth
       'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
     profiles: { customized: {}, polling: {} },
+    golive: { started: false, collectors: {} },
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
   })
 })
@@ -172,6 +175,8 @@ test('repairs a bad field without touching the good ones around it', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    golive: initialState().golive,
+    upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
   })
 })
@@ -270,8 +275,9 @@ const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
 
 // A save that is already valid has to come back as it went in. Between them these states hold
 // every preflight status, a machine of each status, both values of clockRechecked, step 2 both
-// empty and filled in, discovery idle, part of the way through and finished, and the drafts all
-// waiting, part of the way through and all monitoring.
+// empty and filled in, discovery idle, part of the way through and finished, the drafts all
+// waiting, part of the way through and all monitoring, monitoring not started and started, and an
+// upgrade not offered and one part of the way through.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     status: 'setup',
@@ -290,6 +296,8 @@ test('keeps valid saved state as it is', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    golive: initialState().golive,
+    upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
   }
   const clockWarning: NetworkAgentState = {
@@ -309,6 +317,8 @@ test('keeps valid saved state as it is', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    golive: initialState().golive,
+    upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
   }
   const rechecking: NetworkAgentState = {
@@ -332,8 +342,31 @@ test('keeps valid saved state as it is', () => {
     discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
     drafts: DRAFTS_MONITORING,
   }
+  const live: NetworkAgentState = {
+    ...finished,
+    status: 'live',
+    currentStep: 'go-live',
+    golive: {
+      started: true,
+      collectors: {
+        '10.10.0.0/21@nyc-netagent-01': 0,
+        '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01': 1,
+        '10.64.0.0/22@nyc-netagent-02': 2,
+      },
+    },
+  }
+  const upgrading: NetworkAgentState = {
+    ...live,
+    upgrade: {
+      offered: true,
+      queue: ['nyc-netagent-03'],
+      current: 'nyc-netagent-02',
+      ticks: 2,
+      done: ['nyc-netagent-01'],
+    },
+  }
 
-  for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished]) {
+  for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished, live, upgrading]) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
 })
@@ -1603,6 +1636,415 @@ test('the schedule and the decisions survive a reload', () => {
   expect(reloaded).not.toBe(saved)
   expect(reloaded.scheduled).toEqual({ schedule: 'daily', found: true, decisions: DECIDED })
   expect(reloaded).toEqual(saved)
+})
+
+// Step 6's choices: whether the customer pressed Start monitoring, and how far each collector that
+// has started has got, keyed by the collector's ranges and the machine it runs on. The two parts are
+// repaired on their own, and so is each collector. Nothing has started before the start, so the
+// collectors are kept only when it has.
+const goliveOf = (golive: unknown) => loadSaved(JSON.stringify({ golive })).golive
+const ONE_RANGE = '10.10.0.0/21@nyc-netagent-01'
+const TWO_RANGES = '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01'
+const NOT_STARTED = { started: false, collectors: {} }
+
+test('a save without golive loads as not started', () => {
+  const state = loadSaved('{"status":"setup"}')
+
+  expect(state.status).toBe('setup')
+  expect(state.golive).toEqual(NOT_STARTED)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads golive saved as %s as not started', (value) => {
+  const state = loadSaved(`{"status":"setup","golive":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.golive).toEqual(NOT_STARTED)
+})
+
+test('golive is repaired field by field', () => {
+  // A started that is not true or false is not started. Nothing has started then, so the collectors
+  // beside it go too (the next test), and the whole of it is the default.
+  for (const started of ['yes', 1, null, [], {}]) {
+    expect(goliveOf({ started, collectors: { [ONE_RANGE]: 1 } })).toEqual(NOT_STARTED)
+  }
+  // Collectors that are not a record are none, or missing, and the start beside them is kept.
+  for (const collectors of ['x', 5, true, null, [ONE_RANGE]]) {
+    expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {} })
+  }
+  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {} })
+})
+
+test('nothing has started before the start', () => {
+  const collectors = { [ONE_RANGE]: 1, [TWO_RANGES]: 2 }
+
+  expect(goliveOf({ started: false, collectors })).toEqual(NOT_STARTED)
+  expect(goliveOf({ collectors })).toEqual(NOT_STARTED) // the start is missing
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors })
+})
+
+// What loads is valid, so loading it again changes nothing. That holds when a save is not started
+// because its started was damaged, and not only when it said false.
+test.each<[string, unknown]>([
+  ['started as text, with collectors', { started: 'yes', collectors: { [ONE_RANGE]: 1 } }],
+  ['started false, with collectors', { started: false, collectors: { [ONE_RANGE]: 1 } }],
+  ['a collector past its last tick', { started: true, collectors: { [ONE_RANGE]: 9, bad: 1 } }],
+  ['collectors as text', { started: true, collectors: 'x' }],
+])('golive saved with %s loads the same when it is loaded again', (_what, golive) => {
+  const first = goliveOf(golive)
+
+  // What loads first is a whole go-live state, so the second load has something to be compared with.
+  expect(first).toEqual({ started: expect.any(Boolean), collectors: expect.any(Object) })
+  expect(goliveOf(first)).toEqual(first)
+})
+
+// Each collector is kept or dropped on its own. Its key is one or more ranges joined by commas, then
+// @ and the machine's name. Its ticks are a whole number from 0 up to the last, 2, where it stays.
+test('collector entries are checked', () => {
+  const state = goliveOf({
+    started: true,
+    collectors: {
+      [ONE_RANGE]: 0,
+      [TWO_RANGES]: 2,
+      'nyc-netagent-01': 1, // not shaped <ranges>@<machine>
+      '10.10.8.0/21@nyc-netagent-02': -1,
+      '10.10.16.0/21@nyc-netagent-02': 1.5,
+      '10.64.0.0/22@nyc-netagent-02': '2',
+      '10.64.4.0/22@nyc-netagent-02': 9,
+    },
+  })
+
+  expect(state).toEqual({
+    started: true,
+    collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': 2 },
+  })
+})
+
+test.each([0, 1, 2])('keeps a collector saved with %i ticks', (ticks) => {
+  const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
+
+  expect(state.collectors).toEqual({ [ONE_RANGE]: ticks })
+})
+
+test.each([3, 9, 99, Number.MAX_SAFE_INTEGER])('a collector saved with %i ticks has 2, the last', (ticks) => {
+  const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
+
+  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
+})
+
+// The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
+// neither would reach the normalizer.
+test.each<[string, string]>([
+  ['a negative number', '-1'],
+  ['a fraction', '1.5'],
+  ['text', '"2"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[2]'],
+  ['an object', '{"ticks":2}'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('a collector saved with ticks as %s is dropped, and the one beside it is kept', (_what, ticks) => {
+  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":${ticks},"${TWO_RANGES}":1}}}`
+
+  expect(loadSaved(saved).golive).toEqual({ started: true, collectors: { [TWO_RANGES]: 1 } })
+})
+
+test('a collector saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
+  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":-0}}}` // JSON.parse keeps the sign
+  const ticks = loadSaved(saved).golive.collectors[ONE_RANGE]
+
+  expect(Object.is(ticks, 0)).toBe(true)
+})
+
+test.each<[string, string]>([
+  ['no machine', '10.10.0.0/21'],
+  ['no ranges', '@nyc-netagent-01'],
+  ['an empty machine name', '10.10.0.0/21@'],
+  ['a range with no prefix length', '10.10.0.0@nyc-netagent-01'],
+  ['a range that is not an address', 'banana/21@nyc-netagent-01'],
+  ['a comma with no range after it', '10.10.0.0/21,@nyc-netagent-01'],
+  ['a space in the machine name', '10.10.0.0/21@nyc netagent'],
+  ['a second @', '10.10.0.0/21@nyc@netagent'],
+  ['a line break at the end', '10.10.0.0/21@nyc-netagent-01\n'],
+  ['only a machine name', 'nyc-netagent-01'],
+  ['nothing at all', ''],
+])('a collector with %s as its key is dropped, and the one beside it is kept', (_what, key) => {
+  const state = goliveOf({ started: true, collectors: { [key]: 1, [ONE_RANGE]: 2 } })
+
+  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
+})
+
+test('keeps a collector with several ranges in its key, and a machine name with dots and dashes', () => {
+  const collectors = {
+    '10.10.24.0/22,10.64.60.0/24,10.200.0.0/16@nyc-netagent-01': 1,
+    '10.64.0.0/22@nyc_netagent.02-b': 0,
+  }
+
+  expect(goliveOf({ started: true, collectors }).collectors).toEqual(collectors)
+})
+
+test('keeps only the fields and the collector keys that are known', () => {
+  // Written as text, because an object literal would take "__proto__" for its parent.
+  const state = loadSaved(
+    `{"golive":{"started":true,"extra":1,"collectors":{"__proto__":2,"constructor":1,"${ONE_RANGE}":1}}}`,
+  )
+
+  expect(state.golive).toEqual({ started: true, collectors: { [ONE_RANGE]: 1 } })
+  expect(Object.getPrototypeOf(state.golive.collectors)).toBe(Object.prototype)
+})
+
+test('keeps the go-live state through a reload', () => {
+  const golive = { started: true, collectors: { [ONE_RANGE]: 1, [TWO_RANGES]: 2 } }
+  updateState((s) => ({ ...s, status: 'live', golive }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.golive).toEqual(golive)
+  expect(reloaded).toEqual(saved)
+})
+
+test('Reset empties it: monitoring is not started and no collector has started', () => {
+  updateState((s) => ({ ...s, golive: { started: true, collectors: { [ONE_RANGE]: 2 } } }))
+  expect(getState().golive.started).toBe(true)
+
+  resetNetworkAgent()
+
+  expect(getState().golive).toEqual(NOT_STARTED)
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// The rolling upgrade (step 7): whether the presenter offered the new version, and how far the
+// upgrade has come, by machine name. The five fields are repaired on their own, and so is each name
+// in the two lists. A name is in one place only (done, being upgraded or waiting), and nothing is
+// under way before the offer.
+const upgradeOf = (upgrade: unknown) => loadSaved(JSON.stringify({ upgrade })).upgrade
+const NYC_01 = 'nyc-netagent-01'
+const NYC_02 = 'nyc-netagent-02'
+const NYC_03 = 'nyc-netagent-03'
+const NYC_04 = 'nyc-netagent-04'
+const NOT_OFFERED = { offered: false, queue: [], current: null, ticks: 0, done: [] }
+
+test('a save without upgrade loads as not offered', () => {
+  const state = loadSaved('{"status":"setup"}')
+
+  expect(state.status).toBe('setup')
+  expect(state.upgrade).toEqual(NOT_OFFERED)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads upgrade saved as %s as not offered', (value) => {
+  const state = loadSaved(`{"status":"setup","upgrade":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.upgrade).toEqual(NOT_OFFERED)
+})
+
+test('a save with an upgrade under way keeps it whole', () => {
+  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01] }
+
+  expect(upgradeOf(upgrade)).toEqual(upgrade)
+})
+
+// Each field is repaired on its own, so a field that is damaged does not cost the good ones beside
+// it. Every test below damages one field of an upgrade that is under way.
+const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
+
+// The offer is repaired first, and nothing is under way before it, so the machine being upgraded and
+// the ones waiting go with an offer that is damaged, as they do with one that says false. What is
+// done stays, as it does for false (below).
+test.each(['yes', 1, null, [], {}])('upgrade saved with offered as %j is not offered', (offered) => {
+  expect(upgradeOf({ ...UNDER_WAY, offered })).toEqual({ ...NOT_OFFERED, done: [NYC_01] })
+})
+
+test.each(['x', 5, true, null, {}])('upgrade saved with queue as %j has nobody waiting', (queue) => {
+  expect(upgradeOf({ ...UNDER_WAY, queue })).toEqual({ ...UNDER_WAY, queue: [] })
+})
+
+test.each(['x', 5, true, null, {}])('upgrade saved with done as %j has none done', (done) => {
+  expect(upgradeOf({ ...UNDER_WAY, done })).toEqual({ ...UNDER_WAY, done: [] })
+})
+
+// Nobody is being upgraded then, so there are no ticks to count either.
+test.each([7, '', true, null, [], {}])('upgrade saved with current as %j has nobody upgrading', (current) => {
+  expect(upgradeOf({ ...UNDER_WAY, current })).toEqual({ ...UNDER_WAY, current: null, ticks: 0 })
+})
+
+// The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
+// neither would reach the normalizer.
+test.each<[string, string]>([
+  ['a negative number', '-1'],
+  ['a fraction', '1.5'],
+  ['text', '"2"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[2]'],
+  ['an object', '{"ticks":2}'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('upgrade saved with ticks as %s has 0 ticks, and the rest is kept', (_what, ticks) => {
+  const saved = `{"upgrade":{"offered":true,"queue":["${NYC_03}"],"current":"${NYC_02}","ticks":${ticks},"done":["${NYC_01}"]}}`
+
+  expect(loadSaved(saved).upgrade).toEqual({ ...UNDER_WAY, ticks: 0 })
+})
+
+test('a field that is missing takes its default, and the others are kept', () => {
+  expect(upgradeOf({ offered: true })).toEqual({ ...NOT_OFFERED, offered: true })
+  expect(upgradeOf({ offered: true, done: [NYC_01] })).toEqual({
+    ...NOT_OFFERED, offered: true, done: [NYC_01],
+  })
+  expect(upgradeOf({ offered: true, current: NYC_02 })).toEqual({
+    ...NOT_OFFERED, offered: true, current: NYC_02,
+  })
+})
+
+// Each name in the two lists is kept or dropped on its own. A name is text that is not empty. Any
+// other entry is dropped and the good names around it are kept, in their order. A name listed twice
+// is kept once, where it first is. The lists hold names, not machines: whether a joined machine has
+// that name is for the logic to ask, which skips a name it does not know.
+const LISTS = ['queue', 'done'] as const
+
+test.each(LISTS)('entries of %s that are not names are dropped, and the names are kept', (list) => {
+  const entries = [NYC_02, 7, '', null, NYC_03, [], {}, true, NYC_04]
+
+  expect(upgradeOf({ offered: true, [list]: entries })[list]).toEqual([NYC_02, NYC_03, NYC_04])
+})
+
+test.each(LISTS)('a name listed twice in %s is kept once, where it first is', (list) => {
+  const entries = [NYC_03, NYC_02, NYC_03, NYC_04, NYC_02]
+
+  expect(upgradeOf({ offered: true, [list]: entries })[list]).toEqual([NYC_03, NYC_02, NYC_04])
+})
+
+// A name is in one place only. Done comes first: a machine on the new version is not upgraded again,
+// so it leaves the queue and is not the one upgrading, and with nobody upgrading there are no ticks.
+// Then the one upgrading: it is not also waiting.
+test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+  [
+    'in done and in the queue is only in done',
+    { queue: [NYC_01, NYC_03], current: null, ticks: 0, done: [NYC_01] },
+    { queue: [NYC_03], current: null, ticks: 0, done: [NYC_01] },
+  ],
+  [
+    'in done and upgrading is only in done, and its ticks go',
+    { queue: [NYC_03], current: NYC_01, ticks: 2, done: [NYC_01] },
+    { queue: [NYC_03], current: null, ticks: 0, done: [NYC_01] },
+  ],
+  [
+    'upgrading and in the queue is only upgrading, and its ticks stay',
+    { queue: [NYC_03, NYC_02, NYC_04], current: NYC_02, ticks: 1, done: [] },
+    { queue: [NYC_03, NYC_04], current: NYC_02, ticks: 1, done: [] },
+  ],
+  [
+    'in all three places is only in done',
+    { queue: [NYC_01, NYC_03], current: NYC_01, ticks: 3, done: [NYC_01] },
+    { queue: [NYC_03], current: null, ticks: 0, done: [NYC_01] },
+  ],
+])('a name %s', (_what, saved, expected) => {
+  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected })
+})
+
+// The version every machine runs, the version on offer, and how many ticks one machine takes to
+// upgrade. The last is why the ticks saved here stop at 3.
+test('machines run 2.4.0, the offer is 2.4.1, and one machine takes 4 ticks to upgrade', () => {
+  expect([AGENT_VERSION, UPGRADE_VERSION, UPGRADE_TICKS]).toEqual(['2.4.0', '2.4.1', 4])
+})
+
+// The ticks of the machine being upgraded go from 0 up to 3. At the fourth tick (UPGRADE_TICKS) it
+// is done and leaves, so no saved state holds 4. A count that is too high is taken as the last, and
+// with nobody upgrading there is nothing to count.
+test.each([0, 1, 2, 3])('keeps an upgrade saved with %i ticks', (ticks) => {
+  expect(upgradeOf({ ...UNDER_WAY, ticks }).ticks).toBe(ticks)
+})
+
+test.each([4, 9, 99, Number.MAX_SAFE_INTEGER])('an upgrade saved with %i ticks has 3, the last', (ticks) => {
+  expect(upgradeOf({ ...UNDER_WAY, ticks })).toEqual({ ...UNDER_WAY, ticks: 3 })
+})
+
+test.each([1, 3, 9])('an upgrade with nobody upgrading and %i ticks has none', (ticks) => {
+  expect(upgradeOf({ ...UNDER_WAY, current: null, ticks })).toEqual({ ...UNDER_WAY, current: null, ticks: 0 })
+})
+
+test('an upgrade saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
+  const saved = `{"upgrade":{"offered":true,"current":"${NYC_02}","ticks":-0}}` // JSON.parse keeps the sign
+  const { ticks } = loadSaved(saved).upgrade
+
+  expect(Object.is(ticks, 0)).toBe(true)
+})
+
+// Nothing is under way before the offer: nobody is waiting or upgrading and there are no ticks.
+// What is done is kept. A save that says nothing about the offer is not offered.
+test.each<[string, Record<string, unknown>]>([
+  ['offered false', { offered: false }],
+  ['no offered at all', {}],
+])('with %s, nobody is waiting or upgrading, and done is kept', (_what, offer) => {
+  const saved = { ...offer, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
+
+  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01] })
+})
+
+// What loads is valid, so loading it again changes nothing. That holds when a save is not offered
+// because its offer was damaged, and not only when it said false.
+test.each<[string, unknown]>([
+  ['offered as text, with an upgrade under way', { ...UNDER_WAY, offered: 'yes' }],
+  ['offered false, with an upgrade under way', { ...UNDER_WAY, offered: false }],
+  [
+    'a machine in all three places',
+    { ...UNDER_WAY, queue: [NYC_01, NYC_02], current: NYC_01, done: [NYC_01] },
+  ],
+  ['ticks past the last', { ...UNDER_WAY, ticks: 9 }],
+  ['ticks and nobody upgrading', { ...UNDER_WAY, current: null }],
+  ['names that are not names', { ...UNDER_WAY, queue: [NYC_03, 7, '', NYC_03], done: [null, NYC_01] }],
+  ['queue as text', { ...UNDER_WAY, queue: 'x' }],
+])('upgrade saved with %s loads the same when it is loaded again', (_what, upgrade) => {
+  const first = upgradeOf(upgrade)
+
+  // What loads first is a whole upgrade state, so the second load has something to be compared with.
+  expect(Object.keys(first).sort()).toEqual(['current', 'done', 'offered', 'queue', 'ticks'])
+  expect(upgradeOf(first)).toEqual(first)
+})
+
+test('keeps only the fields that are known, and a name like __proto__ is just a name', () => {
+  // Written as text, because an object literal would take "__proto__" for its parent. The names
+  // are ones a plain object already has, which a list that tracked names in one would take as seen.
+  const state = loadSaved(
+    '{"upgrade":{"offered":true,"extra":1,"queue":["__proto__","constructor","toString","constructor"],' +
+      '"current":"valueOf","done":["hasOwnProperty"]}}',
+  )
+
+  expect(state.upgrade).toEqual({
+    offered: true, queue: ['__proto__', 'constructor', 'toString'], current: 'valueOf', ticks: 0,
+    done: ['hasOwnProperty'],
+  })
+})
+
+test('keeps the upgrade through a reload', () => {
+  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01] }
+  updateState((s) => ({ ...s, upgrade }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.upgrade).toEqual(upgrade)
+  expect(reloaded).toEqual(saved)
+})
+
+test('Reset empties it: nothing is offered and nobody is waiting, upgrading or done', () => {
+  const upgrade = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01] }
+  updateState((s) => ({ ...s, upgrade }))
+  expect(getState().upgrade.offered).toBe(true)
+
+  resetNetworkAgent()
+
+  expect(getState().upgrade).toEqual(NOT_OFFERED)
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2

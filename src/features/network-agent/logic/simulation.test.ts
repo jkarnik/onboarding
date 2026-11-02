@@ -2,7 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
-import { startDiscovery } from './discovery'
+import { skipDiscovery, startDiscovery } from './discovery'
+import { collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
 import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
@@ -46,5 +47,31 @@ test('advance settles once everything is done', () => {
 
   // With nothing left to tick, the same object comes back, so the store skips the write that the
   // ticker would otherwise make every 500 ms for as long as the app is open.
+  expect(advance(s)).toBe(s)
+})
+
+test('advance brings the collectors up along with everything else that ticks', () => {
+  // Discovery is done, so monitoring can start while the drafts still have ticks to make.
+  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const started = startMonitoring(skipDiscovery(startDiscovery(sample)))
+  expect(Object.values(started.golive.collectors)).toEqual([0, 0, 0])
+  expect(started.drafts['ruckus-icx-8200-48pf'].stage).toBe('waiting')
+
+  // One tick of the chain is a tick of the go-live part too, and of the drafts, which come before
+  // it.
+  const one = advance(started)
+  expect(Object.values(one.golive.collectors)).toEqual([1, 1, 1])
+  expect(one.drafts['ruckus-icx-8200-48pf'].stage).not.toBe('waiting')
+
+  // Run on until a tick changes nothing. The drafts have finished, and the three collectors on the
+  // first machine are running. The cap is for a chain that never settles, which fails the test.
+  let s = one
+  for (let i = 0; i < 500; i++) {
+    const next = advance(s)
+    if (next === s) break
+    s = next
+  }
+  expect(DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').every(({ id }) => s.drafts[id].stage === 'monitoring')).toBe(true)
+  expect(Object.values(collectorStatuses(s)).slice(0, 3)).toEqual(['running', 'running', 'running'])
   expect(advance(s)).toBe(s)
 })

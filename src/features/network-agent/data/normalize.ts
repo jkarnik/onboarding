@@ -2,12 +2,14 @@ import { isSetupStepKey, stepIndex } from '../logic/setup'
 import type { AgentStatus, NetworkAgentState } from '../types'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
+import { normalizeGoLive } from './normalizeGoLive'
 import { isOneOf } from './normalizeHelpers'
 import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
 import { normalizeProfiles } from './normalizeProfiles'
 import { normalizeReview } from './normalizeReview'
 import { normalizeScheduled } from './normalizeScheduled'
+import { normalizeUpgrade } from './normalizeUpgrade'
 
 // Repairs saved Network Agent state when it loads.
 //
@@ -20,12 +22,13 @@ import { normalizeScheduled } from './normalizeScheduled'
 // Each slice of the state has a file of its own with its own `normalizeX`, which
 // `normalizeNetworkAgent` calls: normalizeInstall.ts for the machines and the install step,
 // normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for step 4,
-// normalizeDrafts.ts for the profiles drafted for step 5, normalizeProfiles.ts for the profiles
-// the customer has changed in the profile editor and normalizeScheduled.ts for the schedule of
-// scheduled discovery and the devices it found. A later slice adds its own file the same way, and
-// the checks the slices share are in normalizeHelpers.ts. A slice whose shape changes updates
-// its normalizer in the same commit, so a save from before the change still loads, with defaults
-// where it needs them.
+// normalizeDrafts.ts for the profiles drafted for step 5, normalizeProfiles.ts for the profiles the
+// customer has changed in the profile editor, normalizeGoLive.ts for step 6, whether monitoring has
+// started, normalizeUpgrade.ts for step 7, how far a rolling upgrade has come, and
+// normalizeScheduled.ts for the schedule of scheduled discovery and the devices it found. A later
+// slice adds its own file the same way, and the checks the slices share are in normalizeHelpers.ts.
+// A slice whose shape changes updates its normalizer in the same commit, so a save from before the
+// change still loads, with defaults where it needs them.
 //
 // A rule that spans slices, for example "a saved step past step 2 needs a discovery snapshot",
 // can't be checked by one slice's normalizer, because each only sees its own slice. Such a rule
@@ -85,6 +88,8 @@ export function normalizeNetworkAgent(
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),
+    golive: normalizeGoLive(saved.golive, initial.golive),
+    upgrade: normalizeUpgrade(saved.upgrade, initial.upgrade),
     scheduled: normalizeScheduled(saved.scheduled, initial.scheduled),
   }
   return stopAtStep2WithoutSnapshot(repaired)

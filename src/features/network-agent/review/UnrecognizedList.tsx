@@ -5,6 +5,7 @@ import { useNetworkAgent } from '../data/networkAgentStore'
 import type { DraftLineStatus, DraftStageLine } from '../logic/drafts'
 import { noticeText, unrecognizedCards } from '../logic/unrecognized'
 import type { UnrecognizedCard } from '../logic/unrecognized'
+import { useRoutedNotice } from './useRoutedNotice'
 
 const NOTHING_TO_DO = "Every device discovery found matched a profile. There's nothing to do here."
 
@@ -25,6 +26,10 @@ const NOTICE: CSSProperties = {
 }
 
 const NOTICE_PART: CSSProperties = { margin: 0 }
+
+// "Saved to your account", over the list when the editor has just saved: a line of green words, the
+// same as the Profiles tab shows it (see ProfilesTab.tsx).
+const SAVED: CSSProperties = { margin: '0 0 12px', color: 'var(--green)' }
 
 const NOTHING: CSSProperties = { margin: 0, color: 'var(--muted)' }
 
@@ -129,11 +134,15 @@ function ModelCard({ card, onView }: { card: Readonly<UnrecognizedCard>; onView:
 // own lines say what is happening. With no model it says there is nothing to do and has no notice,
 // because nothing was built. A card's button opens the model's profile in the editor once the draft
 // is built, and sends the customer back to the page they were on, with its query, when they leave it.
-export function UnrecognizedList() {
+// The editor sends them back with a notice after a save ("Saved to your account"), which the list
+// shows once at the very top, with a model to list or without (see useRoutedNotice). A page that
+// shows that notice itself turns the list's off with `showSavedNotice={false}`, so the customer sees
+// it once: the Profiles page does, as its table above the list shows it.
+export function UnrecognizedList({ showSavedNotice = true }: { showSavedNotice?: boolean }) {
   const cards = unrecognizedCards(useNetworkAgent())
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
-  if (cards.length === 0) return <p style={NOTHING}>{NOTHING_TO_DO}</p>
+  const [saved] = useRoutedNotice()
   const notice = noticeText(cards)
 
   const view = (id: string) =>
@@ -141,15 +150,22 @@ export function UnrecognizedList() {
 
   return (
     <div>
-      {notice !== null && (
-        <div role="note" style={NOTICE}>
-          <p style={NOTICE_PART}>{notice.first}</p>
-          <p style={NOTICE_PART}>{notice.second}</p>
-        </div>
+      {showSavedNotice && saved !== null && <p role="status" style={SAVED}>{saved}</p>}
+      {cards.length === 0 ? (
+        <p style={NOTHING}>{NOTHING_TO_DO}</p>
+      ) : (
+        <>
+          {notice !== null && (
+            <div role="note" style={NOTICE}>
+              <p style={NOTICE_PART}>{notice.first}</p>
+              <p style={NOTICE_PART}>{notice.second}</p>
+            </div>
+          )}
+          <div style={CARDS}>
+            {cards.map((card) => <ModelCard key={card.id} card={card} onView={() => view(card.id)} />)}
+          </div>
+        </>
       )}
-      <div style={CARDS}>
-        {cards.map((card) => <ModelCard key={card.id} card={card} onView={() => view(card.id)} />)}
-      </div>
     </div>
   )
 }
