@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
@@ -11,6 +11,7 @@ import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { setProfilePolling } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
+import { advance } from '../logic/simulation'
 import type { CustomizedProfile } from '../types'
 import { ProfilesTab } from './ProfilesTab'
 
@@ -22,14 +23,22 @@ const RUCKUS_NAME = 'Ruckus ICX switches'
 const LTE_NAME = 'Northlink LTE-200 (draft)'
 const REVIEW = '/network-agent/setup/review?tab=profiles'
 
+// The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
+// this many, every model discovery found is monitoring with its draft, and the draft's pull request
+// is open.
+const ALL_MONITORING = 9
+
 // A demo with the presenter's sample in step 2 and discovery run to the end, so all 9,870 devices
-// are found, and with them the 31 profiles in use.
-function discovered() {
+// are found, and with them the 31 profiles in use. Then `ticks` ticks of the ticker. With none, the
+// three drafts have not started, and their rows say they are being built. After ALL_MONITORING they
+// exist, and each row names its pull request and has View draft.
+function discovered(ticks = 0) {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   updateState(skipDiscovery)
+  for (let i = 0; i < ticks; i++) updateState(advance)
 }
 
 // A new scan of only these targets, run to the end, in place of the one before: the customer goes
@@ -152,8 +161,40 @@ test('a profile used by one device', () => {
   expect(within(usedBy).getByText('ICX 7150-48P')).toBeInTheDocument()
 })
 
-test('a draft row names its pull request and has View draft', () => {
+// The rows of the three drafts, as the table names them.
+const DRAFT_NAMES = ['RUCKUS ICX 8200-48PF (draft)', LTE_NAME, 'Voltrix PDU-24 (draft)']
+
+// Checks that every draft row is a draft being built: its Source column says so, with no pull
+// request, and its last column has no button, not View draft nor Reset.
+function expectBeingBuilt() {
+  for (const name of DRAFT_NAMES) {
+    const [, , , , source, actions] = cellsOf(rowOf(name))
+    expect(source).toHaveTextContent(/^Draft · being built$/)
+    expect(within(actions).queryAllByRole('button')).toHaveLength(0)
+  }
+}
+
+test('a draft row reads "Draft · being built" and has no button until its draft exists', () => {
   discovered()
+  renderAt()
+
+  // Discovery found the devices, but no draft has started: there is no pull request to name and no
+  // draft to open yet.
+  expectBeingBuilt()
+
+  // A tick short of the end of the walks and the drafting, the drafts are still not there.
+  for (let i = 0; i < ALL_MONITORING - 1; i++) act(() => updateState(advance))
+  expectBeingBuilt()
+
+  // The last tick builds the drafts: the row names its pull request and has View draft.
+  act(() => updateState(advance))
+  const [, , , , source, actions] = cellsOf(rowOf(LTE_NAME))
+  expect(source).toHaveTextContent(/^Draft · PR #483 open · your account$/)
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['View draft'])
+})
+
+test('a draft row names its pull request and has View draft', () => {
+  discovered(ALL_MONITORING)
   renderAt()
 
   const [profile, usedBy, metrics, , source, actions] = cellsOf(rowOf(LTE_NAME))
@@ -168,7 +209,7 @@ test('a draft row names its pull request and has View draft', () => {
 })
 
 test('only the profiles the editor opens have a button, and none has Reset yet', () => {
-  discovered()
+  discovered(ALL_MONITORING)
   renderAt()
 
   // Ruckus ICX switches and the three drafts open in the editor: the other 27 rows have no action.
@@ -230,7 +271,7 @@ test("sets a profile's interval from the table", async () => {
 
 test("sets a draft's interval from the table", async () => {
   const user = userEvent.setup()
-  discovered()
+  discovered(ALL_MONITORING)
   renderAt()
 
   await user.selectOptions(pollingOf(LTE_NAME), '300 s')
@@ -262,7 +303,7 @@ test.each(PAGES)('Customize opens the editor, and Back leads to the tab it was o
 
 test('View draft on a draft row opens it in the editor', async () => {
   const user = userEvent.setup()
-  discovered()
+  discovered(ALL_MONITORING)
   renderAt()
 
   await user.click(within(rowOf(LTE_NAME)).getByRole('button', { name: 'View draft' }))
@@ -272,7 +313,7 @@ test('View draft on a draft row opens it in the editor', async () => {
 })
 
 test('a button says which profile it is for, as every row has the same words', () => {
-  discovered()
+  discovered(ALL_MONITORING)
   renderAt()
 
   const customize = within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Customize' })
@@ -333,7 +374,7 @@ test('Reset also gives the interval back to 60 s', async () => {
 
 test('resets a Customized draft to its draft', async () => {
   const user = userEvent.setup()
-  discovered()
+  discovered(ALL_MONITORING)
   const lte = DRAFT_MODELS[1]
   updateState((s) => saveCustomizedProfile(s, LTE, customizedOf(lte.metrics + 5, 5)))
   renderAt()
