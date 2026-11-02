@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Tabs } from '../../../components/ui/Tabs'
+import { VISUALLY_HIDDEN } from '../../../components/ui/visuallyHidden'
 
 // The tabs there can be, which are also the words that `?tab=` takes.
 export type ReviewTabId = 'devices' | 'profiles' | 'flow'
@@ -13,13 +14,9 @@ export interface ReviewTab {
   show?: boolean
 }
 
-// A heading that takes no room and shows nothing, but is still read out. It hides the way TextArea's
-// hidden label does, which is private to that file. `clip` is written with commas: browsers take
-// that and the space-separated form alike, and jsdom, which the tests run in, drops the second.
-const VISUALLY_HIDDEN: CSSProperties = {
-  position: 'absolute', width: 1, height: 1, margin: -1, padding: 0, border: 0, overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
-}
+// A panel is positioned, so that its heading, which is placed absolutely (see VISUALLY_HIDDEN),
+// stays inside the panel and out of the page's scroll.
+const PANEL: CSSProperties = { position: 'relative' }
 
 // The row of tabs and the panels under it that setup step 4 and the Devices page share. The caller
 // lists the tabs and gives each its panel, keyed by the tab's id; `idPrefix` ("review", "devices")
@@ -80,6 +77,7 @@ export function ReviewTabs({
           aria-labelledby={`tab-${keyOf(t.id)}`}
           hidden={t.id !== open?.id}
           tabIndex={0}
+          style={PANEL}
         >
           <h2 style={VISUALLY_HIDDEN}>{t.label}</h2>
           {panels[t.id]}

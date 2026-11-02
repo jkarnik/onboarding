@@ -51,3 +51,18 @@ test('a hidden label is out of sight but still names the list', () => {
   // A list without a visible label sits in a row of a table or a toolbar: no room under it.
   expect((container.firstChild as HTMLElement).style.marginBottom).toBe('0px')
 })
+
+test('a hidden label stays inside its field', () => {
+  render(
+    <Select label="Polling interval for Ruckus ICX switches" value="60" onChange={() => {}} options={OPTIONS} hideLabel />,
+  )
+
+  // The hidden words are placed with `position: absolute`. With nothing positioned around them they
+  // are placed against the whole page, and a long table of them makes the page itself scroll. The label
+  // that holds them is positioned, which keeps them inside it.
+  const words = screen.getByText('Polling interval for Ruckus ICX switches')
+  expect(words).toHaveStyle({ position: 'absolute' })
+  expect(words.closest('label')).toHaveStyle({ position: 'relative' })
+  // And the list is still found by that label.
+  expect(screen.getByLabelText('Polling interval for Ruckus ICX switches').tagName).toBe('SELECT')
+})
