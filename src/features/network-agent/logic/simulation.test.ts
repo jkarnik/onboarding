@@ -26,11 +26,12 @@ test('advance is a no-op when idle and ticks the install otherwise', () => {
 })
 
 // Everything that takes time has finished: the preflight has its results, discovery is done and
-// every model's draft is monitoring.
+// the draft of every model it finds is monitoring. The Linkwave is found by a scheduled discovery
+// and not by this one, so it keeps waiting and holds nothing up.
 const settled = (s: NetworkAgentState): boolean =>
   preflightDone(s) &&
   s.discovery.status === 'done' &&
-  DRAFT_MODELS.every(({ id }) => s.drafts[id].stage === 'monitoring')
+  DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').every(({ id }) => s.drafts[id].stage === 'monitoring')
 
 test('advance settles once everything is done', () => {
   // A connected agent and the sample in step 2, with discovery started: the install, discovery and

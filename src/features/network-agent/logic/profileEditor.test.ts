@@ -88,7 +88,7 @@ test('reopens a Customized profile', () => {
 })
 
 test('opens each draft with its sysObjectID', () => {
-  expect(DRAFT_MODELS).toHaveLength(3)
+  expect(DRAFT_MODELS).toHaveLength(4)
   for (const model of DRAFT_MODELS) {
     expect(editorTargetFor(initialState(), model.id)).toEqual({
       profileId: model.id,
@@ -106,6 +106,11 @@ test('opens each draft with its sysObjectID', () => {
     name: 'Northlink LTE-200',
     detail: 'sysObjectID: 1.3.6.1.4.1.65001.1.200',
     sysObjectId: '1.3.6.1.4.1.65001.1.200',
+  })
+  expect(editorTargetFor(initialState(), 'linkwave-ax3000')?.device).toEqual({
+    name: 'Linkwave AX3000',
+    detail: 'sysObjectID: 1.3.6.1.4.1.65003.1.3000',
+    sysObjectId: '1.3.6.1.4.1.65003.1.3000',
   })
 })
 

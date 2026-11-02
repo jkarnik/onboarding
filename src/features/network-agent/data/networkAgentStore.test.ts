@@ -64,6 +64,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
       'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
+      'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
     profiles: { customized: {}, polling: {} },
   })
@@ -247,17 +248,21 @@ const SNAPSHOT: DiscoverySnapshot = {
   syslog: true,
 }
 
-// The three models part of the way through the pipeline: one still waiting, one drafting, and one
-// monitoring with its pull request merged. And the three models once all of them are monitoring.
+// The three models the first discovery finds, part of the way through the pipeline: one still
+// waiting, one drafting, and one monitoring with its pull request merged. And the three models once
+// all of them are monitoring. The fourth model, the Linkwave, is found only by scheduled discovery, so
+// it is waiting in both.
 const DRAFTS_MIDWAY: NetworkAgentState['drafts'] = {
   'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
   'northlink-lte-200': { stage: 'draft', ticksInStage: 2, merged: false },
   'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: true },
+  'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
 }
 const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
   'ruckus-icx-8200-48pf': { stage: 'monitoring', ticksInStage: 0, merged: false },
   'northlink-lte-200': { stage: 'monitoring', ticksInStage: 0, merged: false },
   'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
 }
 
 // A save that is already valid has to come back as it went in. Between them these states hold
@@ -635,7 +640,7 @@ test('a running discovery one tick short of its total stays running', () => {
 })
 
 // Step 5's pipeline: where each model with no profile is. Each model is repaired on its own, field
-// by field, so one that is damaged costs the other two nothing.
+// by field, so one that is damaged costs the others nothing.
 const draftsOf = (drafts: unknown) => loadSaved(JSON.stringify({ drafts })).drafts
 const LTE_ID = 'northlink-lte-200'
 
@@ -722,6 +727,32 @@ test('keeps only the models and the fields that are known', () => {
 
   expect(Object.keys(drafts).sort()).toEqual(Object.keys(initialState().drafts).sort())
   expect(drafts[LTE_ID]).toEqual({ stage: 'walk', ticksInStage: 1, merged: false })
+})
+
+// A demo saved before the Linkwave AX3000 model was added has three models in its drafts. The fourth
+// loads as waiting, as every model does before discovery finds a device of it, and the three are kept.
+test('a save made with three draft models loads the Linkwave as waiting and keeps the three', () => {
+  const saved = {
+    'ruckus-icx-8200-48pf': { stage: 'monitoring', ticksInStage: 0, merged: true },
+    [LTE_ID]: { stage: 'draft', ticksInStage: 2, merged: false },
+    'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  }
+  const drafts = draftsOf(saved)
+
+  expect(drafts).toEqual({ ...saved, 'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false } })
+  expect(Object.keys(drafts).sort()).toEqual(
+    ['linkwave-ax3000', 'northlink-lte-200', 'ruckus-icx-8200-48pf', 'voltrix-pdu-24'],
+  )
+})
+
+test('the Linkwave is repaired on its own like the other models', () => {
+  const stage = (value: unknown) => draftsOf({ 'linkwave-ax3000': value })['linkwave-ax3000']
+
+  expect(stage({ stage: 'walk', ticksInStage: 2, merged: false })).toEqual({ stage: 'walk', ticksInStage: 2, merged: false })
+  expect(stage({ stage: 'building', ticksInStage: 2, merged: false })).toEqual({
+    stage: 'waiting', ticksInStage: 0, merged: false,
+  })
+  expect(stage('walk')).toEqual({ stage: 'waiting', ticksInStage: 0, merged: false })
 })
 
 // Step 4's choices: how each device is monitored, and whether "Do this later" was pressed. Each

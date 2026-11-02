@@ -28,6 +28,12 @@ const PDU = {
   dataFile: 'voltrix-pdu-24.json',
   device: { name: 'Voltrix PDU-24', detail: 'sysObjectID: 1.3.6.1.4.1.65002.2.24' },
 }
+const LINKWAVE = {
+  dataFile: 'linkwave-ax3000.json',
+  device: { name: 'Linkwave AX3000', detail: 'sysObjectID: 1.3.6.1.4.1.65003.1.3000' },
+}
+// The files the script writes, in the order of DRAFT_MODELS after the Ruckus switch.
+const SYNTHETIC = [LTE, PDU, LINKWAVE]
 
 // The OIDs a data file holds from one origin: the device's own ('device'), or a base profile's.
 const oidsFrom = (data: Section[], origin: string): Oid[] =>
@@ -94,6 +100,37 @@ test('PDU data', () => {
   expect(oidsFrom(data, 'extends_available')).toHaveLength(0)
 })
 
+test('Linkwave data', () => {
+  const data = readOidData(LINKWAVE.dataFile)
+  const device = oidsFrom(data, 'device')
+  const picks = device.filter((oid) => oid.auto_selected === true)
+
+  expect(device).toHaveLength(40)
+  expect(new Set(sectionsFrom(data, 'device').map((section) => section.mib))).toEqual(new Set(['LINKWAVE-AX-MIB']))
+  // A Wi-Fi router's MIB: the unit itself, its radios, its SSIDs, the clients on them and the WAN port.
+  expect(sectionsFrom(data, 'device').map((section) => section.group)).toEqual([
+    'lwSystem', 'lwRadioTable', 'lwSsidTable', 'lwClientTable', 'lwWan',
+  ])
+  expect(device.every((oid) => String(oid.oid).startsWith('1.3.6.1.4.1.65003.')), LINKWAVE.dataFile).toBe(true)
+  expect(device.filter((oid) => oid.confirmed === true)).toHaveLength(34)
+  expect(picks).toHaveLength(15)
+  expect(picks.every((oid) => oid.confirmed === true), `${LINKWAVE.dataFile} picks`).toBe(true)
+  expect(device.filter((oid) => oid.locked === false)).toHaveLength(0)
+
+  // The radio's band and the SSID's name are the picked tags; the other 13 picks are metrics.
+  expect(named(picks.filter((oid) => oid.suggested_role === 'metric_tag'))).toEqual(['lwRadioBand', 'lwSsidName'])
+  expect(picks.filter((oid) => oid.suggested_role === 'metric')).toHaveLength(13)
+  expect(unitsOf(device)).toEqual(expect.arrayContaining(['%', 'Mbit/s', 'bytes', 'dBm', '°C']))
+  const radio = device.filter((oid) => /^lwRadio(Utilization|NoiseFloor)$/.test(String(oid.name)))
+  expect(radio.map((oid) => [oid.name, oid.units, oid.auto_selected])).toEqual([
+    ['lwRadioUtilization', '%', true],
+    ['lwRadioNoiseFloor', 'dBm', true],
+  ])
+  expect(sectionsFrom(data, 'extends')).toEqual(appliedRuckus())
+  expect(oidsFrom(data, 'extends')).toHaveLength(25)
+  expect(oidsFrom(data, 'extends_available')).toHaveLength(0)
+})
+
 test('the counts match the draft models', () => {
   for (const model of DRAFT_MODELS) {
     const device = oidsFrom(readOidData(`${model.id}.json`), 'device')
@@ -103,10 +140,10 @@ test('the counts match the draft models', () => {
   }
 })
 
-test("both files have the Ruckus data's shape", () => {
+test("all three files have the Ruckus data's shape", () => {
   const ruckus = oidsFrom(readOidData(RUCKUS.dataFile), 'device')
 
-  for (const file of [LTE.dataFile, PDU.dataFile]) {
+  for (const file of SYNTHETIC.map(({ dataFile }) => dataFile)) {
     const data = readOidData(file)
     const device = oidsFrom(data, 'device')
     const text: string = readFileSync(resolve(DATA_DIR, file), 'utf8')
@@ -151,7 +188,7 @@ const count = (editor: Editor, selector: string): number => editor.document.quer
 const picked = (editor: Editor): string | null | undefined => editor.document.getElementById('sel-count')?.textContent
 
 test('the editor opens each file with its walk and picks', async () => {
-  for (const [file, model] of [[LTE, DRAFT_MODELS[1]], [PDU, DRAFT_MODELS[2]]] as const) {
+  for (const [file, model] of [[LTE, DRAFT_MODELS[1]], [PDU, DRAFT_MODELS[2]], [LINKWAVE, DRAFT_MODELS[3]]] as const) {
     const editor = await openEditor(file)
 
     expect(picked(editor), model.id).toBe(String(model.oidsPicked))
@@ -185,13 +222,17 @@ test('the editor shows the LTE convert buttons', async () => {
   ])
   expect(lte.errors).toEqual([])
 
-  // The Ruckus data locks every OID, so with all 41 picked none does; neither does the PDU's.
+  // The Ruckus data locks every OID, so with all 41 picked none does; neither does the PDU's or the
+  // Linkwave's.
   const ruckus = await openEditor(RUCKUS)
   expect(picked(ruckus)).toBe('41')
   expect(count(ruckus, '.move-btn')).toBe(0)
   const pdu = await openEditor(PDU)
   expect(picked(pdu)).toBe('19')
   expect(count(pdu, '.move-btn')).toBe(0)
+  const linkwave = await openEditor(LINKWAVE)
+  expect(picked(linkwave)).toBe('15')
+  expect(count(linkwave, '.move-btn')).toBe(0)
 })
 
 // The script builds into a folder of its own, so the tracked files are only read and a stale one
@@ -202,14 +243,14 @@ test('the script builds the tracked files, and builds them again the same', () =
 
   try {
     const first = build()
-    for (const file of [LTE.dataFile, PDU.dataFile]) {
+    for (const { dataFile: file } of SYNTHETIC) {
       const built = readFileSync(resolve(out, file))
       expect(built.equals(readFileSync(resolve(DATA_DIR, file))), `${file} is out of date: run node ${SCRIPT}`).toBe(true)
     }
-    expect(first.match(/\(written\)/g)).toHaveLength(2)
+    expect(first.match(/\(written\)/g)).toHaveLength(3)
 
-    // Into the same folder again, both files are as they should be, so it writes nothing.
-    expect(build().match(/\(unchanged\)/g)).toHaveLength(2)
+    // Into the same folder again, all three files are as they should be, so it writes nothing.
+    expect(build().match(/\(unchanged\)/g)).toHaveLength(3)
   } finally {
     rmSync(out, { recursive: true, force: true })
   }
