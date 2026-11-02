@@ -515,10 +515,12 @@ test('merging a model changes the third line of that model alone', () => {
   ])
 })
 
-// The scheduled discovery. Monitoring has started (the status is live), the first discovery has run to
-// its end and its three models' drafts are monitoring. The trigger then makes the scheduled discovery
-// find its 14 new devices, which the pipeline sees whether or not the customer adds them.
-const liveDone = (): NetworkAgentState => ({ ...ticks(startedSample(), 60), status: 'live' })
+// The scheduled discovery. Monitoring has started (the status is live and the go-live part says it has
+// started), the first discovery has run to its end and its three models' drafts are monitoring. The
+// trigger then makes the scheduled discovery find its 14 new devices, which the pipeline sees whether
+// or not the customer adds them.
+const MONITORING_STARTED = { status: 'live' as const, golive: { started: true, collectors: {} } }
+const liveDone = (): NetworkAgentState => ({ ...ticks(startedSample(), 60), ...MONITORING_STARTED })
 const eventStarted = (): NetworkAgentState => triggerScheduledDiscovery(liveDone())
 
 // The state with the customer's decisions about some of the 14 laid in, by device id.
@@ -593,14 +595,14 @@ test('the Demo offers the Linkwave draft to merge only once a Linkwave router is
 test.each(['10.64.0.0/16', '10.10.16.0/21'])(
   'a discovery over %s, which holds no Linkwave router, leaves their draft waiting after the event',
   (targets) => {
-    const scanned = { ...skipDiscovery(scanOf(targets)), status: 'live' as const }
+    const scanned = { ...skipDiscovery(scanOf(targets)), ...MONITORING_STARTED }
 
     expect(ticks(triggerScheduledDiscovery(scanned), 30).drafts[LINKWAVE]).toEqual(progress('waiting'))
   },
 )
 
 test('a discovery over the routers\' range alone starts their draft with the event', () => {
-  const scanned = { ...skipDiscovery(scanOf('10.10.40.0/24')), status: 'live' as const }
+  const scanned = { ...skipDiscovery(scanOf('10.10.40.0/24')), ...MONITORING_STARTED }
   const s = triggerScheduledDiscovery(scanned)
 
   expect(foundDevices(s)).toEqual([]) // the inventory has nothing there, and nothing is added

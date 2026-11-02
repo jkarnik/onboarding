@@ -944,11 +944,13 @@ test('foundDevices lists the devices found so far, in the order they were found'
   expect(stores.every((device) => device.ip.startsWith('10.64.'))).toBe(true)
 })
 
-// The devices a scheduled discovery finds. Monitoring has started (the status is live), the first
-// discovery has run to its end over the sample's ranges and found the 9,870 devices of the inventory,
-// and the scheduled discovery has found its 14 new devices. Until the customer decides about one, it
-// is only in the review list and not among the devices found.
-const live = (): NetworkAgentState => ({ ...skipDiscovery(started()), status: 'live' })
+// The devices a scheduled discovery finds. Monitoring has started (the status is live and the go-live
+// part says it has started), the first discovery has run to its end over the sample's ranges and found
+// the 9,870 devices of the inventory, and the scheduled discovery has found its 14 new devices. Until
+// the customer decides about one, it is only in the review list and not among the devices found.
+const live = (): NetworkAgentState => ({
+  ...skipDiscovery(started()), status: 'live', golive: { started: true, collectors: {} },
+})
 const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(live())
 
 // The state with the customer's decisions about some of the 14 laid in, by device id.

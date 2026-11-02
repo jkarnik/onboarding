@@ -1,11 +1,15 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
+import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
-import { collectorStatuses, startMonitoring } from './golive'
+import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
+import { addMachine } from './machines'
 import { fillSampleMonitor } from './monitor'
+import { collectorPlan, planUnits } from './plan'
+import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
 
@@ -74,4 +78,99 @@ test('advance brings the collectors up along with everything else that ticks', (
   expect(DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').every(({ id }) => s.drafts[id].stage === 'monitoring')).toBe(true)
   expect(Object.values(collectorStatuses(s)).slice(0, 3)).toEqual(['running', 'running', 'running'])
   expect(advance(s)).toBe(s)
+})
+
+// What adding the devices a scheduled discovery found does to the plan. The plan is worked out from
+// the devices found, so a device that is added is in it and one that is waiting or ignored is not.
+
+// Ticks the whole demo until a tick changes nothing. The cap is for a demo that never settles, which
+// fails the test and does not hang it.
+function settle(s: NetworkAgentState): NetworkAgentState {
+  let now = s
+  for (let i = 0; i < 500; i++) {
+    const next = advance(now)
+    if (next === now) return now
+    now = next
+  }
+  throw new Error('the demo never settled')
+}
+
+// `count` ticks of the whole demo.
+function tick(s: NetworkAgentState, count: number): NetworkAgentState {
+  let now = s
+  for (let i = 0; i < count; i++) now = advance(now)
+  return now
+}
+
+// The sample with monitoring started on all twelve collectors: discovery is done, two more machines
+// have joined so that every collector has one, and everything has come up.
+function runningSample(): NetworkAgentState {
+  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const joined = addMachine(addMachine(skipDiscovery(startDiscovery(sample))))
+  return settle(startMonitoring(joined))
+}
+
+// Each collector of a plan with the ranges it takes and its devices.
+const holdings = (s: NetworkAgentState) =>
+  collectorPlan(s).collectors.map(({ name, ranges, devices }) => [name, ranges.map(({ cidr }) => cidr), devices])
+
+// The demo after the scheduled discovery has found its devices and the customer has added all 14.
+const added = (running: NetworkAgentState): NetworkAgentState =>
+  addScheduled(triggerScheduledDiscovery(running), SCHEDULED_DEVICE_IDS)
+
+const allRunning = (s: NetworkAgentState): boolean =>
+  Object.values(collectorStatuses(s)).every((status) => status === 'running')
+
+test('adding the 14 new devices re-sizes the plan: 9,884 devices, still 12 collectors', () => {
+  const running = runningSample()
+  expect(collectorPlan(running)).toMatchObject({ devices: 9870 })
+  expect(collectorPlan(running).collectors).toHaveLength(12)
+
+  const after = added(running)
+  expect(collectorPlan(after).devices).toBe(9884)
+  expect(collectorPlan(after).collectors).toHaveLength(12)
+  // Data center 2's nine new switches join its range, and the new range, in no site's range, goes
+  // in beside it. The HQ's three new access points fill Collector 4 to its limit.
+  expect(holdings(after)[2]).toEqual(['Collector 3', ['10.10.16.0/21', '10.10.40.0/24'], 871])
+  expect(holdings(after)[3]).toEqual(['Collector 4', ['10.10.24.0/22', '10.64.60.0/24'], 875])
+  // Collector 3 is data center 2's 869 devices (860 and the nine new switches) and the two Linkwave
+  // routers, which have no site, so their range is one the plan knows nothing of, called other.
+  const unit = (cidr: string) => planUnits(after).find((u) => u.cidr === cidr)
+  expect(unit('10.10.16.0/21')).toMatchObject({ label: 'data center', devices: 869 })
+  expect(unit('10.10.40.0/24')).toMatchObject({ label: 'other', devices: 2, load: 2, split: null })
+  // The other ten collectors are as they were.
+  const others = (s: NetworkAgentState) => holdings(s).filter((_, i) => i !== 2 && i !== 3)
+  expect(others(after)).toEqual(others(running))
+})
+
+test('devices waiting in the review list, or ignored, are not in the plan', () => {
+  const running = runningSample()
+  const waiting = triggerScheduledDiscovery(running)
+  const ignored = ignoreScheduled(waiting, SCHEDULED_DEVICE_IDS)
+
+  for (const s of [waiting, ignored]) {
+    expect(collectorPlan(s).devices).toBe(9870)
+    expect(holdings(s)).toEqual(holdings(running))
+    expect(allRunning(s)).toBe(true)
+  }
+})
+
+test('the collector whose ranges changed starts again, and the others stay running', () => {
+  const running = runningSample()
+  const s = added(running)
+  expect(allRunning(running)).toBe(true)
+
+  // Collector 3 has another range now, so it is another collector to the go-live part. Collector 4
+  // has the ranges it had, with three more devices, and carries on.
+  expect(collectorStatuses(s)).toMatchObject({ 'collector-3': 'starting', 'collector-4': 'running' })
+  expect(Object.values(collectorStatuses(s)).filter((status) => status === 'running')).toHaveLength(11)
+
+  // It is up again after STARTING_TICKS ticks, and what it was saved under before goes.
+  expect(collectorStatuses(tick(s, STARTING_TICKS - 1))['collector-3']).toBe('starting')
+  const up = tick(s, STARTING_TICKS)
+  expect(allRunning(up)).toBe(true)
+  const keys = Object.keys(up.golive.collectors)
+  expect(keys).toHaveLength(12)
+  expect(keys).toContain('10.10.16.0/21,10.10.40.0/24@nyc-netagent-01')
+  expect(keys).not.toContain('10.10.16.0/21@nyc-netagent-01')
 })
