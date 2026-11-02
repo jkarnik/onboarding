@@ -35,3 +35,21 @@ export function setSchedule(s: NetworkAgentState, schedule: DiscoverySchedule): 
   if (!isDiscoverySchedule(schedule) || s.scheduled.schedule === schedule) return s
   return { ...s, scheduled: { ...s.scheduled, schedule } }
 }
+
+// Whether monitoring has started, which is when scheduled discovery begins to run. The go-live
+// phase is what starts it, and it sets the status to live. Until that phase is merged here the
+// status is the whole test, and the merge replaces it with the phase's own flag (`golive.started`).
+// It is kept in one place so that the merge changes one line.
+function monitoringStarted(s: NetworkAgentState): boolean {
+  return s.status === 'live'
+}
+
+// The Demo menu's "Trigger a scheduled discovery": the scheduled discovery runs and finds its 14 new
+// devices (see eventDevices in data/scheduled.ts for which of them a discovery reaches). It works once
+// monitoring has started and only once, so the state comes back as it is before then and after the
+// event has happened, which turns the button off. The schedule is kept, and no device is decided
+// about yet: they wait in the review list.
+export function triggerScheduledDiscovery(s: NetworkAgentState): NetworkAgentState {
+  if (!monitoringStarted(s) || s.scheduled.found) return s
+  return { ...s, scheduled: { ...s.scheduled, found: true } }
+}
