@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
@@ -41,13 +41,27 @@ function atUnrecognized(ticks = ALL_MONITORING) {
   for (let i = 0; i < ticks; i++) updateState(advance)
 }
 
-// Says where the router is (path and query), so a test can read where a click took it.
+// Says where the router is (path and query), so a test can read where a click took it, and what the
+// router keeps with the address: the state of the history entry the customer is on, as text. "null"
+// is an entry with none.
 function Where() {
-  const { pathname, search } = useLocation()
-  return <p data-testid="where">{pathname + search}</p>
+  const { pathname, search, state } = useLocation()
+  return (
+    <>
+      <p data-testid="where">{pathname + search}</p>
+      <p data-testid="carried">{JSON.stringify(state)}</p>
+    </>
+  )
 }
 
 const where = () => screen.getByTestId('where').textContent
+const carried = () => screen.getByTestId('carried').textContent
+
+// The browser's Back button, which the editor's own link back is not: it goes to the entry before.
+function BrowserBack() {
+  const navigate = useNavigate()
+  return <button type="button" onClick={() => navigate(-1)}>Browser Back</button>
+}
 
 // The setup page at its address, with the editor's page beside it for View draft to open.
 function renderAt(path = STEP_5) {
@@ -58,6 +72,7 @@ function renderAt(path = STEP_5) {
         <Route path="/network-agent/profiles/:profileId/edit" element={<ProfileEditorPage />} />
       </Routes>
       <Where />
+      <BrowserBack />
     </MemoryRouter>,
   )
 }
@@ -220,4 +235,39 @@ test('saving in the editor returns to step 5 too', async () => {
   expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })).toBeInTheDocument()
   expect(within(card('RUCKUS ICX 8200-48PF')).getByRole('button', { name: 'View draft' })).toBeInTheDocument()
+})
+
+// The save also comes back with "Saved to your account", which step 5 shows above the list, once.
+test('saving in the editor shows "Saved to your account" on step 5, once', async () => {
+  await openRuckusDraft()
+  await settle()
+  fromEditor({ source: 'snmp-profile-editor', type: 'ready' })
+
+  fromEditor({ source: 'snmp-profile-editor', type: 'save', selection: SELECTION })
+
+  // It comes after the lead, and before the notice about the drafts and the cards.
+  const saved = screen.getByRole('status')
+  expect(saved).toHaveTextContent(/^Saved to your account$/)
+  expect(screen.getByText(LEAD).compareDocumentPosition(saved)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(saved.compareDocumentPosition(screen.getByRole('note'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(saved.compareDocumentPosition(card('RUCKUS ICX 8200-48PF'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  // The history entry no longer holds it, so a reload of the page would not bring it back.
+  expect(where()).toBe(STEP_5)
+  expect(carried()).toBe('null')
+
+  // The draft opened again, and the browser's Back button back to step 5: the notice is not there.
+  await userEvent.click(within(card('RUCKUS ICX 8200-48PF')).getByRole('button', { name: 'View draft' }))
+  expect(screen.queryByRole('heading', { level: 2, name: 'Unrecognized devices' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }))
+  expect(where()).toBe(STEP_5)
+  expect(screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+// A visit to step 5 that did not come from a save has no notice.
+test('step 5 has no saved notice when the customer did not come from a save', () => {
+  atUnrecognized()
+  renderAt()
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })

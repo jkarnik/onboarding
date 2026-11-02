@@ -2,13 +2,14 @@ import type { CSSProperties } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import type { DraftModelDef } from '../data/profiles'
 import { BUILDING_PROFILE } from '../logic/discovery'
-import { draftStages, newDeviceTypes } from '../logic/drafts'
+import { draftStages, isMerged, newDeviceTypes } from '../logic/drafts'
 import type { DraftLineStatus, DraftStageLine } from '../logic/drafts'
 import type { DraftProgress } from '../types'
 
 const NONE_YET = 'None yet. A device model with no profile shows up here and gets one automatically.'
 const NO_NEW_TYPES = 'No new device types. Every device matched a profile.'
 const MONITORING_WITH_DRAFT = 'Monitoring with a draft profile'
+const MONITORING_WITH_STANDARD = 'Monitoring with a standard profile'
 
 const CARD: CSSProperties = {
   padding: '16px 20px',
@@ -64,20 +65,22 @@ function StageLine({ line }: { line: DraftStageLine }) {
   )
 }
 
-// One model: its name in bold, a line saying whether its profile is still being built or it is
-// monitoring with the draft, and its three lines. The model is monitoring with the draft once the
-// last line is done, so that line's status decides the sub-line and nothing is worked out again. A
-// line keeps its place as its words grow, so the lines are keyed by position.
+// One model: its name in bold, a line saying whether its profile is still being built, it is
+// monitoring with the draft, or, once the draft's pull request has merged, it is monitoring with a
+// standard profile, and its three lines. The model is monitoring once the last line is done, so that
+// line's status decides between building and monitoring and nothing is worked out again; isMerged
+// tells the draft from the standard profile. A line keeps its place as its words grow, so the lines
+// are keyed by position.
 function ModelSection({ model, progress }: { model: Readonly<DraftModelDef>; progress: DraftProgress }) {
   const name = `${model.vendor} ${model.model}`
   const lines = draftStages(model.id, progress)
   const monitoring = lines[lines.length - 1]?.status === 'done'
+  let status = BUILDING_PROFILE
+  if (monitoring) status = isMerged(progress) ? MONITORING_WITH_STANDARD : MONITORING_WITH_DRAFT
   return (
     <section aria-label={name} style={MODEL}>
       <strong>{name}</strong>
-      <p style={{ ...STATUS, color: monitoring ? 'var(--green)' : 'var(--amber)' }}>
-        {monitoring ? MONITORING_WITH_DRAFT : BUILDING_PROFILE}
-      </p>
+      <p style={{ ...STATUS, color: monitoring ? 'var(--green)' : 'var(--amber)' }}>{status}</p>
       <ol style={STAGES}>
         {lines.map((line, i) => <StageLine key={i} line={line} />)}
       </ol>

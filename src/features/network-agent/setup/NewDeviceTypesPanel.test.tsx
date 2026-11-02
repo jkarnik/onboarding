@@ -3,6 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { mergeDraftPr } from '../logic/drafts'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
@@ -19,6 +20,7 @@ const NONE_YET = 'None yet. A device model with no profile shows up here and get
 const NO_NEW_TYPES = 'No new device types. Every device matched a profile.'
 const BUILDING = 'Building a profile automatically'
 const MONITORING = 'Monitoring with a draft profile'
+const MONITORING_STANDARD = 'Monitoring with a standard profile'
 
 // A demo in setup with the presenter's sample in step 2 (or just `targets` in place of its ranges),
 // discovery started and `ticks` ticks in.
@@ -140,6 +142,50 @@ test('says when a model is monitoring with its draft', () => {
   const pdu = within(sectionOf('Voltrix PDU-24'))
   expect(pdu.getByText(BUILDING)).toHaveStyle({ color: 'var(--amber)' })
   expect(pdu.queryByText(MONITORING)).not.toBeInTheDocument()
+})
+
+// The Demo menu's merge reaches the panel while it is open: the sub-line of that model follows the
+// draft into a standard profile, and stays green. The last line says so too.
+test('says a model is monitoring with a standard profile once its pull request has merged', () => {
+  discovering(0)
+  updateState(skipDiscovery)
+  setStage(LTE, 'monitoring')
+  setStage(RUCKUS, 'monitoring')
+  render(<NewDeviceTypesPanel />)
+  const lte = within(sectionOf('Northlink LTE-200'))
+  expect(lte.getByText(MONITORING)).toBeInTheDocument()
+
+  act(() => updateState((s) => mergeDraftPr(s, LTE)))
+
+  expect(lte.getByText(MONITORING_STANDARD)).toHaveStyle({ color: 'var(--green)' })
+  expect(lte.queryByText(MONITORING)).not.toBeInTheDocument()
+  expect(lte.queryByText(BUILDING)).not.toBeInTheDocument()
+  expect(marksOf('Northlink LTE-200')).toEqual(['✓', '✓', '✓'])
+  expect(linesOf('Northlink LTE-200')[2].text.textContent).toBe('PR #483 merged · now a standard profile')
+
+  // The merge is that model's alone: another that is monitoring still has the draft, and one that is
+  // still being built still says so.
+  const ruckus = within(sectionOf('RUCKUS ICX 8200-48PF'))
+  expect(ruckus.getByText(MONITORING)).toBeInTheDocument()
+  expect(ruckus.queryByText(MONITORING_STANDARD)).not.toBeInTheDocument()
+  const pdu = within(sectionOf('Voltrix PDU-24'))
+  expect(pdu.getByText(BUILDING)).toBeInTheDocument()
+  expect(pdu.queryByText(MONITORING_STANDARD)).not.toBeInTheDocument()
+})
+
+// A merged flag saved while the model was at an earlier stage is not a merge: no pull request was
+// open to merge, so the model is still being built.
+test('does not read a merged flag from before the model is monitoring as a merge', () => {
+  discovering(0)
+  updateState(skipDiscovery)
+  updateState((s) => ({
+    ...s, drafts: { ...s.drafts, [RUCKUS]: { stage: 'draft', ticksInStage: 0, merged: true } },
+  }))
+  render(<NewDeviceTypesPanel />)
+
+  const ruckus = within(sectionOf('RUCKUS ICX 8200-48PF'))
+  expect(ruckus.getByText(BUILDING)).toHaveStyle({ color: 'var(--amber)' })
+  expect(ruckus.queryByText(MONITORING_STANDARD)).not.toBeInTheDocument()
 })
 
 test('starts every walk on the tick after a skip', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
@@ -9,21 +9,24 @@ import { POLLING_CHOICES, pollingChoiceOf } from '../logic/devices'
 import { profileRows, resetProfile, setProfilePolling } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
 import { countOf } from '../logic/targets'
+import { useRoutedNotice } from './useRoutedNotice'
 
 // The Profiles tab of setup step 4, and the table of the Profiles page: every profile in use, with
 // the devices that use it, the metrics it collects (the ones the customer added counted apart), the
 // interval it polls at, where it comes from, and what can be done with it. The interval is set here,
 // in a list on the row, and every device of the profile follows it unless the device has an interval
-// of its own, which is set in Devices and wins. Customize (View draft for a profile being drafted)
-// opens the profile in the editor, a page of its own. Reset gives a profile the customer changed
-// back as it ships, after they confirm it in a dialog. Which rows there are and what each says is
-// worked out by the logic from the saved demo, and the interval and the reset are saved there too.
-// Only the profile being asked about in the dialog belongs to the screen.
+// of its own, which is set in Devices and wins. Customize (View draft for a draft profile) opens the
+// profile in the editor, a page of its own. A draft still being built has no pull request and
+// nothing to open yet: its Source is the one line "Draft · being built", and it has no View draft.
+// Reset gives a profile the customer changed back as it ships, after they confirm it in a dialog.
+// Which rows there are and what each says is worked out by the logic from the saved demo, and the
+// interval and the reset are saved there too. Only the profile being asked about in the dialog
+// belongs to the screen.
 //
 // The editor sends the customer back here with a notice in the router's state ("Saved to your
-// account"). The tab takes the notice into its own state when it opens, and at once clears it from the
-// history entry, so it shows once: a reload, or Back and Forward to the entry, do not bring it back.
-// It shows over the table until the customer changes an interval or confirms a reset.
+// account"). useRoutedNotice gives the notice to the tab, and takes it out of the history entry at
+// once, so it shows once: a reload, or Back and Forward to the entry, do not bring it back. It shows
+// over the table until the customer changes an interval or confirms a reset.
 
 const NOTHING = 'No profiles in use yet.'
 
@@ -106,14 +109,6 @@ const nameId = (row: ProfileRow) => `profile-name-${row.id}`
 // its Profiles tab.
 const editorPath = (profileId: string, from: string) =>
   `/network-agent/profiles/${encodeURIComponent(profileId)}/edit?back=${encodeURIComponent(`${from}?tab=profiles`)}`
-
-// The notice that came with the router's state, or null for a state with none, or one that holds
-// something else than text.
-function noticeOf(state: unknown): string | null {
-  if (typeof state !== 'object' || state === null) return null
-  const notice = (state as { notice?: unknown }).notice
-  return typeof notice === 'string' && notice !== '' ? notice : null
-}
 
 // One line of text in a cell, with the whole of it in the title. `id` is for the line that names a
 // profile.
@@ -209,18 +204,11 @@ function ResetDialog({
 // the customer answers. With no profile in use, a line says so in place of the table.
 export function ProfilesTab() {
   const state = useNetworkAgent()
-  const { pathname, search, state: routed } = useLocation()
+  const { pathname } = useLocation()
   const navigate = useNavigate()
   const [asked, setAsked] = useState<ProfileRow | null>(null)
-  // The notice the tab opened with, kept in the tab: the router's state is not read again.
-  const [notice, setNotice] = useState(() => noticeOf(routed))
-
-  // When the tab opens with a notice, the history entry is replaced by itself without the state. It is
-  // the same path and query (`?tab=` stays), so the page stays where it is: the app shell only scrolls
-  // back to the top for another path.
-  useEffect(() => {
-    if (noticeOf(routed) !== null) navigate({ pathname, search }, { replace: true, state: null })
-  }, [])
+  // The notice the editor sent the customer back with, if it did: kept in the tab, and shown once.
+  const [notice, clearNotice] = useRoutedNotice()
 
   const rows = profileRows(state)
 
@@ -230,13 +218,13 @@ export function ProfilesTab() {
     const seconds = pollingChoiceOf(value)
     if (seconds === null) return
     updateState((s) => setProfilePolling(s, profileId, seconds))
-    setNotice(null)
+    clearNotice()
   }
 
   const confirmReset = () => {
     if (asked !== null) updateState((s) => resetProfile(s, asked.id))
     setAsked(null)
-    setNotice(null)
+    clearNotice()
   }
 
   return (

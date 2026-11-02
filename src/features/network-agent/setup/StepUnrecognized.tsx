@@ -15,9 +15,10 @@ const FOOTER: CSSProperties = { marginTop: 20 }
 
 // Step 5: the device models discovery found that had no profile, which New Relic builds one for with
 // no help from the customer. The list is UnrecognizedList: the notice about the draft profiles and
-// the pull requests, then a card for each model, and the demo's ticks move the cards along. There is
-// nothing to decide here and nothing that blocks going live, so Continue is always there, whether the
-// drafts are done, under way or not started, and even when there is no model to list.
+// the pull requests, then a card for each model, and the demo's ticks move the cards along. When the
+// customer comes back from saving in the editor, the list starts with "Saved to your account". There
+// is nothing to decide here and nothing that blocks going live, so Continue is always there, whether
+// the drafts are done, under way or not started, and even when there is no model to list.
 export function StepUnrecognized({ onContinue }: StepProps) {
   return (
     <section style={{ maxWidth: 1040 }}>

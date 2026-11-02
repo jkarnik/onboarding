@@ -193,6 +193,53 @@ test('a draft row reads "Draft · being built" and has no button until its draft
   expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['View draft'])
 })
 
+// A draft still being built has no pull request to name and nothing to open. Its Source cell holds
+// that one line and no other, not even an empty line kept for the pull request, and the last column
+// has no button, not View draft nor Reset. The row is otherwise a row like any other: the devices
+// that will use the draft are counted, and its interval can be set.
+test('a draft row still being built has one line and no button, and is a row like any other', () => {
+  discovered()
+  renderAt()
+
+  for (const name of DRAFT_NAMES) {
+    const row = rowOf(name)
+    const [, usedBy, , polling, source, actions] = cellsOf(row)
+    expect([...source.children].map((line) => line.textContent)).toEqual(['Draft · being built'])
+    expect(row).not.toHaveTextContent(/PR #/)
+    expect(actions).toHaveTextContent(/^$/)
+    expect(within(actions).queryAllByRole('button')).toHaveLength(0)
+    expect(usedBy.children).toHaveLength(2) // the devices, and the model under them
+    expect(within(polling).getByRole('combobox')).toHaveValue('60')
+  }
+  expect(within(cellsOf(rowOf(LTE_NAME))[1]).getByText('30 devices')).toBeInTheDocument()
+})
+
+// The customer can change the interval of a draft that is still being built, and then it reads
+// Customized. There is still no pull request to name, so there is still no second line, and still
+// nothing to open: only the change can be given back. Once the draft is built, its pull request is
+// named under Customized, and View draft is there.
+test('a draft still being built with its interval changed has no pull request line yet', async () => {
+  const user = userEvent.setup()
+  discovered()
+  renderAt()
+
+  await user.selectOptions(pollingOf(LTE_NAME), '300 s')
+
+  const [, , , , source, actions] = cellsOf(rowOf(LTE_NAME))
+  expect([...source.children].map((line) => line.textContent)).toEqual(['Customized · your account'])
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reset to draft'])
+
+  for (let i = 0; i < ALL_MONITORING; i++) act(() => updateState(advance))
+
+  const [, , , , builtSource, builtActions] = cellsOf(rowOf(LTE_NAME))
+  expect([...builtSource.children].map((line) => line.textContent)).toEqual([
+    'Customized · your account', 'Draft · PR #483 open',
+  ])
+  expect(within(builtActions).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'View draft', 'Reset to draft',
+  ])
+})
+
 test('a draft row names its pull request and has View draft', () => {
   discovered(ALL_MONITORING)
   renderAt()
