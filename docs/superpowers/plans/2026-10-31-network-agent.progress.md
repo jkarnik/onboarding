@@ -17,7 +17,7 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 04b | Step 4 screens + Devices page | `2026-10-31-network-agent-04b-review-screens.md` | done (7 tasks + fix wave) | 515004b |
 | 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | done (5 tasks + fix wave) | b8c34ce |
 | 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | done (4 tasks + fix wave 747c68e..812e1c2; re-review clean; checked in the app) | 812e1c2 |
-| 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | built T1–T4 + fix wave in a worktree; merged into main at 720314b (+ test fix 9a6e890); main-side fixes and Task 5 next | 9a6e890 |
+| 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | done (T1–T4 + fix wave in a worktree, merged at 720314b; main-side fixes 9a6e890..b9d90a0; Task 5 1ee5740; checked in the app) | 1ee5740 |
 | 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | building in worktree `onboarding-network-golive` (branch `network-agent-golive`) | 65b09cb |
 | 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | planned (89c88e6); builds on main after 07a and 06 merge | — |
 | 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | planned (765c79a); builds after 07a (worktree) | — |
