@@ -90,6 +90,20 @@ async function pressSave(editor: Editor): Promise<void> {
   click(editor, '#sel-footer .primary')
   await settle()
 }
+
+// Lists what the page does from now on that would download a file: a link clicked, or a file URL made.
+function watchDownloads(editor: Editor): string[] {
+  const downloads: string[] = []
+  editor.window.HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+    downloads.push(`clicked a link${this.download ? ` to download ${this.download}` : ''}`)
+  }
+  editor.window.URL.createObjectURL = () => {
+    downloads.push('made a file URL')
+    return 'blob:none'
+  }
+  return downloads
+}
+
 const saves = (editor: Editor) => editor.messages.filter((message) => message.type === 'save')
 function lastSaved(editor: Editor): Saved {
   const all = saves(editor)
@@ -102,6 +116,7 @@ test('saves the starting picks', async () => {
   const data = readOidData(RUCKUS.dataFile)
   const button = must(editor.document.querySelector('#sel-footer .primary'), 'the save button')
   expect(button.textContent).toBe('Save to your account')
+  const downloads = watchDownloads(editor)
 
   await pressSave(editor)
 
@@ -120,8 +135,7 @@ test('saves the starting picks', async () => {
 
   // The button flashes, nothing is downloaded, and the page does not act on its own message.
   expect(button.textContent).toBe('Saved')
-  expect(editor.document.querySelector('a[download]')).toBeNull()
-  expect(editor.document.documentElement.outerHTML).not.toMatch(/generated_at|createObjectURL|oid-selections/)
+  expect(downloads).toEqual([])
   expect(text(editor, '#sel-count')).toBe('41')
   expect(editor.errors).toEqual([])
 })
@@ -178,6 +192,34 @@ test('reopens as saved', async () => {
   expect(second.document.querySelectorAll('.avail-cb:checked')).toHaveLength(6)
   // Every picked OID is ticked in the tree.
   expect(second.document.querySelectorAll('.oid-checkbox:checked')).toHaveLength(45)
+  await pressSave(second)
+  expect(lastSaved(second)).toEqual(saved)
+  expect(second.errors).toEqual([])
+}, 20000)
+
+// The tick box beside a base profile in the tree's EXTENDS list.
+function profileBox(editor: Editor, profile: string): HTMLInputElement {
+  // A header holds its tick box, a chevron, then a label that opens with the profile's name.
+  const headers = [...editor.document.querySelectorAll<HTMLElement>('.group-header')]
+  const header = headers.find((candidate) => candidate.lastElementChild?.textContent?.startsWith(`${profile} `))
+  return must(header?.querySelector<HTMLInputElement>('.avail-cb'), `${profile}'s tick box`)
+}
+
+test('reopens with an available base profile added', async () => {
+  const data = readOidData(RUCKUS.dataFile)
+  const offered = data.flatMap((section) => section.oids).find((oid) => oid.origin === 'extends_available')
+  const profile = String(must(offered, 'an OID of an available base profile').extends_profile)
+  const first = await openEditor(RUCKUS)
+  expect(profileBox(first, profile).checked).toBe(false)
+  profileBox(first, profile).click()
+  await pressSave(first)
+  const saved = lastSaved(first)
+  expect(saved.extends).toEqual([...applied(data), profile])
+
+  const second = await openEditor({ ...RUCKUS, selection: saved })
+
+  expect(second.document.querySelectorAll('.avail-cb:checked')).toHaveLength(7)
+  expect(profileBox(second, profile).checked).toBe(true)
   await pressSave(second)
   expect(lastSaved(second)).toEqual(saved)
   expect(second.errors).toEqual([])
@@ -372,5 +414,28 @@ test('starts as the file did when the selection is no use', async () => {
     expect(text(editor, '#sel-count'), JSON.stringify(selection)).toBe('2')
     expect(editor.document.querySelectorAll('.avail-cb:checked')).toHaveLength(1)
   }
+  expect(editor.errors).toEqual([])
+})
+
+test('saves the sysObjectID the open message gave, and forgets it on the next open', async () => {
+  const editor = await loadEditor()
+  const name = RUCKUS.device.name
+  const words = `sysObjectID: ${RUCKUS_SYS_OBJECT_ID}`
+  // [what the message says, its device, the device name and sysObjectID a save then holds]
+  const cases: Array<[string, unknown, string, string]> = [
+    ['its own field, whatever the detail says', { name, detail: 'a core switch · 48 ports', sysObjectId: RUCKUS_SYS_OBJECT_ID }, name, RUCKUS_SYS_OBJECT_ID],
+    ['its own field over a detail that names another', { name, detail: 'sysObjectID: 1.3.6.1.4.1.9.1.1', sysObjectId: RUCKUS_SYS_OBJECT_ID }, name, RUCKUS_SYS_OBJECT_ID],
+    ['a field that is no OID, so the detail', { name, detail: words, sysObjectId: 'not an oid' }, name, RUCKUS_SYS_OBJECT_ID],
+    ['the detail alone', { name, detail: words }, name, RUCKUS_SYS_OBJECT_ID],
+    ['a detail with no OID, and a field that is no string', { name, detail: 'walk from sw-01 (10.0.0.1)', sysObjectId: 7 }, name, ''],
+    ['no device', undefined, '', ''],
+  ]
+
+  for (const [what, device, savedName, savedOid] of cases) {
+    editor.send({ ...openMessage({ oidData: SMALL, device: RUCKUS.device }), device })
+    await pressSave(editor)
+    expect(lastSaved(editor), what).toMatchObject({ device: savedName, sys_object_id: savedOid })
+  }
+  expect(saves(editor)).toHaveLength(cases.length)
   expect(editor.errors).toEqual([])
 })

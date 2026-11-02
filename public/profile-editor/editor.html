@@ -659,8 +659,9 @@
     // extends preview carries none), so then no row has a boolean `confirmed`. Worked out on every open.
     let WALK_RAN = false;
 
-    // The device the app opened the editor for ({ name, detail }); a save names it.
-    let DEVICE = { name: '', detail: '' };
+    // The device the app opened the editor for, kept from its open message; a save names it. sysObjectId
+    // is read once, when the message arrives (see sysObjectIdOf), so a save never has to work it out.
+    let DEVICE = { name: '', detail: '', sysObjectId: '' };
 
     // oid string -> self-contained selection record (see metaFor): carries the
     // structural fields (table base OID, table_name, type) so the saved JSON needs
@@ -1083,7 +1084,9 @@
         secEl.appendChild(renderer(data));
         panel.appendChild(secEl);
       });
-      refreshHeaderStates();
+      // A fresh tree has every row showing, so the search and the two filter boxes apply again here
+      // (reFilter also refreshes the group checkboxes). Without this a click that redraws would undo them.
+      reFilter();
     }
 
     function toggleOpen(hdr, body) {
@@ -1305,9 +1308,12 @@
       allExpanded = open;
     }
 
-    // The sysObjectID in a device detail like "sysObjectID: 1.3.6.1.4.1.1991.1.3.68.2.3"; "" for any other detail.
-    function sysObjectIdOf(detail) {
-      const match = /^sysObjectID:\s*(\d+(?:\.\d+)*)\s*$/.exec(detail);
+    // The device's sysObjectID, from the app's open message: its own `sysObjectId` field (digits and dots)
+    // when it sends one, else the OID in a detail like "sysObjectID: 1.3.6.1.4.1.1991.1.3.68.2.3"; "" when
+    // there is neither.
+    function sysObjectIdOf(device) {
+      if (typeof device.sysObjectId === 'string' && /^\d+(?:\.\d+)*$/.test(device.sysObjectId)) return device.sysObjectId;
+      const match = /^sysObjectID:\s*(\d+(?:\.\d+)*)\s*$/.exec(String(device.detail || ''));
       return match ? match[1] : '';
     }
 
@@ -1328,7 +1334,7 @@
       const selection = {
         version: 1,
         device: DEVICE.name,
-        sys_object_id: sysObjectIdOf(DEVICE.detail),
+        sys_object_id: DEVICE.sysObjectId,
         selected_oids: deviceOut,
         extends: [...selectedProfiles],
         static_tags: customTags.map(t => ({ tag: t.tag, value: t.value }))
@@ -1376,7 +1382,7 @@
       WALK_RAN = OID_DATA.some(sec => sec.oids.some(o => typeof o.confirmed === 'boolean'));
       const device = msg.device || {};
       const name = String(device.name || ''), detail = String(device.detail || '');
-      DEVICE = { name, detail };
+      DEVICE = { name, detail, sysObjectId: sysObjectIdOf(device) };
       document.title = name ? 'SNMP profile editor — ' + name : 'SNMP profile editor';
       document.getElementById('device-line').textContent = [name, detail].filter(Boolean).join(' · ');
       showWalkControls(WALK_RAN);
@@ -1384,9 +1390,8 @@
       initProfiles();
       const saved = savedSelectionFrom(msg.selection);
       if (saved) initFromSelection(saved); else initAutoSelected();
-      buildTree();
+      buildTree();   // which applies the filters, all back at their start values
       renderSelected();
-      filterOids('');
     }
 
     // The app hosts this page in a frame. The page hears only the app's own open message (same origin,

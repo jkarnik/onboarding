@@ -135,6 +135,10 @@ function seen(editor: Editor) {
     headers: all('.tree-section-header, .group-header, .sub-header').map((header) => header.textContent),
     selectedList: text('#selected-list'),
     tags: text('#ct-list'),
+    tagBoxes: [field('ct-tag').value, field('ct-value').value],
+    tagBoxesInvalid: [field('ct-tag').classList.contains('invalid'), field('ct-value').classList.contains('invalid')],
+    tagError: text('#ct-error'),
+    addTagDisabled: (document.getElementById('ct-add') as HTMLButtonElement).disabled,
     search: field('search').value,
     confirmedOnly: field('chk-confirmed').checked,
     hideDeprecated: field('chk-hide-deprecated').checked,
@@ -148,6 +152,13 @@ function click(editor: Editor, selector: string): void {
   const target = editor.document.querySelector<HTMLElement>(selector)
   if (!target) throw new Error(`Nothing on the page matches ${selector}`)
   target.click()
+}
+
+// Types into one of the page's text boxes, as a person would.
+function type(editor: Editor, id: string, value: string): void {
+  const box = editor.document.getElementById(id) as HTMLInputElement
+  box.value = value
+  box.dispatchEvent(new editor.window.Event('input'))
 }
 
 test('a second open replaces the first', async () => {
@@ -184,19 +195,14 @@ test('a second open replaces the first', async () => {
 test('a second open starts from a clean page', async () => {
   const editor = await openEditor(RUCKUS)
   const first = seen(editor)
-  const type = (id: string, value: string) => {
-    const field = editor.document.getElementById(id) as HTMLInputElement
-    field.value = value
-    field.dispatchEvent(new editor.window.Event('input'))
-  }
 
   // Use the page: pick one more OID, drop an applied profile, filter, add a tag, collapse the tree.
   click(editor, '.oid-checkbox:not(:checked)')
   click(editor, '.avail-cb:checked')
-  type('search', 'if')
+  type(editor, 'search', 'if')
   click(editor, '#chk-confirmed')
-  type('ct-tag', 'site')
-  type('ct-value', 'lab')
+  type(editor, 'ct-tag', 'site')
+  type(editor, 'ct-value', 'lab')
   click(editor, '#ct-add')
   click(editor, '#toggle-expand-btn')
   expect(seen(editor)).toMatchObject({
@@ -210,5 +216,121 @@ test('a second open starts from a clean page', async () => {
 
   editor.send(openMessage({ oidData: readOidData(RUCKUS.dataFile), device: RUCKUS.device }))
   expect(seen(editor)).toEqual(first)
+  expect(editor.errors).toEqual([])
+})
+
+// What the filters leave of the tree: the page's count line, the rows hidden, and the deprecated rows still showing.
+function filtered(editor: Editor) {
+  const rows = [...editor.document.querySelectorAll<HTMLElement>('.oid-row')]
+  const isHidden = (row: HTMLElement) => row.classList.contains('hidden')
+  return {
+    count: editor.document.getElementById('visible-count')?.textContent,
+    hidden: rows.filter(isHidden).length,
+    deprecatedShowing: rows.filter((row) => row.dataset.deprecated === '1' && !isHidden(row)).length,
+  }
+}
+
+test('keeps "Hide deprecated" on after a click redraws the tree', async () => {
+  const rows = readOidData(RUCKUS.dataFile).flatMap((section) => section.oids)
+  const deprecated = rows.filter((oid) => oid.deprecated === true).length
+  expect(deprecated).toBeGreaterThan(0)
+  const editor = await openEditor(RUCKUS)
+  // Hide deprecated starts on: the deprecated rows are hidden, and the count leaves them out.
+  const start = { count: `${rows.length - deprecated} shown`, hidden: deprecated, deprecatedShowing: 0 }
+  expect(filtered(editor)).toEqual(start)
+
+  // Each of these clicks redraws the whole tree.
+  const redraws: Array<[string, string]> = [
+    ['ticking an OID', '.oid-row:not(.hidden) .oid-checkbox:not(:checked)'],
+    ['removing a pick in the selection panel', '.sel-remove'],
+    ['dropping an applied profile', '.avail-cb:checked'],
+    ['Clear All', '#sel-footer button'],
+  ]
+  for (const [what, selector] of redraws) {
+    click(editor, selector)
+    expect(filtered(editor), what).toEqual(start)
+  }
+  expect(editor.errors).toEqual([])
+}, 20000) // each click redraws the 1,396-row tree
+
+test('"select all visible" skips the rows the filters hide, after a redraw too', async () => {
+  const data = readOidData(RUCKUS.dataFile)
+  const group = data.filter((section) => section.mib === 'IF-MIB').flatMap((section) => section.oids)
+  const showing = group.filter((oid) => oid.deprecated !== true).length
+  expect(showing).toBeLessThan(group.length)
+  const editor = await openEditor(RUCKUS)
+
+  // One tick (it redraws the tree), then the IF-MIB box: the 41 picks, and the IF-MIB rows that show.
+  click(editor, '.oid-row[data-name="ifinbroadcastpkts"] .oid-checkbox')
+  click(editor, '.grp-cb[title="Select all visible in IF-MIB"]')
+
+  expect(seen(editor).selectedCount).toBe(String(41 + showing))
+  expect(editor.errors).toEqual([])
+}, 20000)
+
+test('keeps the search and "Confirmed in snmpwalk only" after a click redraws the tree', async () => {
+  const rows = readOidData(RUCKUS.dataFile).flatMap((section) => section.oids)
+  const matching = rows.filter(
+    (oid) => oid.confirmed === true && oid.deprecated !== true && String(oid.name).toLowerCase().includes('ifin'),
+  ).length
+  expect(matching).toBeGreaterThan(1)
+  const editor = await openEditor(RUCKUS)
+
+  type(editor, 'search', 'ifin')
+  click(editor, '#chk-confirmed')
+  const narrowed = { count: `${matching} shown`, hidden: rows.length - matching, deprecatedShowing: 0 }
+  expect(filtered(editor)).toEqual(narrowed)
+
+  click(editor, '.oid-row:not(.hidden) .oid-checkbox:not(:checked)')
+  expect(filtered(editor)).toEqual(narrowed)
+  expect(seen(editor)).toMatchObject({ search: 'ifin', confirmedOnly: true, hideDeprecated: true })
+  expect(editor.errors).toEqual([])
+}, 20000)
+
+test('a second open puts "Hide deprecated" back on and clears the tag boxes and their error', async () => {
+  const editor = await openEditor(RUCKUS)
+  const first = seen(editor)
+  const everyRow = `${readOidData(RUCKUS.dataFile).flatMap((section) => section.oids).length} shown`
+  const typed: Array<[string, string, string, RegExp | null]> = [
+    ['a tag the rule refuses', '9lives', 'dal', /^Tag:/],
+    ['a value the rule refuses', 'site', 'a:b', /^Value:/],
+    ['a good pair, not yet added', 'site', 'dal', null],
+  ]
+
+  for (const [what, tag, value, error] of typed) {
+    click(editor, '#chk-hide-deprecated')
+    type(editor, 'ct-tag', tag)
+    type(editor, 'ct-value', value)
+    expect(seen(editor), what).toMatchObject({
+      hideDeprecated: false,
+      visibleCount: everyRow,
+      tagBoxes: [tag, value],
+      tagError: error ? expect.stringMatching(error) : '',
+      addTagDisabled: error !== null,
+    })
+
+    editor.send(openMessage({ oidData: readOidData(RUCKUS.dataFile), device: RUCKUS.device }))
+    expect(seen(editor), what).toEqual(first)
+  }
+  expect(first).toMatchObject({ hideDeprecated: true, tagBoxes: ['', ''], tagBoxesInvalid: [false, false], tagError: '', addTagDisabled: true })
+  expect(editor.errors).toEqual([])
+}, 20000)
+
+test('a second open without device details drops the earlier ones', async () => {
+  const editor = await openEditor(RUCKUS)
+  const devices: Array<[string, unknown, string, string]> = [
+    ['no device', undefined, 'SNMP profile editor', ''],
+    ['a null device', null, 'SNMP profile editor', ''],
+    ['an empty device', {}, 'SNMP profile editor', ''],
+    ['a name only', { name: 'Only a name' }, 'SNMP profile editor — Only a name', 'Only a name'],
+    ['a detail only', { detail: 'walk from sw-01 (10.0.0.1)' }, 'SNMP profile editor', 'walk from sw-01 (10.0.0.1)'],
+  ]
+
+  for (const [what, device, title, line] of devices) {
+    editor.send(openMessage({ oidData: TINY, device: TINY_DEVICE }))
+    expect(seen(editor).device, what).toBe('Tiny switch · walk from tiny-sw-01 (10.0.0.9)')
+    editor.send({ ...openMessage({ oidData: TINY, device: TINY_DEVICE }), device })
+    expect(seen(editor), what).toMatchObject({ title, device: line })
+  }
   expect(editor.errors).toEqual([])
 })
