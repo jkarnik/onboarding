@@ -135,8 +135,10 @@ function ModelCard({ card, onView }: { card: Readonly<UnrecognizedCard>; onView:
 // because nothing was built. A card's button opens the model's profile in the editor once the draft
 // is built, and sends the customer back to the page they were on, with its query, when they leave it.
 // The editor sends them back with a notice after a save ("Saved to your account"), which the list
-// shows once at the very top, with a model to list or without (see useRoutedNotice).
-export function UnrecognizedList() {
+// shows once at the very top, with a model to list or without (see useRoutedNotice). A page that
+// shows that notice itself turns the list's off with `showSavedNotice={false}`, so the customer sees
+// it once: the Profiles page does, as its table above the list shows it.
+export function UnrecognizedList({ showSavedNotice = true }: { showSavedNotice?: boolean }) {
   const cards = unrecognizedCards(useNetworkAgent())
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
@@ -148,7 +150,7 @@ export function UnrecognizedList() {
 
   return (
     <div>
-      {saved !== null && <p role="status" style={SAVED}>{saved}</p>}
+      {showSavedNotice && saved !== null && <p role="status" style={SAVED}>{saved}</p>}
       {cards.length === 0 ? (
         <p style={NOTHING}>{NOTHING_TO_DO}</p>
       ) : (

@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
+import type { ComponentProps } from 'react'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -80,14 +81,17 @@ function EditorStandIn() {
 }
 
 // The list on `at`, any address of the Network Agent, or one with the state the router carries to it,
-// with a marker where the editor would be.
-function renderList(at: string | Partial<Location> = STEP_5) {
+// with a marker where the editor would be. `props` are the list's own, for the test that sets any.
+function renderList(
+  at: string | Partial<Location> = STEP_5,
+  props: ComponentProps<typeof UnrecognizedList> = {},
+) {
   return render(
     <MemoryRouter initialEntries={[at]}>
       <Where />
       <Routes>
         <Route path="/network-agent/profiles/:profileId/edit" element={<EditorStandIn />} />
-        <Route path="*" element={<UnrecognizedList />} />
+        <Route path="*" element={<UnrecognizedList {...props} />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -448,6 +452,16 @@ test('shows the saved notice above the list', () => {
   // It comes before the notice about the drafts, and the cards after that.
   expect(saved.compareDocumentPosition(screen.getByRole('note'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(saved.compareDocumentPosition(cardOf(RUCKUS_NAME))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+test('leaves the saved notice to its page when the page shows it itself', () => {
+  // The Profiles page: its table shows the notice from the router, so the list under it must not.
+  discovered(ALL_MONITORING)
+  renderList(SAVED_ENTRY, { showSavedNotice: false })
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
+  expect(screen.getByRole('note')).toBeInTheDocument() // the rest of the list is as it was
 })
 
 test('has no saved notice unless the router carries one as text', () => {
