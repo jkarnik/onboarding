@@ -4,9 +4,9 @@ import { resetNetworkAgent } from './data/networkAgentStore'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 import { ProfileEditorPage } from './editor/ProfileEditorPage'
-import { AreaEmptyState } from './overview/AreaEmptyState'
 import { OverviewPage } from './overview/OverviewPage'
 import { DevicesPage } from './review/DevicesPage'
+import { ProfilesPage } from './review/ProfilesPage'
 import { SetupPage } from './setup/SetupPage'
 
 export const networkAgentFeature: FeatureManifest = {
@@ -20,15 +20,7 @@ export const networkAgentFeature: FeatureManifest = {
     { path: '/network-agent/setup', element: <Navigate to="/network-agent" replace /> },
     { path: '/network-agent/setup/:step', element: <SetupPage /> },
     { path: '/network-agent/devices', element: <DevicesPage /> },
-    {
-      path: '/network-agent/profiles',
-      element: (
-        <AreaEmptyState
-          title="Profiles"
-          message="Profiles appear here after discovery matches your devices."
-        />
-      ),
-    },
+    { path: '/network-agent/profiles', element: <ProfilesPage /> },
     // The SNMP profile editor, full width in a page of its own. It has no link of its own in the
     // nav, so Profiles stays lit while the presenter is in it.
     { path: '/network-agent/profiles/:profileId/edit', element: <ProfileEditorPage /> },

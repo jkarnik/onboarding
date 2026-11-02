@@ -4,13 +4,13 @@ import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { setReviewDeferred } from '../logic/devices'
 import { DevicesTab } from '../review/DevicesTab'
 import { FlowTab } from '../review/FlowTab'
+import { ProfilesTab } from '../review/ProfilesTab'
 import { ReviewTabs } from '../review/ReviewTabs'
 import type { StepProps } from './SetupPage'
 
 const LEAD =
   'Check what discovery found and choose how each device is monitored. Every rule you set here also applies to future discoveries.'
 const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices and Profiles.'
-const PROFILES_NOTE = 'Profiles in use and the profile editor open here.'
 
 // The note's id, which "Do this later" points at as its description.
 const NOTE_ID = 'review-later-note'
@@ -33,13 +33,14 @@ const FOOTER: CSSProperties = {
 const NOTE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
 // Step 4: check what discovery found and choose how each device is monitored, in three tabs. Devices
-// has the exclusion rules and the table, Flow has the keep-or-drop choices for the flow senders, and
-// Profiles is a note until the profile editor is built. The tabs do the work and save their own
-// choices, so this view only lays them out and leaves the step. Continue and "Do this later" both go
-// on to step 5: "Do this later" saves that the customer chose it, and Continue clears that again.
-// Nothing here blocks going live. The tabs are ReviewTabs: which one is open is in the address
-// (`?tab=`) and not in storage, so a visit with none opens Devices and a link with `?tab=profiles`
-// opens Profiles. Flow is there only while flow is turned on, which is step 2's answer to "Collect
+// has the exclusion rules and the table, Profiles has the table of the profiles in use, and Flow has
+// the keep-or-drop choices for the flow senders. The tabs do the work and save their own choices, so
+// this view only lays them out and leaves the step. Continue and "Do this later" both go on to step
+// 5: "Do this later" saves that the customer chose it, and Continue clears that again. Nothing here
+// blocks going live. The tabs are ReviewTabs: which one is open is in the address (`?tab=`) and not
+// in storage, so a visit with none opens Devices and a link with `?tab=profiles` opens Profiles. That
+// link is how the profile editor, opened from a row of the Profiles table, comes back to the tab the
+// customer left. Flow is there only while flow is turned on, which is step 2's answer to "Collect
 // flow?": with flow off there is nothing to keep or drop. The footer stays in view at the bottom.
 export function StepReview({ onContinue }: StepProps) {
   const flowOn = useNetworkAgent().monitor.flow
@@ -63,7 +64,7 @@ export function StepReview({ onContinue }: StepProps) {
         ]}
         panels={{
           devices: <DevicesTab />,
-          profiles: <p style={{ margin: 0, color: 'var(--muted)' }}>{PROFILES_NOTE}</p>,
+          profiles: <ProfilesTab />,
           flow: <FlowTab />,
         }}
       />

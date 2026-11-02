@@ -126,6 +126,23 @@ test('/network-agent/devices shows the Devices page once discovery is done', () 
   expect(screen.queryByText('Devices appear here after discovery.')).not.toBeInTheDocument()
 })
 
+// The same for Profiles: the empty state has the page's h1, so the h1 alone would not tell them apart.
+// The table is only on the page, which makes this the proof that the route's element is ProfilesPage.
+test('/network-agent/profiles shows the Profiles page once discovery is done', () => {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt('/network-agent/profiles')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Profiles' })).toBeInTheDocument()
+  expect(screen.getByRole('table', { name: 'Profiles' })).toBeInTheDocument()
+  expect(
+    screen.queryByText('Profiles appear here after discovery matches your devices.'),
+  ).not.toBeInTheDocument()
+})
+
 // The editor page has tests of its own. Here it is only shown that the route reaches it, with a
 // fetch that never answers so that the page stays as it first renders.
 test('/network-agent/profiles/:profileId/edit shows the profile editor in a frame', () => {

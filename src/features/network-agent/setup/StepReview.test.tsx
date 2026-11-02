@@ -1,8 +1,9 @@
-import { beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
+import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { setReviewDeferred } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
@@ -11,11 +12,12 @@ import { completeStep, startSetup } from '../logic/setup'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
+// The test that starts in the editor stubs `fetch`, for the OID data the editor page asks for.
+afterEach(() => vi.unstubAllGlobals())
 
 const LEAD =
   'Check what discovery found and choose how each device is monitored. Every rule you set here also applies to future discoveries.'
 const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices and Profiles.'
-const PROFILES_NOTE = 'Profiles in use and the profile editor open here.'
 const ROUTER = 'NY-NYC-HQ01-RTR1'
 const NEXT_ROUTER = 'NY-NYC-HQ01-RTR2'
 
@@ -39,12 +41,14 @@ function Address() {
   return <p data-testid="address">{`${pathname}${search}`}</p>
 }
 
-// Step 4 at its address, or at another: with a tab named in the query, say.
+// Step 4 at its address, or at another: with a tab named in the query, say. The editor's page is in
+// the routes too, for the test that starts in it and comes back.
 function renderStep(path = '/network-agent/setup/review') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+        <Route path="/network-agent/profiles/:profileId/edit" element={<ProfileEditorPage />} />
       </Routes>
       <Address />
     </MemoryRouter>,
@@ -57,6 +61,36 @@ const openPanel = () => screen.getByRole('tabpanel')
 const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent)
 // A flow card is a group named for its device.
 const card = (hostname: string) => screen.getByRole('group', { name: hostname })
+
+// A small stand-in for the OID data file the editor page fetches, and the selection the editor saves
+// for it: two device OIDs, the data picks one of them and the customer adds the other. Never the real
+// file, which is 30,000 lines.
+const DATA = [
+  { mib: 'IF-MIB', group: 'ifTable', oids: [
+    { name: 'ifInOctets', oid: '1.3.6.1.2.1.2.2.1.10', suggested_role: 'metric', auto_selected: true },
+    { name: 'ifInMulticastPkts', oid: '1.3.6.1.2.1.31.1.1.1.2', suggested_role: 'metric' },
+  ] },
+]
+const SELECTION = {
+  version: 1,
+  device: 'RUCKUS ICX 7150-48P',
+  sys_object_id: '',
+  selected_oids: [
+    { oid: '1.3.6.1.2.1.2.2.1.10', role: 'metric', selected: true },
+    { oid: '1.3.6.1.2.1.31.1.1.1.2', role: 'metric', selected: true },
+  ],
+  extends: [],
+  static_tags: [],
+}
+
+// A message as the browser delivers it to the page: from the editor's frame, at the page's origin.
+function fromEditor(frame: HTMLIFrameElement, data: unknown) {
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent('message', { data, origin: window.location.origin, source: frame.contentWindow }),
+    )
+  })
+}
 
 test('opens on the Devices tab with three tabs', () => {
   atReview()
@@ -134,7 +168,7 @@ test('opens on the tab the address names', () => {
   expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'false')
   const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
-  expect(within(panel).getByText(PROFILES_NOTE)).toBeInTheDocument()
+  expect(within(panel).getByRole('table', { name: 'Profiles' })).toBeInTheDocument()
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
@@ -174,7 +208,7 @@ test('hides Flow when flow is off', () => {
   expect(openPanel()).toHaveAttribute('id', 'panel-review-devices')
 })
 
-test('shows the Profiles placeholder', async () => {
+test("step 4's Profiles tab lists the profiles", async () => {
   const user = userEvent.setup()
   atReview()
   renderStep()
@@ -183,13 +217,50 @@ test('shows the Profiles placeholder', async () => {
 
   expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'false')
-  // Profiles is the one panel in view, with its muted line and nothing else of the editor yet.
+  // Profiles is the one panel in view, and holds the table of the 31 profiles in use.
   const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
   expect(panel).toHaveAttribute('id', 'panel-review-profiles')
-  expect(within(panel).getByText(PROFILES_NOTE)).toHaveStyle({ color: 'var(--muted)' })
+  const table = within(panel).getByRole('table', { name: 'Profiles' })
+  const [, body] = within(table).getAllByRole('rowgroup')
+  expect(within(body).getAllByRole('row')).toHaveLength(31)
+  // The Ruckus ICX switches row, as the Profiles tab has it: its metrics, its interval, its way in.
+  const row = within(table).getByText('Ruckus ICX switches').closest('tr') as HTMLElement
+  expect(within(row).getAllByRole('cell')[2]).toHaveTextContent(/^110$/)
+  expect(within(row).getByRole('combobox', { name: 'Polling interval for Ruckus ICX switches' }))
+    .toHaveValue('60')
+  expect(within(row).getByRole('button', { name: 'Customize' })).toBeInTheDocument()
+  // The line that held its place before the table was built is gone.
+  expect(screen.queryByText('Profiles in use and the profile editor open here.')).not.toBeInTheDocument()
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
   expect(document.getElementById('panel-review-devices')).toHaveAttribute('hidden')
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
+})
+
+// The editor was opened from Profiles in step 4, and saving sends the customer back to the tab they
+// left, with the notice, rather than to Devices where a visit to the step opens.
+test('back from the editor reopens Profiles with the notice', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => DATA }) as Response))
+  atReview()
+  const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')
+  renderStep(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
+  expect(screen.getByRole('heading', { level: 1, name: 'Ruckus ICX switches' })).toBeInTheDocument()
+
+  // The data arrives, the editor says it is ready and is opened, then the customer saves.
+  const frame = screen.getByTitle('SNMP profile editor') as HTMLIFrameElement
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+  fromEditor(frame, { source: 'snmp-profile-editor', type: 'ready' })
+  fromEditor(frame, { source: 'snmp-profile-editor', type: 'save', selection: SELECTION })
+
+  // Step 4, with Profiles the open tab and the notice over its table.
+  expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review?tab=profiles')
+  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
+  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
+  const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
+  expect(within(panel).getByRole('status')).toHaveTextContent('Saved to your account')
+  // The profile is the customer's own now: the editor's counts and the Source say so.
+  const row = within(panel).getByText('Ruckus ICX switches').closest('tr') as HTMLElement
+  expect(row).toHaveTextContent('2 · 1 custom')
+  expect(row).toHaveTextContent('Customized · your account')
 })
 
 test("shows the Flow tab's devices", async () => {
