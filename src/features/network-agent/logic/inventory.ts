@@ -150,14 +150,16 @@ const FIXED_LAYOUTS: Record<string, FixedLayout> = {
   },
 }
 
-function addressNumber(ip: string): number {
+// The number of an address that must be good, so a bad one stops with its text in the message.
+export function addressNumber(ip: string): number {
   const address = ipToNumber(ip)
   if (address === null) throw new Error(`Not an IP address: ${ip}`)
   return address
 }
 
-// Four octets make a number up to 2^32, so this divides instead of shifting bits.
-function ipFromNumber(address: number): string {
+// The dotted text of an address number: the way back from `ipToNumber`. Four octets make a number
+// up to 2^32, so this divides instead of shifting bits.
+export function ipFromNumber(address: number): string {
   return [24, 16, 8, 0].map((shift) => Math.floor(address / 2 ** shift) % 256).join('.')
 }
 
