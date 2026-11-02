@@ -1,0 +1,103 @@
+import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import type { NetworkAgentState } from '../types'
+import { effectiveMonitoring } from './deviceRows'
+import { foundDevices } from './discovery'
+import type { Device } from './inventory'
+import { oncePerState } from './memo'
+import { DEFAULT_PROFILE_POLLING, profileIdOf, profileRows } from './profiles'
+
+// Step 6, "Go live": how much work each device gives a collector, and so how many devices one
+// collector can take. Nothing here is saved. A load is worked out from how the device is monitored
+// (effectiveMonitoring) and from the profile it uses (profileRows), so changing the polling interval
+// or the metrics in step 4 changes the loads, and the plan of collectors with them. Every function
+// here is pure. The loads of a state are worked out in one pass and kept for as long as the state
+// lives.
+
+// How much one collector can take, counted in load units. A device that polls once a minute and
+// collects the metrics its standard profile ships with loads 1 unit, so at the sample's settings a
+// collector handles "about 1,000 devices": 1,030 of them.
+export const COLLECTOR_CAPACITY = 1030
+
+// How full a collector is filled: "Collectors are filled to about 85% of capacity."
+export const FILL = 0.85
+
+// The most load the plan gives one collector: 85% of its capacity, to a whole unit. That is 875.
+export const COLLECTOR_LIMIT = Math.floor(COLLECTOR_CAPACITY * FILL)
+
+// What a device monitored with Ping only loads. A ping is far lighter than an SNMP poll. The load
+// is flat: it does not follow the device's interval, and it does not follow the metrics of its
+// profile.
+export const PING_LOAD = 0.1
+
+// A monitored device and what it loads.
+export interface LoadedDevice {
+  device: Readonly<Device>
+  load: number
+}
+
+// The seconds between polls that a load of 1 is counted at: "about 1,000 devices at 60-second
+// polling". It is the base of the count. It is not the interval a profile polls at until the
+// customer sets another (DEFAULT_PROFILE_POLLING), though both are 60 now.
+const BASE_POLLING_SECONDS = 60
+
+// The metrics every profile collects as it ships, by profile id: the standard profiles and the
+// draft models together, as the Profiles table lists them. A load counts a profile's metrics now
+// against these.
+const SHIPPED_METRICS: ReadonlyMap<string, number> = new Map<string, number>([
+  ...STANDARD_PROFILES.map(({ id, metrics }): [string, number] => [id, metrics]),
+  ...DRAFT_MODELS.map(({ id, metrics }): [string, number] => [id, metrics]),
+])
+
+// For each profile in use, by profile id, how the metrics it collects now compare with the metrics
+// it ships with: 1 for a profile as it ships, 2 for one saved with twice as many. What it collects
+// now is its row in the Profiles table, so a Customized profile counts what it was saved with. Each
+// profile is looked up once here, so the pass over the 9,870 devices does not search the table for
+// every one.
+function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
+  const factors = new Map<string, number>()
+  for (const { id, metrics } of profileRows(s)) {
+    const shipped = SHIPPED_METRICS.get(id)
+    factors.set(id, shipped === undefined ? 1 : metrics / shipped)
+  }
+  return factors
+}
+
+// The monitored devices among those found, each with its load, in the order they were found. A
+// device a rule removes or the customer ignores is not monitored, so it is left out (that is
+// `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD. An SNMP device loads the
+// metrics of its profile against what the profile ships with, times how often it polls against once
+// a minute, so twice the metrics, or polling twice as often, is twice the load, and the sample
+// devices at their defaults load 1 each. Every device is taken to answer as fast as the sample's
+// 18 ms average, and no device is slower.
+function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>> {
+  const factors = metricsFactors(s)
+  const loads: LoadedDevice[] = []
+  for (const device of foundDevices(s)) {
+    const { mode, pollingSeconds } = effectiveMonitoring(s, device)
+    if (mode === 'none') continue
+    const metricsFactor = factors.get(profileIdOf(device)) ?? 1
+    const pollsAMinute = BASE_POLLING_SECONDS / (pollingSeconds ?? DEFAULT_PROFILE_POLLING)
+    loads.push({ device, load: mode === 'ping' ? PING_LOAD : metricsFactor * pollsAMinute })
+  }
+  return loads
+}
+
+// The load of each monitored device for a state. They are worked out once for each state, so a
+// screen that asks on every render does not pass over the devices found again. The array and its
+// entries are shared by everyone who asks about the state, so they are read-only.
+export const monitoredLoads = oncePerState(buildLoads)
+
+// How many devices one collector can take at the settings now: its capacity divided by the average
+// load of the monitored devices, to the nearest 10. At the sample's settings that is 1,030. Twice
+// the load on every device halves it, and half the load doubles it. A half rounds up, so 515 is
+// 520. It is 1,030 too when nothing is monitored, since there is no load to divide by.
+function buildCapacity(s: NetworkAgentState): number {
+  const loads = monitoredLoads(s)
+  let total = 0
+  for (const { load } of loads) total += load
+  if (total <= 0) return COLLECTOR_CAPACITY
+  return Math.round((COLLECTOR_CAPACITY * loads.length) / total / 10) * 10
+}
+
+// Worked out once for each state, like the loads it comes from.
+export const capacityAtSettings = oncePerState(buildCapacity)
