@@ -1,16 +1,20 @@
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, MonitorState, NetworkAgentState } from '../types'
+import { collectorKey } from './collectorKeys'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
+import type { PlannedCollector } from './plan'
 
 // Step 6, "Go live": the machines the plan of collectors needs, and the machine each collector runs
 // on. Only the machines that have joined are saved (NetworkAgentState.machines). What the plan
 // needs and where each collector runs is worked out each time from the plan, those machines and
 // the listeners that step 2 turned on, so changing a polling interval or the metrics of a profile
-// in step 4 re-sizes it. A machine that can't run collectors right now (one being upgraded) sends
-// its collectors to the other machines that have room, and the ones that find none wait. Every
-// function here is pure. The placement of a state is worked out in one pass and kept for as long as
-// the state lives.
+// in step 4 re-sizes it. Once monitoring has started, a re-size leaves a collector that is running
+// on the machine it runs on, as long as its ranges are still in the plan: the keys that are saved
+// for the started collectors (collectorKeys.ts) say where each one runs. A machine that can't run
+// collectors right now (one being upgraded) sends its collectors to the other machines that have
+// room, and the ones that find none wait. Every function here is pure. The placement of a state is
+// worked out in one pass and kept for as long as the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -91,7 +95,9 @@ export interface MachinePlan {
   readonly memoryGb: number
   readonly joined: boolean
   // The collectors the plan gives it, in the order of the plan: "collector-4", "collector-5", …
-  // They run on it unless it can't run collectors right now (see Placement.moved).
+  // Before monitoring starts they follow one another in the plan. After it a machine keeps the ones
+  // that already run on it, so they may not. They run on it unless it can't run collectors right
+  // now (see Placement.moved).
   readonly collectorIds: ReadonlyArray<string>
   // Whether it runs the listeners that step 2 turned on. Only the first machine does, and only
   // while there is a listener on.
@@ -150,19 +156,71 @@ function loadPercentOf(size: Size, count: number, listeners: Size): number {
   return Math.round(100 * Math.max(shareOf(vcpu, size.vcpu), shareOf(memoryGb, size.memoryGb)))
 }
 
+// Shares the collectors of the plan out to the machines, in the order of the machines: the machine
+// in place `i` takes `counts[i]` of them. Each machine comes back with its collectors in the order
+// of the plan.
+//
+// Before monitoring starts, the first machine takes the first collectors of the plan, the next
+// machine the ones after them, and so on. Once it has started, each machine that has joined first
+// keeps the collectors that run on it: the ones saved under its name (collectorKey), if their
+// ranges are still in the plan. A re-size can move a collector along the plan, and this keeps it
+// from moving to another machine, which would start it again, or to a machine that has not joined,
+// which would stop it. If more run on a machine than it takes, it keeps the ones the plan would
+// give it by place first, then the others, each in the order of the plan, and the rest are left
+// over. Every collector that is not kept, the new and the changed ones and those left over, takes
+// the places that are left, in the order of the plan, machine by machine.
+function shareOut(
+  s: NetworkAgentState,
+  collectors: ReadonlyArray<PlannedCollector>,
+  counts: ReadonlyArray<number>,
+): PlannedCollector[][] {
+  // The place of the machine each collector goes to, or -1 while it has none, and how many places
+  // each machine has left.
+  const machineAt = collectors.map(() => -1)
+  const left = [...counts]
+
+  if (s.golive.started) {
+    // The machine each collector would have if only its place in the plan counted: the first
+    // `counts[0]` collectors, then the next `counts[1]`, and so on.
+    const ends = counts.map((_count, i) => sumOf(counts.slice(0, i + 1)))
+    const homeOf = (k: number): number => ends.findIndex((end) => k < end)
+    s.machines.forEach(({ name }, i) => {
+      const running = collectors.flatMap((collector, k) =>
+        machineAt[k] === -1 && s.golive.collectors[collectorKey(collector, name)] !== undefined
+          ? [k]
+          : [],
+      )
+      const own = running.filter((k) => homeOf(k) === i)
+      const others = running.filter((k) => homeOf(k) !== i)
+      const kept = [...own, ...others].slice(0, counts[i])
+      for (const k of kept) machineAt[k] = i
+      left[i] -= kept.length
+    })
+  }
+
+  const unplaced = machineAt.flatMap((at, k) => (at === -1 ? [k] : []))
+  let next = 0
+  left.forEach((room, i) => {
+    for (const k of unplaced.slice(next, next + room)) machineAt[k] = i
+    next += room
+  })
+  return counts.map((_count, i) => collectors.filter((_collector, k) => machineAt[k] === i))
+}
+
 // The plan's collectors placed on machines. The machines are the ones that have joined, in the
 // order they joined, then the ones the plan still needs, which are new machines of
 // NEW_MACHINE_SIZE. The first machine also runs the listeners, so it holds fewer collectors. The
 // plan needs the fewest machines that hold every collector, and at least the first.
 //
-// Each machine in turn takes the next collectors of the plan, as many as its share: the collectors
-// left divided by the machines left, rounded up. The machines that have joined share the work
-// among themselves first, so a machine that has joined is not kept below what it holds by machines
-// that are not there yet, and what fits now can start now. Whatever they cannot hold goes to the
-// machines still needed, which share it the same way. A machine takes no more than it holds, and
-// no fewer than the machines after it need it to, so that every collector gets a place. Every
-// machine that has joined is taken to be available here: `placement` moves the collectors of the
-// ones that are not.
+// Each machine in turn takes a share of the collectors: the collectors left divided by the
+// machines left, rounded up. The machines that have joined share the work among themselves first,
+// so a machine that has joined is not kept below what it holds by machines that are not there yet,
+// and what fits now can start now. Whatever they cannot hold goes to the machines still needed,
+// which share it the same way. A machine takes no more than it holds, and no fewer than the
+// machines after it need it to, so that every collector gets a place. That fixes how many each
+// machine takes, from the number of collectors alone, and `shareOut` says which ones. Every machine
+// that has joined is taken to be available here: `placement` moves the collectors of the ones that
+// are not.
 function buildPlacement(s: NetworkAgentState): Placement {
   const { collectors } = collectorPlan(s)
   const listeners = listenerSize(s.monitor)
@@ -188,17 +246,23 @@ function buildPlacement(s: NetworkAgentState): Placement {
   const holds = Array.from({ length: total }, (_, i) => heldAt(i))
   const holdsAfter = holds.map((_, i) => sumOf(holds.slice(i + 1)))
 
-  const machines: MachinePlan[] = []
-  const machineOf: Record<string, string | null> = {}
-  let startNow = 0
+  // How many collectors each machine takes.
+  const counts: number[] = []
   let placed = 0
   for (let i = 0; i < total; i++) {
     const left = collectors.length - placed
-    const isJoined = i < joinedMachines.length
-    const sharedWith = (isJoined ? joinedMachines.length : total) - i
+    const sharedWith = (i < joinedMachines.length ? joinedMachines.length : total) - i
     const share = Math.ceil(left / sharedWith)
     const count = Math.min(holds[i], left, Math.max(share, left - holdsAfter[i]))
-    const mine = collectors.slice(placed, placed + count)
+    counts.push(count)
+    placed += count
+  }
+
+  const machines: MachinePlan[] = []
+  const machineOf: Record<string, string | null> = {}
+  let startNow = 0
+  shareOut(s, collectors, counts).forEach((mine, i) => {
+    const isJoined = i < joinedMachines.length
     const own = i === 0 ? listeners : NOTHING
     const name = isJoined ? joinedMachines[i].name : `Machine ${i + 1}`
     for (const { id } of mine) machineOf[id] = isJoined ? name : null
@@ -210,10 +274,9 @@ function buildPlacement(s: NetworkAgentState): Placement {
       joined: isJoined,
       collectorIds: mine.map(({ id }) => id),
       listeners: own.vcpu > 0 || own.memoryGb > 0,
-      loadPercent: loadPercentOf(sizeAt(i), count, own),
+      loadPercent: loadPercentOf(sizeAt(i), mine.length, own),
     })
-    placed += count
-  }
+  })
 
   return {
     machines,

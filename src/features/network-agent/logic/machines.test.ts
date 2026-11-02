@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
+import { collectorKey } from './collectorKeys'
 import { setMonitorMode } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { advanceGoLive, collectorStatuses, startMonitoring } from './golive'
@@ -58,6 +59,24 @@ const devicesOn = (s: NetworkAgentState, collectorIds: ReadonlyArray<string>): n
   collectorPlan(s).collectors
     .filter(({ id }) => collectorIds.includes(id))
     .reduce((sum, { devices }) => sum + devices, 0)
+
+// The key Collector `n` of the plan is saved under when it runs on `machine`.
+const keyOf = (s: NetworkAgentState, n: number, machine: string): string =>
+  collectorKey(collectorPlan(s).collectors[n - 1], machine)
+
+// The keys of Collectors `first` to `last` of the plan when they run on `machine`.
+const keysOn = (s: NetworkAgentState, machine: string, first: number, last: number): string[] =>
+  ids(first, last).map((_, i) => keyOf(s, first + i, machine))
+
+// The same demo with monitoring started and these keys saved as up, whatever the plan would give.
+const startedWith = (s: NetworkAgentState, keys: ReadonlyArray<string>): NetworkAgentState => ({
+  ...s,
+  status: 'live',
+  golive: { started: true, collectors: Object.fromEntries(keys.map((key) => [key, 2])) },
+})
+
+// The number in a collector's id, to put ids in the order of the plan.
+const numberOf = (id: string): number => Number(id.replace('collector-', ''))
 
 test('the sizes the plan counts with', () => {
   expect(COLLECTOR_SIZE).toEqual({ vcpu: 0.75, memoryGb: 1.5 })
@@ -304,6 +323,117 @@ test.each([0, 1, 2, 3, 8])('with %s more machines, every collector has one place
   expect(p.startNow).toBe(placed.reduce((sum, { devices }) => sum + devices, 0))
 })
 
+test('what is saved counts only once monitoring has started', () => {
+  // Collector 12 is saved as running on the first machine, which takes 3 of the 12.
+  const three = withMachines(discovered(), 2)
+  const saved = keysOn(three, 'nyc-netagent-01', 12, 12)
+  const notStarted = { ...three, golive: { started: false, collectors: { [saved[0]]: 2 } } }
+  expect(holdings(placement(notStarted))).toEqual(holdings(placement(three)))
+
+  // Once started the first machine keeps it, and the places it has left go in plan order.
+  expect(holdings(placement(startedWith(three, saved)))).toEqual([
+    ['nyc-netagent-01', true, ['collector-1', 'collector-2', 'collector-12']],
+    ['nyc-netagent-02', true, ids(3, 7)],
+    ['nyc-netagent-03', true, ids(8, 11)],
+  ])
+})
+
+test('each machine keeps the collectors saved under its name, wherever they are', () => {
+  // The collectors run the other way round: 10 to 12 on the first machine, 1 to 5 on the second and
+  // 6 to 9 on the third. Each machine takes as many as before, and they are the ones it runs.
+  const three = withMachines(discovered(), 2)
+  const p = placement(startedWith(three, [
+    ...keysOn(three, 'nyc-netagent-01', 10, 12),
+    ...keysOn(three, 'nyc-netagent-02', 1, 5),
+    ...keysOn(three, 'nyc-netagent-03', 6, 9),
+  ]))
+  expect(holdings(p)).toEqual([
+    ['nyc-netagent-01', true, ids(10, 12)],
+    ['nyc-netagent-02', true, ids(1, 5)],
+    ['nyc-netagent-03', true, ids(6, 9)],
+  ])
+  expect(p).toMatchObject({ needed: 3, startNow: 9870 })
+  expect(p.machineOf['collector-12']).toBe('nyc-netagent-01')
+})
+
+test('a machine keeps no more than it takes, the ones the plan gives it first', () => {
+  // Collectors 2 to 6 are saved on the first machine, which takes 3. It keeps 2 and 3, which the
+  // plan gives it, and then 4, the first of the others. The rest go where there is room, in order.
+  const three = withMachines(discovered(), 2)
+  const p = placement(startedWith(three, keysOn(three, 'nyc-netagent-01', 2, 6)))
+  expect(holdings(p)).toEqual([
+    ['nyc-netagent-01', true, ids(2, 4)],
+    ['nyc-netagent-02', true, [...ids(1, 1), ...ids(5, 8)]],
+    ['nyc-netagent-03', true, ids(9, 12)],
+  ])
+
+  // Collectors 3 to 8 are saved on the second machine, which takes 5. Collector 3 comes first in
+  // the plan, but 4 to 8 are the ones the plan gives the second machine, so they stay and 3 is
+  // left over: it takes a place on the first machine, which has three.
+  const q = placement(startedWith(three, keysOn(three, 'nyc-netagent-02', 3, 8)))
+  expect(holdings(q)).toEqual([
+    ['nyc-netagent-01', true, ids(1, 3)],
+    ['nyc-netagent-02', true, ids(4, 8)],
+    ['nyc-netagent-03', true, ids(9, 12)],
+  ])
+})
+
+test('keys for ranges that are gone or machines that are not there count for nothing', () => {
+  // Two machines have joined and the plan still needs a third.
+  const two = withMachines(discovered(), 1)
+  const stray = [
+    '10.99.0.0/24@nyc-netagent-01',
+    ...keysOn(two, 'nyc-netagent-07', 11, 11),
+    ...keysOn(two, 'Machine 3', 12, 12),
+  ]
+  const p = placement(startedWith(two, stray))
+  expect(p.machines).toEqual(placement(two).machines)
+  expect(p.machineOf).toEqual(placement(two).machineOf)
+})
+
+test.each([0, 1, 2, 3, 8])(
+  'with %s more machines, whatever is saved, each machine takes as many as before',
+  (more) => {
+    const s = withMachines(discovered(), more)
+    const before = placement(s)
+    const names = s.machines.map(({ name }) => name)
+    // Four ways the twelve could have been running: all on the first machine, all on the last, one
+    // after the other along the machines, and one after the other the other way.
+    const machineOf: Array<(n: number) => string> = [
+      () => names[0],
+      () => names[names.length - 1],
+      (n) => names[n % names.length],
+      (n) => names[names.length - 1 - (n % names.length)],
+    ]
+    const sizes = (p: Placement) =>
+      p.machines.map((m) => ({ ...m, collectorIds: m.collectorIds.length }))
+    for (const machineFor of machineOf) {
+      const saved = ids(1, 12).map((_, i) => keyOf(s, i + 1, machineFor(i + 1)))
+      const p = placement(startedWith(s, saved))
+      // The same machines with the same number of collectors, so the same load, and the same needs.
+      expect(sizes(p)).toEqual(sizes(before))
+      expect(p).toMatchObject({
+        needed: before.needed,
+        neededVcpu: before.neededVcpu,
+        recommendFailover: before.recommendFailover,
+      })
+      // Every collector has one place, and a machine lists its own in the order of the plan.
+      const placed = p.machines.flatMap(({ collectorIds }) => collectorIds)
+      expect([...placed].sort((a, b) => numberOf(a) - numberOf(b))).toEqual(ids(1, 12))
+      for (const { collectorIds } of p.machines) {
+        expect(collectorIds).toEqual([...collectorIds].sort((a, b) => numberOf(a) - numberOf(b)))
+      }
+      // The map names the machine of each one if it has joined, and nothing if it has not.
+      expect(p.machineOf).toEqual(Object.fromEntries(
+        p.machines.flatMap(({ name, joined, collectorIds }) =>
+          collectorIds.map((id) => [id, joined ? name : null])),
+      ))
+      // What can start now is the devices on the collectors that have a machine.
+      expect(p.startNow).toBe(devicesOn(s, ids(1, 12).filter((id) => p.machineOf[id] !== null)))
+    }
+  },
+)
+
 test('a machine is available unless it is upgrading now', () => {
   const three = withMachines(discovered(), 2)
   const names = three.machines.map(({ name }) => name)
@@ -535,6 +665,22 @@ test('a collector that moves starts again on its new machine, and again when it 
     .toEqual([...all('running', 3), ...all('starting', 5), ...all('running', 4)])
   expect(statuses(advanceGoLive(back))).toEqual(statuses(back))
   expect(statuses(advanceGoLive(advanceGoLive(back)))).toEqual(all('running', 12))
+})
+
+test('a collector moved onto a machine does not push out one that runs there', () => {
+  // Three machines, started and all up: 3 / 5 / 4.
+  const running = advanceGoLive(advanceGoLive(startMonitoring(withMachines(discovered(), 2))))
+  const before = placement(running).machines
+  expect(before.map(({ collectorIds }) => collectorIds)).toEqual([ids(1, 3), ids(4, 8), ids(9, 12)])
+
+  // While the second machine upgrades, Collector 4 runs on the third, which holds five, and its key
+  // is saved there once a tick has passed. The third machine's own four, 9 to 12, stay on it: the
+  // machines of the plan are as they were, with the upgrade on and when it is over.
+  const one = advanceGoLive(upgrading(running, 'nyc-netagent-02'))
+  expect(Object.keys(one.golive.collectors)).toContain(keyOf(one, 4, 'nyc-netagent-03'))
+  expect(placement(one).machineOf['collector-4']).toBe('nyc-netagent-03')
+  expect(placement(one).machines).toEqual(before)
+  expect(placement(upgraded(one, 'nyc-netagent-02')).machines).toEqual(before)
 })
 
 test('the placement of a state is worked out once', () => {

@@ -1,8 +1,8 @@
 import type { NetworkAgentState } from '../types'
+import { collectorKey } from './collectorKeys'
 import { placement } from './machines'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
-import type { PlannedCollector } from './plan'
 
 // Step 6, "Go live": starting the collectors of the plan, and how far each one has come up. Only
 // the customer's choices are saved (NetworkAgentState.golive in types.ts): whether they pressed
@@ -21,16 +21,8 @@ export const STARTING_TICKS = 2
 // is where the screen shows "First data received".
 export type CollectorStatus = 'waiting' | 'ready' | 'starting' | 'running'
 
-// The key a collector is saved under in NetworkAgentState.golive.collectors: its ranges, in
-// address order and joined by commas, then `@` and the name of the machine it runs on, as in
-// `10.10.0.0/21@nyc-netagent-01`. A collector that moves to another machine or takes other ranges
-// has another key, so it starts again. The normalizer of a saved state accepts this shape only.
-export function collectorKey(collector: Readonly<PlannedCollector>, machine: string): string {
-  return `${collector.ranges.map(({ cidr }) => cidr).join(',')}@${machine}`
-}
-
-// A collector of the plan, by its id, and the key it is saved under, which is null while no machine
-// has joined for it.
+// A collector of the plan, by its id, and the key it is saved under (collectorKeys.ts), which is
+// null while no machine has joined for it.
 interface KeyedCollector {
   readonly id: string
   readonly key: string | null

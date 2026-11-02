@@ -2,18 +2,18 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeGoLive } from '../data/normalizeGoLive'
 import type { NetworkAgentState } from '../types'
+import { collectorKey } from './collectorKeys'
 import { setMonitorMode } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  STARTING_TICKS, advanceGoLive, canStartMonitoring, collectorKey, collectorStatuses,
-  startMonitoring,
+  STARTING_TICKS, advanceGoLive, canStartMonitoring, collectorStatuses, startMonitoring,
 } from './golive'
 import type { CollectorStatus } from './golive'
 import { connectAgentNow } from './install'
-import { addMachine } from './machines'
+import { addMachine, placement } from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan } from './plan'
-import { setProfilePolling } from './profiles'
+import { profileRows, setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 
@@ -65,6 +65,27 @@ const statusList = (s: NetworkAgentState): CollectorStatus[] => Object.values(co
 // then nine 'waiting'.
 const runs = (...parts: Array<[CollectorStatus, number]>): CollectorStatus[] =>
   parts.flatMap(([status, count]) => Array.from({ length: count }, () => status))
+
+// The status of each collector that has a machine, by its key: its ranges and its machine.
+function statusesByKey(s: NetworkAgentState): Record<string, CollectorStatus> {
+  const { machineOf } = placement(s)
+  const statuses = collectorStatuses(s)
+  return Object.fromEntries(
+    collectorPlan(s).collectors.flatMap((collector) => {
+      const machine = machineOf[collector.id]
+      if (typeof machine !== 'string') return []
+      return [[collectorKey(collector, machine), statuses[collector.id]]]
+    }),
+  )
+}
+
+// The keys saved before a re-size whose ranges a collector of the plan after it still has: the
+// collectors the re-size did not touch. The ranges are what comes before the `@` of a key.
+function untouchedKeys(before: NetworkAgentState, after: NetworkAgentState): string[] {
+  const rangesNow = new Set(collectorPlan(after).collectors.map((c) => collectorKey(c, '')))
+  return Object.keys(before.golive.collectors).filter((key) =>
+    rangesNow.has(`${key.slice(0, key.lastIndexOf('@'))}@`))
+}
 
 test("a collector's key is its ranges and the machine it runs on", () => {
   const { collectors } = collectorPlan(discovered())
@@ -210,15 +231,15 @@ test('the rebalance restarts the collectors that moved to another machine', () =
   const oldKeys = Object.keys(running.golive.collectors)
   expect(oldKeys).toHaveLength(12)
 
-  // The fourth machine makes it 3 / 3 / 3 / 3. Collectors 7 and 8 go from the second machine to the
-  // third, and 10 to 12 from the third to the fourth. The other seven stay where they were.
+  // The fourth machine makes it 3 / 3 / 3 / 3. The second machine keeps 4 to 6 and the third
+  // keeps 9 to 11, and the fourth takes what they had too many of: 7 and 8 from the second and 12
+  // from the third. The other nine stay where they were.
   const four = addMachine(running)
   expect(statusList(four)).toEqual(
-    runs(['running', 6], ['starting', 2], ['running', 1], ['starting', 3]),
+    runs(['running', 6], ['starting', 2], ['running', 3], ['starting', 1]),
   )
   const moved = [
     '10.64.8.0/22@nyc-netagent-02', '10.64.12.0/22@nyc-netagent-02',
-    '10.64.20.0/22@nyc-netagent-03', '10.64.24.0/22@nyc-netagent-03',
     '10.64.28.0/22@nyc-netagent-03',
   ]
   // The old keys are still saved until the next tick drops them, and the others carry on.
@@ -228,16 +249,16 @@ test('the rebalance restarts the collectors that moved to another machine', () =
   expect(keys).toHaveLength(12)
   for (const key of moved) expect(keys).not.toContain(key)
   expect(one.golive.collectors).toMatchObject({
-    '10.64.8.0/22@nyc-netagent-03': 1,
-    '10.64.12.0/22@nyc-netagent-03': 1,
-    '10.64.20.0/22@nyc-netagent-04': 1,
-    '10.64.24.0/22@nyc-netagent-04': 1,
+    '10.64.8.0/22@nyc-netagent-04': 1,
+    '10.64.12.0/22@nyc-netagent-04': 1,
     '10.64.28.0/22@nyc-netagent-04': 1,
     '10.64.0.0/22@nyc-netagent-02': 2,
     '10.64.16.0/22@nyc-netagent-03': 2,
+    '10.64.20.0/22@nyc-netagent-03': 2,
+    '10.64.24.0/22@nyc-netagent-03': 2,
   })
   expect(statusList(one)).toEqual(
-    runs(['running', 6], ['starting', 2], ['running', 1], ['starting', 3]),
+    runs(['running', 6], ['starting', 2], ['running', 3], ['starting', 1]),
   )
   expect(statusList(advance(one))).toEqual(runs(['running', 12]))
 })
@@ -263,6 +284,84 @@ test('a re-size in step 4 restarts the collectors whose ranges changed', () => {
   expect(one.golive.collectors['10.10.24.0/22@nyc-netagent-02']).toBe(1)
   expect(statusList(advance(one))).toEqual(runs(['running', 12]))
 })
+
+test('a re-size keeps untouched collectors where they run', () => {
+  // The first machine runs collectors 1 to 3: 10.10.0.0/21, 10.10.8.0/21 and 10.10.16.0/21.
+  const running = tick(startMonitoring(settled()), 2)
+  expect(statusList(running)).toEqual(runs(['running', 3], ['waiting', 9]))
+
+  // The Arista switches polled every 30 s load twice as much. 10.10.0.0/21 splits in two and the
+  // plan has 13 collectors. The first machine still takes 3: 10.10.8.0/21 and 10.10.16.0/21 are as
+  // they were, so they stay and keep running, and the first of the new ones takes the third place.
+  const resized = setProfilePolling(running, 'arista-7050', 30)
+  expect(collectorPlan(resized).collectors).toHaveLength(13)
+  expect(statusesByKey(resized)).toEqual({
+    '10.10.0.0/24@nyc-netagent-01': 'starting',
+    '10.10.8.0/21@nyc-netagent-01': 'running',
+    '10.10.16.0/21@nyc-netagent-01': 'running',
+  })
+  expect(statusList(resized)).toEqual(
+    runs(['starting', 1], ['waiting', 1], ['running', 2], ['waiting', 9]),
+  )
+
+  // The 1,570 devices on the two that run are not lost: they and the 255 on the new one can start.
+  expect(placement(resized).startNow).toBe(1570 + 255)
+
+  // The new one comes up in two ticks, and the other two are never started again.
+  const one = advance(resized)
+  expect(statusList(one)).toEqual(statusList(resized))
+  const up = advance(one)
+  expect(statusList(up)).toEqual(
+    runs(['running', 1], ['waiting', 1], ['running', 2], ['waiting', 9]),
+  )
+  expect(Object.keys(up.golive.collectors).sort()).toEqual([
+    '10.10.0.0/24@nyc-netagent-01', '10.10.16.0/21@nyc-netagent-01', '10.10.8.0/21@nyc-netagent-01',
+  ])
+  expect(advance(up)).toBe(up)
+})
+
+test('nothing unchanged restarts', () => {
+  // Three machines hold the twelve collectors 3 / 5 / 4, and every one is up.
+  const running = tick(startMonitoring(withMachines(settled(), 2)), 2)
+  expect(statusList(running)).toEqual(runs(['running', 12]))
+
+  // The Cisco ASA firewalls polled every 30 s load more, and 10.10.16.0/21 splits in two. That is
+  // 13 collectors, which the machines take 3 / 5 / 5. The other eleven have the ranges they had, so
+  // each stays on its machine and keeps running. The two halves take the places that are left, one
+  // on the first machine and one on the third.
+  const resized = setProfilePolling(running, 'cisco-asa', 30)
+  expect(collectorPlan(resized).collectors).toHaveLength(13)
+  const untouched = untouchedKeys(running, resized)
+  expect(untouched).toHaveLength(11)
+  for (const key of untouched) expect(statusesByKey(resized)[key]).toBe('running')
+  expect(statusList(resized)).toEqual(runs(['running', 2], ['starting', 2], ['running', 9]))
+  expect(statusesByKey(resized)).toMatchObject({
+    '10.10.16.0/23@nyc-netagent-01': 'starting',
+    '10.10.18.0/23@nyc-netagent-03': 'starting',
+  })
+  expect(placement(resized).startNow).toBe(9870)
+
+  // The two halves come up in two ticks, and then nothing is left to change.
+  const up = tick(resized, 2)
+  expect(statusList(up)).toEqual(runs(['running', 13]))
+  expect(advance(up)).toBe(up)
+})
+
+test.each([1, 3])(
+  'with %s machines, no profile set to 30 s or 120 s restarts a collector it did not change',
+  (machines) => {
+    const running = tick(startMonitoring(withMachines(settled(), machines - 1)), 2)
+    expect(statusList(running)).not.toContain('starting')
+    for (const seconds of [30, 120] as const) {
+      for (const { id } of profileRows(running)) {
+        const resized = setProfilePolling(running, id, seconds)
+        const now = statusesByKey(resized)
+        const stopped = untouchedKeys(running, resized).filter((key) => now[key] !== 'running')
+        expect(stopped, `${id} at ${seconds} s`).toEqual([])
+      }
+    }
+  },
+)
 
 test('a re-size to more collectors starts those with a machine and leaves the rest waiting', () => {
   const running = tick(startMonitoring(withMachines(settled(), 2)), 2)
