@@ -19,8 +19,10 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | built (T1–T4); phase-end review and fix wave | cdcce2e |
 | 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | built T1–T4 in worktree `onboarding-network-management` (branch `network-agent-unrecognized`); fix wave | 5f2951a |
 | 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | building in worktree `onboarding-network-golive` (branch `network-agent-golive`) | 65b09cb |
-| 07b | Step 6 screen + Demo "Add a machine" | — | todo, after 07a | — |
-| 08 | Step 7 Overview | — | todo | — |
+| 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | planned (89c88e6); builds on main after 07a and 06 merge | — |
+| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | planned (765c79a); builds after 07a (worktree) | — |
+| 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | planned (dd3c620); after 08a, with 06 merged in | — |
+| 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | planned (60e2116); after 07b, 08a, 08b | — |
 | 09 | Step 8 Recover | — | todo | — |
 | 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
 | 10b | Editing the setup later (setup summary) | — | todo, after 07–09 | — |
