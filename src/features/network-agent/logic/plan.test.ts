@@ -3,14 +3,15 @@ import { ACME_SITES } from '../../../sample/acmeRetail'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { devicesInRange, setMonitorMode, setPolling } from './devices'
-import { skipDiscovery, startDiscovery } from './discovery'
+import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import { COLLECTOR_LIMIT, monitoredLoads } from './load'
 import type { LoadedDevice } from './load'
-import { fillSampleMonitor } from './monitor'
-import { buildUnits, planUnits, unitCidrOf } from './plan'
+import { fillSampleMonitor, setTargetsText } from './monitor'
+import { buildUnits, collectorPlan, packUnits, planUnits, unitCidrOf } from './plan'
 import type { PlanUnit } from './plan'
+import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 import { ipToNumber } from './targets'
 
@@ -107,12 +108,13 @@ test('the units of a state are worked out once, and a new state has its own', ()
 })
 
 // The first and the last address of a unit's range, as numbers.
-const startOf = ({ cidr }: PlanUnit): number => ipToNumber(cidr.split('/')[0]) ?? Number.NaN
-const endOf = (unit: PlanUnit): number =>
+const startOf = ({ cidr }: { cidr: string }): number =>
+  ipToNumber(cidr.split('/')[0]) ?? Number.NaN
+const endOf = (unit: { cidr: string }): number =>
   startOf(unit) + 2 ** (32 - Number(unit.cidr.split('/')[1])) - 1
 
-// The units stand in address order, and no range reaches into the next.
-const standInOrder = (units: ReadonlyArray<PlanUnit>): boolean =>
+// The ranges stand in address order, and no range reaches into the next.
+const standInOrder = (units: ReadonlyArray<{ cidr: string }>): boolean =>
   units.every((unit, i) => i === 0 || startOf(unit) > endOf(units[i - 1]))
 
 // The parts DC01 is halved into when every device loads 2, with the devices in each. Its devices sit
@@ -292,4 +294,251 @@ test('a range is halved only while halving helps', () => {
     { cidr: '10.10.24.0/23', label: 'HQ', devices: 1, load: 900, split: { from: hq, part: 1, of: 2 } },
     { cidr: '10.10.26.0/23', label: 'HQ', devices: 1, load: 10, split: { from: hq, part: 2, of: 2 } },
   ])
+})
+
+// A unit to pack that sits at `cidr` and loads `load`. What sits there and how many devices it has
+// do not matter to the packing.
+const loading = (cidr: string, load: number): PlanUnit => ({
+  cidr, label: 'other', devices: 1, load, split: null,
+})
+
+// The loads in each collector's group, to see how the units were put together.
+const loadsIn = (groups: ReadonlyArray<ReadonlyArray<PlanUnit>>): number[][] =>
+  groups.map((group) => group.map(({ load }) => load))
+
+test('best fit: a unit goes where it leaves the least room', () => {
+  // Loads 500, 400, 300 and 200 at 875 to a collector. 500 and 400 cannot share one. 300 fits
+  // beside either and leaves the least room beside the 500, and then 200 fits only beside the 400.
+  const units = [500, 400, 300, 200].map((load, i) => loading(`10.64.${i}.0/24`, load))
+  expect(loadsIn(packUnits(units, 875))).toEqual([[500, 300], [400, 200]])
+
+  // Best fit and not first fit: 20 fits beside the 600 and beside the 550 and 300, and goes where
+  // there is least room, which is with the 550 and 300.
+  const more = [600, 550, 300, 20].map((load, i) => loading(`10.64.${i}.0/24`, load))
+  expect(loadsIn(packUnits(more, 875))).toEqual([[600], [550, 300, 20]])
+})
+
+test('equal loads go in address order', () => {
+  // Three units of 400, given out of order: the two lowest share a collector, whichever way round.
+  const [low, middle, high] = ['10.64.0.0/22', '10.64.4.0/22', '10.64.8.0/22'].map((cidr) =>
+    loading(cidr, 400),
+  )
+  expect(packUnits([high, low, middle], 875)).toEqual([[low, middle], [high]])
+  expect(packUnits([middle, high, low], 875)).toEqual([[low, middle], [high]])
+
+  // A unit that fits two collectors equally well goes to the one that was opened first, which holds
+  // the lower of the two equal units.
+  const first = loading('10.64.0.0/22', 500)
+  const second = loading('10.64.8.0/22', 500)
+  const small = loading('10.64.20.0/22', 375)
+  expect(packUnits([second, small, first], 875)).toEqual([[first, small], [second]])
+})
+
+test('collectors and their ranges stand in address order, whatever order the units come in', () => {
+  const units = planUnits(discovered())
+  const groups = packUnits(units, COLLECTOR_LIMIT)
+  expect(groups).toHaveLength(12)
+  // The HQ's range comes before the store block that shares its collector.
+  expect(groups[3].map(({ cidr }) => cidr)).toEqual(['10.10.24.0/22', '10.64.60.0/24'])
+  expect(groups.every((group) => standInOrder(group))).toBe(true)
+  expect(standInOrder(groups.map(([first]) => first))).toBe(true)
+  // Every unit is in one collector and in no other.
+  expect(groups.flat()).toHaveLength(units.length)
+  expect(new Set(groups.flat())).toEqual(new Set(units))
+
+  // Handed over backwards, or in any other order, the units are packed the same way.
+  expect(packUnits([...units].reverse(), COLLECTOR_LIMIT)).toEqual(groups)
+  const shuffled = units.map((_, i) => units[(i * 5) % units.length])
+  expect(new Set(shuffled).size).toBe(units.length)
+  expect(packUnits(shuffled, COLLECTOR_LIMIT)).toEqual(groups)
+})
+
+test('a unit over the limit on its own gets a collector of its own', () => {
+  // One device can load more than a collector takes. Nothing is put beside it, however little that
+  // weighs, and it is not lost.
+  const big = loading('10.64.0.0/24', 900)
+  const small = loading('10.64.1.0/24', 10)
+  const other = loading('10.64.2.0/24', 20)
+  expect(packUnits([big], 875)).toEqual([[big]])
+  expect(packUnits([big, small, other], 875)).toEqual([[big], [small, other]])
+  expect(packUnits([small, other, big], 875)).toEqual([[big], [small, other]])
+  // Two of them do not share a collector either.
+  const huge = loading('10.64.3.0/24', 950)
+  expect(packUnits([huge, small, big, other], 875)).toEqual([[big], [small, other], [huge]])
+})
+
+test('no units need no collectors', () => {
+  expect(packUnits([], COLLECTOR_LIMIT)).toEqual([])
+})
+
+test('loads that are not whole numbers are compared with a little room for rounding', () => {
+  // 0.3 less 0.2 is 0.09999999999999998, which is under 0.1, but 0.1 and 0.2 still fit in 0.3.
+  const units = [loading('10.64.0.0/24', 0.1), loading('10.64.1.0/24', 0.2)]
+  expect(loadsIn(packUnits(units, 0.3))).toEqual([[0.1, 0.2]])
+  // A real excess is still one.
+  expect(loadsIn(packUnits(units, 0.29))).toEqual([[0.1], [0.2]])
+
+  // 0.1 + 0.2 is 0.30000000000000004. Next to 0.3 it is an equal load, so the two go in address
+  // order, and the lower one is the one that fits beside the 0.4 in a limit of 0.7.
+  const exact = loading('10.64.0.0/24', 0.3)
+  const rounded = loading('10.64.1.0/24', 0.1 + 0.2)
+  const heavy = loading('10.64.2.0/24', 0.4)
+  expect(packUnits([rounded, heavy, exact], 0.7)).toEqual([[exact, heavy], [rounded]])
+})
+
+// The ranges and devices of the sample's twelve collectors, in order. Every sample device loads 1,
+// so a collector's load is its devices.
+const SAMPLE_COLLECTORS = [
+  [['10.10.0.0/21'], 710],
+  [['10.10.8.0/21'], 710],
+  [['10.10.16.0/21'], 860],
+  [['10.10.24.0/22', '10.64.60.0/24'], 872],
+  [['10.64.0.0/22'], 868],
+  [['10.64.4.0/22'], 852],
+  [['10.64.8.0/22'], 846],
+  [['10.64.12.0/22'], 840],
+  [['10.64.16.0/22'], 832],
+  [['10.64.20.0/22'], 830],
+  [['10.64.24.0/22'], 826],
+  [['10.64.28.0/22'], 824],
+] as const
+
+// What each collector of a plan is called and holds: its id and name, the ranges it takes, its
+// devices and its load.
+const holdings = (plan: ReturnType<typeof collectorPlan>) =>
+  plan.collectors.map(({ id, name, ranges, devices, load }) => [
+    id, name, ranges.map(({ cidr }) => cidr), devices, load,
+  ])
+
+test("the sample's plan", () => {
+  const plan = collectorPlan(discovered())
+  expect(holdings(plan)).toEqual(
+    SAMPLE_COLLECTORS.map(([ranges, devices], i) => [
+      `collector-${i + 1}`, `Collector ${i + 1}`, ranges, devices, devices,
+    ]),
+  )
+  expect(plan).toMatchObject({ devices: 9870, load: 9870, capacity: 1030 })
+
+  // The one range that is too big for a collector is DC01's, in the two halves of 710.
+  expect(plan.splits).toEqual([
+    {
+      cidr: DC01,
+      label: 'data center',
+      devices: 1420,
+      parts: [
+        sampleUnit('10.10.0.0/21', 710, 'data center', { from: DC01, part: 1, of: 2 }),
+        sampleUnit('10.10.8.0/21', 710, 'data center', { from: DC01, part: 2, of: 2 }),
+      ],
+    },
+  ])
+  // At twice the interval a collector takes twice the devices, and six do the work of twelve.
+  expect(plan.whatIf).toEqual({ capacity: 2060, collectors: 6 })
+})
+
+test("a collector's ranges are the units of the state, each in one collector", () => {
+  const s = discovered()
+  const plan = collectorPlan(s)
+  const ranges = plan.collectors.flatMap((collector) => collector.ranges)
+  expect(new Set(ranges)).toEqual(new Set(planUnits(s)))
+  expect(ranges).toHaveLength(planUnits(s).length)
+  // The parts of a split range are the same units too, one in each of the first two collectors.
+  expect(plan.splits[0].parts[0]).toBe(plan.collectors[0].ranges[0])
+  expect(plan.splits[0].parts[1]).toBe(plan.collectors[1].ranges[0])
+})
+
+test('a narrower scan', () => {
+  // Discovery of one block of stores only: one collector, and nothing is split.
+  const scanned = skipDiscovery(startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/22')))
+  const plan = collectorPlan(scanned)
+  expect(holdings(plan)).toEqual([['collector-1', 'Collector 1', ['10.64.0.0/22'], 868, 868]])
+  expect(plan).toMatchObject({ devices: 868, load: 868, capacity: 1030, splits: [] })
+  expect(plan.whatIf).toEqual({ capacity: 2060, collectors: 1 })
+})
+
+test('nothing monitored', () => {
+  const none = {
+    devices: 0, load: 0, capacity: 1030, collectors: [], splits: [],
+    whatIf: { capacity: 1030, collectors: 0 },
+  }
+  const base = discovered()
+  // Every device ignored.
+  const ignored = setMonitorMode(base, foundDevices(base).map(({ id }) => id), 'ignored')
+  expect(collectorPlan(ignored)).toEqual(none)
+  // No device found yet.
+  expect(collectorPlan(sampleReady())).toEqual(none)
+})
+
+// The sum of a number taken from each item.
+const sumOf = <T>(items: ReadonlyArray<T>, pick: (item: T) => number): number =>
+  items.reduce((total, item) => total + pick(item), 0)
+
+test('step 4 re-sizes the plan', () => {
+  const base = discovered()
+
+  // Every device on its own interval of 120 s: half the load, so DC01 is no longer split and six
+  // collectors do the work of twelve.
+  const everyone = foundDevices(base).map(({ id }) => id)
+  const slow = collectorPlan(setPolling(base, everyone, 120))
+  expect(slow).toMatchObject({ devices: 9870, load: 4935, capacity: 2060 })
+  expect(slow.collectors).toHaveLength(6)
+  expect(slow.splits).toEqual([])
+  expect(sumOf(slow.collectors, ({ devices }) => devices)).toBe(9870)
+
+  // The biggest profile, 5,030 Poly VVX phones, polled every 30 s: they load 2 each, 14,900 in all,
+  // which takes at least 18 collectors of 875 and so more than the twelve of the sample.
+  const fast = collectorPlan(setProfilePolling(base, 'poly-vvx', 30))
+  expect(fast).toMatchObject({ devices: 9870, load: 14900, capacity: 680 })
+  expect(fast.collectors.length).toBeGreaterThan(12)
+  expect(fast.collectors.length).toBeGreaterThanOrEqual(Math.ceil(14900 / COLLECTOR_LIMIT))
+  expect(fast.collectors.map(({ id }) => id)).toEqual(
+    fast.collectors.map((_, i) => `collector-${i + 1}`),
+  )
+  // Every device is on a collector, and none is over the limit.
+  expect(sumOf(fast.collectors, ({ devices }) => devices)).toBe(9870)
+  expect(sumOf(fast.collectors, ({ load }) => load)).toBe(14900)
+  expect(fast.collectors.every(({ load }) => load <= COLLECTOR_LIMIT)).toBe(true)
+})
+
+test('every range that is split is listed with its parts, in address order', () => {
+  const { splits, collectors } = collectorPlan(setProfilePolling(discovered(), 'poly-vvx', 30))
+  expect(splits.length).toBeGreaterThan(1)
+  expect(splits.map(({ cidr }) => cidr)).toContain(DC01)
+  expect(splits.map(({ cidr }) => cidr)).toContain('10.64.0.0/22')
+  for (const { cidr, label, devices, parts } of splits) {
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts.every(({ split }) => split?.from === cidr && split.of === parts.length)).toBe(true)
+    expect(parts.map(({ split }) => split?.part)).toEqual(parts.map((_, i) => i + 1))
+    expect(new Set(parts.map((part) => part.label))).toEqual(new Set([label]))
+    expect(devices).toBe(sumOf(parts, (part) => part.devices))
+  }
+  // The ranges come in address order, and each part is in one of the collectors.
+  expect(standInOrder(splits)).toBe(true)
+  const placed = new Set(collectors.flatMap((collector) => collector.ranges))
+  expect(splits.every(({ parts }) => parts.every((part) => placed.has(part)))).toBe(true)
+})
+
+test('the plan of a state is worked out once, and a new state has its own', () => {
+  const s = discovered()
+  expect(collectorPlan(s)).toBe(collectorPlan(s))
+  const next = setProfilePolling(s, 'poly-vvx', 30)
+  expect(collectorPlan(next)).not.toBe(collectorPlan(s))
+  expect(collectorPlan(s).collectors).toHaveLength(12)
+  expect(collectorPlan(next).collectors.length).toBeGreaterThan(12)
+})
+
+test('the what-if makes the units again, so a range that needs no split stays whole', () => {
+  // Four blocks of stores, each with 100 devices polled every 30 s. Each block loads about 950, a
+  // little more than a collector takes, so each is split in two, and six collectors are needed.
+  const blocks = ['10.64.0.0/22', '10.64.4.0/22', '10.64.8.0/22', '10.64.12.0/22']
+  let s = skipDiscovery(startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/20')))
+  for (const block of blocks) s = setPolling(s, (devicesInRange(s, block) ?? []).slice(0, 100), 30)
+  const plan = collectorPlan(s)
+  expect(plan.splits.map(({ cidr }) => cidr)).toEqual(blocks)
+  expect(plan.collectors).toHaveLength(6)
+  expect(plan).toMatchObject({ devices: 3406, load: 3806, capacity: 920 })
+
+  // At twice the interval each block loads about 475 and is kept whole, and no two of those fit one
+  // collector: four are needed, one for each block. Had the halves of each block only been halved
+  // again, they would fit three to a collector and three would do.
+  expect(plan.whatIf).toEqual({ capacity: 1840, collectors: 4 })
 })

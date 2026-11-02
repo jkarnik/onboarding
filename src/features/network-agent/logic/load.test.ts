@@ -8,7 +8,8 @@ import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import {
-  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtSettings, monitoredLoads,
+  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
+  monitoredLoads,
 } from './load'
 import { fillSampleMonitor } from './monitor'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
@@ -227,6 +228,24 @@ test('capacity at the settings', () => {
   // Nothing monitored: before discovery has found a device, and with all of them ignored.
   expect(capacityAtSettings(sampleReady())).toBe(1030)
   expect(capacityAtSettings(setMonitorMode(base, all, 'ignored'))).toBe(1030)
+})
+
+test('capacity at any loads, not only those of a state', () => {
+  const s = discovered()
+  const loads = monitoredLoads(s)
+  const scaled = (factor: number) =>
+    loads.map(({ device, load }) => ({ device, load: load * factor }))
+
+  // The state's own loads give the state's capacity.
+  expect(capacityAtLoads(loads)).toBe(1030)
+  expect(capacityAtLoads(loads)).toBe(capacityAtSettings(s))
+  // The same devices at half the load take twice as many to a collector, and at twice the load half
+  // as many. 515 goes up to 520.
+  expect(capacityAtLoads(scaled(0.5))).toBe(2060)
+  expect(capacityAtLoads(scaled(2))).toBe(520)
+  // No devices, or devices that load nothing, leave nothing to divide by.
+  expect(capacityAtLoads([])).toBe(1030)
+  expect(capacityAtLoads(scaled(0))).toBe(1030)
 })
 
 test('the loads of a state are worked out once, and each state has its own', () => {

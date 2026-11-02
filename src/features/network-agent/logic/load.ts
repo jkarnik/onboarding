@@ -87,16 +87,23 @@ function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>>
 // entries are shared by everyone who asks about the state, so they are read-only.
 export const monitoredLoads = oncePerState(buildLoads)
 
-// How many devices one collector can take at the settings now: its capacity divided by the average
-// load of the monitored devices, to the nearest 10. At the sample's settings that is 1,030. Twice
-// the load on every device halves it, and half the load doubles it. A half rounds up, so 515 is
-// 520. It is 1,030 too when nothing is monitored, since there is no load to divide by.
-function buildCapacity(s: NetworkAgentState): number {
-  const loads = monitoredLoads(s)
+// How many devices one collector can take when the devices load what these do: its capacity divided
+// by their average load, to the nearest 10. At the sample's settings that is 1,030. Twice the load
+// on every device halves it, and half the load doubles it. A half rounds up, so 515 is 520. It is
+// 1,030 too when there are no devices or none of them loads anything, since there is no load to
+// divide by. It takes loads and not a state, so the plan can ask what the capacity would be if
+// every device loaded half as much.
+export function capacityAtLoads(loads: ReadonlyArray<Readonly<LoadedDevice>>): number {
   let total = 0
   for (const { load } of loads) total += load
   if (total <= 0) return COLLECTOR_CAPACITY
   return Math.round((COLLECTOR_CAPACITY * loads.length) / total / 10) * 10
+}
+
+// How many devices one collector can take at the settings now: capacityAtLoads of the monitored
+// devices of the state.
+function buildCapacity(s: NetworkAgentState): number {
+  return capacityAtLoads(monitoredLoads(s))
 }
 
 // Worked out once for each state, like the loads it comes from.
