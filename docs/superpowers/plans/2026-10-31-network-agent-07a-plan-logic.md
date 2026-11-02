@@ -238,7 +238,7 @@ rules 1–6, §5 step 6, §9 (machines, collector plan, start now), §10 (Demo: 
   startNow: number }` — `machines` is the joined ones in join order, then the still-needed ones;
   `machineOf` maps a collector id to its joined machine's name, or null; `recommendFailover` while
   fewer than `needed + 1` machines have joined; `startNow` the devices on collectors with a machine;
-  `placement(s): Placement` (memoized; shares over max(joined, needed) machines); `addMachine(s):
+  `placement(s): Placement` (memoized; the joined machines share first, then the still-needed ones share the rest); `addMachine(s):
   NetworkAgentState` (Decisions; same `s` before the first machine or at nine).
 
 - [ ] **Step 1: Write the failing tests**: `one machine` (sample: needed 3, neededVcpu 12;
