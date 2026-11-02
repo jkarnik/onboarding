@@ -18,10 +18,10 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | done (5 tasks + fix wave) | b8c34ce |
 | 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | done (4 tasks + fix wave 747c68e..812e1c2; re-review clean; checked in the app) | 812e1c2 |
 | 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | done (T1–T4 + fix wave in a worktree, merged at 720314b; main-side fixes 9a6e890..b9d90a0; Task 5 1ee5740; checked in the app) | 1ee5740 |
-| 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | built (7 tasks, reviews clean) in worktree `onboarding-network-golive`; merged into main at 59d3699; fix wave (5 fixes) running there | 2ebae71 |
-| 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | building on main: T1 done (11079df) | 11079df |
-| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | building in the golive worktree: T1–T2 done (6640678, b66ccc7; T1 is in main via the 07a merge) | b66ccc7 |
-| 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | building in worktree `onboarding-network-management` (branch `network-agent-scheduled`): T1–T3 done, main merged in (ae6f704), T4 running | ae6f704 |
+| 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | built (7 tasks); merged into main at 59d3699; fix wave in the golive worktree: fixes 1–4 done (8a1cfca, 4376b7f, 042585e, cb6c2f6), fix 5 paused | cb6c2f6 |
+| 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | built (4 tasks, reviews clean, checked in the app); phase-end review ready; fix wave: fix 1 done (39f2bdf), fix 2 paused | 39f2bdf |
+| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | T1–T2 done in the golive worktree (6640678, b66ccc7); T3–T5 after 07a's fix wave | b66ccc7 |
+| 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | built (4 tasks + fix wave 030ce8c, ffc4d17) in worktree `onboarding-network-management`; fix-wave re-review paused; then merge into main | ffc4d17 |
 | 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | planned (60e2116); after 07b, 08a, 08b | — |
 | 09 | Step 8 Recover | — | todo | — |
 | 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
@@ -41,6 +41,19 @@ After the 06 merge and its test fix (9a6e890): 112 test files / 1,779 tests pass
 After the 07a merge (59d3699): 118 test files / 2,051 tests passing, tsc and build OK.
 
 ## Current phase
+
+**PAUSED 2026-11-03 at the user's request.** All three checkouts are clean; the stopped work is in
+named stashes (`git stash list` in any checkout):
+- `paused: 07a fix 5 in progress …` (golive worktree) — re-dispatch 07a fix 5, then 07a's fix-wave
+  re-review, then merge `network-agent-golive` into main and apply its two MachineCards carries
+  (`machineLoadText(machine, state.monitor)`; the test's 'Flow and syslog listeners').
+- `paused: 07b fix 2 in progress …` ×2 (main) — re-dispatch 07b fix 2, then 07b's fix-wave re-review.
+- 08b's fix-wave re-review (read-only) — re-dispatch, then merge `network-agent-scheduled` into main
+  (combine `logic/testStates.ts` with main's).
+- Then: 08a Tasks 3–5 (golive worktree), 08c (main), 09, 10b, the final click-through, push, PR.
+Ledgers: `.superpowers/sdd/<plan>/progress.md` in each checkout; deferred items:
+`.superpowers/sdd/network-agent-deferred.md` (main).
+
 
 - Phase 11 (Network management + wizard change) is finished and merged; the worktree is idle.
 - Phase 03a (discovery data and simulation) is done: plan 6925943, tasks 3b744b1..d79de22, fix
