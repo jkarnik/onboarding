@@ -6,9 +6,10 @@ import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
-  advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, startDiscovery,
+  advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, standardNameOf,
+  startDiscovery,
 } from './discovery'
-import { newDeviceTypes } from './drafts'
+import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { buildInventory } from './inventory'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -510,6 +511,63 @@ test('a draft that is monitoring renames only the devices of its model', () => {
   const standard = tick(scanOf('10.10.24.1'), 4)
   const allMonitoring = DRAFT_NAMES.reduce((s, [, , id]) => withStage(s, id, 'monitoring'), standard)
   expect(discoveryView(allMonitoring).recent[0].profileName).toBe('Cisco ISR 4000 routers')
+})
+
+// Once the pull request of a model's draft has merged, its profile is a standard one: the devices of
+// the model show its name without "(draft)".
+const STANDARD_NAMES: Array<[string, string, DraftModelId]> = [
+  ['10.64.21.14', 'RUCKUS ICX 8200-48PF', 'ruckus-icx-8200-48pf'],
+  ['10.64.0.5', 'Northlink LTE-200', 'northlink-lte-200'],
+  ['10.10.17.235', 'Voltrix PDU-24', 'voltrix-pdu-24'],
+]
+
+test.each(STANDARD_NAMES)(
+  'the device at %s shows "%s" once the pull request of its draft has merged',
+  (ip, standardName, id) => {
+    const monitoring = withStage(tick(scanOf(ip), 4), id, 'monitoring')
+    const profileNameAt = (s: NetworkAgentState) => discoveryView(s).recent[0].profileName
+
+    expect(profileNameAt(monitoring)).not.toBe(standardName) // the draft's name, with "(draft)"
+    expect(profileNameAt(mergeDraftPr(monitoring, id))).toBe(standardName)
+  },
+)
+
+test('the standard name of a model is the name of its draft without "(draft)"', () => {
+  const standard = STANDARD_NAMES.map(([, , id]) => standardNameOf(id))
+
+  expect(standard).toEqual(STANDARD_NAMES.map(([, name]) => name))
+  expect(standard.map((name) => `${name} (draft)`)).toEqual(DRAFT_NAMES.map(([, draftName]) => draftName))
+})
+
+test('a merge renames only the devices of the model whose pull request merged', () => {
+  // The LTE router at 10.64.0.5 and the Ruckus switch at 10.64.21.14 are found in the same scan, and
+  // both drafts are monitoring.
+  const found = tick(scanOf('10.64.0.5\n10.64.21.14'), 4)
+  const monitoring = (['northlink-lte-200', 'ruckus-icx-8200-48pf'] as const).reduce(
+    (s, id) => withStage(s, id, 'monitoring'), found,
+  )
+  const names = (s: NetworkAgentState) =>
+    Object.fromEntries(discoveryView(s).recent.map((d) => [d.ip, d.profileName]))
+
+  expect(names(monitoring)).toEqual({
+    '10.64.0.5': 'Northlink LTE-200 (draft)',
+    '10.64.21.14': 'RUCKUS ICX 8200-48PF (draft)',
+  })
+  expect(names(mergeDraftPr(monitoring, 'northlink-lte-200'))).toEqual({
+    '10.64.0.5': 'Northlink LTE-200',
+    '10.64.21.14': 'RUCKUS ICX 8200-48PF (draft)',
+  })
+})
+
+test('a device whose draft is not monitoring is still building its profile, merged flag or not', () => {
+  // Only a model that is monitoring can merge, but a saved state may carry the flag on an earlier stage.
+  const found = tick(scanOf('10.64.21.14'), 4)
+  const early: NetworkAgentState = {
+    ...found,
+    drafts: { ...found.drafts, 'ruckus-icx-8200-48pf': { stage: 'draft', ticksInStage: 1, merged: true } },
+  }
+
+  expect(discoveryView(early).recent[0].profileName).toBe('Building a profile automatically')
 })
 
 test('the list of devices just found has the newest first, and fewer than 8 while there are fewer', () => {

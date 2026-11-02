@@ -1,7 +1,7 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, PollingSeconds } from '../types'
 import { POLLING_CHOICES } from './devices'
-import { foundDevices } from './discovery'
+import { foundDevices, standardNameOf } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { editorTargetFor, isProfileId, resetToStandard } from './profileEditor'
@@ -61,7 +61,8 @@ export function setProfilePolling(
 // Where a profile in the table comes from. `standard` ships in the catalog as it is. `customized` is
 // the customer's own: they saved it from the profile editor, or set an interval other than 60 seconds
 // for it (spec §4: "a different polling interval" is one of the customer's changes). `draft` is a
-// profile built automatically for a device model that had none, while its pull request is open.
+// profile built automatically for a device model that had none, while its pull request is open. Once
+// the pull request merges the profile is `standard`, or `customized` if the customer changed it.
 export type ProfileSource = 'standard' | 'customized' | 'draft'
 
 // One row of the Profiles table. The profile is `name`, used by `devices` devices (those discovery
@@ -73,6 +74,8 @@ export type ProfileSource = 'standard' | 'customized' | 'draft'
 // `action` is the button that opens the profile in the editor, "Customize" or "View draft", and is
 // null for a profile the editor does not open. `reset` is what the customer can give the profile back
 // to, the standard profile or its draft, and is null for a profile that is not the customer's own.
+// A draft whose pull request has merged is a standard profile, and its row is one: it has the
+// standard name and no `draftPr` or `draftNote`, its action is "Customize", and it resets to standard.
 export interface ProfileRow {
   id: string
   name: string
@@ -100,12 +103,20 @@ interface CatalogProfile {
   pr: number | null
 }
 
-const DRAFT_PROFILES: ReadonlyArray<CatalogProfile> = DRAFT_MODELS.map(
-  ({ id, draftName, model, metrics, pr }) => ({ id, name: draftName, model, metrics, pr }),
-)
 const STANDARD_CATALOG: ReadonlyArray<CatalogProfile> = STANDARD_PROFILES.map(
   ({ id, name, model, metrics }) => ({ id, name, model, metrics, pr: null }),
 )
+
+// The profile of each device model that had none, as the state has it. While the pull request of its
+// draft is open it is a draft, with the draft's name and the number of the pull request. Once the pull
+// request has merged it is a standard profile like any other: it has the standard name and no pull
+// request, and so the rest of the table treats it as one.
+function draftCatalog(s: NetworkAgentState): CatalogProfile[] {
+  return DRAFT_MODELS.map(({ id, draftName, model, metrics, pr }) =>
+    s.drafts[id].merged
+      ? { id, name: standardNameOf(id), model, metrics, pr: null }
+      : { id, name: draftName, model, metrics, pr })
+}
 
 // The Source column for a profile: the customer's own, a standard one, or a draft. `draftNote` is
 // the line that says a draft's pull request is open, null for a standard profile.
@@ -145,8 +156,9 @@ function rowFor(s: NetworkAgentState, profile: CatalogProfile, devices: number):
 
 // The rows of the Profiles table: every profile with a device found, and every profile the customer
 // changed even if no device of it is found now (a narrower scan, say), so that their changes do not
-// drop out of sight. The drafts come first, in the order of DRAFT_MODELS. The standard profiles
-// follow, the one used by the most devices first and a tie by name.
+// drop out of sight. The profiles of the draft models come first, in the order of DRAFT_MODELS, and
+// stay there when their pull requests merge: a merge changes what the row says, and does not move
+// it. The standard profiles follow, the one used by the most devices first and a tie by name.
 function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
   const devicesOf = new Map<string, number>()
   for (const device of foundDevices(s)) {
@@ -159,7 +171,7 @@ function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
       .filter((row) => row.devices > 0 || row.source === 'customized')
   const byDevices = (a: ProfileRow, b: ProfileRow) =>
     b.devices - a.devices || a.name.localeCompare(b.name, 'en')
-  return [...listed(DRAFT_PROFILES), ...listed(STANDARD_CATALOG).sort(byDevices)]
+  return [...listed(draftCatalog(s)), ...listed(STANDARD_CATALOG).sort(byDevices)]
 }
 
 // The table's rows for a state. They are worked out once for each state, so a screen that asks on

@@ -6,7 +6,7 @@ import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { advanceDrafts, draftStages, newDeviceTypes } from './drafts'
+import { advanceDrafts, draftStages, mergeDraftPr, newDeviceTypes, nextMergeable } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { startSetup } from './setup'
@@ -324,4 +324,116 @@ test('only the progress of each model is saved', () => {
     expect(Object.keys(progressOfModel).sort()).toEqual(['merged', 'stage', 'ticksInStage'])
   }
   expect(JSON.stringify(saved.drafts)).not.toContain('OIDs') // no copy
+})
+
+// Merging a draft's pull request, which the Demo menu simulates. A model's pull request is open from
+// the moment it is monitoring, so that is the earliest it can merge.
+const withProgress = (s: NetworkAgentState, id: DraftModelId, p: DraftProgress): NetworkAgentState => ({
+  ...s, drafts: { ...s.drafts, [id]: p },
+})
+
+test('merges a monitoring draft', () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+  expect(monitoring.drafts[RUCKUS]).toEqual(progress('monitoring'))
+
+  const merged = mergeDraftPr(monitoring, RUCKUS)
+
+  expect(merged.drafts[RUCKUS]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+  // Nothing else changes: the other two models are the very objects they were, and so is every other
+  // part of the state. The state it was given is left as it was.
+  expect(merged.drafts[LTE]).toBe(monitoring.drafts[LTE])
+  expect(merged.drafts[PDU]).toBe(monitoring.drafts[PDU])
+  expect({ ...merged, drafts: monitoring.drafts }).toEqual(monitoring)
+  expect(monitoring.drafts[RUCKUS].merged).toBe(false)
+  // A model that has merged stays where it is, however many ticks come.
+  expect(advanceDrafts(merged)).toBe(merged)
+})
+
+test('a merge changes nothing for a model that is waiting, walking, drafting or already merged', () => {
+  const s = ticks(scanOf('10.64.21.14'), 12) // the Ruckus switch is monitoring, the others wait
+
+  expect(mergeDraftPr(s, LTE)).toBe(s) // still waiting for a device
+  const idle = initialState()
+  expect(mergeDraftPr(idle, PDU)).toBe(idle)
+  for (const stage of ['walk', 'draft'] as const) {
+    const underway = withProgress(s, RUCKUS, progress(stage, 1))
+    expect(mergeDraftPr(underway, RUCKUS)).toBe(underway) // its pull request is not open yet
+  }
+  const merged = mergeDraftPr(s, RUCKUS)
+  expect(mergeDraftPr(merged, RUCKUS)).toBe(merged)
+})
+
+test('nextMergeable is the first model that is monitoring and has not merged, in the catalog order', () => {
+  expect(nextMergeable(initialState())).toBeNull()
+  expect(nextMergeable(startedSample())).toBeNull()
+  expect(nextMergeable(ticks(scanOf('10.64.21.14'), 11))).toBeNull() // the draft is not done yet
+
+  // The PDU alone is monitoring, then the LTE router too: the LTE router comes first in the catalog.
+  const pduOnly = withProgress(initialState(), PDU, progress('monitoring'))
+  expect(nextMergeable(pduOnly)).toBe(PDU)
+  const lteAndPdu = withProgress(pduOnly, LTE, progress('monitoring'))
+  expect(nextMergeable(lteAndPdu)).toBe(LTE)
+  // A model that has merged is skipped, and so the next one is offered.
+  expect(nextMergeable(mergeDraftPr(lteAndPdu, LTE))).toBe(PDU)
+})
+
+test('merging the next model again and again takes the three models in order, then none is left', () => {
+  let s = ticks(startedSample(), 60)
+  expect(stagesOf(s)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+
+  const order: DraftModelId[] = []
+  for (let id = nextMergeable(s); id !== null; id = nextMergeable(s)) {
+    order.push(id)
+    s = mergeDraftPr(s, id)
+  }
+
+  expect(order).toEqual([RUCKUS, LTE, PDU])
+  expect(nextMergeable(s)).toBeNull()
+  expect(DRAFT_MODELS.map((m) => s.drafts[m.id].merged)).toEqual([true, true, true])
+})
+
+// A merged draft's lines: the third says the pull request merged and the profile is a standard one
+// now, and the two above it are as they were.
+const mergedProgress = (stage: DraftStage): DraftProgress => ({ ...progress(stage), merged: true })
+
+test('a merged draft\'s lines end with the pull request merged and a standard profile', () => {
+  expect(draftStages(RUCKUS, mergedProgress('monitoring'))).toEqual([
+    { label: `${WALK} 84 OIDs answered`, status: 'done' },
+    { label: `${DRAFT} 41 OIDs picked`, status: 'done' },
+    { label: 'PR #482 merged · now a standard profile', status: 'done' },
+  ])
+
+  // Each model names its own pull request.
+  for (const { id, pr } of DRAFT_MODELS) {
+    const open = draftStages(id, progress('monitoring'))
+    const lines = draftStages(id, mergedProgress('monitoring'))
+    expect(lines.slice(0, 2)).toEqual(open.slice(0, 2))
+    expect(lines[2]).toEqual({ label: `PR #${pr} merged · now a standard profile`, status: 'done' })
+  }
+})
+
+test('the lines of a model that is not monitoring do not depend on its merged flag', () => {
+  // Only a model that is monitoring can merge, so a saved state with the flag set earlier is not
+  // taken for a merge: its pull request has not been opened.
+  for (const stage of ['waiting', 'walk', 'draft'] as const) {
+    expect(draftStages(RUCKUS, mergedProgress(stage))).toEqual(draftStages(RUCKUS, progress(stage)))
+  }
+})
+
+test('merging a model changes the third line of that model alone', () => {
+  const s = ticks(startedSample(), 60)
+  const after = mergeDraftPr(s, LTE)
+  const thirdLines = (state: NetworkAgentState) =>
+    DRAFT_MODELS.map(({ id }) => draftStages(id, state.drafts[id])[2].label)
+
+  expect(thirdLines(s)).toEqual([
+    'Monitoring now with the draft · PR #482 opened to the New Relic profile repo',
+    'Monitoring now with the draft · PR #483 opened to the New Relic profile repo',
+    'Monitoring now with the draft · PR #484 opened to the New Relic profile repo',
+  ])
+  expect(thirdLines(after)).toEqual([
+    'Monitoring now with the draft · PR #482 opened to the New Relic profile repo',
+    'PR #483 merged · now a standard profile',
+    'Monitoring now with the draft · PR #484 opened to the New Relic profile repo',
+  ])
 })

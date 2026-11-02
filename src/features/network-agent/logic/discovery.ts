@@ -292,13 +292,24 @@ function emptyView(): DiscoveryView {
 
 const PROFILE_NAMES = new Map(STANDARD_PROFILES.map((profile) => [profile.id, profile.name]))
 const DRAFT_NAMES = new Map(DRAFT_MODELS.map((model) => [model.id, model.draftName]))
+const DRAFT_SUFFIX = ' (draft)'
+
+// What a model's profile is called once its pull request has merged and it is a standard profile: the
+// name of the draft without " (draft)". It is kept here, beside profileNameOf which needs it, because
+// drafts.ts imports this file and so this file cannot import drafts.ts.
+export function standardNameOf(modelId: DraftModelId): string {
+  const draftName = DRAFT_NAMES.get(modelId) ?? ''
+  return draftName.endsWith(DRAFT_SUFFIX) ? draftName.slice(0, -DRAFT_SUFFIX.length) : draftName
+}
 
 // The profile a device is listed with. A device of a model with no profile shows "Building a profile
-// automatically" until the model is monitoring with its draft, and the draft's name from then on.
+// automatically" until the model is monitoring with its draft, and the draft's name from then on,
+// "(draft)" included until the draft's pull request merges and the profile is a standard one.
 export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentState['drafts']): string {
   if (device.profileId !== null) return PROFILE_NAMES.get(device.profileId) ?? device.profileId
   const model = device.draftModelId
   if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
+  if (drafts[model].merged) return standardNameOf(model)
   return DRAFT_NAMES.get(model) ?? BUILDING_PROFILE
 }
 

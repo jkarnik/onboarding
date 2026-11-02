@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import type { DraftModelId } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, PollingSeconds } from '../types'
 import { deviceRows, effectiveMonitoring } from './deviceRows'
 import { setPolling } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { mergeDraftPr } from './drafts'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor, setTargetsText } from './monitor'
@@ -328,6 +330,66 @@ test('a Customized draft', () => {
   expect(rowOf(slower, ruckus.id)).toEqual(rowOf(base, ruckus.id))
 })
 
+// The pull requests of these drafts merge. A model has to be monitoring for that, which a state that
+// skipped to the end of discovery has not got to, so each one is set to monitoring first.
+function merged(s: NetworkAgentState, ...ids: DraftModelId[]): NetworkAgentState {
+  return ids.reduce(
+    (state, id) => mergeDraftPr({
+      ...state, drafts: { ...state.drafts, [id]: { stage: 'monitoring', ticksInStage: 0, merged: false } },
+    }, id),
+    s,
+  )
+}
+
+test('a merged draft\'s row is a standard profile\'s: its standard name, no pull request, Customize', () => {
+  const base = discovered()
+  const [ruckus, lte, pdu] = DRAFT_MODELS
+  const s = merged(base, ruckus.id)
+
+  expect(rowOf(s, ruckus.id)).toEqual({
+    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF', devices: 48, model: 'ICX 8200-48PF',
+    metrics: ruckus.metrics, customMetrics: 0, polling: 60, source: 'standard', draftPr: null,
+    sourceText: 'Standard', draftNote: null, action: 'customize', reset: null,
+  })
+  // Before the merge the same row was a draft, with View draft.
+  expect(rowOf(base, ruckus.id)).toMatchObject({ source: 'draft', draftPr: 482, action: 'view-draft' })
+  // The table has the same rows in the same order: a merge changes the row and does not move it.
+  expect(profileRows(s)).toHaveLength(31)
+  expect(profileRows(s).map((row) => row.id)).toEqual(profileRows(base).map((row) => row.id))
+  expect(profileRows(s)).not.toBe(profileRows(base)) // the merged state has rows of its own
+  // The other two drafts are as they were, until their pull requests merge.
+  expect(rowOf(s, lte.id)).toEqual(rowOf(base, lte.id))
+  expect(rowOf(s, pdu.id)).toEqual(rowOf(base, pdu.id))
+  expect(rowOf(merged(s, lte.id, pdu.id), pdu.id)).toMatchObject({
+    name: 'Voltrix PDU-24', draftPr: null, sourceText: 'Standard', action: 'customize',
+  })
+})
+
+test('a Customized copy of a draft stays Customized when its pull request merges', () => {
+  const base = discovered()
+  const [ruckus, lte] = DRAFT_MODELS
+  const saved = saveCustomizedProfile(base, ruckus.id, customizedOf(ruckus.metrics + 3, 3))
+  expect(rowOf(saved, ruckus.id)).toMatchObject({ draftNote: 'Draft · PR #482 open', reset: 'draft' })
+
+  const s = merged(saved, ruckus.id)
+
+  // Still the customer's own, with the metrics they added, and with the standard name. The draft note
+  // goes with the pull request, and a reset gives back the standard profile.
+  expect(rowOf(s, ruckus.id)).toEqual({
+    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF', devices: 48, model: 'ICX 8200-48PF',
+    metrics: ruckus.metrics + 3, customMetrics: 3, polling: 60, source: 'customized', draftPr: null,
+    sourceText: 'Customized · your account', draftNote: null, action: 'customize', reset: 'standard',
+  })
+  expect(s.profiles.customized).toBe(saved.profiles.customized) // the saved copy is not touched
+  expect(rowOf(resetProfile(s, ruckus.id), ruckus.id)).toEqual(rowOf(merged(base, ruckus.id), ruckus.id))
+
+  // An interval alone makes a draft the customer's own too, and a merge leaves it so.
+  expect(rowOf(merged(setProfilePolling(base, lte.id, 300), lte.id), lte.id)).toMatchObject({
+    name: 'Northlink LTE-200', polling: 300, metrics: lte.metrics, customMetrics: 0, source: 'customized',
+    sourceText: 'Customized · your account', draftPr: null, draftNote: null, reset: 'standard',
+  })
+})
+
 test('keeps a Customized profile with no device found', () => {
   // A scan of 10.10.0.0/16 alone finds 2,920 devices of 20 profiles. It finds no Ruckus ICX switch,
   // no Poly phone, and no device of the Ruckus 8200 and the LTE draft models, but the Voltrix PDUs.
@@ -360,6 +422,21 @@ test('keeps a Customized profile with no device found', () => {
   })
   // Once reset they are not Customized, and with no device found there is nothing to list.
   expect(ids(resetProfile(resetProfile(resetProfile(s, RUCKUS), LTE), 'poly-vvx'))).toEqual(ids(narrow))
+})
+
+test('a merged draft with no device found is listed only while it is the customer\'s own', () => {
+  // The same scan of 10.10.0.0/16 alone: the Voltrix PDUs are found and the Northlink LTE routers not.
+  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const narrow = skipDiscovery(startDiscovery(setTargetsText(sample, '10.10.0.0/16')))
+  const ids = (s: NetworkAgentState) => profileRows(s).map((row) => row.id)
+  const [, lte] = DRAFT_MODELS
+
+  expect(ids(merged(narrow, lte.id))).not.toContain(lte.id)
+  const changed = merged(saveCustomizedProfile(narrow, lte.id, customizedOf(40, 5)), lte.id)
+  expect(rowOf(changed, lte.id)).toMatchObject({
+    name: 'Northlink LTE-200', devices: 0, source: 'customized', draftNote: null, reset: 'standard',
+  })
+  expect(ids(resetProfile(changed, lte.id))).not.toContain(lte.id)
 })
 
 test('lists what discovery has found so far', () => {

@@ -8,10 +8,10 @@ import { foundDevices } from './discovery'
 // (`walk`), drafts a profile from the walk with the SNMP profile creation skill (`draft`) and starts
 // monitoring the model's devices with the draft while a pull request to the New Relic profile repo
 // is open (`monitoring`). Only each model's stage, the ticks it has done in it and whether its pull
-// request has merged are saved (see DraftProgress in types.ts). A later phase sets `merged` when the
-// pull request merges, and the ticks here leave it as it is. The lines the screen shows are worked
-// out from the stage. Every reducer is pure. When nothing would change it gives back the very state
-// it was handed, so the store can skip the save.
+// request has merged are saved (see DraftProgress in types.ts). `mergeDraftPr` sets `merged`, which
+// the Demo menu simulates, and the ticks here leave it as it is. The lines the screen shows are
+// worked out from the stage and `merged`. Every reducer is pure. When nothing would change it gives
+// back the very state it was handed, so the store can skip the save.
 
 // The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
 // that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
@@ -78,6 +78,26 @@ export function advanceDrafts(s: NetworkAgentState): NetworkAgentState {
   return drafts === s.drafts ? s : { ...s, drafts }
 }
 
+// The pull request of a model's draft merges, and the draft is a standard profile from then on
+// (simulated by the Demo menu). Its pull request is open only once the model is monitoring, so a model
+// at any earlier stage has none to merge, and one that has merged has no pull request left to merge:
+// the state comes back as it is in both cases. Everything else about the model is kept.
+export function mergeDraftPr(s: NetworkAgentState, modelId: DraftModelId): NetworkAgentState {
+  const progress = s.drafts[modelId]
+  if (progress.stage !== 'monitoring' || progress.merged) return s
+  return { ...s, drafts: { ...s.drafts, [modelId]: { ...progress, merged: true } } }
+}
+
+// The model whose pull request the Demo menu merges next: the first model, in the order of
+// DRAFT_MODELS, that is monitoring and has not merged. Null when there is none.
+export function nextMergeable(s: NetworkAgentState): DraftModelId | null {
+  const next = DRAFT_MODELS.find(({ id }) => {
+    const { stage, merged } = s.drafts[id]
+    return stage === 'monitoring' && !merged
+  })
+  return next === undefined ? null : next.id
+}
+
 export type DraftLineStatus = 'done' | 'running' | 'pending'
 
 // One line of a model's list on the screen: the words, and whether the stage is finished, under way
@@ -100,8 +120,9 @@ const LINE_STATUSES: Record<DraftStage, [DraftLineStatus, DraftLineStatus, Draft
 // The three lines of a model's list for step 5, with the model's own vendor, model, host, OID counts
 // and pull request. A line that has not started says what will happen, one that is under way says
 // what is happening, and a finished walk or draft adds what it found. The last line has no running
-// state, and it names the pull request only once it is done: before that none has been opened. A
-// model that is not in DRAFT_MODELS has none.
+// state, and it names the pull request only once it is done: before that none has been opened. Once
+// the pull request has merged it says so, and that the profile is a standard one now. A model that is
+// not in DRAFT_MODELS has none.
 export function draftStages(modelId: DraftModelId, progress: DraftProgress): DraftStageLine[] {
   const model = DRAFT_MODELS.find(({ id }) => id === modelId)
   if (model === undefined) return []
@@ -119,12 +140,15 @@ export function draftStages(modelId: DraftModelId, progress: DraftProgress): Dra
     running: drafting,
     done: `${drafting} ${model.oidsPicked} OIDs picked`,
   }
+  const monitoringDone = progress.merged
+    ? `PR #${model.pr} merged · now a standard profile`
+    : `Monitoring now with the draft · PR #${model.pr} opened to the New Relic profile repo`
   return [
     { label: walkWords[walk], status: walk },
     { label: draftWords[draft], status: draft },
     {
       label: monitoring === 'done'
-        ? `Monitoring now with the draft · PR #${model.pr} opened to the New Relic profile repo`
+        ? monitoringDone
         : 'Monitor with the draft and open a pull request to the New Relic profile repo',
       status: monitoring,
     },
