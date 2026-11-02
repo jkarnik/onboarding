@@ -8,6 +8,7 @@ import {
   backPathFrom, editorTargetFor, isOidData, loadingLine, saveCustomizedProfile, selectionCounts,
 } from '../logic/profileEditor'
 import type { EditorTarget, OidData } from '../logic/profileEditor'
+import { GHOST_LINK } from '../review/BackToSetupLink'
 
 // The profile editor page, /network-agent/profiles/:profileId/edit. The editor is a page of its own,
 // public/profile-editor/editor.html, shown here full width in a frame under a top bar with a way
@@ -29,13 +30,6 @@ const CANT_OPEN = "This profile can't be opened in the editor."
 const NOT_LOADED = "Couldn't load this profile's SNMP data."
 const SAVED_NOTICE = 'Saved to your account'
 
-// A link that looks like a ghost Button: an outline on the page, in the text colour, with the
-// button's padding and corners.
-const BACK_LINK: CSSProperties = {
-  display: 'inline-block', padding: '8px 14px', borderRadius: 'var(--radius)',
-  background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)',
-  textDecoration: 'none',
-}
 const TOP_BAR: CSSProperties = { display: 'flex', alignItems: 'center', gap: 16, margin: '0 0 12px' }
 const TITLE: CSSProperties = { margin: 0, fontSize: 18 }
 
@@ -66,7 +60,7 @@ function ProfileEditor({ profileId }: { profileId: string }) {
   return (
     <div>
       <div style={TOP_BAR}>
-        <Link to={back} style={BACK_LINK}><span aria-hidden="true">←</span> Back to profiles</Link>
+        <Link to={back} style={GHOST_LINK}><span aria-hidden="true">←</span> Back to profiles</Link>
         {target !== null && <h1 style={TITLE}>{target.name}</h1>}
       </div>
       {target === null ? (

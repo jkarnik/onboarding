@@ -2,9 +2,9 @@ import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 
-// What Devices and Profiles show while they have nothing to list: Devices until discovery is done,
-// Profiles until its page is built. The button leads to the overview, which starts setup for an
-// empty demo and takes one in progress back to its step.
+// What Devices and Profiles show while they have nothing to list, which for both is until discovery
+// is done. The button leads to the overview, which starts setup for an empty demo and takes one in
+// progress back to its step.
 export function AreaEmptyState({ title, message }: { title: string; message: string }) {
   const navigate = useNavigate()
   const { status } = useNetworkAgent()
