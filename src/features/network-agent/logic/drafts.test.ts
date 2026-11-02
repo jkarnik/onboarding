@@ -14,6 +14,7 @@ import { fillSampleMonitor, setTargetsText } from './monitor'
 import { triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { MONITORING_STARTED, decided } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -515,21 +516,11 @@ test('merging a model changes the third line of that model alone', () => {
   ])
 })
 
-// The scheduled discovery. Monitoring has started (the status is live and the go-live part says it has
-// started), the first discovery has run to its end and its three models' drafts are monitoring. The
-// trigger then makes the scheduled discovery find its 14 new devices, which the pipeline sees whether
-// or not the customer adds them.
-const MONITORING_STARTED = { status: 'live' as const, golive: { started: true, collectors: {} } }
+// The scheduled discovery. Monitoring has started (MONITORING_STARTED), the first discovery has run to
+// its end and its three models' drafts are monitoring. The trigger then makes the scheduled discovery
+// find its 14 new devices, which the pipeline sees whether or not the customer adds them.
 const liveDone = (): NetworkAgentState => ({ ...ticks(startedSample(), 60), ...MONITORING_STARTED })
 const eventStarted = (): NetworkAgentState => triggerScheduledDiscovery(liveDone())
-
-// The state with the customer's decisions about some of the 14 laid in, by device id.
-function decided(
-  s: NetworkAgentState,
-  decisions: Record<string, 'added' | 'ignored'>,
-): NetworkAgentState {
-  return { ...s, scheduled: { ...s.scheduled, decisions } }
-}
 
 test('the Linkwave keeps waiting after the first discovery until the event happens', () => {
   const live = liveDone()

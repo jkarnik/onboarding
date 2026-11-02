@@ -16,6 +16,7 @@ import { collectorPlan } from './plan'
 import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { settle } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -25,19 +26,8 @@ const sampleReady = (): NetworkAgentState =>
 // The install and the drafts are still to tick.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
-// Ticks the whole demo until a tick changes nothing, so that only the go-live ticks change it
-// after. The cap is for a demo that never settles, which fails the test and does not hang it.
-function settle(s: NetworkAgentState): NetworkAgentState {
-  let now = s
-  for (let i = 0; i < 500; i++) {
-    const next = advance(now)
-    if (next === now) return now
-    now = next
-  }
-  throw new Error('the demo never settled')
-}
-
-// The sample with discovery done, one machine joined and nothing else left to tick.
+// The sample with discovery done, one machine joined and nothing else left to tick, so that only the
+// go-live ticks change it after.
 const settled = (): NetworkAgentState => settle(discovered())
 
 // `more` machines joined beside the ones the state has.

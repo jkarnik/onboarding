@@ -17,11 +17,11 @@ import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
   setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
-import { triggerScheduledDiscovery } from './scheduled'
 import { buildSenders } from './senders'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import * as targets from './targets'
+import { decided, eventFound, idsOf, liveOver } from './testStates'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -944,24 +944,10 @@ test('foundDevices lists the devices found so far, in the order they were found'
   expect(stores.every((device) => device.ip.startsWith('10.64.'))).toBe(true)
 })
 
-// The devices a scheduled discovery finds. Monitoring has started (the status is live and the go-live
-// part says it has started), the first discovery has run to its end over the sample's ranges and found
-// the 9,870 devices of the inventory, and the scheduled discovery has found its 14 new devices. Until
-// the customer decides about one, it is only in the review list and not among the devices found.
-const live = (): NetworkAgentState => ({
-  ...skipDiscovery(started()), status: 'live', golive: { started: true, collectors: {} },
-})
-const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(live())
-
-// The state with the customer's decisions about some of the 14 laid in, by device id.
-function decided(
-  s: NetworkAgentState,
-  decisions: Record<string, 'added' | 'ignored'>,
-): NetworkAgentState {
-  return { ...s, scheduled: { ...s.scheduled, decisions } }
-}
-
-const idsOf = (devices: ReadonlyArray<{ id: string }>): string[] => devices.map(({ id }) => id)
+// The devices a scheduled discovery finds. Monitoring has started, the first discovery has run to its
+// end over the sample's ranges and found the 9,870 devices of the inventory (`liveOver()`), and the
+// scheduled discovery has found its 14 new devices (`eventFound()`). Until the customer decides about
+// one, it is only in the review list and not among the devices found.
 
 test('devices the event found and nobody has decided about are not among the devices found', () => {
   const found = foundDevices(eventFound())
@@ -1000,7 +986,7 @@ test('all 14 added make 9,884 devices found, the 14 last and in the order of the
 // A decision is about a device the event has found, so one in a state where it has not happened, or
 // where there is no discovery to have found it in, adds nothing.
 test('a decision counts only once the event has found the devices, inside a discovery', () => {
-  const notYet = decided(live(), { 'dev-9871': 'added' })
+  const notYet = decided(liveOver(), { 'dev-9871': 'added' })
   expect(foundDevices(notYet)).toHaveLength(9870)
 
   const idle = decided({ ...initialState(), scheduled: { ...initialState().scheduled, found: true } }, {
@@ -1054,6 +1040,6 @@ test('a discovery over ranges that do not hold the added devices leaves them out
 test('the Discover screen counts the devices of the first discovery only', () => {
   const added = decided(eventFound(), { 'dev-9871': 'added', 'dev-9883': 'added' })
 
-  expect(discoveryView(added)).toEqual(discoveryView(live()))
+  expect(discoveryView(added)).toEqual(discoveryView(liveOver()))
   expect(discoveryView(added).found).toBe(9870)
 })

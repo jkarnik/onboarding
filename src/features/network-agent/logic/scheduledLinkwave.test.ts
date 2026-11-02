@@ -1,0 +1,75 @@
+import { expect, test } from 'vitest'
+import { PROFILES_IN_USE } from '../data/profiles'
+import type { NetworkAgentState } from '../types'
+import { profileRows } from './profiles'
+import { addScheduled, ignoreScheduled } from './scheduled'
+import { LINKWAVE_IDS, eventFound, settle } from './testStates'
+import { noticeText, unrecognizedCards } from './unrecognized'
+
+// Where the Linkwave AX3000, the one model only a scheduled discovery finds, reaches step 5's cards and
+// the Profiles table. These run unrecognized.ts and profiles.ts on the decisions about the event's
+// devices. The event, its review list and the decisions themselves are tested in scheduled.test.ts.
+
+// The Linkwave AX3000 is a model with no profile. It gets one automatically, the way the models of step 5
+// do, from the moment the event finds a router. Its card on step 5 and its row on the Profiles page
+// wait for the customer to add a router.
+const LINKWAVE = 'linkwave-ax3000'
+const linkwaveCard = (s: NetworkAgentState) => unrecognizedCards(s).find(({ id }) => id === LINKWAVE)
+const linkwaveRow = (s: NetworkAgentState) => profileRows(s).find(({ id }) => id === LINKWAVE)
+
+test('until a Linkwave router is added it has no card on step 5 and no row on the Profiles page', () => {
+  const waiting = settle(eventFound())
+  const ignored = settle(ignoreScheduled(eventFound(), LINKWAVE_IDS))
+
+  for (const s of [waiting, ignored]) {
+    expect(s.drafts[LINKWAVE].stage).toBe('monitoring') // the draft is built while the customer decides
+    expect(linkwaveCard(s)).toBeUndefined()
+    expect(linkwaveRow(s)).toBeUndefined()
+    expect(unrecognizedCards(s)).toHaveLength(3)
+    expect(profileRows(s)).toHaveLength(PROFILES_IN_USE)
+  }
+})
+
+test('adding the two routers gives step 5 the card Linkwave AX3000, with pull request #485', () => {
+  const card = linkwaveCard(settle(addScheduled(eventFound(), LINKWAVE_IDS)))
+
+  expect(card).toMatchObject({
+    id: LINKWAVE, name: 'Linkwave AX3000', sysObjectId: '1.3.6.1.4.1.65003.1.3000',
+    devices: 2, rangesText: '2 devices in 10.10.40.0/24', pr: 485, merged: false,
+    viewLabel: 'View draft', canView: true,
+  })
+  expect(card?.lines.map(({ status }) => status)).toEqual(['done', 'done', 'done'])
+})
+
+test('one router added makes a card for one device', () => {
+  const card = linkwaveCard(addScheduled(eventFound(), [LINKWAVE_IDS[0]]))
+
+  expect(card).toMatchObject({ devices: 1, rangesText: '1 device in 10.10.40.0/24' })
+})
+
+test('the Linkwave card is the fourth, and the notice counts its pull request with the others', () => {
+  const before = unrecognizedCards(settle(eventFound()))
+  const after = unrecognizedCards(settle(addScheduled(eventFound(), LINKWAVE_IDS)))
+
+  expect(before.map(({ pr }) => pr)).toEqual([482, 483, 484])
+  expect(after.map(({ pr }) => pr)).toEqual([482, 483, 484, 485])
+  expect(noticeText(before)?.first).toMatch(/^3 device models had no profile, so we built profiles/)
+  expect(noticeText(after)?.first).toMatch(/^4 device models had no profile, so we built profiles/)
+})
+
+test('adding the two routers gives the Profiles page a row for the draft, used by 2 devices', () => {
+  const s = settle(addScheduled(eventFound(), LINKWAVE_IDS))
+
+  expect(linkwaveRow(s)).toMatchObject({
+    id: LINKWAVE, name: 'Linkwave AX3000 (draft)', devices: 2, model: 'AX3000',
+    source: 'draft', draftPr: 485, sourceText: 'Draft · PR #485 open · your account',
+  })
+  expect(profileRows(s)).toHaveLength(PROFILES_IN_USE + 1)
+})
+
+test('a router added before its draft is built shows the card and the row with the draft being built', () => {
+  const s = addScheduled(eventFound(), LINKWAVE_IDS)
+
+  expect(linkwaveCard(s)).toMatchObject({ devices: 2, pr: 485, canView: false })
+  expect(linkwaveRow(s)).toMatchObject({ devices: 2, draftPr: null, sourceText: 'Draft · being built' })
+})

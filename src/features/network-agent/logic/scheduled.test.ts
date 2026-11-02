@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeNetworkAgent } from '../data/normalize'
-import { DRAFT_MODELS, PROFILES_IN_USE } from '../data/profiles'
+import { DRAFT_MODELS } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { DiscoverySchedule, NetworkAgentState } from '../types'
@@ -13,15 +13,13 @@ import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { unitCidrOf } from './plan'
-import { profileRows } from './profiles'
 import {
   SCHEDULE_CHOICES, UNEXPECTED_TEXT, addScheduled, ignoreScheduled, isDiscoverySchedule,
   pendingDevices, scheduledAlert, setSchedule, triggerScheduledDiscovery,
 } from './scheduled'
 import { startSetup } from './setup'
-import { advance } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { noticeText, unrecognizedCards } from './unrecognized'
+import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
 // way of telling a decision about one of them from any other key, so they must follow the
@@ -119,7 +117,6 @@ const DC_RANGE = '10.10.16.0/21'
 const HQ_RANGE = '10.10.24.0/22'
 const LINKWAVE_RANGE = '10.10.40.0/24'
 
-const idsOf = (devices: ReadonlyArray<{ id: string }>): string[] => devices.map(({ id }) => id)
 const ipsOf = (devices: ReadonlyArray<{ ip: string }>): string[] => devices.map(({ ip }) => ip)
 const hostnamesOf = (devices: ReadonlyArray<{ hostname: string }>): string[] =>
   devices.map(({ hostname }) => hostname)
@@ -276,21 +273,10 @@ test('the models only a scheduled discovery finds have the devices and the walk 
   expect(SCHEDULED_DEVICES.some(({ draftModelId }) => first.includes(draftModelId))).toBe(false)
 })
 
-// The go-live part of a demo in which the customer has not pressed Start monitoring, and one in which
-// they have. A scan of other ranges may leave no collector to start, and pressing Start needs one, so
-// the tests that scan other ranges set the start by hand.
+// The go-live part of a demo in which the customer has not pressed Start monitoring. `liveOver` builds
+// one in which they have: the go-live flag (`golive.started`) says so, which Start monitoring sets
+// with the status.
 const NOT_STARTED = { started: false, collectors: {} }
-const STARTED = { started: true, collectors: {} }
-
-// A demo whose monitoring has started and whose first discovery has run to its end over the given
-// ranges, less the never-scan list: the sample's three /16 ranges unless others are given. Monitoring
-// has started when the go-live flag says so (`golive.started`), which Start monitoring sets with the
-// status. No machine has joined, so no collector is placed.
-function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''): NetworkAgentState {
-  const ready = fillSampleMonitor(startSetup(initialState()))
-  const configured = setNeverScanText(setTargetsText(ready, targetsText), neverScanText)
-  return { ...skipDiscovery(startDiscovery(configured)), status: 'live', golive: STARTED }
-}
 
 // The trigger: the Demo menu's "Trigger a scheduled discovery". It works once monitoring has started,
 // and only once.
@@ -423,15 +409,6 @@ test('a new discovery over other ranges decides which of the 14 are inside, and 
   expect(idsOf(eventDevices(again))).toEqual(SCHEDULED_DEVICE_IDS)
 })
 
-// The state after the trigger: the scheduled discovery has found its 14 devices, and nobody has
-// decided about any of them yet.
-const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
-
-// The ids of the devices in each group of the data.
-const LINKWAVE_IDS = idsOf(LINKWAVE_ROUTERS)
-const HQ_IDS = idsOf(HQ_ACCESS_POINTS)
-const DC_IDS = idsOf(DC_SWITCHES)
-
 // The ids of the devices in the review list, in the order it holds them.
 const pendingIds = (s: NetworkAgentState): string[] => idsOf(pendingDevices(s).map(({ device }) => device))
 
@@ -506,22 +483,14 @@ test('each row names the range of the plan the device sits in: 9 in data center 
   for (const { device, range } of pendingDevices(eventFound())) expect(range).toBe(unitCidrOf(device.ip))
 })
 
+// A model is unexpected when only a scheduled discovery finds it, which is what makes it new to a
+// customer whose first discovery found every other model. That is the Linkwave AX3000 alone.
 test('only the two Linkwave routers are marked as a type that is possibly unexpected', () => {
   const rows = pendingDevices(eventFound())
 
   expect(rows.filter(({ unexpected }) => unexpected).map(({ device }) => device.id)).toEqual(LINKWAVE_IDS)
   expect(rows.slice(0, 12).some(({ unexpected }) => unexpected)).toBe(false)
   expect(UNEXPECTED_TEXT).toBe('New device type: possibly unexpected')
-})
-
-// A model is unexpected when only a scheduled discovery finds it, which is what makes it new to a
-// customer whose first discovery found every other model.
-test('a device is possibly unexpected when its model is one that scheduled discovery finds', () => {
-  const scheduledModels = new Set(DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'scheduled').map(({ id }) => id))
-
-  for (const { device, unexpected } of pendingDevices(eventFound())) {
-    expect(unexpected).toBe(device.draftModelId !== null && scheduledModels.has(device.draftModelId))
-  }
 })
 
 test('the review list holds the devices the discovery reaches and no others', () => {
@@ -618,80 +587,4 @@ test('the state a decision gives loads back as it is', () => {
   const s = ignoreScheduled(addScheduled(eventFound(), DC_IDS), LINKWAVE_IDS)
 
   expect(normalizeNetworkAgent(JSON.parse(JSON.stringify(s)), initialState())).toEqual(s)
-})
-
-// Ticks the whole demo until a tick changes nothing. The cap is for a demo that never settles, which
-// fails the test and does not hang it.
-function settle(s: NetworkAgentState): NetworkAgentState {
-  let now = s
-  for (let i = 0; i < 200; i++) {
-    const next = advance(now)
-    if (next === now) return now
-    now = next
-  }
-  throw new Error('the demo never settled')
-}
-
-// The Linkwave AX3000 is a model with no profile. It gets one automatically, the way the models of step 5
-// do, from the moment the event finds a router. Its card on step 5 and its row on the Profiles page
-// wait for the customer to add a router.
-const LINKWAVE = 'linkwave-ax3000'
-const linkwaveCard = (s: NetworkAgentState) => unrecognizedCards(s).find(({ id }) => id === LINKWAVE)
-const linkwaveRow = (s: NetworkAgentState) => profileRows(s).find(({ id }) => id === LINKWAVE)
-
-test('until a Linkwave router is added it has no card on step 5 and no row on the Profiles page', () => {
-  const waiting = settle(eventFound())
-  const ignored = settle(ignoreScheduled(eventFound(), LINKWAVE_IDS))
-
-  for (const s of [waiting, ignored]) {
-    expect(s.drafts[LINKWAVE].stage).toBe('monitoring') // the draft is built while the customer decides
-    expect(linkwaveCard(s)).toBeUndefined()
-    expect(linkwaveRow(s)).toBeUndefined()
-    expect(unrecognizedCards(s)).toHaveLength(3)
-    expect(profileRows(s)).toHaveLength(PROFILES_IN_USE)
-  }
-})
-
-test('adding the two routers gives step 5 the card Linkwave AX3000, with pull request #485', () => {
-  const card = linkwaveCard(settle(addScheduled(eventFound(), LINKWAVE_IDS)))
-
-  expect(card).toMatchObject({
-    id: LINKWAVE, name: 'Linkwave AX3000', sysObjectId: '1.3.6.1.4.1.65003.1.3000',
-    devices: 2, rangesText: '2 devices in 10.10.40.0/24', pr: 485, merged: false,
-    viewLabel: 'View draft', canView: true,
-  })
-  expect(card?.lines.map(({ status }) => status)).toEqual(['done', 'done', 'done'])
-})
-
-test('one router added makes a card for one device', () => {
-  const card = linkwaveCard(addScheduled(eventFound(), [LINKWAVE_IDS[0]]))
-
-  expect(card).toMatchObject({ devices: 1, rangesText: '1 device in 10.10.40.0/24' })
-})
-
-test('the Linkwave card is the fourth, and the notice counts its pull request with the others', () => {
-  const before = unrecognizedCards(settle(eventFound()))
-  const after = unrecognizedCards(settle(addScheduled(eventFound(), LINKWAVE_IDS)))
-
-  expect(before.map(({ pr }) => pr)).toEqual([482, 483, 484])
-  expect(after.map(({ pr }) => pr)).toEqual([482, 483, 484, 485])
-  expect(noticeText(before)?.first).toMatch(/^3 device models had no profile, so we built profiles/)
-  expect(noticeText(after)?.first).toMatch(/^4 device models had no profile, so we built profiles/)
-})
-
-test('adding the two routers gives the Profiles page a row for the draft, used by 2 devices', () => {
-  const s = settle(addScheduled(eventFound(), LINKWAVE_IDS))
-
-  expect(linkwaveRow(s)).toMatchObject({
-    id: LINKWAVE, name: 'Linkwave AX3000 (draft)', devices: 2, model: 'AX3000',
-    source: 'draft', draftPr: 485, sourceText: 'Draft · PR #485 open · your account',
-  })
-  expect(profileRows(s)).toHaveLength(PROFILES_IN_USE + 1)
-})
-
-test('a router added before its draft is built shows the card and the row with the draft being built', () => {
-  const s = addScheduled(eventFound(), LINKWAVE_IDS)
-
-  expect(linkwaveCard(s)).toMatchObject({ devices: 2, pr: 485, canView: false })
-  expect(linkwaveRow(s)).toMatchObject({ devices: 2, draftPr: null, sourceText: 'Draft · being built' })
 })

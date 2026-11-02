@@ -4,14 +4,15 @@ import { DRAFT_MODELS } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
-import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
+import { STARTING_TICKS, collectorKey, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
-import { addMachine } from './machines'
+import { addMachine, placement } from './machines'
 import { fillSampleMonitor } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
+import { settle } from './testStates'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
   expect(TICK_MS).toBe(500)
@@ -68,13 +69,8 @@ test('advance brings the collectors up along with everything else that ticks', (
   expect(one.drafts['ruckus-icx-8200-48pf'].stage).not.toBe('waiting')
 
   // Run on until a tick changes nothing. The drafts have finished, and the three collectors on the
-  // first machine are running. The cap is for a chain that never settles, which fails the test.
-  let s = one
-  for (let i = 0; i < 500; i++) {
-    const next = advance(s)
-    if (next === s) break
-    s = next
-  }
+  // first machine are running.
+  const s = settle(one)
   expect(DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').every(({ id }) => s.drafts[id].stage === 'monitoring')).toBe(true)
   expect(Object.values(collectorStatuses(s)).slice(0, 3)).toEqual(['running', 'running', 'running'])
   expect(advance(s)).toBe(s)
@@ -82,18 +78,6 @@ test('advance brings the collectors up along with everything else that ticks', (
 
 // What adding the devices a scheduled discovery found does to the plan. The plan is worked out from
 // the devices found, so a device that is added is in it and one that is waiting or ignored is not.
-
-// Ticks the whole demo until a tick changes nothing. The cap is for a demo that never settles, which
-// fails the test and does not hang it.
-function settle(s: NetworkAgentState): NetworkAgentState {
-  let now = s
-  for (let i = 0; i < 500; i++) {
-    const next = advance(now)
-    if (next === now) return now
-    now = next
-  }
-  throw new Error('the demo never settled')
-}
 
 // `count` ticks of the whole demo.
 function tick(s: NetworkAgentState, count: number): NetworkAgentState {
@@ -117,6 +101,14 @@ const holdings = (s: NetworkAgentState) =>
 // The demo after the scheduled discovery has found its devices and the customer has added all 14.
 const added = (running: NetworkAgentState): NetworkAgentState =>
   addScheduled(triggerScheduledDiscovery(running), SCHEDULED_DEVICE_IDS)
+
+// The key a collector of the plan is saved under in the go-live part: its ranges and its machine.
+function keyOf(s: NetworkAgentState, collectorId: string): string {
+  const collector = collectorPlan(s).collectors.find(({ id }) => id === collectorId)
+  const machine = placement(s).machineOf[collectorId]
+  if (collector === undefined || typeof machine !== 'string') throw new Error(`${collectorId} has no key`)
+  return collectorKey(collector, machine)
+}
 
 const allRunning = (s: NetworkAgentState): boolean =>
   Object.values(collectorStatuses(s)).every((status) => status === 'running')
@@ -171,6 +163,7 @@ test('the collector whose ranges changed starts again, and the others stay runni
   expect(allRunning(up)).toBe(true)
   const keys = Object.keys(up.golive.collectors)
   expect(keys).toHaveLength(12)
-  expect(keys).toContain('10.10.16.0/21,10.10.40.0/24@nyc-netagent-01')
-  expect(keys).not.toContain('10.10.16.0/21@nyc-netagent-01')
+  expect(Object.keys(running.golive.collectors)).toContain(keyOf(running, 'collector-3')) // it was saved so
+  expect(keys).toContain(keyOf(up, 'collector-3'))
+  expect(keys).not.toContain(keyOf(running, 'collector-3'))
 })
