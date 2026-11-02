@@ -1,8 +1,11 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
-import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import * as discovery from './discovery'
+import {
+  advanceDiscovery, foundDevices, skipDiscovery, standardNameOf, startDiscovery,
+} from './discovery'
 import { mergeDraftPr } from './drafts'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { startSetup } from './setup'
@@ -12,6 +15,8 @@ import { noticeText, unrecognizedCards } from './unrecognized'
 const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
 const LTE: DraftModelId = 'northlink-lte-200'
 const PDU: DraftModelId = 'voltrix-pdu-24'
+
+afterEach(() => vi.restoreAllMocks())
 
 // A demo in setup with the presenter's sample in step 2: three /16 ranges and two complete
 // credentials, so discovery can start.
@@ -60,6 +65,14 @@ test('three cards after the sample\'s discovery, in the order of the catalog', (
   expect(cards.map((card) => card.viewLabel)).toEqual(['View draft', 'View draft', 'View draft'])
 })
 
+test('a card is named as its model\'s profile is once the pull request merges', () => {
+  // One name for both: the heading of the card is the name the merged profile has.
+  const cards = unrecognizedCards(sampleDone())
+
+  expect(cards).toHaveLength(3)
+  for (const card of cards) expect(card.name).toBe(standardNameOf(card.id))
+})
+
 test('a card says how many devices there are and the ranges they sit in', () => {
   const cards = unrecognizedCards(sampleDone())
 
@@ -92,6 +105,22 @@ test.each<[string, string, string]>([
 
   expect(cards.map((card) => card.id)).toEqual([RUCKUS])
   expect(cards[0].rangesText).toBe(expected)
+})
+
+test('an unknown site falls back to the /24', () => {
+  // Scheduled discovery will find devices that sit in no site of the Acme Retail list. Fake that:
+  // one real Ruckus switch, and two copies of it that are in a site nobody knows, in one /24.
+  const s = sampleDone()
+  const known = foundDevices(s).find((device) => device.draftModelId === RUCKUS)
+  if (known === undefined) throw new Error('The sample finds no Ruckus switch')
+  const stray = { ...known, siteId: 'site-nowhere', ip: '10.200.1.7' }
+  vi.spyOn(discovery, 'foundDevices').mockReturnValue([known, stray, { ...stray, ip: '10.200.1.9' }])
+
+  // A copy of the state, as the cards of `s` itself are worked out once and remembered.
+  const cards = unrecognizedCards({ ...s })
+
+  expect(cards.map((card) => card.id)).toEqual([RUCKUS])
+  expect(cards[0].rangesText).toBe('3 devices in 2 ranges: 10.64.18.128/26 and 10.200.1.0/24')
 })
 
 const WALK = 'Pulling an SNMP walk from a RUCKUS ICX 8200-48PF at 10.64.21.14… 84 OIDs answered'
@@ -160,6 +189,33 @@ test('a model is merged only once it is monitoring', () => {
   expect(lte.lines.map((line) => line.status)).toEqual(['done', 'running', 'pending'])
 })
 
+// The draft exists, and its pull request is open, only once the model is monitoring.
+test.each<[DraftStage, boolean]>([
+  ['waiting', false], // found, and nothing started
+  ['walk', false],
+  ['draft', false],
+  ['monitoring', true],
+])('a card can be viewed at %s: %s', (stage, canView) => {
+  const [card] = unrecognizedCards(withDrafts(sampleDone(), { [RUCKUS]: progress(stage) }))
+
+  expect(card.id).toBe(RUCKUS)
+  expect(card.canView).toBe(canView)
+})
+
+test('each card can be viewed once its own model is monitoring, and after the merge', () => {
+  const canView = (s: NetworkAgentState) => unrecognizedCards(s).map((card) => card.canView)
+  const mixed = withDrafts(sampleDone(), { [LTE]: progress('walk', 2), [PDU]: progress('draft', 1) })
+
+  expect(canView(mixed)).toEqual([true, false, false])
+  // The merge does not take the profile away: the card goes on offering it, as a standard profile.
+  expect(canView(mergeDraftPr(mixed, RUCKUS))).toEqual([true, false, false])
+  expect(canView(mergeDraftPr(sampleDone(), RUCKUS))).toEqual([true, true, true])
+  // A merged flag that was saved at an earlier stage is no merge, and the draft is no nearer.
+  expect(canView(withDrafts(sampleDone(), { [LTE]: progress('draft', 1, true) }))).toEqual([
+    true, false, true,
+  ])
+})
+
 test('a narrower scan lists only the models it found', () => {
   // 10.10.0.0/16 holds the headquarters and the data centers: the PDUs and no other new model.
   const s = discovered('10.10.0.0/16')
@@ -170,7 +226,7 @@ test('a narrower scan lists only the models it found', () => {
   expect(cards[0].rangesText).toBe('40 devices in 10.10.16.0/21')
   // The models it did not meet have not started, and have no card.
   expect(s.drafts[RUCKUS].stage).toBe('waiting')
-  expect(noticeText(cards.length)?.first).toMatch(/^1 device model had no profile, /)
+  expect(noticeText(cards)?.first).toMatch(/^1 device model had no profile, /)
 })
 
 test('a scan under way lists the models found so far, with the devices found so far', () => {
@@ -202,25 +258,78 @@ test('works the cards out once for each state', () => {
   expect(cards[0].merged).toBe(false) // the first state's cards are as they were
 })
 
-test('the notice for 3, 1 and 0 models', () => {
-  expect(noticeText(3)).toEqual({
+// The notice for a state's cards. It counts the cards that can be viewed, the ones whose pull
+// requests are open, and says nothing about a model that is still being built.
+const noticeOf = (s: NetworkAgentState) => noticeText(unrecognizedCards(s))
+
+const SECOND_MANY =
+  'The pull requests contain only the profiles, never the walk data or anything that identifies you.'
+const SECOND_ONE =
+  'The pull request contains only the profile, never the walk data or anything that identifies you.'
+
+test('the notice for 3, 2 and 1 models whose pull requests are open', () => {
+  expect(noticeOf(sampleDone())).toEqual({
     first:
       '3 device models had no profile, so we built profiles from SNMP walks and opened pull ' +
       'requests to the New Relic profile repo. Until each pull request merges, its draft profile ' +
       'is stored in your New Relic account.',
-    second:
-      'The pull requests contain only the profiles, never the walk data or anything that ' +
-      'identifies you.',
+    second: SECOND_MANY,
   })
-  expect(noticeText(2)?.first).toMatch(/^2 device models had no profile, so we built profiles /)
-  expect(noticeText(1)).toEqual({
+  // The count follows the models that are monitoring: the one still walking is not in it.
+  expect(noticeOf(withDrafts(sampleDone(), { [LTE]: progress('walk', 2) }))?.first)
+    .toMatch(/^2 device models had no profile, so we built profiles /)
+  const one = withDrafts(sampleDone(), { [RUCKUS]: progress('walk'), [LTE]: progress('draft', 3) })
+  expect(unrecognizedCards(one)).toHaveLength(3) // all three have a card
+  expect(noticeOf(one)).toEqual({
     first:
       '1 device model had no profile, so we built a profile from an SNMP walk and opened a pull ' +
       'request to the New Relic profile repo. Until it merges, its draft profile is stored in ' +
       'your New Relic account.',
-    second:
-      'The pull request contains only the profile, never the walk data or anything that ' +
-      'identifies you.',
+    second: SECOND_ONE,
   })
-  expect(noticeText(0)).toBeNull() // no model, no notice
+})
+
+test('there is no notice while no pull request is open', () => {
+  expect(noticeText([])).toBeNull() // no model, no notice
+
+  // Found and nothing started; then walking, drafting and waiting: no pull request is open yet, so
+  // nothing has been opened for the notice to describe. The cards' own lines say what is happening.
+  const found = skipDiscovery(startDiscovery(sampleReady()))
+  expect(unrecognizedCards(found)).toHaveLength(3)
+  expect(noticeOf(found)).toBeNull()
+  const building = withDrafts(sampleDone(), {
+    [RUCKUS]: progress('walk', 1), [LTE]: progress('draft', 3), [PDU]: progress('waiting'),
+  })
+  expect(unrecognizedCards(building)).toHaveLength(3)
+  expect(noticeOf(building)).toBeNull()
+
+  // The first model to be monitoring brings the notice, for that one model.
+  const opened = withDrafts(building, { [PDU]: progress('monitoring') })
+  expect(noticeOf(opened)?.first).toMatch(/^1 device model had no profile, /)
+})
+
+test('once every pull request has merged the notice says the drafts were removed', () => {
+  const merge = (s: NetworkAgentState, ...ids: DraftModelId[]) => ids.reduce(mergeDraftPr, s)
+
+  expect(noticeOf(merge(sampleDone(), RUCKUS, LTE, PDU))).toEqual({
+    first:
+      '3 device models had no profile, so we built profiles from SNMP walks and opened pull ' +
+      'requests to the New Relic profile repo. Each pull request has now merged, and the drafts ' +
+      'were removed from your account.',
+    second: SECOND_MANY,
+  })
+  // One model, and its pull request merged: the same in the singular.
+  expect(noticeOf(merge(discovered('10.10.0.0/16'), PDU))).toEqual({
+    first:
+      '1 device model had no profile, so we built a profile from an SNMP walk and opened a pull ' +
+      'request to the New Relic profile repo. The pull request has now merged, and the draft was ' +
+      'removed from your account.',
+    second: SECOND_ONE,
+  })
+  // While any pull request is still open, its draft is still in the account.
+  for (const ids of [[RUCKUS], [RUCKUS, PDU]]) {
+    expect(noticeOf(merge(sampleDone(), ...ids))?.first).toMatch(
+      /Until each pull request merges, its draft profile is stored in your New Relic account\.$/,
+    )
+  }
 })

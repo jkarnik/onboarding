@@ -6,9 +6,9 @@ import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor } from './logic/monitor'
 import type { NetworkAgentState } from './types'
 
-// Merges the pull request of the next draft profile: the first model, in the order of the catalog,
-// that is monitoring and has not merged. With none to merge it hands back the state it was given,
-// which is what turns the button off.
+// Merges the pull request of the next draft profile: the first model the current scan has found a
+// device of, in the order of the catalog, that is monitoring and has not merged. With none to merge
+// it hands back the state it was given, which is what turns the button off.
 function mergeNextDraftPr(s: NetworkAgentState): NetworkAgentState {
   const id = nextMergeable(s)
   return id === null ? s : mergeDraftPr(s, id)

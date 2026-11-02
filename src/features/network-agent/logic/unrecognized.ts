@@ -1,10 +1,10 @@
 import { ACME_SITES } from '../../../sample/acmeRetail'
-import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
-import { foundDevices } from './discovery'
-import { draftStages, isMerged } from './drafts'
+import { foundDevices, standardNameOf } from './discovery'
+import { draftStages, isMerged, newDeviceTypes } from './drafts'
 import type { DraftStageLine } from './drafts'
+import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { formatCount } from './targets'
 
@@ -17,10 +17,13 @@ import { formatCount } from './targets'
 // How many ranges a card names before it says how many more there are.
 const RANGES_NAMED = 3
 
-// One card. `rangesText` is the whole line under the model's name: the devices and the ranges they
-// sit in. `merged` is whether the model's pull request has merged. From then on the draft is a
-// standard profile, and `viewLabel` says "View profile" and not "View draft". The cards are shared
-// by every caller of the same state, so they are read-only.
+// One card. `name` is the model's standard name, the one its profile has once the pull request has
+// merged. `rangesText` is the whole line under the name: the devices and the ranges they sit in.
+// `merged` is whether the model's pull request has merged. From then on the draft is a standard
+// profile, and `viewLabel` says "View profile" and not "View draft". `canView` is whether there is
+// a profile to open yet: it is true once the model is monitoring with its draft, which is when its
+// pull request is opened, and stays true after the merge. Before that the draft is still being
+// built. The cards are shared by every caller of the same state, so they are read-only.
 export interface UnrecognizedCard {
   id: DraftModelId
   name: string
@@ -31,15 +34,19 @@ export interface UnrecognizedCard {
   pr: number
   merged: boolean
   viewLabel: 'View draft' | 'View profile'
+  canView: boolean
 }
 
 // The range each site's devices sit in, by the site's id.
 const SUBNETS = new Map(ACME_SITES.map((site) => [site.id, site.subnet]))
 
-function subnetOf(siteId: string): string {
-  const subnet = SUBNETS.get(siteId)
-  if (subnet === undefined) throw new Error(`No site has the id ${siteId}`)
-  return subnet
+// The range a device sits in: its site's. A device whose site is not in the Acme Retail list has no
+// range of its site to give, so it sits in the /24 its own address is in ("10.200.1.7" is in
+// "10.200.1.0/24"), and its card is shown all the same, with no error.
+function subnetOf(device: Readonly<Device>): string {
+  const subnet = SUBNETS.get(device.siteId)
+  if (subnet !== undefined) return subnet
+  return `${device.ip.split('.').slice(0, 3).join('.')}.0/24`
 }
 
 // Two or more ranges as the line names them: "A and B", "A, B and C", and from four on the first
@@ -64,64 +71,64 @@ function devicesAndRanges(devices: number, ranges: ReadonlyArray<string>): strin
 // the order the devices were found, which is the inventory's.
 interface Found {
   devices: number
-  ranges: Set<string>
+  ranges: ReadonlyArray<string>
 }
 
-function foundByModel(s: NetworkAgentState): Map<DraftModelId, Found> {
-  const found = new Map<DraftModelId, Found>()
-  for (const device of foundDevices(s)) {
-    const model = device.draftModelId
-    if (model === null) continue
-    let entry = found.get(model)
-    if (entry === undefined) {
-      entry = { devices: 0, ranges: new Set() }
-      found.set(model, entry)
-    }
-    entry.devices++
-    entry.ranges.add(subnetOf(device.siteId))
-  }
-  return found
+// The devices of one model among `found`, every device discovery has found so far, and the ranges
+// they sit in.
+function foundOf(model: DraftModelId, found: ReadonlyArray<Readonly<Device>>): Found {
+  const devices = found.filter((device) => device.draftModelId === model)
+  const ranges = new Set(devices.map((device) => subnetOf(device)))
+  return { devices: devices.length, ranges: [...ranges] }
 }
 
 function buildCards(s: NetworkAgentState): ReadonlyArray<Readonly<UnrecognizedCard>> {
-  const found = foundByModel(s)
-  const cards: UnrecognizedCard[] = []
-  for (const model of DRAFT_MODELS) {
-    const seen = found.get(model.id)
-    if (seen === undefined) continue
+  const found = foundDevices(s)
+  return newDeviceTypes(s).map((model): UnrecognizedCard => {
+    const seen = foundOf(model.id, found)
     const progress = s.drafts[model.id]
     const merged = isMerged(progress)
-    cards.push({
+    return {
       id: model.id,
-      name: `${model.vendor} ${model.model}`,
+      name: standardNameOf(model.id),
       sysObjectId: model.sysObjectId,
       devices: seen.devices,
-      rangesText: devicesAndRanges(seen.devices, [...seen.ranges]),
+      rangesText: devicesAndRanges(seen.devices, seen.ranges),
       lines: draftStages(model.id, progress),
       pr: model.pr,
       merged,
       viewLabel: merged ? 'View profile' : 'View draft',
-    })
-  }
-  return cards
+      canView: progress.stage === 'monitoring',
+    }
+  })
 }
 
 // The cards for a state: one for each model with no profile that discovery has found a device of, in
-// the order of DRAFT_MODELS. They are worked out once for each state, so a screen that asks on every
-// render does not pass over the devices found again.
+// the order of DRAFT_MODELS (see newDeviceTypes). They are worked out once for each state, so a screen
+// that asks on every render does not pass over the devices found again.
 export const unrecognizedCards = oncePerState(buildCards)
 
-// The notice above the cards, for this many models: what happened and where the drafts are kept
-// until their pull requests merge, then what the pull requests hold. One model gets the same words
-// in the singular. There is no notice when there is no model: nothing was built.
-export function noticeText(count: number): { first: string; second: string } | null {
+// The notice above the cards: what happened and where the drafts are kept until their pull requests
+// merge, then what the pull requests hold. It is about the models whose pull requests are open, the
+// cards that can be viewed, and counts only those. A model still being built has had nothing opened,
+// and its card's own lines say what is happening, so while none can be viewed there is no notice.
+// One model gets the same words in the singular. Once every pull request counted has merged, the last
+// sentence of the first part says so, and that the drafts were removed from the account.
+export function noticeText(
+  cards: ReadonlyArray<Readonly<UnrecognizedCard>>,
+): { first: string; second: string } | null {
+  const opened = cards.filter((card) => card.canView)
+  const count = opened.length
   if (count < 1) return null
+  const allMerged = opened.every((card) => card.merged)
   if (count === 1) {
     return {
       first:
         '1 device model had no profile, so we built a profile from an SNMP walk and opened a pull ' +
-        'request to the New Relic profile repo. Until it merges, its draft profile is stored in ' +
-        'your New Relic account.',
+        'request to the New Relic profile repo. ' +
+        (allMerged
+          ? 'The pull request has now merged, and the draft was removed from your account.'
+          : 'Until it merges, its draft profile is stored in your New Relic account.'),
       second:
         'The pull request contains only the profile, never the walk data or anything that ' +
         'identifies you.',
@@ -130,8 +137,10 @@ export function noticeText(count: number): { first: string; second: string } | n
   return {
     first:
       `${count} device models had no profile, so we built profiles from SNMP walks and opened ` +
-      'pull requests to the New Relic profile repo. Until each pull request merges, its draft ' +
-      'profile is stored in your New Relic account.',
+      'pull requests to the New Relic profile repo. ' +
+      (allMerged
+        ? 'Each pull request has now merged, and the drafts were removed from your account.'
+        : 'Until each pull request merges, its draft profile is stored in your New Relic account.'),
     second:
       'The pull requests contain only the profiles, never the walk data or anything that ' +
       'identifies you.',

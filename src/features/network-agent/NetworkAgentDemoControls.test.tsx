@@ -166,9 +166,10 @@ test.each<[string, NetworkAgentState]>([
   expect(skipButton()).toHaveProperty('disabled', skipDiscovery(state) === state)
 })
 
-// The merge button simulates a draft profile's pull request merging. It merges the first model, in the
-// order of the catalog, that is monitoring and not merged yet, so it is the Demo menu's one way to
-// see a draft become a standard profile. The step-5 list is rendered beside it to show the merge.
+// The merge button simulates a draft profile's pull request merging. It merges the first model the
+// current scan has found a device of, in the order of the catalog, that is monitoring and not merged
+// yet, so it is the Demo menu's one way to see a draft become a standard profile. The step-5 list is
+// rendered beside it to show the merge.
 const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
 const LTE: DraftModelId = 'northlink-lte-200'
 const PDU: DraftModelId = 'voltrix-pdu-24'

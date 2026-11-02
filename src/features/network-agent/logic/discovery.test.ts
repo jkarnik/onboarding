@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
+import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { DraftStage, NetworkAgentState, SetupStepKey } from '../types'
@@ -532,11 +533,22 @@ test.each(STANDARD_NAMES)(
   },
 )
 
-test('the standard name of a model is the name of its draft without "(draft)"', () => {
+test('the standard name of a model is its vendor and model', () => {
   const standard = STANDARD_NAMES.map(([, , id]) => standardNameOf(id))
 
   expect(standard).toEqual(STANDARD_NAMES.map(([, name]) => name))
-  expect(standard.map((name) => `${name} (draft)`)).toEqual(DRAFT_NAMES.map(([, draftName]) => draftName))
+  for (const { id, vendor, model } of DRAFT_MODELS) {
+    expect(standardNameOf(id)).toBe(`${vendor} ${model}`)
+  }
+})
+
+test('the name of every draft is the standard name of its model and " (draft)"', () => {
+  // Pins the catalog: a model whose draft name is not written that way fails here, so a draft that
+  // merges never comes out under a name other than the one its model has everywhere else.
+  expect(DRAFT_MODELS.length).toBeGreaterThan(0)
+  for (const { id, draftName } of DRAFT_MODELS) {
+    expect(`${standardNameOf(id)} (draft)`).toBe(draftName)
+  }
 })
 
 test('a merge renames only the devices of the model whose pull request merged', () => {

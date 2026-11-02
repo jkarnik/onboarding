@@ -267,6 +267,20 @@ test('a merged model\'s card says so, and its button opens the profile', async (
   expect(where()).toBe(editorFor(RUCKUS, STEP_5))
 })
 
+test('the notice says the drafts were removed once every pull request has merged', () => {
+  discovered(ALL_MONITORING)
+  for (const id of [RUCKUS, LTE, PDU]) updateState((s) => mergeDraftPr(s, id))
+  renderList()
+
+  const [first, second] = [...screen.getByRole('note').children].map((part) => part.textContent)
+  expect(first).toBe(
+    '3 device models had no profile, so we built profiles from SNMP walks and opened pull requests ' +
+      'to the New Relic profile repo. Each pull request has now merged, and the drafts were removed ' +
+      'from your account.',
+  )
+  expect(second).toBe(NOTICE_SECOND) // what the pull requests held does not change
+})
+
 test('one model found: the notice in the singular, and one card', () => {
   // 10.10.0.0/16 holds the headquarters and the data centers: the PDUs and no other new model.
   discovered(ALL_MONITORING, '10.10.0.0/16')
@@ -284,18 +298,33 @@ test('one model found: the notice in the singular, and one card', () => {
   expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['View draft'])
 })
 
-test('a scan under way lists the models found so far, and the notice counts them', () => {
+test('a scan under way lists the models found, and the notice counts those with a pull request', () => {
   scanning()
   for (let i = 0; i < 20; i++) updateState(advanceDiscovery) // twenty ticks into the scan
   renderList()
 
-  // The PDUs and the LTE routers come before the Ruckus switches in the inventory.
+  // The PDUs and the LTE routers come before the Ruckus switches in the inventory. No pull request is
+  // open yet, so there is no notice: the cards' own lines say what is happening.
   expect(namesListed()).toEqual([LTE_NAME, PDU_NAME])
-  expect(screen.getByRole('note').children[0]).toHaveTextContent(/^2 device models had no profile, /)
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  expect(screen.queryByText(/nothing to do here/)).not.toBeInTheDocument()
+
+  // One of the two gets as far as its pull request, and the notice is for that one model.
+  act(() => setStage(LTE, 'monitoring'))
+
+  expect(namesListed()).toEqual([LTE_NAME, PDU_NAME])
+  expect(screen.getByRole('note').children[0]).toHaveTextContent(/^1 device model had no profile, /)
 
   act(() => updateState(skipDiscovery))
 
   expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
+  expect(screen.getByRole('note').children[0]).toHaveTextContent(/^1 device model had no profile, /)
+
+  act(() => {
+    setStage(RUCKUS, 'monitoring')
+    setStage(PDU, 'monitoring')
+  })
+
   expect(screen.getByRole('note').children[0]).toHaveTextContent(/^3 device models had no profile, /)
 })
 
@@ -304,18 +333,24 @@ test('the cards follow the ticks of the demo', () => {
   renderList()
   const marks = () => namesListed().map((name) => linesOf(name).map(({ mark }) => mark.textContent))
 
-  // Found, and nothing started yet.
+  // Found, and nothing started yet. No pull request is open, so there is no notice either.
   expect(marks()).toEqual(Array(3).fill(['○', '○', '○']))
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
 
   act(() => updateState(advance))
   expect(marks()).toEqual(Array(3).fill(['●', '○', '○']))
 
-  for (let i = 0; i < ALL_MONITORING - 1; i++) act(() => updateState(advance))
+  for (let i = 0; i < ALL_MONITORING - 2; i++) act(() => updateState(advance))
+  expect(screen.queryByRole('note')).not.toBeInTheDocument() // one tick still to go
+
+  act(() => updateState(advance))
   expect(marks()).toEqual(Array(3).fill(['✓', '✓', '✓']))
   expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
     'PR #482', 'PR #483', 'PR #484',
   ])
+  // The pull requests are open, and the notice comes with them.
+  expect(screen.getByRole('note').children[0]).toHaveTextContent(/^3 device models had no profile, /)
 })
 
 test('nothing to do with no model', () => {

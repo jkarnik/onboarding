@@ -292,14 +292,18 @@ function emptyView(): DiscoveryView {
 
 const PROFILE_NAMES = new Map(STANDARD_PROFILES.map((profile) => [profile.id, profile.name]))
 const DRAFT_NAMES = new Map(DRAFT_MODELS.map((model) => [model.id, model.draftName]))
-const DRAFT_SUFFIX = ' (draft)'
+const STANDARD_NAMES = new Map(
+  DRAFT_MODELS.map((model) => [model.id, `${model.vendor} ${model.model}`]),
+)
 
-// What a model's profile is called once its pull request has merged and it is a standard profile: the
-// name of the draft without " (draft)". It is kept here, beside profileNameOf which needs it, because
-// drafts.ts imports this file and so this file cannot import drafts.ts.
+// What a model is called: its vendor and model, "RUCKUS ICX 8200-48PF". This is the one place the name
+// is made, and it is the name of the model's profile once its pull request has merged and the profile
+// is a standard one, and the heading of the model's card on step 5. The name of the draft is this and
+// " (draft)" (a test keeps the models' data to that). A model that is not in DRAFT_MODELS has none, "".
+// It is kept here, beside profileNameOf which needs it, because drafts.ts imports this file and so
+// this file cannot import drafts.ts.
 export function standardNameOf(modelId: DraftModelId): string {
-  const draftName = DRAFT_NAMES.get(modelId) ?? ''
-  return draftName.endsWith(DRAFT_SUFFIX) ? draftName.slice(0, -DRAFT_SUFFIX.length) : draftName
+  return STANDARD_NAMES.get(modelId) ?? ''
 }
 
 // A model's pull request has merged only once the model is monitoring, which is when the pull request

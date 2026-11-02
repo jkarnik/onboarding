@@ -114,25 +114,28 @@ function ModelCard({ card, onView }: { card: Readonly<UnrecognizedCard>; onView:
 // Step 5's list of the device models that had no profile: the notice about the draft profiles built
 // automatically, then a card for each model discovery has found a device of, in the order of the
 // catalog. The cards and the notice come from the logic, and the demo's ticks move the stages along:
-// the list only shows them. With no model it says there is nothing to do and has no notice, because
-// nothing was built. A card's button opens the model's profile in the editor, which sends the
+// the list only shows them. The notice comes once a pull request is open, and until then the cards'
+// own lines say what is happening. With no model it says there is nothing to do and has no notice,
+// because nothing was built. A card's button opens the model's profile in the editor, which sends the
 // customer back to the page they were on, with its query, when they leave it.
 export function UnrecognizedList() {
   const cards = unrecognizedCards(useNetworkAgent())
   const navigate = useNavigate()
   const { pathname, search } = useLocation()
-  const notice = noticeText(cards.length)
-  if (notice === null) return <p style={NOTHING}>{NOTHING_TO_DO}</p>
+  if (cards.length === 0) return <p style={NOTHING}>{NOTHING_TO_DO}</p>
+  const notice = noticeText(cards)
 
   const view = (id: string) =>
     navigate(`/network-agent/profiles/${id}/edit?back=${encodeURIComponent(pathname + search)}`)
 
   return (
     <div>
-      <div role="note" style={NOTICE}>
-        <p style={NOTICE_PART}>{notice.first}</p>
-        <p style={NOTICE_PART}>{notice.second}</p>
-      </div>
+      {notice !== null && (
+        <div role="note" style={NOTICE}>
+          <p style={NOTICE_PART}>{notice.first}</p>
+          <p style={NOTICE_PART}>{notice.second}</p>
+        </div>
+      )}
       <div style={CARDS}>
         {cards.map((card) => <ModelCard key={card.id} card={card} onView={() => view(card.id)} />)}
       </div>
