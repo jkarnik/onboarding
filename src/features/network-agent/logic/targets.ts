@@ -177,3 +177,10 @@ export function discoveryEstimate(ipCount: number): string {
 export function formatCount(n: number): string {
   return n.toLocaleString('en-US')
 }
+
+// A count with the thing it counts: "1 device", "0 devices", "5,030 devices". The count is written
+// with formatCount. The noun is given in the singular and takes a plain "s" for any count but 1, so
+// a noun with another plural, like "entry", can't use it.
+export function countOf(n: number, noun: string): string {
+  return `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`
+}

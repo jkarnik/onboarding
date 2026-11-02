@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
-  countTargetIps, discoveryEstimate, formatCount, ipToNumber, parseTargets, type TargetEntry,
+  countOf, countTargetIps, discoveryEstimate, formatCount, ipToNumber, parseTargets,
+  type TargetEntry,
 } from './targets'
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'
@@ -308,4 +309,15 @@ test('formats counts with thousands separators', () => {
   expect(formatCount(65536)).toBe('65,536')
   expect(formatCount(196608)).toBe('196,608')
   expect(formatCount(16777216)).toBe('16,777,216')
+})
+
+test('writes a count with its noun, in the singular only for exactly one', () => {
+  expect(countOf(1, 'device')).toBe('1 device')
+  // Nothing is a plural too, as are two and more, with the separators of formatCount.
+  expect(countOf(0, 'device')).toBe('0 devices')
+  expect(countOf(2, 'device')).toBe('2 devices')
+  expect(countOf(5030, 'device')).toBe('5,030 devices')
+  // The noun is the caller's.
+  expect(countOf(1, 'machine')).toBe('1 machine')
+  expect(countOf(3, 'machine')).toBe('3 machines')
 })

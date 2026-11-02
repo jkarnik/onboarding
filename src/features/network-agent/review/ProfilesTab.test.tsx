@@ -7,7 +7,7 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
+import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { setProfilePolling } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
@@ -28,6 +28,14 @@ function discovered() {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+}
+
+// A new scan of only these targets, run to the end, in place of the one before: the customer goes
+// back to step 2, narrows the ranges and discovers again, so only the devices in them are found.
+function scanOnly(targets: string) {
+  updateState((s) => setTargetsText(s, targets))
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }
@@ -128,6 +136,20 @@ test('the Ruckus ICX switches row', () => {
   expect(source).toHaveTextContent(/^Standard$/)
   // It opens in the editor, and there is nothing to reset.
   expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Customize'])
+})
+
+test('a profile used by one device', () => {
+  // No profile has a single device in the full scan, so the scan is of one address: the Ruckus ICX
+  // switch at 10.64.0.10.
+  discovered()
+  scanOnly('10.64.0.10')
+  renderAt()
+
+  expect(bodyRows()).toHaveLength(1)
+  const usedBy = cellsOf(rowOf(RUCKUS_NAME))[1]
+  // One is "1 device", not "1 devices", and the model is still under it.
+  expect(within(usedBy).getByText('1 device')).toBeInTheDocument()
+  expect(within(usedBy).getByText('ICX 7150-48P')).toBeInTheDocument()
 })
 
 test('a draft row names its pull request and has View draft', () => {
@@ -332,6 +354,26 @@ test('resets a Customized draft to its draft', async () => {
   expect(actionsOf(LTE_NAME)).toEqual(['View draft'])
 })
 
+test('a Customized profile with no device found', () => {
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  // Scanning 10.10.0.0/16 alone this time finds no Ruckus ICX switch.
+  scanOnly('10.10.0.0/16')
+  renderAt()
+
+  // The customer's changes do not drop out of sight: the row is there with no device under it, and
+  // is still Customized, with its saved metrics, and can be opened and reset.
+  const [, usedBy, metrics, , source] = cellsOf(rowOf(RUCKUS_NAME))
+  expect(within(usedBy).getByText('0 devices')).toBeInTheDocument()
+  expect(within(usedBy).getByText('ICX 7150-48P')).toBeInTheDocument()
+  expect(metrics).toHaveTextContent(/^114 · 4 custom$/)
+  expect(source).toHaveTextContent(/^Customized · your account$/)
+  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize', 'Reset to standard'])
+  // Only that profile is kept without a device: the others are listed for the devices they have.
+  const withNoDevice = bodyRows().filter((row) => within(cellsOf(row)[1]).queryByText('0 devices'))
+  expect(withNoDevice).toHaveLength(1)
+})
+
 test('the dialog has a danger Reset and a ghost Cancel', async () => {
   const user = userEvent.setup()
   discovered()
@@ -347,6 +389,28 @@ test('the dialog has a danger Reset and a ghost Cancel', async () => {
   await user.click(within(dialog).getByRole('button', { name: 'Close' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(getState().profiles.polling).toEqual({ [RUCKUS]: 300 })
+})
+
+test('the reset dialog closes from its backdrop', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => setProfilePolling(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 120))
+  const saved = getState().profiles
+  renderAt()
+
+  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches?' })
+  // A click on the panel is not one outside it.
+  await user.click(within(dialog).getByText('Your changes are removed from your account.'))
+  expect(dialog).toBeInTheDocument()
+
+  // The backdrop is the dialog's outer box. Clicking it answers no: nothing is reset.
+  await user.click(dialog)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(getState().profiles).toEqual(saved)
+  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^114 · 4 custom$/)
+  expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
+  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize', 'Reset to standard'])
 })
 
 test('the reset dialog takes focus and gives it back', async () => {

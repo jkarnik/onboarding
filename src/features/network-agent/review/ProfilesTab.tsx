@@ -5,10 +5,10 @@ import { Button } from '../../../components/ui/Button'
 import { Modal } from '../../../components/ui/Modal'
 import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { POLLING_CHOICES } from '../logic/devices'
+import { POLLING_CHOICES, pollingChoiceOf } from '../logic/devices'
 import { profileRows, resetProfile, setProfilePolling } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
-import { formatCount } from '../logic/targets'
+import { countOf } from '../logic/targets'
 
 // The Profiles tab of setup step 4, and the table of the Profiles page: every profile in use, with
 // the devices that use it, the metrics it collects (the ones the customer added counted apart), the
@@ -93,13 +93,6 @@ const POLLING_OPTIONS = POLLING_CHOICES.map((seconds) => ({
   value: String(seconds), label: `${seconds} s`,
 }))
 
-// The interval that a value of the list stands for, or undefined if it stands for none. A list only
-// gives back one of its own options, so this is a check for the types, not a filter.
-const secondsOf = (value: string) => POLLING_CHOICES.find((seconds) => String(seconds) === value)
-
-// A number of devices written out: "1 device", "5,030 devices".
-const deviceCount = (n: number) => `${formatCount(n)} ${n === 1 ? 'device' : 'devices'}`
-
 // What the Metrics column says: the count, and for a profile the customer added metrics to, how many
 // of them are theirs: "114 · 4 custom".
 const metricsText = (row: ProfileRow) =>
@@ -143,7 +136,7 @@ function BodyRow({
     <tr>
       <td style={CELL}><Line id={nameId(row)} text={row.name} /></td>
       <td style={CELL}>
-        <Line text={deviceCount(row.devices)} />
+        <Line text={countOf(row.devices, 'device')} />
         <Line text={row.model} quiet />
       </td>
       <td style={CELL}><Line text={metricsText(row)} /></td>
@@ -231,9 +224,11 @@ export function ProfilesTab() {
 
   const rows = profileRows(state)
 
+  // An interval picked in a row's list. A value that stands for no interval is ignored, not saved:
+  // this list has no "Profile default", and saving null would give the profile back to its default.
   const pickInterval = (profileId: string, value: string) => {
-    const seconds = secondsOf(value)
-    if (seconds === undefined) return
+    const seconds = pollingChoiceOf(value)
+    if (seconds === null) return
     updateState((s) => setProfilePolling(s, profileId, seconds))
     setNotice(null)
   }

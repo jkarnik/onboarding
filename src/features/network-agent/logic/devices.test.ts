@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { DeviceSetting, NetworkAgentState } from '../types'
 import {
-  DEFAULT_SETTING, MAC_VENDORS, POLLING_CHOICES, devicesInRange, macVendorOf, setMonitorMode,
-  setPolling, setReviewDeferred, settingOf,
+  DEFAULT_SETTING, MAC_VENDORS, POLLING_CHOICES, devicesInRange, macVendorOf, pollingChoiceOf,
+  setMonitorMode, setPolling, setReviewDeferred, settingOf,
 } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { connectAgentNow } from './install'
@@ -89,6 +89,18 @@ test("a device with no choice is monitored with SNMP at its profile's polling", 
 
 test('polling can be 30, 60, 120 or 300 seconds', () => {
   expect(POLLING_CHOICES).toEqual([30, 60, 120, 300])
+})
+
+test('reads a value of a polling list back as the interval it stands for', () => {
+  expect(pollingChoiceOf('30')).toBe(30)
+  // Every interval on offer comes back as itself.
+  const read = POLLING_CHOICES.map((seconds) => pollingChoiceOf(String(seconds)))
+  expect(read).toEqual([30, 60, 120, 300])
+  // A number that is not on offer stands for no interval, and neither does the empty value of
+  // "Profile default" or text that is no number.
+  expect(pollingChoiceOf('45')).toBeNull()
+  expect(pollingChoiceOf('')).toBeNull()
+  expect(pollingChoiceOf('abc')).toBeNull()
 })
 
 test('selects found devices by range', () => {

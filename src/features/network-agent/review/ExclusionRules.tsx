@@ -8,7 +8,7 @@ import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, exclusionRuleProblem, macVendorChoices,
   previewNewRule, removeExclusionRule, ruleLabel, rulePreviews,
 } from '../logic/exclusions'
-import { formatCount } from '../logic/targets'
+import { countOf, formatCount } from '../logic/targets'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 
 // Step 4's exclusion rules: the rules that take devices out of monitoring, each with the number of
@@ -69,9 +69,6 @@ const KIND_OPTIONS = EXCLUSION_RULE_KINDS.map((kind) => ({
 // A range and a hostname are typed, and show an example until they are. A vendor is chosen.
 const EXAMPLES = { range: 'e.g. 10.64.60.0/24', hostname: 'e.g. _Printer' }
 
-// A number of devices written out: "1 device", "5,030 devices".
-const deviceCount = (n: number) => `${formatCount(n)} ${n === 1 ? 'device' : 'devices'}`
-
 // The kind that a picker's value names, or undefined if it names none. A picker only gives back
 // one of its own options, so this is a check for the types, not a filter.
 const kindNamed = (value: string) => EXCLUSION_RULE_KINDS.find((kind) => kind === value)
@@ -90,7 +87,7 @@ function vendorOptions(s: NetworkAgentState) {
 // What the line under the add row says: how many devices the rule would remove, or what is wrong
 // with it. A box with nothing in it is not wrong yet, so the line waits for something to be typed.
 function previewLine(removes: number | null, problem: string | null, value: string) {
-  if (removes !== null) return `Removes ${deviceCount(removes)}`
+  if (removes !== null) return `Removes ${countOf(removes, 'device')}`
   return value.trim() === '' ? null : problem
 }
 
@@ -103,7 +100,7 @@ function RuleRow(
   const label = ruleLabel(rule)
   return (
     <li style={RULE}>
-      <span style={RULE_TEXT}>{`${label} · removes ${deviceCount(removes)}`}</span>
+      <span style={RULE_TEXT}>{`${label} · removes ${countOf(removes, 'device')}`}</span>
       <Button type="button" variant="ghost" aria-label={`Remove ${label}`} onClick={onRemove}>
         Remove
       </Button>
