@@ -1,0 +1,53 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, test, vi } from 'vitest'
+import { Select } from './Select'
+
+const OPTIONS = [
+  { value: '30', label: '30 s' },
+  { value: '60', label: '60 s' },
+  { value: '120', label: '120 s' },
+]
+
+test('labels the list, shows the value and reports the option picked', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  render(<Select label="Polling" value="60" onChange={onChange} options={OPTIONS} />)
+
+  const list = screen.getByLabelText('Polling')
+  expect(list.tagName).toBe('SELECT')
+  expect(list).toHaveValue('60')
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['30 s', '60 s', '120 s'])
+
+  await user.selectOptions(list, '120 s')
+
+  expect(onChange).toHaveBeenCalledTimes(1)
+  expect(onChange).toHaveBeenCalledWith('120')
+})
+
+test('shows its label unless asked to hide it', () => {
+  const { container } = render(<Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} />)
+
+  expect(screen.getByText('Polling')).toHaveStyle({ display: 'block' })
+  expect(screen.getByText('Polling')).not.toHaveStyle({ position: 'absolute' })
+  // A field in a form leaves room for the one under it.
+  expect((container.firstChild as HTMLElement).style.marginBottom).toBe('12px')
+})
+
+test('a hidden label is out of sight but still names the list', () => {
+  const { container } = render(
+    <Select label="Polling interval for Ruckus ICX switches" value="60" onChange={() => {}} options={OPTIONS} hideLabel />,
+  )
+
+  // A screen reader still finds the list by its label, and the lookups keep working.
+  expect(screen.getByLabelText('Polling interval for Ruckus ICX switches').tagName).toBe('SELECT')
+  expect(screen.getByRole('combobox', { name: 'Polling interval for Ruckus ICX switches' })).toBeInTheDocument()
+
+  // The words stay in the label but take up no room and show nothing.
+  expect(screen.getByText('Polling interval for Ruckus ICX switches')).toHaveStyle({
+    position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
+    clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
+  })
+  // A list without a visible label sits in a row of a table or a toolbar: no room under it.
+  expect((container.firstChild as HTMLElement).style.marginBottom).toBe('0px')
+})
