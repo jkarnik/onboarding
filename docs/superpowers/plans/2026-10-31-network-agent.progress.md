@@ -16,12 +16,13 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 04a | Step 4 logic: device choices, exclusions, flow | `2026-10-31-network-agent-04a-review-logic.md` | done (4 tasks + fix wave) | 150d80d |
 | 04b | Step 4 screens + Devices page | `2026-10-31-network-agent-04b-review-screens.md` | done (7 tasks + fix wave) | 515004b |
 | 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | in progress (T1–T2 built) | da1f6ec |
-| 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | planned | — |
-| 06 | Step 5 Unrecognized devices | — | todo | — |
+| 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | in progress (T1–T2 built) | 1392d11 |
+| 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | in progress (worktree) | — |
 | 07 | Step 6 Go live | — | todo | — |
 | 08 | Step 7 Overview | — | todo | — |
 | 09 | Step 8 Recover | — | todo | — |
-| 10 | Integrations + editing later | — | todo | — |
+| 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
+| 10b | Editing the setup later (setup summary) | — | todo, after 07–09 | — |
 | 11a | Network management: module + Tagging rules | `2026-10-31-network-agent-11a-network-management-tagging.md` | done, merged (6bc10fe) | e8562b5 |
 | 11b | Network management: Sites & topology | `2026-10-31-network-agent-11b-sites-topology.md` | done, merged (e849646) | e9841d6 |
 | 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` | done, merged (7e14c15) | 060a0e4 |
@@ -31,6 +32,7 @@ After 01, 02a, 02b and all of phase 11: 69 test files / 697 tests passing, build
 After 03a and 03b: 80 test files / 1,005 tests passing, build OK.
 After 04a: 90 test files / 1,340 tests passing, build OK.
 After 04b (and 05a T1–T2): 98 test files / 1,449 tests passing, build OK.
+After the 10a merge (05a built, 05b T1–T2): 105 test files / 1,616 tests passing, build OK.
 
 ## Current phase
 
@@ -43,10 +45,11 @@ After 04b (and 05a T1–T2): 98 test files / 1,449 tests passing, build OK.
   every review and re-review clean.
 - Phase 04b (step 4 screens + Devices page) is done: plan 5f41f3b, tasks 53c95b5..c9cf7b1, fix
   wave 3fa00a5..515004b, every review and re-review clean; checked in the app.
-- Main checkout: phase 05a (profile editor), plan 221286d (+ fb55211); Tasks 1–2 committed
-  (8e2278c, da1f6ec), Task 3 next; ledger in
-  `.superpowers/sdd/2026-10-31-network-agent-05a-profile-editor/progress.md`. Phase 05b is planned
-  (a88ef63). Next in parallel: phase 10a (Integrations row + catalog tile) in the worktree.
+- Phase 10a (Integrations row + single catalog tile) was built in the worktree and merged (4b1bc2c).
+- Main checkout: phase 05a's fix wave (fix 1 done 0a3cf18; fixes 2–3 next), then phase 05b Tasks 3–4
+  (Tasks 1–2 done: a57e6d6, 1392d11). Ledgers in `.superpowers/sdd/<plan>/progress.md`.
+- Worktree `/Users/jkarnik/Code/onboarding-network-management`, branch `network-agent-unrecognized`
+  (from 4b1bc2c): phase 06 Tasks 1–4; its Task 5 runs on the main branch after merging.
 
 ## Notes for resuming
 
@@ -107,3 +110,5 @@ After 04b (and 05a T1–T2): 98 test files / 1,449 tests passing, build OK.
   storage is full — each a line or two if wrong.
 - Step 4: selecting by range opens the page with the selection; the footer is sticky; tab panels stay
   mounted and `?tab=` opens a tab (the editor's back link reopens Profiles) — a few lines each if wrong.
+- Phase 10 splits into 10a (row, tile, delete — done) and 10b (the setup summary behind Edit, after
+  07–09); a profile with a non-60 s interval counts as Customized (spec §4).
