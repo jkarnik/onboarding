@@ -1,7 +1,7 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { DiscoverySnapshot, NetworkAgentState } from '../types'
+import type { DiscoverySnapshot, DraftProgress, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
@@ -302,6 +302,13 @@ export function standardNameOf(modelId: DraftModelId): string {
   return draftName.endsWith(DRAFT_SUFFIX) ? draftName.slice(0, -DRAFT_SUFFIX.length) : draftName
 }
 
+// A model's pull request has merged only once the model is monitoring, which is when the pull request
+// is open. A merged flag saved at an earlier stage is not a merge, and every reader ignores it too.
+// It is kept here, beside standardNameOf, as this file cannot import drafts.ts, which exports it too.
+export function isMerged(progress: DraftProgress): boolean {
+  return progress.stage === 'monitoring' && progress.merged
+}
+
 // The profile a device is listed with. A device of a model with no profile shows "Building a profile
 // automatically" until the model is monitoring with its draft, and the draft's name from then on,
 // "(draft)" included until the draft's pull request merges and the profile is a standard one.
@@ -309,7 +316,7 @@ export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentStat
   if (device.profileId !== null) return PROFILE_NAMES.get(device.profileId) ?? device.profileId
   const model = device.draftModelId
   if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
-  if (drafts[model].merged) return standardNameOf(model)
+  if (isMerged(drafts[model])) return standardNameOf(model)
   return DRAFT_NAMES.get(model) ?? BUILDING_PROFILE
 }
 

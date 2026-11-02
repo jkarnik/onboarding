@@ -356,13 +356,27 @@ test('a merged draft\'s row is a standard profile\'s: its standard name, no pull
   // The table has the same rows in the same order: a merge changes the row and does not move it.
   expect(profileRows(s)).toHaveLength(31)
   expect(profileRows(s).map((row) => row.id)).toEqual(profileRows(base).map((row) => row.id))
-  expect(profileRows(s)).not.toBe(profileRows(base)) // the merged state has rows of its own
   // The other two drafts are as they were, until their pull requests merge.
   expect(rowOf(s, lte.id)).toEqual(rowOf(base, lte.id))
   expect(rowOf(s, pdu.id)).toEqual(rowOf(base, pdu.id))
   expect(rowOf(merged(s, lte.id, pdu.id), pdu.id)).toMatchObject({
     name: 'Voltrix PDU-24', draftPr: null, sourceText: 'Standard', action: 'customize',
   })
+})
+
+test('a merged flag saved at the draft stage leaves the row a draft\'s', () => {
+  // Only a model that is monitoring can merge, but a saved state may carry the flag on an earlier stage.
+  const base = discovered()
+  const [ruckus] = DRAFT_MODELS
+  const early: NetworkAgentState = {
+    ...base,
+    drafts: { ...base.drafts, [ruckus.id]: { stage: 'draft', ticksInStage: 1, merged: true } },
+  }
+
+  expect(rowOf(early, ruckus.id)).toMatchObject({
+    name: 'RUCKUS ICX 8200-48PF (draft)', source: 'draft', draftPr: 482, action: 'view-draft',
+  })
+  expect(rowOf(early, ruckus.id)).toEqual(rowOf(base, ruckus.id))
 })
 
 test('a Customized copy of a draft stays Customized when its pull request merges', () => {

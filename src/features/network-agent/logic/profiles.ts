@@ -1,7 +1,7 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, PollingSeconds } from '../types'
 import { POLLING_CHOICES } from './devices'
-import { foundDevices, standardNameOf } from './discovery'
+import { foundDevices, isMerged, standardNameOf } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { editorTargetFor, isProfileId, resetToStandard } from './profileEditor'
@@ -113,7 +113,7 @@ const STANDARD_CATALOG: ReadonlyArray<CatalogProfile> = STANDARD_PROFILES.map(
 // request, and so the rest of the table treats it as one.
 function draftCatalog(s: NetworkAgentState): CatalogProfile[] {
   return DRAFT_MODELS.map(({ id, draftName, model, metrics, pr }) =>
-    s.drafts[id].merged
+    isMerged(s.drafts[id])
       ? { id, name: standardNameOf(id), model, metrics, pr: null }
       : { id, name: draftName, model, metrics, pr })
 }

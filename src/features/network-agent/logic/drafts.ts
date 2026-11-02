@@ -1,7 +1,7 @@
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelDef, DraftModelId } from '../data/profiles'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
-import { foundDevices } from './discovery'
+import { foundDevices, isMerged } from './discovery'
 
 // Step 5, "Unrecognized devices": the automatic pipeline that gives a device model with no profile
 // one. As soon as discovery has found a device of the model, New Relic pulls an SNMP walk from it
@@ -78,6 +78,10 @@ export function advanceDrafts(s: NetworkAgentState): NetworkAgentState {
   return drafts === s.drafts ? s : { ...s, drafts }
 }
 
+// Whether a model's pull request has merged. The rule is written in discovery.ts, which needs it too
+// and cannot import this file, and is exported from here for the rest of the code that reads a draft.
+export { isMerged }
+
 // The pull request of a model's draft merges, and the draft is a standard profile from then on
 // (simulated by the Demo menu). Its pull request is open only once the model is monitoring, so a model
 // at any earlier stage has none to merge, and one that has merged has no pull request left to merge:
@@ -140,7 +144,7 @@ export function draftStages(modelId: DraftModelId, progress: DraftProgress): Dra
     running: drafting,
     done: `${drafting} ${model.oidsPicked} OIDs picked`,
   }
-  const monitoringDone = progress.merged
+  const monitoringDone = isMerged(progress)
     ? `PR #${model.pr} merged · now a standard profile`
     : `Monitoring now with the draft · PR #${model.pr} opened to the New Relic profile repo`
   return [

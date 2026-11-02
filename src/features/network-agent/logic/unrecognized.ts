@@ -1,9 +1,9 @@
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
-import type { DraftProgress, NetworkAgentState } from '../types'
+import type { NetworkAgentState } from '../types'
 import { foundDevices } from './discovery'
-import { draftStages } from './drafts'
+import { draftStages, isMerged } from './drafts'
 import type { DraftStageLine } from './drafts'
 import { oncePerState } from './memo'
 import { formatCount } from './targets'
@@ -82,10 +82,6 @@ function foundByModel(s: NetworkAgentState): Map<DraftModelId, Found> {
   }
   return found
 }
-
-// A model's pull request has merged only once the model is monitoring, which is when the pull request
-// is open. A merged flag saved at an earlier stage is not a merge, and the lines ignore it too.
-const isMerged = ({ stage, merged }: DraftProgress): boolean => stage === 'monitoring' && merged
 
 function buildCards(s: NetworkAgentState): ReadonlyArray<Readonly<UnrecognizedCard>> {
   const found = foundByModel(s)

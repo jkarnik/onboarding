@@ -570,6 +570,18 @@ test('a device whose draft is not monitoring is still building its profile, merg
   expect(discoveryView(early).recent[0].profileName).toBe('Building a profile automatically')
 })
 
+test('a merged flag saved at the draft stage is ignored, and counts once the draft is monitoring', () => {
+  const found = tick(scanOf('10.64.21.14'), 4)
+  const flagged = (stage: DraftStage): NetworkAgentState => ({
+    ...found,
+    drafts: { ...found.drafts, 'ruckus-icx-8200-48pf': { stage, ticksInStage: 0, merged: true } },
+  })
+  const profileNameAt = (s: NetworkAgentState) => discoveryView(s).recent[0].profileName
+
+  expect(profileNameAt(flagged('draft'))).toBe('Building a profile automatically')
+  expect(profileNameAt(flagged('monitoring'))).toBe('RUCKUS ICX 8200-48PF')
+})
+
 test('the list of devices just found has the newest first, and fewer than 8 while there are fewer', () => {
   // Three addresses, three devices, found on ticks 2, 3 and 4 of 4: the first three routers of the HQ.
   const s = scanOf('10.10.24.1-10.10.24.3')
