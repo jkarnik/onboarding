@@ -179,6 +179,27 @@ test('Ping only loads 0.1', () => {
   expect(loadsById(setMonitorMode(changed, ['dev-1'], 'snmp')).get('dev-1')).toBe(2)
 })
 
+test('each load says whether its device is on SNMP or Ping only', () => {
+  const base = discovered()
+  const modeOf = (s: NetworkAgentState, id: string) =>
+    monitoredLoads(s).find(({ device }) => device.id === id)?.mode
+
+  // Every sample device is on SNMP. A device set to Ping only says so, and its neighbours do not.
+  expect(monitoredLoads(base).every(({ mode }) => mode === 'snmp')).toBe(true)
+  const ping = setMonitorMode(base, ['dev-1', 'dev-2'], 'ping')
+  expect(modeOf(ping, 'dev-1')).toBe('ping')
+  expect(modeOf(ping, 'dev-2')).toBe('ping')
+  expect(modeOf(ping, 'dev-3')).toBe('snmp')
+  expect(monitoredLoads(ping).filter(({ mode }) => mode === 'ping')).toHaveLength(2)
+
+  // The mode is how the device is monitored, not how much it loads: a device polled every 300 s
+  // loads 0.2 and is still on SNMP, and one set back to SNMP says so again.
+  const slow = setPolling(ping, ['dev-3'], 300)
+  expect(modeOf(slow, 'dev-3')).toBe('snmp')
+  expect(loadsById(slow).get('dev-3')).toBe(0.2)
+  expect(modeOf(setMonitorMode(ping, ['dev-1'], 'snmp'), 'dev-1')).toBe('snmp')
+})
+
 test('ignored and excluded devices are left out', () => {
   const base = discovered()
   const members = devicesInRange(base, RANGE) ?? []
@@ -233,8 +254,7 @@ test('capacity at the settings', () => {
 test('capacity at any loads, not only those of a state', () => {
   const s = discovered()
   const loads = monitoredLoads(s)
-  const scaled = (factor: number) =>
-    loads.map(({ device, load }) => ({ device, load: load * factor }))
+  const scaled = (factor: number) => loads.map((entry) => ({ ...entry, load: entry.load * factor }))
 
   // The state's own loads give the state's capacity.
   expect(capacityAtLoads(loads)).toBe(1030)

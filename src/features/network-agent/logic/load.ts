@@ -29,9 +29,13 @@ export const COLLECTOR_LIMIT = Math.floor(COLLECTOR_CAPACITY * FILL)
 // profile.
 export const PING_LOAD = 0.1
 
-// A monitored device and what it loads.
+// A monitored device, how it is monitored, and what it loads. The mode is carried because the two
+// loads behave differently: an SNMP load follows the device's interval and its profile's metrics,
+// and a Ping only load is flat (PING_LOAD). Anything that asks what a longer interval would do has
+// to tell them apart.
 export interface LoadedDevice {
   device: Readonly<Device>
+  mode: 'snmp' | 'ping'
   load: number
 }
 
@@ -62,13 +66,13 @@ function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
   return factors
 }
 
-// The monitored devices among those found, each with its load, in the order they were found. A
-// device a rule removes or the customer ignores is not monitored, so it is left out (that is
-// `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD. An SNMP device loads the
-// metrics of its profile against what the profile ships with, times how often it polls against once
-// a minute, so twice the metrics, or polling twice as often, is twice the load, and the sample
-// devices at their defaults load 1 each. Every device is taken to answer as fast as the sample's
-// 18 ms average, and no device is slower.
+// The monitored devices among those found, each with how it is monitored and its load, in the order
+// they were found. A device a rule removes or the customer ignores is not monitored, so it is left
+// out (that is `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD. An SNMP device
+// loads the metrics of its profile against what the profile ships with, times how often it polls
+// against once a minute, so twice the metrics, or polling twice as often, is twice the load, and
+// the sample devices at their defaults load 1 each. Every device is taken to answer as fast as the
+// sample's 18 ms average, and no device is slower.
 function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>> {
   const factors = metricsFactors(s)
   const loads: LoadedDevice[] = []
@@ -77,7 +81,7 @@ function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>>
     if (mode === 'none') continue
     const metricsFactor = factors.get(profileIdOf(device)) ?? 1
     const pollsAMinute = BASE_POLLING_SECONDS / (pollingSeconds ?? DEFAULT_PROFILE_POLLING)
-    loads.push({ device, load: mode === 'ping' ? PING_LOAD : metricsFactor * pollsAMinute })
+    loads.push({ device, mode, load: mode === 'ping' ? PING_LOAD : metricsFactor * pollsAMinute })
   }
   return loads
 }
@@ -92,7 +96,7 @@ export const monitoredLoads = oncePerState(buildLoads)
 // on every device halves it, and half the load doubles it. A half rounds up, so 515 is 520. It is
 // 1,030 too when there are no devices or none of them loads anything, since there is no load to
 // divide by. It takes loads and not a state, so the plan can ask what the capacity would be if
-// every device loaded half as much.
+// every SNMP device loaded half as much.
 export function capacityAtLoads(loads: ReadonlyArray<Readonly<LoadedDevice>>): number {
   let total = 0
   for (const { load } of loads) total += load

@@ -6,6 +6,7 @@ import { devicesInRange, setMonitorMode, setPolling } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
+import type { Device } from './inventory'
 import { COLLECTOR_LIMIT, monitoredLoads } from './load'
 import type { LoadedDevice } from './load'
 import { fillSampleMonitor, setTargetsText } from './monitor'
@@ -28,15 +29,22 @@ const DC01 = '10.10.0.0/20'
 // A monitored device and what it loads.
 type Loaded = Readonly<LoadedDevice>
 
-// A monitored device like `device`, with an id and an address of its own, loading `load`.
+// A monitored device like `device`, with an id and an address of its own, loading `load` on SNMP.
 const loadedAt = (device: Loaded['device'], id: string, ip: string, load = 1): Loaded => ({
   device: { ...device, id, ip },
+  mode: 'snmp',
   load,
 })
 
 // The same loads with every one of them doubled, as if every device polled twice as often.
 const doubled = (loads: ReadonlyArray<Loaded>): LoadedDevice[] =>
-  loads.map(({ device, load }) => ({ device, load: load * 2 }))
+  loads.map((entry) => ({ ...entry, load: entry.load * 2 }))
+
+// The ids of the devices found that are of these categories, like IP phones and printers.
+const idsOfCategories = (
+  s: NetworkAgentState, ...categories: Array<Device['category']>
+): string[] =>
+  foundDevices(s).filter(({ category }) => categories.includes(category)).map(({ id }) => id)
 
 // The units that were cut from one bigger range, in the order they were returned.
 const partsOf = (units: ReadonlyArray<PlanUnit>, from: string): PlanUnit[] =>
@@ -218,9 +226,10 @@ test('a unit is labelled by the stores that have monitored devices in it', () =>
   const labels = (loads: ReadonlyArray<Loaded>) =>
     buildUnits(loads, COLLECTOR_LIMIT).map(({ cidr, label }) => [cidr, label])
 
-  // The first stores share the first block, and one store is "1 store".
-  expect(labels(loadsOfStores(1))).toEqual([['10.64.0.0/22', '1 store']])
-  expect(labels(loadsOfStores(2))).toEqual([['10.64.0.0/22', '2 stores']])
+  // The first stores share the first block, and one store is "1 store". The range shown is that of
+  // the stores held: the first store's /26, and the /25 the first two stores' /26s make together.
+  expect(labels(loadsOfStores(1))).toEqual([['10.64.0.0/26', '1 store']])
+  expect(labels(loadsOfStores(2))).toEqual([['10.64.0.0/25', '2 stores']])
   // A store with every device ignored is not counted.
   const first = devicesInRange(base, stores[0].subnet) ?? []
   expect(first.length).toBeGreaterThan(0)
@@ -245,7 +254,7 @@ test("a device's unit goes by its address, not by the site it is named for", () 
   const stores = ACME_SITES.filter(({ kind }) => kind === 'store')
   const storeLoad = monitoredLoads(base).find(({ device }) => device.siteId === stores[0].id)
   if (storeLoad === undefined) throw new Error('The first store has no monitored device')
-  const moved = { device: { ...storeLoad.device, ip: '10.10.25.3' }, load: 1 }
+  const moved = { ...storeLoad, device: { ...storeLoad.device, ip: '10.10.25.3' } }
   expect(buildUnits([moved], COLLECTOR_LIMIT)).toEqual([sampleUnit('10.10.24.0/22', 1, 'HQ')])
 })
 
@@ -471,9 +480,10 @@ test('a narrower scan', () => {
 })
 
 test('nothing monitored', () => {
+  // Polling half as often would let a collector poll twice as many, here as in every other state.
   const none = {
     devices: 0, load: 0, capacity: 1030, collectors: [], splits: [],
-    whatIf: { capacity: 1030, collectors: 0 },
+    whatIf: { capacity: 2060, collectors: 0 },
   }
   const base = discovered()
   // Every device ignored.
@@ -601,4 +611,122 @@ test('the what-if makes the units again, so a range that needs no split stays wh
   // collector: four are needed, one for each block. Had the halves of each block only been halved
   // again, they would fit three to a collector and three would do.
   expect(plan.whatIf).toEqual({ capacity: 1840, collectors: 4 })
+})
+
+// What the what-if of a state says, beside the plan of the same state with every device polled at
+// 120 s, twice the 60 s it has now.
+function whatIfAndTwiceTheInterval(s: NetworkAgentState) {
+  const twice = collectorPlan(setPolling(s, foundDevices(s).map(({ id }) => id), 120))
+  return {
+    whatIf: collectorPlan(s).whatIf,
+    twice: { capacity: twice.capacity, collectors: twice.collectors.length },
+  }
+}
+
+test('the what-if halves what SNMP devices load, and a Ping only device gains nothing', () => {
+  const base = discovered()
+  // Every device on SNMP: the what-if is the plan with every interval doubled.
+  expect(whatIfAndTwiceTheInterval(base)).toEqual({
+    whatIf: { capacity: 2060, collectors: 6 }, twice: { capacity: 2060, collectors: 6 },
+  })
+
+  // Phones and printers on Ping only load 0.1 each, however often they are polled. Halving their
+  // load too would promise 4,430 devices to a collector and 3 collectors. Doubling every interval
+  // really gives 3,930 and 4.
+  const quiet = setMonitorMode(base, idsOfCategories(base, 'ip-phone', 'printer'), 'ping')
+  expect(whatIfAndTwiceTheInterval(quiet)).toEqual({
+    whatIf: { capacity: 3930, collectors: 4 }, twice: { capacity: 3930, collectors: 4 },
+  })
+
+  // Everything on Ping only: a longer interval saves nothing, so the what-if is the plan as it is.
+  // Halving every load would have promised 20,600 devices and 1 collector.
+  const pinged = collectorPlan(setMonitorMode(base, foundDevices(base).map(({ id }) => id), 'ping'))
+  expect(pinged.capacity).toBe(10300)
+  expect(pinged.collectors).toHaveLength(2)
+  expect(pinged.whatIf).toEqual({ capacity: 10300, collectors: 2 })
+})
+
+test('a range that loads the limit plus rounding noise is kept whole, as packing keeps it', () => {
+  // The HQ's range is 10.10.24.0/22. 0.1 and 0.2 add up to 0.30000000000000004, a hair over 0.3.
+  const [{ device }] = monitoredLoads(discovered())
+  const pair = [loadedAt(device, 'a', '10.10.24.5', 0.1), loadedAt(device, 'b', '10.10.26.9', 0.2)]
+  const kept = buildUnits(pair, 0.3)
+  expect(kept).toEqual([
+    { cidr: '10.10.24.0/22', label: 'HQ', devices: 2, load: 0.1 + 0.2, split: null },
+  ])
+  // Packing takes that unit whole into a collector of 0.3, so the two checks agree.
+  expect(packUnits(kept, 0.3)).toEqual([kept])
+  // A real excess is still halved.
+  expect(buildUnits(pair, 0.29).map(({ cidr }) => cidr)).toEqual(['10.10.24.0/23', '10.10.26.0/23'])
+})
+
+// The plan after discovery of only these targets, one to a line.
+const scannedPlan = (targets: string) =>
+  collectorPlan(skipDiscovery(startDiscovery(setTargetsText(sampleReady(), targets))))
+
+test("a narrower scan shows the range of the stores it found, not the block's", () => {
+  // One store's /26: its collector polls that /26, and not the /22 block the store sits in.
+  const one = scannedPlan('10.64.0.0/26')
+  expect(holdings(one)).toEqual([['collector-1', 'Collector 1', ['10.64.0.0/26'], 58, 58]])
+  expect(one.collectors[0].ranges[0].label).toBe('1 store')
+
+  // Two stores side by side make a /25. Two stores apart (10.64.0.0/26 and 10.64.1.64/26) are shown
+  // as the smallest range that covers both, the /23.
+  expect(holdings(scannedPlan('10.64.0.0/25'))[0][2]).toEqual(['10.64.0.0/25'])
+  const apart = scannedPlan('10.64.0.0/26\n10.64.1.64/26')
+  expect(holdings(apart)).toEqual([['collector-1', 'Collector 1', ['10.64.0.0/23'], 116, 116]])
+  expect(apart.collectors[0].ranges[0].label).toBe('2 stores')
+
+  // The whole block scanned is the whole block, as the sample has it.
+  expect(holdings(scannedPlan('10.64.0.0/22'))[0][2]).toEqual(['10.64.0.0/22'])
+
+  // A store the customer ignores is not held: with the last seven stores of the first block
+  // ignored, the eight that are left make the block's first /23.
+  const base = discovered()
+  const lastSeven = new Set(
+    ACME_SITES.filter(({ kind }) => kind === 'store').slice(8, 15).map(({ id }) => id),
+  )
+  const ignored = foundDevices(base).filter(({ siteId }) => lastSeven.has(siteId))
+  const left = planUnits(setMonitorMode(base, ignored.map(({ id }) => id), 'ignored'))
+  expect(left.find(({ cidr }) => cidr.startsWith('10.64.0.0/'))).toEqual(
+    sampleUnit('10.64.0.0/23', 464, '8 stores'),
+  )
+
+  // Only a block of stores is made of /26s. The HQ's subnet is one range, and is shown whole.
+  expect(holdings(scannedPlan('10.10.24.0/24'))[0][2]).toEqual(['10.10.24.0/22'])
+})
+
+// The monitored devices of the first stores of the sample, in the order they were found.
+const loadsOfFirstStores = (count: number): Loaded[] => {
+  const stores = ACME_SITES.filter(({ kind }) => kind === 'store').slice(0, count)
+  const ids = new Set(stores.map(({ id }) => id))
+  return monitoredLoads(discovered()).filter(({ device }) => ids.has(device.siteId))
+}
+
+test('the parts of a split show the range of their own stores', () => {
+  // Three stores of 58 devices cut into parts of 100 at most: the first /25 holds two stores and is
+  // cut again, and the third store sits alone in the second /25. Its part is its /26.
+  const parts = buildUnits(loadsOfFirstStores(3), 100)
+  expect(parts.map(({ cidr, label }) => [cidr, label])).toEqual([
+    ['10.64.0.0/26', '1 store'], ['10.64.0.64/26', '1 store'], ['10.64.0.128/26', '1 store'],
+  ])
+  // The split is of the range the three stores make, a /24, and not of the /22 block they sit in.
+  expect(parts.map(({ split }) => split?.from)).toEqual(Array(3).fill('10.64.0.0/24'))
+  expect(parts.map(({ split }) => split?.label)).toEqual(Array(3).fill('3 stores'))
+})
+
+test('a part finer than a store\'s /26 keeps the range the cut made', () => {
+  // One store of 58 devices cut into parts of 20 at most: the parts are /28s, inside the store's
+  // /26, and they are not widened back to it. Each device is in the range of exactly one part.
+  const store = loadsOfFirstStores(1)
+  const parts = buildUnits(store, 20)
+  expect(parts.length).toBeGreaterThan(2)
+  expect(parts.every(({ cidr }) => Number(cidr.split('/')[1]) > 26)).toBe(true)
+  expect(standInOrder(parts)).toBe(true)
+  const holders = store.map(({ device }) => {
+    const address = ipToNumber(device.ip) ?? Number.NaN
+    return parts.filter((part) => startOf(part) <= address && address <= endOf(part)).length
+  })
+  expect(holders.every((count) => count === 1)).toBe(true)
+  expect(parts.reduce((sum, { devices }) => sum + devices, 0)).toBe(store.length)
 })

@@ -294,7 +294,7 @@ test('nothing monitored', () => {
     'Each collector is filled to about 85% (up to about 875 devices), leaving room for devices that later discoveries find.',
     'Devices on the same subnet stay together on one collector.',
     'No range is too big for one collector, so none is split.',
-    'Doubling the polling interval would let one collector poll about 1,030 devices, so these devices would need 0 collectors instead of 0.',
+    'Doubling the polling interval would let one collector poll about 2,060 devices, so these devices would need 0 collectors instead of 0.',
   ])
   expect(startLabel(none)).toBe('Start monitoring (0 devices)')
 })
