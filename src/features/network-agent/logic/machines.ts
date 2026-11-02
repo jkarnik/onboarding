@@ -7,8 +7,10 @@ import { collectorPlan } from './plan'
 // on. Only the machines that have joined are saved (NetworkAgentState.machines). What the plan
 // needs and where each collector runs is worked out each time from the plan, those machines and
 // the listeners that step 2 turned on, so changing a polling interval or the metrics of a profile
-// in step 4 re-sizes it. Every function here is pure. The placement of a state is worked out in
-// one pass and kept for as long as the state lives.
+// in step 4 re-sizes it. A machine that can't run collectors right now (one being upgraded) sends
+// its collectors to the other machines that have room, and the ones that find none wait. Every
+// function here is pure. The placement of a state is worked out in one pass and kept for as long as
+// the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -88,7 +90,8 @@ export interface MachinePlan {
   readonly vcpu: number
   readonly memoryGb: number
   readonly joined: boolean
-  // The collectors that run on it, in the order of the plan: "collector-4", "collector-5", …
+  // The collectors the plan gives it, in the order of the plan: "collector-4", "collector-5", …
+  // They run on it unless it can't run collectors right now (see Placement.moved).
   readonly collectorIds: ReadonlyArray<string>
   // Whether it runs the listeners that step 2 turned on. Only the first machine does, and only
   // while there is a listener on.
@@ -98,13 +101,24 @@ export interface MachinePlan {
   readonly loadPercent: number
 }
 
+// Where a collector of a machine that can't run collectors right now went: `from` is the machine
+// the plan put it on, and `to` is the machine that runs it instead, or null while it waits for one.
+export interface Move {
+  readonly from: string
+  readonly to: string | null
+}
+
 // Where the collectors of the plan run. The placement is shared by everyone who asks about the
 // state, so it is read-only.
 export interface Placement {
-  // The machines that have joined, in the order they joined, then the ones still needed.
+  // The machines that have joined, in the order they joined, then the ones still needed. Every
+  // machine that has joined is here, whether or not it can run collectors right now, and each one
+  // has the collectors the plan gives it and the load that comes with them. Where the collectors
+  // run right now is `machineOf`.
   readonly machines: ReadonlyArray<Readonly<MachinePlan>>
-  // The machine each collector runs on, by the collector's id: the name of a machine that has
-  // joined, or null for a collector whose machine has not joined yet.
+  // The machine each collector runs on right now, by the collector's id: the name of a machine that
+  // has joined, or null for a collector that waits, because its machine has not joined yet or
+  // because its machine can't run it right now and no other machine has room for it.
   readonly machineOf: Readonly<Record<string, string | null>>
   // How many machines the plan needs (the fewest that hold every collector, and at least the first
   // one, which runs the listeners), and the vCPU of those machines together.
@@ -115,6 +129,10 @@ export interface Placement {
   readonly recommendFailover: boolean
   // How many devices can start now: the ones on collectors that have a machine.
   readonly startNow: number
+  // The collectors of the machines that can't run collectors right now (isMachineAvailable), by the
+  // collector's id: where the plan put each, and where it went. Empty while every machine is
+  // available, and then every collector runs where the plan put it.
+  readonly moved: Readonly<Record<string, Readonly<Move>>>
 }
 
 // How much of what a machine has the work takes, as a fraction. A machine that has none of it is
@@ -142,7 +160,9 @@ function loadPercentOf(size: Size, count: number, listeners: Size): number {
 // among themselves first, so a machine that has joined is not kept below what it holds by machines
 // that are not there yet, and what fits now can start now. Whatever they cannot hold goes to the
 // machines still needed, which share it the same way. A machine takes no more than it holds, and
-// no fewer than the machines after it need it to, so that every collector gets a place.
+// no fewer than the machines after it need it to, so that every collector gets a place. Every
+// machine that has joined is taken to be available here: `placement` moves the collectors of the
+// ones that are not.
 function buildPlacement(s: NetworkAgentState): Placement {
   const { collectors } = collectorPlan(s)
   const listeners = listenerSize(s.monitor)
@@ -202,13 +222,62 @@ function buildPlacement(s: NetworkAgentState): Placement {
     neededVcpu: sumOf(Array.from({ length: needed }, (_, i) => sizeAt(i).vcpu)),
     recommendFailover: joinedMachines.length < needed + 1,
     startNow,
+    moved: {},
   }
 }
 
-// The placement of a state. It is worked out once for each state, so a screen that asks on every
-// render does not place the collectors again. The placement and everything in it is shared by
-// everyone who asks about the state, so it is read-only.
-export const placement = oncePerState(buildPlacement)
+// Whether a machine can run collectors right now. For now only a machine that is being upgraded
+// can't, until its upgrade is over. It says nothing about whether the machine has joined.
+export function isMachineAvailable(s: NetworkAgentState, name: string): boolean {
+  return s.upgrade.current !== name
+}
+
+// The plan's placement once the machines that can't run collectors right now have sent theirs
+// elsewhere. `base` has every collector on the machine the plan gives it. Each collector of a
+// machine that is not available then moves, in the order of the plan, to the first machine that is
+// available (in the order they joined) and still has room, which is what it holds less the
+// collectors it already has. A collector that finds no room waits. Every other collector stays
+// where the plan put it, and so do the machines of the plan: how many are needed, the dashed cards
+// and the failover card count every machine that has joined, available or not.
+function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
+  const unavailable = new Set(
+    s.machines.filter(({ name }) => !isMachineAvailable(s, name)).map(({ name }) => name),
+  )
+  if (unavailable.size === 0) return base
+
+  // The room that each available machine has left, in the order they joined. The first machine runs
+  // the listeners, so it holds fewer.
+  const listeners = listenerSize(s.monitor)
+  const room: Array<{ name: string; left: number }> = []
+  s.machines.forEach((machine, i) => {
+    if (unavailable.has(machine.name)) return
+    const held = collectorsHeld(machine, i === 0 ? listeners : NOTHING)
+    const has = base.machines[i].collectorIds.length
+    room.push({ name: machine.name, left: Math.max(0, held - has) })
+  })
+
+  const { collectors } = collectorPlan(s)
+  const machineOf: Record<string, string | null> = { ...base.machineOf }
+  const moved: Record<string, Move> = {}
+  for (const { id } of collectors) {
+    const from = base.machineOf[id]
+    if (from === null || !unavailable.has(from)) continue
+    const target = room.find(({ left }) => left > 0)
+    if (target) target.left -= 1
+    machineOf[id] = target ? target.name : null
+    moved[id] = { from, to: machineOf[id] }
+  }
+
+  // What can start now is the devices on the collectors that have a machine.
+  const placed = collectors.filter(({ id }) => machineOf[id] !== null)
+  return { ...base, machineOf, moved, startNow: sumOf(placed.map(({ devices }) => devices)) }
+}
+
+// The placement of a state: the plan's collectors on machines, and the moves of the collectors of
+// a machine that can't run them right now. It is worked out once for each state, so a screen that
+// asks on every render does not place the collectors again. The placement and everything in it is
+// shared by everyone who asks about the state, so it is read-only.
+export const placement = oncePerState((s) => moveFromUnavailable(s, buildPlacement(s)))
 
 // What the names of the machines the demo adds start with: the first machine's name without its
 // number, "nyc-netagent-" for "nyc-netagent-01".
