@@ -174,6 +174,28 @@ export interface ProfilesState {
   polling: Partial<Record<string, PollingSeconds>>
 }
 
+// How often scheduled discovery looks for new devices once monitoring has started: every hour, every
+// 6 hours (the one a customer gets until they choose another) or every day.
+export type DiscoverySchedule = 'hourly' | 'every-6-hours' | 'daily'
+
+// What the customer decided about a device scheduled discovery found. `added` puts it on the
+// collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
+// no decision is still waiting in the review list.
+export type ScheduledDecision = 'added' | 'ignored'
+
+// What is saved about scheduled discovery, and nothing else: the 14 new devices it finds, their
+// profiles and the alert are all worked out from this and from fixed data. `schedule` is how often
+// it runs. `found` is whether its one simulated event has happened, which the Demo menu triggers once
+// monitoring has started. `decisions` is keyed by device id (`dev-9871`) and holds only the devices
+// the customer has added or ignored, so it is partial: a device with no entry is undecided. It holds
+// ids of the event's 14 devices only, and nothing at all until `found`, because there is nothing to
+// decide before the event finds the devices.
+export interface ScheduledState {
+  schedule: DiscoverySchedule
+  found: boolean
+  decisions: Partial<Record<string, ScheduledDecision>>
+}
+
 export interface NetworkAgentState {
   status: AgentStatus
   currentStep: SetupStepKey
@@ -184,4 +206,5 @@ export interface NetworkAgentState {
   review: ReviewState
   drafts: Record<DraftModelId, DraftProgress>
   profiles: ProfilesState
+  scheduled: ScheduledState
 }

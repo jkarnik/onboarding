@@ -49,6 +49,9 @@ export function initialState(): NetworkAgentState {
     // Every profile is as it ships until the customer saves a change to it in the profile editor,
     // and polls every 60 seconds until they set another interval in the Profiles table.
     profiles: { customized: {}, polling: {} },
+    // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
+    // has not happened yet, so it has found no devices and there is nothing to decide.
+    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
   }
 }
 

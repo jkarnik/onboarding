@@ -7,6 +7,7 @@ import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
 import { normalizeProfiles } from './normalizeProfiles'
 import { normalizeReview } from './normalizeReview'
+import { normalizeScheduled } from './normalizeScheduled'
 
 // Repairs saved Network Agent state when it loads.
 //
@@ -19,9 +20,10 @@ import { normalizeReview } from './normalizeReview'
 // Each slice of the state has a file of its own with its own `normalizeX`, which
 // `normalizeNetworkAgent` calls: normalizeInstall.ts for the machines and the install step,
 // normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for step 4,
-// normalizeDrafts.ts for the profiles drafted for step 5 and normalizeProfiles.ts for the profiles
-// the customer has changed in the profile editor. A later slice adds its own file the same way,
-// and the checks the slices share are in normalizeHelpers.ts. A slice whose shape changes updates
+// normalizeDrafts.ts for the profiles drafted for step 5, normalizeProfiles.ts for the profiles
+// the customer has changed in the profile editor and normalizeScheduled.ts for the schedule of
+// scheduled discovery and the devices it found. A later slice adds its own file the same way, and
+// the checks the slices share are in normalizeHelpers.ts. A slice whose shape changes updates
 // its normalizer in the same commit, so a save from before the change still loads, with defaults
 // where it needs them.
 //
@@ -49,6 +51,9 @@ export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'
 export { MONITOR_MODES } from './normalizeReview'
+
+// The decision list of scheduled discovery is built the same way, and is exported from here too.
+export { SCHEDULED_DECISIONS } from './normalizeScheduled'
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2, where discovery
@@ -80,6 +85,7 @@ export function normalizeNetworkAgent(
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),
+    scheduled: normalizeScheduled(saved.scheduled, initial.scheduled),
   }
   return stopAtStep2WithoutSnapshot(repaired)
 }
