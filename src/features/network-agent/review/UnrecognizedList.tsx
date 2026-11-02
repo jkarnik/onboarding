@@ -12,6 +12,10 @@ const NOTHING_TO_DO = "Every device discovery found matched a profile. There's n
 // repo behind it in this demo.
 const PR_TITLE = 'The pull request in the New Relic profile repo'
 
+// What the pointer finds on a card's button while it cannot be pressed: the model's draft profile is
+// not there to open yet.
+const BUILDING_TITLE = 'The draft profile is still being built'
+
 // The notice: an info panel, like step 3's callout but with a blue edge on the left. The left border
 // comes after the shorthand so that it wins on that side. Its two paragraphs are the only things in it.
 const NOTICE: CSSProperties = {
@@ -95,8 +99,10 @@ function StageLine({ line, pr }: { line: Readonly<DraftStageLine>; pr: number })
 }
 
 // One model: its name, its sysObjectID, how many devices it has and the ranges they sit in, its three
-// lines, and the button that opens its profile in the editor. A line keeps its place as its words
-// grow, so the lines are keyed by position.
+// lines, and the button that opens its profile in the editor. The card is there as soon as a device
+// of the model is found, but the profile is not: the button cannot be pressed until the draft is
+// built (the model is monitoring with it), and says so when the pointer rests on it. A line keeps its
+// place as its words grow, so the lines are keyed by position.
 function ModelCard({ card, onView }: { card: Readonly<UnrecognizedCard>; onView: () => void }) {
   return (
     <section aria-label={card.name} style={CARD}>
@@ -106,7 +112,12 @@ function ModelCard({ card, onView }: { card: Readonly<UnrecognizedCard>; onView:
       <ol style={STAGES}>
         {card.lines.map((line, i) => <StageLine key={i} line={line} pr={card.pr} />)}
       </ol>
-      <Button type="button" variant="ghost" onClick={onView}>{card.viewLabel}</Button>
+      <Button
+        type="button" variant="ghost" onClick={onView}
+        disabled={!card.canView} title={card.canView ? undefined : BUILDING_TITLE}
+      >
+        {card.viewLabel}
+      </Button>
     </section>
   )
 }
@@ -116,8 +127,8 @@ function ModelCard({ card, onView }: { card: Readonly<UnrecognizedCard>; onView:
 // catalog. The cards and the notice come from the logic, and the demo's ticks move the stages along:
 // the list only shows them. The notice comes once a pull request is open, and until then the cards'
 // own lines say what is happening. With no model it says there is nothing to do and has no notice,
-// because nothing was built. A card's button opens the model's profile in the editor, which sends the
-// customer back to the page they were on, with its query, when they leave it.
+// because nothing was built. A card's button opens the model's profile in the editor once the draft
+// is built, and sends the customer back to the page they were on, with its query, when they leave it.
 export function UnrecognizedList() {
   const cards = unrecognizedCards(useNetworkAgent())
   const navigate = useNavigate()

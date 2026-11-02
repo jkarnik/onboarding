@@ -243,6 +243,54 @@ test('View draft is a ghost button', () => {
   expect(button).toHaveStyle({ background: 'transparent', border: '1px solid var(--border)' })
 })
 
+// What the pointer finds on a View draft button that cannot be pressed yet.
+const BUILDING = 'The draft profile is still being built'
+
+// The View draft button on one model's card.
+const viewOf = (name: string) => within(cardOf(name)).getByRole('button', { name: 'View draft' })
+
+test('the button waits for the draft', async () => {
+  discovered(1) // one tick in: every model is found and its walk has started
+  renderList()
+
+  // The buttons are there but cannot be pressed yet, and say why when the pointer rests on them.
+  for (const name of [RUCKUS_NAME, LTE_NAME, PDU_NAME]) {
+    expect(viewOf(name)).toBeDisabled()
+    expect(viewOf(name)).toHaveAttribute('title', BUILDING)
+  }
+  await userEvent.click(viewOf(RUCKUS_NAME))
+  expect(where()).toBe(STEP_5) // the click went nowhere
+  expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
+
+  // Still so through the walk and the draft, up to the tick before the models are monitoring.
+  for (let i = 0; i < ALL_MONITORING - 2; i++) act(() => updateState(advance))
+  expect(viewOf(RUCKUS_NAME)).toBeDisabled()
+
+  // The next tick opens the pull requests: the buttons can be pressed, and the title is gone.
+  act(() => updateState(advance))
+  for (const name of [RUCKUS_NAME, LTE_NAME, PDU_NAME]) {
+    expect(viewOf(name)).toBeEnabled()
+    expect(viewOf(name)).not.toHaveAttribute('title')
+  }
+
+  await userEvent.click(viewOf(RUCKUS_NAME))
+  expect(where()).toBe(editorFor(RUCKUS, STEP_5))
+  expect(screen.getByText('The editor')).toBeInTheDocument()
+})
+
+test('each card\'s button follows its own model', () => {
+  discovered(0) // all three found and none started
+  setStage(RUCKUS, 'monitoring')
+  setStage(LTE, 'draft')
+  renderList()
+
+  expect(viewOf(RUCKUS_NAME)).toBeEnabled()
+  expect(viewOf(LTE_NAME)).toBeDisabled() // its draft is being drafted
+  expect(viewOf(PDU_NAME)).toBeDisabled() // its walk has not started
+  expect(viewOf(LTE_NAME)).toHaveAttribute('title', BUILDING)
+  expect(viewOf(PDU_NAME)).toHaveAttribute('title', BUILDING)
+})
+
 test('a merged model\'s card says so, and its button opens the profile', async () => {
   discovered(ALL_MONITORING)
   updateState((s) => mergeDraftPr(s, RUCKUS))
