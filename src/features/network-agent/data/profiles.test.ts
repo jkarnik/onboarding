@@ -41,11 +41,10 @@ test('lists 28 standard profiles with unique ids', () => {
   expect(STANDARD_PROFILES.find((p) => p.id === 'ruckus-icx')?.metrics).toBe(110)
 })
 
-test('each standard profile has a vendor, model, 60-second polling and 20 to 120 metrics', () => {
+test('each standard profile has a vendor, a model and 20 to 120 metrics', () => {
   for (const p of STANDARD_PROFILES) {
     expect(p.vendor, `${p.id} vendor`).not.toBe('')
     expect(p.model, `${p.id} model`).not.toBe('')
-    expect(p.pollingSeconds, `${p.id} polling`).toBe(60)
     expect(Number.isInteger(p.metrics), `${p.id} metrics`).toBe(true)
     expect(p.metrics, `${p.id} metrics`).toBeGreaterThanOrEqual(20)
     expect(p.metrics, `${p.id} metrics`).toBeLessThanOrEqual(120)

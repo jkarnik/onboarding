@@ -1,18 +1,14 @@
 import type { CSSProperties } from 'react'
+import { VISUALLY_HIDDEN } from './visuallyHidden'
 
 const MONOSPACE = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 
 const LABEL_SHOWN: CSSProperties = { display: 'block', fontSize: 13, color: 'var(--muted)', marginBottom: 4 }
 
-// A label that takes no room and shows nothing, but is still read out as the box's name. `clip` is
-// written with commas: browsers take that and the space-separated form alike, and jsdom, which the
-// tests run in, drops the second.
-const LABEL_HIDDEN: CSSProperties = {
-  position: 'absolute', width: 1, height: 1, overflow: 'hidden',
-  clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
-}
-
-// `hideLabel` is for a box that sits right under a heading that already says the same thing.
+// `hideLabel` is for a box that sits right under a heading that already says the same thing. The
+// label then takes no room and shows nothing, but is still read out as the box's name. The label is
+// `position: relative` whether or not it is hidden, so that the hidden words, which are placed
+// absolutely, stay inside it.
 export function TextArea({
   label, value, onChange, placeholder, rows = 5, hint, error, monospace = false, hideLabel = false,
 }: {
@@ -20,8 +16,8 @@ export function TextArea({
   rows?: number; hint?: string; error?: string; monospace?: boolean; hideLabel?: boolean
 }) {
   return (
-    <label style={{ display: 'block', marginBottom: 12 }}>
-      <span style={hideLabel ? LABEL_HIDDEN : LABEL_SHOWN}>{label}</span>
+    <label style={{ display: 'block', position: 'relative', marginBottom: 12 }}>
+      <span style={hideLabel ? VISUALLY_HIDDEN : LABEL_SHOWN}>{label}</span>
       <textarea
         value={value}
         rows={rows}

@@ -199,6 +199,19 @@ test('makes each panel focusable and starts it with a heading that only a screen
   expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1)
 })
 
+test('a panel is positioned, so its hidden heading stays inside it', () => {
+  render(sectionsAt('/page'))
+
+  // The heading is placed with `position: absolute`. With nothing positioned around it, it is placed
+  // against the whole page, and a long panel makes the page itself scroll. The panel that holds it is
+  // positioned, which keeps it inside the panel. Hidden panels too, for when they open.
+  for (const id of ['devices', 'profiles', 'flow']) {
+    const panel = document.getElementById(`panel-review-${id}`) as HTMLElement
+    expect(panel.firstElementChild).toHaveStyle({ position: 'absolute' })
+    expect(panel).toHaveStyle({ position: 'relative' })
+  }
+})
+
 test('gives each tab and panel an id from the prefix, so two sets of tabs share none', () => {
   render(
     <MemoryRouter initialEntries={['/page']}>

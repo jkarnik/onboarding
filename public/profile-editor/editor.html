@@ -1262,7 +1262,11 @@
     function removeSelected(oidStr) {
       selected.delete(oidStr);
       document.querySelectorAll('.oid-row').forEach(row => {
-        if (row.dataset.oid === oidStr) row.querySelector('.oid-checkbox').checked = false;
+        if (row.dataset.oid === oidStr) {
+          // A base profile's preview row for the same OID has no tick box.
+          const box = row.querySelector('.oid-checkbox');
+          if (box) box.checked = false;
+        }
       });
       buildTree();
       renderSelected();

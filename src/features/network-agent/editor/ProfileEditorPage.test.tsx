@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { mergeDraftPr } from '../logic/drafts'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { editorTargetFor, saveCustomizedProfile } from '../logic/profileEditor'
@@ -151,13 +152,58 @@ test('links back to the page it was asked to, when that is inside the Network Ag
   const { unmount } = renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
   await settle()
 
-  expect(screen.getByRole('link', { name: 'Back to profiles' }))
+  // From step 4 the link says so, and keeps the query of the page it goes back to.
+  expect(screen.getByRole('link', { name: 'Back to Review and customize' }))
     .toHaveAttribute('href', '/network-agent/setup/review?tab=profiles')
+  expect(screen.queryByRole('link', { name: 'Back to profiles' })).not.toBeInTheDocument()
   unmount()
 
   renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent('https://example.com/network-agent/')}`)
   await settle()
   expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
+})
+
+test('names step 5 on the way back when it was opened from there', async () => {
+  answerWith(DATA)
+  const back = encodeURIComponent('/network-agent/setup/unrecognized')
+  renderAt(`/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=${back}`)
+  await settle()
+
+  const link = screen.getByRole('link', { name: 'Back to Unrecognized devices' })
+  expect(link).toHaveAttribute('href', '/network-agent/setup/unrecognized')
+  // The arrow stays in front of the words.
+  expect(link).toHaveTextContent('← Back to Unrecognized devices')
+  expect(screen.queryByRole('link', { name: 'Back to profiles' })).not.toBeInTheDocument()
+})
+
+// The pull request of the Ruckus draft has merged. A pull request is open only once the model is
+// monitoring, so the model is put there first.
+function mergeRuckusDraft() {
+  const id = 'ruckus-icx-8200-48pf'
+  updateState((s) => mergeDraftPr(
+    { ...s, drafts: { ...s.drafts, [id]: { stage: 'monitoring', ticksInStage: 0, merged: false } } }, id,
+  ))
+}
+
+test('opens a draft whose pull request has merged as the standard profile', async () => {
+  const fetchMock = answerWith(DATA)
+  mergeRuckusDraft()
+  const back = encodeURIComponent('/network-agent/setup/unrecognized')
+  renderAt(`/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=${back}`)
+  const post = framePosts()
+
+  // It is titled with the standard name, and the frame is opening a profile and not a draft.
+  expect(screen.getByRole('heading', { level: 1, name: 'RUCKUS ICX 8200-48PF' })).toBeInTheDocument()
+  expect(screen.queryByText(/\(draft\)/)).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Opening the profile…')
+  expect(screen.queryByText('Opening the draft…')).not.toBeInTheDocument()
+  // It is opened on the data and the device line it had as a draft.
+  await settle()
+  fromEditor(READY)
+  expect(fetchMock).toHaveBeenCalledWith('/profile-editor/oid-data/ruckus-icx-8200-48pf.json')
+  expect(post.mock.calls[0][0]).toMatchObject({
+    device: { name: 'RUCKUS ICX 8200-48PF', sysObjectId: '1.3.6.1.4.1.1991.1.3.68.2.3' },
+  })
 })
 
 // A dot segment would take the customer out of the Network Agent's pages, because the browser and the

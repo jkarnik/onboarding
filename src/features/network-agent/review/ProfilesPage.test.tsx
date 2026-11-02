@@ -1,19 +1,25 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
 import { updateState } from '../data/networkAgentStore'
-import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
+import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { backPathFrom } from '../logic/profileEditor'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
+import { advance } from '../logic/simulation'
 import { SetupPage } from '../setup/SetupPage'
 import { ProfilesPage } from './ProfilesPage'
 
 beforeEach(() => localStorage.clear())
 
 const EMPTY_MESSAGE = 'Profiles appear here after discovery matches your devices.'
+const NOTHING_TO_DO = "Every device discovery found matched a profile. There's nothing to do here."
+
+// What the editor sends the customer back with after a save.
+const SAVED = 'Saved to your account'
 
 // A demo in setup with the presenter's sample in step 2 and discovery started: it is running, and
 // has found nothing yet.
@@ -31,6 +37,16 @@ function discovered() {
   updateState(skipDiscovery)
 }
 
+// The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
+// this many, every model discovery found is monitoring with its draft, so its View draft can be pressed.
+const ALL_MONITORING = 9
+
+// The discovered demo, and the ticks that build the three drafts.
+function draftsBuilt() {
+  discovered()
+  for (let i = 0; i < ALL_MONITORING; i++) updateState(advance)
+}
+
 // A discovered demo with the saved step moved up to Review, as the three Continue buttons before it
 // would leave it, so that step 4 opens.
 function atReview() {
@@ -46,6 +62,22 @@ function Where() {
   return <p data-testid="where">{`${pathname}${search}`}</p>
 }
 
+const where = () => screen.getByTestId('where').textContent
+
+// The editor, as far as these tests go: a marker, and a Save that leads back the way the real
+// editor's does, to the page it was opened from (see backPathFrom) with the notice.
+function EditorStandIn() {
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const save = () => navigate(backPathFrom(params.get('back')), { state: { notice: SAVED } })
+  return (
+    <>
+      <p>The editor</p>
+      <button type="button" onClick={save}>Save</button>
+    </>
+  )
+}
+
 // The Profiles page at an address (a path, or a path with the state the router carries to it), with
 // step 4 and a stand-in for the editor at theirs, for the tests that leave the page.
 function renderAt(entry: string | Partial<Location> = '/network-agent/profiles') {
@@ -53,7 +85,7 @@ function renderAt(entry: string | Partial<Location> = '/network-agent/profiles')
     <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/network-agent/profiles" element={<ProfilesPage />} />
-        <Route path="/network-agent/profiles/:profileId/edit" element={<p>The editor</p>} />
+        <Route path="/network-agent/profiles/:profileId/edit" element={<EditorStandIn />} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
       </Routes>
       <Where />
@@ -62,6 +94,18 @@ function renderAt(entry: string | Partial<Location> = '/network-agent/profiles')
 }
 
 const profilesTable = () => screen.getByRole('table', { name: 'Profiles' })
+
+// Whether `b` comes after `a` on the page.
+const follows = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+
+// The list's cards: a section named after its model, so the sections are the models in the order
+// shown. Nothing else on the page is a section.
+const modelsListed = () =>
+  screen.queryAllByRole('region').map((card) => card.getAttribute('aria-label'))
+
+const cardOf = (name: string) => screen.getByRole('region', { name })
+
+const MODELS = ['RUCKUS ICX 8200-48PF', 'Northlink LTE-200', 'Voltrix PDU-24']
 
 // The rows of the table's body: its first row group holds the header.
 function bodyRows() {
@@ -81,6 +125,18 @@ test('shows the empty state before discovery is done', () => {
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
 
+test('lists no model while discovery is still running, even with models found', () => {
+  discovering()
+  for (let i = 0; i < 20; i++) updateState(advanceDiscovery) // twenty ticks into the scan
+
+  renderAt()
+
+  // The page is still the empty state: the list waits for discovery to be done, as the table does.
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument()
+  expect(modelsListed()).toEqual([])
+})
+
 test('shows the profiles once discovery is done', () => {
   discovered()
   renderAt()
@@ -95,6 +151,54 @@ test('shows the profiles once discovery is done', () => {
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
 })
 
+test('the Profiles page lists the unrecognized models', () => {
+  draftsBuilt()
+  renderAt()
+
+  // Step 5's list, reused: under the table and a heading of its own, the notice about the draft
+  // profiles and then a card for each of the three models, in the order of the catalog.
+  const heading = screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })
+  const notice = screen.getByRole('note')
+  expect(follows(profilesTable(), heading)).toBeTruthy()
+  expect(follows(heading, notice)).toBeTruthy()
+  expect(notice.children[0]).toHaveTextContent(/^3 device models had no profile, /)
+  expect(modelsListed()).toEqual(MODELS)
+  expect(follows(notice, cardOf(MODELS[0]))).toBeTruthy()
+  // Each card opens its draft: the three drafts are built.
+  for (const name of MODELS) {
+    expect(within(cardOf(name)).getByRole('button', { name: 'View draft' })).toBeEnabled()
+  }
+})
+
+test('keeps the list once setup is over', () => {
+  draftsBuilt()
+  updateState((s) => ({ ...s, status: 'live' }))
+  renderAt()
+
+  // The list is not only for setup: the page has it after go live, with no way back to setup.
+  expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })).toBeInTheDocument()
+  expect(modelsListed()).toEqual(MODELS)
+})
+
+test('says there is nothing to do, under its heading, when the scan found no model without a profile', () => {
+  // The HQ holds only devices that already have a profile, so a scan of it meets no new model.
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  updateState((s) => setTargetsText(s, '10.10.24.0/22'))
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })
+  const nothing = screen.getByText(NOTHING_TO_DO)
+  expect(follows(profilesTable(), heading)).toBeTruthy()
+  expect(follows(heading, nothing)).toBeTruthy()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+  expect(modelsListed()).toEqual([])
+})
+
 test('links back to setup, under the h1, while setup is under way', async () => {
   const user = userEvent.setup()
   atReview()
@@ -106,7 +210,6 @@ test('links back to setup, under the h1, while setup is under way', async () => 
   expect(back.style.background).toBe('transparent')
   expect(back).toHaveStyle({ color: 'var(--text)' })
   // Between the h1 and the table.
-  const follows = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
   expect(follows(screen.getByRole('heading', { level: 1 }), back)).toBeTruthy()
   expect(follows(back, profilesTable())).toBeTruthy()
 
@@ -148,12 +251,40 @@ test('opens the editor and asks it to lead back to the page', async () => {
   expect(screen.getByText('The editor')).toBeInTheDocument()
 })
 
-test('shows the notice from the editor over the table when it leads back here', () => {
+// The list builds the editor's way back from the page it is on, so a card opened here leads back here
+// and not to step 5, where the same list also is.
+test('View draft opens the draft in the editor, which leads back to the Profiles page', async () => {
+  const user = userEvent.setup()
+  draftsBuilt()
+  renderAt()
+
+  await user.click(within(cardOf(MODELS[0])).getByRole('button', { name: 'View draft' }))
+
+  const back = encodeURIComponent('/network-agent/profiles')
+  expect(where()).toBe(`/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=${back}`)
+  expect(screen.getByText('The editor')).toBeInTheDocument()
+
+  // A save leads back to the page, with the table and the list on it and the notice shown once.
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(where()).toBe('/network-agent/profiles')
+  expect(screen.getByRole('heading', { level: 1, name: 'Profiles' })).toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent(/^Saved to your account$/)
+  expect(bodyRows()).toHaveLength(31)
+  expect(modelsListed()).toEqual(MODELS)
+})
+
+test('shows the notice from the editor once, over the table, and not again over the list', () => {
   atReview()
   renderAt({
-    pathname: '/network-agent/profiles', search: '?tab=profiles', state: { notice: 'Saved to your account' },
+    pathname: '/network-agent/profiles', search: '?tab=profiles', state: { notice: SAVED },
   })
 
-  expect(screen.getByRole('status')).toHaveTextContent('Saved to your account')
+  // The table and the list under it both read the notice from the router, and the table's is the
+  // one shown: there is one notice, and it comes before the table.
+  const notice = screen.getByRole('status')
+  expect(notice).toHaveTextContent(/^Saved to your account$/)
+  expect(follows(notice, profilesTable())).toBeTruthy()
   expect(bodyRows()).toHaveLength(31)
+  expect(modelsListed()).toEqual(MODELS)
 })

@@ -1,7 +1,7 @@
 import type { NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
 import { SETUP_STEPS, stepIndex } from './setup'
-import { formatCount } from './targets'
+import { countOf } from './targets'
 
 // How the Integrations page tells the Network Agent's state apart: a setup in progress (grey), a
 // setup that is live (green), and a live one that needs attention (red).
@@ -23,11 +23,6 @@ export interface AgentIntegration {
 
 // The account picked in step 1 isn't saved, so the row always uses the sample account's name.
 const NAME = 'Network Agent – Acme Retail Production'
-
-// "3 machines", "1 machine", "9,870 devices". Every noun here takes a plain "s".
-function countOf(n: number, noun: string): string {
-  return `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`
-}
 
 // Whether the running fleet has a problem to look at, such as a machine that is offline with no
 // failover headroom. Phase 09 fills this in; until then nothing needs attention.

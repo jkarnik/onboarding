@@ -439,3 +439,39 @@ test('saves the sysObjectID the open message gave, and forgets it on the next op
   expect(saves(editor)).toHaveLength(cases.length)
   expect(editor.errors).toEqual([])
 })
+
+// The Ruckus OIDs that a base profile also lists. The tree shows each twice: a device row with a
+// tick box, and the profile's read-only preview row, which has none.
+function alsoInAProfile(data: Section[]) {
+  const listed = data.flatMap((section) => section.oids).filter((oid) => oid.origin === 'extends' || oid.origin === 'extends_available')
+  const inProfiles = new Set(listed.map((oid) => oid.oid))
+  return deviceOids(data).filter((oid) => inProfiles.has(oid.oid))
+}
+
+// Whether each row the tree has for one OID has a tick box.
+const rowBoxes = (editor: Editor, oid: string) =>
+  [...editor.document.querySelectorAll<HTMLElement>('.oid-row')]
+    .filter((row) => row.dataset.oid === oid)
+    .map((row) => row.querySelector('.oid-checkbox') !== null)
+
+test('removing a pick that a base profile also lists leaves the editor working', async () => {
+  const data = readOidData(RUCKUS.dataFile)
+  const shared = must(alsoInAProfile(data)[0], 'a device OID that a base profile also lists')
+  const name = String(shared.name)
+  const editor = await openEditor(RUCKUS)
+  expect(rowBoxes(editor, String(shared.oid)).sort()).toEqual([false, true])
+  tick(editor, name)
+  expect(text(editor, '#sel-count')).toBe('42')
+
+  must(entry(editor, name).querySelector<HTMLElement>('.sel-remove'), `${name}'s remove button`).click()
+
+  // The pick leaves the panel, its count, the tree and a save, and the page has no error to show.
+  expect(editor.errors).toEqual([])
+  expect(text(editor, '#sel-count')).toBe('41')
+  const listed = panel(editor).flatMap((section) => section.oids.map(([entryName]) => entryName))
+  expect(listed).not.toContain(name)
+  expect(editor.document.querySelectorAll('.oid-checkbox:checked')).toHaveLength(41)
+  await pressSave(editor)
+  expect(lastSaved(editor).selected_oids.map((saved) => saved.oid)).toEqual(picked(data).map((pick) => pick.oid))
+  expect(editor.errors).toEqual([])
+}, 20000) // the tick and the removal each redraw the 1,396-row tree

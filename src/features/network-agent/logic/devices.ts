@@ -24,6 +24,14 @@ const POLLING_MEMBERS: Record<PollingSeconds, true> = { 30: true, 60: true, 120:
 export const POLLING_CHOICES: readonly PollingSeconds[] =
   Object.keys(POLLING_MEMBERS).map(Number) as PollingSeconds[]
 
+// The interval that a value of a polling list stands for: "120" is 120 seconds. A list's values are
+// text, so this reads the choice made in it back. It is null for a value that stands for no
+// interval, such as the empty value of a "Profile default" choice. A list only gives back its own
+// options, so for a value that is no interval this is a check for the types, not a filter.
+export function pollingChoiceOf(value: string): PollingSeconds | null {
+  return POLLING_CHOICES.find((seconds) => String(seconds) === value) ?? null
+}
+
 // Whether a text is a device id as the inventory writes it: `dev-` and a whole number from 1 up. A
 // choice is kept only under such a key, by the reducers here and by the normalizer alike.
 export function isDeviceId(id: string): boolean {

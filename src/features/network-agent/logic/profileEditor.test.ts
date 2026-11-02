@@ -2,15 +2,17 @@ import { afterEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeSelection } from '../data/normalizeProfiles'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import type { DraftModelId } from '../data/profiles'
 import { closeEditors, openEditor, settle } from '../editor/editorTestHarness'
 import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../types'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { mergeDraftPr } from './drafts'
 import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
 import type { OidData } from './profileEditor'
 import {
-  backPathFrom, editorTargetFor, isProfileId, loadingLine, resetToStandard, saveCustomizedProfile,
-  selectionCounts, startSelectionOf,
+  backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine, resetToStandard,
+  saveCustomizedProfile, selectionCounts, startSelectionOf,
 } from './profileEditor'
 import { startSetup } from './setup'
 
@@ -64,6 +66,8 @@ test("opens the Ruckus profile from the file's start", () => {
     // A walk is not of a model, so it has no sysObjectID of its own to send.
     device: { name: 'RUCKUS ICX 7150-48P', detail: `walk from ${first.hostname} (${first.ip})`, sysObjectId: '' },
     selection: null,
+    // It is no draft, so no pull request has merged for it.
+    merged: false,
   })
   expect(first.hostname).toMatch(/^[A-Z0-9-]+$/)
   expect(first.ip).toMatch(/^\d+\.\d+\.\d+\.\d+$/)
@@ -100,6 +104,8 @@ test('opens each draft with its sysObjectID', () => {
         sysObjectId: model.sysObjectId,
       },
       selection: null,
+      // None of the drafts has merged in a new demo.
+      merged: false,
     })
   }
   expect(editorTargetFor(initialState(), 'northlink-lte-200')?.device).toEqual({
@@ -117,6 +123,63 @@ test("reopens a draft's Customized copy, and no other draft's", () => {
   expect(editorTargetFor(s, 'northlink-lte-200')?.selection).toBeNull()
   // The draft itself is untouched by the copy.
   expect(s.drafts).toEqual(initialState().drafts)
+})
+
+// A state in which this model's draft is built: the model is monitoring, so its pull request is open.
+function built(id: DraftModelId): NetworkAgentState {
+  const s = initialState()
+  return { ...s, drafts: { ...s.drafts, [id]: { stage: 'monitoring', ticksInStage: 0, merged: false } } }
+}
+// The same, and the pull request has merged.
+const merged = (id: DraftModelId): NetworkAgentState => mergeDraftPr(built(id), id)
+
+test('a merged draft opens as a standard profile', () => {
+  const [ruckus] = DRAFT_MODELS
+  const draft = editorTargetFor(built(ruckus.id), ruckus.id)
+  const standard = editorTargetFor(merged(ruckus.id), ruckus.id)
+  if (draft === null || standard === null) throw new Error('The Ruckus draft has no target')
+
+  // While its pull request is open it is a draft, and the frame says it is opening one.
+  expect(draft.name).toBe('RUCKUS ICX 8200-48PF (draft)')
+  expect(loadingLine(draft)).toBe('Opening the draft…')
+  // Once the pull request has merged it is a standard profile: it has the standard name, and the
+  // frame says it is opening a profile.
+  expect(standard.name).toBe('RUCKUS ICX 8200-48PF')
+  expect(loadingLine(standard)).toBe('Opening the profile…')
+  // It opens on the same data and the same device line as it did as a draft.
+  expect(standard.dataFile).toBe(draft.dataFile)
+  expect(standard.device).toEqual(draft.device)
+  expect(standard.selection).toBeNull()
+})
+
+test('a draft is named for its model only once its own pull request has merged', () => {
+  expect(DRAFT_MODELS).toHaveLength(3)
+  for (const { id, vendor, model, draftName } of DRAFT_MODELS) {
+    expect(editorTargetFor(built(id), id)?.name, id).toBe(draftName)
+    expect(editorTargetFor(merged(id), id)?.name, id).toBe(`${vendor} ${model}`)
+    // The merge of another model's pull request does not change this one.
+    for (const other of DRAFT_MODELS.filter((candidate) => candidate.id !== id)) {
+      const target = editorTargetFor(merged(other.id), id)
+      if (target === null) throw new Error(`${id} has no target`)
+      expect(target.name, `${id} after ${other.id} merged`).toBe(draftName)
+      expect(loadingLine(target), `${id} after ${other.id} merged`).toBe('Opening the draft…')
+    }
+  }
+  // The standard Ruckus profile is no draft's, and a merge does not rename it.
+  expect(editorTargetFor(merged('ruckus-icx-8200-48pf'), 'ruckus-icx')?.name).toBe('Ruckus ICX switches')
+})
+
+test('a merged flag saved at an earlier stage is not a merge, so the draft opens as a draft', () => {
+  const s = initialState()
+  const early: NetworkAgentState = {
+    ...s,
+    drafts: { ...s.drafts, 'ruckus-icx-8200-48pf': { stage: 'draft', ticksInStage: 1, merged: true } },
+  }
+  const target = editorTargetFor(early, 'ruckus-icx-8200-48pf')
+  if (target === null) throw new Error('The Ruckus draft has no target')
+
+  expect(target.name).toBe('RUCKUS ICX 8200-48PF (draft)')
+  expect(loadingLine(target)).toBe('Opening the draft…')
 })
 
 test('has no target for other profiles', () => {
@@ -204,17 +267,11 @@ const profilesOf = (data: OidData, origin: string): string[] => [
 // How many metrics a base profile holds in the data.
 const metricsOf = (data: OidData, profile: string): number =>
   allOids(data).filter((oid) => oid.extends_profile === profile && oid.suggested_role === 'metric').length
-// The Ruckus data's own start: the 41 OIDs it picks and the six base profiles it applies.
-const startOf = (data: OidData): SavedSelection =>
-  selectionOf({
-    selected_oids: deviceOids(data).filter((oid) => oid.auto_selected === true).map(recordOf),
-    extends: profilesOf(data, 'extends'),
-  })
 const IF_MIB_COUNTERS = ['ifInBroadcastPkts', 'ifInMulticastPkts', 'ifOutBroadcastPkts', 'ifOutMulticastPkts']
 
 test("counts the Ruckus data's own start as 110 metrics, none added by hand", () => {
   const data = readData('ruckus-icx-8200-48pf.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
 
   // The 23 metrics among the 41 picks, and the 87 of the six applied profiles. The 18 tags among the
   // picks, and the 13 tags of the profiles, are not metrics.
@@ -226,7 +283,7 @@ test("counts the Ruckus data's own start as 110 metrics, none added by hand", ()
 test('counts the four IF-MIB counters as 4 more metrics, all added by hand', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
   const counters = deviceOids(data).filter((oid) => IF_MIB_COUNTERS.includes(String(oid.name)))
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const selection = { ...start, selected_oids: [...start.selected_oids, ...counters.map(recordOf)] }
 
   expect(counters).toHaveLength(4)
@@ -279,7 +336,7 @@ test('counts a tag converted in the real editor as a metric the customer added',
 
 test('counts the metrics of the base profiles in extends, and of no others', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const [available] = profilesOf(data, 'extends_available')
 
   // Taking the applied profiles out takes their metrics out, and adds none by hand.
@@ -295,7 +352,7 @@ test('counts the metrics of the base profiles in extends, and of no others', () 
 // A base profile the customer ticks from the ones the data offers is added by hand, with all its metrics.
 test('counts the metrics of an available base profile in both counts, as added by hand', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const counters = deviceOids(data).filter((oid) => IF_MIB_COUNTERS.includes(String(oid.name)))
   const available = profilesOf(data, 'extends_available')
   const withCounters = (selection: SavedSelection) =>
@@ -321,7 +378,7 @@ test('counts the metrics of an available base profile in both counts, as added b
 // the data did not pick as one, which is the customer's.
 test('counts a picked tag the customer converts to a metric as added by hand', () => {
   const data = readData('northlink-lte-200.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const tags = deviceOids(data).filter((oid) => oid.locked !== true)
   const convert = (selection: SavedSelection, names: string[]): SavedSelection => ({
     ...selection,
@@ -487,6 +544,30 @@ test('the way back is never a climb out of the Network Agent with a dot segment'
     '/network-agent/devices?next=../x', '/network-agent/devices?q=%2e%2e#a/../b', '/network-agent/devices/%41']) {
     expect(backPathFrom(fine), fine).toBe(fine)
   }
+})
+
+test('the back link names the page it leads back to', () => {
+  // Step 5 and step 4 are named, with the query of the address or without one.
+  expect(backLabelFor('/network-agent/setup/unrecognized')).toBe('Back to Unrecognized devices')
+  expect(backLabelFor('/network-agent/setup/unrecognized?filter=new')).toBe('Back to Unrecognized devices')
+  expect(backLabelFor('/network-agent/setup/review')).toBe('Back to Review and customize')
+  expect(backLabelFor('/network-agent/setup/review?tab=profiles')).toBe('Back to Review and customize')
+  // Profiles, with its tab or without, and every other page of the Network Agent, are "profiles".
+  for (const path of ['/network-agent/profiles', '/network-agent/profiles?tab=profiles', '/network-agent/devices',
+    '/network-agent/setup/install', '/network-agent/setup/discover', '/network-agent/setup/go-live', '/network-agent', '']) {
+    expect(backLabelFor(path), path).toBe('Back to profiles')
+  }
+})
+
+test('the back link is named for the address the page will follow, not the one it was asked for', () => {
+  const labelFor = (back: string | null) => backLabelFor(backPathFrom(back))
+
+  expect(labelFor('/network-agent/setup/unrecognized')).toBe('Back to Unrecognized devices')
+  expect(labelFor('/network-agent/setup/review?tab=profiles')).toBe('Back to Review and customize')
+  // No address, one outside the Network Agent and one that climbs out of it all lead to Profiles.
+  expect(labelFor(null)).toBe('Back to profiles')
+  expect(labelFor('https://example.com/network-agent/setup/review')).toBe('Back to profiles')
+  expect(labelFor('/network-agent/setup/review/../../integrations')).toBe('Back to profiles')
 })
 
 test('says what the frame is waiting for', () => {

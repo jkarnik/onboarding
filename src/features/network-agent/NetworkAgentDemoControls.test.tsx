@@ -1,12 +1,17 @@
 import { beforeEach, expect, test } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, initialState, updateState } from './data/networkAgentStore'
+import type { DraftModelId } from './data/profiles'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
+import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startSetup } from './logic/setup'
+import { advance } from './logic/simulation'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
+import { UnrecognizedList } from './review/UnrecognizedList'
 import type { NetworkAgentState } from './types'
 
 beforeEach(() => localStorage.clear())
@@ -15,6 +20,7 @@ const connectButton = () => screen.getByRole('button', { name: 'Connect the agen
 const fillButton = () =>
   screen.getByRole('button', { name: "Fill in Acme Retail's ranges and credentials" })
 const skipButton = () => screen.getByRole('button', { name: 'Skip discovery to the end' })
+const mergeButton = () => screen.getByRole('button', { name: "Merge a draft profile's PR" })
 
 test('connect the agent now is disabled before setup and connects during setup', async () => {
   const user = userEvent.setup()
@@ -158,4 +164,129 @@ test.each<[string, NetworkAgentState]>([
   render(<NetworkAgentDemoControls />)
 
   expect(skipButton()).toHaveProperty('disabled', skipDiscovery(state) === state)
+})
+
+// The merge button simulates a draft profile's pull request merging. It merges the first model the
+// current scan has found a device of, in the order of the catalog, that is monitoring and not merged
+// yet, so it is the Demo menu's one way to see a draft become a standard profile. The step-5 list is
+// rendered beside it to show the merge.
+const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
+const LTE: DraftModelId = 'northlink-lte-200'
+const PDU: DraftModelId = 'voltrix-pdu-24'
+
+// The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
+// this many, every model discovery found is monitoring with its draft.
+const ALL_MONITORING = 9
+
+// A demo with discovery run to the end and `ticks` ticks of the ticker after that.
+function afterTicks(ticks: number): NetworkAgentState {
+  let state = skipDiscovery(runningState)
+  for (let i = 0; i < ticks; i++) state = advance(state)
+  return state
+}
+
+// The words of a card's third line, which say how far the model's pull request has got.
+const thirdLine = (name: string) =>
+  within(screen.getByRole('region', { name })).getAllByRole('listitem')[2].children[1].textContent
+
+const OPENED = (pr: number) => `Monitoring now with the draft · PR #${pr} opened to the New Relic profile repo`
+const MERGED = (pr: number) => `PR #${pr} merged · now a standard profile`
+
+test('the merge control is disabled until a draft is monitoring, then merges them in turn', async () => {
+  const user = userEvent.setup()
+  render(
+    <MemoryRouter>
+      <NetworkAgentDemoControls />
+      <UnrecognizedList />
+    </MemoryRouter>,
+  )
+  // An empty demo has no draft to merge.
+  expect(mergeButton()).toBeDisabled()
+
+  // Discovery has found the models and one tick is still to go before any draft is monitoring.
+  act(() => updateState(() => afterTicks(ALL_MONITORING - 1)))
+  expect(mergeButton()).toBeDisabled()
+
+  // The last tick opens all three pull requests, and then there is something to merge.
+  act(() => updateState(advance))
+  expect(mergeButton()).toBeEnabled()
+  expect(thirdLine('RUCKUS ICX 8200-48PF')).toBe(OPENED(482))
+
+  // The first click merges the Ruckus draft, the first in the catalog, and no other.
+  await user.click(mergeButton())
+  expect(thirdLine('RUCKUS ICX 8200-48PF')).toBe(MERGED(482))
+  expect(thirdLine('Northlink LTE-200')).toBe(OPENED(483))
+  expect(thirdLine('Voltrix PDU-24')).toBe(OPENED(484))
+
+  // Each click after it merges the next, and with all three merged there is nothing left to merge.
+  await user.click(mergeButton())
+  expect(thirdLine('Northlink LTE-200')).toBe(MERGED(483))
+  expect(mergeButton()).toBeEnabled()
+  await user.click(mergeButton())
+  expect(thirdLine('Voltrix PDU-24')).toBe(MERGED(484))
+  expect(mergeButton()).toBeDisabled()
+  expect(getState().drafts[RUCKUS].merged).toBe(true)
+})
+
+// The merge button follows its reducer the way the others do: off exactly when merging would change
+// nothing, which is when no model is monitoring with its pull request still open. A model's merge
+// has no effect before it is monitoring, so the button waits for one, and a model that has merged is
+// not merged again.
+const monitoringAll = afterTicks(ALL_MONITORING)
+const mergedOf = (state: NetworkAgentState, ...ids: DraftModelId[]) => ids.reduce(mergeDraftPr, state)
+
+// Only the LTE routers' draft is monitoring: the Ruckus switches' walk is still under way, and the
+// PDUs' draft is being written.
+const underway = afterTicks(3)
+const lteOnly: NetworkAgentState = {
+  ...underway,
+  drafts: {
+    ...underway.drafts,
+    [LTE]: { stage: 'monitoring', ticksInStage: 0, merged: false },
+    [PDU]: { stage: 'draft', ticksInStage: 0, merged: false },
+  },
+}
+
+test.each<[string, NetworkAgentState, boolean]>([
+  ['an empty demo', initialState(), true],
+  ['discovery running, no model found yet', runningState, true],
+  ['discovery done, no walk started', afterTicks(0), true],
+  ['the walks under way', underway, true],
+  ['the drafts being written', afterTicks(7), true],
+  ['one model monitoring, the others not', lteOnly, false],
+  ['every model monitoring', monitoringAll, false],
+  ['the first model merged, two left', mergedOf(monitoringAll, RUCKUS), false],
+  ['every model merged', mergedOf(monitoringAll, RUCKUS, LTE, PDU), true],
+])('merge is disabled exactly when no draft is monitoring and unmerged: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(mergeButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(nextMergeable(state) === null) // the same answer the control reads
+})
+
+test('merges the first draft that is monitoring, even when an earlier model is not', async () => {
+  const user = userEvent.setup()
+  updateState(() => lteOnly)
+  render(<NetworkAgentDemoControls />)
+
+  await user.click(mergeButton())
+
+  const { drafts } = getState()
+  expect([drafts[RUCKUS].merged, drafts[LTE].merged, drafts[PDU].merged]).toEqual([false, true, false])
+  // Nothing else is monitoring, so there is nothing more to merge.
+  expect(mergeButton()).toBeDisabled()
+})
+
+// The merge button reads the drafts of any demo, empty or in setup, so a save with no drafts could
+// make it throw. The store repairs it on load to models that are all waiting, so no model is
+// monitoring and the button is off either way.
+test.each<[string, string]>([
+  ['an empty demo', '{"drafts":null}'],
+  ['a demo in setup', '{"status":"setup","drafts":null}'],
+])('renders with a drafts:null save: %s', (_name, saved) => {
+  localStorage.setItem(NETWORK_AGENT_KEY, saved)
+  render(<NetworkAgentDemoControls />)
+
+  expect(mergeButton()).toBeDisabled()
 })

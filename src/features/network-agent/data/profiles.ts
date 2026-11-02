@@ -23,8 +23,6 @@ export interface ProfileDef {
   category: DeviceCategory
   /** How many metrics the profile collects from a device. */
   metrics: number
-  /** Every profile polls once a minute. */
-  pollingSeconds: 60
 }
 
 export type DraftModelId = 'ruckus-icx-8200-48pf' | 'northlink-lte-200' | 'voltrix-pdu-24'
@@ -64,77 +62,77 @@ export const STANDARD_PROFILES: ReadonlyArray<Readonly<ProfileDef>> = [
   // Switches
   // 110 metrics: the 23 among the selector's 41 picks and the 87 of its six applied base profiles.
   { id: 'ruckus-icx', name: 'Ruckus ICX switches', vendor: 'RUCKUS',
-    model: 'ICX 7150-48P', category: 'switch', metrics: 110, pollingSeconds: 60 },
+    model: 'ICX 7150-48P', category: 'switch', metrics: 110 },
   { id: 'cisco-catalyst-9300', name: 'Cisco Catalyst 9300 switches', vendor: 'Cisco',
-    model: 'Catalyst 9300-48P', category: 'switch', metrics: 96, pollingSeconds: 60 },
+    model: 'Catalyst 9300-48P', category: 'switch', metrics: 96 },
   { id: 'arista-7050', name: 'Arista 7050X switches', vendor: 'Arista',
-    model: 'DCS-7050SX3-48YC8', category: 'switch', metrics: 84, pollingSeconds: 60 },
+    model: 'DCS-7050SX3-48YC8', category: 'switch', metrics: 84 },
   { id: 'arista-7280', name: 'Arista 7280R switches', vendor: 'Arista',
-    model: 'DCS-7280SR3-48YC8', category: 'switch', metrics: 88, pollingSeconds: 60 },
+    model: 'DCS-7280SR3-48YC8', category: 'switch', metrics: 88 },
   { id: 'juniper-qfx', name: 'Juniper QFX switches', vendor: 'Juniper',
-    model: 'QFX5120-48Y', category: 'switch', metrics: 92, pollingSeconds: 60 },
+    model: 'QFX5120-48Y', category: 'switch', metrics: 92 },
   { id: 'juniper-ex-4300', name: 'Juniper EX4300 switches', vendor: 'Juniper',
-    model: 'EX4300-48T', category: 'switch', metrics: 76, pollingSeconds: 60 },
+    model: 'EX4300-48T', category: 'switch', metrics: 76 },
   { id: 'aruba-cx-6300', name: 'Aruba CX 6300 switches', vendor: 'Aruba',
-    model: 'CX 6300M 48G', category: 'switch', metrics: 72, pollingSeconds: 60 },
+    model: 'CX 6300M 48G', category: 'switch', metrics: 72 },
 
   // Routers
   { id: 'cisco-isr-1100', name: 'Cisco ISR 1100 routers', vendor: 'Cisco',
-    model: 'ISR1100-4G', category: 'router', metrics: 64, pollingSeconds: 60 },
+    model: 'ISR1100-4G', category: 'router', metrics: 64 },
   { id: 'cisco-isr-4000', name: 'Cisco ISR 4000 routers', vendor: 'Cisco',
-    model: 'ISR4451-X', category: 'router', metrics: 82, pollingSeconds: 60 },
+    model: 'ISR4451-X', category: 'router', metrics: 82 },
   { id: 'juniper-mx', name: 'Juniper MX routers', vendor: 'Juniper',
-    model: 'MX480', category: 'router', metrics: 110, pollingSeconds: 60 },
+    model: 'MX480', category: 'router', metrics: 110 },
   { id: 'cisco-asr-1000', name: 'Cisco ASR 1000 routers', vendor: 'Cisco',
-    model: 'ASR 1001-X', category: 'router', metrics: 104, pollingSeconds: 60 },
+    model: 'ASR 1001-X', category: 'router', metrics: 104 },
 
   // Firewalls
   { id: 'fortinet-fortigate', name: 'Fortinet FortiGate firewalls', vendor: 'Fortinet',
-    model: 'FortiGate 100F', category: 'firewall', metrics: 90, pollingSeconds: 60 },
+    model: 'FortiGate 100F', category: 'firewall', metrics: 90 },
   { id: 'palo-alto-pa', name: 'Palo Alto PA-Series firewalls', vendor: 'Palo Alto Networks',
-    model: 'PA-3220', category: 'firewall', metrics: 86, pollingSeconds: 60 },
+    model: 'PA-3220', category: 'firewall', metrics: 86 },
   { id: 'juniper-srx', name: 'Juniper SRX firewalls', vendor: 'Juniper',
-    model: 'SRX4200', category: 'firewall', metrics: 78, pollingSeconds: 60 },
+    model: 'SRX4200', category: 'firewall', metrics: 78 },
   { id: 'cisco-asa', name: 'Cisco ASA firewalls', vendor: 'Cisco',
-    model: 'ASA 5516-X', category: 'firewall', metrics: 58, pollingSeconds: 60 },
+    model: 'ASA 5516-X', category: 'firewall', metrics: 58 },
 
   // Access points
   { id: 'ruckus-r-series', name: 'Ruckus R-series access points', vendor: 'RUCKUS',
-    model: 'R650', category: 'access-point', metrics: 46, pollingSeconds: 60 },
+    model: 'R650', category: 'access-point', metrics: 46 },
   { id: 'aruba-ap-500', name: 'Aruba 500 series access points', vendor: 'Aruba',
-    model: 'AP-515', category: 'access-point', metrics: 42, pollingSeconds: 60 },
+    model: 'AP-515', category: 'access-point', metrics: 42 },
 
   // UPSs
   { id: 'apc-smart-ups', name: 'APC Smart-UPS', vendor: 'APC',
-    model: 'Smart-UPS SMT1500RM2U', category: 'ups', metrics: 38, pollingSeconds: 60 },
+    model: 'Smart-UPS SMT1500RM2U', category: 'ups', metrics: 38 },
   { id: 'eaton-9px', name: 'Eaton 9PX UPS', vendor: 'Eaton',
-    model: '9PX 3000i RT3U', category: 'ups', metrics: 36, pollingSeconds: 60 },
+    model: '9PX 3000i RT3U', category: 'ups', metrics: 36 },
   { id: 'vertiv-gxt5', name: 'Vertiv Liebert GXT5 UPS', vendor: 'Vertiv',
-    model: 'Liebert GXT5-3000', category: 'ups', metrics: 34, pollingSeconds: 60 },
+    model: 'Liebert GXT5-3000', category: 'ups', metrics: 34 },
 
   // PDUs
   { id: 'apc-rack-pdu', name: 'APC rack PDUs', vendor: 'APC',
-    model: 'AP8959 Rack PDU', category: 'pdu', metrics: 28, pollingSeconds: 60 },
+    model: 'AP8959 Rack PDU', category: 'pdu', metrics: 28 },
   { id: 'raritan-px3', name: 'Raritan PX3 PDUs', vendor: 'Raritan',
-    model: 'PX3-5190R', category: 'pdu', metrics: 34, pollingSeconds: 60 },
+    model: 'PX3-5190R', category: 'pdu', metrics: 34 },
   { id: 'servertech-pro2', name: 'Server Technology PRO2 PDUs', vendor: 'Server Technology',
-    model: 'Switched PRO2 PDU', category: 'pdu', metrics: 30, pollingSeconds: 60 },
+    model: 'Switched PRO2 PDU', category: 'pdu', metrics: 30 },
 
   // LTE backup routers
   { id: 'cradlepoint-ibr900', name: 'Cradlepoint IBR900 LTE routers', vendor: 'Cradlepoint',
-    model: 'IBR900-600M', category: 'lte-router', metrics: 42, pollingSeconds: 60 },
+    model: 'IBR900-600M', category: 'lte-router', metrics: 42 },
 
   // IP phones
   { id: 'poly-vvx', name: 'Poly VVX phones', vendor: 'Poly',
-    model: 'VVX 450', category: 'ip-phone', metrics: 22, pollingSeconds: 60 },
+    model: 'VVX 450', category: 'ip-phone', metrics: 22 },
   { id: 'cisco-ip-phone-8800', name: 'Cisco IP Phone 8800 series', vendor: 'Cisco',
-    model: 'IP Phone 8851', category: 'ip-phone', metrics: 26, pollingSeconds: 60 },
+    model: 'IP Phone 8851', category: 'ip-phone', metrics: 26 },
 
   // Printers
   { id: 'zebra-zt', name: 'Zebra ZT label printers', vendor: 'Zebra',
-    model: 'ZT411', category: 'printer', metrics: 24, pollingSeconds: 60 },
+    model: 'ZT411', category: 'printer', metrics: 24 },
   { id: 'hp-laserjet', name: 'HP LaserJet printers', vendor: 'HP',
-    model: 'LaserJet Enterprise M507', category: 'printer', metrics: 32, pollingSeconds: 60 },
+    model: 'LaserJet Enterprise M507', category: 'printer', metrics: 32 },
 ]
 
 // The three device models that match no standard profile, 118 devices in all. Discovery pulls a

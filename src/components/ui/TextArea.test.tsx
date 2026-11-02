@@ -87,6 +87,19 @@ test('a hidden label is out of sight but still names the box', () => {
   })
 })
 
+test('a hidden label stays inside its field', () => {
+  render(<TextArea label="Never scan" value="" onChange={() => {}} hideLabel />)
+
+  // The hidden words are placed with `position: absolute`. With nothing positioned around them they
+  // are placed against the whole page, and a long page of them makes the page itself scroll. The label
+  // that holds them is positioned, which keeps them inside it.
+  const words = screen.getByText('Never scan')
+  expect(words).toHaveStyle({ position: 'absolute' })
+  expect(words.closest('label')).toHaveStyle({ position: 'relative' })
+  // And the box is still found by that label.
+  expect(screen.getByLabelText('Never scan').tagName).toBe('TEXTAREA')
+})
+
 test('sets monospace text at 14 px, and keeps the page size for a plain box', () => {
   const { rerender } = render(<TextArea label="Ranges" value="" onChange={() => {}} monospace />)
 

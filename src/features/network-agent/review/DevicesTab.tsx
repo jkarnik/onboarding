@@ -6,8 +6,10 @@ import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { PAGE_SIZE, deviceCounts, deviceRows, pageOf } from '../logic/deviceRows'
 import type { DeviceShow } from '../logic/deviceRows'
-import { POLLING_CHOICES, devicesInRange, setMonitorMode, setPolling } from '../logic/devices'
-import { formatCount } from '../logic/targets'
+import {
+  POLLING_CHOICES, devicesInRange, pollingChoiceOf, setMonitorMode, setPolling,
+} from '../logic/devices'
+import { countOf, formatCount } from '../logic/targets'
 import type { MonitorMode, PollingSeconds } from '../types'
 import { DevicesTable } from './DevicesTable'
 import { ExclusionRules } from './ExclusionRules'
@@ -54,13 +56,6 @@ const POLLING_OPTIONS = [
   ...POLLING_CHOICES.map((seconds) => ({ value: String(seconds), label: `${seconds} s` })),
 ]
 
-// The interval that a value of the polling list stands for: null for the profile default.
-const secondsOf = (value: string) =>
-  POLLING_CHOICES.find((seconds) => String(seconds) === value) ?? null
-
-// A number of devices written out: "1 device", "232 devices".
-const deviceCount = (n: number) => `${formatCount(n)} ${n === 1 ? 'device' : 'devices'}`
-
 // What follows the number of devices once they are given a way of monitoring: "232 devices
 // ignored". Built as a record keyed by the type, so a way added to the type and left out here fails
 // to compile.
@@ -74,8 +69,8 @@ const MODE_DONE: Record<MonitorMode, string> = {
 // when it is null: "Polling set to 120 s for 232 devices".
 function pollingDone(seconds: PollingSeconds | null, n: number): string {
   return seconds === null
-    ? `Polling back to the profile default for ${deviceCount(n)}`
-    : `Polling set to ${seconds} s for ${deviceCount(n)}`
+    ? `Polling back to the profile default for ${countOf(n, 'device')}`
+    : `Polling set to ${seconds} s for ${countOf(n, 'device')}`
 }
 
 // The page of the table that holds the first of these devices among the rows listed, and page 1 if
@@ -148,7 +143,7 @@ function rangeLine(
   if (entry === '') return null
   if (ids === null) return NOT_A_RANGE
   if (ids.length === 0) return `No devices found in ${entry}`
-  const found = `${deviceCount(ids.length)} in ${entry}`
+  const found = `${countOf(ids.length, 'device')} in ${entry}`
   return ids.every((id) => selected.has(id)) ? `Selected ${found}` : found
 }
 
@@ -296,10 +291,10 @@ function BulkBar({ selected, onClear }: { selected: ReadonlySet<string>; onClear
   const line = said !== null && said.of === selected ? said.text : ''
   const monitor = (mode: MonitorMode) => {
     updateState((s) => setMonitorMode(s, [...selected], mode))
-    say({ text: `${deviceCount(selected.size)} ${MODE_DONE[mode]}`, of: selected })
+    say({ text: `${countOf(selected.size, 'device')} ${MODE_DONE[mode]}`, of: selected })
   }
   const poll = () => {
-    const seconds = secondsOf(polling)
+    const seconds = pollingChoiceOf(polling)
     updateState((s) => setPolling(s, [...selected], seconds))
     say({ text: pollingDone(seconds, selected.size), of: selected })
   }
