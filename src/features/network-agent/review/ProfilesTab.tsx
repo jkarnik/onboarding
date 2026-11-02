@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
@@ -21,7 +21,9 @@ import { formatCount } from '../logic/targets'
 // Only the profile being asked about in the dialog belongs to the screen.
 //
 // The editor sends the customer back here with a notice in the router's state ("Saved to your
-// account"). It shows over the table until the next navigation.
+// account"). The tab takes the notice into its own state when it opens, and at once clears it from the
+// history entry, so it shows once: a reload, or Back and Forward to the entry, do not bring it back.
+// It shows over the table until the customer changes an interval or confirms a reset.
 
 const NOTHING = 'No profiles in use yet.'
 
@@ -214,21 +216,32 @@ function ResetDialog({
 // the customer answers. With no profile in use, a line says so in place of the table.
 export function ProfilesTab() {
   const state = useNetworkAgent()
-  const { pathname, state: routed } = useLocation()
+  const { pathname, search, state: routed } = useLocation()
   const navigate = useNavigate()
   const [asked, setAsked] = useState<ProfileRow | null>(null)
+  // The notice the tab opened with, kept in the tab: the router's state is not read again.
+  const [notice, setNotice] = useState(() => noticeOf(routed))
+
+  // When the tab opens with a notice, the history entry is replaced by itself without the state. It is
+  // the same path and query (`?tab=` stays), so the page stays where it is: the app shell only scrolls
+  // back to the top for another path.
+  useEffect(() => {
+    if (noticeOf(routed) !== null) navigate({ pathname, search }, { replace: true, state: null })
+  }, [])
 
   const rows = profileRows(state)
-  const notice = noticeOf(routed)
 
   const pickInterval = (profileId: string, value: string) => {
     const seconds = secondsOf(value)
-    if (seconds !== undefined) updateState((s) => setProfilePolling(s, profileId, seconds))
+    if (seconds === undefined) return
+    updateState((s) => setProfilePolling(s, profileId, seconds))
+    setNotice(null)
   }
 
   const confirmReset = () => {
     if (asked !== null) updateState((s) => resetProfile(s, asked.id))
     setAsked(null)
+    setNotice(null)
   }
 
   return (

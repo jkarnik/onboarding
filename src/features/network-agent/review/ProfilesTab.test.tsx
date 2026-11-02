@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
@@ -49,17 +49,26 @@ function Where() {
   return <p data-testid="where">{`${pathname}${search}`}</p>
 }
 
+// What the router keeps with the address: the state of the history entry the customer is on, as text.
+// "null" is an entry with none.
+function Carried() {
+  const { state } = useLocation()
+  return <p data-testid="carried">{JSON.stringify(state)}</p>
+}
+
 // The tab at an address, which is a path or a path with the state the router carries to it.
 function renderAt(entry: string | Partial<Location> = REVIEW) {
   return render(
     <MemoryRouter initialEntries={[entry]}>
       <ProfilesTab />
       <Where />
+      <Carried />
     </MemoryRouter>,
   )
 }
 
 const where = () => screen.getByTestId('where').textContent
+const carried = () => screen.getByTestId('carried').textContent
 // Where the editor was asked to send the customer back to, as the address says it.
 const backOf = () => new URLSearchParams(where()?.split('?')[1]).get('back')
 
@@ -340,6 +349,25 @@ test('the dialog has a danger Reset and a ghost Cancel', async () => {
   expect(getState().profiles.polling).toEqual({ [RUCKUS]: 300 })
 })
 
+test('the reset dialog takes focus and gives it back', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => setProfilePolling(s, RUCKUS, 300))
+  renderAt()
+
+  // From the keyboard: the row's button has the focus, and Enter opens the dialog.
+  const reset = within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' })
+  reset.focus()
+  await user.keyboard('{Enter}')
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches?' })
+  expect(dialog).toContainElement(document.activeElement as HTMLElement)
+
+  // Cancel closes it, and the focus is back on the button that opened it.
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(reset).toHaveFocus()
+})
+
 test('shows the saved notice above the table', () => {
   discovered()
   renderAt({ pathname: '/network-agent/setup/review', search: '?tab=profiles', state: { notice: 'Saved to your account' } })
@@ -361,14 +389,63 @@ test('has no notice unless the router carries one as text', () => {
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
-test('the notice is gone with the next navigation', async () => {
+test('the saved notice shows once', async () => {
   const user = userEvent.setup()
   discovered()
-  renderAt({ pathname: '/network-agent/profiles', state: { notice: 'Saved to your account' } })
+  renderAt({ pathname: '/network-agent/setup/review', search: '?tab=profiles', state: { notice: 'Saved to your account' } })
+
+  // It shows, and the history entry no longer holds it, so a reload, or Back to the entry, would not
+  // bring it back. The address is as it was, with its tab.
+  expect(screen.getByRole('status')).toHaveTextContent(/^Saved to your account$/)
+  expect(carried()).toBe('null')
+  expect(where()).toBe(REVIEW)
+
+  // Changing an interval is the customer moving on: the notice is gone.
+  await user.selectOptions(pollingOf(RUCKUS_NAME), '120 s')
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the saved notice goes when a reset is confirmed, and stays when it is cancelled', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderAt({ pathname: '/network-agent/setup/review', search: '?tab=profiles', state: { notice: 'Saved to your account' } })
+
+  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
   expect(screen.getByRole('status')).toBeInTheDocument()
 
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Customize' }))
+  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
 
+// The editor's page, as far as this test goes: a way back, as the browser's Back button leads.
+function EditorStandIn() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>Back</button>
+}
+
+test('the saved notice does not come back after the customer leaves the page and returns', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const entry = { pathname: '/network-agent/profiles', search: '?tab=profiles', state: { notice: 'Saved to your account' } }
+  render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/network-agent/profiles" element={<ProfilesTab />} />
+        <Route path="/network-agent/profiles/:profileId/edit" element={<EditorStandIn />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(screen.getByRole('status')).toBeInTheDocument()
+
+  // The editor is a page of its own, so the tab is gone from the page, and its notice with it.
+  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Customize' }))
+  expect(screen.queryByRole('table', { name: 'Profiles' })).not.toBeInTheDocument()
+  // Back leads to the same entry, which no longer has the notice.
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(profilesTable()).toBeInTheDocument()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
