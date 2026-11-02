@@ -1,9 +1,10 @@
 import { isRecord } from '../data/normalizeHelpers'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../types'
-import { foundDevices } from './discovery'
+import { foundDevices, isMerged, standardNameOf } from './discovery'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
+import { setupPath } from './setup'
 
 // The profile editor: which profiles open in it, what it is opened with, and how a profile the
 // customer has changed in it is kept. The editor itself is the page public/profile-editor/editor.html,
@@ -126,18 +127,23 @@ export function startSelectionOf(oidData: OidData): SavedSelection {
   }
 }
 
-// What the editor page needs to open one profile. `dataFile` is the OID data file to fetch, `device`
+// What the editor page needs to open one profile. `name` is its title, which a draft ends with
+// "(draft)" until its pull request has merged. `dataFile` is the OID data file to fetch, `device`
 // is the device line of the editor (its name, and the detail after it: the sysObjectID of a draft
 // or the walk a standard profile is drawn from) and `selection` is the profile's Customized
 // selection, or null to start from the data's own: its picks and its applied base profiles. The
 // device also names its `sysObjectId` on its own, which the editor puts in the selection it saves: a
-// draft's OID, and "" for a standard profile, which is drawn from a walk and has none.
+// draft's OID, and "" for a standard profile, which is drawn from a walk and has none. `merged` is
+// whether the profile is a draft model whose pull request has merged. It is a standard profile from
+// then on, so it has the standard name and the page says it is opening a profile and not a draft,
+// while the data file and the device line stay the draft's.
 export interface EditorTarget {
   profileId: string
   name: string
   dataFile: string
   device: { name: string; detail: string; sysObjectId: string }
   selection: SavedSelection | null
+  merged: boolean
 }
 
 const DATA_DIR = '/profile-editor/oid-data'
@@ -170,23 +176,28 @@ function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTar
       detail: `walk from ${source.hostname} (${source.ip})`,
       sysObjectId: '',
     },
+    merged: false,
   }
 }
 
 // A draft opens on its own data file, which is named for its model, and its device line gives the
-// sysObjectID every device of the model answers with.
-function draftTarget(profileId: string): Omit<EditorTarget, 'selection'> | null {
+// sysObjectID every device of the model answers with. Once the model's pull request has merged (see
+// isMerged) the draft is a standard profile: it is named as the standard profile is, with no
+// "(draft)", and it still opens on the same data file and device line.
+function draftTarget(s: NetworkAgentState, profileId: string): Omit<EditorTarget, 'selection'> | null {
   const model = DRAFT_MODELS.find(({ id }) => id === profileId)
   if (model === undefined) return null
+  const merged = isMerged(s.drafts[model.id])
   return {
     profileId,
-    name: model.draftName,
+    name: merged ? standardNameOf(model.id) : model.draftName,
     dataFile: `${DATA_DIR}/${model.id}.json`,
     device: {
       name: `${model.vendor} ${model.model}`,
       detail: `sysObjectID: ${model.sysObjectId}`,
       sysObjectId: model.sysObjectId,
     },
+    merged,
   }
 }
 
@@ -211,9 +222,10 @@ function customizedOf(s: NetworkAgentState, profileId: string): CustomizedProfil
 // What the editor opens for a profile, or null when the profile does not open in it. The profiles
 // that do are the standard Ruckus ICX switches and the three drafts, and the rest return null. A
 // profile the customer has changed opens from the selection they saved, and any other from the
-// data's own start. A draft's Customized copy is kept under the draft's own id.
+// data's own start. A draft's Customized copy is kept under the draft's own id, and is still its
+// copy after the draft's pull request has merged, when the draft opens under the standard name.
 export function editorTargetFor(s: NetworkAgentState, profileId: string): EditorTarget | null {
-  const target = standardTarget(s, profileId) ?? draftTarget(profileId)
+  const target = standardTarget(s, profileId) ?? draftTarget(s, profileId)
   if (target === null) return null
   return { ...target, selection: customizedOf(s, profileId)?.selection ?? null }
 }
@@ -264,6 +276,11 @@ export function resetToStandard(s: NetworkAgentState, profileId: string): Networ
 
 const PROFILES_PATH = '/network-agent/profiles'
 
+// The two steps of the setup that open the editor, which are the pages other than Profiles it leads
+// back to.
+const REVIEW_PATH = setupPath('review')
+const UNRECOGNIZED_PATH = setupPath('unrecognized')
+
 // The most times an address is decoded to see what is inside it. A legitimate address changes once at
 // most, and an address that still changes after this many is not one.
 const MAX_DECODES = 4
@@ -289,7 +306,7 @@ function climbsOut(address: string): boolean {
   return true
 }
 
-// Where "Back to profiles" leads: the page the editor was opened from, when it was given and is a
+// Where the editor's back link leads: the page the editor was opened from, when it was given and is a
 // page of the Network Agent (the query of the address is part of it, so a tab reopens), else
 // Profiles. An address outside the Network Agent is never followed, nor one that climbs out of it
 // with a `..` segment, written plainly or coded.
@@ -297,9 +314,21 @@ export function backPathFrom(back: string | null): string {
   return back !== null && back.startsWith('/network-agent/') && !climbsOut(back) ? back : PROFILES_PATH
 }
 
+// What the editor's back link says, for the address backPathFrom gave it. The link names the step of
+// the setup the editor was opened from, whatever the query of the address: "Back to Unrecognized
+// devices" from step 5 and "Back to Review and customize" from step 4. An address anywhere else,
+// the Profiles page among them, is "Back to profiles".
+export function backLabelFor(path: string): string {
+  if (path.startsWith(UNRECOGNIZED_PATH)) return 'Back to Unrecognized devices'
+  if (path.startsWith(REVIEW_PATH)) return 'Back to Review and customize'
+  return 'Back to profiles'
+}
+
 // What the frame says until the editor has been opened. A standard profile is drawn from an SNMP
-// walk of one of its devices, so it says it is pulling one, and a draft just opens.
+// walk of one of its devices, so it says it is pulling one. A draft just opens: it says it is
+// opening a draft, and a profile once the draft's pull request has merged.
 export function loadingLine(target: EditorTarget): string {
+  if (target.merged) return 'Opening the profile…'
   const isDraft = DRAFT_MODELS.some(({ id }) => id === target.profileId)
   return isDraft ? 'Opening the draft…' : `Pulling an SNMP ${target.device.detail}…`
 }

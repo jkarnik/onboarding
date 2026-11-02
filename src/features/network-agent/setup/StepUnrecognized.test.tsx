@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { mergeDraftPr } from '../logic/drafts'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { completeStep, startSetup } from '../logic/setup'
@@ -173,12 +174,36 @@ test('back from the editor returns to step 5', async () => {
   expect(screen.getByRole('heading', { level: 1, name: 'RUCKUS ICX 8200-48PF (draft)' })).toBeInTheDocument()
   expect(screen.queryByRole('heading', { level: 2, name: 'Unrecognized devices' })).not.toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('link', { name: 'Back to profiles' }))
+  // The link says which page it goes back to: step 5, and not Profiles.
+  expect(screen.queryByRole('link', { name: 'Back to profiles' })).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('link', { name: 'Back to Unrecognized devices' }))
 
   expect(where()).toBe(STEP_5)
   expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })).toBeInTheDocument()
   expect(within(card('RUCKUS ICX 8200-48PF')).getByRole('button', { name: 'View draft' })).toBeInTheDocument()
+})
+
+// Once the pull request has merged the card says View profile, and the profile it opens is a standard
+// one: no "(draft)" in its title, and the frame is opening a profile and not a draft. It goes back to
+// step 5 the same way.
+test('View profile opens the merged model as a standard profile, and back returns to step 5', async () => {
+  stubData()
+  atUnrecognized()
+  updateState((s) => mergeDraftPr(s, 'ruckus-icx-8200-48pf'))
+  renderAt()
+  await userEvent.click(within(card('RUCKUS ICX 8200-48PF')).getByRole('button', { name: 'View profile' }))
+
+  expect(where()).toBe(EDITOR_BACK_TO_5)
+  expect(screen.getByRole('heading', { level: 1, name: 'RUCKUS ICX 8200-48PF' })).toBeInTheDocument()
+  expect(screen.queryByText(/\(draft\)/)).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Opening the profile…')
+
+  await userEvent.click(screen.getByRole('link', { name: 'Back to Unrecognized devices' }))
+
+  expect(where()).toBe(STEP_5)
+  expect(screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })).toBeInTheDocument()
+  expect(within(card('RUCKUS ICX 8200-48PF')).getByRole('button', { name: 'View profile' })).toBeInTheDocument()
 })
 
 // "Save to your account" in the editor goes back the same way, and keeps what was changed as a
