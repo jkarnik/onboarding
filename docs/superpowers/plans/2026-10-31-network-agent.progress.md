@@ -18,10 +18,10 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | done (5 tasks + fix wave) | b8c34ce |
 | 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | done (4 tasks + fix wave 747c68e..812e1c2; re-review clean; checked in the app) | 812e1c2 |
 | 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | done (T1–T4 + fix wave in a worktree, merged at 720314b; main-side fixes 9a6e890..b9d90a0; Task 5 1ee5740; checked in the app) | 1ee5740 |
-| 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | building in worktree `onboarding-network-golive` (branch `network-agent-golive`) | 65b09cb |
-| 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | planned (89c88e6); builds on main after 07a and 06 merge | — |
-| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | planned (765c79a); builds after 07a (worktree) | — |
-| 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | building in worktree `onboarding-network-management` (branch `network-agent-scheduled`, from 9a6e890); Task 4 waits for 07a | — |
+| 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | built (7 tasks, reviews clean) in worktree `onboarding-network-golive`; merged into main at 59d3699; fix wave (5 fixes) running there | 2ebae71 |
+| 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | building on main: T1 done (11079df) | 11079df |
+| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | building in the golive worktree: T1–T2 done (6640678, b66ccc7; T1 is in main via the 07a merge) | b66ccc7 |
+| 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | building in worktree `onboarding-network-management` (branch `network-agent-scheduled`): T1–T3 done, main merged in (ae6f704), T4 running | ae6f704 |
 | 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | planned (60e2116); after 07b, 08a, 08b | — |
 | 09 | Step 8 Recover | — | todo | — |
 | 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
@@ -38,6 +38,7 @@ After 04b (and 05a T1–T2): 98 test files / 1,449 tests passing, build OK.
 After the 10a merge (05a built, 05b T1–T2): 105 test files / 1,616 tests passing, build OK.
 After 05b T4 (cdcce2e): 108 test files / 1,670 tests passing, build OK.
 After the 06 merge and its test fix (9a6e890): 112 test files / 1,779 tests passing, build OK.
+After the 07a merge (59d3699): 118 test files / 2,051 tests passing, tsc and build OK.
 
 ## Current phase
 
