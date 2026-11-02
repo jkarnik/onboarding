@@ -15,7 +15,7 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 03b | Step 3 Discover screen | `2026-10-31-network-agent-03b-discover-screen.md` | done (6 tasks + fix wave) | 69c55b5 |
 | 04a | Step 4 logic: device choices, exclusions, flow | `2026-10-31-network-agent-04a-review-logic.md` | done (4 tasks + fix wave) | 150d80d |
 | 04b | Step 4 screens + Devices page | `2026-10-31-network-agent-04b-review-screens.md` | done (7 tasks + fix wave) | 515004b |
-| 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | in progress (T1–T2 built) | da1f6ec |
+| 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | done (5 tasks + fix wave) | b8c34ce |
 | 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | in progress (T1–T2 built) | 1392d11 |
 | 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | in progress (worktree) | — |
 | 07 | Step 6 Go live | — | todo | — |
@@ -46,8 +46,8 @@ After the 10a merge (05a built, 05b T1–T2): 105 test files / 1,616 tests passi
 - Phase 04b (step 4 screens + Devices page) is done: plan 5f41f3b, tasks 53c95b5..c9cf7b1, fix
   wave 3fa00a5..515004b, every review and re-review clean; checked in the app.
 - Phase 10a (Integrations row + single catalog tile) was built in the worktree and merged (4b1bc2c).
-- Main checkout: phase 05a's fix wave (fix 1 done 0a3cf18; fixes 2–3 next), then phase 05b Tasks 3–4
-  (Tasks 1–2 done: a57e6d6, 1392d11). Ledgers in `.superpowers/sdd/<plan>/progress.md`.
+- Phase 05a (the profile editor) is done: tasks 8e2278c..c2767d3, fix wave 0a3cf18..b8c34ce.
+- Main checkout: phase 05b Tasks 3–4 (Tasks 1–2 done: a57e6d6, 1392d11). Ledgers in `.superpowers/sdd/<plan>/progress.md`.
 - Worktree `/Users/jkarnik/Code/onboarding-network-management`, branch `network-agent-unrecognized`
   (from 4b1bc2c): phase 06 Tasks 1–4; its Task 5 runs on the main branch after merging.
 
@@ -72,6 +72,8 @@ After the 10a merge (05a built, 05b T1–T2): 105 test files / 1,616 tests passi
 - 03b/T1–T6 — 39f0090, 8991464, 41ba8c4, 7542bcc, 00980c2, 40e30ca; fix wave 7b12c36..69c55b5 (re-reviews clean)
 - 04a/T1–T4 — ba9bbd9, 33b1411, 4e21d56, 1f020ec; fix wave 6e615d1..150d80d (re-reviews clean)
 - 04b/T1–T7 — 53c95b5, c8a8251, 0fdf89d, 164fa1a, 5088610, ef3cb18, c9cf7b1; fix wave 3fa00a5..515004b
+- 05a/T1–T5 — 8e2278c, da1f6ec, a9a60b1, 25067ee, c2767d3; fix wave 0a3cf18, a0151a3, b8c34ce
+- 10a/T1–T4 — b7f7c24, a077c2d, 7f31e1f, aeab8bc+b9582b7; fix wave 29bd0b1, 7e6d553; merged 4b1bc2c
 
 ## Rulings so far (decisions made without the user, with what each costs if wrong)
 
@@ -112,3 +114,5 @@ After the 10a merge (05a built, 05b T1–T2): 105 test files / 1,616 tests passi
   mounted and `?tab=` opens a tab (the editor's back link reopens Profiles) — a few lines each if wrong.
 - Phase 10 splits into 10a (row, tile, delete — done) and 10b (the setup summary behind Edit, after
   07–09); a profile with a non-60 s interval counts as Customized (spec §4).
+- The editor re-applies "Hide deprecated" and the search after a redraw (the selector dropped them —
+  one of the spec's rules to keep); custom metrics = metrics the start doesn't collect.
