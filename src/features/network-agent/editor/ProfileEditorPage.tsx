@@ -13,11 +13,13 @@ import type { EditorTarget, OidData } from '../logic/profileEditor'
 // public/profile-editor/editor.html, shown here full width in a frame under a top bar with a way
 // back. The two sides talk with messages, in both directions only between this page and the frame it
 // holds, at this origin, each message naming its sender in `source`:
-//   editor -> app  { source: 'snmp-profile-editor', type: 'ready' }, once, while its page loads;
+//   editor -> app  { source: 'snmp-profile-editor', type: 'ready' }, once for each page it loads;
 //   app -> editor  { source: 'network-agent', type: 'open', device, oidData, selection };
 //   editor -> app  { source: 'snmp-profile-editor', type: 'save', selection }, on "Save to your account".
-// The page fetches the profile's OID data, posts `open` when it has the data and the editor can hear
-// it, and on a save keeps the selection as a Customized profile and goes back with a notice.
+// `device` is { name, detail, sysObjectId }: the line the editor shows, and the sysObjectID it saves.
+// The page fetches the profile's OID data, posts `open` to each editor page that says it can hear,
+// once it has the data, and on a save keeps the selection as a Customized profile and goes back with
+// a notice. If only the frame reloads, its new page says ready again and is opened again, as the first.
 
 const EDITOR_PAGE = '/profile-editor/editor.html'
 const EDITOR_NAME = 'snmp-profile-editor'
@@ -77,18 +79,25 @@ function ProfileEditor({ profileId }: { profileId: string }) {
 }
 
 // The frame, and everything that has to happen before and after the editor in it is used. `data` is
-// the profile's OID data once fetched, `ready` is whether the editor can hear a message (it said so,
-// or its page has loaded, which is after its script has run and so the same) and `opened` is whether
-// the open message has been posted. `covered` is whether the line is still on the frame, which comes
-// off just after the message is posted (see below).
+// the profile's OID data once fetched. The frame holds one editor page at a time, and a reload of it
+// alone gives a new one, so the pages are counted: `pagesReady` is how many have said they can hear a
+// message (by their ready message or, if that was missed, by the frame loading, which is after their
+// script has run and so the same) and `pagesOpened` is how many the open message has been posted for.
+// A page waits for its open message while the two differ. `covered` is whether the line is on the
+// frame, which goes on with each new page and comes off just after the message is posted (see below).
 function EditorFrame({ target, back }: { target: EditorTarget; back: string }) {
   const navigate = useNavigate()
   const frame = useRef<HTMLIFrameElement>(null)
   const [data, setData] = useState<OidData | null>(null)
   const [failed, setFailed] = useState(false)
-  const [ready, setReady] = useState(false)
-  const [opened, setOpened] = useState(false)
+  const [pagesReady, setPagesReady] = useState(0)
+  const [pagesOpened, setPagesOpened] = useState(0)
   const [covered, setCovered] = useState(true)
+  // Whether the page in the frame has said ready, and its load has not come yet. The load that follows
+  // a ready is the same page loading, and a load with no ready before it is a page whose ready was missed.
+  const saidReady = useRef(false)
+  // The editor in the frame is open when the last page that said ready has been sent its message.
+  const opened = pagesReady > 0 && pagesReady === pagesOpened
 
   // Fetch the OID data of the profile. A file that cannot be had, or is not OID data, leaves the
   // line on the frame saying so.
@@ -112,27 +121,30 @@ function EditorFrame({ target, back }: { target: EditorTarget; back: string }) {
     }
   }, [target])
 
-  // Open the editor once, when it has the data to open with and can hear.
+  // Open the editor page that is waiting, once there is the data to open it with. Every page the
+  // frame shows is opened with the same target, the one this page worked out when it opened. Pages
+  // that said ready before the data came are one to open, the last, which is the one in the frame now.
   useEffect(() => {
     const win = frame.current?.contentWindow
-    if (data === null || !ready || opened || !win) return
+    if (data === null || pagesReady === pagesOpened || !win) return
     const open = { source: APP_NAME, type: 'open', device: target.device, oidData: data, selection: target.selection }
     win.postMessage(open, window.location.origin)
-    setOpened(true)
-  }, [data, ready, opened, target])
+    setPagesOpened(pagesReady)
+  }, [data, pagesReady, pagesOpened, target])
 
   // Take the line off the frame one task after the message is posted, not in the same one. The
   // editor builds its page when the message reaches it, in a task that is queued already, and for
   // the Ruckus data that takes a few hundred milliseconds. With the line off at once, the frame
   // could be seen as the empty page it still is until the editor has had its turn.
   useEffect(() => {
-    if (!opened) return
+    if (pagesOpened === 0) return
     const timer = setTimeout(() => setCovered(false), 0)
     return () => clearTimeout(timer)
-  }, [opened])
+  }, [pagesOpened])
 
   // Hear the editor. A message counts only from the window of this frame, from this origin, and
-  // naming the editor as its sender. A save counts only once the editor has been opened, and only
+  // naming the editor as its sender. Every ready is a page to open, and puts the line back on the
+  // frame while the page is empty. A save counts only once the editor has been opened, and only
   // with a selection that fits: the Customized profile it makes is kept, then the page goes back.
   useEffect(() => {
     function hear(event: MessageEvent) {
@@ -141,7 +153,9 @@ function EditorFrame({ target, back }: { target: EditorTarget; back: string }) {
       const message: unknown = event.data
       if (!isRecord(message) || message.source !== EDITOR_NAME) return
       if (message.type === 'ready') {
-        setReady(true)
+        saidReady.current = true
+        setPagesReady((n) => n + 1)
+        setCovered(true)
         return
       }
       if (message.type !== 'save' || !opened || data === null) return
@@ -155,15 +169,20 @@ function EditorFrame({ target, back }: { target: EditorTarget; back: string }) {
     return () => window.removeEventListener('message', hear)
   }, [data, opened, target, back, navigate])
 
+  // The frame has loaded a page. When that page has said ready, this is the same page and it has been
+  // dealt with. When it has not, its ready came before this page was listening, and the load says it.
+  function loaded() {
+    if (saidReady.current) {
+      saidReady.current = false
+      return
+    }
+    setPagesReady((n) => n + 1)
+    setCovered(true)
+  }
+
   return (
     <div style={FRAME_AREA}>
-      <iframe
-        ref={frame}
-        title="SNMP profile editor"
-        src={EDITOR_PAGE}
-        style={FRAME}
-        onLoad={() => setReady(true)}
-      />
+      <iframe ref={frame} title="SNMP profile editor" src={EDITOR_PAGE} style={FRAME} onLoad={loaded} />
       {covered && (
         <div style={COVER}>
           {failed ? <p role="alert">{NOT_LOADED}</p> : <p role="status">{loadingLine(target)}</p>}

@@ -39,44 +39,56 @@ const isMetricByData = (oid: Record<string, unknown>) =>
 const profileOf = (oid: Record<string, unknown>) =>
   typeof oid.extends_profile === 'string' && oid.extends_profile !== '' ? oid.extends_profile : '(unknown)'
 
-// What the Profiles table says about a Customized profile, worked out from the data the editor was
-// opened with and the selection it saved. `metrics` is every metric the profile collects: the
-// selected device OIDs whose role is `metric`, plus every `metric` OID of the base profiles that are
-// in `extends`. `customMetrics` is how many of the selected device metrics the data did not pick
-// itself (`auto_selected`), which are the ones the customer added. The editor opens a selection
-// again as this does: a device OID counts only if the data has it, an OID that is saved twice counts
-// once, with its last record, and a role that is neither `metric` nor `metric_tag` is the one the
-// data suggests.
-export function selectionCounts(
-  oidData: OidData,
-  selection: SavedSelection,
-): { metrics: number; customMetrics: number } {
-  const profiles = new Set(selection.extends)
-  const deviceOids = new Map<string, Record<string, unknown>>()
-  let metrics = 0
-  for (const section of oidData) {
-    for (const oid of section.oids) {
-      if (isBaseOid(oid)) {
-        if (isMetricByData(oid) && profiles.has(profileOf(oid))) metrics++
-      } else if (typeof oid.oid === 'string' && !deviceOids.has(oid.oid)) {
-        deviceOids.set(oid.oid, oid)
-      }
-    }
-  }
+// Whether a device OID that a selection gives `role` is a metric. A role that is neither `metric` nor
+// `metric_tag` is the one the data suggests, as the editor takes it when it opens a selection.
+const isMetricAs = (role: unknown, oid: Record<string, unknown>) =>
+  role === 'metric' || (role !== 'metric_tag' && isMetricByData(oid))
 
+// The metrics a selection collects, each under a name that is the same in any selection of the same
+// data: a device OID under its `oid`, and a metric of a base profile under where the data lists it.
+// A device OID counts only if the data has it, and once however often the selection saves it (the last
+// record of it gives its role, and the first row of it in the data is the one that is read). Every
+// metric of a base profile counts when the profile is in `extends`.
+function metricsCollected(oidData: OidData, selection: SavedSelection): Set<string> {
+  const profiles = new Set(selection.extends)
   const roles = new Map<string, unknown>()
   for (const saved of selection.selected_oids) {
     if (typeof saved.oid === 'string') roles.set(saved.oid, saved.role)
   }
+  const collected = new Set<string>()
+  const seen = new Set<string>()
+  oidData.forEach((section, s) => {
+    section.oids.forEach((oid, i) => {
+      if (isBaseOid(oid)) {
+        if (isMetricByData(oid) && profiles.has(profileOf(oid))) collected.add(`base ${s}:${i}`)
+      } else if (typeof oid.oid === 'string' && !seen.has(oid.oid)) {
+        seen.add(oid.oid)
+        if (roles.has(oid.oid) && isMetricAs(roles.get(oid.oid), oid)) collected.add(`device ${oid.oid}`)
+      }
+    })
+  })
+  return collected
+}
+
+// What the Profiles table says about a Customized profile, worked out from the data the editor was
+// opened with and the selection it saved. `metrics` is every metric the profile collects: the
+// selected device OIDs whose role is `metric`, plus every `metric` OID of the base profiles that are
+// in `extends`. `customMetrics` is how many of those the customer added, which are the ones the
+// profile as it ships does not collect. A profile as it ships is the data's own start
+// (startSelectionOf), so these are a device OID the data does not pick, or picks as a tag, that the
+// customer made a metric, and the metrics of a base profile the data offers and does not apply.
+// Taking something out of the start takes it out of `metrics` and adds nothing to `customMetrics`.
+export function selectionCounts(
+  oidData: OidData,
+  selection: SavedSelection,
+): { metrics: number; customMetrics: number } {
+  const collected = metricsCollected(oidData, selection)
+  const started = metricsCollected(oidData, startSelectionOf(oidData))
   let customMetrics = 0
-  for (const [oid, role] of roles) {
-    const row = deviceOids.get(oid)
-    if (row === undefined) continue
-    if (role === 'metric_tag' || (role !== 'metric' && !isMetricByData(row))) continue
-    metrics++
-    if (row.auto_selected !== true) customMetrics++
+  for (const metric of collected) {
+    if (!started.has(metric)) customMetrics++
   }
-  return { metrics, customMetrics }
+  return { metrics: collected.size, customMetrics }
 }
 
 // The selection the editor starts from when a profile has none saved, which is the data's own: the
@@ -113,12 +125,14 @@ export function startSelectionOf(oidData: OidData): SavedSelection {
 // What the editor page needs to open one profile. `dataFile` is the OID data file to fetch, `device`
 // is the device line of the editor (its name, and the detail after it: the sysObjectID of a draft
 // or the walk a standard profile is drawn from) and `selection` is the profile's Customized
-// selection, or null to start from the data's own: its picks and its applied base profiles.
+// selection, or null to start from the data's own: its picks and its applied base profiles. The
+// device also names its `sysObjectId` on its own, which the editor puts in the selection it saves: a
+// draft's OID, and "" for a standard profile, which is drawn from a walk and has none.
 export interface EditorTarget {
   profileId: string
   name: string
   dataFile: string
-  device: { name: string; detail: string }
+  device: { name: string; detail: string; sysObjectId: string }
   selection: SavedSelection | null
 }
 
@@ -150,6 +164,7 @@ function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTar
     device: {
       name: `${profile.vendor} ${profile.model}`,
       detail: `walk from ${source.hostname} (${source.ip})`,
+      sysObjectId: '',
     },
   }
 }
@@ -163,7 +178,11 @@ function draftTarget(profileId: string): Omit<EditorTarget, 'selection'> | null 
     profileId,
     name: model.draftName,
     dataFile: `${DATA_DIR}/${model.id}.json`,
-    device: { name: `${model.vendor} ${model.model}`, detail: `sysObjectID: ${model.sysObjectId}` },
+    device: {
+      name: `${model.vendor} ${model.model}`,
+      detail: `sysObjectID: ${model.sysObjectId}`,
+      sysObjectId: model.sysObjectId,
+    },
   }
 }
 
@@ -239,11 +258,37 @@ export function resetToStandard(s: NetworkAgentState, profileId: string): Networ
 
 const PROFILES_PATH = '/network-agent/profiles'
 
+// The most times an address is decoded to see what is inside it. A legitimate address changes once at
+// most, and an address that still changes after this many is not one.
+const MAX_DECODES = 4
+
+// Whether the path of an address has a `..` segment, which would climb out of the Network Agent's
+// pages. It is read as the browser reads it: tabs and line breaks are dropped, a backslash is a slash,
+// `%2e` is a dot in any case, and the query and the hash are not the path. What is coded twice
+// (`%252e`) is decoded again. An address that cannot be decoded cannot be read, so it counts as
+// climbing.
+function climbsOut(address: string): boolean {
+  let path = address.replace(/[\t\n\r]/g, '').split(/[?#]/, 1)[0]
+  for (let decodes = 0; decodes <= MAX_DECODES; decodes++) {
+    if (path.split(/[/\\]/).includes('..')) return true
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(path)
+    } catch {
+      return true
+    }
+    if (decoded === path) return false
+    path = decoded
+  }
+  return true
+}
+
 // Where "Back to profiles" leads: the page the editor was opened from, when it was given and is a
 // page of the Network Agent (the query of the address is part of it, so a tab reopens), else
-// Profiles. An address outside the Network Agent is never followed.
+// Profiles. An address outside the Network Agent is never followed, nor one that climbs out of it
+// with a `..` segment, written plainly or coded.
 export function backPathFrom(back: string | null): string {
-  return back !== null && back.startsWith('/network-agent/') ? back : PROFILES_PATH
+  return back !== null && back.startsWith('/network-agent/') && !climbsOut(back) ? back : PROFILES_PATH
 }
 
 // What the frame says until the editor has been opened. A standard profile is drawn from an SNMP

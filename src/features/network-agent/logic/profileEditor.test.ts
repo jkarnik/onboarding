@@ -10,7 +10,7 @@ import { fillSampleMonitor } from './monitor'
 import type { OidData } from './profileEditor'
 import {
   backPathFrom, editorTargetFor, isProfileId, loadingLine, resetToStandard, saveCustomizedProfile,
-  selectionCounts,
+  selectionCounts, startSelectionOf,
 } from './profileEditor'
 import { startSetup } from './setup'
 
@@ -61,7 +61,8 @@ test("opens the Ruckus profile from the file's start", () => {
     profileId: 'ruckus-icx',
     name: 'Ruckus ICX switches',
     dataFile: RUCKUS_FILE,
-    device: { name: 'RUCKUS ICX 7150-48P', detail: `walk from ${first.hostname} (${first.ip})` },
+    // A walk is not of a model, so it has no sysObjectID of its own to send.
+    device: { name: 'RUCKUS ICX 7150-48P', detail: `walk from ${first.hostname} (${first.ip})`, sysObjectId: '' },
     selection: null,
   })
   expect(first.hostname).toMatch(/^[A-Z0-9-]+$/)
@@ -73,6 +74,7 @@ test('walks from a Ruckus switch of the inventory before discovery has found one
 
   expect(target?.device.name).toBe('RUCKUS ICX 7150-48P')
   expect(target?.device.detail).toMatch(/^walk from [A-Z0-9-]+ \(\d+\.\d+\.\d+\.\d+\)$/)
+  expect(target?.device.sysObjectId).toBe('')
 })
 
 test('reopens a Customized profile', () => {
@@ -92,13 +94,18 @@ test('opens each draft with its sysObjectID', () => {
       profileId: model.id,
       name: model.draftName,
       dataFile: `/profile-editor/oid-data/${model.id}.json`,
-      device: { name: `${model.vendor} ${model.model}`, detail: `sysObjectID: ${model.sysObjectId}` },
+      device: {
+        name: `${model.vendor} ${model.model}`,
+        detail: `sysObjectID: ${model.sysObjectId}`,
+        sysObjectId: model.sysObjectId,
+      },
       selection: null,
     })
   }
   expect(editorTargetFor(initialState(), 'northlink-lte-200')?.device).toEqual({
     name: 'Northlink LTE-200',
     detail: 'sysObjectID: 1.3.6.1.4.1.65001.1.200',
+    sysObjectId: '1.3.6.1.4.1.65001.1.200',
   })
 })
 
@@ -194,6 +201,9 @@ const recordOf = (oid: DataOid) => ({ oid: oid.oid, name: oid.name, role: oid.su
 const profilesOf = (data: OidData, origin: string): string[] => [
   ...new Set(allOids(data).filter((oid) => oid.origin === origin).map((oid) => String(oid.extends_profile))),
 ]
+// How many metrics a base profile holds in the data.
+const metricsOf = (data: OidData, profile: string): number =>
+  allOids(data).filter((oid) => oid.extends_profile === profile && oid.suggested_role === 'metric').length
 // The Ruckus data's own start: the 41 OIDs it picks and the six base profiles it applies.
 const startOf = (data: OidData): SavedSelection =>
   selectionOf({
@@ -247,19 +257,130 @@ test('counts what the real editor saves', async () => {
   expect(selectionCounts(readData(dataFile), saved)).toEqual({ metrics: 114, customMetrics: 4 })
 })
 
+// The real editor, opened on the LTE data, with one of its picked tags converted to a metric.
+test('counts a tag converted in the real editor as a metric the customer added', async () => {
+  const dataFile = 'northlink-lte-200.json'
+  const editor = await openEditor({
+    dataFile,
+    device: { name: 'Northlink LTE-200', detail: 'sysObjectID: 1.3.6.1.4.1.65001.1.200' },
+  })
+  const items = [...editor.document.querySelectorAll('#selected-list .sel-item')]
+  const band = items.find((item) => item.querySelector('.sel-item-info div')?.textContent === 'nlModemBand')
+  band?.querySelector<HTMLElement>('.move-btn')?.click()
+  editor.document.querySelector<HTMLElement>('#sel-footer .primary')?.click()
+  await settle()
+  const saved = normalizeSelection(editor.messages.find((message) => message.type === 'save')?.selection)
+
+  if (saved === null) throw new Error('The editor saved a selection the app cannot keep')
+  expect(saved.selected_oids).toHaveLength(27)
+  expect(saved.sys_object_id).toBe('1.3.6.1.4.1.65001.1.200')
+  expect(selectionCounts(readData(dataFile), saved)).toEqual({ metrics: 36, customMetrics: 1 })
+})
+
 test('counts the metrics of the base profiles in extends, and of no others', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
   const start = startOf(data)
-  const metricsOf = (profile: string) =>
-    allOids(data).filter((oid) => oid.extends_profile === profile && oid.suggested_role === 'metric').length
   const [available] = profilesOf(data, 'extends_available')
 
+  // Taking the applied profiles out takes their metrics out, and adds none by hand.
   expect(selectionCounts(data, { ...start, extends: [] })).toEqual({ metrics: 23, customMetrics: 0 })
-  expect(metricsOf(available)).toBeGreaterThan(0)
+  expect(metricsOf(data, available)).toBeGreaterThan(0)
   // A profile the customer adds counts with its metrics, and one the data does not have counts for none.
   expect(selectionCounts(data, { ...start, extends: [...start.extends, available] }).metrics)
-    .toBe(110 + metricsOf(available))
-  expect(selectionCounts(data, { ...start, extends: [...start.extends, 'nope.yml'] }).metrics).toBe(110)
+    .toBe(110 + metricsOf(data, available))
+  expect(selectionCounts(data, { ...start, extends: [...start.extends, 'nope.yml'] }))
+    .toEqual({ metrics: 110, customMetrics: 0 })
+})
+
+// A base profile the customer ticks from the ones the data offers is added by hand, with all its metrics.
+test('counts the metrics of an available base profile in both counts, as added by hand', () => {
+  const data = readData('ruckus-icx-8200-48pf.json')
+  const start = startOf(data)
+  const counters = deviceOids(data).filter((oid) => IF_MIB_COUNTERS.includes(String(oid.name)))
+  const available = profilesOf(data, 'extends_available')
+  const withCounters = (selection: SavedSelection) =>
+    ({ ...selection, selected_oids: [...selection.selected_oids, ...counters.map(recordOf)] })
+
+  // The five profiles the data offers and does not apply hold 9, 2, 14, 8 and 6 metrics.
+  expect(available.map((profile) => metricsOf(data, profile)).sort((a, b) => a - b)).toEqual([2, 6, 8, 9, 14])
+  for (const profile of available) {
+    const added = metricsOf(data, profile)
+    const selection = { ...start, extends: [...start.extends, profile] }
+
+    expect(selectionCounts(data, selection)).toEqual({ metrics: 110 + added, customMetrics: added })
+    // With the four counters of the demo as well.
+    expect(selectionCounts(data, withCounters(selection)))
+      .toEqual({ metrics: 114 + added, customMetrics: 4 + added })
+  }
+  // All five at once: 39 more metrics.
+  expect(selectionCounts(data, { ...start, extends: [...start.extends, ...available] }))
+    .toEqual({ metrics: 149, customMetrics: 39 })
+})
+
+// The LTE data picks its three unlocked OIDs as tags. Converting one to a metric adds a metric that
+// the data did not pick as one, which is the customer's.
+test('counts a picked tag the customer converts to a metric as added by hand', () => {
+  const data = readData('northlink-lte-200.json')
+  const start = startOf(data)
+  const tags = deviceOids(data).filter((oid) => oid.locked !== true)
+  const convert = (selection: SavedSelection, names: string[]): SavedSelection => ({
+    ...selection,
+    selected_oids: selection.selected_oids.map((record) =>
+      names.includes(String(record.name)) ? { ...record, role: 'metric' } : record),
+  })
+
+  // The three are picked tags, and the start is 21 metrics of the data and 14 of the base profiles.
+  expect(tags.map((oid) => [oid.suggested_role, oid.auto_selected])).toEqual(Array(3).fill(['metric_tag', true]))
+  expect(selectionCounts(data, start)).toEqual({ metrics: 35, customMetrics: 0 })
+  expect(selectionCounts(data, convert(start, [String(tags[0].name)]))).toEqual({ metrics: 36, customMetrics: 1 })
+  expect(selectionCounts(data, convert(start, tags.map((oid) => String(oid.name)))))
+    .toEqual({ metrics: 38, customMetrics: 3 })
+})
+
+// Custom is what the selection collects as a metric and the start of the data does not.
+test('counts as added by hand the metrics the selection collects and the start does not', () => {
+  const data: OidData = [
+    { mib: 'M', group: 'g', oids: [
+      { name: 'a', oid: '1.1', suggested_role: 'metric', auto_selected: true }, // picked metric
+      { name: 'b', oid: '1.2', suggested_role: 'metric' },
+      { name: 'c', oid: '1.3', suggested_role: 'metric_tag', auto_selected: true }, // picked tag
+      { name: 'd', oid: '1.4', suggested_role: 'metric_tag' },
+      { name: 'p', oid: '2.1', suggested_role: 'metric', origin: 'extends', extends_profile: 'p.yml' },
+      { name: 'q', oid: '3.1', suggested_role: 'metric', origin: 'extends_available', extends_profile: 'q.yml' },
+      { name: 'r', oid: '3.2', suggested_role: 'metric', origin: 'extends_available', extends_profile: 'q.yml' },
+    ] },
+  ]
+  const start = startSelectionOf(data)
+  // What the start picks is a as a metric and c as a tag. A selection picks (oid, role) pairs.
+  const picked: Array<[string, string]> = [['1.1', 'metric'], ['1.3', 'metric_tag']]
+  const picks = (...pairs: Array<[string, string]>) =>
+    ({ selected_oids: pairs.map(([oid, role]) => ({ oid, role, selected: true })) })
+  const cases: Array<[string, Partial<SavedSelection>, number, number]> = [
+    // [what the customer did, the selection, the metrics it collects, the ones the customer added]
+    ['nothing: the start is a and p', {}, 2, 0],
+    ['added a metric the data left out', picks(...picked, ['1.2', 'metric']), 3, 1],
+    ['made a tag the data left out a metric', picks(...picked, ['1.4', 'metric']), 3, 1],
+    ['made the tag the data picked a metric', picks(['1.1', 'metric'], ['1.3', 'metric']), 3, 1],
+    ['added the offered base profile: both its metrics', { extends: ['p.yml', 'q.yml'] }, 4, 2],
+    ['swapped the applied base profile for the offered one', { extends: ['q.yml'] }, 3, 2],
+    ['took the picked metric out', picks(['1.3', 'metric_tag']), 1, 0],
+    ['made the picked metric a tag', picks(['1.1', 'metric_tag'], ['1.3', 'metric_tag']), 1, 0],
+    ['took the applied base profile out', { extends: [] }, 1, 0],
+    [
+      'all of the additions at once',
+      {
+        ...picks(['1.1', 'metric'], ['1.2', 'metric'], ['1.3', 'metric'], ['1.4', 'metric']),
+        extends: ['p.yml', 'q.yml'],
+      },
+      7,
+      5,
+    ],
+  ]
+
+  expect(start.selected_oids.map(({ oid, role }) => [oid, role])).toEqual(picked)
+  for (const [what, more, metrics, customMetrics] of cases) {
+    expect(selectionCounts(data, { ...start, ...more }), what).toEqual({ metrics, customMetrics })
+  }
 })
 
 test('counts a pick by the role the selection gives it, once, and only when the data has it', () => {
@@ -333,6 +454,38 @@ test('the way back is the page it was asked for inside the Network Agent, else P
   for (const outside of ['/', '/network-agent', '/other', 'network-agent/devices', '//network-agent/x',
     'https://example.com/network-agent/', 'javascript:alert(1)', ' /network-agent/devices']) {
     expect(backPathFrom(outside)).toBe(profiles)
+  }
+})
+
+// A `..` segment climbs out of /network-agent/ to a page of the app that is not the Network Agent's.
+// The browser takes `%2e%2e`, `.%2e` and `%2e.` in any case for it, a backslash for a slash, and
+// forgets tabs and line breaks, so the address is read the way the browser reads it.
+test('the way back is never a climb out of the Network Agent with a dot segment', () => {
+  const profiles = '/network-agent/profiles'
+  const climbs = [
+    '/network-agent/../integrations',
+    '/network-agent/profiles/../../integrations',
+    '/network-agent/profiles/..',
+    '/network-agent/%2e%2e/integrations',
+    '/network-agent/%2E%2E/integrations',
+    '/network-agent/.%2e/integrations',
+    '/network-agent/%2e./integrations',
+    '/network-agent/%252e%252e/integrations', // coded twice
+    '/network-agent/..\\integrations',
+    '/network-agent/%2e%2e%5cintegrations',
+    '/network-agent/..%2fintegrations',
+    '/network-agent/.\t./integrations',
+    '/network-agent/%2e%2e?tab=profiles',
+    '/network-agent/%2e%2e#top',
+  ]
+  // A code that is not one cannot be read, so the address is not followed.
+  const unreadable = ['/network-agent/%zz', '/network-agent/100%', '/network-agent/%e0%a4%a']
+
+  for (const address of [...climbs, ...unreadable]) expect(backPathFrom(address), address).toBe(profiles)
+  // Dots that make no dot segment, and a query or hash that mentions them, are fine.
+  for (const fine of ['/network-agent/devices/a..b', '/network-agent/.hidden', '/network-agent/v1.2/devices',
+    '/network-agent/devices?next=../x', '/network-agent/devices?q=%2e%2e#a/../b', '/network-agent/devices/%41']) {
+    expect(backPathFrom(fine), fine).toBe(fine)
   }
 })
 

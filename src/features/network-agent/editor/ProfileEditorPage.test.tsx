@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
+import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -16,9 +17,25 @@ beforeEach(() => {
   localStorage.clear()
   updateState((s) => skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(s))))))
 })
+
+// What a test puts into the document itself, which the render's cleanup does not know of.
+const added: HTMLElement[] = []
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  added.splice(0).forEach((element) => element.remove())
+})
+
+// A window that is not the editor's, in a frame of its own in the document until the test ends.
+function strangerWindow(): Window | null {
+  const stranger = document.body.appendChild(document.createElement('iframe'))
+  added.push(stranger)
+  return stranger.contentWindow
+}
+
+// No test leaves a frame in the document for a later one to find.
+afterAll(() => {
+  expect(document.querySelectorAll('iframe')).toHaveLength(0)
 })
 
 // A small stand-in for an OID data file: two device OIDs, one of them picked by the data, and one
@@ -143,6 +160,26 @@ test('links back to the page it was asked to, when that is inside the Network Ag
   expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
 })
 
+// A dot segment would take the customer out of the Network Agent's pages, because the browser and the
+// router both resolve `..` and its percent-coded forms. The address is not followed, for the link
+// or for the way back after a save.
+const CLIMBING: Array<[string, string]> = [
+  ['dots', '?back=/network-agent/../integrations'],
+  ['dots written %2e', '?back=/network-agent/%2e%2e/integrations'],
+  ['dots in an encoded value', `?back=${encodeURIComponent('/network-agent/../integrations')}`],
+  ['%2E dots in an encoded value', `?back=${encodeURIComponent('/network-agent/%2E%2E/integrations')}`],
+  ['%2e dots, coded again', '?back=/network-agent/%252e%252e/integrations'],
+]
+
+test.each(CLIMBING)('goes back to Profiles when asked to climb out of the Network Agent: %s', async (_what, query) => {
+  const post = await openedAt(`/network-agent/profiles/ruckus-icx/edit${query}`)
+
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
+  fromEditor(saveMessage())
+  expect(landing()).toBe('/network-agent/profiles {"notice":"Saved to your account"}')
+})
+
 test('covers the frame with what it is waiting for until the editor is opened', async () => {
   answerWith(DATA)
   const { unmount } = renderAt('/network-agent/profiles/ruckus-icx/edit')
@@ -176,16 +213,56 @@ test('opens the editor once it is ready', async () => {
     { source: 'network-agent', type: 'open', device: target?.device, oidData: DATA, selection: null },
     window.location.origin,
   )
+  // A standard profile is drawn from a walk and not from a model, so it names no sysObjectID.
+  expect(post.mock.calls[0][0]).toMatchObject({ device: { name: 'RUCKUS ICX 7150-48P', sysObjectId: '' } })
   // The line stays on the frame through the task that queues the message: the editor builds its page
   // when it gets it, and the frame must not be seen empty meanwhile. It comes off in the next task.
   expect(screen.getByRole('status')).toBeInTheDocument()
   await settle()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  // A second ready, or the frame loading after it, does not open it again.
-  fromEditor(READY)
+  // The frame loading after its page said ready is that same page, which is not opened twice.
   fireEvent.load(frame())
   await settle()
   expect(post).toHaveBeenCalledTimes(1)
+})
+
+// When only the frame reloads, its page is a new one, empty until it is opened. It says ready again,
+// and the app stays as it was, so the page is opened again with what it was opened with the first time.
+test('opens the editor again each time its page says it is ready', async () => {
+  const post = await openedAt('/network-agent/profiles/ruckus-icx/edit')
+  await settle()
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+  fromEditor(READY)
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(post.mock.calls[1]).toEqual(post.mock.calls[0])
+  // The new page is covered until it has been opened, as the first was.
+  expect(screen.getByRole('status')).toBeInTheDocument()
+  fireEvent.load(frame()) // the same page, loaded
+  await settle()
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+  // Again; and a frame that loads with no ready heard before it is a new page too.
+  fromEditor(READY)
+  fireEvent.load(frame())
+  expect(post).toHaveBeenCalledTimes(3)
+  fireEvent.load(frame())
+  expect(post).toHaveBeenCalledTimes(4)
+  await settle()
+  for (const call of post.mock.calls) expect(call).toEqual(post.mock.calls[0])
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('opens the editor with the target it was opened with, whatever the saved state has become', async () => {
+  const post = await openedAt('/network-agent/profiles/ruckus-icx/edit')
+  updateState((s) => saveCustomizedProfile(s, 'ruckus-icx', { selection: { ...SELECTION, extends: [] }, ...COUNTS }))
+
+  fromEditor(READY)
+
+  expect(post).toHaveBeenCalledTimes(2)
+  expect(post.mock.calls[1][0]).toMatchObject({ type: 'open', selection: null })
 })
 
 test('waits for the data when the editor is ready first', async () => {
@@ -202,6 +279,20 @@ test('waits for the data when the editor is ready first', async () => {
   await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
   expect(post.mock.calls[0][0]).toMatchObject({ type: 'open', oidData: DATA })
   await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+})
+
+test('opens the page that is there once the data arrives, whatever it said before', async () => {
+  const { arrive } = answerLater()
+  renderAt('/network-agent/profiles/ruckus-icx/edit')
+  const post = framePosts()
+  fromEditor(READY)
+  fromEditor(READY) // the frame reloaded while the data was on its way
+  fireEvent.load(frame())
+
+  arrive()
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+  await settle()
+  expect(post).toHaveBeenCalledTimes(1)
 })
 
 test('takes the frame loading as ready, for a ready that came before the page was listening', async () => {
@@ -231,13 +322,26 @@ test('opens a draft with its data file and its sysObjectID', async () => {
     {
       source: 'network-agent',
       type: 'open',
-      device: { name: 'Northlink LTE-200', detail: 'sysObjectID: 1.3.6.1.4.1.65001.1.200' },
+      device: {
+        name: 'Northlink LTE-200',
+        detail: 'sysObjectID: 1.3.6.1.4.1.65001.1.200',
+        sysObjectId: '1.3.6.1.4.1.65001.1.200',
+      },
       oidData: DATA,
       selection: null,
     },
     window.location.origin,
   )
 })
+
+test.each(DRAFT_MODELS.map(({ id, sysObjectId }) => [id, sysObjectId]))(
+  'sends the sysObjectID of the draft %s as a field of its own', async (id, sysObjectId) => {
+    const post = await openedAt(`/network-agent/profiles/${id}/edit`)
+
+    expect(sysObjectId).toMatch(/^\d+(\.\d+)+$/)
+    expect(post.mock.calls[0][0]).toMatchObject({ device: { sysObjectId } })
+  },
+)
 
 test('reopens from the Customized profile with its saved selection', async () => {
   answerWith(DATA)
@@ -298,7 +402,7 @@ test('ignores messages from elsewhere', async () => {
   renderAt('/network-agent/profiles/ruckus-icx/edit')
   const post = framePosts()
   await settle()
-  const stranger = document.body.appendChild(document.createElement('iframe')).contentWindow
+  const stranger = strangerWindow()
 
   // None of these is the editor saying it is ready: another window, none, another origin, a
   // different source or something that is not a message of ours.
