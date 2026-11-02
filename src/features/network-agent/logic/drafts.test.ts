@@ -381,12 +381,38 @@ test('nextMergeable is the first model that is monitoring and has not merged, in
   expect(nextMergeable(ticks(scanOf('10.64.21.14'), 11))).toBeNull() // the draft is not done yet
 
   // The PDU alone is monitoring, then the LTE router too: the LTE router comes first in the catalog.
-  const pduOnly = withProgress(initialState(), PDU, progress('monitoring'))
+  // The sample scan has run to its end, so it has found a device of every model.
+  const scanned = skipDiscovery(startedSample())
+  const pduOnly = withProgress(scanned, PDU, progress('monitoring'))
   expect(nextMergeable(pduOnly)).toBe(PDU)
   const lteAndPdu = withProgress(pduOnly, LTE, progress('monitoring'))
   expect(nextMergeable(lteAndPdu)).toBe(LTE)
   // A model that has merged is skipped, and so the next one is offered.
   expect(nextMergeable(mergeDraftPr(lteAndPdu, LTE))).toBe(PDU)
+})
+
+test('the Demo merges only models the current scan found', () => {
+  // The full sample scan has run to its end, and then long enough for every draft to be monitoring.
+  const full = ticks(skipDiscovery(startedSample()), 9)
+  expect(stagesOf(full)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+
+  // A narrower re-scan of 10.10.0.0/16 has run to its end. It leaves the drafts as they were, but the
+  // devices it found are of one new model only, so step 5 shows one card.
+  const rescan = skipDiscovery(startDiscovery(setTargetsText(full, '10.10.0.0/16')))
+  expect(rescan.discovery.status).toBe('done')
+  expect(rescan.drafts).toBe(full.drafts)
+  expect(newDeviceTypes(rescan).map((m) => m.id)).toEqual([PDU])
+
+  // The Demo offers that model, and then nothing is left to merge, although the other two are still
+  // monitoring and unmerged: this scan found no device of them, so they have no card to show a merge.
+  expect(nextMergeable(rescan)).toBe(PDU)
+  const merged = mergeDraftPr(rescan, PDU)
+  expect(isMerged(merged.drafts[PDU])).toBe(true)
+  expect(nextMergeable(merged)).toBeNull()
+  for (const id of [RUCKUS, LTE]) {
+    expect(merged.drafts[id].stage).toBe('monitoring')
+    expect(isMerged(merged.drafts[id])).toBe(false)
+  }
 })
 
 test('merging the next model again and again takes the three models in order, then none is left', () => {

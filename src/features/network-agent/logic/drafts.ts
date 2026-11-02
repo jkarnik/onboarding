@@ -85,19 +85,24 @@ export { isMerged }
 // The pull request of a model's draft merges, and the draft is a standard profile from then on
 // (simulated by the Demo menu). Its pull request is open only once the model is monitoring, so a model
 // at any earlier stage has none to merge, and one that has merged has no pull request left to merge:
-// the state comes back as it is in both cases. Everything else about the model is kept.
+// the state comes back as it is in both cases. Everything else about the model is kept. What the
+// current scan found is not asked here: the Demo menu chooses the model with `nextMergeable`, which
+// leaves alone a model the current scan has not found, as that model has no card on step 5.
 export function mergeDraftPr(s: NetworkAgentState, modelId: DraftModelId): NetworkAgentState {
   const progress = s.drafts[modelId]
-  if (progress.stage !== 'monitoring' || progress.merged) return s
+  if (progress.stage !== 'monitoring' || isMerged(progress)) return s
   return { ...s, drafts: { ...s.drafts, [modelId]: { ...progress, merged: true } } }
 }
 
-// The model whose pull request the Demo menu merges next: the first model, in the order of
-// DRAFT_MODELS, that is monitoring and has not merged. Null when there is none.
+// The model whose pull request the Demo menu merges next: the first of the models the current scan has
+// found a device of (see newDeviceTypes), in the order of DRAFT_MODELS, that is monitoring and has not
+// merged. A model the current scan has not found has no card on step 5, even when an earlier scan left
+// it monitoring, so merging it would change nothing on the screen and the Demo leaves it alone. Null
+// when there is none.
 export function nextMergeable(s: NetworkAgentState): DraftModelId | null {
-  const next = DRAFT_MODELS.find(({ id }) => {
-    const { stage, merged } = s.drafts[id]
-    return stage === 'monitoring' && !merged
+  const next = newDeviceTypes(s).find(({ id }) => {
+    const progress = s.drafts[id]
+    return progress.stage === 'monitoring' && !isMerged(progress)
   })
   return next === undefined ? null : next.id
 }
