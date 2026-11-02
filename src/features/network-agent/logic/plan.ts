@@ -18,15 +18,17 @@ export interface PlanUnit {
   // The range, like "10.64.0.0/22".
   cidr: string
   // What sits there: "HQ", "data center", "15 stores" ("1 store" for one), or "other" for devices
-  // outside every range the plan knows. A part of a halved range keeps the label of the whole.
+  // outside every range the plan knows. A part of a halved range is labelled by what is in the part.
+  // That is the same as the whole for the HQ, a data center and the rest, but a block of stores is
+  // counted again for each part, so the /23 cut from a block of 15 stores says "8 stores".
   label: string
   // How many monitored devices are in the range, and what they load together.
   devices: number
   load: number
   // Null for a range kept whole. For a part of a range that was too big for one collector and was
-  // halved: the range it was cut from, and which part this is of how many, counting from 1 in
-  // address order ("part 1 of 2: too big for one collector").
-  split: { from: string; part: number; of: number } | null
+  // halved: the range it was cut from and what sits in the whole of it ("15 stores"), and which part
+  // this is of how many, counting from 1 in address order ("part 1 of 2: too big for one collector").
+  split: { from: string; part: number; of: number; label: string } | null
 }
 
 // A range of addresses as numbers: its first address, and the bits its network takes (the 22 in
@@ -107,9 +109,9 @@ function loadOf(members: ReadonlyArray<Member>): number {
   return total
 }
 
-// What sits in a whole range, in the words the plan uses. A block of stores is counted by the
-// stores that have a monitored device in it, so a store whose devices are all left out is not
-// counted.
+// What sits in a range, in the words the plan uses: a whole range, or one part cut from it, given the
+// members that sit in it. A block of stores is counted by the stores that have a monitored device in
+// it, so a store whose devices are all left out is not counted.
 function labelOf(kind: Home['kind'], members: ReadonlyArray<Member>): string {
   if (kind === 'hq') return 'HQ'
   if (kind === 'datacenter') return 'data center'
@@ -141,18 +143,21 @@ interface Whole {
 }
 
 // The units one whole range gives: the range itself when its devices fit in one collector, else
-// the parts it is halved into, numbered in address order. Every part has the label of the whole.
+// the parts it is halved into, numbered in address order. Each part is labelled by its own devices,
+// since a part of a block of stores holds fewer stores than the block, and carries the label of the
+// whole range in its split.
 function unitsOf({ home, members }: Whole, limit: number): PlanUnit[] {
-  const label = labelOf(home.kind, members)
   const halved = halve({ block: home.block, members }, limit)
   // Halving that ends in a single part has cut nothing, so the range stays whole.
   const parts = halved.length > 1 ? halved : [{ block: home.block, members }]
+  const whole = labelOf(home.kind, members)
   return parts.map((part, i) => ({
     cidr: cidrOf(part.block),
-    label,
+    label: labelOf(home.kind, part.members),
     devices: part.members.length,
     load: loadOf(part.members),
-    split: parts.length > 1 ? { from: home.cidr, part: i + 1, of: parts.length } : null,
+    split:
+      parts.length > 1 ? { from: home.cidr, part: i + 1, of: parts.length, label: whole } : null,
   }))
 }
 
@@ -211,8 +216,8 @@ export interface PlannedCollector {
 }
 
 // A range that was too big for one collector and is split across several: the range as the
-// customer knows it, what sits in it, how many monitored devices it holds, and the parts it was cut
-// into, in address order.
+// customer knows it, what sits in all of it ("15 stores", where each part says its own count), how
+// many monitored devices it holds, and the parts it was cut into, in address order.
 export interface PlanSplit {
   readonly cidr: string
   readonly label: string
@@ -312,18 +317,20 @@ function collectorOf(ranges: PlanUnit[], number: number): PlannedCollector {
 }
 
 // The ranges that were halved to make some of the units, each with the parts that came of it. The
-// units are in address order, so the splits are too.
+// units are in address order, so the splits are too. A range is labelled as its parts say the whole
+// is (their split), since each part's own label says only what is in the part.
 function splitsOf(units: ReadonlyArray<Readonly<PlanUnit>>): PlanSplit[] {
-  const partsOf = new Map<string, Readonly<PlanUnit>[]>()
+  const ranges = new Map<string, { label: string; parts: Readonly<PlanUnit>[] }>()
   for (const unit of units) {
-    if (unit.split === null) continue
-    const parts = partsOf.get(unit.split.from)
-    if (parts === undefined) partsOf.set(unit.split.from, [unit])
-    else parts.push(unit)
+    const { split } = unit
+    if (split === null) continue
+    const range = ranges.get(split.from)
+    if (range === undefined) ranges.set(split.from, { label: split.label, parts: [unit] })
+    else range.parts.push(unit)
   }
-  return [...partsOf].map(([cidr, parts]) => ({
+  return [...ranges].map(([cidr, { label, parts }]) => ({
     cidr,
-    label: parts[0].label,
+    label,
     devices: sumOf(parts, ({ devices }) => devices),
     parts,
   }))

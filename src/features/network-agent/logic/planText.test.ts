@@ -242,6 +242,20 @@ test('several splits are a sentence each, in address order', () => {
   )
 })
 
+test('a split block of stores is named by all its stores, and each part by its own', () => {
+  // The Ruckus ICX switches polled every 30 s load twice as much, so 10.64.0.0/22 is cut in two
+  // /23s. Collector 5 takes the first (eight of the block's 15 stores) and the 4 stores of
+  // 10.64.60.0/24. A /23 holds at most eight stores, so it cannot be said to hold 15.
+  const notes = sizingNotes(setProfilePolling(discovered(), 'ruckus-icx', 30))
+  expect(notes[2]).toBe(
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 5 polls 10.64.0.0/23 (8 stores) and 10.64.60.0/24 (4 stores).',
+  )
+  // The sentence about the split still says what the whole block holds.
+  expect(notes[3]).toContain(
+    "10.64.0.0/22 (15 stores, 868 devices) is too big for one collector, so it's split into 10.64.0.0/23 (464) and 10.64.2.0/23 (404).",
+  )
+})
+
 test('step 4 re-sizes the words', () => {
   // The Poly phones polled every 30 s load twice as much: a collector takes fewer devices, and the
   // plan grows to 21 collectors on 5 machines. The fill follows what a collector takes now.
