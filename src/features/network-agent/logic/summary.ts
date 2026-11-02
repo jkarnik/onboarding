@@ -1,4 +1,4 @@
-import type { NetworkAgentState, SetupStepKey } from '../types'
+import type { MonitorState, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { countOf } from './targets'
@@ -69,12 +69,20 @@ function statusLabelOf(s: NetworkAgentState, status: AgentIntegrationStatus): st
   }
 }
 
+// The listeners step 2 has on, by name, in the order the screens say them: ["flow", "syslog"],
+// ["flow"], ["syslog"], or none when both are off. Every screen that says which listeners are on
+// takes the names from here, so a listener added later is added in one place.
+export function listenerNames(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string[] {
+  const names: string[] = []
+  if (monitor.flow) names.push('flow')
+  if (monitor.syslog) names.push('syslog')
+  return names
+}
+
 // Step 2's yes answers: "flow + syslog", "flow", "syslog", or null when both are off.
-function listenersPart({ monitor }: NetworkAgentState): string | null {
-  if (monitor.flow && monitor.syslog) return 'flow + syslog'
-  if (monitor.flow) return 'flow'
-  if (monitor.syslog) return 'syslog'
-  return null
+export function listenersPart(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string | null {
+  const names = listenerNames(monitor)
+  return names.length === 0 ? null : names.join(' + ')
 }
 
 // The devices being monitored, the machines connected and the listeners that are on, in that order,
@@ -84,7 +92,7 @@ function summaryOf(s: NetworkAgentState, devices: number, machines: number): str
   const parts = [
     devices > 0 ? countOf(devices, 'device') : null,
     machines > 0 ? countOf(machines, 'machine') : null,
-    listenersPart(s),
+    listenersPart(s.monitor),
   ]
   return parts.filter((part) => part !== null).join(' · ')
 }

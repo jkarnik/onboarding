@@ -298,8 +298,9 @@ export interface CollectorPlan {
   readonly whatIf: { readonly capacity: number; readonly collectors: number }
 }
 
-// Whether two loads are the same load, allowing for the noise of adding decimals.
-const sameLoad = (a: number, b: number): boolean => Math.abs(a - b) <= LOAD_TOLERANCE
+// Whether two loads are the same load, allowing for the noise of adding decimals. The words of the
+// plan ask it too, to tell devices that all load the same from devices that do not.
+export const sameLoad = (a: number, b: number): boolean => Math.abs(a - b) <= LOAD_TOLERANCE
 
 // The first address of a unit's range as a number, to put units in address order.
 const startOf = ({ cidr }: Readonly<PlanUnit>): number => blockOf(cidr).start
