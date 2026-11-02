@@ -204,17 +204,11 @@ const profilesOf = (data: OidData, origin: string): string[] => [
 // How many metrics a base profile holds in the data.
 const metricsOf = (data: OidData, profile: string): number =>
   allOids(data).filter((oid) => oid.extends_profile === profile && oid.suggested_role === 'metric').length
-// The Ruckus data's own start: the 41 OIDs it picks and the six base profiles it applies.
-const startOf = (data: OidData): SavedSelection =>
-  selectionOf({
-    selected_oids: deviceOids(data).filter((oid) => oid.auto_selected === true).map(recordOf),
-    extends: profilesOf(data, 'extends'),
-  })
 const IF_MIB_COUNTERS = ['ifInBroadcastPkts', 'ifInMulticastPkts', 'ifOutBroadcastPkts', 'ifOutMulticastPkts']
 
 test("counts the Ruckus data's own start as 110 metrics, none added by hand", () => {
   const data = readData('ruckus-icx-8200-48pf.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
 
   // The 23 metrics among the 41 picks, and the 87 of the six applied profiles. The 18 tags among the
   // picks, and the 13 tags of the profiles, are not metrics.
@@ -226,7 +220,7 @@ test("counts the Ruckus data's own start as 110 metrics, none added by hand", ()
 test('counts the four IF-MIB counters as 4 more metrics, all added by hand', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
   const counters = deviceOids(data).filter((oid) => IF_MIB_COUNTERS.includes(String(oid.name)))
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const selection = { ...start, selected_oids: [...start.selected_oids, ...counters.map(recordOf)] }
 
   expect(counters).toHaveLength(4)
@@ -279,7 +273,7 @@ test('counts a tag converted in the real editor as a metric the customer added',
 
 test('counts the metrics of the base profiles in extends, and of no others', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const [available] = profilesOf(data, 'extends_available')
 
   // Taking the applied profiles out takes their metrics out, and adds none by hand.
@@ -295,7 +289,7 @@ test('counts the metrics of the base profiles in extends, and of no others', () 
 // A base profile the customer ticks from the ones the data offers is added by hand, with all its metrics.
 test('counts the metrics of an available base profile in both counts, as added by hand', () => {
   const data = readData('ruckus-icx-8200-48pf.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const counters = deviceOids(data).filter((oid) => IF_MIB_COUNTERS.includes(String(oid.name)))
   const available = profilesOf(data, 'extends_available')
   const withCounters = (selection: SavedSelection) =>
@@ -321,7 +315,7 @@ test('counts the metrics of an available base profile in both counts, as added b
 // the data did not pick as one, which is the customer's.
 test('counts a picked tag the customer converts to a metric as added by hand', () => {
   const data = readData('northlink-lte-200.json')
-  const start = startOf(data)
+  const start = startSelectionOf(data)
   const tags = deviceOids(data).filter((oid) => oid.locked !== true)
   const convert = (selection: SavedSelection, names: string[]): SavedSelection => ({
     ...selection,

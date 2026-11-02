@@ -32,8 +32,13 @@ export function isOidData(value: unknown): value is OidData {
 const isBaseOid = (oid: Record<string, unknown>) => oid.origin === 'extends' || oid.origin === 'extends_available'
 
 // The role the data suggests for an OID. The editor takes an OID with none as a metric.
-const isMetricByData = (oid: Record<string, unknown>) =>
-  (typeof oid.suggested_role === 'string' && oid.suggested_role !== '' ? oid.suggested_role : 'metric') === 'metric'
+const suggestedRoleOf = (oid: Record<string, unknown>): string =>
+  typeof oid.suggested_role === 'string' && oid.suggested_role !== ''
+    ? oid.suggested_role
+    : 'metric'
+
+// Whether the role the data suggests for an OID is `metric`.
+const isMetricByData = (oid: Record<string, unknown>) => suggestedRoleOf(oid) === 'metric'
 
 // The name of the base profile an OID belongs to, as the editor names it.
 const profileOf = (oid: Record<string, unknown>) =>
@@ -106,8 +111,7 @@ export function startSelectionOf(oidData: OidData): SavedSelection {
       if (isBaseOid(oid)) {
         if (oid.origin === 'extends') applied.add(profileOf(oid))
       } else if (oid.auto_selected === true && typeof oid.oid === 'string') {
-        const suggested = oid.suggested_role
-        const role = typeof suggested === 'string' && suggested !== '' ? suggested : 'metric'
+        const role = suggestedRoleOf(oid)
         picks.set(oid.oid, { oid: oid.oid, name: oid.name, role, selected: true })
       }
     }
@@ -246,8 +250,10 @@ export function saveCustomizedProfile(
   }
 }
 
-// Back to the standard profile: the customer's copy is removed and the profile is as it ships. The
-// state comes back as it is when the profile has no copy.
+// Removes the customer's copy of a profile (its saved selection), so the profile starts again from
+// the data's own. Only the copy goes: an interval the customer set for the profile stays, and keeps
+// it Customized. To give the profile back as it ships, use resetProfile (profiles.ts), which clears
+// both. The state comes back as it is when the profile has no copy.
 export function resetToStandard(s: NetworkAgentState, profileId: string): NetworkAgentState {
   if (customizedOf(s, profileId) === undefined) return s
   const customized = Object.fromEntries(

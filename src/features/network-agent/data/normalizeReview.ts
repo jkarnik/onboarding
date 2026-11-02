@@ -1,9 +1,8 @@
-import { DEFAULT_SETTING, POLLING_CHOICES, isDefaultSetting, isDeviceId } from '../logic/devices'
+import { DEFAULT_SETTING, isDefaultSetting, isDeviceId } from '../logic/devices'
 import { EXCLUSION_RULE_KINDS, ruleKey, ruleShapeProblem } from '../logic/exclusions'
 import { isInterfaceId } from '../logic/flowSources'
-import type {
-  DeviceSetting, ExclusionRule, MonitorMode, PollingSeconds, ReviewState,
-} from '../types'
+import { isPollingSeconds } from '../logic/profiles'
+import type { DeviceSetting, ExclusionRule, MonitorMode, ReviewState } from '../types'
 import { booleanOr, isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
 
 // The review part of the saved state: the customer's choices in step 4. The rules every normalizer
@@ -17,12 +16,6 @@ const MONITOR_MODE_MEMBERS: Record<MonitorMode, true> = { snmp: true, ping: true
 
 export const MONITOR_MODES: readonly MonitorMode[] =
   Object.keys(MONITOR_MODE_MEMBERS) as MonitorMode[]
-
-// The polling intervals are numbers, which isOneOf does not take, so they are checked against
-// POLLING_CHOICES here. That list is built from a record keyed by its type in the same way.
-function isPollingSeconds(v: unknown): v is PollingSeconds {
-  return POLLING_CHOICES.some((seconds) => seconds === v)
-}
 
 // The setting a saved value stands for, built again from its known fields, or null when the value
 // is not an object. Each field is repaired on its own: a mode that is not on the list becomes SNMP,
