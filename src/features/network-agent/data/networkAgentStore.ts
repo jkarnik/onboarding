@@ -49,6 +49,8 @@ export function initialState(): NetworkAgentState {
     profiles: { customized: {}, polling: {} },
     // Monitoring has not been started, so no collector has either.
     golive: { started: false, collectors: {} },
+    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
   }
 }
 
