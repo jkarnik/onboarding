@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { addMachine } from '../logic/machines'
+import { failMachine } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { liveOver, running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from '../logic/upgrade'
@@ -12,7 +13,7 @@ import { UpgradeBanner } from './UpgradeBanner'
 beforeEach(() => localStorage.clear())
 
 // The names the machines join under: the first is the agent's own, and the Demo adds the others.
-const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
+const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
 
 const BANNER = 'Network Agent 2.4.1 is available'
 
@@ -220,4 +221,44 @@ test('stays away for a machine that joins after the others were upgraded', () =>
 
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
+})
+
+// A machine that has stopped responding is passed over by the roll and can't be upgraded, so it is no
+// reason for the banner to stay once the others are done. Four machines share the collectors here, so
+// the others have room for the collectors of the one that failed: on the sample's three the roll waits
+// for such a failure to be covered, and does not end.
+test('a machine that stopped responding does not keep the banner: it goes once the others are done', async () => {
+  const user = userEvent.setup()
+  updateState(() => advance(failMachine(offerUpgrade(running(4)), TWO)))
+  renderWithTable()
+
+  // The other three can be upgraded, so the offer stands. Upgrade all rolls through those three.
+  expect(bannerText().textContent).toBe(BANNER)
+  await user.click(upgradeAllButton())
+  expect(getState().upgrade).toMatchObject({ current: ONE, queue: [THREE, FOUR] })
+  expect(bannerText().textContent).toBe(ROLLING)
+
+  tick(3 * UPGRADE_TICKS)
+
+  // Every machine that responds runs the new version. The one that failed is still Offline, and there
+  // is nothing the banner can offer it until it is replaced.
+  expect(getState().upgrade).toMatchObject({ current: null, queue: [], done: [ONE, THREE, FOUR] })
+  expect(screen.getByRole('row', { name: new RegExp(`^${TWO} Offline`) })).toBeInTheDocument()
+  expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+// A failure is no press, so it moves no focus, even though one machine fewer can be upgraded.
+test('a machine that stops responding while the offer stands leaves the focus where it is', () => {
+  updateState(() => offerUpgrade(running(4)))
+  render(<><button>Elsewhere</button><UpgradeBanner /></>)
+  screen.getByRole('button', { name: 'Elsewhere' }).focus()
+
+  act(() => updateState((s) => failMachine(s, TWO)))
+
+  // The other three can still be upgraded, so the offer stands.
+  expect(bannerText().textContent).toBe(BANNER)
+  expect(upgradeAllButton()).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
 })
