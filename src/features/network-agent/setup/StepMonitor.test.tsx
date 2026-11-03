@@ -1,11 +1,14 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { applyLiveMonitor } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { liveOver } from '../logic/testStates'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
@@ -239,4 +242,230 @@ test('a blocked Start discovery starts nothing', async () => {
 
   expect(getState().discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null, extraScan: null })
   expect(onContinue).not.toHaveBeenCalled()
+})
+
+test('during setup there is no Save changes or Discover it now', () => {
+  renderStep()
+
+  expect(startButton()).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+})
+
+// Once monitoring has started, step 2 is opened from the setup summary's Edit link and its button
+// saves what changed. The step is mounted in a router, because the button goes to the summary.
+const STEP_2 = '/network-agent/setup/monitor'
+const SUMMARY = '/network-agent/setup-summary'
+const NO_CHANGES = 'No changes to save.'
+const NEW_RANGE = '192.168.50.0/24'
+
+// Says where the router is, so a test can read where the button took it.
+function Where() {
+  const { pathname } = useLocation()
+  return <p data-testid="where">{pathname}</p>
+}
+
+const where = () => screen.getByTestId('where').textContent
+const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
+const discoverButton = () => screen.getByRole('button', { name: 'Discover it now' })
+
+// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
+const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
+
+// Step 2 of the sample demo with monitoring started and discovery done over its three /16 ranges, so
+// the answers on the screen are the ones in force and there is nothing to save yet.
+function renderLive(onContinue: () => void = () => {}) {
+  updateState(() => liveOver())
+  return render(
+    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+      <StepMonitor onContinue={onContinue} />
+      <Where />
+    </MemoryRouter>,
+  )
+}
+
+// Types these lines into the ranges box in place of what it holds.
+async function typeTargets(user: User, text: string) {
+  await user.clear(targetsBox())
+  await enter(user, targetsBox(), text)
+}
+
+test('after go live with nothing changed, Save changes is off and says why', () => {
+  renderLive()
+
+  expect(saveButton()).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  // The reason is in the same quiet words as beside Start discovery, right after the button, and the
+  // button points to it for a screen reader.
+  expect(screen.getByText(NO_CHANGES)).toHaveStyle({ color: 'var(--muted)' })
+  expect(saveButton().nextElementSibling).toBe(screen.getByText(NO_CHANGES))
+  expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES)
+})
+
+test('Save changes with nothing to save changes nothing and goes nowhere', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderLive(onContinue)
+  const before = getState()
+
+  await user.click(saveButton()) // disabled, so nothing happens
+
+  expect(getState()).toBe(before)
+  expect(where()).toBe(STEP_2)
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+// Each change to step 2 that the button is worded by, made the way a customer makes it.
+const ADD_RANGE = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
+const ADD_IP = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n192.168.50.9`)
+const REMOVE_RANGE = (user: User) => typeTargets(user, '10.10.0.0/16\n10.64.0.0/16')
+const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '10.10.5.0/24')
+const FLOW_OFF = (user: User) =>
+  user.click(within(screen.getByRole('group', { name: 'Collect flow?' })).getByRole('button', { name: 'No' }))
+
+test.each([
+  ['a range is added', ADD_RANGE],
+  ['an individual IP is added', ADD_IP],
+])('after go live, %s and the button reads Discover it now', async (_change, change) => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await change(user)
+
+  expect(discoverButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+  expect(screen.queryByText(NO_CHANGES)).not.toBeInTheDocument()
+})
+
+test.each([
+  ['a range is taken out', REMOVE_RANGE],
+  ['an address is never scanned', NEVER_SCAN],
+  ['flow is turned off', FLOW_OFF],
+])('after go live, %s and the button reads Save changes', async (_change, change) => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await change(user)
+
+  expect(saveButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByText(NO_CHANGES)).not.toBeInTheDocument()
+})
+
+test('after go live, an address a range covers already is saved and not discovered', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n10.10.5.20`)
+
+  // The list changed, but no address in it is new, so there is nothing to scan.
+  expect(saveButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByText(NO_CHANGES)).not.toBeInTheDocument()
+})
+
+test('after go live, blank lines and spaces are not a change', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n\n   \n`)
+
+  expect(saveButton()).toBeDisabled()
+  expect(screen.getByText(NO_CHANGES)).toBeInTheDocument()
+})
+
+test('after go live, the button follows the ranges as they are typed and taken out again', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await ADD_RANGE(user)
+  expect(discoverButton()).toBeEnabled()
+
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  expect(saveButton()).toBeDisabled()
+  expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES)
+})
+
+test('after go live, a step 2 that cannot be saved says what is wrong, not that nothing changed', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await user.clear(targetsBox())
+
+  expect(saveButton()).toBeDisabled()
+  expect(screen.getByText(NEED_TARGET)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.queryByText(NO_CHANGES)).not.toBeInTheDocument()
+  expect(saveButton()).toHaveAccessibleDescription(NEED_TARGET)
+})
+
+test('Discover it now saves step 2, scans only what was added and opens the setup summary', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderLive(onContinue)
+  await ADD_RANGE(user)
+  const before = getState()
+
+  await user.click(discoverButton())
+
+  const { discovery } = getState()
+  // The discovery is not started over: it stays done, and only the added range is scanned.
+  expect(discovery.status).toBe('done')
+  expect(discovery.extraScan).toEqual({ ranges: [NEW_RANGE], ticks: 0 })
+  expect(discovery.snapshot?.targetsText).toBe(`${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
+  expect(getState()).toEqual(applyLiveMonitor(before))
+  expect(getState()).not.toEqual(before)
+  expect(where()).toBe(SUMMARY)
+  // The setup page's own Continue would go to step 3, which is not where this goes.
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+test('Save changes applies the change at once and opens the setup summary', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderLive(onContinue)
+  await REMOVE_RANGE(user)
+  const before = getState()
+
+  await user.click(saveButton())
+
+  const { discovery } = getState()
+  expect(discovery.status).toBe('done')
+  expect(discovery.extraScan).toBeNull()
+  expect(discovery.snapshot?.targetsText).toBe('10.10.0.0/16\n10.64.0.0/16')
+  expect(getState()).toEqual(applyLiveMonitor(before))
+  expect(getState()).not.toEqual(before)
+  expect(where()).toBe(SUMMARY)
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+test('after go live, turning flow off is saved without a scan', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await FLOW_OFF(user)
+
+  await user.click(saveButton())
+
+  expect(getState().discovery.snapshot?.flow).toBe(false)
+  expect(getState().discovery.extraScan).toBeNull()
+  expect(getState().discovery.status).toBe('done')
+  expect(where()).toBe(SUMMARY)
+})
+
+test('after go live the button keeps its place and look: the one solid blue button, last in the step', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const solidButtons = () =>
+    screen.getAllByRole('button').filter((button) => button.style.background === 'var(--blue)')
+  const lastButton = () => {
+    const buttons = screen.getAllByRole('button')
+    return buttons[buttons.length - 1]
+  }
+
+  expect(solidButtons()).toEqual([saveButton()])
+  expect(lastButton()).toBe(saveButton())
+
+  await ADD_RANGE(user)
+  expect(solidButtons()).toEqual([discoverButton()])
+  expect(lastButton()).toBe(discoverButton())
 })
