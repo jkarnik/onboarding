@@ -90,8 +90,9 @@ function LineWords({ label, pr }: { label: string; pr: number }) {
 
 // One of a model's three lines: the mark in front, then the words, which are muted until the line
 // has started. The mark is an image with a name, so that it is read as "Done", "In progress" or "Not
-// started" and not as the shape it is drawn as.
-function StageLine({ line, pr }: { line: Readonly<DraftStageLine>; pr: number }) {
+// started" and not as the shape it is drawn as. The page that reviews the devices a scheduled
+// discovery found shows a new model's lines with this, so they look the same there as here.
+export function StageLine({ line, pr }: { line: Readonly<DraftStageLine>; pr: number }) {
   const { mark, label, color } = MARKS[line.status]
   return (
     <li style={STAGE}>
