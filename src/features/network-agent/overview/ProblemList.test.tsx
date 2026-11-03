@@ -63,13 +63,16 @@ test('device or network issues come before agent or machine issues', () => {
   expectRowsOf(getState())
 })
 
+// The red is the theme's red for words (--red-text), because --red is 3.8:1 on the panel the chip
+// stands on, too faint for 12px text.
 test('the label is amber for a device or network issue and red for an agent or machine issue', () => {
   updateState(upgradingSecond)
   render(<ProblemList />)
 
   expect(screen.getAllByText(DEVICE)).not.toHaveLength(0)
   for (const chip of screen.getAllByText(DEVICE)) expect(chip).toHaveStyle({ color: 'var(--amber)' })
-  for (const chip of screen.getAllByText(AGENT)) expect(chip).toHaveStyle({ color: 'var(--red)' })
+  expect(screen.getAllByText(AGENT)).not.toHaveLength(0)
+  for (const chip of screen.getAllByText(AGENT)) expect(chip).toHaveStyle({ color: 'var(--red-text)' })
 })
 
 test('follows the demo: a machine that joins changes the collectors that wait', () => {

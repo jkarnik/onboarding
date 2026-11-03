@@ -4,7 +4,8 @@ import { collectorRows } from '../logic/fleet'
 import type { CollectorRow } from '../logic/fleet'
 import { STATUS_TEXT } from '../logic/planText'
 import { formatCount } from '../logic/targets'
-import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
+import { HeaderRow } from './HeaderRow'
+import { CELL, MUTED, NOTHING, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of collectors (step 7): a row for each collector of the plan, in the order of
 // the plan. A row says which ranges of addresses the collector polls, how many devices are in them,
@@ -16,9 +17,6 @@ import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 // nothing of its own and works nothing out. Every figure and word comes from the saved demo through
 // the logic, so the table follows a machine that joins, the collectors that start and the ones that
 // move to another machine while theirs is upgraded.
-
-// What stands in place of the table while the plan has no collector.
-const NOTHING = 'No collectors yet: there are no devices to monitor.'
 
 // What a cell shows of a figure the collector does not have.
 const NO_FIGURE = '—'
@@ -43,7 +41,8 @@ const TABLE_MIN_WIDTH = 960
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
-// A figure of the collector's polls, or a dash in the quiet grey where it has none.
+// A figure or a name: a figure of the collector's polls, or the name of the machine it runs on. Where
+// the collector has none, a dash in the quiet grey.
 function Figure({ value }: { value: string | null }) {
   return value === null ? <span style={MUTED}>{NO_FIGURE}</span> : <>{value}</>
 }
@@ -80,17 +79,6 @@ function BodyRow({ row }: { row: Readonly<CollectorRow> }) {
   )
 }
 
-// The header row.
-function HeaderRow() {
-  return (
-    <tr>
-      {COLUMNS.map(({ name, width }) => (
-        <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
-      ))}
-    </tr>
-  )
-}
-
 // The table of collectors, in a box that scrolls sideways where the page is too narrow for it. With
 // no collector in the plan, a line says so in place of the table.
 export function CollectorsTable() {
@@ -102,7 +90,7 @@ export function CollectorsTable() {
     <div style={TABLE_BOX}>
       <table aria-label="Collectors" style={TABLE}>
         <thead>
-          <HeaderRow />
+          <HeaderRow columns={COLUMNS} />
         </thead>
         <tbody>
           {rows.map((row) => (

@@ -46,12 +46,21 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
 // The sentence about a machine that is being upgraded, and where its collectors are meanwhile.
 // These are the ones the plan gives it: `total` of them, of which `onOthers` run on other machines
 // until it is back, and the rest wait. It says that all of them run elsewhere, that none do, or how
-// many do (one is told in the singular). A machine with no collectors is only said to be upgrading.
+// many do (one is told in the singular). A machine with no collectors is only said to be upgrading,
+// and a machine with one is told in the singular throughout: "its collector runs on another machine"
+// or "its collector waits".
 function upgradingText(name: string, total: number, onOthers: number): string {
   const upgrading = `${name} is upgrading`
   if (total === 0) return `${upgrading}.`
-  if (onOthers === total) return `${upgrading}; its collectors run on other machines meanwhile.`
-  if (onOthers === 0) return `${upgrading}; its collectors wait until it's back.`
+  const only = total === 1
+  const collectors = only ? 'its collector' : 'its collectors'
+  if (onOthers === total) {
+    const elsewhere = only ? 'runs on another machine' : 'run on other machines'
+    return `${upgrading}; ${collectors} ${elsewhere} meanwhile.`
+  }
+  if (onOthers === 0) {
+    return `${upgrading}; ${collectors} ${only ? 'waits' : 'wait'} until it's back.`
+  }
   const runs = onOthers === 1 ? 'runs on another machine' : 'run on other machines'
   return `${upgrading}; ${onOthers} of its ${total} collectors ${runs}, the rest wait.`
 }

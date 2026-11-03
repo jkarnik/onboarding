@@ -8,7 +8,8 @@ import { collectorPlan } from '../logic/plan'
 import type { PlannedCollector } from '../logic/plan'
 import { FIRST_DATA, STATUS_TEXT, rangeText } from '../logic/planText'
 import { formatCount } from '../logic/targets'
-import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
+import { HeaderRow } from '../overview/HeaderRow'
+import { CELL, MUTED, NOTHING, TABLE_BOX, tableStyle } from '../overview/tableStyles'
 
 // Step 6's table of collectors: a row for each collector of the plan, in the order of the plan. A
 // row says which ranges of addresses the collector polls (a range that was too big for one
@@ -18,8 +19,6 @@ import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/table
 // the machine of each collector and its status all come from the saved demo through the logic, so
 // the table follows a machine that joins, the start of monitoring, the ticks that bring the
 // collectors up, and a new polling interval or metrics from step 4, which re-size the plan.
-
-const NOTHING = 'No collectors yet: there are no devices to monitor.'
 
 // What the Machine column says of a collector that no machine has joined for yet.
 const NO_MACHINE = '—'
@@ -81,17 +80,6 @@ function BodyRow({
   )
 }
 
-// The header row.
-function HeaderRow() {
-  return (
-    <tr>
-      {COLUMNS.map(({ name, width }) => (
-        <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
-      ))}
-    </tr>
-  )
-}
-
 // The table of collectors, in a box that scrolls sideways where the page is too narrow for it. With
 // no collector in the plan, a line says so in place of the table.
 export function CollectorTable() {
@@ -106,7 +94,7 @@ export function CollectorTable() {
     <div style={TABLE_BOX}>
       <table aria-label="Collectors" style={TABLE}>
         <thead>
-          <HeaderRow />
+          <HeaderRow columns={COLUMNS} />
         </thead>
         <tbody>
           {collectors.map((collector) => (

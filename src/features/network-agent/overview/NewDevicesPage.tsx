@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, MouseEventHandler } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkManagement } from '../../network-management/data/networkManagementStore'
@@ -146,12 +146,23 @@ function newTypeCards(
   return unrecognizedCards(asAdded).filter(({ id }) => models.has(id))
 }
 
+// The click handler of a button that acts on the first click of a double click and not on the second. A
+// browser counts the clicks of a double click by where the pointer is, so the second one has a `detail` of
+// 2 even when it lands on another button, such as the one of a row that moved up under the pointer. A key
+// press clicks a button with a `detail` of 0, so it acts.
+function onFirstClick(act: () => void): MouseEventHandler<HTMLButtonElement> {
+  return (e) => {
+    if (e.detail <= 1) act()
+  }
+}
+
 // One device of the list: a cell for each column, and Add and Ignore at the end while nobody has decided
 // about it. Once the device is decided about, the buttons give way to a word, "Added" or "Ignored", and
 // the rest of the row stays as it was. The model carries the chip when the device is of a type new to
 // the customer. Every row has the same words on its buttons, so each points to the row's hostname as
 // its description, which says whose they are. The buttons are the quiet look, so that Add all, over the
-// table, is the one solid button on the page.
+// table, is the one solid button on the page. They act on the first click of a double click only (see
+// onFirstClick).
 function Row({
   row, decision, tags, onAdd, onIgnore,
 }: {
@@ -178,13 +189,13 @@ function Row({
           <div style={BUTTONS}>
             <Button
               id={buttonId(device.id, 'add')} type="button" variant="ghost"
-              aria-describedby={nameId} onClick={onAdd}
+              aria-describedby={nameId} onClick={onFirstClick(onAdd)}
             >
               Add
             </Button>
             <Button
               id={buttonId(device.id, 'ignore')} type="button" variant="ghost"
-              aria-describedby={nameId} onClick={onIgnore}
+              aria-describedby={nameId} onClick={onFirstClick(onIgnore)}
             >
               Ignore
             </Button>
@@ -274,14 +285,15 @@ function NewTypes({ cards }: { cards: ReadonlyArray<Readonly<UnrecognizedCard>> 
 // the hostname, with Add and Ignore. Add all and Ignore all decide about the devices still waiting. A
 // decision is saved at once and is final. The row of a device that is decided about stays where it is,
 // with "Added" or "Ignored" in place of the buttons, until the customer leaves the page: no row moves
-// under the pointer, and a double click cannot decide about two devices. The alert over the table
-// counts the devices still waiting. An added device is monitored with the defaults, so it joins the
-// Devices page and the collector that polls its range, and an ignored one is never monitored. A device
-// of a type new to the customer carries a chip, and under the table the page shows what step 5 shows
-// for such a model while one of them waits (see NewTypes). Which devices there are, the alert and every
-// sentence come from the logic, and the saved demo holds the decisions: the page only shows them. With
-// nothing to list, which is until the scheduled discovery has run and when every device was decided
-// about before the page opened, the page says so, and the way back is there all the same.
+// under the pointer, and the buttons act on the first click of a double click only (see onFirstClick),
+// so a double click cannot decide about two devices. The alert over the table counts the devices still
+// waiting. An added device is monitored with the defaults, so it joins the Devices page and the
+// collector that polls its range, and an ignored one is never monitored. A device of a type new to the
+// customer carries a chip, and under the table the page shows what step 5 shows for such a model while
+// one of them waits (see NewTypes). Which devices there are, the alert and every sentence come from the
+// logic, and the saved demo holds the decisions: the page only shows them. With nothing to list, which
+// is until the scheduled discovery has run and when every device was decided about before the page
+// opened, the page says so, and the way back is there all the same.
 export function NewDevicesPage() {
   const state = useNetworkAgent()
   const { rules } = useNetworkManagement()

@@ -300,6 +300,56 @@ test('a double click on a row\'s Add decides that device and no other', async ()
   expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
 })
 
+// A browser counts the clicks of a double click by where the pointer is, not by what is under it, so the
+// second click carries a `detail` of 2 whatever it lands on. A button acts on the first click only, so a
+// second click that lands on another row's button, because that row moved up under the pointer, decides
+// nothing. (`user.dblClick` sends both clicks to the same element, which by then is off the page, so the
+// second test sends the second click to the next row's button.)
+test('a double click on a row\'s Add adds that device and leaves the next row undecided', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.dblClick(buttonIn('NJ-SEC-DC02-SW421', 'Add'))
+
+  expect(getState().scheduled.decisions).toEqual({ [DC_IDS[0]]: 'added' })
+  expect(actionsOf(rowOf('NJ-SEC-DC02-SW421')).textContent).toBe('Added')
+  const next = within(actionsOf(rowOf('NJ-SEC-DC02-SW422'))).getAllByRole('button')
+  expect(next.map((button) => button.textContent)).toEqual(['Add', 'Ignore'])
+})
+
+test.each([
+  ['Add', 'added'],
+  ['Ignore', 'ignored'],
+] as const)("a double click's second click on the next row's %s decides nothing", async (name, decision) => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.pointer([
+    { keys: '[MouseLeft]', target: buttonIn('NJ-SEC-DC02-SW421', name) },
+    { keys: '[MouseLeft]', target: buttonIn('NJ-SEC-DC02-SW422', name) },
+  ])
+
+  expect(getState().scheduled.decisions).toEqual({ [DC_IDS[0]]: decision })
+  expect(within(actionsOf(rowOf('NJ-SEC-DC02-SW422'))).getAllByRole('button')).toHaveLength(2)
+})
+
+// A key press clicks a button with a `detail` of 0, which is not a second click, so it still decides.
+test.each([
+  ['Add', 'added'],
+  ['Ignore', 'ignored'],
+] as const)('pressing Enter on a row\'s %s still decides that device', async (name, decision) => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+  act(() => buttonIn('NJ-SEC-DC02-SW421', name).focus())
+
+  await user.keyboard('{Enter}')
+
+  expect(getState().scheduled.decisions).toEqual({ [DC_IDS[0]]: decision })
+})
+
 test('the alert follows the ranges: deciding about both Linkwave routers leaves 12 devices in 2 ranges', async () => {
   const user = userEvent.setup()
   triggered()

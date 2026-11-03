@@ -5,7 +5,8 @@ import { machineRows } from '../logic/fleet'
 import type { MachineRow } from '../logic/fleet'
 import { machineUpgradeStatus, upgradeMachine } from '../logic/upgrade'
 import type { MachineUpgradeStatus } from '../logic/upgrade'
-import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
+import { HeaderRow } from './HeaderRow'
+import { CELL_MIDDLE, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of machines (step 7): a row for each machine that has joined, in the order
 // they joined. A row says whether the machine is online or taking the new version, the version it
@@ -50,11 +51,18 @@ const UPGRADE_WORDS: Record<Exclude<MachineUpgradeStatus, 'available'>, string> 
 
 // The last cell of a machine's row. A machine that can be upgraded has an "Upgrade" button, which
 // queues that machine alone, and upgrades it at once if nobody else is being upgraded. The others
-// have a word, in the quiet grey, so the button is the one thing in the column that stands out.
+// have a word, in the quiet grey, so the button is the one thing in the column that stands out. The
+// button says only "Upgrade", as the column's header does, and is named for its machine, because a
+// column of buttons that are all called "Upgrade" does not tell a screen reader's user which is which.
+// The press takes the button off the page, and the focus with it: the upgrade banner takes the focus.
 function UpgradeCell({ name, status }: { name: string; status: MachineUpgradeStatus }) {
   if (status === 'available') {
     return (
-      <Button variant="ghost" onClick={() => updateState((s) => upgradeMachine(s, name))}>
+      <Button
+        variant="ghost"
+        aria-label={`Upgrade ${name}`}
+        onClick={() => updateState((s) => upgradeMachine(s, name))}
+      >
         Upgrade
       </Button>
     )
@@ -86,17 +94,6 @@ function BodyRow({
   )
 }
 
-// The header row.
-function HeaderRow() {
-  return (
-    <tr>
-      {COLUMNS.map(({ name, width }) => (
-        <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
-      ))}
-    </tr>
-  )
-}
-
 // The table of machines, in a box that scrolls sideways where the page is too narrow for it. With no
 // machine to show, a line says so in place of the table.
 export function MachinesTable() {
@@ -109,7 +106,7 @@ export function MachinesTable() {
     <div style={TABLE_BOX}>
       <table aria-label="Machines" style={TABLE}>
         <thead>
-          <HeaderRow />
+          <HeaderRow columns={COLUMNS} />
         </thead>
         <tbody>
           {rows.map((row) => (
