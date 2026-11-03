@@ -6,6 +6,7 @@ import type { MachineRow, MachineStatus } from '../logic/fleet'
 import { startReplacement } from '../logic/recovery'
 import { machineUpgradeStatus, upgradeMachine } from '../logic/upgrade'
 import type { MachineUpgradeStatus } from '../logic/upgrade'
+import { Figure } from './CollectorsTable'
 import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of machines (step 7): a row for each machine that has joined, in the order
@@ -14,8 +15,10 @@ import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableSty
 // goes out, and how many collectors run on it. The last cell is the machine's part in the upgrade: an
 // "Upgrade" button while the new version is on offer and the machine has not been queued, and a word
 // for where it is otherwise. A machine that has stopped responding (step 8) reads Offline and has
-// "Replace machine" in that cell in place of the upgrade. The table keeps nothing of its own and
-// works nothing out. Every figure and word comes from the saved demo through the logic, so the table
+// "Replace machine" in that cell in place of the upgrade. It reports nothing, so a dash stands
+// where its CPU, memory, disk and network would be, as in the Collectors table for a collector with
+// no polls; the collectors it runs are a real 0. The table keeps nothing of its own and works
+// nothing out. Every figure and word comes from the saved demo through the logic, so the table
 // follows a machine that joins, the collectors that move, the upgrade as it rolls from one machine
 // to the next and a machine that fails and is replaced.
 
@@ -96,8 +99,17 @@ function pillOf(status: MachineStatus): 'connected' | 'error' | 'syncing' {
   return status === 'Offline' ? 'error' : 'syncing'
 }
 
-// One machine: a cell for each column. The status is a pill (pillOf). The last cell is the upgrade, or
-// "Replace machine" for a machine that has stopped responding, which can't be upgraded.
+// A percent of CPU, memory or disk as the cell writes it, or null for a machine that reports none.
+const percentOf = (value: number | null): string | null => (value === null ? null : `${value}%`)
+
+// The network in and out as the cell writes it, "2.3 MB/s / 0.4 MB/s", or null for a machine that
+// reports none.
+const networkOf = ({ networkIn, networkOut }: Readonly<MachineRow>): string | null =>
+  networkIn === null || networkOut === null ? null : `${networkIn} / ${networkOut}`
+
+// One machine: a cell for each column. The status is a pill (pillOf). The figures are a dash for a
+// machine that reports none. The last cell is the upgrade, or "Replace machine" for a machine that
+// has stopped responding, which can't be upgraded.
 function BodyRow({
   row, upgrade, replacing,
 }: { row: Readonly<MachineRow>; upgrade: MachineUpgradeStatus; replacing: string | null }) {
@@ -108,10 +120,10 @@ function BodyRow({
         <StatusPill status={pillOf(row.status)} label={row.status} />
       </td>
       <td style={CELL_MIDDLE}>{row.version}</td>
-      <td style={CELL_MIDDLE}>{`${row.cpu}%`}</td>
-      <td style={CELL_MIDDLE}>{`${row.memory}%`}</td>
-      <td style={CELL_MIDDLE}>{`${row.disk}%`}</td>
-      <td style={CELL_MIDDLE}>{`${row.networkIn} / ${row.networkOut}`}</td>
+      <td style={CELL_MIDDLE}><Figure value={percentOf(row.cpu)} /></td>
+      <td style={CELL_MIDDLE}><Figure value={percentOf(row.memory)} /></td>
+      <td style={CELL_MIDDLE}><Figure value={percentOf(row.disk)} /></td>
+      <td style={CELL_MIDDLE}><Figure value={networkOf(row)} /></td>
       <td style={CELL_MIDDLE}>{row.collectors}</td>
       <td style={CELL_MIDDLE}>
         {row.status === 'Offline'

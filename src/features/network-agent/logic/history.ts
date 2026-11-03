@@ -158,11 +158,14 @@ function removedNoun(kinds: ReadonlySet<DeviceCategory> | undefined): string {
   return KIND_NOUNS[only]
 }
 
-// A rule as it reads after "by": its label as the Review screen words it, with the first letter in
-// lower case ("range 10.64.60.0/24") unless the label starts with an acronym ("MAC vendor Polycom").
-// The value stays as the customer typed it.
+// A rule as it reads after the devices it removes. Most kinds read "by" and then the label as the
+// Review screen words it, with the first letter in lower case ("by range 10.64.60.0/24") unless the
+// label starts with an acronym ("by MAC vendor Polycom"). A hostname rule is not worded that way,
+// since "by hostname contains lab" is not a sentence: it reads "with hostnames containing lab". The
+// value stays as the customer typed it.
 function ruleInSentence(rule: ExclusionRule): string {
-  return ruleLabel(rule).replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase())
+  if (rule.kind === 'hostname') return `with hostnames containing ${rule.value}`
+  return `by ${ruleLabel(rule).replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase())}`
 }
 
 // "Excluded phones by MAC vendor Polycom": one version for each exclusion rule, in the order the
@@ -173,7 +176,7 @@ function excluded(s: NetworkAgentState): Item[] {
   if (rules.length === 0) return []
   const kinds = kindsRemoved(s)
   return rules.map((rule) => {
-    const rest = `${removedNoun(kinds.get(rule.id))} by ${ruleInSentence(rule)}`
+    const rest = `${removedNoun(kinds.get(rule.id))} ${ruleInSentence(rule)}`
     return { key: rule.id, what: `Excluded ${rest}`, undo: `Stopped excluding ${rest}` }
   })
 }

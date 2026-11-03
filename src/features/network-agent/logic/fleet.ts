@@ -26,19 +26,21 @@ import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion } from './upgrade
 export type MachineStatus = 'Online' | 'Offline' | `Upgrading to ${typeof UPGRADE_VERSION}`
 
 // One machine of the fleet. `cpu`, `memory` and `disk` are whole percents of what the machine has.
-// `networkIn` and `networkOut` are written as "2.3 MB/s". `collectors` is how many collectors are
-// placed on it right now, starting or running, which is none while it is being upgraded or after it
-// has stopped responding, and more than the plan gives it on a machine that took in the collectors
-// of one that is.
+// `networkIn` and `networkOut` are written as "2.3 MB/s". A machine that has stopped responding
+// reports nothing, so its `cpu`, `memory`, `disk`, `networkIn` and `networkOut` are null: no
+// figure, which a table shows as a dash, since a 0 would read as an idle machine that is up.
+// `collectors` is how many collectors are placed on it right now, starting or running, which is
+// none while it is being upgraded or after it has stopped responding, and more than the plan gives
+// it on a machine that took in the collectors of one that is.
 export interface MachineRow {
   readonly name: string
   readonly status: MachineStatus
   readonly version: string
-  readonly cpu: number
-  readonly memory: number
-  readonly disk: number
-  readonly networkIn: string
-  readonly networkOut: string
+  readonly cpu: number | null
+  readonly memory: number | null
+  readonly disk: number | null
+  readonly networkIn: string | null
+  readonly networkOut: string | null
   readonly collectors: number
 }
 
@@ -60,8 +62,8 @@ export interface CollectorRow {
 
 // One listener that step 2 turned on, and how much arrives at it: "4,440 flows/s" for flow and
 // "240 messages/s" for syslog, or "paused" while the machine that runs the listeners is being
-// upgraded, when nothing arrives. The extra flow listener has no row of its own: the flow it hears
-// is counted in the flow row.
+// upgraded or has stopped responding, when nothing arrives. The extra flow listener has no row of
+// its own: the flow it hears is counted in the flow row.
 export interface ListenerRow {
   readonly kind: 'flow' | 'syslog'
   readonly label: string
@@ -101,20 +103,23 @@ function listenerRates(
 // What a listener's row says while the listeners are paused, in place of how much arrives.
 const PAUSED = 'paused'
 
-// Whether the upgrade of the machine `name` pauses the listeners: it is the machine that runs them,
-// which is the first, and it is being upgraded. It keeps them while it upgrades (machines.ts does
-// not move them), and the devices send flow and syslog to its address, so nothing arrives until it
-// is back. A machine that only waits for its turn to upgrade still runs them, and any other machine
-// upgrading leaves them alone. This is the one place that says when the listeners pause: the rows
-// here and the problems of fleetAlerts.ts both ask it.
+// Whether the machine `name` pauses the listeners: it is the machine that runs them, which is the
+// first, and it is being upgraded or has stopped responding. It keeps them while it upgrades
+// (machines.ts does not move them), and the devices send flow and syslog to its address, so nothing
+// arrives until it is back, or until the machine that replaces it has that address. A machine that
+// has failed stays down when its upgrade is over, so it goes on pausing them whether or not it was
+// upgrading when it failed. A machine that only waits for its turn to upgrade still runs them, and
+// any other machine upgrading or offline leaves them alone. This is the one place that says when
+// the listeners pause: the rows here and the problems of fleetAlerts.ts both ask it.
 export function pausesListeners(s: NetworkAgentState, name: string): boolean {
   const runsThem = placement(s).machines.some(
     (machine) => machine.joined && machine.name === name && machine.listeners,
   )
-  return runsThem && machineUpgradeStatus(s, name) === 'upgrading'
+  return runsThem && (machineUpgradeStatus(s, name) === 'upgrading' || isMachineFailed(s, name))
 }
 
-// Whether the listeners are paused: the upgrade of a machine that has joined pauses them.
+// Whether the listeners are paused: the upgrade of a machine that has joined pauses them, and so
+// does its stopping responding.
 const listenersPaused = (s: NetworkAgentState): boolean =>
   s.machines.some(({ name }) => pausesListeners(s, name))
 
@@ -166,19 +171,20 @@ const UPGRADING: MachineStatus = `Upgrading to ${UPGRADE_VERSION}`
 // A rate of kB/s written in MB/s, as in "2.3 MB/s".
 const megabytesPerSecond = (kilobytes: number): string => `${oneDecimal(kilobytes / 1000)} MB/s`
 
-// The row of a machine that has stopped responding. It reports nothing, so every number is 0. It
-// runs no collector, because its collectors went to the other machines or wait, and no listener, so
-// the first machine takes no listener load when it is the one that is down.
+// The row of a machine that has stopped responding. It reports nothing, so it has no figures: its
+// CPU, memory, disk and network are null, not 0. It runs no collector, because its collectors went
+// to the other machines or wait, and no listener, so the first machine takes no listener load when
+// it is the one that is down.
 function offlineRow(s: NetworkAgentState, name: string): MachineRow {
   return {
     name,
     status: 'Offline',
     version: machineVersion(s, name),
-    cpu: 0,
-    memory: 0,
-    disk: 0,
-    networkIn: megabytesPerSecond(0),
-    networkOut: megabytesPerSecond(0),
+    cpu: null,
+    memory: null,
+    disk: null,
+    networkIn: null,
+    networkOut: null,
     collectors: 0,
   }
 }
@@ -197,7 +203,7 @@ const percentOf = (takes: number, has: number, whenFull: number): number =>
 // is being upgraded. They hear nothing then (listenersPaused), so their traffic is not in its
 // network. A collector counts for its machine as soon as it has one, starting or running. A machine
 // that has stopped responding is Offline, whether or not its collectors found room on the others,
-// and its numbers are all 0 (offlineRow).
+// and has no figures (offlineRow).
 function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineRow>> {
   if (!s.golive.started) return []
   const { machines, machineOf } = placement(s)

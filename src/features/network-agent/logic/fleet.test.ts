@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
-import { collectorRows, listenerRows, machineRows } from './fleet'
-import { failMachine } from './recovery'
+import { collectorRows, listenerRows, machineRows, pausesListeners } from './fleet'
+import { failMachine, joinReplacement, startReplacement } from './recovery'
 import { joined, liveOver, running, settle, upgrading } from './testStates'
 import { machineUpgradeStatus, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
@@ -234,16 +234,17 @@ test('the first machine keeps the listeners while it upgrades, but their traffic
   expect([two.collectors, three.collectors]).toEqual([5, 5])
 })
 
-// A machine that has stopped responding reports nothing, so its row is all zeros. Its collectors go
-// where an upgrade would send them: Collector 4 runs on the third machine, and Collectors 5 to 8
-// find no room and wait.
+// A machine that has stopped responding reports nothing, so its row has no figures (null: a table
+// shows a dash, not an idle machine's 0%) and runs no collector. Its collectors go where an upgrade
+// would send them: Collector 4 runs on the third machine, and Collectors 5 to 8 find no room and
+// wait.
 test('an offline machine reports nothing, and its collectors move to the others or wait', () => {
   const s = failMachine(running(), TWO)
   const [one, two, three] = machineRows(s)
   expect(one).toMatchObject({ name: ONE, status: 'Online', collectors: 3, cpu: 70, memory: 73 })
   expect(two).toEqual({
-    name: TWO, status: 'Offline', version: '2.4.0', cpu: 0, memory: 0, disk: 0,
-    networkIn: '0.0 MB/s', networkOut: '0.0 MB/s', collectors: 0,
+    name: TWO, status: 'Offline', version: '2.4.0', cpu: null, memory: null, disk: null,
+    networkIn: null, networkOut: null, collectors: 0,
   })
   expect(three).toEqual({
     name: THREE, status: 'Online', version: '2.4.0', cpu: 75, memory: 84, disk: 28,
@@ -264,12 +265,23 @@ test('an offline machine reads Offline whether or not its collectors found room'
   expect(collectorRows(s).every(({ machine }) => machine !== null)).toBe(true)
 })
 
+// Whether or not its collectors found room, an offline machine has no figures: the CPU, memory,
+// disk and network that a table shows are not 0, they are not there.
+test('an offline machine has no figures, whether or not its collectors found room', () => {
+  for (const s of [failMachine(running(), TWO), failMachine(running(4), TWO)]) {
+    expect(machineRows(s)[1]).toMatchObject({
+      name: TWO, status: 'Offline', cpu: null, memory: null, disk: null,
+      networkIn: null, networkOut: null, collectors: 0,
+    })
+  }
+})
+
 // The listeners run on the first machine and go down with it, so it takes no load and no traffic.
 test('the first machine offline has no listener load either', () => {
   const [one, two, three] = machineRows(failMachine(running(), ONE))
   expect(one).toEqual({
-    name: ONE, status: 'Offline', version: '2.4.0', cpu: 0, memory: 0, disk: 0,
-    networkIn: '0.0 MB/s', networkOut: '0.0 MB/s', collectors: 0,
+    name: ONE, status: 'Offline', version: '2.4.0', cpu: null, memory: null, disk: null,
+    networkIn: null, networkOut: null, collectors: 0,
   })
   // Collector 1 finds room on the third machine, which holds five, and Collectors 2 and 3 wait.
   expect([two.collectors, three.collectors]).toEqual([5, 5])
@@ -299,6 +311,58 @@ test('listener rows: flow and syslog read paused while the first machine upgrade
     status: 'Upgrading to 2.4.1', cpu: 25, memory: 23,
     networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
   })
+})
+
+// The devices send flow and syslog to the first machine's address, so while it is down nothing
+// arrives at the listeners, whether or not its collectors found room on the other machines: each
+// row that step 2 has on says "paused", as it does during the upgrade.
+test('listener rows: flow and syslog read paused while the first machine is offline', () => {
+  expect(listenerRows(failMachine(running(), ONE))).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  expect(listenerRows(failMachine(running(4), ONE))).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  expect(listenerRows(failMachine(running(3, { syslog: false }), ONE))).toEqual([PAUSED_FLOW])
+  expect(listenerRows(failMachine(running(3, { flow: false }), ONE))).toEqual([PAUSED_SYSLOG])
+  expect(listenerRows(failMachine(running(3, { flow: false, syslog: false }), ONE))).toEqual([])
+  // With one machine, which is the first, it is the same.
+  expect(listenerRows(failMachine(running(1), ONE))).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  // When a new machine takes its place they are back.
+  const asked = startReplacement(failMachine(running(4), ONE), ONE)
+  expect(listenerRows(asked)).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  expect(listenerRows(joinReplacement(asked))).toEqual(listenerRows(running(4)))
+})
+
+test('listener rows: a first machine that fails while it upgrades has them paused still', () => {
+  const s = failMachine(upgrading(running(), ONE), ONE)
+  expect(machineUpgradeStatus(s, ONE)).toBe('upgrading')
+  expect(listenerRows(s)).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  // And when its upgrade is over it is still down, so they are still paused.
+  expect(listenerRows(settle(s))).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+})
+
+test('the listeners do not pause while another machine is offline', () => {
+  const steady = running()
+  for (const other of [TWO, THREE]) {
+    const [one] = machineRows(failMachine(steady, other))
+    expect(listenerRows(failMachine(steady, other))).toEqual(listenerRows(steady))
+    expect(one).toMatchObject({ name: ONE, networkIn: '2.3 MB/s' })
+  }
+})
+
+// One rule says when the listeners pause, and both the rows and the problems ask it: the machine
+// that runs them, which is the first, while it is being upgraded or has stopped responding.
+test('pausesListeners: only the first machine, while it upgrades or is offline', () => {
+  const pausing = (s: NetworkAgentState) =>
+    [ONE, TWO, THREE].map((name) => pausesListeners(s, name))
+  const steady = running()
+  expect(pausing(steady)).toEqual([false, false, false])
+  expect(pausing(upgrading(steady, ONE))).toEqual([true, false, false])
+  expect(pausing(failMachine(steady, ONE))).toEqual([true, false, false])
+  expect(pausing(failMachine(upgrading(steady, ONE), ONE))).toEqual([true, false, false])
+  expect(pausing(upgrading(steady, TWO))).toEqual([false, false, false])
+  expect(pausing(failMachine(steady, TWO))).toEqual([false, false, false])
+  // Nothing to pause with neither listener on, and no machine to pause for a name no machine has.
+  const none = running(3, { flow: false, syslog: false })
+  expect(pausing(failMachine(none, ONE))).toEqual([false, false, false])
+  expect(pausesListeners(failMachine(steady, ONE), 'nyc-netagent-07')).toBe(false)
 })
 
 // The first machine is the only one with the listeners, and so the only one whose upgrade pauses

@@ -7,6 +7,7 @@ import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement } 
 import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from '../logic/upgrade'
+import type { NetworkAgentState } from '../types'
 import { MachinesTable } from './MachinesTable'
 
 beforeEach(() => localStorage.clear())
@@ -174,9 +175,9 @@ test('offline: a machine that stopped responding reads Offline, with Replace mac
   updateState(() => failedTwo(offered()))
   render(<MachinesTable />)
 
-  // It reports nothing, so its numbers are 0, and it runs no collector.
+  // It reports nothing, so it has no figures, and it runs no collector.
   expect(cellsOf(rowOf(TWO))).toEqual([
-    TWO, 'Offline', '2.4.0', '0%', '0%', '0%', '0.0 MB/s / 0.0 MB/s', '0', 'Replace machine',
+    TWO, 'Offline', '2.4.0', '—', '—', '—', '—', '0', 'Replace machine',
   ])
   expect(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
   expect(within(rowOf(TWO)).queryByRole('button', { name: 'Upgrade' })).not.toBeInTheDocument()
@@ -185,6 +186,32 @@ test('offline: a machine that stopped responding reads Offline, with Replace mac
   for (const name of [ONE, THREE]) {
     expect(within(rowOf(name)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
     expect(within(rowOf(name)).queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
+  }
+})
+
+// An offline machine reports nothing. A dash stands where its CPU, memory, disk and network would
+// be, in the quiet grey, as it does in the Collectors table for a collector with no polls: a 0%
+// would read as an idle machine that is up. The collectors it runs are a real 0. This holds whether
+// or not its collectors found room (a fourth machine takes them in), and for the first machine too.
+test.each<[string, () => NetworkAgentState, string]>([
+  ['with no room for its collectors', () => failedTwo(), TWO],
+  ['with room for its collectors', () => failedTwo(running(4)), TWO],
+  ['the first machine, which runs the listeners', () => advance(failMachine(running(), ONE)), ONE],
+])('offline: the figures of the machine are dashes, %s', (_case, build, name) => {
+  updateState(build)
+  render(<MachinesTable />)
+
+  const cells = cellsOf(rowOf(name))
+  expect(cells.slice(0, 2)).toEqual([name, 'Offline'])
+  expect(cells.slice(3, 7)).toEqual(['—', '—', '—', '—'])
+  expect(cells[7]).toBe('0')
+  const figures = within(rowOf(name)).getAllByRole('cell').slice(3, 7)
+  for (const cell of figures) {
+    expect(within(cell).getByText('—')).toHaveStyle({ color: 'var(--muted)' })
+  }
+  // The other machines keep their numbers.
+  for (const other of bodyRows().filter((row) => cellsOf(row)[0] !== name)) {
+    expect(cellsOf(other).slice(3, 7)).not.toContain('—')
   }
 })
 

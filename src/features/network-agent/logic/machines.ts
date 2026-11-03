@@ -343,6 +343,17 @@ export function isMachineFailed(s: NetworkAgentState, name: string): boolean {
   return s.recovery.failed.includes(name)
 }
 
+// The machines that have stopped responding and left a collector with no machine to run on: at
+// least one of their collectors found no room on the others (movedFrom has a null), so it waits.
+// They are in the order of `recovery.failed`, which is the order they failed in. A failure whose
+// collectors all found room is covered, and so is one with no collector to move and one named for a
+// machine that has not joined. This is the one place that says whether a failure is covered: the
+// banner (recovery.ts), the row's need for attention (summary.ts) and the problems of the Overview
+// (fleetAlerts.ts) all ask it, so they never disagree.
+export function uncoveredFailures(s: NetworkAgentState): string[] {
+  return s.recovery.failed.filter((name) => movedFrom(s, name).includes(null))
+}
+
 // Whether a machine can run collectors right now. A machine that is being upgraded can't, until its
 // upgrade is over, and one that has stopped responding can't, until it is replaced. A machine that
 // fails while it is being upgraded stays unavailable when the upgrade is over. It says nothing

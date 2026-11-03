@@ -1,6 +1,8 @@
-import type { NetworkAgentState } from '../types'
+import type { MonitorState, NetworkAgentState } from '../types'
 import { PROBLEM_RANGE, collectorRows, machineRows, pausesListeners } from './fleet'
-import { isMachineFailed, movedFrom, placement, plannedLoadsWith } from './machines'
+import {
+  isMachineFailed, movedFrom, placement, plannedLoadsWith, uncoveredFailures,
+} from './machines'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
 import { countOf } from './targets'
@@ -64,44 +66,65 @@ function upgradingText(name: string, total: number, onOthers: number): string {
   return `${upgrading}; ${onOthers} of its ${total} collectors ${runs}, the rest wait.`
 }
 
-// The line about the listeners while the machine that runs them is being upgraded: whichever of
-// flow and syslog step 2 turned on stops until the machine is back. Whether the upgrade of the
-// machine `name` pauses them is the fleet view's rule (pausesListeners, fleet.ts), so a machine
-// that runs no listeners, which is any but the first, has no such line, and neither has the first
-// while both are off. The extra flow listener runs beside the flow one, so it is part of "Flow".
+// The listeners that step 2 turned on as the subject of a sentence, with the verb that goes with
+// them: "Flow and syslog pause", "Flow pauses" or "Syslog pauses" for ('pause', 'pauses'), and null
+// when neither is on. The extra flow listener runs beside the flow one, so it is part of "Flow".
+function listenersDo(
+  { flow, syslog }: Pick<MonitorState, 'flow' | 'syslog'>, plural: string, singular: string,
+): string | null {
+  if (flow && syslog) return `Flow and syslog ${plural}`
+  if (flow) return `Flow ${singular}`
+  if (syslog) return `Syslog ${singular}`
+  return null
+}
+
+// The line about the listeners while the machine that runs them can't hear them: whichever of flow
+// and syslog step 2 turned on pauses until the machine is back from its upgrade ("Flow and syslog
+// pause while nyc-netagent-01 upgrades."), or stops while it is offline ("Flow and syslog stop
+// while nyc-netagent-01 is offline."). A machine that fails while it upgrades is offline, so it has
+// the second line only. Whether the machine `name` pauses them is the fleet view's rule
+// (pausesListeners, fleet.ts), so a machine that runs no listeners, which is any but the first, has
+// no such line, and neither has the first while both are off.
 function listenerProblems(s: NetworkAgentState, name: string): Problem[] {
   if (!pausesListeners(s, name)) return []
-  const { flow, syslog } = s.monitor
-  if (flow && syslog) return [agentProblem(`Flow and syslog pause while ${name} upgrades.`)]
-  if (flow) return [agentProblem(`Flow pauses while ${name} upgrades.`)]
-  if (syslog) return [agentProblem(`Syslog pauses while ${name} upgrades.`)]
-  return []
+  const offline = isMachineFailed(s, name)
+  const listeners = offline
+    ? listenersDo(s.monitor, 'stop', 'stops')
+    : listenersDo(s.monitor, 'pause', 'pauses')
+  if (listeners === null) return []
+  return [agentProblem(`${listeners} while ${name} ${offline ? 'is offline' : 'upgrades'}.`)]
 }
 
 // The problems of the Network Agent and its machines, once monitoring has started: how many
 // collectors have no machine to run on right now, and then, in the order the machines joined, for
 // each machine that is being upgraded, what became of its collectors and whether the listeners it
-// runs pause, and for each that has stopped responding and left collectors with no room, how many
-// wait. A collector waits when its machine has not joined yet, or when its machine is upgrading or
-// offline and no other has room for it. The ones that wait because their machine is offline are
-// told on that machine's line ("nyc-netagent-02 is offline; 4 collectors are waiting."), and are
-// not counted in the first line too. There is no line for an offline machine whose collectors all
-// found room: the banner says where they went. A machine that fails while it is being upgraded is
-// offline, and has no line for the upgrade. Where an upgrading machine's collectors are is counted
-// from the placement's `moved` (movedFrom, machines.ts), which lists every collector the plan
-// gives that machine, and the machine each one runs on meanwhile, or null if it waits. So the line
-// never says that all of them run elsewhere while some wait.
+// runs pause, and for each that has stopped responding, how many of its collectors wait and whether
+// the listeners it runs stop. A collector waits when its machine has not joined yet, or when its
+// machine is upgrading or offline and no other has room for it. The ones that wait because their
+// machine is offline are told on that machine's line ("nyc-netagent-02 is offline; 4 collectors are
+// waiting."), and are not counted in the first line too. There is no such line for an offline
+// machine whose collectors all found room (one that is not among the uncoveredFailures of
+// machines.ts): the banner says where they went. The first machine's listeners stop with it
+// whether or not it has a line of its own, so that line follows the machine's own when it has one.
+// A machine that fails while it is being upgraded is offline, and has no line for the upgrade.
+// Where an upgrading machine's collectors are is counted from the placement's `moved` (movedFrom,
+// machines.ts), which lists every collector the plan gives that machine, and the machine each one
+// runs on meanwhile, or null if it waits. So the line never says that all of them run elsewhere
+// while some wait.
 function agentProblems(s: NetworkAgentState): Problem[] {
+  if (!s.golive.started) return []
   const names = machineRows(s).map(({ name }) => name)
-  const offline = names.filter((name) => isMachineFailed(s, name))
-  const stranded = offline.reduce((sum, name) => sum + waitingFrom(s, name), 0)
+  const uncovered = uncoveredFailures(s)
+  const stranded = uncovered.reduce((sum, name) => sum + waitingFrom(s, name), 0)
   const waiting = collectorRows(s).filter(({ status }) => status === 'waiting').length - stranded
   const waitingLines =
     waiting === 0 ? [] : [agentProblem(`${collectorsAre(waiting)} waiting for a machine.`)]
   const machineLines = names.flatMap((name) => {
-    if (offline.includes(name)) {
-      const own = waitingFrom(s, name)
-      return own === 0 ? [] : [agentProblem(`${name} is offline; ${collectorsAre(own)} waiting.`)]
+    if (isMachineFailed(s, name)) {
+      const own = uncovered.includes(name)
+        ? [agentProblem(`${name} is offline; ${collectorsAre(waitingFrom(s, name))} waiting.`)]
+        : []
+      return [...own, ...listenerProblems(s, name)]
     }
     if (machineUpgradeStatus(s, name) !== 'upgrading') return []
     const theirs = movedFrom(s, name)
@@ -152,14 +175,16 @@ function halvingEffect(name: string, needs: string, saves: boolean, after: numbe
 }
 
 // The machines that have joined and are at or above CAPACITY_ALERT_AT, in the order they joined,
-// once monitoring has started. A machine's load is the planned load of its card in the plan of
-// collectors (placement), which does not change while a machine upgrades. The effect is worked out
-// the way the plan itself works: polling every device half as often needs the collectors of
-// `whatIf` (plan.ts), and the machines that have joined share those the way they share the plan's
-// (plannedLoadsWith), so it says how many collectors there would be and how full this machine would
-// then be. Devices on Ping only gain nothing from polling less often, so with enough of them the
-// collectors that are needed stay the same, and the effect says so. It also says so when fewer are
-// needed but this machine would stay as full as the alert (halvingEffect).
+// once monitoring has started, less any that has stopped responding: it runs nothing, so it is not
+// filling up, and a warning about it would be about a machine that is not there. A machine's load
+// is the planned load of its card in the plan of collectors (placement), which does not change
+// while a machine upgrades or fails. The effect is worked out the way the plan itself works:
+// polling every device half as often needs the collectors of `whatIf` (plan.ts), and the machines
+// that have joined share those the way they share the plan's (plannedLoadsWith), so it says how
+// many collectors there would be and how full this machine would then be. Devices on Ping only gain
+// nothing from polling less often, so with enough of them the collectors that are needed stay the
+// same, and the effect says so. It also says so when fewer are needed but this machine would stay
+// as full as the alert (halvingEffect).
 function buildCapacityAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<CapacityAlert>> {
   if (!s.golive.started) return []
   const { collectors, whatIf } = collectorPlan(s)
@@ -167,7 +192,7 @@ function buildCapacityAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<Capac
   const needs = countOf(whatIf.collectors, 'collector')
   const saves = whatIf.collectors !== collectors.length
   return placement(s).machines.flatMap((machine, i) =>
-    machine.joined && machine.loadPercent >= CAPACITY_ALERT_AT
+    machine.joined && !isMachineFailed(s, machine.name) && machine.loadPercent >= CAPACITY_ALERT_AT
       ? [{
           machine: machine.name,
           text: `${machine.name} is at ${machine.loadPercent}% planned load`,

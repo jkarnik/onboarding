@@ -1,9 +1,9 @@
 import { LISTENER_IP, installCommand } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { setupHistory } from './history'
-import { isMachineFailed, movedFrom } from './machines'
+import { isMachineFailed, movedFrom, uncoveredFailures } from './machines'
 import { listOf } from './planText'
-import { listenerNames } from './summary'
+import { listenersDown } from './summary'
 import { countOf } from './targets'
 
 // Recovering from a machine that stops responding (step 8): the customer replaces it, and the new
@@ -46,15 +46,17 @@ export function failMachine(s: NetworkAgentState, name: string): NetworkAgentSta
 // collectors: "nyc-netagent-02 stopped responding. Its 3 collectors moved to nyc-netagent-03 and
 // nyc-netagent-04." The count and the names come from where the collectors run now: how many were
 // the machine's, and the machines they went to, in the order those joined. It is for the newest
-// failure whose collectors all found room, which is not always the newest failure. A machine that
-// had no collector to move has nothing to say. With no such failure, or before monitoring has
-// started, there is no banner: when a collector waits for lack of room the machine shows Offline and
-// the Overview lists the problem instead.
+// failure whose collectors all found room (one that is not among the uncoveredFailures of
+// machines.ts), which is not always the newest failure. A machine that had no collector to move has
+// nothing to say. With no such failure, or before monitoring has started, there is no banner: when
+// a collector waits for lack of room the machine shows Offline and the Overview lists the problem
+// instead.
 export function failureBanner(s: NetworkAgentState): string | null {
   if (!s.golive.started) return null
+  const uncovered = uncoveredFailures(s)
   for (const name of [...s.recovery.failed].reverse()) {
     const went = movedFrom(s, name)
-    if (went.length === 0 || went.includes(null)) continue
+    if (went.length === 0 || uncovered.includes(name)) continue
     const to = s.machines.map((machine) => machine.name).filter((machine) => went.includes(machine))
     return `${name} stopped responding. Its ${countOf(went.length, 'collector')} moved to ${listOf(to)}.`
   }
@@ -66,11 +68,11 @@ export function failureBanner(s: NetworkAgentState): string | null {
 // name at it." Devices that send flow or syslog there keep sending to that address, so the new
 // machine needs it, or their DNS name has to point at the new machine. The first machine to join
 // holds the listeners, and the note names the ones step 2 turned on. There is no note while that
-// machine responds, while neither listener is on, or before monitoring has started.
+// machine responds, while neither listener is on, or before monitoring has started. The listeners
+// that are down are the row's reason to need attention too (listenersDown, summary.ts).
 export function listenerNote(s: NetworkAgentState): string | null {
-  const names = listenerNames(s.monitor)
-  const firstIsDown = s.machines.length > 0 && isMachineFailed(s, s.machines[0].name)
-  if (!s.golive.started || !firstIsDown || names.length === 0) return null
+  const names = listenersDown(s)
+  if (!s.golive.started || names.length === 0) return null
   return (
     `Your devices send ${listOf(names)} to ${LISTENER_IP}. ` +
     'Give the new machine this IP or point your DNS name at it.'

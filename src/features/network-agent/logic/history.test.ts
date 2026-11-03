@@ -257,9 +257,32 @@ test.each([
   // After "by" the kind of rule is in lower case, and "MAC" above keeps its capitals as an acronym.
   ['range', '10.64.21.14', 'Excluded switches by range 10.64.21.14'],
   // A rule that removes nothing has no kind of device to name.
-  ['hostname', 'no-such-host', 'Excluded devices by hostname contains no-such-host'],
+  ['hostname', 'no-such-host', 'Excluded devices with hostnames containing no-such-host'],
 ] as const)('a %s rule for %s reads "%s"', (kind, value, said) => {
   expect(afterDiscovery(addExclusionRule(discovered(), kind, value))).toEqual([said])
+})
+
+// "Hostname contains lab" is the Review screen's label, and "by hostname contains lab" is not a
+// sentence, so a hostname rule reads "with hostnames containing lab" after the devices it removes.
+// The other kinds keep "by …". The value stays as the customer typed it, capitals included, less
+// the spaces around it; and taking the rule away reads the same way.
+test('a hostname rule reads "with hostnames containing", and the value stays as typed', () => {
+  const ruled = addExclusionRule(discovered(), 'hostname', ' Lab-SW ')
+
+  expect(afterDiscovery(ruled)).toEqual(['Excluded devices with hostnames containing Lab-SW'])
+  expect(afterDiscovery(addExclusionRule(discovered(), 'hostname', 'lab'))).toEqual([
+    'Excluded devices with hostnames containing lab',
+  ])
+  expect(whats(ruled).join('\n')).not.toMatch(/by hostname/)
+})
+
+test('taking a hostname rule away reads "Stopped excluding devices with hostnames containing …"', () => {
+  // The Polycom rule from before go live is rule-1, so this one is rule-2.
+  const ruled = recorded(recordedJourney(), (s) => addExclusionRule(s, 'hostname', 'lab'))
+  const removed = recorded(ruled, (s) => removeExclusionRule(s, 'rule-2'))
+
+  expect(newest(ruled).what).toBe('Excluded devices with hostnames containing lab')
+  expect(newest(removed).what).toBe('Stopped excluding devices with hostnames containing lab')
 })
 
 test('each rule is a version in the order the rules were added', () => {
@@ -280,10 +303,10 @@ test('a rule is named for the devices it removes, so an earlier rule takes its d
   expect(host).not.toBe('')
   expect(afterDiscovery(hostname(range(base)))).toEqual([
     'Excluded switches by range 10.64.21.14',
-    `Excluded devices by hostname contains ${host}`,
+    `Excluded devices with hostnames containing ${host}`,
   ])
   expect(afterDiscovery(range(hostname(base)))).toEqual([
-    `Excluded switches by hostname contains ${host}`,
+    `Excluded switches with hostnames containing ${host}`,
     'Excluded devices by range 10.64.21.14',
   ])
 })

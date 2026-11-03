@@ -20,7 +20,7 @@ import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 // What stands in place of the table while the plan has no collector.
 const NOTHING = 'No collectors yet: there are no devices to monitor.'
 
-// What a cell shows of a figure the collector does not have.
+// What a cell shows of a figure there is none of.
 const NO_FIGURE = '—'
 
 // The widths are fixed, so the columns stay where they are when a pill grows from "Starting" to
@@ -43,8 +43,9 @@ const TABLE_MIN_WIDTH = 960
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
-// A figure of the collector's polls, or a dash in the quiet grey where it has none.
-function Figure({ value }: { value: string | null }) {
+// A figure of the collector's polls, or a dash in the quiet grey where it has none. The table of
+// machines shows the figures of a machine that reports nothing the same way.
+export function Figure({ value }: { value: string | null }) {
   return value === null ? <span style={MUTED}>{NO_FIGURE}</span> : <>{value}</>
 }
 

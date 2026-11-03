@@ -7,7 +7,9 @@ import { machineRows } from './fleet'
 import { problems } from './fleetAlerts'
 import { STARTING_TICKS, collectorStatuses } from './golive'
 import { setupHistory } from './history'
-import { addMachine, isMachineAvailable, isMachineFailed, placement } from './machines'
+import {
+  addMachine, isMachineAvailable, isMachineFailed, placement, uncoveredFailures,
+} from './machines'
 import { resetProfile } from './profiles'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, failMachine, failureBanner,
@@ -176,7 +178,9 @@ test('another machine failing has no note, and nor has a fleet where none has fa
 })
 
 // Four machines share the collectors 3 / 3 / 3 / 3, and each of the others holds five. The three
-// collectors of the first find room: Collectors 1 and 2 on the second, and 3 on the third.
+// collectors of the first find room: Collectors 1 and 2 on the second, and 3 on the third. The
+// listeners can't move, though: the devices keep sending to the first machine's address, so the row
+// needs attention and the note asks the customer to move the IP or the DNS name.
 test('the first machine: with room on the others its collectors move and the banner comes too', () => {
   const s = failMachine(running(4), ONE)
 
@@ -185,6 +189,15 @@ test('the first machine: with room on the others its collectors move and the ban
     'nyc-netagent-01 stopped responding. Its 3 collectors moved to nyc-netagent-02 and nyc-netagent-03.',
   )
   expect(listenerNote(s)).toBe(noteFor('flow and syslog'))
+  expect(needsAttention(s)).toBe(true)
+})
+
+// With neither listener on there is no note, and nothing to move: the row follows its collectors.
+test('the first machine: with room on the others and no listener on, nothing needs attention', () => {
+  const s = failMachine(running(4, { flow: false, syslog: false }), ONE)
+
+  expect(failureBanner(s)).not.toBeNull()
+  expect(listenerNote(s)).toBeNull()
   expect(needsAttention(s)).toBe(false)
 })
 
@@ -204,6 +217,32 @@ test('twice: nothing runs on either machine, and there is no banner for either',
     'Online', 'Offline', 'Offline', 'Online',
   ])
   expect(needsAttention(s)).toBe(true)
+})
+
+// One rule says whether a failed machine's collectors found room (uncoveredFailures, machines.ts).
+// The banner, the row and the problems all ask it, so they can't disagree about a failure: the
+// problems have a line for each uncovered failure and no other, the banner is never for one, and
+// the row needs attention while there is one.
+test('the banner, the row and the problems agree on which failures are uncovered', () => {
+  const states = [
+    failMachine(running(), TWO),
+    failMachine(running(4), TWO),
+    failMachine(failMachine(running(4), TWO), THREE),
+    failMachine(failMachine(running(4), ONE), TWO),
+    failMachine(failMachine(running(5), 'nyc-netagent-05'), 'nyc-netagent-04'),
+  ]
+  const joinOrder = (s: NetworkAgentState) => s.machines.map(({ name }) => name)
+
+  for (const s of states) {
+    const uncovered = uncoveredFailures(s)
+    const lines = problems(s).flatMap(({ text }) => text.match(/^(\S+) is offline; /)?.[1] ?? [])
+    expect(lines).toEqual(joinOrder(s).filter((name) => uncovered.includes(name)))
+    for (const name of uncovered) {
+      expect(failureBanner(s)?.startsWith(`${name} stopped responding`) ?? false).toBe(false)
+    }
+    expect(needsAttention(s)).toBe(uncovered.length > 0)
+  }
+  expect(states.map((s) => uncoveredFailures(s).length)).toEqual([1, 0, 2, 1, 0])
 })
 
 // Five machines share the collectors 3 / 3 / 2 / 2 / 2. The fourth and the fifth can fail together
