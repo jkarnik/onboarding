@@ -5,6 +5,7 @@ import {
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
   advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, standardNameOf,
@@ -20,6 +21,7 @@ import { buildSenders } from './senders'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import * as targets from './targets'
+import { decided, eventFound, idsOf, liveOver } from './testStates'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -940,4 +942,104 @@ test('foundDevices lists the devices found so far, in the order they were found'
   const stores = foundDevices(skipDiscovery(scanOf('10.64.0.0/16')))
   expect(stores).toHaveLength(6950)
   expect(stores.every((device) => device.ip.startsWith('10.64.'))).toBe(true)
+})
+
+// The devices a scheduled discovery finds. Monitoring has started, the first discovery has run to its
+// end over the sample's ranges and found the 9,870 devices of the inventory (`liveOver()`), and the
+// scheduled discovery has found its 14 new devices (`eventFound()`). Until the customer decides about
+// one, it is only in the review list and not among the devices found.
+
+test('devices the event found and nobody has decided about are not among the devices found', () => {
+  const found = foundDevices(eventFound())
+  const inventory = buildInventory()
+
+  expect(found).toHaveLength(9870)
+  expect(found.every((device, i) => device === inventory[i])).toBe(true)
+})
+
+test('an added device joins the devices found after those of discovery, in the order of the data', () => {
+  const inventory = buildInventory()
+  // Decided in the opposite order to the data: the order they were found in is the data's.
+  const found = foundDevices(decided(eventFound(), { 'dev-9883': 'added', 'dev-9881': 'added' }))
+
+  expect(found).toHaveLength(9872)
+  expect(found.slice(0, 9870).every((device, i) => device === inventory[i])).toBe(true)
+  expect(idsOf(found.slice(9870))).toEqual(['dev-9881', 'dev-9883'])
+  expect(found[9870]).toBe(SCHEDULED_DEVICES[10]) // the device of the data, not a copy
+})
+
+test('an ignored device is not among the devices found, and nor is one with no decision', () => {
+  const found = foundDevices(decided(eventFound(), { 'dev-9871': 'ignored', 'dev-9872': 'added' }))
+
+  expect(found).toHaveLength(9871)
+  expect(idsOf(found.slice(9870))).toEqual(['dev-9872'])
+})
+
+test('all 14 added make 9,884 devices found, the 14 last and in the order of the data', () => {
+  const all = Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, 'added' as const]))
+  const found = foundDevices(decided(eventFound(), all))
+
+  expect(found).toHaveLength(9884)
+  expect(idsOf(found.slice(9870))).toEqual(SCHEDULED_DEVICE_IDS)
+})
+
+// A decision is about a device the event has found, so one in a state where it has not happened, or
+// where there is no discovery to have found it in, adds nothing.
+test('a decision counts only once the event has found the devices, inside a discovery', () => {
+  const notYet = decided(liveOver(), { 'dev-9871': 'added' })
+  expect(foundDevices(notYet)).toHaveLength(9870)
+
+  const idle = decided({ ...initialState(), scheduled: { ...initialState().scheduled, found: true } }, {
+    'dev-9871': 'added',
+  })
+  expect(foundDevices(idle)).toEqual([])
+})
+
+// Discovery started again with other ranges is a new scan: the decisions are kept, and the devices that
+// were added are not lost or counted twice while it runs, nor when it is done. The 14 are found by the
+// scheduled discovery, which re-scans what step 2 lists, so the ones the new ranges do not cover go
+// out of the list, and come back with the range.
+test('a restarted discovery keeps the decisions, and the added devices are neither lost nor doubled', () => {
+  const s = decided(eventFound(), { 'dev-9871': 'added', 'dev-9872': 'ignored', 'dev-9883': 'added' })
+
+  const restarted = startDiscovery(setTargetsText(s, '10.10.0.0/16\n10.64.0.0/16'))
+  expect(restarted.discovery).toMatchObject({ status: 'running', ticks: 0 })
+  expect(restarted.scheduled).toBe(s.scheduled)
+  expect(idsOf(foundDevices(restarted))).toEqual(['dev-9871', 'dev-9883']) // the scan has found none yet
+
+  const underway = tick(restarted, 10)
+  const found = foundDevices(underway)
+  expect(found.length).toBeGreaterThan(2)
+  expect(found.length).toBeLessThan(9872)
+  expect(idsOf(found.slice(-2))).toEqual(['dev-9871', 'dev-9883'])
+  expect(new Set(idsOf(found)).size).toBe(found.length)
+
+  const done = skipDiscovery(underway)
+  expect(foundDevices(done)).toHaveLength(9872)
+  expect(new Set(idsOf(foundDevices(done))).size).toBe(9872)
+  expect(done.scheduled).toBe(s.scheduled)
+  // The 11 devices nobody has decided about are still waiting in the list.
+  const waiting = eventDevices(done).filter(({ id }) => done.scheduled.decisions[id] === undefined)
+  expect(waiting).toHaveLength(11)
+})
+
+test('a discovery over ranges that do not hold the added devices leaves them out until the range returns', () => {
+  const s = decided(eventFound(), { 'dev-9871': 'added', 'dev-9883': 'added' })
+
+  const stores = skipDiscovery(startDiscovery(setTargetsText(s, '10.64.0.0/16')))
+  expect(foundDevices(stores)).toHaveLength(6950) // the stores, and none of the 14 is among them
+  expect(stores.scheduled).toBe(s.scheduled) // but what was decided is kept
+
+  const back = skipDiscovery(startDiscovery(setTargetsText(stores, SAMPLE_TARGETS_TEXT)))
+  expect(idsOf(foundDevices(back).slice(9870))).toEqual(['dev-9871', 'dev-9883'])
+  expect(foundDevices(back)).toHaveLength(9872)
+})
+
+// The Discover screen is about the first discovery: its numbers do not change when the customer adds
+// the devices a scheduled discovery found.
+test('the Discover screen counts the devices of the first discovery only', () => {
+  const added = decided(eventFound(), { 'dev-9871': 'added', 'dev-9883': 'added' })
+
+  expect(discoveryView(added)).toEqual(discoveryView(liveOver()))
+  expect(discoveryView(added).found).toBe(9870)
 })

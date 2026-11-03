@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  countOf, countTargetIps, discoveryEstimate, formatCount, ipToNumber, parseTargets,
+  countOf, countTargetIps, discoveryEstimate, formatCount, inTargets, ipToNumber, parseTargets,
   type TargetEntry,
 } from './targets'
 
@@ -320,4 +320,20 @@ test('writes a count with its noun, in the singular only for exactly one', () =>
   // The noun is the caller's.
   expect(countOf(1, 'machine')).toBe('1 machine')
   expect(countOf(3, 'machine')).toBe('3 machines')
+})
+
+// Whether an address is inside one of the entries: the first and the last address of an entry are in,
+// the ones beside them are not, and a list with no entry holds nothing.
+test('tells whether an address is inside one of the entries', () => {
+  const entries = entriesOf('10.64.0.0/24\n10.10.1.5\n10.10.2.1-10.10.2.9')
+
+  expect(inTargets(entries, ip('10.64.0.0'))).toBe(true)
+  expect(inTargets(entries, ip('10.64.0.255'))).toBe(true)
+  expect(inTargets(entries, ip('10.63.255.255'))).toBe(false)
+  expect(inTargets(entries, ip('10.64.1.0'))).toBe(false)
+  expect(inTargets(entries, ip('10.10.1.5'))).toBe(true) // a single address
+  expect(inTargets(entries, ip('10.10.1.6'))).toBe(false)
+  expect(inTargets(entries, ip('10.10.2.9'))).toBe(true) // the end of a start–end range
+  expect(inTargets(entries, ip('10.10.2.10'))).toBe(false)
+  expect(inTargets([], ip('10.64.0.1'))).toBe(false)
 })

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
+import { SCHEDULED_DEVICES } from '../data/scheduled'
 import type { DeviceSetting, NetworkAgentState } from '../types'
 import {
   DEFAULT_SETTING, MAC_VENDORS, POLLING_CHOICES, devicesInRange, macVendorOf, pollingChoiceOf,
@@ -144,7 +145,7 @@ test.each<[vendor: string, owner: string]>([
   ['Palo Alto Networks', 'Palo Alto Networks'], ['APC', 'American Power Conversion'],
   ['Eaton', 'Eaton'], ['Vertiv', 'Vertiv'], ['Raritan', 'Raritan'],
   ['Server Technology', 'Server Technology'], ['Cradlepoint', 'Cradlepoint'],
-  ['Northlink', 'Northlink Systems'], ['Voltrix', 'Voltrix Power'],
+  ['Northlink', 'Northlink Systems'], ['Voltrix', 'Voltrix Power'], ['Linkwave', 'Linkwave Technologies'],
 ])('a %s device has the MAC vendor %s', (vendor, owner) => {
   expect(macVendorOf({ vendor })).toBe(owner)
 })
@@ -155,9 +156,10 @@ test("names each device's MAC vendor", () => {
   expect(macVendorOf(phone)).toBe('Polycom')
 
   expect(buildInventory().every((device) => macVendorOf(device) !== '')).toBe(true)
-  // Every vendor in the inventory has an entry of its own, so none leans on the fallback, and no
-  // entry is left over for a vendor the inventory doesn't have.
-  const vendors = [...new Set(buildInventory().map((device) => device.vendor))]
+  // Every vendor of a device that a discovery can find has an entry of its own, so none leans on the
+  // fallback, and no entry is left over for a vendor no device has. The first discovery finds the
+  // inventory, and the scheduled one finds its 14 devices, which add the Linkwave routers.
+  const vendors = [...new Set([...buildInventory(), ...SCHEDULED_DEVICES].map((device) => device.vendor))]
   expect(Object.keys(MAC_VENDORS).sort()).toEqual(vendors.sort())
 })
 
