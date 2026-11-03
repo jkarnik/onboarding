@@ -13,9 +13,11 @@ import {
   fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { setProfilePolling } from './profiles'
+import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'
+import { advance } from './simulation'
 import { idsOf, liveOver, running, upgrading } from './testStates'
 
 // The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
@@ -105,6 +107,24 @@ test('a machine is listed with its own size', () => {
 
 test('one machine is one line', () => {
   expect(section(running(1), 'machines').lines).toEqual(['nyc-netagent-01 · 4 vCPU / 8 GB · Online'])
+})
+
+// A machine that stopped responding (step 8) says Offline in the words of its row in the Machines table,
+// one tick after it fails, which drops the collectors that were saved under its name as a tick does in
+// the app. It is still one of the setup's machines, so it keeps its line and its place. The new machine
+// joins under its name, so the line reads Online again once the wait is over.
+test('a machine that has stopped responding says Offline, and Online again once it is replaced', () => {
+  const failed = advance(failMachine(running(), 'nyc-netagent-02'))
+  expect(section(failed, 'machines').lines).toEqual([
+    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-02 · 4 vCPU / 8 GB · Offline',
+    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+  ])
+
+  let s = startReplacement(failed, 'nyc-netagent-02')
+  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 4 vCPU / 8 GB · Offline')
+  for (let i = 0; i < REPLACE_WAIT_TICKS; i++) s = advance(s)
+  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 4 vCPU / 8 GB · Online')
 })
 
 // The page is for a setup that is live. Before monitoring has started there is no fleet to report on,

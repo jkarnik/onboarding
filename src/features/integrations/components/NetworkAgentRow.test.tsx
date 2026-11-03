@@ -8,7 +8,9 @@ import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discove
 import { connectAgentNow } from '../../network-agent/logic/install'
 import { fillSampleMonitor } from '../../network-agent/logic/monitor'
 import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from '../../network-agent/logic/recovery'
-import { SETUP_STEPS, completeStep, startSetup } from '../../network-agent/logic/setup'
+import {
+  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, startSetup,
+} from '../../network-agent/logic/setup'
 import { advance } from '../../network-agent/logic/simulation'
 import { agentIntegration } from '../../network-agent/logic/summary'
 import { running } from '../../network-agent/logic/testStates'
@@ -153,10 +155,28 @@ test("the Demo's Fail turns the row red until the replacement has joined", async
   expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
 })
 
-test('Edit opens the Overview', async () => {
+// Once monitoring has started Edit opens the setup summary, which has one section for each part of
+// the setup and a link back into the step that changes it. A live setup that needs attention is live
+// as much as a running one.
+test.each<[string, () => NetworkAgentState]>([
+  ['a running setup', live],
+  ['a setup that needs attention', () => failMachine(running(), SECOND)],
+])('Edit opens the setup summary for %s', async (_case, build) => {
   const user = userEvent.setup()
-  renderRow(live())
+  renderRow(build())
 
+  await user.click(button('Edit'))
+
+  expect(where()).toBe(SETUP_SUMMARY_PATH)
+})
+
+// During setup there is no summary yet, so Edit opens the Overview, which resumes the step setup is
+// on, and Resume stays beside it.
+test('during setup Edit opens the Overview, beside Resume', async () => {
+  const user = userEvent.setup()
+  renderRow(finished(sampleReady(), 2))
+
+  expect(resumeButton()).toBeInTheDocument()
   await user.click(button('Edit'))
 
   expect(where()).toBe('/network-agent')

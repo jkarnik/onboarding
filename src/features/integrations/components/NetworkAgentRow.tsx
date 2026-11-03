@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { StatusPill } from '../../../components/ui/StatusPill'
-import { setupPath } from '../../network-agent/logic/setup'
+import { SETUP_SUMMARY_PATH, setupPath } from '../../network-agent/logic/setup'
 import type { AgentIntegration, AgentIntegrationStatus } from '../../network-agent/logic/summary'
 import type { IntegrationStatus } from '../types'
 import { ProtocolIcon } from '../catalog/ProtocolIcon'
@@ -18,11 +18,13 @@ const PILL: Record<AgentIntegrationStatus, IntegrationStatus> = {
 // The Network Agent as a row of the Integrations page, in the layout of IntegrationRow (the same
 // columns, so they line up with the other rows'). The page works `agent` out from the saved setup
 // once and gives it to this row and to the delete dialog, so the two say the same thing. Resume
-// (only during setup) opens the step setup got to. Edit opens the Overview until the setup summary
-// exists. Delete only tells the page, which asks for confirmation before it deletes anything.
+// (only during setup) opens the step setup got to. Edit opens the setup summary once the setup is live,
+// and the Overview, which resumes the step setup is on, while it is still going. Delete only tells the
+// page, which asks for confirmation before it deletes anything.
 export function NetworkAgentRow({ agent, onDelete }: { agent: AgentIntegration; onDelete: () => void }) {
   const navigate = useNavigate()
   const { name, resumeStep } = agent
+  const editPath = agent.status === 'setup' ? '/network-agent' : SETUP_SUMMARY_PATH
   return (
     <div style={ROW_STYLE}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
@@ -46,7 +48,7 @@ export function NetworkAgentRow({ agent, onDelete }: { agent: AgentIntegration; 
         {resumeStep !== null && (
           <Button variant="ghost" onClick={() => navigate(setupPath(resumeStep))} aria-label={`Resume ${name}`}>Resume</Button>
         )}
-        <Button variant="ghost" onClick={() => navigate('/network-agent')} aria-label={`Edit ${name}`}>Edit</Button>
+        <Button variant="ghost" onClick={() => navigate(editPath)} aria-label={`Edit ${name}`}>Edit</Button>
         <Button variant="ghost" onClick={() => onDelete()} aria-label={`Delete ${name}`}>Delete</Button>
       </div>
     </div>

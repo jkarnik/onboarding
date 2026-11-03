@@ -6,7 +6,7 @@ import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor } from './logic/monitor'
 import { startSetup } from './logic/setup'
-import { eventFound } from './logic/testStates'
+import { eventFound, running } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -23,6 +23,7 @@ test('network agent manifest exposes its routes and nav section', () => {
     '/network-agent/setup',
     '/network-agent/setup/:step',
     '/network-agent/new-devices',
+    '/network-agent/setup-summary',
     '/network-agent/devices',
     '/network-agent/profiles',
     '/network-agent/profiles/:profileId/edit',
@@ -40,10 +41,10 @@ test('network agent manifest exposes its routes and nav section', () => {
     ])
     // Without `end`, the Overview link would also light up on Devices and Profiles.
     expect(section.links.map((l) => l.end)).toEqual([true, undefined, undefined])
-    // `end` also keeps it off the setup pages and the review of new devices, which have no link of
-    // their own, so both are listed as extra paths to stay lit on.
+    // `end` also keeps it off the setup pages, the review of new devices and the setup summary, which
+    // have no link of their own, so all three are listed as extra paths to stay lit on.
     expect(section.links.map((l) => l.alsoActiveOn)).toEqual([
-      ['/network-agent/setup', '/network-agent/new-devices'],
+      ['/network-agent/setup', '/network-agent/new-devices', '/network-agent/setup-summary'],
       undefined,
       undefined,
     ])
@@ -164,6 +165,27 @@ test('/network-agent/new-devices says there is nothing to review when the schedu
   expect(screen.getByRole('heading', { level: 1, name: 'New devices' })).toBeInTheDocument()
   expect(screen.getByText('No new devices to review.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+// The setup summary is the page behind Edit, for a setup that is live. Its sections are only on the page,
+// which makes this the proof that the route's element is SetupSummaryPage.
+test('/network-agent/setup-summary shows the setup summary once monitoring has started', () => {
+  updateState(() => running())
+  renderAt('/network-agent/setup-summary')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+    'Machines', 'What to monitor', 'Devices, profiles and flow', 'Deployment plan',
+  ])
+})
+
+// A bookmark of the page from before the agent is live, or after a reset, is not an error: it goes to
+// the overview.
+test('/network-agent/setup-summary before go live lands on the overview', () => {
+  renderAt('/network-agent/setup-summary')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
 })
 
 // The editor page has tests of its own. Here it is only shown that the route reaches it, with a

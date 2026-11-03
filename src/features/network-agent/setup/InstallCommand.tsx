@@ -13,12 +13,14 @@ const COMMAND: CSSProperties = {
 // button with no wrapper, so the parent lays them out as it did when each kept its own copy. Both are
 // built from one `token`: the box shows the command with the token masked and the button copies it
 // with the token whole, so what is shown is always the command that is copied. The token is the first
-// machine's unless a machine that replaces a failed one gives its own (step 8), a new one.
-export function InstallCommand({ token = JOIN_TOKEN }: { token?: string }) {
+// machine's unless a machine that replaces a failed one gives its own (step 8), a new one. The button
+// says "Copy" unless the page gives it other words (`label`), as the setup summary does for the command
+// that adds a machine; the label is all that changes.
+export function InstallCommand({ token = JOIN_TOKEN, label }: { token?: string; label?: string }) {
   return (
     <>
       <pre style={COMMAND}>{installCommand(maskedToken(token))}</pre>
-      <CopyButton text={installCommand(token)} />
+      <CopyButton text={installCommand(token)} label={label} />
     </>
   )
 }

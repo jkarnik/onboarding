@@ -9,6 +9,7 @@ import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
 import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
+import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
@@ -23,8 +24,8 @@ function StepStub() {
 }
 
 // The overview at its address, with the routes of the pages its links lead to beside it: the setup
-// page, the review of the new devices and the Profiles page. Each has tests of its own, so here
-// each only shows that its link opened it.
+// page, the review of the new devices, the Profiles page and the setup summary. Each has tests of its
+// own, so here each only shows that its link opened it.
 function renderOverview() {
   return render(
     <MemoryRouter initialEntries={['/network-agent']}>
@@ -33,6 +34,7 @@ function renderOverview() {
         <Route path="/network-agent/setup/:step" element={<StepStub />} />
         <Route path="/network-agent/new-devices" element={<div>The review page</div>} />
         <Route path="/network-agent/profiles" element={<div>The Profiles page</div>} />
+        <Route path={SETUP_SUMMARY_PATH} element={<div>The summary page</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -68,6 +70,23 @@ test('a live demo with nothing to summarize has a heading and no empty line unde
 
   expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
   expect(container.querySelector('p:empty')).toBeNull()
+})
+
+// The way into the setup summary, the page the Integrations row's Edit opens too: a link beside the
+// page's heading, the next thing in its row.
+test('Edit setup, beside the heading, opens the setup summary', async () => {
+  const user = userEvent.setup()
+  updateState(threeMachines)
+  renderOverview()
+  const link = screen.getByRole('link', { name: 'Edit setup' })
+
+  expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' }).nextElementSibling).toBe(link)
+
+  await user.click(link)
+
+  expect(screen.getByText('The summary page')).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Network Agent' })).not.toBeInTheDocument()
 })
 
 const picker = () => screen.getByRole('combobox', { name: 'Discovery schedule' })

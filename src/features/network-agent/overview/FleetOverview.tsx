@@ -6,7 +6,7 @@ import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { deferredReminder } from '../logic/fleetAlerts'
 import { SCHEDULE_CHOICES, isDiscoverySchedule, setSchedule } from '../logic/scheduled'
-import { setupPath } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, setupPath } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { AlertRow } from './AlertRow'
 import { CapacityAlerts } from './CapacityAlerts'
@@ -30,8 +30,18 @@ const SUMMARY: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
 // other pages that have sections.
 const SECTION_HEADING: CSSProperties = { margin: '32px 0 12px' }
 
-// The reminder's link is a ghost button: the quiet look, for a link that takes the customer on.
+// The reminder's link is a ghost button: the quiet look, for a link that takes the customer on. So is
+// Edit setup, beside the heading.
 const REVIEW_LINK: CSSProperties = buttonLinkStyle('ghost')
+const EDIT_LINK: CSSProperties = buttonLinkStyle('ghost')
+
+// The heading and Edit setup stand in a row, the link at the far end, and the link drops under the
+// heading where there is no room beside it. The gap under the row is the heading's own, as it was
+// before the link was there.
+const HEADING_ROW: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  margin: '0 0 8px',
+}
 
 // The picker is a narrow box, not the width of the page.
 const PICKER: CSSProperties = { maxWidth: 240 }
@@ -117,18 +127,22 @@ function SchedulePicker() {
   )
 }
 
-// The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading with
-// a line saying what the agent is monitoring (the Integrations page's line for it, left out while
-// there is nothing to say), the alerts, then a section each for the machines, the collectors, the
-// listeners, the discovery schedule and, last, the saved setup. The heading of the machines takes
-// the focus when the upgrade banner goes with the focus on it, which is when the roll that the banner
-// followed ends.
+// The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading, with
+// Edit setup beside it (the link to the setup summary, which the Integrations row's Edit opens too),
+// and under it a line saying what the agent is monitoring (the Integrations page's line for it, left
+// out while there is nothing to say), the alerts, then a section each for the machines, the
+// collectors, the listeners, the discovery schedule and, last, the saved setup. The heading of the
+// machines takes the focus when the upgrade banner goes with the focus on it, which is when the roll
+// that the banner followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   const machinesHeading = useRef<HTMLHeadingElement>(null)
   return (
     <div>
-      <h1 style={{ margin: '0 0 8px' }}>Network Agent</h1>
+      <div style={HEADING_ROW}>
+        <h1 style={{ margin: 0 }}>Network Agent</h1>
+        <Link to={SETUP_SUMMARY_PATH} style={EDIT_LINK}>Edit setup</Link>
+      </div>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
       <Alerts focusGoesTo={machinesHeading} />
       <Section title="Machines" headingRef={machinesHeading}>

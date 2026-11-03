@@ -5,12 +5,12 @@ import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { applyLiveMonitor, liveMonitorAction, startDiscovery } from '../logic/discovery'
 import { startDiscoveryProblem } from '../logic/monitor'
+import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { CredentialsSection } from './CredentialsSection'
 import { ListenersSection } from './ListenersSection'
 import type { StepProps } from './SetupPage'
 import { TargetsSection } from './TargetsSection'
 
-const SUMMARY_PATH = '/network-agent/setup-summary'
 const NO_CHANGES = 'No changes to save.'
 
 // The row the step's button stands in, with the reason it is off beside it in quiet words.
@@ -34,7 +34,7 @@ function SaveChanges({ problem }: { problem: string | null }) {
 
   const save = () => {
     updateState(applyLiveMonitor)
-    navigate(SUMMARY_PATH)
+    navigate(SETUP_SUMMARY_PATH)
   }
 
   return (

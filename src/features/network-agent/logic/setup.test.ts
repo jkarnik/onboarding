@@ -2,7 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
 import {
-  SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, setupPath, startSetup, stepIndex,
+  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, setupPath,
+  startSetup, stepIndex,
 } from './setup'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
@@ -98,6 +99,15 @@ test('setupPath builds the step URL', () => {
     '/network-agent/setup/unrecognized',
     '/network-agent/setup/go-live',
   ])
+})
+
+// The page behind Edit. The route, step 2's button once live, the Integrations row's Edit and the
+// Overview's Edit setup all take the address from this one constant, so they cannot drift apart. It is
+// beside the setup steps, not under them: the route of a step reads whatever follows /setup/ as a step.
+test('the setup summary has an address of its own, outside the steps', () => {
+  expect(SETUP_SUMMARY_PATH).toBe('/network-agent/setup-summary')
+  expect(SETUP_STEPS.map(({ key }) => setupPath(key))).not.toContain(SETUP_SUMMARY_PATH)
+  expect(SETUP_SUMMARY_PATH.startsWith('/network-agent/setup/')).toBe(false)
 })
 
 test('a key that is not a step is never reachable and never advances', () => {

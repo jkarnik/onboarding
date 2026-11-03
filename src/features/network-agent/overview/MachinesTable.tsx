@@ -87,8 +87,9 @@ const ONE_AT_A_TIME = 'One machine is replaced at a time.'
 // The last cell of the row of a machine that has stopped responding, in place of the upgrade: the
 // "Replace machine" button, which asks for a new machine to take its place. While a replacement is on
 // its way the machine it is for says so in the quiet grey, and the button of any other machine that
-// has stopped responding is off until the new machine has joined.
-function ReplaceCell({ name, replacing }: { name: string; replacing: string | null }) {
+// has stopped responding is off until the new machine has joined. The setup summary puts the same button
+// beside the line of a machine that has stopped responding, so both ask in the same way.
+export function ReplaceCell({ name, replacing }: { name: string; replacing: string | null }) {
   if (replacing === name) return <span style={MUTED}>Replacing…</span>
   const waitsForAnother = replacing !== null
   return (

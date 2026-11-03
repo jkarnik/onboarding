@@ -76,3 +76,19 @@ test('the box keeps the start of the token it is given and hides the rest', () =
   expect(container.querySelector('pre')?.textContent).toBe(installCommand(`nrjx-${bullets}`))
   expect(container).not.toHaveTextContent('0123456789ab')
 })
+
+// The setup summary puts the command under its machines and words the button for what it is for there:
+// adding a machine. The label is the only thing it changes, so the command and its token are as they are.
+test('a label that is given is the words on the button, which still copies the whole command', async () => {
+  const user = userEvent.setup()
+  const { container } = render(<InstallCommand label="Copy install command" />)
+
+  expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+
+  await user.click(screen.getByRole('button', { name: 'Copy install command' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})

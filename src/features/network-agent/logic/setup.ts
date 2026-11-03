@@ -26,6 +26,12 @@ export function setupPath(key: SetupStepKey): string {
   return `/network-agent/setup/${key}`
 }
 
+// The address of the setup summary, the page behind Edit once the agent is live. It stands beside the
+// setup steps' addresses and not under them, because the route of a step reads whatever follows
+// /network-agent/setup/ as a step. The route, step 2's button once live, the Integrations row's Edit and
+// the Overview's Edit setup all take it from here, so they cannot drift apart.
+export const SETUP_SUMMARY_PATH = '/network-agent/setup-summary'
+
 // Moves an empty demo to step 1. A demo that has started, or gone live, comes back unchanged.
 export function startSetup(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'empty') return s
