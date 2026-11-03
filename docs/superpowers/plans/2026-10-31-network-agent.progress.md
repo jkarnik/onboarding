@@ -149,3 +149,9 @@ restarted.
 - The merge of main into `network-agent-recover`. All conflicts are resolved in the tree, but nothing is staged or committed, so the worktree is still mid-merge.
 - The 08c fix-wave re-review, which had produced no verdicts yet.
 To resume: pop the stash, finish the recover merge, and re-run the 08c re-review. Each workspace's ledger says how.
+
+**Paused 2026-11-04 at the user's request.** 10b Tasks 4 (c8e4021, on main) and 5 (926bd64, on
+`network-agent-history-live` in the golive worktree) are built. Their two task reviews were stopped
+mid-way. Both are read-only, so the trees are clean. On resume: finish the two reviews, merge
+`network-agent-history-live` into main, then run 10b's phase-end review, one fix pass (the
+deferred list's "final fix pass" items), the full click-through and the PR.
