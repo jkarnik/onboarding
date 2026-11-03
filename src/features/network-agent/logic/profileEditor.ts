@@ -231,8 +231,9 @@ export function editorTargetFor(s: NetworkAgentState, profileId: string): Editor
 }
 
 // Whether two saved values hold the same thing: the same primitives, and objects and lists of the
-// same keys and entries, all the way down. A selection is JSON, so this is all it needs.
-function sameValue(a: unknown, b: unknown): boolean {
+// same keys and entries, all the way down. A selection is JSON, so this is all it needs. The setup
+// history uses it too, to tell a profile saved again with a change from one saved as it was.
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
   if (Array.isArray(a) !== Array.isArray(b)) return false

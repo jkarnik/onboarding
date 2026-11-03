@@ -701,9 +701,71 @@ test('a device choice changed while live is a version, and counts the devices th
     setMonitorMode(setMonitorMode(setMonitorMode(s, [a], 'snmp'), [b], 'ping'), [d, e], 'ignored'))
   expect(newest(mixed).what).toBe('Changed how 4 devices are monitored')
   expect(setupHistory(mixed)).toHaveLength(13)
-  // Every choice taken back leaves nothing to say. The versions stay, and none is added.
+  // Every choice taken back is a difference like any other: the device that had a choice is counted.
   const back = recorded(one, (s) => setMonitorMode(s, [a], 'snmp'))
-  expect(whats(back)).toEqual(whats(one))
+  expect(back.review.settings).toEqual({})
+  expect(newest(back)).toEqual({ version: 12, what: 'Changed how 1 device is monitored', when: 'today' })
+  expect(setupHistory(back).slice(0, 11)).toEqual(setupHistory(one))
+})
+
+// The recorder compares the choices themselves, by value, and not how many devices have one. So a
+// device that keeps its choice but gets another value is a version, though the count stays the same.
+test('a choice given another value while live is a version, though the count of choices is the same', () => {
+  const live = recordedJourney()
+  const [a] = idsOf(foundDevices(live))
+  const ping = recorded(live, (s) => setMonitorMode(s, [a], 'ping'))
+  const ignored = recorded(ping, (s) => setMonitorMode(s, [a], 'ignored'))
+
+  expect(Object.keys(ignored.review.settings)).toEqual([a])
+  expect(setupHistory(ignored)).toHaveLength(12)
+  expect(newest(ignored)).toEqual({ version: 12, what: 'Changed how 1 device is monitored', when: 'today' })
+  // The polling interval is part of the choice too.
+  const slower = recorded(ignored, (s) => setPolling(s, [a], 300))
+  expect(newest(slower)).toEqual({ version: 13, what: 'Changed how 1 device is monitored', when: 'today' })
+})
+
+// Equal choices are no difference, whether the list of them is the same object or an equal copy.
+test('choices that are the same by value add no version, whatever object holds them', () => {
+  const live = recordedJourney()
+  const [a] = idsOf(foundDevices(live))
+  const one = recorded(live, (s) => setMonitorMode(s, [a], 'ping'))
+  const copied = recorded(one, (s) => ({
+    ...s, review: { ...s.review, settings: Object.fromEntries(Object.entries(s.review.settings)) },
+  }))
+
+  expect(copied.review.settings).not.toBe(one.review.settings)
+  expect(copied.history).toBe(one.history)
+  expect(recorded(one, (s) => setMonitorMode(s, [a], 'ping'))).toBe(one)
+})
+
+// "Customized the ... profile" is a version each time the customer saves the profile with a change. The
+// saved copy is compared by value, so a save that changes nothing is no version.
+test('a profile saved again with a change is a version again, and saved as it was is none', () => {
+  const live = recordedJourney()
+  const first = recorded(live, (s) => saveCustomizedProfile(s, 'cisco-asa', customizedOf(100, 2)))
+  const again = recorded(first, (s) => saveCustomizedProfile(s, 'cisco-asa', customizedOf(101, 2)))
+
+  expect(setupHistory(again).slice(-2)).toEqual([
+    { version: 11, what: 'Customized the Cisco ASA profile', when: 'today' },
+    { version: 12, what: 'Customized the Cisco ASA profile', when: 'today' },
+  ])
+  // An equal copy of the saved profile is no change.
+  const copy = recorded(again, (s) => ({
+    ...s, profiles: { ...s.profiles, customized: { ...s.profiles.customized, 'cisco-asa': customizedOf(101, 2) } },
+  }))
+  expect(copy.profiles.customized['cisco-asa']).not.toBe(again.profiles.customized['cisco-asa'])
+  expect(copy.history).toBe(again.history)
+  // A polling interval set in the Profiles table does not save the profile.
+  expect(recorded(again, (s) => setProfilePolling(s, 'cisco-asa', 120)).history).toBe(again.history)
+})
+
+test('a profile customized before go live and saved again while live adds its version again', () => {
+  const live = recordedJourney()
+  const again = recorded(live, (s) => saveCustomizedProfile(s, 'ruckus-icx', customizedOf(114, 3)))
+
+  expect(whats(again).filter((what) => what === 'Customized the Ruckus ICX profile')).toHaveLength(2)
+  expect(newest(again)).toEqual({ version: 11, what: 'Customized the Ruckus ICX profile', when: 'today' })
+  expect(setupHistory(again).slice(0, 10)).toEqual(setupHistory(live))
 })
 
 test('a choice made before go live is in the seed, and one made after counts only its own devices', () => {

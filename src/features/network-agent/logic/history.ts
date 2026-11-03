@@ -5,6 +5,7 @@ import type { ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
 import { discoveryView, isMerged, snapshotDevices, standardNameOf } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
+import { sameValue } from './profileEditor'
 import { profileRows } from './profiles'
 import { countOf, parseTargets } from './targets'
 import { UPGRADE_VERSION } from './upgrade'
@@ -22,7 +23,9 @@ import { UPGRADE_VERSION } from './upgrade'
 //
 // A step gives its versions as items, each with a key that tells it from the others of its step (a
 // rule's id, a profile's id, a machine's name). recordVersions compares the items of the state before
-// a change with the items of the state after it, by key, and appends what is new.
+// a change with the items of the state after it, by key, and appends what is new. A step whose item
+// can be changed again says so itself, by comparing what the item stands for, by value: a device
+// choice given another value, a profile saved again with a change.
 
 // One saved version of the setup: its number, counting from 1 with the oldest, what changed, and
 // when, as text such as "2 days ago".
@@ -35,8 +38,8 @@ export interface SetupVersion {
 // One thing a step of the journey says has happened. `key` tells it from the other items of its step:
 // a rule's id, a profile's id, a machine's name, or the step's own name when the step has one item.
 // `what` is the text of its version. `undo` is the text of the version that records it going again,
-// for the items that can go: a rule that is removed, a profile that is reset. An item without one
-// leaves nothing behind when it goes.
+// for the items that can go: a rule that is removed, a profile that is reset, the device choices when
+// the last of them is taken back. An item without one leaves nothing behind when it goes.
 interface Item {
   key: string
   what: string
@@ -46,15 +49,17 @@ interface Item {
 // A step of the journey. Its `name` is what the log saves as the `step` of a version. An *edit* is
 // saved today when it is made after go live, and so is a step that is `today` (a replacement). A step
 // that is *frozen* once live is not recorded then: a change to step 2 made after go live gets
-// versions of its own (phase 10b). `changed` gives the text of the version for an item the log has
-// already, when the item now says something else. A step without it keeps the text it was saved with.
+// versions of its own (phase 10b). `revised` is asked about an item that both states have: it gives
+// the text of a version to append when what the item stands for was changed between them, compared by
+// value, and null when it was not. A step without it appends nothing for an item the log has already,
+// and the item keeps the text it was saved with.
 interface Step {
   name: string
   items: (s: NetworkAgentState) => Item[]
   edit?: boolean
   frozen?: boolean
   today?: boolean
-  changed?: (prev: NetworkAgentState, next: NetworkAgentState) => string
+  revised?: (prev: NetworkAgentState, next: NetworkAgentState, item: Item) => string | null
 }
 
 // What a kind of device is called in a sentence, in the plural. A rule that removes devices of one
@@ -180,16 +185,23 @@ const changedHow = (devices: number): string =>
 // "Changed how 214 devices are monitored": the devices the customer gave a choice of their own in
 // step 4 (Ping only, ignored, or a polling interval). A device is counted once however many choices
 // it has, and none is a version when there are no choices. Made after go live, a choice is a version
-// that counts only the devices it changed (see devicesChanged).
+// that counts only the devices it changed (see devicesChanged). That holds when the last choices are
+// taken back too: the version says the same, since every one of those devices changed.
 function reconfigured(s: NetworkAgentState): Item[] {
   const changed = Object.keys(s.review.settings).length
-  return changed === 0 ? [] : [{ key: 'reconfigured', what: changedHow(changed) }]
+  if (changed === 0) return []
+  const what = changedHow(changed)
+  return [{ key: 'reconfigured', what, undo: what }]
 }
 
 // How many devices have a choice in step 4 that is not the same in the two states: a choice that is
-// new, one that is gone and one that is different (compared by value) each count the device once.
+// new, one that is gone and one that is different (compared by value) each count the device once. A
+// device that keeps its choice with another value counts, though the number of devices with a choice
+// stays the same, so this is what tells a change from none.
 function devicesChanged(prev: NetworkAgentState, next: NetworkAgentState): number {
   const [before, after] = [prev.review.settings, next.review.settings]
+  // Most ticks leave the choices as they are, the very object, and there is nothing to pass over.
+  if (before === after) return 0
   const ids = new Set([...Object.keys(before), ...Object.keys(after)])
   let changed = 0
   for (const id of ids) {
@@ -206,8 +218,9 @@ function devicesChanged(prev: NetworkAgentState, next: NetworkAgentState): numbe
 // "Customized the Ruckus ICX profile": one version for each profile the customer saved from the
 // profile editor, in the order they were saved, under the profile's id. The profile is named as the
 // Profiles table names it, less the kind of device that ends the name. A polling interval set in that
-// table does not save a profile, and is no version of its own. A profile that is reset later is a
-// version of its own, "Reset the Ruckus ICX profile".
+// table does not save a profile, and is no version of its own. A profile saved again with a change is
+// the same version again, and one that is reset later is a version of its own, "Reset the Ruckus ICX
+// profile".
 function customized(s: NetworkAgentState): Item[] {
   const saved = Object.keys(s.profiles.customized)
   if (saved.length === 0) return []
@@ -273,7 +286,10 @@ function replaced(s: NetworkAgentState): Item[] {
 // The steps of the journey, in the order they go. Each gives the items its facts show have happened,
 // and none when they show that nothing has. Rules, device choices and profiles are edits: made after
 // go live they are saved today. Step 2 and the discovery are frozen once live. A replacement is last,
-// and it is saved today.
+// and it is saved today. Two edits are asked about what they hold already (`revised`): the device
+// choices, when any of them differs between the two states (the version counts the devices that
+// differ, not all that have a choice), and a profile, when its saved copy does (the version reads as
+// the first one did).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
@@ -281,9 +297,16 @@ const JOURNEY: ReadonlyArray<Step> = [
   { name: 'excluded', items: excluded, edit: true },
   {
     name: 'reconfigured', items: reconfigured, edit: true,
-    changed: (prev, next) => changedHow(devicesChanged(prev, next)),
+    revised: (prev, next) => {
+      const devices = devicesChanged(prev, next)
+      return devices === 0 ? null : changedHow(devices)
+    },
   },
-  { name: 'customized', items: customized, edit: true },
+  {
+    name: 'customized', items: customized, edit: true,
+    revised: (prev, next, { key, what }) =>
+      sameValue(prev.profiles.customized[key], next.profiles.customized[key]) ? null : what,
+  },
   { name: 'mergedPullRequests', items: mergedPullRequests },
   { name: 'started', items: started },
   { name: 'joined', items: joined },
@@ -317,10 +340,11 @@ export function seedVersions(s: NetworkAgentState): SavedVersion[] {
 // before the change and of the state after it are compared by key, step by step, leaving out the steps
 // that are frozen once live. An item that is new is appended with its text. An item that is gone is
 // appended with its undo, if it has one ("Stopped excluding ...", "Reset the ... profile"), and
-// leaves nothing behind otherwise. An item in both whose text changed is appended only for a step that
-// says what it then reads (the devices changed in step 4); the other steps keep the text they were
-// saved with. A version is saved today when it is a replacement or an edit, or when the version before
-// it is: a dated version never follows a today one.
+// leaves nothing behind otherwise. An item in both is appended again only for a step that asks for it
+// (`revised`: the device choices with another value, a profile saved again with a change), with the
+// text the step gives; the other steps keep the text they were saved with, whatever the item reads now.
+// A version is saved today when it is a replacement or an edit, or when the version before it is: a
+// dated version never follows a today one.
 function appendedBy(
   prev: NetworkAgentState,
   next: NetworkAgentState,
@@ -335,15 +359,17 @@ function appendedBy(
       today = today || step.today === true || step.edit === true
       added.push({ step: step.name, key, what, today })
     }
-    const was = new Map(before[i].map((item) => [item.key, item.what]))
+    const was = new Set(before[i].map(({ key }) => key))
     const now = new Set(after[i].map(({ key }) => key))
     for (const { key, undo } of before[i]) {
       if (!now.has(key) && undo !== undefined) save(key, undo)
     }
-    for (const { key, what } of after[i]) {
-      const saved = was.get(key)
-      if (saved === undefined) save(key, what)
-      else if (saved !== what && step.changed !== undefined) save(key, step.changed(prev, next))
+    for (const item of after[i]) {
+      if (!was.has(item.key)) save(item.key, item.what)
+      else {
+        const again = step.revised?.(prev, next, item) ?? null
+        if (again !== null) save(item.key, again)
+      }
     }
   })
   return added
