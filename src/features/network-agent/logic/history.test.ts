@@ -633,8 +633,9 @@ test('a machine that joins after the upgrade is appended after it, and the upgra
 
   expect(newest(upgraded).what).toBe('Upgraded to 2.4.1')
   expect(whats(grown).slice(-2)).toEqual(['Upgraded to 2.4.1', 'nyc-netagent-04 joined'])
-  // Worked out from the state, the new machine runs the old version, so there is no upgrade to show.
-  expect(whats({ ...grown, history: { versions: [] } })).not.toContain('Upgraded to 2.4.1')
+  // Worked out from the state, the new machine joined on the new version, as a machine that joins
+  // once the upgrade is on offer does (upgradeOnJoin, machines.ts), so the upgrade still shows.
+  expect(whats({ ...grown, history: { versions: [] } })).toContain('Upgraded to 2.4.1')
 })
 
 test('a PR that merges while live is appended after "Started monitoring"', () => {

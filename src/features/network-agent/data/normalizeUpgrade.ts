@@ -11,7 +11,9 @@ import { booleanOr, isName, isRecord, namesOr, tickCountOr } from './normalizeHe
 // Nothing is under way before the offer, so a state that is not offered has nobody waiting or being
 // upgraded, and no ticks, whatever the save holds beside it. That is decided after `offered` is
 // repaired, so it holds when the offer was damaged as much as when it said false. `done` is a record
-// of what is on the new version, and it is kept either way.
+// of what is on the new version, and it is kept either way. Nothing is under way before monitoring
+// has started either, but that depends on the go-live slice, which this one can't see, so
+// normalizeNetworkAgent (normalize.ts) decides it.
 //
 // A name is in one place only, and the places rank in this order: done, then the machine being
 // upgraded, then the queue. A machine that is done is not upgraded or queued again, and the one

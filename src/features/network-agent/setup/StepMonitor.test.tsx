@@ -221,7 +221,10 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
+      credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      extraFlowListener: false,
     },
+    extraScan: null,
   }
   expect(getState().discovery).toEqual(expected)
   expect(atContinue).toEqual([expected])
@@ -234,6 +237,6 @@ test('a blocked Start discovery starts nothing', async () => {
 
   await user.click(startButton()) // disabled, so nothing happens
 
-  expect(getState().discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null })
+  expect(getState().discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null, extraScan: null })
   expect(onContinue).not.toHaveBeenCalled()
 })

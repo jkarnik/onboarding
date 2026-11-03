@@ -93,7 +93,9 @@ test('is gone once every machine is done', () => {
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
 })
 
-test('comes back for a machine that joins after the others were upgraded', () => {
+test('stays away for a machine that joins after the others were upgraded', () => {
+  // The install command pulls the latest image, so a machine that joins after the offer is on the
+  // new version already, and there is nothing for the banner to offer.
   updateState(() => upgradeAll(offered()))
   render(<UpgradeBanner />)
   tick(3 * UPGRADE_TICKS)
@@ -101,6 +103,6 @@ test('comes back for a machine that joins after the others were upgraded', () =>
 
   act(() => updateState(addMachine))
 
-  expect(screen.getByText(BANNER)).toBeInTheDocument()
-  expect(upgradeAllButton()).toBeInTheDocument()
+  expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
 })

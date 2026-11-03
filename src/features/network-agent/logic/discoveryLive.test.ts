@@ -1,0 +1,576 @@
+import { beforeEach, expect, test } from 'vitest'
+import {
+  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
+} from '../data/networkAgentStore'
+import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import type { NetworkAgentState } from '../types'
+import {
+  EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, discoveryView, extraScanView, foundDevices,
+  liveMonitorAction, skipDiscovery, snapshotTicks, startDiscovery,
+} from './discovery'
+import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
+import { connectAgentNow } from './install'
+import {
+  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
+  setExtraFlowListener, setFlow, setNeverScanText, setSyslog, setTargetsText,
+} from './monitor'
+import { collectorPlan } from './plan'
+import { startSetup } from './setup'
+import { advance } from './simulation'
+import { idsOf, joined, liveOver, running, settle } from './testStates'
+
+// Step 2 edited after monitoring has started (see "Live editing of step 2" in discovery.ts): what the
+// edit is (nothing to save, a change to save, or a range to discover), what saving it does, and the
+// scan of the added ranges. The tests that need a plan use the sample on three machines, every
+// collector running. The ones about a range that holds devices use a demo that scans only some of the
+// sample's ranges, because no device sits in 10.20.0.0/16 and 10.200.0.0/16.
+
+beforeEach(() => localStorage.clear())
+
+// The sample, live on three machines, every collector running.
+const live = (): NetworkAgentState => running()
+
+// Step 2 with a line added to the ranges.
+const withRange = (s: NetworkAgentState, line: string): NetworkAgentState =>
+  setTargetsText(s, `${s.monitor.targetsText}\n${line}`)
+
+// The state after `n` ticks of the scan of added ranges alone.
+function scanTicks(s: NetworkAgentState, n: number): NetworkAgentState {
+  let next = s
+  for (let i = 0; i < n; i++) next = advanceExtraScan(next)
+  return next
+}
+
+test('adding a range scans only it: the devices found stay as they are, and no collector restarts', () => {
+  const before = live()
+  const edited = withRange(before, '10.20.0.0/16')
+  expect(liveMonitorAction(edited)).toBe('discover')
+
+  const applied = applyLiveMonitor(edited)
+  // The discovery stays done, over the new snapshot. It does not start again, and it has made every
+  // tick that snapshot needs (four /16 ranges take 80), so it loads back as it is.
+  expect(applied.discovery).toMatchObject({
+    status: 'done',
+    ticks: 80,
+    snapshot: { targetsText: `${SAMPLE_TARGETS_TEXT}\n10.20.0.0/16` },
+    extraScan: { ranges: ['10.20.0.0/16'], ticks: 0 },
+  })
+  expect(extraScanView(applied)).toEqual({ ranges: ['10.20.0.0/16'], running: true, found: 0 })
+
+  const found = idsOf(foundDevices(before))
+  expect(found).toHaveLength(9870)
+  let s = applied
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    expect(extraScanView(s)?.running).toBe(true)
+    expect(idsOf(foundDevices(s))).toEqual(found)
+    expect(s.golive.collectors).toEqual(before.golive.collectors)
+    s = advance(s)
+  }
+
+  // Six ticks, and then it has found nothing: no device sits in that range.
+  expect(EXTRA_SCAN_TICKS).toBe(6)
+  expect(extraScanView(s)).toEqual({ ranges: ['10.20.0.0/16'], running: false, found: 0 })
+  expect(idsOf(foundDevices(s))).toEqual(found)
+  // Nothing was stopped or started again: the plan is the same and every collector is running.
+  expect(collectorPlan(s)).toEqual(collectorPlan(before))
+  expect(s.golive.collectors).toEqual(before.golive.collectors)
+  expect(new Set(Object.values(collectorStatuses(s)))).toEqual(new Set(['running']))
+  // And the demo settles: a tick of a scan that is over changes nothing.
+  expect(advance(s)).toBe(s)
+})
+
+test('the devices inside an added range are found when its scan ends, and not before', () => {
+  // Scans the 10.10 range only (2,920 devices). The 10.64 range holds the other 6,950.
+  const before = liveOver('10.10.0.0/16\n10.200.0.0/16')
+  expect(foundDevices(before)).toHaveLength(2920)
+  const first = idsOf(foundDevices(before))
+
+  const edited = withRange(before, '10.64.0.0/16')
+  expect(liveMonitorAction(edited)).toBe('discover')
+  let s = applyLiveMonitor(edited)
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    expect(idsOf(foundDevices(s))).toEqual(first)
+    expect(extraScanView(s)).toEqual({ ranges: ['10.64.0.0/16'], running: true, found: 0 })
+    s = advanceExtraScan(s)
+  }
+
+  expect(foundDevices(s)).toHaveLength(9870)
+  expect(idsOf(foundDevices(s)).slice(0, 2920)).toEqual(first)
+  expect(extraScanView(s)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 6950 })
+})
+
+test('removing a range is saved at once: its devices stop being monitored and the plan re-sizes', () => {
+  const before = live()
+  expect(collectorPlan(before).collectors).toHaveLength(12)
+  const edited = setTargetsText(before, '10.10.0.0/16\n10.200.0.0/16') // 10.64.0.0/16 is gone
+  expect(liveMonitorAction(edited)).toBe('save')
+
+  const after = applyLiveMonitor(edited)
+  expect(after.discovery).toMatchObject({
+    status: 'done',
+    ticks: 40, // two /16 ranges take 40
+    snapshot: { targetsText: '10.10.0.0/16\n10.200.0.0/16' },
+    extraScan: null,
+  })
+  expect(extraScanView(after)).toBeNull()
+  // No tick between: its 6,950 devices are gone from what is found, and the plan is for the 2,920.
+  expect(foundDevices(after)).toHaveLength(2920)
+  expect(foundDevices(after).some(({ ip }) => ip.startsWith('10.64.'))).toBe(false)
+  expect(collectorPlan(after).devices).toBe(2920)
+  expect(collectorPlan(after).collectors).toHaveLength(4)
+})
+
+test('a new never-scan entry is saved at once: the devices it covers stop being monitored', () => {
+  const before = live()
+  const edited = setNeverScanText(before, '10.64.60.0/24')
+  expect(liveMonitorAction(edited)).toBe('save')
+
+  const after = applyLiveMonitor(edited)
+  expect(after.discovery.snapshot).toEqual({ ...before.discovery.snapshot, neverScanText: '10.64.60.0/24' })
+  expect(after.discovery.extraScan).toBeNull()
+  expect(foundDevices(after).length).toBeLessThan(foundDevices(before).length)
+  expect(foundDevices(before).some(({ ip }) => ip.startsWith('10.64.60.'))).toBe(true)
+  expect(foundDevices(after).some(({ ip }) => ip.startsWith('10.64.60.'))).toBe(false)
+})
+
+test.each([
+  ['flow', setFlow],
+  ['syslog', setSyslog],
+] as const)('turning %s off is saved at once, and nothing is scanned', (kind, set) => {
+  const before = live()
+  const edited = set(before, false)
+  expect(liveMonitorAction(edited)).toBe('save')
+
+  const after = applyLiveMonitor(edited)
+  expect(after.discovery.snapshot).toEqual({ ...before.discovery.snapshot, [kind]: false })
+  expect(after.discovery.extraScan).toBeNull()
+  // Only the discovery slice of the state changed, and the same devices are found.
+  expect({ ...after, discovery: edited.discovery }).toEqual(edited)
+  expect(foundDevices(after)).toEqual(foundDevices(before))
+
+  // Turning it back on is a change to save too, and it is not a scan either.
+  const back = set(after, true)
+  expect(liveMonitorAction(back)).toBe('save')
+  expect(applyLiveMonitor(back).discovery).toEqual(before.discovery)
+})
+
+test('with nothing changed there is nothing to save', () => {
+  const before = live()
+
+  expect(liveMonitorAction(before)).toBe('none')
+  expect(applyLiveMonitor(before)).toBe(before)
+})
+
+test('blank lines and spaces round a line are not a change', () => {
+  const before = live()
+  const retyped = setTargetsText(before, '10.10.0.0/16\n\n  10.64.0.0/16  \n10.200.0.0/16\n\n')
+
+  expect(liveMonitorAction(retyped)).toBe('none')
+  expect(applyLiveMonitor(retyped)).toBe(retyped)
+})
+
+test('a credential that is not finished is not a change', () => {
+  const before = live()
+  const blank = addCredential(before, 'v2c') // no community string yet, so it is not tried
+
+  expect(liveMonitorAction(blank)).toBe('none')
+  expect(applyLiveMonitor(blank)).toBe(blank)
+})
+
+test('before monitoring starts nothing is live, and startDiscovery works as it always did', () => {
+  const ready = fillSampleMonitor(startSetup(initialState()))
+  const discovered = skipDiscovery(startDiscovery(ready))
+  expect(discovered.status).toBe('setup')
+  expect(foundDevices(discovered)).toHaveLength(9870)
+  const edited = withRange(discovered, '10.20.0.0/16')
+
+  expect(liveMonitorAction(edited)).toBe('none')
+  expect(applyLiveMonitor(edited)).toBe(edited)
+  // Pressing Start discovery again begins a whole new discovery, and nothing is found until it runs.
+  const again = startDiscovery(edited)
+  expect(again.discovery).toMatchObject({ status: 'running', ticks: 0, extraScan: null })
+  expect(again.discovery.snapshot?.targetsText).toBe(`${SAMPLE_TARGETS_TEXT}\n10.20.0.0/16`)
+  expect(foundDevices(again)).toHaveLength(0)
+})
+
+// Step 2 has to pass what it passes before the first discovery (startDiscoveryProblem), so a change
+// that does not is not offered, whatever else was changed, and applying it does nothing.
+test.each([
+  ['a line that is not an address', `${SAMPLE_TARGETS_TEXT}\nbanana`, ''],
+  ['no range at all', '', ''],
+  ['every range on the never-scan list', SAMPLE_TARGETS_TEXT, SAMPLE_TARGETS_TEXT],
+])('step 2 with %s cannot be saved', (_name, targetsText, neverScanText) => {
+  const before = live()
+  const broken = setNeverScanText(setTargetsText(before, targetsText), neverScanText)
+
+  expect(liveMonitorAction(broken)).toBe('none')
+  expect(applyLiveMonitor(broken)).toBe(broken)
+})
+
+test('an address inside a range that is already scanned brings nothing new to discover', () => {
+  const before = live()
+  const edited = withRange(before, '10.10.5.5')
+  expect(liveMonitorAction(edited)).toBe('save') // the list changed, but no address is new
+
+  const after = applyLiveMonitor(edited)
+  expect(after.discovery.extraScan).toBeNull()
+  expect(idsOf(foundDevices(after))).toEqual(idsOf(foundDevices(before)))
+})
+
+test('widening a range scans only what it gains, and nothing that was found is held back', () => {
+  // The 10.64 range is first scanned as a /20, which holds some of its devices, then made the whole /16.
+  const before = liveOver('10.10.0.0/16\n10.64.0.0/20\n10.200.0.0/16')
+  const known = idsOf(foundDevices(before))
+  expect(known.length).toBeGreaterThan(2920)
+  expect(known.length).toBeLessThan(9870)
+  const edited = setTargetsText(before, '10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16')
+  expect(liveMonitorAction(edited)).toBe('discover')
+
+  const gained = '10.64.16.0-10.64.255.255'
+  let s = applyLiveMonitor(edited)
+  expect(s.discovery.extraScan).toEqual({ ranges: [gained], ticks: 0 })
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    expect(idsOf(foundDevices(s))).toEqual(known) // nothing that was found is held back
+    s = advanceExtraScan(s)
+  }
+  // The gained devices are held back until the end, so the line read, and then they join.
+  expect(foundDevices(s)).toHaveLength(9870)
+  expect(extraScanView(s)).toEqual({ ranges: [gained], running: false, found: 9870 - known.length })
+})
+
+test('a range taken out and put back is discovered again, and its devices return when that ends', () => {
+  const removed = applyLiveMonitor(setTargetsText(live(), '10.10.0.0/16\n10.200.0.0/16'))
+  expect(foundDevices(removed)).toHaveLength(2920)
+  const putBack = setTargetsText(removed, SAMPLE_TARGETS_TEXT)
+  expect(liveMonitorAction(putBack)).toBe('discover')
+
+  const applied = applyLiveMonitor(putBack)
+  expect(foundDevices(applied)).toHaveLength(2920)
+  expect(extraScanView(applied)).toEqual({ ranges: ['10.64.0.0/16'], running: true, found: 0 })
+  const done = scanTicks(applied, EXTRA_SCAN_TICKS)
+  expect(foundDevices(done)).toHaveLength(9870)
+  expect(extraScanView(done)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 6950 })
+})
+
+test('a range added while a scan runs is scanned with the first, both from the start', () => {
+  const first = scanTicks(applyLiveMonitor(withRange(live(), '10.20.0.0/16')), 3)
+  expect(first.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 3 })
+
+  const second = applyLiveMonitor(withRange(first, '10.30.0.0/16'))
+  expect(second.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16', '10.30.0.0/16'], ticks: 0 })
+  expect(extraScanView(second)).toMatchObject({ running: true, found: 0 })
+})
+
+test('a change saved during a scan leaves it running, and one saved after it ended clears its result', () => {
+  const scanning = scanTicks(applyLiveMonitor(withRange(live(), '10.20.0.0/16')), 2)
+  const flowOff = applyLiveMonitor(setFlow(scanning, false))
+  expect(flowOff.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 2 })
+
+  const finished = scanTicks(flowOff, EXTRA_SCAN_TICKS)
+  expect(extraScanView(finished)).toMatchObject({ running: false })
+  const syslogOff = applyLiveMonitor(setSyslog(finished, false))
+  expect(syslogOff.discovery.extraScan).toBeNull()
+  expect(extraScanView(syslogOff)).toBeNull()
+})
+
+test('the credentials that are tried, and their order, are part of what is saved', () => {
+  const before = live()
+  const ids = before.discovery.snapshot?.credentialIds ?? []
+  expect(ids).toEqual(['cred-1', 'cred-2'])
+
+  const lastOnly = removeCredential(before, 'cred-1')
+  expect(liveMonitorAction(lastOnly)).toBe('save')
+  expect(applyLiveMonitor(lastOnly).discovery.snapshot?.credentialIds).toEqual(['cred-2'])
+  const swapped = moveCredential(before, 'cred-2', -1)
+  expect(liveMonitorAction(swapped)).toBe('save')
+  expect(applyLiveMonitor(swapped).discovery.snapshot?.credentialIds).toEqual(['cred-2', 'cred-1'])
+  const added = addCredential(before, 'v2c')
+  const third = replaceCredential(added, { id: 'cred-3', version: 'v2c', community: 'x' })
+  expect(liveMonitorAction(third)).toBe('save')
+  expect(applyLiveMonitor(third).discovery.snapshot?.credentialIds).toEqual([
+    'cred-1', 'cred-2', 'cred-3',
+  ])
+})
+
+test('the scan of added ranges counts 6 ticks and then stops, and with no scan nothing ticks', () => {
+  const none = live()
+  expect(advanceExtraScan(none)).toBe(none)
+
+  const started = applyLiveMonitor(withRange(none, '10.20.0.0/16'))
+  const five = scanTicks(started, EXTRA_SCAN_TICKS - 1)
+  expect(five.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 5 })
+  expect(extraScanView(five)?.running).toBe(true)
+
+  const six = advanceExtraScan(five)
+  expect(six.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 6 })
+  expect(extraScanView(six)?.running).toBe(false)
+  expect(advanceExtraScan(six)).toBe(six) // the result stays, for the summary to tell
+  // A tick builds a new state and leaves the one it was given alone.
+  expect(started.discovery.extraScan?.ticks).toBe(0)
+})
+
+test('a model met only in an added range starts its profile on the tick that ends the scan', () => {
+  // The 10.64 range holds the only devices of the Northlink and RUCKUS models.
+  const before = settle(liveOver('10.10.0.0/16\n10.200.0.0/16'))
+  expect(before.drafts['northlink-lte-200'].stage).toBe('waiting')
+  expect(before.drafts['ruckus-icx-8200-48pf'].stage).toBe('waiting')
+
+  let s = applyLiveMonitor(withRange(before, '10.64.0.0/16'))
+  for (let tick = 1; tick < EXTRA_SCAN_TICKS; tick++) {
+    s = advance(s)
+    expect(s.drafts['northlink-lte-200'].stage).toBe('waiting')
+  }
+  s = advance(s) // the sixth tick finds the devices, and the drafts come after it in the same tick
+  expect(extraScanView(s)?.running).toBe(false)
+  expect(s.drafts['northlink-lte-200'].stage).toBe('walk')
+  expect(s.drafts['ruckus-icx-8200-48pf'].stage).toBe('walk')
+})
+
+test('collectors that poll only devices found before keep running when an added range joins', () => {
+  // Three machines and the 10.10 range: four collectors, all running.
+  const before = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
+  const keys = Object.keys(before.golive.collectors)
+  expect(keys).toHaveLength(4)
+  expect(new Set(Object.values(collectorStatuses(before)))).toEqual(new Set(['running']))
+
+  let s = applyLiveMonitor(withRange(before, '10.64.0.0/16'))
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) s = advance(s)
+
+  // Three of the four poll what they polled, on the machines they ran on: they were never stopped.
+  const kept = keys.filter((key) => key in s.golive.collectors)
+  expect(kept).toHaveLength(3)
+  expect(kept.every((key) => s.golive.collectors[key] === STARTING_TICKS)).toBe(true)
+  // The fourth takes in a block of the new range, so it is another collector, and eight more start.
+  expect(Object.keys(s.golive.collectors)).toHaveLength(12)
+  expect(Object.values(collectorStatuses(s)).filter((status) => status === 'starting')).toHaveLength(9)
+  // Everything comes up, and the demo settles.
+  expect(new Set(Object.values(collectorStatuses(settle(s))))).toEqual(new Set(['running']))
+})
+
+// A reload: what the store saved is read again, as the store does when the page opens. Resetting
+// first drops the copy the store keeps in memory, so the next read is a real load of the string.
+function reloaded(s: NetworkAgentState): NetworkAgentState {
+  updateState(() => s)
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  localStorage.setItem(NETWORK_AGENT_KEY, raw)
+  return getState()
+}
+
+// A saved live edit leaves the discovery done with every tick its new snapshot needs, which is what
+// loading a done discovery makes of it, so a reload gives the same state back.
+test.each<[string, (s: NetworkAgentState) => NetworkAgentState]>([
+  ['a range added', (s) => withRange(s, '10.20.0.0/16')],
+  ['a range taken out', (s) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16')],
+  ['an entry put on the never-scan list', (s) => setNeverScanText(s, '10.64.60.0/24')],
+  ['flow turned off', (s) => setFlow(s, false)],
+  ['the extra flow listener turned on', (s) => setExtraFlowListener(s, true)],
+  [
+    'a credential changed in place',
+    (s) => replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'changed' }),
+  ],
+])('%s: the saved edit has made every tick and loads back as it is', (_name, edit) => {
+  const applied = applyLiveMonitor(edit(live()))
+  const { snapshot } = applied.discovery
+  if (snapshot === null) throw new Error('the discovery lost its snapshot')
+
+  expect(applied.discovery.status).toBe('done')
+  expect(applied.discovery.ticks).toBe(snapshotTicks(snapshot))
+  expect(reloaded(applied)).toEqual(applied)
+})
+
+test('a credential edited in place is a change to save, and so is putting it back', () => {
+  const before = live()
+  const edited = replaceCredential(before, { id: 'cred-1', version: 'v2c', community: 'a-new-community' })
+  expect(liveMonitorAction(edited)).toBe('save')
+
+  const after = applyLiveMonitor(edited)
+  const { snapshot } = after.discovery
+  expect(snapshot?.credentialIds).toEqual(['cred-1', 'cred-2']) // the same credentials, in the same order
+  expect(snapshot?.credentialsFingerprint).not.toBe(before.discovery.snapshot?.credentialsFingerprint)
+  expect(after.discovery.extraScan).toBeNull() // there is nothing to scan
+  expect(liveMonitorAction(after)).toBe('none')
+
+  const back = replaceCredential(after, SAMPLE_CREDENTIALS[0])
+  expect(liveMonitorAction(back)).toBe('save')
+  expect(applyLiveMonitor(back).discovery.snapshot).toEqual(before.discovery.snapshot)
+})
+
+test('an SNMPv3 passphrase edited in place is a change to save too', () => {
+  const v3 = SAMPLE_CREDENTIALS[1]
+  if (v3.version !== 'v3') throw new Error('the second sample credential is SNMPv3')
+  const edited = replaceCredential(live(), { ...v3, privPassphrase: 'a-different-passphrase' })
+
+  expect(liveMonitorAction(edited)).toBe('save')
+})
+
+test('a credential built again with the same contents is not a change', () => {
+  const first = SAMPLE_CREDENTIALS[0]
+  if (first.version !== 'v2c') throw new Error('the first sample credential is v2c')
+  // The same community string with its keys in another order: replaceCredential takes it as new.
+  const rebuilt = replaceCredential(live(), { community: first.community, version: 'v2c', id: first.id })
+
+  expect(liveMonitorAction(rebuilt)).toBe('none')
+})
+
+test('the extra flow listener is a change to save, and turning flow off turns it off too', () => {
+  const before = live()
+  const on = setExtraFlowListener(before, true)
+  expect(liveMonitorAction(on)).toBe('save')
+
+  const after = applyLiveMonitor(on)
+  expect(after.discovery.snapshot).toMatchObject({ flow: true, extraFlowListener: true })
+  expect(after.discovery.extraScan).toBeNull()
+  expect(liveMonitorAction(setExtraFlowListener(after, false))).toBe('save')
+  const flowOff = applyLiveMonitor(setFlow(after, false))
+  expect(flowOff.discovery.snapshot).toMatchObject({ flow: false, extraFlowListener: false })
+})
+
+test('a snapshot made before these were kept compares as unchanged in credentials and the listener', () => {
+  const before = live()
+  const kept = before.discovery.snapshot
+  if (kept === null) throw new Error('a live demo has a snapshot')
+  const old = {
+    targetsText: kept.targetsText,
+    neverScanText: kept.neverScanText,
+    credentialIds: kept.credentialIds,
+    flow: kept.flow,
+    syslog: kept.syslog,
+  }
+  const oldSave = { ...before, discovery: { ...before.discovery, snapshot: old } }
+  expect(liveMonitorAction(oldSave)).toBe('none')
+
+  // Whatever the old snapshot cannot tell apart is not offered as a change, and what it can still is.
+  const edited = replaceCredential(oldSave, { id: 'cred-1', version: 'v2c', community: 'changed' })
+  expect(liveMonitorAction(setExtraFlowListener(edited, true))).toBe('none')
+  expect(liveMonitorAction(setFlow(edited, false))).toBe('save')
+  // The save that follows another change writes the whole of step 2, so later edits count.
+  const saved = applyLiveMonitor(setFlow(edited, false))
+  expect(saved.discovery.snapshot?.credentialsFingerprint).toEqual(expect.any(String))
+  expect(liveMonitorAction(replaceCredential(saved, SAMPLE_CREDENTIALS[0]))).toBe('save')
+})
+
+test('in setup, pressing Start discovery again takes in a credential or listener edit', () => {
+  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const discovered = skipDiscovery(startDiscovery(ready))
+  const edited = setExtraFlowListener(
+    replaceCredential(discovered, { id: 'cred-1', version: 'v2c', community: 'fixed-a-typo' }),
+    true,
+  )
+  const again = startDiscovery(edited)
+
+  expect(again.discovery.status).toBe('done') // the discovery is not started again
+  expect(again.discovery.ticks).toBe(discovered.discovery.ticks)
+  expect(again.discovery.snapshot).toMatchObject({ extraFlowListener: true })
+  expect(again.discovery.snapshot?.credentialsFingerprint).not.toBe(
+    discovered.discovery.snapshot?.credentialsFingerprint,
+  )
+  expect(startDiscovery(again)).toBe(again) // and pressed again with nothing new it changes nothing
+  // So monitoring starts from step 2 as it is, and the live step 2 has nothing to save.
+  const started = startMonitoring(again)
+  expect(started.status).toBe('live')
+  expect(liveMonitorAction(started)).toBe('none')
+})
+
+test('the Discover screen counts what is found, so it leaves out the devices of a scan under way', () => {
+  const before = liveOver('10.10.0.0/16\n10.200.0.0/16') // 2,920 devices; the PDU model is met here
+  let s = applyLiveMonitor(withRange(before, '10.64.0.0/16')) // 6,950 more, with two more new models
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    const view = discoveryView(s)
+    expect(view.found).toBe(foundDevices(s).length)
+    expect(view.found).toBe(2920)
+    expect(view.snmpReachable).toBe(2920)
+    expect(view.identified + view.unrecognized).toBe(2920)
+    expect(view.unrecognized).toBe(40)
+    expect(view.summary).toContain('Discovery finished: 2,920 devices. 1 new device type')
+    s = advanceExtraScan(s)
+  }
+
+  const view = discoveryView(s)
+  expect(view.found).toBe(9870)
+  expect(view.found).toBe(foundDevices(s).length)
+  expect(view.unrecognized).toBe(118) // 40 PDUs, 30 LTE routers and 48 switches have no profile
+  expect(view.summary).toContain('Discovery finished: 9,870 devices. 3 new device types')
+})
+
+test('a change saved during a scan drops the scan ranges that it no longer scans', () => {
+  const both = withRange(withRange(live(), '10.20.0.0/16'), '10.30.0.0/16')
+  const scanning = scanTicks(applyLiveMonitor(both), 2)
+  expect(scanning.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16', '10.30.0.0/16'], ticks: 2 })
+
+  // One range is taken out, and syslog turned off in the same save: the other goes on from where it was.
+  const oneGone = setTargetsText(scanning, `${SAMPLE_TARGETS_TEXT}\n10.30.0.0/16`)
+  const saved = applyLiveMonitor(setSyslog(oneGone, false))
+  expect(saved.discovery.extraScan).toEqual({ ranges: ['10.30.0.0/16'], ticks: 2 })
+  expect(extraScanView(saved)).toEqual({ ranges: ['10.30.0.0/16'], running: true, found: 0 })
+
+  // The last is taken out, so there is nothing left to scan, and no result to tell.
+  const noneLeft = applyLiveMonitor(setTargetsText(saved, SAMPLE_TARGETS_TEXT))
+  expect(noneLeft.discovery.extraScan).toBeNull()
+  expect(extraScanView(noneLeft)).toBeNull()
+})
+
+test('a range added in the save that takes out the range being scanned replaces it', () => {
+  const scanning = scanTicks(applyLiveMonitor(withRange(live(), '10.20.0.0/16')), 4)
+  const swapped = setTargetsText(scanning, `${SAMPLE_TARGETS_TEXT}\n10.30.0.0/16`)
+  expect(liveMonitorAction(swapped)).toBe('discover')
+
+  expect(applyLiveMonitor(swapped).discovery.extraScan).toEqual({ ranges: ['10.30.0.0/16'], ticks: 0 })
+})
+
+test('taking out the range being scanned drops the scan, and its devices are not found at all', () => {
+  const before = liveOver('10.10.0.0/16\n10.200.0.0/16')
+  const scanning = scanTicks(applyLiveMonitor(withRange(before, '10.64.0.0/16')), 2)
+  expect(foundDevices(scanning)).toHaveLength(2920) // held back while the scan runs
+
+  const gone = applyLiveMonitor(setTargetsText(scanning, '10.10.0.0/16\n10.200.0.0/16'))
+  expect(gone.discovery.extraScan).toBeNull()
+  expect(foundDevices(gone)).toHaveLength(2920)
+  expect(discoveryView(gone).found).toBe(2920)
+})
+
+test('an entry taken off the never-scan list is discovered, and its devices join at the end', () => {
+  // 10.64.60.0/24 is never scanned, so its devices are not found.
+  const before = liveOver(SAMPLE_TARGETS_TEXT, '10.64.60.0/24')
+  const known = idsOf(foundDevices(before))
+  expect(known.length).toBeLessThan(9870)
+  const edited = setNeverScanText(before, '')
+  expect(liveMonitorAction(edited)).toBe('discover')
+
+  let s = applyLiveMonitor(edited)
+  expect(s.discovery.snapshot?.neverScanText).toBe('')
+  expect(s.discovery.extraScan).toEqual({ ranges: ['10.64.60.0/24'], ticks: 0 })
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    expect(idsOf(foundDevices(s))).toEqual(known) // until the scan ends, their devices are not found
+    expect(extraScanView(s)).toEqual({ ranges: ['10.64.60.0/24'], running: true, found: 0 })
+    s = advanceExtraScan(s)
+  }
+  expect(foundDevices(s)).toHaveLength(9870)
+  expect(extraScanView(s)).toEqual({
+    ranges: ['10.64.60.0/24'], running: false, found: 9870 - known.length,
+  })
+})
+
+test('making the never-scan list shorter discovers only the addresses it gives back', () => {
+  const before = liveOver(SAMPLE_TARGETS_TEXT, '10.64.60.0/24')
+  const edited = setNeverScanText(before, '10.64.60.0/25') // the upper half is scanned again
+  expect(liveMonitorAction(edited)).toBe('discover')
+
+  const applied = applyLiveMonitor(edited)
+  expect(applied.discovery.extraScan).toEqual({ ranges: ['10.64.60.128-10.64.60.255'], ticks: 0 })
+  expect(idsOf(foundDevices(applied))).toEqual(idsOf(foundDevices(before)))
+  const done = scanTicks(applied, EXTRA_SCAN_TICKS)
+  expect(foundDevices(done).length).toBeGreaterThan(foundDevices(before).length)
+})
+
+test('a never-scan list that stays or only grows adds nothing to scan', () => {
+  const before = liveOver(SAMPLE_TARGETS_TEXT, '10.64.60.0/24')
+  // A reordered or retyped list that holds the same entries is not a change at all.
+  expect(liveMonitorAction(setNeverScanText(before, '\n  10.64.60.0/24  \n'))).toBe('none')
+  // A second entry only takes more away.
+  expect(liveMonitorAction(setNeverScanText(before, '10.64.60.0/24\n10.10.5.0/24'))).toBe('save')
+  // An entry outside every range is taken off, and nothing was ever excluded by it.
+  const outside = liveOver(SAMPLE_TARGETS_TEXT, '172.16.0.0/16')
+  expect(liveMonitorAction(setNeverScanText(outside, ''))).toBe('save')
+})

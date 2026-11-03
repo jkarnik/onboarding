@@ -34,7 +34,7 @@ export function initialState(): NetworkAgentState {
       syslog: false,
       extraFlowListener: false,
     },
-    discovery: { status: 'idle', ticks: 0, snapshot: null },
+    discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No device has a choice of its own yet, so every one is monitored with SNMP, and no rule
     // takes any out. The first rule is `rule-1`. No flow interface is dropped yet.
     review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
@@ -50,8 +50,8 @@ export function initialState(): NetworkAgentState {
     // Every profile is as it ships until the customer saves a change to it in the profile editor,
     // and polls every 60 seconds until they set another interval in the Profiles table.
     profiles: { customized: {}, polling: {} },
-    // Monitoring has not been started, so no collector has either.
-    golive: { started: false, collectors: {} },
+    // Monitoring has not been started, so no collector has either, and there is no baseline.
+    golive: { started: false, collectors: {}, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event

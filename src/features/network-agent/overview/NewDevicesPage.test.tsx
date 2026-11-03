@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { addRule, deleteRule, nmStore } from '../../network-management/data/networkManagementStore'
 import type { NewRule } from '../../network-management/types'
-import { getState, initialState, updateState } from '../data/networkAgentStore'
+import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import { foundDevices } from '../logic/discovery'
 import { collectorPlan } from '../logic/plan'
@@ -107,6 +107,19 @@ test('the header names the columns, and the last one holds the buttons', () => {
   expect(headers[5]).toHaveAccessibleName('Actions')
 })
 
+// A window 1,200 px wide leaves the page 1,200 less the nav's 240 and the 24 px of padding on each side
+// of the page. A table with a minimum width above that scrolls sideways in such a window.
+const PAGE_AT_1200 = 1200 - 240 - 2 * 24
+
+test('the table fits a window 1,200 px wide, and the widths of its columns add up to 100%', () => {
+  triggered()
+  renderPage()
+
+  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(PAGE_AT_1200)
+  const widths = within(table()).getAllByRole('columnheader').map((header) => parseFloat(header.style.width))
+  expect(widths.reduce((sum, width) => sum + width, 0)).toBe(100)
+})
+
 test('the Model column gives the vendor and model, and a chip marks the type that is possibly unexpected', () => {
   triggered()
   renderPage()
@@ -185,6 +198,12 @@ test('the tags follow the rules while the page is open', () => {
 const buttonIn = (hostname: string, name: 'Add' | 'Ignore') =>
   within(rowOf(hostname)).getByRole('button', { name })
 
+// The last cell of a row: the two buttons while the device waits, and a word once it is decided about.
+const actionsOf = (row: HTMLElement) => cellsOf(row)[5]
+
+// The 14 hostnames in the order of the data, which is the order the rows keep for as long as the page is open.
+const ALL_HOSTNAMES = SCHEDULED_DEVICES.map(({ hostname }) => hostname)
+
 test('each row has Add and Ignore, and both say which device they are for', () => {
   triggered()
   renderPage()
@@ -196,7 +215,7 @@ test('each row has Add and Ignore, and both say which device they are for', () =
   }
 })
 
-test('Add on a row takes the device out of the list, the alert counts 13 and the Devices page lists it', async () => {
+test('Add on a row decides that device: the alert counts 13, the row stays and the Devices page lists it', async () => {
   const user = userEvent.setup()
   triggered()
   const planned = collectorPlan(getState()).devices
@@ -204,7 +223,7 @@ test('Add on a row takes the device out of the list, the alert counts 13 and the
 
   await user.click(buttonIn('NJ-SEC-DC02-SW421', 'Add'))
 
-  expect(hostnamesOf(bodyRows())).toEqual(SCHEDULED_DEVICES.slice(1).map(({ hostname }) => hostname))
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
   expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
   expect(screen.queryByText(ALERT_14)).not.toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual({ [DC_IDS[0]]: 'added' })
@@ -216,7 +235,7 @@ test('Add on a row takes the device out of the list, the alert counts 13 and the
   expect(within(screen.getByRole('table', { name: 'Devices' })).getByText('NJ-SEC-DC02-SW421')).toBeInTheDocument()
 })
 
-test('Ignore on a row takes the device out of the list and out of the devices found', async () => {
+test('Ignore on a row decides that device: the row stays, and it is not among the devices found', async () => {
   const user = userEvent.setup()
   triggered()
   const [planned, found] = [collectorPlan(getState()).devices, foundDevices(getState()).length]
@@ -224,11 +243,61 @@ test('Ignore on a row takes the device out of the list and out of the devices fo
 
   await user.click(buttonIn('NY-NYC-HQ01-AP82', 'Ignore'))
 
-  expect(hostnamesOf(bodyRows())).not.toContain('NY-NYC-HQ01-AP82')
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
   expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual({ [HQ_IDS[1]]: 'ignored' })
   expect(foundDevices(getState())).toHaveLength(found)
   expect(collectorPlan(getState()).devices).toBe(planned)
+})
+
+test('a device decided about stays in its row, and the row reads "Added" or "Ignored" in place of the buttons', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(buttonIn('NJ-SEC-DC02-SW421', 'Add'))
+  await user.click(buttonIn('NY-NYC-HQ01-AP82', 'Ignore'))
+
+  expect(actionsOf(rowOf('NJ-SEC-DC02-SW421')).textContent).toBe('Added')
+  expect(actionsOf(rowOf('NY-NYC-HQ01-AP82')).textContent).toBe('Ignored')
+  for (const hostname of ['NJ-SEC-DC02-SW421', 'NY-NYC-HQ01-AP82']) {
+    expect(within(rowOf(hostname)).queryByRole('button')).not.toBeInTheDocument()
+  }
+  // The other 12 still wait, with both buttons.
+  const waiting = bodyRows().filter((row) => within(row).queryAllByRole('button').length === 2)
+  expect(waiting).toHaveLength(12)
+})
+
+test('the rows keep their places, in the order of the data, whichever order they are decided about in', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(buttonIn('LW-AX3000-9A41', 'Ignore'))
+  await user.click(buttonIn('NJ-SEC-DC02-SW425', 'Add'))
+  await user.click(buttonIn('NY-NYC-HQ01-AP81', 'Add'))
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
+
+  await user.click(screen.getByRole('button', { name: 'Ignore all' }))
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
+})
+
+// The two clicks of a double click land in the same place on the screen. The first decides the device,
+// so by the second the row's buttons are gone, and what the second click meets is whatever stands in
+// that place of the table by then: the same row, if rows stay where they are, or else the row below,
+// which would have moved up under the pointer. A browser aims the click; here the place is the first
+// row's last cell, and the click goes to the Add button in it if there is one.
+test('a double click on a row\'s Add decides that device and no other', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+  const place = () => actionsOf(bodyRows()[0])
+
+  await user.click(within(place()).getByRole('button', { name: 'Add' }))
+  await user.click(within(place()).queryByRole('button', { name: 'Add' }) ?? place())
+
+  expect(getState().scheduled.decisions).toEqual({ [DC_IDS[0]]: 'added' })
+  expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
 })
 
 test('the alert follows the ranges: deciding about both Linkwave routers leaves 12 devices in 2 ranges', async () => {
@@ -246,7 +315,10 @@ test('the alert follows the ranges: deciding about both Linkwave routers leaves 
 const allDecided = (decision: 'added' | 'ignored') =>
   Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, decision]))
 
-test('Add all adds every device in the list: the list gives way to a line and the plan takes in the 14', async () => {
+// What the last cell of every row says: the same word on all of them.
+const wordsOfAll = () => bodyRows().map((row) => actionsOf(row).textContent)
+
+test('Add all adds every device still waiting: all 14 rows read "Added" and the plan takes in the 14', async () => {
   const user = userEvent.setup()
   triggered()
   const [planned, found] = [collectorPlan(getState()).devices, foundDevices(getState()).length]
@@ -254,14 +326,18 @@ test('Add all adds every device in the list: the list gives way to a line and th
 
   await user.click(screen.getByRole('button', { name: 'Add all' }))
 
+  expect(wordsOfAll()).toEqual(Array(14).fill('Added'))
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
+  // Nothing is left to decide about, so the line says so and the buttons that decide about all are gone.
   expect(screen.getByText(NOTHING)).toBeInTheDocument()
-  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add all' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Ignore all' })).not.toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual(allDecided('added'))
   expect(foundDevices(getState())).toHaveLength(found + 14)
   expect(collectorPlan(getState()).devices).toBe(planned + 14)
 })
 
-test('Ignore all ignores every device in the list, and none of them is monitored', async () => {
+test('Ignore all ignores every device still waiting: all 14 rows read "Ignored" and none is monitored', async () => {
   const user = userEvent.setup()
   triggered()
   const [planned, found] = [collectorPlan(getState()).devices, foundDevices(getState()).length]
@@ -269,13 +345,14 @@ test('Ignore all ignores every device in the list, and none of them is monitored
 
   await user.click(screen.getByRole('button', { name: 'Ignore all' }))
 
+  expect(wordsOfAll()).toEqual(Array(14).fill('Ignored'))
   expect(screen.getByText(NOTHING)).toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual(allDecided('ignored'))
   expect(foundDevices(getState())).toHaveLength(found)
   expect(collectorPlan(getState()).devices).toBe(planned)
 })
 
-test('Add all leaves a device that was ignored as it was', async () => {
+test('Add all leaves a device that was ignored as it was, and its row still reads "Ignored"', async () => {
   const user = userEvent.setup()
   triggered()
   renderPage()
@@ -284,9 +361,10 @@ test('Add all leaves a device that was ignored as it was', async () => {
   await user.click(screen.getByRole('button', { name: 'Add all' }))
 
   expect(getState().scheduled.decisions).toEqual({ ...allDecided('added'), [DC_IDS[0]]: 'ignored' })
+  expect(wordsOfAll()).toEqual(['Ignored', ...Array(13).fill('Added')])
 })
 
-test('Ignore all leaves a device that was added as it was', async () => {
+test('Ignore all leaves a device that was added as it was, and its row still reads "Added"', async () => {
   const user = userEvent.setup()
   triggered()
   renderPage()
@@ -295,6 +373,93 @@ test('Ignore all leaves a device that was added as it was', async () => {
   await user.click(screen.getByRole('button', { name: 'Ignore all' }))
 
   expect(getState().scheduled.decisions).toEqual({ ...allDecided('ignored'), [DC_IDS[1]]: 'added' })
+  expect(wordsOfAll()).toEqual(['Ignored', 'Added', ...Array(12).fill('Ignored')])
+})
+
+test('deciding about the last device that waits turns the alert into the line, and the table stays', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  for (const hostname of ALL_HOSTNAMES.slice(0, 13)) await user.click(buttonIn(hostname, 'Ignore'))
+  expect(screen.getByText('Scheduled discovery found 1 new device in 1 range')).toBeInTheDocument()
+  expect(screen.queryByText(NOTHING)).not.toBeInTheDocument()
+
+  await user.click(buttonIn('LW-AX3000-9A41', 'Add'))
+  expect(screen.queryByText(/Scheduled discovery found/)).not.toBeInTheDocument()
+  expect(screen.getByText(NOTHING)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add all' })).not.toBeInTheDocument()
+  expect(wordsOfAll()).toEqual([...Array(13).fill('Ignored'), 'Added'])
+})
+
+// The buttons of a row go when its device is decided about, and the focus would go with them, to the
+// page's body. So it moves first: to the same button of the next row that waits, or else to the way back.
+const backLink = () => screen.getByRole('link', { name: 'Back to overview' })
+
+test('after Add on a row, the focus moves to the Add button of the next row', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(buttonIn('NJ-SEC-DC02-SW421', 'Add'))
+
+  expect(buttonIn('NJ-SEC-DC02-SW422', 'Add')).toHaveFocus()
+})
+
+test('after Ignore on a row, the focus moves to the Ignore button of the next row', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(buttonIn('NY-NYC-HQ01-AP81', 'Ignore'))
+
+  expect(buttonIn('NY-NYC-HQ01-AP82', 'Ignore')).toHaveFocus()
+})
+
+test('the focus passes over the rows that are decided about already', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(buttonIn('NJ-SEC-DC02-SW422', 'Ignore'))
+  await user.click(buttonIn('NJ-SEC-DC02-SW423', 'Ignore'))
+  await user.click(buttonIn('NJ-SEC-DC02-SW421', 'Add'))
+
+  expect(buttonIn('NJ-SEC-DC02-SW424', 'Add')).toHaveFocus()
+})
+
+test('after the last row that waits, the focus moves to Back to overview', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(buttonIn('LW-AX3000-7F2C', 'Add'))
+  expect(buttonIn('LW-AX3000-9A41', 'Add')).toHaveFocus()
+  await user.click(buttonIn('LW-AX3000-9A41', 'Ignore'))
+
+  expect(backLink()).toHaveFocus()
+})
+
+test('with the keyboard, Enter works down the list of rows, and the last one leaves the focus on Back to overview', async () => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  act(() => buttonIn('NJ-SEC-DC02-SW421', 'Add').focus())
+  for (let i = 0; i < 14; i += 1) await user.keyboard('{Enter}')
+
+  expect(wordsOfAll()).toEqual(Array(14).fill('Added'))
+  expect(backLink()).toHaveFocus()
+})
+
+test.each(['Add all', 'Ignore all'])('after %s, the focus moves to Back to overview', async (name) => {
+  const user = userEvent.setup()
+  triggered()
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name }))
+
+  expect(backLink()).toHaveFocus()
 })
 
 // The notice of step 5 as it reads for one model whose pull request is open (see noticeText), and the
@@ -364,7 +529,8 @@ test('the notice and the lines stay while a Linkwave router waits, and go once b
   await user.click(buttonIn('LW-AX3000-9A41', 'Ignore'))
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(screen.queryByRole('region')).not.toBeInTheDocument()
-  expect(screen.queryByText(UNEXPECTED_TEXT)).not.toBeInTheDocument()
+  // The two rows stay, with the chip on their models, for as long as the page is open.
+  expect(screen.getAllByText(UNEXPECTED_TEXT)).toHaveLength(2)
 })
 
 test('with no unexpected type in the list there is no chip, no notice and no lines', () => {
@@ -408,4 +574,40 @@ test('the list appears by itself when the scheduled discovery runs while the pag
   act(() => updateState(() => eventFound()))
   expect(screen.queryByText(NOTHING)).not.toBeInTheDocument()
   expect(bodyRows()).toHaveLength(14)
+})
+
+// The page lists the devices that wait when it opens. A device decided about before then is not one of
+// them, since it is no longer a thing to review.
+test('lists only the devices that wait when it opens, not those decided about before', () => {
+  updateState(() => addScheduled(eventFound(), DC_IDS))
+  renderPage()
+
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES.slice(9))
+  for (const row of bodyRows()) expect(within(row).getAllByRole('button')).toHaveLength(2)
+  expect(screen.getByText('Scheduled discovery found 5 new devices in 2 ranges')).toBeInTheDocument()
+})
+
+test('a decision saved while the page is open shows on its row, which stays', () => {
+  triggered()
+  renderPage()
+
+  act(() => updateState((s) => addScheduled(s, [DC_IDS[3]])))
+
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
+  expect(actionsOf(rowOf('NJ-SEC-DC02-SW424')).textContent).toBe('Added')
+  expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
+})
+
+// The Demo menu is on every page, so the demo can be reset under the open page. The rows of devices
+// that nobody decided about are gone with the event, so the page says there is nothing to review.
+test('says there is nothing to review when the demo is reset while the page is open', () => {
+  triggered()
+  renderPage()
+  expect(bodyRows()).toHaveLength(14)
+
+  act(() => resetNetworkAgent())
+
+  expect(screen.getByText(NOTHING)).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add all' })).not.toBeInTheDocument()
 })

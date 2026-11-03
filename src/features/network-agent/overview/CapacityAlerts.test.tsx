@@ -102,7 +102,7 @@ test('four machines: none is nearly full, so there is no alert and no room taken
 })
 
 test('there is no alert before monitoring has started', () => {
-  updateState(() => ({ ...running(), golive: { started: false, collectors: {} } }))
+  updateState(() => ({ ...running(), golive: { started: false, collectors: {}, baseline: null } }))
   const { container } = renderAlerts()
 
   expect(capacityAlerts(getState())).toEqual([])

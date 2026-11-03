@@ -1,17 +1,20 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeGoLive } from '../data/normalizeGoLive'
+import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
 import { setMonitorMode } from './devices'
-import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import {
+  advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
 import {
   STARTING_TICKS, advanceGoLive, canStartMonitoring, collectorStatuses, startMonitoring,
 } from './golive'
 import type { CollectorStatus } from './golive'
 import { connectAgentNow } from './install'
 import { addMachine, placement } from './machines'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { fillSampleMonitor, setSyslog, setTargetsText } from './monitor'
 import { collectorPlan } from './plan'
 import { profileRows, setProfilePolling } from './profiles'
 import { startSetup } from './setup'
@@ -100,7 +103,7 @@ test('before the start the collectors on a machine are ready and the others wait
   expect(collectorStatuses(s)['collector-4']).toBe('waiting')
   expect(canStartMonitoring(s)).toBe(true)
   // Nothing has started, so nothing is saved.
-  expect(s.golive).toEqual({ started: false, collectors: {} })
+  expect(s.golive).toEqual({ started: false, collectors: {}, baseline: null })
 })
 
 test("monitoring can't be started before discovery is done", () => {
@@ -176,6 +179,35 @@ test('starting monitoring starts the collectors on a machine, which come up in t
   expect(advance(up)).toBe(up)
 })
 
+// The baseline is the step 2 answers monitoring started with: the snapshot the discovery ran over. The
+// setup history (step 8) works out what the customer has changed since by comparing the snapshot in
+// force with it, so editing step 2 after the start moves the snapshot on and leaves the baseline.
+test('starting monitoring saves the snapshot it started with as the baseline', () => {
+  const before = settled()
+  expect(before.golive.baseline).toBeNull() // nothing has started, so nothing is kept
+  const started = startMonitoring(before)
+
+  expect(started.golive.baseline).toEqual({
+    targetsText: SAMPLE_TARGETS_TEXT,
+    neverScanText: '',
+    credentialIds: ['cred-1', 'cred-2'],
+    flow: true,
+    syslog: true,
+    credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
+    extraFlowListener: false,
+  })
+  expect(started.golive.baseline).toEqual(before.discovery.snapshot)
+  // The collectors ticking leave it alone, and so does a change saved to step 2 after the start.
+  const up = tick(started, STARTING_TICKS)
+  expect(up.golive.baseline).toEqual(started.golive.baseline)
+  const edited = applyLiveMonitor(setSyslog(up, false))
+  expect(edited.discovery.snapshot).toMatchObject({ syslog: false })
+  expect(edited.golive.baseline).toEqual(started.golive.baseline)
+  // Monitoring that can't be started keeps no baseline.
+  const idle = sampleReady()
+  expect(startMonitoring(idle).golive.baseline).toBeNull()
+})
+
 test('pressing start again changes nothing', () => {
   const started = startMonitoring(settled())
   expect(canStartMonitoring(started)).toBe(false)
@@ -200,13 +232,18 @@ test("a started collector's status follows its own ticks", () => {
         '10.10.0.0/21@nyc-netagent-01': STARTING_TICKS,
         '10.10.8.0/21@nyc-netagent-01': STARTING_TICKS - 1,
       },
+      baseline: null,
     },
   }
   expect(statusList(loaded)).toEqual(runs(['running', 1], ['starting', 2], ['waiting', 9]))
   // The ticks of a key that no collector has are not anyone's.
   const stale: NetworkAgentState = {
     ...loaded,
-    golive: { started: true, collectors: { '10.99.0.0/24@nyc-netagent-01': STARTING_TICKS } },
+    golive: {
+      started: true,
+      collectors: { '10.99.0.0/24@nyc-netagent-01': STARTING_TICKS },
+      baseline: null,
+    },
   }
   expect(statusList(stale)).toEqual(runs(['starting', 3], ['waiting', 9]))
 })
@@ -430,7 +467,7 @@ test('advanceGoLive drops the keys of collectors that are no longer placed', () 
   const ignored = setMonitorMode(running, foundDevices(running).map(({ id }) => id), 'ignored')
   expect(statusList(ignored)).toEqual([])
   const next = advanceGoLive(ignored)
-  expect(next.golive).toEqual({ started: true, collectors: {} })
+  expect(next.golive).toEqual({ started: true, collectors: {}, baseline: running.golive.baseline })
   expect(next.status).toBe('live')
   expect(advanceGoLive(next)).toBe(next)
 })

@@ -141,7 +141,7 @@ test('the reminder comes and goes with the choice', () => {
 })
 
 test('there is no reminder before monitoring has started, whatever was chosen', () => {
-  const notStarted = { ...threeMachines(), golive: { started: false, collectors: {} } }
+  const notStarted = { ...threeMachines(), golive: { started: false, collectors: {}, baseline: null } }
   updateState(() => setReviewDeferred(notStarted, true))
   renderOverview()
 

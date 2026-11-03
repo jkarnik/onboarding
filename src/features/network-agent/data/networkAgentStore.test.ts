@@ -26,7 +26,7 @@ import {
 } from '../logic/recovery'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
-import { advance } from '../logic/simulation'
+import { TICK_MS, advance } from '../logic/simulation'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, HistoryState,
@@ -67,7 +67,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       syslog: false,
       extraFlowListener: false,
     },
-    discovery: { status: 'idle', ticks: 0, snapshot: null },
+    discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -76,7 +76,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
     profiles: { customized: {}, polling: {} },
-    golive: { started: false, collectors: {} },
+    golive: { started: false, collectors: {}, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
@@ -349,13 +349,13 @@ test('keeps valid saved state as it is', () => {
   const discovering: NetworkAgentState = {
     ...clockWarning,
     currentStep: 'discover',
-    discovery: { status: 'running', ticks: 12, snapshot: SNAPSHOT },
+    discovery: { status: 'running', ticks: 12, snapshot: SNAPSHOT, extraScan: null },
     drafts: DRAFTS_MIDWAY,
   }
   const finished: NetworkAgentState = {
     ...clockWarning,
     currentStep: 'review',
-    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT },
+    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null },
     drafts: DRAFTS_MONITORING,
   }
   const live: NetworkAgentState = {
@@ -369,7 +369,13 @@ test('keeps valid saved state as it is', () => {
         '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01': 1,
         '10.64.0.0/22@nyc-netagent-02': STARTING_TICKS,
       },
+      baseline: SNAPSHOT,
     },
+  }
+  // A live demo that has added a range: the scan of it is under way.
+  const scanning: NetworkAgentState = {
+    ...live,
+    discovery: { ...live.discovery, extraScan: { ranges: ['10.20.0.0/16'], ticks: 3 } },
   }
   const upgrading: NetworkAgentState = {
     ...live,
@@ -402,10 +408,11 @@ test('keeps valid saved state as it is', () => {
     },
   }
 
-  for (const saved of [
-    midPreflight, clockWarning, rechecking, discovering, finished, live, upgrading, recovering,
-    versioned,
-  ]) {
+  const states = [
+    midPreflight, clockWarning, rechecking, discovering, finished, live, scanning, upgrading,
+    recovering, versioned,
+  ]
+  for (const saved of states) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
 })
@@ -603,7 +610,9 @@ test('accepts the discovery statuses idle, running and done', () => {
 })
 
 test('loads discovery as idle for a saved demo that has none', () => {
-  expect(loadSaved('{"status":"setup"}').discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null })
+  expect(loadSaved('{"status":"setup"}').discovery).toEqual({
+    status: 'idle', ticks: 0, snapshot: null, extraScan: null,
+  })
 })
 
 test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads discovery saved as %s as idle', (value) => {
@@ -614,7 +623,7 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads discovery saved as %s
 })
 
 test('keeps a running discovery, with its tick and snapshot, across a reload', () => {
-  const running = { status: 'running', ticks: 12, snapshot: SNAPSHOT }
+  const running = { status: 'running', ticks: 12, snapshot: SNAPSHOT, extraScan: null }
 
   expect(discoveryOf(running)).toEqual(running)
   expect(discoveryOf({ ...running, ticks: 0 })).toEqual({ ...running, ticks: 0 })
@@ -649,7 +658,7 @@ test.each<[string, Partial<Record<keyof DiscoverySnapshot, unknown>>, Partial<Di
   const saved = { status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, ...broken } }
 
   expect(discoveryOf(saved)).toEqual({
-    status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, ...repaired },
+    status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, ...repaired }, extraScan: null,
   })
 })
 
@@ -657,6 +666,48 @@ test('keeps only the known fields of a saved snapshot', () => {
   const saved = { status: 'running', ticks: 12, snapshot: { ...SNAPSHOT, credentials: [V2C] } }
 
   expect(discoveryOf(saved).snapshot).toStrictEqual(SNAPSHOT)
+})
+
+// A snapshot also keeps what tells apart a credential edited in place (a fingerprint of the complete
+// credentials) and the extra flow listener's answer, which the live step 2 compares. A save made before
+// they were kept has neither, which that comparison reads as unchanged, so they are never made up: a
+// field that is missing or damaged is left out, and the rest of the snapshot is kept.
+const FINGERPRINT = '1a2b3c4d'
+const WITH_BOTH = { ...SNAPSHOT, credentialsFingerprint: FINGERPRINT, extraFlowListener: true }
+const snapshotOf = (snapshot: unknown) => discoveryOf({ status: 'running', ticks: 12, snapshot }).snapshot
+
+test('keeps the credentials fingerprint and the extra flow listener answer of a snapshot', () => {
+  expect(snapshotOf(WITH_BOTH)).toStrictEqual(WITH_BOTH)
+  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: false })).toStrictEqual({
+    ...WITH_BOTH, extraFlowListener: false,
+  })
+})
+
+test('a snapshot saved without them comes back without them', () => {
+  expect(snapshotOf(SNAPSHOT)).toStrictEqual(SNAPSHOT)
+})
+
+test.each<[string, unknown]>([
+  ['a number', 7],
+  ['null', null],
+  ['a list', [FINGERPRINT]],
+  ['empty text', ''],
+  ['text that is not a fingerprint', 'not a fingerprint'],
+  ['a fingerprint too long', '1a2b3c4d5'],
+])('a credentials fingerprint saved as %s is left out, and the rest is kept', (_name, fingerprint) => {
+  expect(snapshotOf({ ...WITH_BOTH, credentialsFingerprint: fingerprint })).toStrictEqual({
+    ...SNAPSHOT, extraFlowListener: true,
+  })
+})
+
+test.each<[string, unknown]>([
+  ['text', 'yes'],
+  ['a number', 1],
+  ['null', null],
+])('an extra flow listener answer saved as %s is left out, and the rest is kept', (_name, answer) => {
+  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: answer })).toStrictEqual({
+    ...SNAPSHOT, credentialsFingerprint: FINGERPRINT,
+  })
 })
 
 test.each<[string, unknown]>([
@@ -680,7 +731,7 @@ test.each<[string, string]>([
   const saved = `{"discovery":{"status":"running","ticks":${ticks},"snapshot":${JSON.stringify(SNAPSHOT)}}}`
   const { discovery } = loadSaved(saved)
 
-  expect(discovery).toEqual({ status: 'running', ticks: 0, snapshot: SNAPSHOT })
+  expect(discovery).toEqual({ status: 'running', ticks: 0, snapshot: SNAPSHOT, extraScan: null })
   expect(Object.is(discovery.ticks, 0)).toBe(true) // 0 itself and not -0, which prints as "-0"
 })
 
@@ -698,7 +749,7 @@ test.each<[string, number, number]>([
   const snapshot = total === 20 ? ONE_SLASH_16 : SNAPSHOT
 
   expect(discoveryOf({ status: 'running', ticks, snapshot })).toEqual({
-    status: 'done', ticks: total, snapshot,
+    status: 'done', ticks: total, snapshot, extraScan: null,
   })
 })
 
@@ -706,7 +757,7 @@ test.each<[number, number]>([[0, 60], [12, 60], [59, 60], [61, 60], [5000, 60]])
   'a done discovery saved at tick %i is at its last tick, %i',
   (ticks, total) => {
     expect(discoveryOf({ status: 'done', ticks, snapshot: SNAPSHOT })).toEqual({
-      status: 'done', ticks: total, snapshot: SNAPSHOT,
+      status: 'done', ticks: total, snapshot: SNAPSHOT, extraScan: null,
     })
   },
 )
@@ -714,6 +765,68 @@ test.each<[number, number]>([[0, 60], [12, 60], [59, 60], [61, 60], [5000, 60]])
 test('a running discovery one tick short of its total stays running', () => {
   expect(discoveryOf({ status: 'running', ticks: 59, snapshot: SNAPSHOT }).status).toBe('running')
   expect(discoveryOf({ status: 'running', ticks: 19, snapshot: ONE_SLASH_16 }).status).toBe('running')
+})
+
+// The scan of the ranges added after go live (extraScan) is repaired on its own as well. It belongs to
+// a discovery that is done, because only a live demo adds ranges. A save from before there was one has
+// none. Its ranges are kept one by one, as lines that read as one range or address each, and its ticks
+// stop at the 6 a scan takes.
+const EXTRA = { ranges: ['10.20.0.0/16'], ticks: 3 }
+const doneWith = (extraScan: unknown) =>
+  discoveryOf({ status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan })
+
+test('keeps the scan of added ranges across a reload, whatever its progress', () => {
+  expect(doneWith(EXTRA)).toEqual({ status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: EXTRA })
+  const finished = { ranges: ['10.20.0.0/16', '10.30.5.7'], ticks: 6 }
+  expect(doneWith(finished).extraScan).toEqual(finished)
+  expect(doneWith({ ...EXTRA, ticks: 0 }).extraScan).toEqual({ ...EXTRA, ticks: 0 })
+})
+
+test('a save made before scans of added ranges loads with none', () => {
+  expect(discoveryOf({ status: 'done', ticks: 60, snapshot: SNAPSHOT }).extraScan).toBeNull()
+  expect(discoveryOf({ status: 'running', ticks: 12, snapshot: SNAPSHOT }).extraScan).toBeNull()
+})
+
+test.each<[string, unknown]>([
+  ['text', 'x'],
+  ['a number', 5],
+  ['null', null],
+  ['a list', []],
+  ['an object with no ranges', { ticks: 2 }],
+  ['ranges as text', { ranges: '10.20.0.0/16', ticks: 2 }],
+  ['no ranges', { ranges: [], ticks: 2 }],
+  ['ranges none of which can be read', { ranges: ['banana', 7, null, '10.20.0.0/99'], ticks: 2 }],
+])('a scan of added ranges saved as %s loads as none', (_name, extraScan) => {
+  expect(doneWith(extraScan).extraScan).toBeNull()
+})
+
+test('repairs the ranges of a scan one at a time', () => {
+  const ranges = [
+    '10.20.0.0/16', 'banana', 7, ' 10.30.0.0-10.30.0.9 ', '10.20.0.0/16', '10.1.0.0/16\n10.2.0.0/16',
+  ]
+
+  expect(doneWith({ ranges, ticks: 2 }).extraScan).toEqual({
+    ranges: ['10.20.0.0/16', '10.30.0.0-10.30.0.9'], ticks: 2,
+  })
+})
+
+test.each<[string, unknown, number]>([
+  ['missing', undefined, 0],
+  ['text', '3', 0],
+  ['negative', -1, 0],
+  ['a fraction', 2.5, 0],
+  ['past the last tick', 7, 6],
+  ['far past the last tick', 5000, 6],
+])('the ticks of a scan of added ranges saved as %s are repaired', (_name, ticks, loaded) => {
+  expect(doneWith({ ranges: EXTRA.ranges, ticks }).extraScan).toEqual({
+    ranges: EXTRA.ranges, ticks: loaded,
+  })
+})
+
+test('a discovery that is not done has no scan of added ranges', () => {
+  const running = { status: 'running', ticks: 12, snapshot: SNAPSHOT, extraScan: EXTRA }
+
+  expect(discoveryOf(running)).toEqual({ ...running, extraScan: null })
 })
 
 // Step 5's pipeline: where each model with no profile is. Each model is repaired on its own, field
@@ -1684,7 +1797,7 @@ test('the schedule and the decisions survive a reload', () => {
 const goliveOf = (golive: unknown) => loadSaved(JSON.stringify({ golive })).golive
 const ONE_RANGE = '10.10.0.0/21@nyc-netagent-01'
 const TWO_RANGES = '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01'
-const NOT_STARTED = { started: false, collectors: {} }
+const NOT_STARTED = { started: false, collectors: {}, baseline: null }
 
 test('a save without golive loads as not started', () => {
   const state = loadSaved('{"status":"setup"}')
@@ -1720,11 +1833,11 @@ test.each<[string, unknown]>([
   ['null', null],
   ['a list', [ONE_RANGE]],
 ])('golive saved with collectors as %s has none and keeps the start', (_what, collectors) => {
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {} })
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
 })
 
 test('golive saved without collectors has none and keeps the start', () => {
-  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {} })
+  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {}, baseline: null })
 })
 
 test('nothing has started before the start', () => {
@@ -1732,7 +1845,7 @@ test('nothing has started before the start', () => {
 
   expect(goliveOf({ started: false, collectors })).toEqual(NOT_STARTED)
   expect(goliveOf({ collectors })).toEqual(NOT_STARTED) // the start is missing
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors })
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors, baseline: null })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not started
@@ -1746,7 +1859,7 @@ test.each<[string, unknown]>([
   const first = goliveOf(golive)
 
   // What loads first is a whole go-live state, so the second load has something to be compared with.
-  expect(first).toEqual({ started: expect.any(Boolean), collectors: expect.any(Object) })
+  expect(first).toEqual({ started: expect.any(Boolean), collectors: expect.any(Object), baseline: null })
   expect(goliveOf(first)).toEqual(first)
 })
 
@@ -1770,6 +1883,7 @@ test('collector entries are checked', () => {
   expect(state).toEqual({
     started: true,
     collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': STARTING_TICKS },
+    baseline: null,
   })
 })
 
@@ -1806,7 +1920,9 @@ test.each<[string, string]>([
 ])('a collector saved with ticks as %s is dropped, and the one beside it is kept', (_what, ticks) => {
   const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":${ticks},"${TWO_RANGES}":1}}}`
 
-  expect(loadSaved(saved).golive).toEqual({ started: true, collectors: { [TWO_RANGES]: 1 } })
+  expect(loadSaved(saved).golive).toEqual({
+    started: true, collectors: { [TWO_RANGES]: 1 }, baseline: null,
+  })
 })
 
 test('a collector saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
@@ -1849,12 +1965,12 @@ test('keeps only the fields and the collector keys that are known', () => {
     `{"golive":{"started":true,"extra":1,"collectors":{"__proto__":2,"constructor":1,"${ONE_RANGE}":1}}}`,
   )
 
-  expect(state.golive).toEqual({ started: true, collectors: { [ONE_RANGE]: 1 } })
+  expect(state.golive).toEqual({ started: true, collectors: { [ONE_RANGE]: 1 }, baseline: null })
   expect(Object.getPrototypeOf(state.golive.collectors)).toBe(Object.prototype)
 })
 
 test('keeps the go-live state through a reload', () => {
-  const golive = { started: true, collectors: { [ONE_RANGE]: 1, [TWO_RANGES]: 2 } }
+  const golive = { started: true, collectors: { [ONE_RANGE]: 1, [TWO_RANGES]: 2 }, baseline: null }
   updateState((s) => ({ ...s, status: 'live', golive }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -1868,8 +1984,76 @@ test('keeps the go-live state through a reload', () => {
   expect(reloaded).toEqual(saved)
 })
 
+// The baseline is the step 2 answers monitoring started with, a snapshot like the discovery's and
+// repaired by the same rules. Nothing has started before the start, so it is kept only once it has.
+const STARTED = { started: true, collectors: { [ONE_RANGE]: 1 } }
+
+test('keeps the baseline of a demo whose monitoring has started, across a reload', () => {
+  const golive = { ...STARTED, baseline: SNAPSHOT }
+  updateState((s) => ({ ...s, status: 'live', golive }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved) // read back from the saved string
+  expect(reloaded.golive).toEqual(golive)
+  expect(reloaded.golive.baseline).toStrictEqual(SNAPSHOT)
+})
+
+test('a save made before the baseline existed loads with none', () => {
+  expect(goliveOf(STARTED)).toEqual({ ...STARTED, baseline: null })
+  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {}, baseline: null })
+  expect(goliveOf({ ...STARTED, baseline: undefined }).baseline).toBeNull()
+})
+
+test.each<[string, unknown]>([
+  ['a number', 7],
+  ['null', null],
+  ['text', 'taken'],
+  ['a list', []],
+  ['an object with no targets text', { ...SNAPSHOT, targetsText: undefined }],
+  ['an object with a number for its targets text', { ...SNAPSHOT, targetsText: 7 }],
+])('a baseline saved as %s loads as none, and the start beside it is kept', (_name, baseline) => {
+  expect(goliveOf({ ...STARTED, baseline })).toEqual({ ...STARTED, baseline: null })
+})
+
+test.each<[string, Partial<Record<keyof DiscoverySnapshot, unknown>>, Partial<DiscoverySnapshot>]>([
+  ['no never-scan text', { neverScanText: undefined }, { neverScanText: '' }],
+  ['credential ids as text', { credentialIds: 'cred-1' }, { credentialIds: [] }],
+  ['a credential id that is a number', { credentialIds: ['cred-1', 2] }, { credentialIds: ['cred-1'] }],
+  ['flow as text', { flow: 'yes' }, { flow: false }],
+  ['syslog as null', { syslog: null }, { syslog: false }],
+])('repairs a baseline with %s and keeps the rest', (_name, broken, repaired) => {
+  expect(goliveOf({ ...STARTED, baseline: { ...SNAPSHOT, ...broken } }).baseline).toEqual({
+    ...SNAPSHOT, ...repaired,
+  })
+})
+
+test('the baseline keeps the fingerprint and the listener answer the same way', () => {
+  expect(goliveOf({ ...STARTED, baseline: WITH_BOTH }).baseline).toStrictEqual(WITH_BOTH)
+  const damaged = { ...WITH_BOTH, credentialsFingerprint: 7, extraFlowListener: 'yes' }
+
+  expect(goliveOf({ ...STARTED, baseline: damaged }).baseline).toStrictEqual(SNAPSHOT)
+})
+
+test('keeps only the known fields of a saved baseline', () => {
+  const baseline = { ...SNAPSHOT, credentials: [SAMPLE_CREDENTIALS[0]], extra: 1 }
+
+  expect(goliveOf({ ...STARTED, baseline }).baseline).toStrictEqual(SNAPSHOT)
+})
+
+test('nothing has started before the start, so there is no baseline either', () => {
+  expect(goliveOf({ started: false, collectors: {}, baseline: SNAPSHOT })).toEqual(NOT_STARTED)
+  expect(goliveOf({ baseline: SNAPSHOT })).toEqual(NOT_STARTED) // the start is missing
+  expect(goliveOf({ started: 'yes', baseline: SNAPSHOT })).toEqual(NOT_STARTED)
+})
+
 test('Reset empties it: monitoring is not started and no collector has started', () => {
-  updateState((s) => ({ ...s, golive: { started: true, collectors: { [ONE_RANGE]: 2 } } }))
+  updateState((s) => ({
+    ...s, golive: { started: true, collectors: { [ONE_RANGE]: 2 }, baseline: SNAPSHOT },
+  }))
   expect(getState().golive.started).toBe(true)
 
   resetNetworkAgent()
@@ -1881,8 +2065,12 @@ test('Reset empties it: monitoring is not started and no collector has started',
 // The rolling upgrade (step 7): whether the presenter offered the new version, and how far the
 // upgrade has come, by machine name. The five fields are repaired on their own, and so is each name
 // in the two lists. A name is in one place only (done, being upgraded or waiting), and nothing is
-// under way before the offer.
-const upgradeOf = (upgrade: unknown) => loadSaved(JSON.stringify({ upgrade })).upgrade
+// under way before the offer, or before monitoring has started (see the end of this section). The
+// saves here say monitoring has started, so that an upgrade under way is kept.
+const LIVE_GOLIVE = { started: true, collectors: {}, baseline: null }
+const STARTED_JSON = JSON.stringify(LIVE_GOLIVE)
+const upgradeOf = (upgrade: unknown) =>
+  loadSaved(JSON.stringify({ golive: LIVE_GOLIVE, upgrade })).upgrade
 const NYC_01 = 'nyc-netagent-01'
 const NYC_02 = 'nyc-netagent-02'
 const NYC_03 = 'nyc-netagent-03'
@@ -1946,7 +2134,9 @@ test.each<[string, string]>([
   ['infinity', '1e999'], // JSON.parse turns this into Infinity
   ['too big to count on', '1e300'],
 ])('upgrade saved with ticks as %s has 0 ticks, and the rest is kept', (_what, ticks) => {
-  const saved = `{"upgrade":{"offered":true,"queue":["${NYC_03}"],"current":"${NYC_02}","ticks":${ticks},"done":["${NYC_01}"]}}`
+  const saved =
+    `{"golive":${STARTED_JSON},"upgrade":{"offered":true,"queue":["${NYC_03}"],` +
+    `"current":"${NYC_02}","ticks":${ticks},"done":["${NYC_01}"]}}`
 
   expect(loadSaved(saved).upgrade).toEqual({ ...UNDER_WAY, ticks: 0 })
 })
@@ -2007,29 +2197,37 @@ test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
   expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected })
 })
 
-// The version every machine runs, the version on offer, and how many ticks one machine takes to
-// upgrade. The last is why the ticks saved here stop at 3.
-test('machines run 2.4.0, the offer is 2.4.1, and one machine takes 4 ticks to upgrade', () => {
-  expect([AGENT_VERSION, UPGRADE_VERSION, UPGRADE_TICKS]).toEqual(['2.4.0', '2.4.1', 4])
+// The version every machine runs, the version on offer, and how long one machine takes to upgrade:
+// UPGRADE_TICKS ticks, which is 5 seconds. The count is why the ticks saved here stop one short of
+// it.
+test('machines run 2.4.0, the offer is 2.4.1, and one machine takes 5 seconds to upgrade', () => {
+  const seconds = (UPGRADE_TICKS * TICK_MS) / 1000
+  expect([AGENT_VERSION, UPGRADE_VERSION, seconds]).toEqual(['2.4.0', '2.4.1', 5])
 })
 
-// The ticks of the machine being upgraded go from 0 up to 3. At the fourth tick (UPGRADE_TICKS) it
-// is done and leaves, so no saved state holds 4. A count that is too high is taken as the last, and
-// with nobody upgrading there is nothing to count.
-test.each([0, 1, 2, 3])('keeps an upgrade saved with %i ticks', (ticks) => {
+// The ticks of the machine being upgraded go from 0 up to one less than UPGRADE_TICKS. At
+// UPGRADE_TICKS it is done and leaves, so no saved state holds that many. A count that is too high
+// is taken as the last, and with nobody upgrading there is nothing to count.
+const LAST_TICK = UPGRADE_TICKS - 1
+
+test.each([0, 1, LAST_TICK - 1, LAST_TICK])('keeps an upgrade saved with %i ticks', (ticks) => {
   expect(upgradeOf({ ...UNDER_WAY, ticks }).ticks).toBe(ticks)
 })
 
-test.each([4, 9, 99, Number.MAX_SAFE_INTEGER])('an upgrade saved with %i ticks has 3, the last', (ticks) => {
-  expect(upgradeOf({ ...UNDER_WAY, ticks })).toEqual({ ...UNDER_WAY, ticks: 3 })
-})
+test.each([UPGRADE_TICKS, UPGRADE_TICKS + 5, 99, Number.MAX_SAFE_INTEGER])(
+  'an upgrade saved with %i ticks has the last',
+  (ticks) => {
+    expect(upgradeOf({ ...UNDER_WAY, ticks })).toEqual({ ...UNDER_WAY, ticks: LAST_TICK })
+  },
+)
 
 test.each([1, 3, 9])('an upgrade with nobody upgrading and %i ticks has none', (ticks) => {
   expect(upgradeOf({ ...UNDER_WAY, current: null, ticks })).toEqual({ ...UNDER_WAY, current: null, ticks: 0 })
 })
 
 test('an upgrade saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
-  const saved = `{"upgrade":{"offered":true,"current":"${NYC_02}","ticks":-0}}` // JSON.parse keeps the sign
+  // JSON.parse keeps the sign.
+  const saved = `{"golive":${STARTED_JSON},"upgrade":{"offered":true,"current":"${NYC_02}","ticks":-0}}`
   const { ticks } = loadSaved(saved).upgrade
 
   expect(Object.is(ticks, 0)).toBe(true)
@@ -2055,7 +2253,7 @@ test.each<[string, unknown]>([
     'a machine in all three places',
     { ...UNDER_WAY, queue: [NYC_01, NYC_02], current: NYC_01, done: [NYC_01] },
   ],
-  ['ticks past the last', { ...UNDER_WAY, ticks: 9 }],
+  ['ticks past the last', { ...UNDER_WAY, ticks: UPGRADE_TICKS + 5 }],
   ['ticks and nobody upgrading', { ...UNDER_WAY, current: null }],
   ['names that are not names', { ...UNDER_WAY, queue: [NYC_03, 7, '', NYC_03], done: [null, NYC_01] }],
   ['queue as text', { ...UNDER_WAY, queue: 'x' }],
@@ -2071,7 +2269,8 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
   // Written as text, because an object literal would take "__proto__" for its parent. The names
   // are ones a plain object already has, which a list that tracked names in one would take as seen.
   const state = loadSaved(
-    '{"upgrade":{"offered":true,"extra":1,"queue":["__proto__","constructor","toString","constructor"],' +
+    `{"golive":${STARTED_JSON},"upgrade":{"offered":true,"extra":1,` +
+      '"queue":["__proto__","constructor","toString","constructor"],' +
       '"current":"valueOf","done":["hasOwnProperty"]}}',
   )
 
@@ -2083,7 +2282,7 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
 
 test('keeps the upgrade through a reload', () => {
   const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01] }
-  updateState((s) => ({ ...s, upgrade }))
+  updateState((s) => ({ ...s, golive: LIVE_GOLIVE, upgrade }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -2682,6 +2881,49 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
   })
 })
 
+// An upgrade can't be under way before monitoring has started, because the Demo offers it only
+// after "Start monitoring". Neither slice sees the other, so the normalizer decides it after both
+// are repaired: a save whose go-live part says monitoring has not started, or says it in a way that
+// is damaged, which loads as not started, has nobody waiting or upgrading and no ticks, whatever
+// its upgrade part holds. What was offered and what is done stay, as they do for an offer that says
+// false.
+test.each<[string, unknown]>([
+  ['monitoring not started', { started: false, collectors: {} }],
+  ['no go-live part', undefined],
+  ['a go-live part as text', 'started'],
+  ['started as text', { started: 'yes', collectors: {} }],
+  ['started as null', { started: null, collectors: {} }],
+])('a save with %s has nobody waiting or upgrading, offered and done kept', (_what, golive) => {
+  const state = loadSaved(JSON.stringify({ golive, upgrade: UNDER_WAY }))
+
+  expect(state.golive.started).toBe(false)
+  expect(state.upgrade).toEqual({
+    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01],
+  })
+})
+
+test('a save with monitoring started keeps an upgrade that is under way', () => {
+  const state = loadSaved(JSON.stringify({ golive: LIVE_GOLIVE, upgrade: UNDER_WAY }))
+
+  expect(state.golive.started).toBe(true)
+  expect(state.upgrade).toEqual(UNDER_WAY)
+})
+
+test('an upgrade cleared for want of a start loads the same when it is loaded again', () => {
+  const first = loadSaved(JSON.stringify({ upgrade: UNDER_WAY }))
+  expect(first.upgrade.current).toBeNull()
+
+  expect(loadSaved(JSON.stringify(first))).toEqual(first)
+})
+
+// Nothing under way means nothing to clear: an offer and a list of machines done, saved before the
+// start, load as they are.
+test('a save that is not started but has nothing under way loads as it is', () => {
+  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01] }
+
+  expect(loadSaved(JSON.stringify({ upgrade })).upgrade).toEqual(upgrade)
+})
+
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
 // without one has nothing for the later steps to stand on. It reopens on step 2 and starts again.
 // The snapshot is the one the discovery slice holds once it is repaired, so a snapshot that is not
@@ -2734,8 +2976,8 @@ test.each<[string, unknown]>([
 
 // Every step past step 2, with a discovery that is running and with one that is done.
 const STEP_AND_DISCOVERY = PAST_STEP_2.flatMap((step) => [
-  [step, 'running', { status: 'running', ticks: 12, snapshot: SNAPSHOT }] as const,
-  [step, 'done', { status: 'done', ticks: 60, snapshot: SNAPSHOT }] as const,
+  [step, 'running', { status: 'running', ticks: 12, snapshot: SNAPSHOT, extraScan: null }] as const,
+  [step, 'done', { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null }] as const,
 ])
 
 test.each(STEP_AND_DISCOVERY)(

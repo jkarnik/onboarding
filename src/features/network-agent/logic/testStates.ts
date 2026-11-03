@@ -78,18 +78,22 @@ export function decided(
 // What a demo whose monitoring has started has over one that has not: the status is live, and the
 // go-live part says Start monitoring was pressed. No machine has joined, so no collector is placed.
 // A scan of other ranges may leave no collector to start, and pressing Start needs one, so the tests
-// that scan other ranges set the start by hand, with this.
+// that scan other ranges set the start by hand, with this. A start made by hand keeps no baseline, as
+// in a save made before there was one.
 export const MONITORING_STARTED = {
   status: 'live' as const,
-  golive: { started: true, collectors: {} },
+  golive: { started: true, collectors: {}, baseline: null },
 }
 
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
-// ranges, less the never-scan list: the sample's three /16 ranges unless others are given.
+// ranges, less the never-scan list: the sample's three /16 ranges unless others are given. Its
+// baseline is the snapshot of that discovery, as the real start keeps it.
 export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''): NetworkAgentState {
   const ready = fillSampleMonitor(startSetup(initialState()))
   const configured = setNeverScanText(setTargetsText(ready, targetsText), neverScanText)
-  return { ...skipDiscovery(startDiscovery(configured)), ...MONITORING_STARTED }
+  const discovered = skipDiscovery(startDiscovery(configured))
+  const golive = { ...MONITORING_STARTED.golive, baseline: discovered.discovery.snapshot }
+  return { ...discovered, ...MONITORING_STARTED, golive }
 }
 
 // The state after the trigger: the scheduled discovery has found its 14 devices, and nobody has
@@ -163,4 +167,12 @@ export function fullJourney(): NetworkAgentState {
     merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
   )
+}
+
+// The same demo with the new version on offer and `name` upgrading, from no ticks: the one machine
+// that can't run collectors for a while. The rest of the upgrade part stays as it was. It is set by
+// hand, and not by the Demo's offer and "Upgrade" (upgrade.ts), which need monitoring to have
+// started, so this works on a demo that has not started too, and for a name that no machine has.
+export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState {
+  return { ...s, upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 } }
 }

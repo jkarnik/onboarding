@@ -2,11 +2,12 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
-import type { DiscoverySnapshot, DraftProgress, NetworkAgentState } from '../types'
+import type { DiscoverySnapshot, DraftProgress, ExtraScan, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
-import { buildInventory } from './inventory'
+import type { SnmpCredential } from './credentials'
+import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
-import { startDiscoveryProblem } from './monitor'
+import { extraFlowListenerOn, startDiscoveryProblem } from './monitor'
 import { buildSenders } from './senders'
 import type { Sender } from './senders'
 import { stepIndex } from './setup'
@@ -127,6 +128,20 @@ function sendersIn(devices: ReadonlyArray<Readonly<Device>>): Scope['senders'] {
   return senders
 }
 
+// The parts of a scope that follow from its devices alone: the devices, how many of the first n are of a
+// model with no profile, which models those are, and where the device of each sender sits. They are
+// worked out again for the devices that are left when a scan of added ranges holds some back.
+type DevicesPart = Pick<Scope, 'devices' | 'unrecognizedIn' | 'newModels' | 'senders'>
+
+function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
+  const unrecognizedIn = new Uint32Array(devices.length + 1)
+  devices.forEach((device, i) => {
+    unrecognizedIn[i + 1] = unrecognizedIn[i] + (device.draftModelId === null ? 0 : 1)
+  })
+  const models = new Set(devices.map((device) => device.draftModelId).filter((id) => id !== null))
+  return { devices, unrecognizedIn, newModels: [...models], senders: sendersIn(devices) }
+}
+
 function buildScope(snapshot: DiscoverySnapshot): Scope {
   const targets = parseTargets(snapshot.targetsText).entries
   const neverScan = parseTargets(snapshot.neverScanText).entries
@@ -135,18 +150,10 @@ function buildScope(snapshot: DiscoverySnapshot): Scope {
   const devices = buildInventory().filter(
     (_, i) => inTargets(targets, addresses[i]) && !inTargets(neverScan, addresses[i]),
   )
-  const unrecognizedIn = new Uint32Array(devices.length + 1)
-  devices.forEach((device, i) => {
-    unrecognizedIn[i + 1] = unrecognizedIn[i] + (device.draftModelId === null ? 0 : 1)
-  })
-  const models = new Set(devices.map((device) => device.draftModelId).filter((id) => id !== null))
   return {
     ipCount,
     totalTicks: discoveryTicksFor(ipCount),
-    devices,
-    unrecognizedIn,
-    newModels: [...models],
-    senders: sendersIn(devices),
+    ...devicesPart(devices),
     separateNetworks: separateNetworksIn(targets, neverScan),
   }
 }
@@ -188,32 +195,70 @@ function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   )
 }
 
+// A short text that changes whenever the text it is given does: 32 bits of FNV-1a as hexadecimal digits.
+function fingerprintOf(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193)
+  return (hash >>> 0).toString(16)
+}
+
+// What tells one credential from another, field by field in a fixed order, so that the same credential
+// built again with its keys in another order is the same.
+function credentialParts(c: SnmpCredential): string[] {
+  if (c.version === 'v2c') return [c.version, c.id, c.community]
+  return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
+}
+
+// Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
+// credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
+// of those credentials, which changes when one is edited in place, and whether the extra flow listener
+// is on. It is what a discovery runs over (startDiscovery), and what saving step 2 after go live takes
+// as the one in force (applyLiveMonitor).
+function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
+  const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
+  const complete = credentials.filter((c) => credentialProblem(c) === null)
+  return {
+    targetsText,
+    neverScanText,
+    credentialIds: complete.map((c) => c.id),
+    flow,
+    syslog,
+    credentialsFingerprint: fingerprintOf(JSON.stringify(complete.map(credentialParts))),
+    extraFlowListener: extraFlowListenerOn(s.monitor),
+  }
+}
+
 // "Start discovery": takes a snapshot of step 2 and starts the clock. It does nothing while
 // startDiscoveryProblem has something to say, so the snapshot always has a range to scan and a
 // complete credential. Only the complete credentials go in the snapshot, by id and in list order,
 // the order they are tried in. Pressing it again is the customer coming back to the step. If step 2
 // is as it was, a discovery that is under way or done is left alone. If only the flow or syslog
-// answer changed, the discovery goes on as it was and the snapshot takes the new answers, because
-// listeners scan nothing. If the ranges, the never-scan list or the credentials changed, a new
+// answer changed, or the extra flow listener, or a credential was edited in place, the discovery goes
+// on as it was and the snapshot takes the new answers, because listeners scan nothing and the same
+// credentials are tried. If the ranges, the never-scan list or the credentials listed changed, a new
 // discovery starts from the new snapshot, and a setup that had moved past Discover goes back to it,
 // so that what follows reviews this discovery's results. The drafts are not touched: profiles
-// already built stay built.
+// already built stay built. Once monitoring has started step 2 is saved with applyLiveMonitor, which
+// never starts a new discovery, so what was found stays found.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (startDiscoveryProblem(s) !== null) return s
-  const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
-  const snapshot: DiscoverySnapshot = {
-    targetsText,
-    neverScanText,
-    credentialIds: credentials.filter((c) => credentialProblem(c) === null).map((c) => c.id),
-    flow,
-    syslog,
-  }
+  const snapshot = snapshotOfStep2(s)
+  const { flow, syslog, credentialsFingerprint, extraFlowListener } = snapshot
   const current = s.discovery.snapshot
-  const fresh: NetworkAgentState = { ...s, discovery: { status: 'running', ticks: 0, snapshot } }
+  const fresh: NetworkAgentState = {
+    ...s,
+    discovery: { status: 'running', ticks: 0, snapshot, extraScan: null },
+  }
   if (s.discovery.status === 'idle' || current === null) return fresh
   if (sameScan(current, snapshot)) {
-    if (current.flow === flow && current.syslog === syslog) return s
-    return { ...s, discovery: { ...s.discovery, snapshot: { ...current, flow, syslog } } }
+    const same =
+      current.flow === flow &&
+      current.syslog === syslog &&
+      current.credentialsFingerprint === credentialsFingerprint &&
+      current.extraFlowListener === extraFlowListener
+    if (same) return s
+    const taken = { ...current, flow, syslog, credentialsFingerprint, extraFlowListener }
+    return { ...s, discovery: { ...s.discovery, snapshot: taken } }
   }
   const pastDiscover = s.status === 'setup' && stepIndex(s.currentStep) > stepIndex('discover')
   return pastDiscover ? { ...fresh, currentStep: 'discover' } : fresh
@@ -225,8 +270,8 @@ export function advanceDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (status !== 'running' || snapshot === null) return s
   const total = scopeOf(snapshot).totalTicks
   const next = ticks + 1
-  if (next >= total) return { ...s, discovery: { status: 'done', ticks: total, snapshot } }
-  return { ...s, discovery: { status: 'running', ticks: next, snapshot } }
+  if (next >= total) return { ...s, discovery: { ...s.discovery, status: 'done', ticks: total } }
+  return { ...s, discovery: { ...s.discovery, ticks: next } }
 }
 
 // The presenter's "skip discovery to the end": a running discovery is done at once, with the
@@ -234,7 +279,8 @@ export function advanceDiscovery(s: NetworkAgentState): NetworkAgentState {
 export function skipDiscovery(s: NetworkAgentState): NetworkAgentState {
   const { status, snapshot } = s.discovery
   if (status !== 'running' || snapshot === null) return s
-  return { ...s, discovery: { status: 'done', ticks: scopeOf(snapshot).totalTicks, snapshot } }
+  const ticks = scopeOf(snapshot).totalTicks
+  return { ...s, discovery: { ...s.discovery, status: 'done', ticks } }
 }
 
 // A device in the list of devices just found.
@@ -406,7 +452,9 @@ function timeLeftText(done: boolean, made: number, scope: Scope): string {
 // `made` of `total` ticks the first `made / total` of the devices in scope are found. A discovery
 // that is done has made them all. Whole numbers throughout: a count multiplies before it divides,
 // which is exact for numbers this small, where a fraction multiplied back up could land just under
-// a whole number. Null before discovery starts.
+// a whole number. Null before discovery starts. While a scan of added ranges is under way, the scope
+// here is without the devices it has not found yet (withoutHeldDevices), so that what is found, and
+// every number worked out from it, is the same for every reader.
 interface Progress {
   snapshot: DiscoverySnapshot
   scope: Scope
@@ -418,7 +466,7 @@ interface Progress {
 function progressOf(s: NetworkAgentState): Progress | null {
   const { status, ticks, snapshot } = s.discovery
   if (status === 'idle' || snapshot === null) return null
-  const scope = scopeOf(snapshot)
+  const scope = withoutHeldDevices(scopeOf(snapshot), s.discovery.extraScan)
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
@@ -431,6 +479,8 @@ function progressOf(s: NetworkAgentState): Progress | null {
 // and they are there whatever the progress of the discovery, so one started again does not lose them.
 // A device the scheduled discovery found and the customer has ignored, or not yet decided about, is
 // only in the review list and is not here. No device in the list is outside the snapshot's targets.
+// The devices inside the ranges of a scan of added ranges that is still under way are not here yet,
+// because that scan has not found them (see "Live editing of step 2" below).
 export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const progress = progressOf(s)
   const fromDiscovery = progress === null ? [] : progress.scope.devices.slice(0, progress.found)
@@ -440,8 +490,10 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,
 // so the screen holds no logic. It reads the discovery slice, and the drafts slice for the names of
-// profiles and for when the banner can say they are built: editing step 2 afterwards changes nothing
-// here.
+// profiles and for when the banner can say they are built. Until monitoring has started, editing step 2
+// afterwards changes nothing here. Once it has, saving step 2 (applyLiveMonitor) takes a new snapshot,
+// and everything here follows it, and a scan of added ranges that is still under way is not counted
+// yet: the numbers are those of the devices found, the same as foundDevices lists.
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
@@ -465,4 +517,238 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     senders: senderCounts(snapshot, scope, found),
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
+}
+
+// Live editing of step 2: changing what to monitor once monitoring has started. The first discovery
+// can't be started again for this, because nothing is found while it runs, a plan with no devices has
+// no collectors, and every collector would stop. So the discovery stays done, and saving takes the new
+// step 2 as the snapshot in force, with the ticks that snapshot needs. What it no longer scans is no
+// longer found at once, and the plan re-sizes without it. What it newly scans, a range or address that
+// was added or an entry taken off the never-scan list, is scanned by itself for EXTRA_SCAN_TICKS
+// ticks, and its devices join those found when that ends. Everything found before stays found, so no
+// collector that polls the same devices stops.
+
+// How long the scan of added ranges takes: 6 ticks of 500 ms, which is 3 s, about as long as a
+// collector takes to start.
+export const EXTRA_SCAN_TICKS = 6
+
+// What saving step 2 would do now. `none`: nothing, because step 2 says what is in force already, or
+// step 2 can't be saved (startDiscoveryProblem has something to say), or monitoring has not started.
+// `save`: the changes apply at once. `discover`: they add something to scan, which is scanned.
+export type LiveMonitorAction = 'none' | 'save' | 'discover'
+
+// The first and last address of a stretch of addresses, both included.
+type Run = readonly [first: number, last: number]
+
+// The lines as runs of addresses in order, where lines that overlap or touch make one run.
+function runsOf(entries: readonly TargetEntry[]): Run[] {
+  const sorted = entries
+    .map(({ start, end }): [number, number] => [start, end])
+    .sort((a, b) => a[0] - b[0])
+  const runs: Array<[number, number]> = []
+  for (const [start, end] of sorted) {
+    const last = runs[runs.length - 1]
+    if (last !== undefined && start <= last[1] + 1) last[1] = Math.max(last[1], end)
+    else runs.push([start, end])
+  }
+  return runs
+}
+
+// The addresses of `from` that none of `taken` holds. Both are runs in order, none touching another,
+// and so is what comes back.
+function minusRuns(from: readonly Run[], taken: readonly Run[]): Run[] {
+  const left: Run[] = []
+  for (const [first, last] of from) {
+    let next = first
+    for (const [start, end] of taken) {
+      if (end < next) continue
+      if (start > last) break
+      if (start > next) left.push([next, start - 1])
+      next = end + 1
+      if (next > last) break
+    }
+    if (next <= last) left.push([next, last])
+  }
+  return left
+}
+
+// The addresses that both hold.
+const intersectRuns = (a: readonly Run[], b: readonly Run[]): Run[] => minusRuns(a, minusRuns(a, b))
+
+// The addresses a snapshot scans: its ranges, less its never-scan list.
+function scopeRuns({ targetsText, neverScanText }: DiscoverySnapshot): Run[] {
+  const targets = runsOf(parseTargets(targetsText).entries)
+  return minusRuns(targets, runsOf(parseTargets(neverScanText).entries))
+}
+
+// A run of addresses written as a line: the entry as typed when the run is all of it, else the run as
+// "first-last" ("10.11.0.0-10.11.255.255"), or the one address.
+function lineOf([first, last]: Run, entry: TargetEntry): string {
+  if (first === entry.start && last === entry.end) return entry.text
+  if (first === last) return ipFromNumber(first)
+  return `${ipFromNumber(first)}-${ipFromNumber(last)}`
+}
+
+// What saving adds to what is scanned, as lines to scan: the addresses that the new snapshot scans and
+// the old one did not. A range or address added, a range made wider, and an entry taken off the
+// never-scan list all add some; a line whose addresses were scanned already adds none. Each stretch is
+// named by the entry of step 2 that holds it, the never-scan entries taken off first and then the
+// ranges in the order they were typed, so that nothing that was found is ever scanned again.
+function addedRanges(before: DiscoverySnapshot, after: DiscoverySnapshot): string[] {
+  let left = minusRuns(scopeRuns(after), scopeRuns(before))
+  const oldNeverScan = parseTargets(before.neverScanText).entries
+  const entries = [...oldNeverScan, ...parseTargets(after.targetsText).entries]
+  const lines: string[] = []
+  for (const entry of entries) {
+    const pieces = intersectRuns([[entry.start, entry.end]], left)
+    lines.push(...pieces.map((piece) => lineOf(piece, entry)))
+    left = minusRuns(left, pieces)
+  }
+  return lines
+}
+
+// Whether two texts hold the same lines as step 2 reads them, in the same order. Blank lines and
+// spaces round a line are not a difference.
+function sameLines(a: string, b: string): boolean {
+  const first = parseTargets(a).entries
+  const second = parseTargets(b).entries
+  return first.length === second.length && first.every((entry, i) => entry.text === second[i].text)
+}
+
+// Whether an answer the snapshot kept is still the answer. A snapshot made before the answer was kept
+// has none to compare, and that counts as the same.
+const sameOrUnknown = <T>(kept: T | undefined, now: T | undefined): boolean =>
+  kept === undefined || kept === now
+
+// Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
+// turning a listener off is a change to save, and so do the extra flow listener and a credential
+// edited in place; and the lines are compared as read.
+function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+  return (
+    sameLines(a.targetsText, b.targetsText) &&
+    sameLines(a.neverScanText, b.neverScanText) &&
+    a.credentialIds.length === b.credentialIds.length &&
+    a.credentialIds.every((id, i) => id === b.credentialIds[i]) &&
+    a.flow === b.flow &&
+    a.syslog === b.syslog &&
+    sameOrUnknown(a.credentialsFingerprint, b.credentialsFingerprint) &&
+    sameOrUnknown(a.extraFlowListener, b.extraFlowListener)
+  )
+}
+
+// What saving step 2 would do now (see LiveMonitorAction): step 2 as it is, compared with the snapshot
+// in force. If it scans something the snapshot did not (addedRanges) that is `discover`, and any other
+// difference is `save`. A different order or a blank line is no difference, and a credential that is
+// not finished is not tried, so it isn't one either. Before monitoring has started, with no snapshot,
+// or with a step 2 that can't start a discovery, there is nothing to do.
+export function liveMonitorAction(s: NetworkAgentState): LiveMonitorAction {
+  const current = s.discovery.snapshot
+  if (s.status !== 'live' || current === null || startDiscoveryProblem(s) !== null) return 'none'
+  const next = snapshotOfStep2(s)
+  if (addedRanges(current, next).length > 0) return 'discover'
+  return sameAnswers(current, next) ? 'none' : 'save'
+}
+
+// A scan of added ranges that has not ended yet, or null.
+function scanUnderway(scan: ExtraScan | null): ExtraScan | null {
+  return scan !== null && scan.ticks < EXTRA_SCAN_TICKS ? scan : null
+}
+
+// The lines of a scan that the snapshot still scans some of. A range that was taken out, or that the
+// never-scan list now covers, has nothing left to find.
+function stillScanned(lines: readonly string[], snapshot: DiscoverySnapshot): string[] {
+  const scanned = scopeRuns(snapshot)
+  return lines.filter((line) => intersectRuns(runsOf(parseTargets(line).entries), scanned).length > 0)
+}
+
+// The scan once step 2 is saved. A scan under way carries on from where it was with the ranges that are
+// still scanned, and none left means no scan. If lines were added, they join what is left of it and the
+// whole starts again at no ticks, so the devices it was holding back stay held back until all of them
+// are found. The result of a scan that has ended is let go, because a result belongs to the change that
+// made it.
+function scanAfterSave(
+  previous: ExtraScan | null,
+  snapshot: DiscoverySnapshot,
+  added: readonly string[],
+): ExtraScan | null {
+  const under = scanUnderway(previous)
+  const kept = under === null ? [] : stillScanned(under.ranges, snapshot)
+  if (added.length > 0) {
+    return { ranges: [...kept, ...added.filter((line) => !kept.includes(line))], ticks: 0 }
+  }
+  return under === null || kept.length === 0 ? null : { ranges: kept, ticks: under.ticks }
+}
+
+// Saves step 2 once monitoring has started, which is what its button does then. The discovery stays
+// done and takes step 2 as its snapshot, with the ticks that snapshot needs, so a reload gives the same
+// state back. The devices outside the new ranges and the new never-scan list are no longer found at
+// once, and the plan re-sizes. When something is newly scanned, its scan starts at no ticks and its
+// devices are not found until it ends (scanAfterSave tells what becomes of a scan already under way).
+// With nothing to save, before monitoring has started, or with a step 2 that can't be saved, the same
+// state comes back.
+export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
+  const action = liveMonitorAction(s)
+  const current = s.discovery.snapshot
+  if (action === 'none' || current === null) return s
+  const snapshot = snapshotOfStep2(s)
+  const added = action === 'discover' ? addedRanges(current, snapshot) : []
+  const extraScan = scanAfterSave(s.discovery.extraScan, snapshot, added)
+  const ticks = s.discovery.status === 'done' ? snapshotTicks(snapshot) : s.discovery.ticks
+  return { ...s, discovery: { ...s.discovery, snapshot, ticks, extraScan } }
+}
+
+// Whether a device is inside one of these ranges or addresses, which are lines as step 2 reads them.
+function insideLines(lines: readonly string[]): (device: Readonly<Device>) => boolean {
+  const entries = parseTargets(lines.join('\n')).entries
+  return (device) => inTargets(entries, ipToNumber(device.ip) ?? -1)
+}
+
+// The last scope worked out without the devices a scan holds back, and what it was worked out from. The
+// readers of one state ask for it again and again, and the scope of a snapshot is the same object each
+// time (scopeOf), so one is kept, as scopeOf keeps its own.
+let heldBack: { scope: Scope; ranges: string; result: Scope } | null = null
+
+// The scope without the devices inside the ranges of a scan of added ranges that has not ended: that
+// scan has not found them yet. What follows from the devices is worked out again for the ones left, so
+// the list of devices found and every number the Discover screen shows agree. With no scan, or one that
+// has ended, the scope comes back as it is.
+function withoutHeldDevices(scope: Scope, extraScan: ExtraScan | null): Scope {
+  const scan = scanUnderway(extraScan)
+  if (scan === null) return scope
+  const ranges = scan.ranges.join('\n')
+  if (heldBack !== null && heldBack.scope === scope && heldBack.ranges === ranges) return heldBack.result
+  const held = insideLines(scan.ranges)
+  const result = { ...scope, ...devicesPart(scope.devices.filter((device) => !held(device))) }
+  heldBack = { scope, ranges, result }
+  return result
+}
+
+// What the scan of added ranges shows: the ranges it scans, whether it is still running, and how many
+// devices it found in them. Nothing is found until it ends, then all of them are, so `found` is 0
+// while it runs and after it for ranges that hold no device. Null when there is no scan.
+export interface ExtraScanView {
+  ranges: string[]
+  running: boolean
+  found: number
+}
+
+// The scan of added ranges as the setup summary shows it, worked out from the saved scan and the
+// snapshot in force. Null when no scan has been made, or the last one was let go.
+export function extraScanView(s: NetworkAgentState): ExtraScanView | null {
+  const { snapshot, extraScan } = s.discovery
+  if (snapshot === null || extraScan === null) return null
+  const running = scanUnderway(extraScan) !== null
+  const inScan = insideLines(extraScan.ranges)
+  const found = running ? 0 : scopeOf(snapshot).devices.filter(inScan).length
+  return { ranges: [...extraScan.ranges], running, found }
+}
+
+// One tick of a scan of added ranges that is running: the devices inside its ranges are found on the
+// tick that makes the last of EXTRA_SCAN_TICKS. With no scan, or one that has ended, the same state
+// comes back, so the store skips the write.
+export function advanceExtraScan(s: NetworkAgentState): NetworkAgentState {
+  const under = scanUnderway(s.discovery.extraScan)
+  if (under === null) return s
+  const extraScan = { ...under, ticks: under.ticks + 1 }
+  return { ...s, discovery: { ...s.discovery, extraScan } }
 }

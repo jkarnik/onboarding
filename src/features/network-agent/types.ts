@@ -42,22 +42,46 @@ export interface MonitorState {
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
 // yes/no answers, because they decide which senders the discovery screen counts.
+//
+// The last two tell apart what the ids and answers above cannot, for the step 2 that is edited after
+// go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
+// changes when any complete credential is edited in place (its community string, say) or the list is
+// reordered, so the secrets are not kept twice. `extraFlowListener` is whether the extra flow listener
+// was on, which it can only be with flow. A save made before they were kept has neither, and a snapshot
+// without one compares as unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
   credentialIds: string[]
   flow: boolean
   syslog: boolean
+  credentialsFingerprint?: string
+  extraFlowListener?: boolean
+}
+
+// The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
+// to scan, each one range or address as step 2 reads it. `ticks` counts the ticks of the scan, from 0 up
+// to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices inside the ranges are found
+// when it gets there, and the result is kept until the next change is saved.
+export interface ExtraScan {
+  ranges: string[]
+  ticks: number
 }
 
 // Step 3's progress, and nothing else is saved: the devices found are worked out from the snapshot
 // and the tick count each time they are shown. `idle` is before Start discovery, with no snapshot
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
+//
+// Once monitoring has started the first discovery is not run again when step 2 is saved: it stays
+// `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what was added
+// (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been made, and
+// always null while the discovery is not done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number
   snapshot: DiscoverySnapshot | null
+  extraScan: ExtraScan | null
 }
 
 // How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it
@@ -204,9 +228,15 @@ export interface ScheduledState {
 // (logic/golive.ts), where it stays. A collector that moves to another machine or changes its ranges
 // has another key, so it starts again, and the entry of a key that no collector has is dropped.
 // Nothing has started before the start, so `collectors` is empty until `started` is true.
+//
+// `baseline` is the discovery's snapshot as it was when monitoring started: the step 2 answers the
+// setup went live with. What the customer changes in step 2 afterwards moves the snapshot on, and the
+// baseline stays, so the setup history can tell what has changed since the start. It is null before the
+// start, and in a save made before it was kept.
 export interface GoLiveState {
   started: boolean
   collectors: Record<string, number>
+  baseline: DiscoverySnapshot | null
 }
 
 // How far the rolling upgrade of the machines has come, and nothing else about it is saved: the
@@ -215,10 +245,13 @@ export interface GoLiveState {
 // new version (UPGRADE_VERSION in logic/upgrade.ts) available. `queue` holds the machines waiting
 // for their turn, in order. `current` is the machine being upgraded, or null, and `ticks` is how
 // many ticks it has had, from 0 up to UPGRADE_TICKS - 1, because at UPGRADE_TICKS it is done. `done`
-// holds the machines now on the new version. A name is in only one of `done`, `current` and
-// `queue`. A name that is not a joined machine is not removed from the save, and the logic ignores
-// it. Nothing is under way before the offer: until `offered` is true, `queue` is empty, `current` is
-// null and `ticks` is 0. `ticks` is also 0 while `current` is null.
+// holds the machines now on the new version: those that were upgraded, and those that joined once
+// the new version was offered, which join on it. A name is in only one of `done`, `current` and
+// `queue`. A name that is not a joined machine stays in the save as it is, but the logic does not
+// ignore it. When its turn comes, in `queue` or as `current`, the logic consumes it: it leaves the
+// list without being upgraded and is not counted as done. Nothing is under way before the offer:
+// until `offered` is true, `queue` is empty, `current` is null and `ticks` is 0. `ticks` is also 0
+// while `current` is null.
 export interface UpgradeState {
   offered: boolean
   queue: string[]

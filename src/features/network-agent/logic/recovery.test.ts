@@ -42,7 +42,7 @@ const statusesOf = (s: NetworkAgentState): string[] =>
 
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s, status: 'setup', golive: { started: false, collectors: {} },
+  ...s, status: 'setup', golive: { started: false, collectors: {}, baseline: null },
 })
 
 // What a note about the listeners says when `what` is what the devices send.
