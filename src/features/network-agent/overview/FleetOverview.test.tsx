@@ -6,7 +6,9 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { setReviewDeferred } from '../logic/devices'
 import { addMachine } from '../logic/machines'
 import { setSchedule } from '../logic/scheduled'
-import { joined, liveOver } from '../logic/testStates'
+import { advance } from '../logic/simulation'
+import { joined, liveOver, running } from '../logic/testStates'
+import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
 import { FleetOverview } from './FleetOverview'
 
 beforeEach(() => localStorage.clear())
@@ -137,4 +139,88 @@ test('there is no reminder before monitoring has started, whatever was chosen', 
   renderOverview()
 
   expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
+})
+
+const machinesTable = () => screen.getByRole('table', { name: 'Machines' })
+
+// The rows of the Machines table's body, as the text of their cells.
+function machineRowsShown() {
+  const [, body] = within(machinesTable()).getAllByRole('rowgroup')
+  return within(body).getAllByRole('row')
+    .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+}
+
+// `count` ticks of the demo, with the overview on the page.
+function tick(count: number) {
+  for (let i = 0; i < count; i++) act(() => updateState(advance))
+}
+
+const UPGRADE_BANNER = 'Network Agent 2.4.1 is available'
+
+test('the machines are a section of their own, with the table under its heading', () => {
+  updateState(() => running())
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
+  const section = heading.closest('section')
+  expect(section).not.toBeNull()
+  expect(within(section as HTMLElement).getByRole('table', { name: 'Machines' })).toBe(machinesTable())
+  expect(machineRowsShown().map(([name]) => name)).toEqual([
+    'nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03',
+  ])
+})
+
+test('a live demo with no machine says so under the Machines heading', () => {
+  updateState((s) => ({ ...s, status: 'live' }))
+  renderOverview()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
+  expect(screen.getByText('No machines yet: none has joined.')).toBeInTheDocument()
+})
+
+test('an upgrade that is offered is a banner, and Upgrade all rolls it through the machines', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+  expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
+
+  act(() => updateState(offerUpgrade))
+  expect(screen.getByText(UPGRADE_BANNER)).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Upgrade all' }))
+
+  // The first machine is being upgraded and the others wait. Nothing is left for the banner to offer.
+  const [first, second, third] = machineRowsShown()
+  expect([first[1], first[8]]).toEqual(['Upgrading to 2.4.1', 'Upgrading…'])
+  expect([second[1], second[8]]).toEqual(['Online', 'Queued'])
+  expect([third[1], third[8]]).toEqual(['Online', 'Queued'])
+  expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
+
+  // Once its ticks are over the first runs the new version, and the second takes its turn.
+  tick(UPGRADE_TICKS)
+  const [done, next] = machineRowsShown()
+  expect([done[1], done[2], done[8]]).toEqual(['Online', '2.4.1', 'Up to date'])
+  expect([next[1], next[2], next[8]]).toEqual(['Upgrading to 2.4.1', '2.4.0', 'Upgrading…'])
+})
+
+test('Upgrade on one machine of the table upgrades that machine and leaves the banner', async () => {
+  const user = userEvent.setup()
+  updateState(() => offerUpgrade(running()))
+  renderOverview()
+
+  const thirdRow = within(machinesTable()).getByRole('row', { name: /^nyc-netagent-03/ })
+  await user.click(within(thirdRow).getByRole('button', { name: 'Upgrade' }))
+
+  expect(getState().upgrade).toMatchObject({ current: 'nyc-netagent-03', queue: [] })
+  expect(machineRowsShown().map((row) => row[8])).toEqual(['Upgrade', 'Upgrade', 'Upgrading…'])
+  expect(screen.getByText(UPGRADE_BANNER)).toBeInTheDocument()
+})
+
+test('the upgrade banner comes before the reminder', () => {
+  updateState(() => setReviewDeferred(offerUpgrade(running()), true))
+  renderOverview()
+
+  const banner = screen.getByText(UPGRADE_BANNER)
+  const reminder = screen.getByText(REMINDER)
+  expect(banner.compareDocumentPosition(reminder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })

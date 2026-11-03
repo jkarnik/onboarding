@@ -8,6 +8,8 @@ import { SCHEDULE_CHOICES, isDiscoverySchedule, setSchedule } from '../logic/sch
 import { setupPath } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { AlertRow } from './AlertRow'
+import { MachinesTable } from './MachinesTable'
+import { UpgradeBanner } from './UpgradeBanner'
 
 // The words of the reminder's link: the name of the step it leads to, as step 4 is called in the list
 // of setup steps.
@@ -64,7 +66,7 @@ function Alerts() {
     <div>
       {/* Slot, not built yet: the problems, each with its label as a chip */}
       {/* Slot, not built yet: the capacity alerts */}
-      {/* Slot, not built yet: the upgrade banner */}
+      <UpgradeBanner />
       {/* Slot, not built yet: the scheduled-discovery alert */}
       <Reminder />
     </div>
@@ -107,7 +109,9 @@ export function FleetOverview() {
       <h1 style={{ margin: '0 0 8px' }}>Network Agent</h1>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
       <Alerts />
-      {/* Slot, not built yet: the Machines section, a Section with the machines table */}
+      <Section title="Machines">
+        <MachinesTable />
+      </Section>
       {/* Slot, not built yet: the Collectors section, a Section with the collectors table */}
       {/* Slot, not built yet: the Listeners section, a Section with the two listeners' figures */}
       <Section title="Discovery schedule">
