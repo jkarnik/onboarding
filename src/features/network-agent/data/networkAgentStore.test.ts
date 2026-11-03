@@ -15,14 +15,18 @@ import { foundDevices, profileNameOf, skipDiscovery, startDiscovery } from '../l
 import { draftStages, mergeDraftPr } from '../logic/drafts'
 import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
-import { STARTING_TICKS } from '../logic/golive'
+import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
+import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows, setProfilePolling } from '../logic/profiles'
-import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
+import {
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
+} from '../logic/recovery'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
+import { advance } from '../logic/simulation'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, HistoryState,
@@ -2587,6 +2591,95 @@ test('Reset empties it: the log has no versions and nothing is saved', () => {
 
   expect(getState().history).toEqual(NO_HISTORY)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// The store saves every change after it has gone past the recorder (recordVersions in
+// logic/history.ts), so from go live on, any change that makes a version adds it to the log, whichever
+// screen made the change. The sample setup is taken to the press of Start monitoring a change at a
+// time, as the screens do it.
+function startMonitoringInTheStore(): void {
+  for (const change of [
+    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery, startMonitoring,
+  ]) updateState(change)
+}
+
+test('a change saved while live adds its version to the log, and the versions before it stay', () => {
+  startMonitoringInTheStore()
+  const before = getState().history.versions
+  expect(before.map(({ step }) => step)).toEqual(['installed', 'chose', 'discovered', 'started'])
+
+  updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
+
+  const after = getState().history.versions
+  expect(after).toHaveLength(before.length + 1)
+  expect(after.slice(0, before.length)).toEqual(before)
+  expect(after[after.length - 1].what).toMatch(/^Excluded /)
+  expect(after[after.length - 1].today).toBe(true)
+  // It is what was saved, and not only what the store holds.
+  expect(JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').history.versions).toEqual(after)
+})
+
+test('the log stays a draft until go live: a change before Start monitoring is no version', () => {
+  for (const change of [startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery]) {
+    updateState(change)
+  }
+  updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
+
+  expect(getState().golive.started).toBe(false)
+  expect(getState().history.versions).toEqual([])
+})
+
+test('an update that changes nothing leaves the very state, and one that makes no version leaves the log', () => {
+  startMonitoringInTheStore()
+  const live = getState()
+  const listener = vi.fn()
+  const unsubscribe = subscribe(listener)
+
+  updateState((s) => s)
+  expect(getState()).toBe(live)
+  expect(listener).not.toHaveBeenCalled()
+
+  // A tick changes the state (the collectors count up) and makes no version.
+  updateState(advance)
+  expect(listener).toHaveBeenCalledTimes(1)
+  expect(getState()).not.toBe(live)
+  expect(getState().history).toBe(live.history)
+  unsubscribe()
+})
+
+test('Reset empties the log the store recorded, and the next go live starts it again', () => {
+  startMonitoringInTheStore()
+  updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
+  expect(getState().history.versions).toHaveLength(5)
+
+  resetNetworkAgent()
+  expect(getState().history.versions).toEqual([])
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+
+  startMonitoringInTheStore()
+  expect(getState().history.versions.map(({ step }) => step)).toEqual([
+    'installed', 'chose', 'discovered', 'started',
+  ])
+})
+
+// A replacement that joins is saved by the store as "Replaced ...", after the version it was restored
+// from, which is the newest one before it and stays where it is.
+test('a replacement saved through the store adds "Replaced ..." after the version it cites', () => {
+  const second = 'nyc-netagent-02'
+  startMonitoringInTheStore()
+  updateState(addMachine)
+  const cited = getState().history.versions.length
+  updateState((s) => failMachine(s, second))
+  updateState((s) => startReplacement(s, second))
+  for (let i = 0; i < REPLACE_WAIT_TICKS; i++) updateState(advance)
+
+  const { history, recovery } = getState()
+  expect(recovery.restored).toEqual({ version: cited, machine: second })
+  expect(recovery.replaced).toEqual([second])
+  expect(history.versions).toHaveLength(cited + 1)
+  expect(history.versions[cited]).toEqual({
+    step: 'replaced', key: '0', what: `Replaced ${second}`, today: true,
+  })
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2

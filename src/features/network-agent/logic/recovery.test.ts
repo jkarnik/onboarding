@@ -2,11 +2,13 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, installCommand } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { machineRows } from './fleet'
 import { problems } from './fleetAlerts'
 import { STARTING_TICKS, collectorStatuses } from './golive'
 import { setupHistory } from './history'
 import { addMachine, isMachineAvailable, isMachineFailed, placement } from './machines'
+import { resetProfile } from './profiles'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, failMachine, failureBanner,
   joinReplacement, listenerNote, replacementCommand, restoredText, setShareWithSupport,
@@ -14,7 +16,8 @@ import {
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
-import { joined, liveOver, running, settle } from './testStates'
+import { fullJourney, joined, liveOver, recorded, running, settle } from './testStates'
+import type { Change } from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
 
 // Recovering from a machine that stops responding (step 8), on the presenter's sample: 9,870 devices
@@ -474,7 +477,7 @@ test('replace: six ticks later the machine is back under its name, with its coll
   const back = advance(waiting)
   expect(back.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: TWO },
-    replaced: [],
+    replaced: [TWO],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
   expect(back.machines[1]).toEqual({ ...before.machines[1], status: 'connected' })
@@ -507,14 +510,8 @@ test('restored text: none until a replacement has joined', () => {
   expect(restoredText(replacingTwo())).toBeNull()
 })
 
-// The history reads its "Replaced ..." versions from the saved list of machines replaced
-// (`recovery.replaced`), which joinReplacement does not fill yet, so it is set by hand beside `restored`.
-const withReplaced = (s: NetworkAgentState, ...machines: string[]): NetworkAgentState => ({
-  ...s, recovery: { ...s.recovery, replaced: machines },
-})
-
 test('restored text: names the newest version before the replacement, which the history shows', () => {
-  const history = setupHistory(withReplaced(backTwo(), TWO))
+  const history = setupHistory(backTwo())
 
   expect(history.slice(-2)).toEqual([
     { version: 6, what: 'nyc-netagent-03 joined', when: '2 days ago' },
@@ -537,14 +534,53 @@ test.each([
   )
 })
 
-// A version added after it (a fourth machine joined) puts every version a day further back.
-test('restored text: version 6 was saved 3 days ago once a fourth machine has joined', () => {
-  const s = fourMachines()
-  const restored = { ...s, recovery: { ...s.recovery, restored: { version: 6, machine: TWO } } }
+// `count` ticks of the whole demo as changes for `recorded`, so that each tick is recorded (`tick`
+// above only keeps the state where the ticks end).
+const tickChanges = (count: number): Change[] => Array.from({ length: count }, () => advance)
 
-  expect(restoredText(restored)).toBe(
-    'Restored from your saved setup (version 6, saved 3 days ago). No re-discovery needed.',
+// The machine `name` replaced, with every change recorded as the store records it: it stops
+// responding, a tick drops its old keys, the customer asks for a new one and the wait runs out.
+function replaceRecorded(s: NetworkAgentState, name: string): NetworkAgentState {
+  return recorded(
+    s, (x) => failMachine(x, name), advance, (x) => startReplacement(x, name),
+    ...tickChanges(REPLACE_WAIT_TICKS),
   )
+}
+
+// The full sample journey has 14 versions, the newest saved 2 days ago: the spec's example.
+const RESTORED_FULL =
+  'Restored from your saved setup (version 14, saved 2 days ago). No re-discovery needed.'
+
+// The setup history is a log that only grows, so the version a replacement was restored from keeps its
+// place and its date whatever is saved after the replacement.
+test('the restored sentence never moves, whatever is saved after the replacement', () => {
+  const back = replaceRecorded(fullJourney(), TWO)
+
+  expect(back.recovery.restored).toEqual({ version: 14, machine: TWO })
+  expect(setupHistory(back).slice(-2)).toEqual([
+    { version: 14, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 15, what: 'Replaced nyc-netagent-02', when: 'today' },
+  ])
+  expect(restoredText(back)).toBe(RESTORED_FULL)
+
+  // A rule removed, a profile Reset, a rule added and a machine added: each is a version at the end.
+  const then: Array<[string, Change]> = [
+    ['Stopped excluding phones by MAC vendor Polycom', (s) => removeExclusionRule(s, 'rule-1')],
+    ['Reset the Ruckus ICX profile', (s) => resetProfile(s, 'ruckus-icx')],
+    [
+      'Excluded printers by MAC vendor Zebra Technologies',
+      (s) => addExclusionRule(s, 'mac-vendor', 'Zebra Technologies'),
+    ],
+    ['nyc-netagent-04 joined', addMachine],
+  ]
+  let now = back
+  then.forEach(([what, change], i) => {
+    now = recorded(now, change)
+
+    expect(setupHistory(now)).toHaveLength(16 + i)
+    expect(setupHistory(now)[15 + i]).toEqual({ version: 16 + i, what, when: 'today' })
+    expect(restoredText(now)).toBe(RESTORED_FULL)
+  })
 })
 
 // A version that the history does not have can not be said to have been saved at any time.
@@ -562,6 +598,49 @@ test('restored text: the next failure ends it', () => {
   expect(restoredText(again)).toBeNull()
 })
 
+// A replacement is restored from the newest version before it. For a second one that is the "Replaced
+// ..." version of the first, saved today, and not the version before that.
+test.each([
+  ['another machine', TWO, THREE],
+  ['the same machine', TWO, TWO],
+])("two replacements in a row, %s: the second cites the first one's version", (_which, one, two) => {
+  const first = replaceRecorded(fourMachines(), one)
+  const second = replaceRecorded(first, two)
+
+  expect(first.recovery.restored).toEqual({ version: 7, machine: one })
+  expect(second.recovery.restored).toEqual({ version: 8, machine: two })
+  expect(second.recovery.replaced).toEqual([one, two])
+  expect(setupHistory(second).slice(-3)).toEqual([
+    { version: 7, what: 'nyc-netagent-04 joined', when: '2 days ago' },
+    { version: 8, what: `Replaced ${one}`, when: 'today' },
+    { version: 9, what: `Replaced ${two}`, when: 'today' },
+  ])
+  expect(restoredText(second)).toBe(
+    'Restored from your saved setup (version 8, saved today). No re-discovery needed.',
+  )
+})
+
+// Both machines have failed before either is replaced, so the second failure does not end the first
+// replacement's line. Asking for the second replacement does, until that one joins.
+test("a second replacement clears the first's line until it joins", () => {
+  const both = recorded(fourMachines(), (s) => failMachine(s, TWO), (s) => failMachine(s, THREE), advance)
+  const first = recorded(both, (s) => startReplacement(s, TWO), ...tickChanges(REPLACE_WAIT_TICKS))
+  expect(restoredText(first)).toBe(
+    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
+  )
+
+  const asked = recorded(first, (s) => startReplacement(s, THREE))
+  expect(asked.recovery.restored).toBeNull()
+  expect(restoredText(asked)).toBeNull()
+  const waiting = recorded(asked, ...tickChanges(REPLACE_WAIT_TICKS - 1))
+  expect(waiting.recovery.replacing).not.toBeNull()
+  expect(restoredText(waiting)).toBeNull()
+
+  expect(restoredText(recorded(waiting, advance))).toBe(
+    'Restored from your saved setup (version 8, saved today). No re-discovery needed.',
+  )
+})
+
 // A fourth machine joins while the replacement waits. It is named as the demo names every machine,
 // and it does not end the replacement: the second machine joins as well, and the four share the
 // collectors 3 / 3 / 3 / 3.
@@ -575,7 +654,7 @@ test('a machine added meanwhile is named as usual, and does not end the replacem
   const back = tick(added, REPLACE_WAIT_TICKS - 2)
   expect(back.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 7, machine: TWO },
-    replaced: [],
+    replaced: [TWO],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE, FOUR])
 
@@ -605,15 +684,17 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
   const second = tick(startReplacement(first, THREE), REPLACE_WAIT_TICKS)
   expect(second.recovery.failed).toEqual([])
   expect(machineRows(second).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online', 'Online'])
-  // The message is about the last replacement. It was restored from the newest version of the setup,
-  // which is not the first replacement, and the history ends with this one.
-  expect(second.recovery.restored).toEqual({ version: 7, machine: THREE })
-  expect(setupHistory(withReplaced(second, THREE)).slice(-2)).toEqual([
+  // The message is about the last replacement. It was restored from the newest version of the setup
+  // before it, which is the first replacement's, saved today, and the history ends with this one.
+  expect(second.recovery.restored).toEqual({ version: 8, machine: THREE })
+  expect(second.recovery.replaced).toEqual([TWO, THREE])
+  expect(setupHistory(second).slice(-3)).toEqual([
     { version: 7, what: 'nyc-netagent-04 joined', when: '2 days ago' },
-    { version: 8, what: 'Replaced nyc-netagent-03', when: 'today' },
+    { version: 8, what: 'Replaced nyc-netagent-02', when: 'today' },
+    { version: 9, what: 'Replaced nyc-netagent-03', when: 'today' },
   ])
   expect(restoredText(second)).toBe(
-    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
+    'Restored from your saved setup (version 8, saved today). No re-discovery needed.',
   )
 })
 

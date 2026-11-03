@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { CustomizedProfile, DraftProgress, NetworkAgentState } from '../types'
+import type { DraftProgress, NetworkAgentState } from '../types'
 import { setMonitorMode, setPolling } from './devices'
 import * as discovery from './discovery'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
@@ -11,14 +11,15 @@ import { recordVersions, seedVersions, setupHistory } from './history'
 import { connectAgentNow } from './install'
 import { addMachine } from './machines'
 import {
-  addCredential, fillSampleMonitor, removeCredential, setFlow, setSyslog, setTargetsText,
+  addCredential, removeCredential, setFlow, setSyslog, setTargetsText,
 } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
 import { resetProfile, setProfilePolling } from './profiles'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import {
-  DC_IDS, HQ_IDS, LINKWAVE_IDS, idsOf, recorded, settle, settleRecorded, withMachines,
+  ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, customizedOf, discovered, fullJourney, idsOf, readyToStart,
+  recorded, sampleReady, settle, settleRecorded, withMachines,
 } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
@@ -31,23 +32,6 @@ import { offerUpgrade, upgradeAll } from './upgrade'
 
 afterEach(() => {
   vi.restoreAllMocks()
-})
-
-// A demo in setup with the agent installed and the presenter's sample in step 2.
-const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
-
-// The sample with discovery run to the end and the drafts built, so a pull request can merge.
-const discovered = (): NetworkAgentState => settle(skipDiscovery(startDiscovery(sampleReady())))
-
-// A profile as the editor's save gives it. The counts are worked out when it is saved.
-const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
-  selection: {
-    version: 1, device: 'RUCKUS ICX 7150-48P', sys_object_id: '', selected_oids: [], extends: [],
-    static_tags: [],
-  },
-  metrics,
-  customMetrics,
 })
 
 // What the versions say, oldest first.
@@ -67,20 +51,10 @@ function after(s: NetworkAgentState, text: string): string[] {
 const afterDiscovery = (s: NetworkAgentState): string[] => after(s, 'Discovered ')
 const afterStart = (s: NetworkAgentState): string[] => after(s, 'Started monitoring')
 
-// The sample journey up to the press of Start monitoring: installed, step 2, discovery, a Polycom
-// rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request merged. The setup is
-// still a draft, so nothing is recorded: the history is worked out from the state.
-function readyToStart(): NetworkAgentState {
-  const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
-  const customized = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(113, 3))
-  return mergeDraftPr(customized, 'ruckus-icx-8200-48pf')
-}
-
-// The 14 devices of the scheduled discovery.
-const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
-
-// The sample journey: the above, then the start, two more machines and the 14 devices of a scheduled
-// discovery added. Nothing here is recorded either.
+// The sample journey: readyToStart (in testStates: installed, step 2, discovery, a Polycom rule, the
+// Ruckus ICX switches customized and the Ruckus 8200's pull request merged, still a draft), then the
+// start, two more machines and the 14 devices of a scheduled discovery added. Nothing here is recorded
+// either.
 function sampleJourney(): NetworkAgentState {
   const grown = withMachines(startMonitoring(readyToStart()), 2)
   return addScheduled(triggerScheduledDiscovery(grown), ALL_DEVICES)
@@ -950,13 +924,7 @@ test.each([
 // devices, a customized profile, the pull requests of all three models the discovery finds) and the
 // two more machines, the 14 devices added and the upgrade done after go live makes exactly 14.
 test("the spec's example: the full journey, recorded from go live, ends at version 14, 2 days ago", () => {
-  const [a, b] = idsOf(foundDevices(discovered()))
-  const chosen = setMonitorMode(readyToStart(), [a, b], 'ignored')
-  const merged = mergeDraftPr(mergeDraftPr(chosen, 'northlink-lte-200'), 'voltrix-pdu-24')
-  const full = recorded(
-    merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
-    (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
-  )
+  const full = fullJourney()
 
   expect(full.history.versions).toHaveLength(14)
   expect(newest(full)).toEqual({ version: 14, what: 'Upgraded to 2.4.1', when: '2 days ago' })

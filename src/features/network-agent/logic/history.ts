@@ -17,9 +17,10 @@ import { UPGRADE_VERSION } from './upgrade'
 // Before go live the setup is a draft, and its history is worked out from it as the state shows it:
 // each step of the journey says which versions have happened (a machine has installed, discovery is
 // done, a rule was added), in the order the journey goes. Go live saves those versions in the log
-// (`history` in the state). From then on, each saved change appends a version, and the log is never
-// reordered or pruned (a Reset empties it with the rest). When the log is empty (before go live, or an
-// old save), the history is the one worked out from the state.
+// (`history` in the state). From then on, each saved change appends a version (the store passes every
+// change it saves through recordVersions), and the log is never reordered or pruned (a Reset empties
+// it with the rest). When the log is empty (before go live, or an old save), the history is the one
+// worked out from the state.
 //
 // A step gives its versions as items, each with a key that tells it from the others of its step (a
 // rule's id, a profile's id, a machine's name). recordVersions compares the items of the state before

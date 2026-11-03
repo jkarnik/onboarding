@@ -33,8 +33,9 @@ export const REPLACEMENT_TOKEN = 'nrjt-acme-2b6d90e4c1f7'
 // (isMachineAvailable in machines.ts), its collectors move to the machines that have room, and its
 // row reads Offline. The last replacement that joined (the version it was restored from, and the
 // machine it replaced) is forgotten, because the message about it lasts until the next failure. The
-// replacement that is on its way, the other machines and the Support switch are not touched. For any
-// other name, or before the start, the same state comes back, so the store skips the save.
+// list of the machines replaced stays, since the history keeps a version for each. The replacement
+// that is on its way, the other machines and the Support switch are not touched. For any other name,
+// or before the start, the same state comes back, so the store skips the save.
 export function failMachine(s: NetworkAgentState, name: string): NetworkAgentState {
   const machine = s.machines.find((m) => m.name === name)
   if (!s.golive.started || machine?.status !== 'connected' || isMachineFailed(s, name)) return s
@@ -81,31 +82,31 @@ export function listenerNote(s: NetworkAgentState): string | null {
 // wait is over (advanceReplacement) or at once (joinReplacement). The machine has to be a joined
 // machine that has failed. The saved state holds one replacement, so none can be asked for while one
 // waits. Anything else, and a replacement for the same machine twice, gives the same state back, so
-// the store skips the save. Until the new machine joins the old one stays down.
+// the store skips the save. Until the new machine joins the old one stays down. The last replacement
+// that joined is forgotten (`restored`), so that its line does not show beside the wait of this one.
 export function startReplacement(s: NetworkAgentState, name: string): NetworkAgentState {
   const joinedMachine = s.machines.some((machine) => machine.name === name)
   if (s.recovery.replacing !== null || !joinedMachine || !isMachineFailed(s, name)) return s
   return {
     ...s,
-    recovery: { ...s.recovery, replacing: { name, token: REPLACEMENT_TOKEN, ticks: 0 } },
+    recovery: {
+      ...s.recovery, replacing: { name, token: REPLACEMENT_TOKEN, ticks: 0 }, restored: null,
+    },
   }
-}
-
-// The newest version of the saved setup that was saved before the last replacement, which is the one
-// a replacement is restored from. The history ends with the last replacement when there was one, and
-// that one is no version to restore from, so it is read as the history of the same setup without it.
-function newestVersion(s: NetworkAgentState): number {
-  return setupHistory({ ...s, recovery: { ...s.recovery, restored: null } }).length
 }
 
 // The new machine joins, in the place of the old one and under its name, with the size the old one
 // had, so the collectors that were on the old one fit on it. It is connected, it leaves `failed`
 // (isMachineAvailable is true for it again), and there is no replacement waiting. The collectors it
 // takes over start on it, because a collector is saved under its machine's name (collectorKeys.ts).
-// The screen is told which version of the saved setup it was restored from, which is the newest one
-// before the replacement, and which machine it replaced (restoredText). A replacement for a name that
-// no machine has joined under, which only a save edited by hand has, has nobody to take the place of:
-// it ends and nothing else changes. With no replacement waiting the same state comes back.
+// Its name goes to the end of `replaced`, and the screen is told which version of the saved setup it
+// was restored from (restoredText): the newest one saved before the replacement, which is the last
+// version of the history of the state as it is before the join. The version for the replacement
+// itself, "Replaced nyc-netagent-02", is saved after it, by the store, so no later version moves the
+// one cited.
+// A replacement for a name that no machine has joined under, which only a save edited by hand has, has
+// nobody to take the place of: it ends and nothing else changes. With no replacement waiting the same
+// state comes back.
 export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
   const { replacing } = s.recovery
   if (replacing === null) return s
@@ -120,7 +121,8 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
       ...s.recovery,
       failed: s.recovery.failed.filter((name) => name !== replacing.name),
       replacing: null,
-      restored: { version: newestVersion(s), machine: replacing.name },
+      restored: { version: setupHistory(s).length, machine: replacing.name },
+      replaced: [...s.recovery.replaced, replacing.name],
     },
   }
 }
@@ -139,8 +141,10 @@ export function advanceReplacement(s: NetworkAgentState): NetworkAgentState {
 // What the screen says once a replacement has joined: "Restored from your saved setup (version 6,
 // saved 2 days ago). No re-discovery needed." The version is the one the replacement was restored
 // from, and when it was saved is what the history says for that version (setupHistory in history.ts),
-// so the two always agree. It lasts until the next failure. With no replacement to tell about, and for
-// a version the history does not have, which cannot be said to have been saved at any time, it is null.
+// so the two always agree. Once monitoring is live the history is a log that only grows, so a version
+// keeps its place and its date, and the sentence stays the same whatever is saved after the
+// replacement. It lasts until the next failure. With no replacement to tell about, and for a version
+// the history does not have, which cannot be said to have been saved at any time, it is null.
 export function restoredText(s: NetworkAgentState): string | null {
   const { restored } = s.recovery
   if (restored === null) return null

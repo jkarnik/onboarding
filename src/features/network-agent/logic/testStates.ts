@@ -1,14 +1,21 @@
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { MonitorState, NetworkAgentState } from '../types'
-import { skipDiscovery, startDiscovery } from './discovery'
+import type { CustomizedProfile, MonitorState, NetworkAgentState } from '../types'
+import { setMonitorMode } from './devices'
+import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { mergeDraftPr } from './drafts'
+import { addExclusionRule } from './exclusions'
+import { startMonitoring } from './golive'
 import { recordVersions } from './history'
+import { connectAgentNow } from './install'
 import { addMachine } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
-import { triggerScheduledDiscovery } from './scheduled'
+import { saveCustomizedProfile } from './profileEditor'
+import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { offerUpgrade, upgradeAll } from './upgrade'
 
 // States and small helpers that several tests of the logic build the same way, kept here once. Only
 // tests import this module, and nothing in the app does. It is not a test itself, so the test runner
@@ -108,4 +115,52 @@ export function joined(live: NetworkAgentState, machines: number): NetworkAgentS
 export function running(machines = 3, monitor: Partial<MonitorState> = {}): NetworkAgentState {
   const live = liveOver()
   return settle(joined({ ...live, monitor: { ...live.monitor, ...monitor } }, machines))
+}
+
+// The journey of the presenter's sample, built a change at a time as the screens build it. Until the
+// press of Start monitoring the setup is a draft, so nothing is recorded and the history is worked out
+// from the state.
+
+// A demo in setup with the agent installed and the presenter's sample in step 2.
+export const sampleReady = (): NetworkAgentState =>
+  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+
+// The sample with discovery run to the end and the drafts built, so a pull request can merge.
+export const discovered = (): NetworkAgentState =>
+  settle(skipDiscovery(startDiscovery(sampleReady())))
+
+// A profile as the editor's save gives it. The counts are worked out when it is saved.
+export const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
+  selection: {
+    version: 1, device: 'RUCKUS ICX 7150-48P', sys_object_id: '', selected_oids: [], extends: [],
+    static_tags: [],
+  },
+  metrics,
+  customMetrics,
+})
+
+// The sample journey up to the press of Start monitoring: installed, step 2, discovery, a Polycom
+// rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request merged.
+export function readyToStart(): NetworkAgentState {
+  const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
+  const customized = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(113, 3))
+  return mergeDraftPr(customized, 'ruckus-icx-8200-48pf')
+}
+
+// The 14 devices of the scheduled discovery.
+export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
+
+// The sample journey with every kind of version in it, as the store records it from go live: the
+// install, step 2, the discovery, a rule, a choice for two devices, a customized profile, the pull
+// requests of the three models the discovery finds, the start, two more machines, the 14 devices of a
+// scheduled discovery added and the upgrade done. That is 14 versions, all dated: the newest is
+// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 15 days ago.
+export function fullJourney(): NetworkAgentState {
+  const [a, b] = idsOf(foundDevices(discovered()))
+  const chosen = setMonitorMode(readyToStart(), [a, b], 'ignored')
+  const merged = mergeDraftPr(mergeDraftPr(chosen, 'northlink-lte-200'), 'voltrix-pdu-24')
+  return recorded(
+    merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
+    (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
+  )
 }
