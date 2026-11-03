@@ -8,6 +8,7 @@ import { collectorPlan } from '../logic/plan'
 import type { PlannedCollector } from '../logic/plan'
 import { FIRST_DATA, STATUS_TEXT, rangeText } from '../logic/planText'
 import { formatCount } from '../logic/targets'
+import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
 
 // Step 6's table of collectors: a row for each collector of the plan, in the order of the plan. A
 // row says which ranges of addresses the collector polls (a range that was too big for one
@@ -38,31 +39,10 @@ const COLUMNS = [
 // A table narrower than this scrolls sideways, rather than squeezing every cell.
 const TABLE_MIN_WIDTH = 880
 
-const TABLE_BOX: CSSProperties = {
-  overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
-}
-
-const TABLE: CSSProperties = {
-  width: '100%', minWidth: TABLE_MIN_WIDTH, tableLayout: 'fixed',
-  borderCollapse: 'collapse', fontSize: 13,
-}
-
-const HEAD_CELL: CSSProperties = {
-  padding: '6px 10px', textAlign: 'left', fontWeight: 600,
-  color: 'var(--muted)', background: 'var(--panel-2)',
-}
-
-// The text starts at the top of the row's height, so the first lines of a row stand level when one
-// cell, like the ranges of a collector that takes two, has more than one.
-const CELL: CSSProperties = {
-  padding: '8px 10px', textAlign: 'left', verticalAlign: 'top',
-  borderTop: '1px solid var(--border)',
-}
+const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
 // A second line under a status, like "First data received", is quieter than the status.
 const QUIET_LINE: CSSProperties = { color: 'var(--muted)', fontSize: 12, marginTop: 2 }
-
-const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
 // Which look of the status pill each status takes. Built as a record keyed by the type, so a status
 // added to the type and left out here fails to compile. A running collector is the green one. The

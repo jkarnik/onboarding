@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
@@ -6,6 +5,7 @@ import { machineRows } from '../logic/fleet'
 import type { MachineRow } from '../logic/fleet'
 import { machineUpgradeStatus, upgradeMachine } from '../logic/upgrade'
 import type { MachineUpgradeStatus } from '../logic/upgrade'
+import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of machines (step 7): a row for each machine that has joined, in the order
 // they joined. A row says whether the machine is online or taking the new version, the version it
@@ -37,28 +37,7 @@ const COLUMNS = [
 // A table narrower than this scrolls sideways, rather than squeezing every cell.
 const TABLE_MIN_WIDTH = 960
 
-const TABLE_BOX: CSSProperties = {
-  overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
-}
-
-const TABLE: CSSProperties = {
-  width: '100%', minWidth: TABLE_MIN_WIDTH, tableLayout: 'fixed',
-  borderCollapse: 'collapse', fontSize: 13,
-}
-
-const HEAD_CELL: CSSProperties = {
-  padding: '6px 10px', textAlign: 'left', fontWeight: 600,
-  color: 'var(--muted)', background: 'var(--panel-2)',
-}
-
-// The text stands in the middle of the row's height, so that a row with an Upgrade button, which is
-// taller than the words, keeps its figures level with the button.
-const CELL: CSSProperties = {
-  padding: '8px 10px', textAlign: 'left', verticalAlign: 'middle',
-  borderTop: '1px solid var(--border)',
-}
-
-const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
 // What the last cell says of a machine that has no button: waiting for its turn, being upgraded, or
 // on the newest version. Built as a record keyed by the type, so a status added to the type and left
@@ -90,17 +69,17 @@ function BodyRow({
 }: { row: Readonly<MachineRow>; upgrade: MachineUpgradeStatus }) {
   return (
     <tr>
-      <td style={CELL}>{row.name}</td>
-      <td style={CELL}>
+      <td style={CELL_MIDDLE}>{row.name}</td>
+      <td style={CELL_MIDDLE}>
         <StatusPill status={row.status === 'Online' ? 'connected' : 'syncing'} label={row.status} />
       </td>
-      <td style={CELL}>{row.version}</td>
-      <td style={CELL}>{`${row.cpu}%`}</td>
-      <td style={CELL}>{`${row.memory}%`}</td>
-      <td style={CELL}>{`${row.disk}%`}</td>
-      <td style={CELL}>{`${row.networkIn} / ${row.networkOut}`}</td>
-      <td style={CELL}>{row.collectors}</td>
-      <td style={CELL}>
+      <td style={CELL_MIDDLE}>{row.version}</td>
+      <td style={CELL_MIDDLE}>{`${row.cpu}%`}</td>
+      <td style={CELL_MIDDLE}>{`${row.memory}%`}</td>
+      <td style={CELL_MIDDLE}>{`${row.disk}%`}</td>
+      <td style={CELL_MIDDLE}>{`${row.networkIn} / ${row.networkOut}`}</td>
+      <td style={CELL_MIDDLE}>{row.collectors}</td>
+      <td style={CELL_MIDDLE}>
         <UpgradeCell name={row.name} status={upgrade} />
       </td>
     </tr>

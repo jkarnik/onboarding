@@ -8,7 +8,10 @@ import { SCHEDULE_CHOICES, isDiscoverySchedule, setSchedule } from '../logic/sch
 import { setupPath } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { AlertRow } from './AlertRow'
+import { CollectorsTable } from './CollectorsTable'
+import { Listeners } from './Listeners'
 import { MachinesTable } from './MachinesTable'
+import { ProblemList } from './ProblemList'
 import { UpgradeBanner } from './UpgradeBanner'
 
 // The words of the reminder's link: the name of the step it leads to, as step 4 is called in the list
@@ -64,7 +67,7 @@ function Reminder() {
 function Alerts() {
   return (
     <div>
-      {/* Slot, not built yet: the problems, each with its label as a chip */}
+      <ProblemList />
       {/* Slot, not built yet: the capacity alerts */}
       <UpgradeBanner />
       {/* Slot, not built yet: the scheduled-discovery alert */}
@@ -112,8 +115,12 @@ export function FleetOverview() {
       <Section title="Machines">
         <MachinesTable />
       </Section>
-      {/* Slot, not built yet: the Collectors section, a Section with the collectors table */}
-      {/* Slot, not built yet: the Listeners section, a Section with the two listeners' figures */}
+      <Section title="Collectors">
+        <CollectorsTable />
+      </Section>
+      <Section title="Listeners">
+        <Listeners />
+      </Section>
       <Section title="Discovery schedule">
         <SchedulePicker />
       </Section>

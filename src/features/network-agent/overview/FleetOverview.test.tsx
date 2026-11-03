@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { setReviewDeferred } from '../logic/devices'
+import { problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { setSchedule } from '../logic/scheduled'
 import { advance } from '../logic/simulation'
@@ -223,4 +224,62 @@ test('the upgrade banner comes before the reminder', () => {
   const banner = screen.getByText(UPGRADE_BANNER)
   const reminder = screen.getByText(REMINDER)
   expect(banner.compareDocumentPosition(reminder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+const collectorsTable = () => screen.getByRole('table', { name: 'Collectors' })
+
+test('the collectors are a section of their own, with the table under its heading', () => {
+  updateState(() => running())
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Collectors' })
+  const section = heading.closest('section')
+  expect(section).not.toBeNull()
+  expect(within(section as HTMLElement).getByRole('table', { name: 'Collectors' }))
+    .toBe(collectorsTable())
+  // The header row and a row for each of the 12 collectors.
+  expect(within(collectorsTable()).getAllByRole('row')).toHaveLength(13)
+})
+
+test('the listeners are a section of their own, with a figure for each one that is on', () => {
+  updateState(() => running())
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Listeners' })
+  const section = heading.closest('section') as HTMLElement
+  expect(within(section).getByText('Flow · 4,440 flows/s')).toBeInTheDocument()
+  expect(within(section).getByText('Syslog · 240 messages/s')).toBeInTheDocument()
+})
+
+test('the sections come in order: machines, collectors, listeners, then the schedule', () => {
+  updateState(() => running())
+  renderOverview()
+
+  const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+  expect(headings).toEqual(['Machines', 'Collectors', 'Listeners', 'Discovery schedule'])
+})
+
+// True when `later` comes after `earlier` on the page.
+const follows = (earlier: HTMLElement, later: HTMLElement) =>
+  Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+test('a problem is an alert: above the upgrade banner, the reminder and the tables', () => {
+  updateState(() => setReviewDeferred(offerUpgrade(running()), true))
+  renderOverview()
+
+  const [problem] = problems(getState())
+  const chip = screen.getByText(problem.label)
+  expect(within(chip.parentElement as HTMLElement).getByText(problem.text)).toBeInTheDocument()
+  expect(follows(chip, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(chip, screen.getByText(REMINDER))).toBe(true)
+  expect(follows(chip, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+test('with one machine, the alert and the collectors table both say that collectors wait', () => {
+  updateState(() => running(1))
+  renderOverview()
+
+  expect(screen.getByText('Agent or machine issue')).toBeInTheDocument()
+  expect(screen.getByText('9 collectors are waiting for a machine.')).toBeInTheDocument()
+  expect(within(collectorsTable()).getAllByText('Waiting for machine')).toHaveLength(9)
 })
