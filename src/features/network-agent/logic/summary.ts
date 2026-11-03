@@ -1,5 +1,6 @@
 import type { MonitorState, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
+import { movedFrom } from './machines'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { countOf } from './targets'
 
@@ -24,10 +25,15 @@ export interface AgentIntegration {
 // The account picked in step 1 isn't saved, so the row always uses the sample account's name.
 const NAME = 'Network Agent – Acme Retail Production'
 
-// Whether the running fleet has a problem to look at, such as a machine that is offline with no
-// failover headroom. Phase 09 fills this in; until then nothing needs attention.
-export function needsAttention(_s: NetworkAgentState): boolean {
-  return false
+// Whether the running fleet has a problem to look at: a machine has stopped responding and some of
+// its collectors found no other machine to run on, which is a failure with no failover headroom
+// (with headroom the collectors move and data goes on, so it is no problem), or the replacement for
+// a failed machine has been asked for and has not joined yet. Whether the collectors found room is
+// worked out from where they run now, so a machine that joins and has room for the ones that waited
+// covers the failure. Nothing needs attention while no machine has failed.
+export function needsAttention(s: NetworkAgentState): boolean {
+  const { failed, replacing } = s.recovery
+  return replacing !== null || failed.some((name) => movedFrom(s, name).includes(null))
 }
 
 // The row's status for the saved one, and the only place the saved status is read: the pill, Resume

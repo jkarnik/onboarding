@@ -8,9 +8,11 @@ import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { REPLACEMENT_TOKEN, failMachine } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
 import { agentIntegration, listenerNames, listenersPart, needsAttention } from './summary'
 import { formatCount } from './targets'
+import { running } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -189,8 +191,46 @@ test("a machine that is offline is still one of the setup's machines", () => {
   expect(agentIntegration(lone)?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
 })
 
-test('nothing needs attention yet: phase 09 fills that in', () => {
-  for (const s of [initialState(), sampleReady(), live(discovered())]) {
+test('nothing needs attention while no machine has stopped responding', () => {
+  for (const s of [initialState(), sampleReady(), live(discovered()), running(), running(4)]) {
     expect(needsAttention(s)).toBe(false)
   }
+})
+
+// Three machines hold 3 / 5 / 4. When the second stops responding the first is full and the third
+// has room for one of its five, so four collectors wait: the failure is not covered.
+test('a machine that stopped responding, with no room for its collectors, needs attention', () => {
+  const s = failMachine(running(), 'nyc-netagent-02')
+  expect(needsAttention(s)).toBe(true)
+  expect(agentIntegration(s)).toMatchObject({ status: 'attention', statusLabel: 'Needs attention' })
+  // The machine is still one of the setup's, so it still counts.
+  expect(agentIntegration(s)?.summary).toBe('9,870 devices · 3 machines · flow + syslog')
+})
+
+// A fourth machine has room for the second one's collectors: the failure is covered and data goes
+// on, so the row says Running.
+test('one whose collectors all found room does not', () => {
+  const s = failMachine(running(4), 'nyc-netagent-02')
+  expect(needsAttention(s)).toBe(false)
+  expect(agentIntegration(s)).toMatchObject({ status: 'running', statusLabel: 'Running' })
+})
+
+// Whether a failure is covered is worked out from where the collectors run, so it changes with the
+// machines: the second and then the third of four stop responding and the six collectors of the
+// two find room for two only.
+test('it follows where the collectors run: a second failure uncovers the first', () => {
+  const first = failMachine(running(4), 'nyc-netagent-02')
+  const second = failMachine(first, 'nyc-netagent-03')
+  expect([first, second].map(needsAttention)).toEqual([false, true])
+})
+
+test('a replacement that is on its way needs attention, whether or not the failure was covered', () => {
+  const failed = failMachine(running(4), 'nyc-netagent-02')
+  const replacing = { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 0 }
+  expect(needsAttention({ ...failed, recovery: { ...failed.recovery, replacing } })).toBe(true)
+})
+
+test('a failed name that no machine has needs no attention', () => {
+  const s = running()
+  expect(needsAttention({ ...s, recovery: { ...s.recovery, failed: ['nyc-netagent-07'] } })).toBe(false)
 })

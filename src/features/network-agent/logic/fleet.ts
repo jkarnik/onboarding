@@ -1,7 +1,7 @@
 import type { MonitorState, NetworkAgentState } from '../types'
 import { collectorStatuses } from './golive'
 import type { CollectorStatus } from './golive'
-import { COLLECTOR_SIZE, listenerSize, placement } from './machines'
+import { COLLECTOR_SIZE, isMachineFailed, listenerSize, placement } from './machines'
 import type { Size } from './machines'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
@@ -19,13 +19,14 @@ import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion } from './upgrade
 // here is empty. Every function is pure. The rows of a state are worked out once and kept for as
 // long as the state lives.
 
-// What a machine's row says it is doing: running, or taking the new version of the Network Agent.
-export type MachineStatus = 'Online' | `Upgrading to ${typeof UPGRADE_VERSION}`
+// What a machine's row says it is doing: running, taking the new version of the Network Agent, or
+// not responding.
+export type MachineStatus = 'Online' | 'Offline' | `Upgrading to ${typeof UPGRADE_VERSION}`
 
 // One machine of the fleet. `cpu`, `memory` and `disk` are whole percents of what the machine has.
 // `networkIn` and `networkOut` are written as "2.3 MB/s". `collectors` is how many collectors run
-// on it right now, which is none while it is being upgraded, and more than the plan gives it on a
-// machine that took in the collectors of one that is.
+// on it right now, which is none while it is being upgraded or after it has stopped responding, and
+// more than the plan gives it on a machine that took in the collectors of one that is.
 export interface MachineRow {
   readonly name: string
   readonly status: MachineStatus
@@ -139,6 +140,23 @@ const UPGRADING: MachineStatus = `Upgrading to ${UPGRADE_VERSION}`
 // A rate of kB/s written in MB/s, as in "2.3 MB/s".
 const megabytesPerSecond = (kilobytes: number): string => `${oneDecimal(kilobytes / 1000)} MB/s`
 
+// The row of a machine that has stopped responding. It reports nothing, so every number is 0. It
+// runs no collector, because its collectors went to the other machines or wait, and no listener, so
+// the first machine takes no listener load when it is the one that is down.
+function offlineRow(s: NetworkAgentState, name: string): MachineRow {
+  return {
+    name,
+    status: 'Offline',
+    version: machineVersion(s, name),
+    cpu: 0,
+    memory: 0,
+    disk: 0,
+    networkIn: megabytesPerSecond(0),
+    networkOut: megabytesPerSecond(0),
+    collectors: 0,
+  }
+}
+
 // A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
 // all of it reads as `whenFull`. A machine that has none of it is full as soon as anything is asked
 // of it, and idle while nothing is, as in machines.ts, so a saved machine of no size reads as a
@@ -152,7 +170,9 @@ function percentOf(takes: number, has: number, whenFull: number): number {
 // those of the collectors it runs right now (`machineOf`), which are not always the ones the plan
 // gives it: while a machine is being upgraded it runs none, and another machine may run some of
 // its. The first machine also takes the listeners, and keeps them while it is being upgraded. A
-// collector counts for its machine as soon as it has one, starting or running.
+// collector counts for its machine as soon as it has one, starting or running. A machine that has
+// stopped responding is Offline, whether or not its collectors found room on the others, and its
+// numbers are all 0 (offlineRow).
 function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineRow>> {
   if (!s.golive.started) return []
   const { machines, machineOf } = placement(s)
@@ -160,6 +180,7 @@ function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineR
   const listeners = listenerSize(s.monitor)
   const { flows, messages } = listenerRates(s.monitor)
   return machines.filter(({ joined }) => joined).map((machine): MachineRow => {
+    if (isMachineFailed(s, machine.name)) return offlineRow(s, machine.name)
     const mine = collectors.filter(({ id }) => machineOf[id] === machine.name)
     const own = machine.listeners ? listeners : NOTHING
     const fromListeners = machine.listeners ? KB_PER_FLOW * flows + KB_PER_MESSAGE * messages : 0

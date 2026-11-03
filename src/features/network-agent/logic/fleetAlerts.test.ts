@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
+import { failMachine } from './recovery'
 import { joined, liveOver, running, settle } from './testStates'
 import { offerUpgrade, upgradeMachine } from './upgrade'
 
@@ -86,6 +87,67 @@ test('problems: one collector waiting is told in the singular', () => {
     agent('1 collector is waiting for a machine.'),
     agent('nyc-netagent-01 is upgrading; its collectors run on other machines.'),
   ])
+})
+
+// While the second machine of three is offline, Collector 4 runs on the third and Collectors 5 to 8
+// find no room. They are told on the machine's own line, once, and not again as collectors that
+// wait for a machine. Collector 10 stays where it was, running, so the store still shows.
+test('problems: an offline machine, and the collectors that find no room on the others', () => {
+  expect(problems(failMachine(running(), TWO))).toEqual([
+    STORE,
+    agent('nyc-netagent-02 is offline; 4 collectors are waiting.'),
+  ])
+})
+
+// With a fourth machine the three collectors of the second find room, and nothing waits, so the
+// machine has no line of its own: the failure is covered, and the banner says so.
+test('problems: an offline machine whose collectors found room has no line', () => {
+  expect(problems(failMachine(running(4), TWO))).toEqual([STORE])
+})
+
+// Two machines hold 3 and 5, and the other 4 collectors wait for a third. When the second is
+// offline its 5 find no room. The 4 that wait for a machine that has not joined are told as before.
+test('problems: collectors that wait for another reason are told on their own line', () => {
+  expect(problems(failMachine(running(2), TWO))).toEqual([
+    agent('4 collectors are waiting for a machine.'),
+    agent('nyc-netagent-02 is offline; 5 collectors are waiting.'),
+  ])
+})
+
+// With the second and then the third of four machines offline, only the fourth has room, for two
+// of their six: Collectors 4 and 5. The second has one collector left to wait, and the third three.
+test('problems: two offline machines, each with the number of its own that wait', () => {
+  expect(problems(failMachine(failMachine(running(4), TWO), THREE))).toEqual([
+    STORE,
+    agent('nyc-netagent-02 is offline; 1 collector is waiting.'),
+    agent('nyc-netagent-03 is offline; 3 collectors are waiting.'),
+  ])
+})
+
+// The lines of the machines come in the order the machines joined, whether one is upgrading or
+// offline. The first machine upgrades and the third is offline, and the second, which holds five,
+// has no room for any of the seven collectors, so they wait: four on the offline machine's line,
+// and the three of the upgrading machine on the line for collectors that wait for a machine.
+// Collector 10 was on the offline machine, so the store is not reported.
+test('problems: an upgrading machine and an offline one, in the order they joined', () => {
+  expect(problems(upgrading(failMachine(running(), THREE), ONE))).toEqual([
+    agent('3 collectors are waiting for a machine.'),
+    agent('nyc-netagent-01 is upgrading; its collectors run on other machines.'),
+    agent('nyc-netagent-03 is offline; 4 collectors are waiting.'),
+  ])
+})
+
+// A machine that fails while it upgrades is offline, and is not upgrading as far as the line goes.
+test('problems: a machine that fails while it upgrades has the offline line only', () => {
+  expect(problems(failMachine(upgrading(running(), TWO), TWO))).toEqual([
+    STORE,
+    agent('nyc-netagent-02 is offline; 4 collectors are waiting.'),
+  ])
+})
+
+test('problems: none before monitoring has started, whatever the save says', () => {
+  const s = notStarted(running())
+  expect(problems({ ...s, recovery: { ...s.recovery, failed: [TWO] } })).toEqual([])
 })
 
 // The number of devices is what the collector shows timing out. A scan of 4 addresses in that

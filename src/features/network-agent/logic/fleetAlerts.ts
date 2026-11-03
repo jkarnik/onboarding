@@ -1,6 +1,6 @@
 import type { NetworkAgentState } from '../types'
 import { PROBLEM_RANGE, collectorRows, machineRows } from './fleet'
-import { placement, plannedLoadsWith } from './machines'
+import { isMachineFailed, movedFrom, placement, plannedLoadsWith } from './machines'
 import { collectorPlan } from './plan'
 import { countOf } from './targets'
 import { machineUpgradeStatus } from './upgrade'
@@ -41,18 +41,40 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
   return [deviceProblem(`${devices} ${timeouts === 1 ? "isn't" : "aren't"} answering polls.`)]
 }
 
+// "1 collector is" or "4 collectors are": the subject of a sentence about collectors that wait.
+const collectorsAre = (n: number): string => `${countOf(n, 'collector')} ${n === 1 ? 'is' : 'are'}`
+
+// How many collectors of a machine that can't run collectors right now found no other machine to
+// run on, and so wait.
+const waitingFrom = (s: NetworkAgentState, name: string): number =>
+  movedFrom(s, name).filter((machine) => machine === null).length
+
 // The problems of the Network Agent and its machines, once monitoring has started: how many
 // collectors have no machine to run on right now, and then a line for each machine that is being
-// upgraded. A collector waits when its machine has not joined yet, or when its machine is upgrading
-// and no other has room for it.
+// upgraded, or that has stopped responding and left collectors with no room, in the order the
+// machines joined. A collector waits when its machine has not joined yet, or when its machine is
+// upgrading or offline and no other has room for it. The ones that wait because their machine is
+// offline are told on that machine's line ("nyc-netagent-02 is offline; 4 collectors are waiting."),
+// and are not counted in the first line too. There is no line for an offline machine whose
+// collectors all found room: the banner says where they went. A machine that fails while it is
+// being upgraded is offline, and has no line for the upgrade.
 function agentProblems(s: NetworkAgentState): Problem[] {
-  const waiting = collectorRows(s).filter(({ status }) => status === 'waiting').length
-  const subject = `${countOf(waiting, 'collector')} ${waiting === 1 ? 'is' : 'are'}`
-  const waitingLines = waiting === 0 ? [] : [agentProblem(`${subject} waiting for a machine.`)]
-  const upgradingLines = machineRows(s)
-    .filter(({ name }) => machineUpgradeStatus(s, name) === 'upgrading')
-    .map(({ name }) => agentProblem(`${name} is upgrading; its collectors run on other machines.`))
-  return [...waitingLines, ...upgradingLines]
+  const names = machineRows(s).map(({ name }) => name)
+  const offline = names.filter((name) => isMachineFailed(s, name))
+  const stranded = offline.reduce((sum, name) => sum + waitingFrom(s, name), 0)
+  const waiting = collectorRows(s).filter(({ status }) => status === 'waiting').length - stranded
+  const waitingLines =
+    waiting === 0 ? [] : [agentProblem(`${collectorsAre(waiting)} waiting for a machine.`)]
+  const machineLines = names.flatMap((name) => {
+    if (offline.includes(name)) {
+      const own = waitingFrom(s, name)
+      return own === 0 ? [] : [agentProblem(`${name} is offline; ${collectorsAre(own)} waiting.`)]
+    }
+    return machineUpgradeStatus(s, name) === 'upgrading'
+      ? [agentProblem(`${name} is upgrading; its collectors run on other machines.`)]
+      : []
+  })
+  return [...waitingLines, ...machineLines]
 }
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent

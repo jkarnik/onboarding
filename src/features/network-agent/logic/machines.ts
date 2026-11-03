@@ -13,9 +13,10 @@ import type { PlannedCollector } from './plan'
 // in step 4 re-sizes it. Once monitoring has started, a re-size leaves a collector that is running
 // on the machine it runs on, as long as its ranges are still in the plan: the keys that are saved
 // for the started collectors (collectorKeys.ts) say where each one runs. A machine that can't run
-// collectors right now (one being upgraded) sends its collectors to the other machines that have
-// room, and the ones that find none wait. Every function here is pure. The placement of a state is
-// worked out in one pass and kept for as long as the state lives.
+// collectors right now (one being upgraded, or one that has stopped responding) sends its
+// collectors to the other machines that have room, and the ones that find none wait. Every
+// function here is pure. The placement of a state is worked out in one pass and kept for as long
+// as the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -331,10 +332,18 @@ function buildPlacement(s: NetworkAgentState): Placement {
   }
 }
 
-// Whether a machine can run collectors right now. For now only a machine that is being upgraded
-// can't, until its upgrade is over. It says nothing about whether the machine has joined.
+// Whether a machine has stopped responding: the customer failed it (step 8) and its replacement has
+// not joined yet. It says nothing about whether the machine has joined.
+export function isMachineFailed(s: NetworkAgentState, name: string): boolean {
+  return s.recovery.failed.includes(name)
+}
+
+// Whether a machine can run collectors right now. A machine that is being upgraded can't, until its
+// upgrade is over, and one that has stopped responding can't, until it is replaced. A machine that
+// fails while it is being upgraded stays unavailable when the upgrade is over. It says nothing
+// about whether the machine has joined.
 export function isMachineAvailable(s: NetworkAgentState, name: string): boolean {
-  return s.upgrade.current !== name
+  return s.upgrade.current !== name && !isMachineFailed(s, name)
 }
 
 // The plan's placement once the machines that can't run collectors right now have sent theirs
@@ -383,6 +392,16 @@ function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
 // asks on every render does not place the collectors again. The placement and everything in it is
 // shared by everyone who asks about the state, so it is read-only.
 export const placement = oncePerState((s) => moveFromUnavailable(s, buildPlacement(s)))
+
+// Where the collectors of one machine went while it can't run collectors right now: one entry for
+// each, in the order of the plan, which is the name of the machine that runs it now, or null while
+// it waits for one. The list is empty for a machine that is available, for a name that is no machine
+// that has joined, and for a machine that had no collector to send.
+export function movedFrom(s: NetworkAgentState, name: string): Array<string | null> {
+  return Object.values(placement(s).moved)
+    .filter(({ from }) => from === name)
+    .map(({ to }) => to)
+}
 
 // What the names of the machines the demo adds start with: the first machine's name without its
 // number, "nyc-netagent-" for "nyc-netagent-01".

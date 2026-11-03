@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { collectorRows, listenerRows, machineRows } from './fleet'
+import { failMachine } from './recovery'
 import { joined, liveOver, running, settle } from './testStates'
 import { offerUpgrade, upgradeMachine } from './upgrade'
 
@@ -214,6 +215,55 @@ test('the first machine still runs the listeners while it upgrades', () => {
     networkIn: '0.5 MB/s', networkOut: '0.1 MB/s', collectors: 0,
   })
   expect([two.collectors, three.collectors]).toEqual([5, 5])
+})
+
+// A machine that has stopped responding reports nothing, so its row is all zeros. Its collectors go
+// where an upgrade would send them: Collector 4 runs on the third machine, and Collectors 5 to 8
+// find no room and wait.
+test('an offline machine reports nothing, and its collectors move to the others or wait', () => {
+  const s = failMachine(running(), TWO)
+  const [one, two, three] = machineRows(s)
+  expect(one).toMatchObject({ name: ONE, status: 'Online', collectors: 3, cpu: 70, memory: 73 })
+  expect(two).toEqual({
+    name: TWO, status: 'Offline', version: '2.4.0', cpu: 0, memory: 0, disk: 0,
+    networkIn: '0.0 MB/s', networkOut: '0.0 MB/s', collectors: 0,
+  })
+  expect(three).toEqual({
+    name: THREE, status: 'Online', version: '2.4.0', cpu: 75, memory: 84, disk: 28,
+    networkIn: '3.3 MB/s', networkOut: '0.5 MB/s', collectors: 5,
+  })
+  expect(collectorRows(s).map(({ machine }) => machine)).toEqual([
+    ONE, ONE, ONE, THREE, null, null, null, null, THREE, THREE, THREE, THREE,
+  ])
+})
+
+// With a fourth machine the failure is covered: the three collectors of the second find room on
+// the third and the fourth, and nothing waits. The machine reads Offline all the same.
+test('an offline machine reads Offline whether or not its collectors found room', () => {
+  const s = failMachine(running(4), TWO)
+  expect(machineRows(s).map(({ name, status, collectors }) => [name, status, collectors])).toEqual([
+    [ONE, 'Online', 3], [TWO, 'Offline', 0], [THREE, 'Online', 5], ['nyc-netagent-04', 'Online', 4],
+  ])
+  expect(collectorRows(s).every(({ machine }) => machine !== null)).toBe(true)
+})
+
+// The listeners run on the first machine and go down with it, so it takes no load and no traffic.
+test('the first machine offline has no listener load either', () => {
+  const [one, two, three] = machineRows(failMachine(running(), ONE))
+  expect(one).toEqual({
+    name: ONE, status: 'Offline', version: '2.4.0', cpu: 0, memory: 0, disk: 0,
+    networkIn: '0.0 MB/s', networkOut: '0.0 MB/s', collectors: 0,
+  })
+  // Collector 1 finds room on the third machine, which holds five, and Collectors 2 and 3 wait.
+  expect([two.collectors, three.collectors]).toEqual([5, 5])
+})
+
+// A machine that fails while it upgrades is not upgrading any more as far as its row goes.
+test('a machine that fails while it upgrades reads Offline, not Upgrading', () => {
+  const s = failMachine(upgrading(running(), TWO), TWO)
+  expect(machineRows(s).map(({ status, version }) => [status, version])).toEqual([
+    ['Online', '2.4.0'], ['Offline', '2.4.0'], ['Online', '2.4.0'],
+  ])
 })
 
 // A saved machine can have any size. One with no CPU or memory is full as soon as it is asked to
