@@ -89,7 +89,7 @@ test('a machine that is up to date has no Upgrade button', () => {
   updateState(() => running())
   render(<MachinesTable />)
 
-  expect(screen.queryByRole('button', { name: 'Upgrade' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
 test('once a new version is offered, each machine has an Upgrade button and runs the old one', () => {
@@ -97,10 +97,25 @@ test('once a new version is offered, each machine has an Upgrade button and runs
   render(<MachinesTable />)
 
   for (const name of [ONE, TWO, THREE]) {
-    expect(within(rowOf(name)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+    expect(within(rowOf(name)).getByRole('button', { name: `Upgrade ${name}` })).toBeInTheDocument()
   }
   expect(columnOf(2)).toEqual(['2.4.0', '2.4.0', '2.4.0'])
   expect(columnOf(1)).toEqual(['Online', 'Online', 'Online'])
+})
+
+// The words in the button stay "Upgrade", as the column's header says. Its name, which is what a
+// screen reader reads, says which machine it is for, because a row of buttons all called "Upgrade"
+// does not tell one from the next.
+test('each Upgrade button says Upgrade and is named for its machine', () => {
+  updateState(offered)
+  render(<MachinesTable />)
+
+  const buttons = screen.getAllByRole('button')
+  expect(buttons.map((button) => button.textContent)).toEqual(['Upgrade', 'Upgrade', 'Upgrade'])
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+    `Upgrade ${ONE}`, `Upgrade ${TWO}`, `Upgrade ${THREE}`,
+  ])
+  expect(screen.queryByRole('button', { name: 'Upgrade' })).not.toBeInTheDocument()
 })
 
 test("a machine's own Upgrade upgrades that machine and no other", async () => {
@@ -108,7 +123,7 @@ test("a machine's own Upgrade upgrades that machine and no other", async () => {
   updateState(offered)
   render(<MachinesTable />)
 
-  await user.click(within(rowOf(THREE)).getByRole('button', { name: 'Upgrade' }))
+  await user.click(within(rowOf(THREE)).getByRole('button', { name: `Upgrade ${THREE}` }))
 
   // The third machine is being upgraded: its status and its upgrade cell say so. The other two
   // still run the old version and still offer the button.
@@ -117,7 +132,7 @@ test("a machine's own Upgrade upgrades that machine and no other", async () => {
   ])
   expect(columnOf(1)).toEqual(['Online', 'Online', 'Upgrading to 2.4.1'])
   for (const name of [ONE, TWO]) {
-    expect(within(rowOf(name)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+    expect(within(rowOf(name)).getByRole('button', { name: `Upgrade ${name}` })).toBeInTheDocument()
   }
   expect(getState().upgrade).toMatchObject({ current: THREE, queue: [] })
 
@@ -127,8 +142,8 @@ test("a machine's own Upgrade upgrades that machine and no other", async () => {
   expect(columnOf(1)).toEqual(['Online', 'Online', 'Online'])
   expect(columnOf(2)).toEqual(['2.4.0', '2.4.0', '2.4.1'])
   expect(cellsOf(rowOf(THREE))[8]).toBe('Up to date')
-  expect(within(rowOf(ONE)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
-  expect(within(rowOf(TWO)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+  expect(within(rowOf(ONE)).getByRole('button', { name: `Upgrade ${ONE}` })).toBeInTheDocument()
+  expect(within(rowOf(TWO)).getByRole('button', { name: `Upgrade ${TWO}` })).toBeInTheDocument()
 })
 
 test('a rolling upgrade shows one machine upgrading while the rest wait their turn', () => {
@@ -138,7 +153,7 @@ test('a rolling upgrade shows one machine upgrading while the rest wait their tu
   expect(columnOf(1)).toEqual(['Upgrading to 2.4.1', 'Online', 'Online'])
   expect(columnOf(8)).toEqual(['Upgrading…', 'Queued', 'Queued'])
   expect(columnOf(2)).toEqual(['2.4.0', '2.4.0', '2.4.0'])
-  expect(screen.queryByRole('button', { name: 'Upgrade' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 
   // The first is done after its ticks, and the second takes its turn.
   tick(UPGRADE_TICKS)
@@ -162,4 +177,20 @@ test('a machine that is being upgraded shows 0 collectors, not an empty cell', (
   render(<MachinesTable />)
 
   expect(cellsOf(rowOf(ONE))[7]).toBe('0')
+})
+
+// The install command pulls the latest image, so a machine that joins once the new version is on
+// offer runs it already, even after the roll has run to its end: it reads 2.4.1, it is up to date and
+// it has no Upgrade button.
+test('a machine that joins after the roll has run to its end reads 2.4.1', () => {
+  updateState(() => upgradeAll(offered()))
+  render(<MachinesTable />)
+  tick(3 * UPGRADE_TICKS)
+  expect(columnOf(2)).toEqual(['2.4.1', '2.4.1', '2.4.1'])
+
+  act(() => updateState(addMachine))
+
+  expect(columnOf(2)).toEqual(['2.4.1', '2.4.1', '2.4.1', '2.4.1'])
+  expect(columnOf(8)).toEqual(['Up to date', 'Up to date', 'Up to date', 'Up to date'])
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })

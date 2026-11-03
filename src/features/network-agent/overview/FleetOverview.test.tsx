@@ -162,6 +162,9 @@ function tick(count: number) {
 
 const UPGRADE_BANNER = 'Network Agent 2.4.1 is available'
 
+// What the banner says in place of the offer while the upgrade rolls.
+const UPGRADE_ROLLING = 'Upgrading to 2.4.1…'
+
 test('the machines are a section of their own, with the table under its heading', () => {
   updateState(() => running())
   renderOverview()
@@ -194,31 +197,40 @@ test('an upgrade that is offered is a banner, and Upgrade all rolls it through t
 
   await user.click(screen.getByRole('button', { name: 'Upgrade all' }))
 
-  // The first machine is being upgraded and the others wait. Nothing is left for the banner to offer.
+  // The first machine is being upgraded and the others wait. The banner stays through the roll, in
+  // place of the offer and with the focus on it, and it goes with the last machine.
   const [first, second, third] = machineRowsShown()
   expect([first[1], first[8]]).toEqual(['Upgrading to 2.4.1', 'Upgrading…'])
   expect([second[1], second[8]]).toEqual(['Online', 'Queued'])
   expect([third[1], third[8]]).toEqual(['Online', 'Queued'])
   expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
+  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect(screen.getByRole('status')).toHaveFocus()
 
   // Once its ticks are over the first runs the new version, and the second takes its turn.
   tick(UPGRADE_TICKS)
   const [done, next] = machineRowsShown()
   expect([done[1], done[2], done[8]]).toEqual(['Online', '2.4.1', 'Up to date'])
   expect([next[1], next[2], next[8]]).toEqual(['Upgrading to 2.4.1', '2.4.0', 'Upgrading…'])
+  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+
+  tick(2 * UPGRADE_TICKS)
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
-test('Upgrade on one machine of the table upgrades that machine and leaves the banner', async () => {
+test('Upgrade on one machine of the table upgrades that machine, and the banner says so', async () => {
   const user = userEvent.setup()
   updateState(() => offerUpgrade(running()))
   renderOverview()
 
   const thirdRow = within(machinesTable()).getByRole('row', { name: /^nyc-netagent-03/ })
-  await user.click(within(thirdRow).getByRole('button', { name: 'Upgrade' }))
+  await user.click(within(thirdRow).getByRole('button', { name: 'Upgrade nyc-netagent-03' }))
 
   expect(getState().upgrade).toMatchObject({ current: 'nyc-netagent-03', queue: [] })
   expect(machineRowsShown().map((row) => row[8])).toEqual(['Upgrade', 'Upgrade', 'Upgrading…'])
-  expect(screen.getByText(UPGRADE_BANNER)).toBeInTheDocument()
+  expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
+  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect(screen.getByRole('status')).toHaveFocus()
 })
 
 test('the upgrade banner comes before the reminder', () => {

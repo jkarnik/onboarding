@@ -50,11 +50,18 @@ const UPGRADE_WORDS: Record<Exclude<MachineUpgradeStatus, 'available'>, string> 
 
 // The last cell of a machine's row. A machine that can be upgraded has an "Upgrade" button, which
 // queues that machine alone, and upgrades it at once if nobody else is being upgraded. The others
-// have a word, in the quiet grey, so the button is the one thing in the column that stands out.
+// have a word, in the quiet grey, so the button is the one thing in the column that stands out. The
+// button says only "Upgrade", as the column's header does, and is named for its machine, because a
+// column of buttons that are all called "Upgrade" does not tell a screen reader's user which is which.
+// The press takes the button off the page, and the focus with it: the upgrade banner takes the focus.
 function UpgradeCell({ name, status }: { name: string; status: MachineUpgradeStatus }) {
   if (status === 'available') {
     return (
-      <Button variant="ghost" onClick={() => updateState((s) => upgradeMachine(s, name))}>
+      <Button
+        variant="ghost"
+        aria-label={`Upgrade ${name}`}
+        onClick={() => updateState((s) => upgradeMachine(s, name))}
+      >
         Upgrade
       </Button>
     )
