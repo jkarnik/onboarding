@@ -193,6 +193,8 @@ test('starting monitoring saves the snapshot it started with as the baseline', (
     credentialIds: ['cred-1', 'cred-2'],
     flow: true,
     syslog: true,
+    credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
+    extraFlowListener: false,
   })
   expect(started.golive.baseline).toEqual(before.discovery.snapshot)
   // The collectors ticking leave it alone, and so does a change saved to step 2 after the start.

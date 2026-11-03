@@ -630,6 +630,48 @@ test('keeps only the known fields of a saved snapshot', () => {
   expect(discoveryOf(saved).snapshot).toStrictEqual(SNAPSHOT)
 })
 
+// A snapshot also keeps what tells apart a credential edited in place (a fingerprint of the complete
+// credentials) and the extra flow listener's answer, which the live step 2 compares. A save made before
+// they were kept has neither, which that comparison reads as unchanged, so they are never made up: a
+// field that is missing or damaged is left out, and the rest of the snapshot is kept.
+const FINGERPRINT = '1a2b3c4d'
+const WITH_BOTH = { ...SNAPSHOT, credentialsFingerprint: FINGERPRINT, extraFlowListener: true }
+const snapshotOf = (snapshot: unknown) => discoveryOf({ status: 'running', ticks: 12, snapshot }).snapshot
+
+test('keeps the credentials fingerprint and the extra flow listener answer of a snapshot', () => {
+  expect(snapshotOf(WITH_BOTH)).toStrictEqual(WITH_BOTH)
+  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: false })).toStrictEqual({
+    ...WITH_BOTH, extraFlowListener: false,
+  })
+})
+
+test('a snapshot saved without them comes back without them', () => {
+  expect(snapshotOf(SNAPSHOT)).toStrictEqual(SNAPSHOT)
+})
+
+test.each<[string, unknown]>([
+  ['a number', 7],
+  ['null', null],
+  ['a list', [FINGERPRINT]],
+  ['empty text', ''],
+  ['text that is not a fingerprint', 'not a fingerprint'],
+  ['a fingerprint too long', '1a2b3c4d5'],
+])('a credentials fingerprint saved as %s is left out, and the rest is kept', (_name, fingerprint) => {
+  expect(snapshotOf({ ...WITH_BOTH, credentialsFingerprint: fingerprint })).toStrictEqual({
+    ...SNAPSHOT, extraFlowListener: true,
+  })
+})
+
+test.each<[string, unknown]>([
+  ['text', 'yes'],
+  ['a number', 1],
+  ['null', null],
+])('an extra flow listener answer saved as %s is left out, and the rest is kept', (_name, answer) => {
+  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: answer })).toStrictEqual({
+    ...SNAPSHOT, credentialsFingerprint: FINGERPRINT,
+  })
+})
+
 test.each<[string, unknown]>([
   ['a status that is not one of the three', 'paused'],
   ['a status as a number', 1],
@@ -1949,6 +1991,13 @@ test.each<[string, Partial<Record<keyof DiscoverySnapshot, unknown>>, Partial<Di
   expect(goliveOf({ ...STARTED, baseline: { ...SNAPSHOT, ...broken } }).baseline).toEqual({
     ...SNAPSHOT, ...repaired,
   })
+})
+
+test('the baseline keeps the fingerprint and the listener answer the same way', () => {
+  expect(goliveOf({ ...STARTED, baseline: WITH_BOTH }).baseline).toStrictEqual(WITH_BOTH)
+  const damaged = { ...WITH_BOTH, credentialsFingerprint: 7, extraFlowListener: 'yes' }
+
+  expect(goliveOf({ ...STARTED, baseline: damaged }).baseline).toStrictEqual(SNAPSHOT)
 })
 
 test('keeps only the known fields of a saved baseline', () => {

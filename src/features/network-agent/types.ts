@@ -42,12 +42,30 @@ export interface MonitorState {
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
 // yes/no answers, because they decide which senders the discovery screen counts.
+//
+// The last two tell apart what the ids and answers above cannot, for the step 2 that is edited after
+// go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
+// changes when any complete credential is edited in place (its community string, say) or the list is
+// reordered, so the secrets are not kept twice. `extraFlowListener` is whether the extra flow listener
+// was on, which it can only be with flow. A save made before they were kept has neither, and a snapshot
+// without one compares as unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
   credentialIds: string[]
   flow: boolean
   syslog: boolean
+  credentialsFingerprint?: string
+  extraFlowListener?: boolean
+}
+
+// The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
+// to scan, each one range or address as step 2 reads it. `ticks` counts the ticks of the scan, from 0 up
+// to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices inside the ranges are found
+// when it gets there, and the result is kept until the next change is saved.
+export interface ExtraScan {
+  ranges: string[]
+  ticks: number
 }
 
 // Step 3's progress, and nothing else is saved: the devices found are worked out from the snapshot
@@ -55,18 +73,15 @@ export interface DiscoverySnapshot {
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
 //
-// `extraScan` is the scan of the ranges and addresses the customer added to step 2 after monitoring
-// started (logic/discovery.ts, "Live editing of step 2"): the first discovery is not run again, and
-// only these are scanned. `ranges` are the lines to scan, each one range or address as step 2 reads
-// it. `ticks` counts the ticks of that scan, from 0 up to EXTRA_SCAN_TICKS, where it stays: the
-// devices inside the ranges are found when it gets there, and the result is kept until the next change
-// is saved. It is null when no such scan has been made, and always null while the discovery is not
-// done.
+// Once monitoring has started the first discovery is not run again when step 2 is saved: it stays
+// `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what was added
+// (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been made, and
+// always null while the discovery is not done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number
   snapshot: DiscoverySnapshot | null
-  extraScan: { ranges: string[]; ticks: number } | null
+  extraScan: ExtraScan | null
 }
 
 // How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it

@@ -82,6 +82,8 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
+      credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      extraFlowListener: false,
     },
     extraScan: null,
   })

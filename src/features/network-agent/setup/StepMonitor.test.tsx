@@ -221,6 +221,8 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       credentialIds: ['cred-1', 'cred-2'],
       flow: true,
       syslog: true,
+      credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
+      extraFlowListener: false,
     },
     extraScan: null,
   }
