@@ -1,14 +1,15 @@
 import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
+import { advance } from './simulation'
 import { joined, liveOver, running, settle } from './testStates'
-import { offerUpgrade, upgradeMachine } from './upgrade'
+import { offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
 // The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
 // reminder of what was left for later, on the presenter's sample: 9,870 devices in 12 collectors.
 // Three machines share them 3 / 5 / 4, because the first one also runs the listeners and so holds
 // fewer. Collector 10 polls the store 10.64.21.0/26, where 6 devices don't answer.
-const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
+const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
 
 // A problem as the Overview lists it, by the kind of issue it is labeled with.
 const device = (text: string) => ({ kind: 'device', label: 'Device or network issue', text })
@@ -38,12 +39,15 @@ test('problems: collectors that wait for a machine, and a store nobody has polle
 })
 
 // While the second machine of three upgrades, Collector 4 runs on the third and Collectors 5 to 8
-// find no room and wait. Collector 10 stays where it was, running, so the store still shows.
+// find no room and wait: one of its 5 collectors runs elsewhere, and the line says so. Collector 10
+// stays where it was, running, so the store still shows.
 test('problems: an upgrading machine, and the collectors that find no room on the others', () => {
   expect(problems(upgrading(running(), TWO))).toEqual([
     STORE,
     agent('4 collectors are waiting for a machine.'),
-    agent('nyc-netagent-02 is upgrading; its collectors run on other machines.'),
+    agent(
+      'nyc-netagent-02 is upgrading; 1 of its 5 collectors runs on another machine, the rest wait.',
+    ),
   ])
 })
 
@@ -51,16 +55,17 @@ test('problems: an upgrading machine, and the collectors that find no room on th
 test('problems: an upgrade with room on the other machines leaves nothing waiting', () => {
   expect(problems(upgrading(running(4), TWO))).toEqual([
     STORE,
-    agent('nyc-netagent-02 is upgrading; its collectors run on other machines.'),
+    agent('nyc-netagent-02 is upgrading; its collectors run on other machines meanwhile.'),
   ])
 })
 
 // Collector 10 is on the third machine. While that one upgrades, the collector has no room on the
-// other two and waits, so it has not polled and the store is not reported.
+// other two and waits, so it has not polled and the store is not reported. None of the machine's
+// four collectors finds room, and the line says they wait.
 test('problems: the store is not reported while its collector is not running', () => {
   expect(problems(upgrading(running(), THREE))).toEqual([
     agent('4 collectors are waiting for a machine.'),
-    agent('nyc-netagent-03 is upgrading; its collectors run on other machines.'),
+    agent("nyc-netagent-03 is upgrading; its collectors wait until it's back."),
   ])
 })
 
@@ -79,13 +84,130 @@ test('problems: none before monitoring has started', () => {
 })
 
 // The collector that has to run on a machine that is upgrading, and has no other that has room,
-// is the only collector there is: it waits, and one collector is told in the singular.
+// is the only collector there is: it waits, and one collector is told in the singular. This is the
+// machine with the listeners, so flow and syslog pause too.
 test('problems: one collector waiting is told in the singular', () => {
   const sole = settle(joined(liveOver('10.64.21.1-10.64.21.4'), 1))
   expect(problems(upgrading(sole, ONE))).toEqual([
     agent('1 collector is waiting for a machine.'),
-    agent('nyc-netagent-01 is upgrading; its collectors run on other machines.'),
+    agent("nyc-netagent-01 is upgrading; its collectors wait until it's back."),
+    agent('Flow and syslog pause while nyc-netagent-01 upgrades.'),
   ])
+})
+
+// The texts of the agent and machine issues, which are the ones about the agent's own machines.
+const agentTexts = (s: NetworkAgentState): string[] =>
+  problems(s).filter(({ kind }) => kind === 'agent').map(({ text }) => text)
+
+// "Upgrade all", pressed with the new version on offer, and ticked until every machine is done. For
+// each machine, in the order they are upgraded, the lists of agent and machine issues that were
+// shown while it was upgrading, each different list once. One list means the lines held for the
+// machine's whole turn.
+function shownWhileUpgradingAll(s: NetworkAgentState): Map<string, string[][]> {
+  const shown = new Map<string, string[][]>()
+  let now = upgradeAll(offerUpgrade(s))
+  for (let i = 0; now.upgrade.current !== null; i++) {
+    if (i === 500) throw new Error('the upgrade never ended')
+    const lists = shown.get(now.upgrade.current) ?? []
+    const texts = agentTexts(now)
+    if (!lists.some((list) => list.join('\n') === texts.join('\n'))) lists.push(texts)
+    shown.set(now.upgrade.current, lists)
+    now = advance(now)
+  }
+  return shown
+}
+
+// "Upgrade all" on three machines has a different story at each step, and the line of the machine
+// being upgraded says which. The first machine has 3 collectors: one finds room on the third
+// machine and two wait. It runs the listeners, so flow and syslog pause with it.
+test('problems: Upgrade all on three machines, step 1: one of three collectors finds room', () => {
+  expect(shownWhileUpgradingAll(running()).get(ONE)).toEqual([[
+    '2 collectors are waiting for a machine.',
+    'nyc-netagent-01 is upgrading; 1 of its 3 collectors runs on another machine, the rest wait.',
+    'Flow and syslog pause while nyc-netagent-01 upgrades.',
+  ]])
+})
+
+// Step 2: the second machine has 5 collectors, and the only room is the one place on the third.
+test('problems: Upgrade all on three machines, step 2: one of five collectors finds room', () => {
+  expect(shownWhileUpgradingAll(running()).get(TWO)).toEqual([[
+    '4 collectors are waiting for a machine.',
+    'nyc-netagent-02 is upgrading; 1 of its 5 collectors runs on another machine, the rest wait.',
+  ]])
+})
+
+// Step 3: the other two machines are full, so none of the third machine's 4 collectors runs
+// anywhere, and the line does not say they do.
+test('problems: Upgrade all on three machines, step 3: none of four collectors finds room', () => {
+  expect(shownWhileUpgradingAll(running()).get(THREE)).toEqual([[
+    '4 collectors are waiting for a machine.',
+    "nyc-netagent-03 is upgrading; its collectors wait until it's back.",
+  ]])
+})
+
+// The line of a machine whose collectors all run on other machines meanwhile.
+const allMoved = (machine: string) =>
+  `${machine} is upgrading; its collectors run on other machines meanwhile.`
+
+// With a fourth machine (3 / 3 / 3 / 3) the others have room for every collector of the machine
+// that upgrades, at each of the four steps, so nothing waits. Only the first machine runs the
+// listeners, so only its step has the line about them.
+test('problems: Upgrade all on four machines, the collectors of each machine all find room', () => {
+  const shown = shownWhileUpgradingAll(running(4))
+  expect([...shown.keys()]).toEqual([ONE, TWO, THREE, FOUR])
+  expect(shown.get(ONE)).toEqual([[
+    allMoved(ONE),
+    'Flow and syslog pause while nyc-netagent-01 upgrades.',
+  ]])
+  for (const name of [TWO, THREE, FOUR]) expect(shown.get(name)).toEqual([[allMoved(name)]])
+})
+
+// The third machine is a little larger and holds 6 collectors, 2 more than the 4 the plan gives it.
+// While the second machine upgrades, 2 of its 5 collectors find room there and the other 3 wait.
+test('problems: some of the collectors find room, and the line says how many', () => {
+  const first = joined(liveOver(), 3)
+  const roomy = settle({
+    ...first,
+    machines: first.machines.map((m, i) => (i === 2 ? { ...m, vcpu: 4.5, memoryGb: 9 } : m)),
+  })
+  expect(agentTexts(upgrading(roomy, TWO))).toEqual([
+    '3 collectors are waiting for a machine.',
+    'nyc-netagent-02 is upgrading; 2 of its 5 collectors run on other machines, the rest wait.',
+  ])
+})
+
+// A machine the plan gives no collector has nothing to move or to wait, so the line only says that
+// it is upgrading. Two machines share the one collector of a small scan, and it is on the first.
+test('problems: an upgrading machine with no collectors is only said to be upgrading', () => {
+  const small = settle(joined(liveOver('10.64.21.1-10.64.21.4'), 2))
+  expect(agentTexts(upgrading(small, TWO))).toEqual(['nyc-netagent-02 is upgrading.'])
+})
+
+// The listeners run on the first machine, so while it upgrades, the ones step 2 turned on stop
+// taking in what the senders send, and the line names them. The extra flow listener runs beside the
+// flow one: it adds no line, and it is never on without flow. Four machines have room for the
+// first machine's collectors, so nothing else is said.
+test.each([
+  ['flow and syslog', {}, 'Flow and syslog pause'],
+  ['flow only', { syslog: false }, 'Flow pauses'],
+  ['syslog only', { flow: false }, 'Syslog pauses'],
+  ['flow and extra flow', { syslog: false, extraFlowListener: true }, 'Flow pauses'],
+  ['syslog and extra flow without flow', { flow: false, extraFlowListener: true }, 'Syslog pauses'],
+])('problems: the first machine upgrading pauses its listeners: %s', (_on, monitor, pauses) => {
+  expect(agentTexts(upgrading(running(4, monitor), ONE))).toEqual([
+    allMoved(ONE),
+    `${pauses} while nyc-netagent-01 upgrades.`,
+  ])
+})
+
+test('problems: no listener is on, so nothing pauses when the first machine upgrades', () => {
+  const none = running(4, { flow: false, syslog: false })
+  expect(agentTexts(upgrading(none, ONE))).toEqual([allMoved(ONE)])
+})
+
+// Only the first machine runs the listeners, so another machine upgrading leaves them alone.
+test('problems: the listeners do not pause when another machine upgrades', () => {
+  expect(agentTexts(upgrading(running(4), TWO))).toEqual([allMoved(TWO)])
 })
 
 // The number of devices is what the collector shows timing out. A scan of 4 addresses in that

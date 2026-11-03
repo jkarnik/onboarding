@@ -41,17 +41,53 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
   return [deviceProblem(`${devices} ${timeouts === 1 ? "isn't" : "aren't"} answering polls.`)]
 }
 
+// The sentence about a machine that is being upgraded, and where its collectors are meanwhile.
+// These are the ones the plan gives it: `total` of them, of which `onOthers` run on other machines
+// until it is back, and the rest wait. It says that all of them run elsewhere, that none do, or how
+// many do (one is told in the singular). A machine with no collectors is only said to be upgrading.
+function upgradingText(name: string, total: number, onOthers: number): string {
+  const upgrading = `${name} is upgrading`
+  if (total === 0) return `${upgrading}.`
+  if (onOthers === total) return `${upgrading}; its collectors run on other machines meanwhile.`
+  if (onOthers === 0) return `${upgrading}; its collectors wait until it's back.`
+  const runs = onOthers === 1 ? 'runs on another machine' : 'run on other machines'
+  return `${upgrading}; ${onOthers} of its ${total} collectors ${runs}, the rest wait.`
+}
+
+// The line about the listeners while the machine that runs them is being upgraded: whichever of
+// flow and syslog step 2 turned on stops until the machine is back. A machine that runs no
+// listeners, which is any but the first, has no such line, and neither has the first while both are
+// off. The extra flow listener runs beside the flow one, so it is part of "Flow".
+function listenerProblems(s: NetworkAgentState, name: string): Problem[] {
+  if (!placement(s).machines.some((m) => m.name === name && m.listeners)) return []
+  const { flow, syslog } = s.monitor
+  if (flow && syslog) return [agentProblem(`Flow and syslog pause while ${name} upgrades.`)]
+  if (flow) return [agentProblem(`Flow pauses while ${name} upgrades.`)]
+  if (syslog) return [agentProblem(`Syslog pauses while ${name} upgrades.`)]
+  return []
+}
+
 // The problems of the Network Agent and its machines, once monitoring has started: how many
-// collectors have no machine to run on right now, and then a line for each machine that is being
-// upgraded. A collector waits when its machine has not joined yet, or when its machine is upgrading
-// and no other has room for it.
+// collectors have no machine to run on right now, and then, for each machine that is being
+// upgraded, what became of its collectors and whether the listeners it runs pause. A collector
+// waits when its machine has not joined yet, or when its machine is upgrading and no other has room
+// for it. Where an upgrading machine's collectors are is counted from the placement's `moved`
+// (machines.ts), which lists every collector the plan gives that machine, and the machine each one
+// runs on meanwhile, or null if it waits. So the line never says that all of them run elsewhere
+// while some wait.
 function agentProblems(s: NetworkAgentState): Problem[] {
   const waiting = collectorRows(s).filter(({ status }) => status === 'waiting').length
   const subject = `${countOf(waiting, 'collector')} ${waiting === 1 ? 'is' : 'are'}`
   const waitingLines = waiting === 0 ? [] : [agentProblem(`${subject} waiting for a machine.`)]
+  const moves = Object.values(placement(s).moved)
   const upgradingLines = machineRows(s)
     .filter(({ name }) => machineUpgradeStatus(s, name) === 'upgrading')
-    .map(({ name }) => agentProblem(`${name} is upgrading; its collectors run on other machines.`))
+    .flatMap(({ name }) => {
+      const theirs = moves.filter(({ from }) => from === name)
+      const onOthers = theirs.filter(({ to }) => to !== null).length
+      const text = upgradingText(name, theirs.length, onOthers)
+      return [agentProblem(text), ...listenerProblems(s, name)]
+    })
   return [...waitingLines, ...upgradingLines]
 }
 
