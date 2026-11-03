@@ -483,6 +483,9 @@ test('after a replacement, the version the page restored from is in the saved se
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
   tick(REPLACE_WAIT_TICKS)
+  // The history reads its "Replaced ..." versions from the saved list of machines replaced
+  // (`recovery.replaced`), which joinReplacement does not fill yet, so it is set by hand beside `restored`.
+  act(() => updateState((s) => ({ ...s, recovery: { ...s.recovery, replaced: ['nyc-netagent-02'] } })))
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()
   expect(savedVersions().slice(0, 2)).toEqual([

@@ -3,6 +3,7 @@ import { FIRST_MACHINE, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { MonitorState, NetworkAgentState } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
+import { recordVersions } from './history'
 import { addMachine } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { triggerScheduledDiscovery } from './scheduled'
@@ -22,6 +23,31 @@ export function settle(s: NetworkAgentState): NetworkAgentState {
   let now = s
   for (let i = 0; i < 500; i++) {
     const next = advance(now)
+    if (next === now) return now
+    now = next
+  }
+  throw new Error('the demo never settled')
+}
+
+// A change to the state, as a reducer of the logic makes one.
+export type Change = (s: NetworkAgentState) => NetworkAgentState
+
+// The state after each change in turn, as the store keeps it: every result goes through
+// recordVersions(before, after), which saves the versions of the setup history from go live on. A
+// state built without it has no log, so its history is the one worked out from the state. A change may
+// be `settle`, but then only where it ends is recorded: use settleRecorded to record every tick.
+export function recorded(s: NetworkAgentState, ...changes: Change[]): NetworkAgentState {
+  let now = s
+  for (const change of changes) now = recordVersions(now, change(now))
+  return now
+}
+
+// Like settle, but every tick goes through recordVersions, so each version the ticks make is saved
+// when it happens and not only where the demo ends.
+export function settleRecorded(s: NetworkAgentState): NetworkAgentState {
+  let now = s
+  for (let i = 0; i < 500; i++) {
+    const next = recordVersions(now, advance(now))
     if (next === now) return now
     now = next
   }

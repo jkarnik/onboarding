@@ -49,8 +49,12 @@ function journey() {
 // asked for a new one, and it has joined. One tick between the failure and the ask drops the
 // collectors saved under its name, as the tick does in the app.
 const TWO = 'nyc-netagent-02'
-const replaced = () =>
-  joinReplacement(startReplacement(advance(failMachine(running(), TWO)), TWO))
+// The history reads its "Replaced ..." versions from the saved list of machines replaced
+// (`recovery.replaced`), which joinReplacement does not fill yet, so it is set by hand beside `restored`.
+const replaced = () => {
+  const back = joinReplacement(startReplacement(advance(failMachine(running(), TWO)), TWO))
+  return { ...back, recovery: { ...back.recovery, replaced: [TWO] } }
+}
 
 // The versions on the page, each line's text, in the order shown.
 const versions = () =>

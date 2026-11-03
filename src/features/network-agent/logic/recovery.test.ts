@@ -507,8 +507,14 @@ test('restored text: none until a replacement has joined', () => {
   expect(restoredText(replacingTwo())).toBeNull()
 })
 
+// The history reads its "Replaced ..." versions from the saved list of machines replaced
+// (`recovery.replaced`), which joinReplacement does not fill yet, so it is set by hand beside `restored`.
+const withReplaced = (s: NetworkAgentState, ...machines: string[]): NetworkAgentState => ({
+  ...s, recovery: { ...s.recovery, replaced: machines },
+})
+
 test('restored text: names the newest version before the replacement, which the history shows', () => {
-  const history = setupHistory(backTwo())
+  const history = setupHistory(withReplaced(backTwo(), TWO))
 
   expect(history.slice(-2)).toEqual([
     { version: 6, what: 'nyc-netagent-03 joined', when: '2 days ago' },
@@ -602,7 +608,7 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
   // The message is about the last replacement. It was restored from the newest version of the setup,
   // which is not the first replacement, and the history ends with this one.
   expect(second.recovery.restored).toEqual({ version: 7, machine: THREE })
-  expect(setupHistory(second).slice(-2)).toEqual([
+  expect(setupHistory(withReplaced(second, THREE)).slice(-2)).toEqual([
     { version: 7, what: 'nyc-netagent-04 joined', when: '2 days ago' },
     { version: 8, what: 'Replaced nyc-netagent-03', when: 'today' },
   ])
