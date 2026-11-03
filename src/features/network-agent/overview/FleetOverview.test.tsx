@@ -233,6 +233,37 @@ test('Upgrade on one machine of the table upgrades that machine, and the banner 
   expect(screen.getByRole('status')).toHaveFocus()
 })
 
+// The banner goes with the last machine of the roll. A focus that is on its text would fall to the page,
+// so it moves to the heading of the Machines table, where the roll showed. The heading takes the focus by
+// script and is no stop on the Tab key (`tabindex="-1"`).
+test('when the roll ends with the focus on the banner, the focus moves to the Machines heading', async () => {
+  const user = userEvent.setup()
+  updateState(() => offerUpgrade(running()))
+  renderOverview()
+  await user.click(screen.getByRole('button', { name: 'Upgrade all' }))
+  expect(screen.getByRole('status')).toHaveFocus()
+
+  tick(3 * UPGRADE_TICKS)
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
+  expect(heading).toHaveFocus()
+  expect(heading).toHaveAttribute('tabindex', '-1')
+})
+
+test('when the roll ends with the focus on another control, it stays there', async () => {
+  const user = userEvent.setup()
+  updateState(() => offerUpgrade(running()))
+  renderOverview()
+  await user.click(screen.getByRole('button', { name: 'Upgrade all' }))
+  act(() => picker().focus())
+
+  tick(3 * UPGRADE_TICKS)
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(picker()).toHaveFocus()
+})
+
 test('the upgrade banner comes before the reminder', () => {
   updateState(() => setReviewDeferred(offerUpgrade(running()), true))
   renderOverview()

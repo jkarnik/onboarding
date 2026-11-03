@@ -170,6 +170,21 @@ test('stays through the last machine of the roll, and is gone once every machine
   expect(container).toBeEmptyDOMElement()
 })
 
+// The focus moves off the banner only when the banner goes. When the roll ends and a machine is still on
+// the old version, the banner stays, with the offer in place of "Upgrading…", and keeps the focus.
+test('a roll that ends with a machine still on the old version leaves the focus on the banner', async () => {
+  const user = userEvent.setup()
+  updateState(offered)
+  renderWithTable()
+  await user.click(rowUpgrade(THREE))
+  expect(bannerText()).toHaveFocus()
+
+  tick(UPGRADE_TICKS)
+
+  expect(bannerText().textContent).toBe(BANNER)
+  expect(bannerText()).toHaveFocus()
+})
+
 test('offers Upgrade all again once the roll is over and a machine is still on the old version', async () => {
   const user = userEvent.setup()
   updateState(() => upgradeMachine(upgradeMachine(offered(), ONE), TWO))

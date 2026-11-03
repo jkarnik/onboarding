@@ -14,10 +14,12 @@ import { AlertRow } from './AlertRow'
 // sentences come from the saved demo through the logic, so the list follows a machine that joins and
 // the upgrade as it rolls from one machine to the next.
 
-// The colour of the chip of each kind of problem, from the theme.
+// The colour of the chip of each kind of problem, from the theme. The chip is 12px text, which needs
+// 4.5:1 against the panel it stands on: the amber has 5.7:1, and the red is the theme's red for words
+// (--red-text, 6.6:1), because --red has only 3.8:1.
 const CHIP_COLOR: Record<Problem['kind'], string> = {
   device: 'var(--amber)',
-  agent: 'var(--red)',
+  agent: 'var(--red-text)',
 }
 
 // The chip, a small rounded outline in its colour with a gap to the sentence after it.

@@ -5,7 +5,8 @@ import { machineRows } from '../logic/fleet'
 import type { MachineRow } from '../logic/fleet'
 import { machineUpgradeStatus, upgradeMachine } from '../logic/upgrade'
 import type { MachineUpgradeStatus } from '../logic/upgrade'
-import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
+import { HeaderRow } from './HeaderRow'
+import { CELL_MIDDLE, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of machines (step 7): a row for each machine that has joined, in the order
 // they joined. A row says whether the machine is online or taking the new version, the version it
@@ -93,17 +94,6 @@ function BodyRow({
   )
 }
 
-// The header row.
-function HeaderRow() {
-  return (
-    <tr>
-      {COLUMNS.map(({ name, width }) => (
-        <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
-      ))}
-    </tr>
-  )
-}
-
 // The table of machines, in a box that scrolls sideways where the page is too narrow for it. With no
 // machine to show, a line says so in place of the table.
 export function MachinesTable() {
@@ -116,7 +106,7 @@ export function MachinesTable() {
     <div style={TABLE_BOX}>
       <table aria-label="Machines" style={TABLE}>
         <thead>
-          <HeaderRow />
+          <HeaderRow columns={COLUMNS} />
         </thead>
         <tbody>
           {rows.map((row) => (

@@ -1,9 +1,35 @@
 import { useLayoutEffect, useRef } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { machineRows } from '../logic/fleet'
 import { UPGRADE_VERSION, machineUpgradeStatus, upgradeAll } from '../logic/upgrade'
 import { AlertRow } from './AlertRow'
+
+// The banner's row: the alert and, in it, the text in a status region, which `text` points to. The row is
+// on the page for as long as the banner is, so the banner goes when the row unmounts. A focus on the text
+// would then fall to the page, so the cleanup of the row's layout effect moves it to `focusGoesTo` if the
+// text holds it, and leaves it alone if it is anywhere else. This is a component of its own because the
+// cleanup of a component that unmounts runs while its text is still on the page and holding the focus.
+// UpgradeBanner stays mounted when it renders nothing, and a cleanup of its own would find the row gone.
+function BannerRow({ text, focusGoesTo, action, children }: {
+  text: RefObject<HTMLDivElement>
+  focusGoesTo?: RefObject<HTMLElement>
+  action?: ReactNode
+  children: ReactNode
+}) {
+  useLayoutEffect(
+    () => () => {
+      if (text.current?.contains(document.activeElement)) focusGoesTo?.current?.focus()
+    },
+    [text, focusGoesTo],
+  )
+  return (
+    <AlertRow action={action}>
+      <div ref={text} role="status" tabIndex={-1}>{children}</div>
+    </AlertRow>
+  )
+}
 
 // The Overview's banner for a new version of the Network Agent (step 7). What it says follows the
 // machines that have joined, by their status in the upgrade (machineUpgradeStatus, in the logic):
@@ -33,7 +59,12 @@ import { AlertRow } from './AlertRow'
 // offer, which makes more machines able to be upgraded, and a page that opens in the middle of a roll
 // leave the focus alone. As in StepGoLive's actions, a layout effect moves the focus as soon as the
 // button is gone, before the browser can drop it, and a ref holds the count from before.
-export function UpgradeBanner() {
+//
+// The banner goes when the roll ends with no machine left to upgrade, and the focus the press left on its
+// text would fall to the page. So when the banner goes while its text holds the focus, the focus moves to
+// `focusGoesTo`, which the page sets to the heading of the Machines table, where the roll showed (see
+// BannerRow). A focus anywhere else stays where it is, and a banner that is given no element moves none.
+export function UpgradeBanner({ focusGoesTo }: { focusGoesTo?: RefObject<HTMLElement> }) {
   const state = useNetworkAgent()
   const statuses = machineRows(state).map(({ name }) => machineUpgradeStatus(state, name))
   const rolling = statuses.some((status) => status === 'upgrading' || status === 'queued')
@@ -48,12 +79,12 @@ export function UpgradeBanner() {
 
   if (!rolling && available === 0) return null
   return (
-    <AlertRow
+    <BannerRow
+      text={text}
+      focusGoesTo={focusGoesTo}
       action={rolling ? undefined : <Button onClick={() => updateState(upgradeAll)}>Upgrade all</Button>}
     >
-      <div ref={text} role="status" tabIndex={-1}>
-        {rolling ? `Upgrading to ${UPGRADE_VERSION}…` : `Network Agent ${UPGRADE_VERSION} is available`}
-      </div>
-    </AlertRow>
+      {rolling ? `Upgrading to ${UPGRADE_VERSION}…` : `Network Agent ${UPGRADE_VERSION} is available`}
+    </BannerRow>
   )
 }

@@ -83,13 +83,25 @@ test('problems: none before monitoring has started', () => {
 })
 
 // The collector that has to run on a machine that is upgrading, and has no other that has room,
-// is the only collector there is: it waits, and one collector is told in the singular. This is the
-// machine with the listeners, so flow and syslog pause too.
+// is the only collector there is: it waits, and one collector is told in the singular, in the line
+// about the machine as well as in the one about the collectors that wait. This is the machine with
+// the listeners, so flow and syslog pause too.
 test('problems: one collector waiting is told in the singular', () => {
   const sole = settle(joined(liveOver('10.64.21.1-10.64.21.4'), 1))
   expect(problems(upgrading(sole, ONE))).toEqual([
     agent('1 collector is waiting for a machine.'),
-    agent("nyc-netagent-01 is upgrading; its collectors wait until it's back."),
+    agent("nyc-netagent-01 is upgrading; its collector waits until it's back."),
+    agent('Flow and syslog pause while nyc-netagent-01 upgrades.'),
+  ])
+})
+
+// The same single collector with a second machine to take it: it runs there until the first is back,
+// and the line about the machine is in the singular here too. Nothing waits, so there is no line
+// about collectors that wait.
+test('problems: one collector that runs on another machine is told in the singular', () => {
+  const sole = settle(joined(liveOver('10.64.21.1-10.64.21.4'), 2))
+  expect(problems(upgrading(sole, ONE))).toEqual([
+    agent('nyc-netagent-01 is upgrading; its collector runs on another machine meanwhile.'),
     agent('Flow and syslog pause while nyc-netagent-01 upgrades.'),
   ])
 })
