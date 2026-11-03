@@ -9,10 +9,10 @@ import { AlertRow } from './AlertRow'
 // upgraded: the new version is on offer, and that machine has not been upgraded, is not being
 // upgraded and is not waiting for its turn. "Upgrade all" queues every such machine, and the upgrade
 // rolls from one machine to the next, as the Machines table shows. The machines are then all
-// upgraded, being upgraded or waiting, so none can be upgraded any more and the banner goes. It
-// comes back for a machine that joins later, because that one runs the old version. Before the
-// version is offered, once every machine has it, and while no machine has joined, the banner is not
-// there at all.
+// upgraded, being upgraded or waiting, so none can be upgraded any more and the banner goes. A
+// machine that joins later is on the new version already, so it does not bring the banner back.
+// Before the version is offered, once every machine has it, and while no machine has joined, the
+// banner is not there at all.
 export function UpgradeBanner() {
   const state = useNetworkAgent()
   const onOffer = machineRows(state).some(

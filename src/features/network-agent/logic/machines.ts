@@ -1,5 +1,5 @@
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { Machine, MonitorState, NetworkAgentState } from '../types'
+import type { Machine, MonitorState, NetworkAgentState, UpgradeState } from '../types'
 import { collectorKey } from './collectorKeys'
 import { oncePerState } from './memo'
 import { extraFlowListenerOn } from './monitor'
@@ -14,8 +14,9 @@ import type { PlannedCollector } from './plan'
 // on the machine it runs on, as long as its ranges are still in the plan: the keys that are saved
 // for the started collectors (collectorKeys.ts) say where each one runs. A machine that can't run
 // collectors right now (one being upgraded) sends its collectors to the other machines that have
-// room, and the ones that find none wait. Every function here is pure. The placement of a state is
-// worked out in one pass and kept for as long as the state lives.
+// room, the ones that already run on one of them first, and the ones that find none wait. Every
+// function here is pure. The placement of a state is worked out in one pass and kept for as long as
+// the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -42,8 +43,9 @@ const FLOW_LISTENER: Size = { vcpu: 0.75, memoryGb: 1 }
 const SYSLOG_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
 const EXTRA_FLOW_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
 
-// The sum of the numbers.
-const sumOf = (numbers: ReadonlyArray<number>): number => numbers.reduce((sum, n) => sum + n, 0)
+// The sum of the numbers. The fleet view (fleet.ts) adds up with this too.
+export const sumOf = (numbers: ReadonlyArray<number>): number =>
+  numbers.reduce((sum, n) => sum + n, 0)
 
 // The sizes added up.
 function together(sizes: ReadonlyArray<Size>): Size {
@@ -118,6 +120,9 @@ export interface MachinePlan {
 
 // Where a collector of a machine that can't run collectors right now went: `from` is the machine
 // the plan put it on, and `to` is the machine that runs it instead, or null while it waits for one.
+// The collector may have been running on `to` already, and never on `from`: after a machine joins,
+// the plan can give the machine that is away a collector that runs on another machine, and it stays
+// there.
 export interface Move {
   readonly from: string
   readonly to: string | null
@@ -145,14 +150,15 @@ export interface Placement {
   // How many devices can start now: the ones on collectors that have a machine.
   readonly startNow: number
   // The collectors of the machines that can't run collectors right now (isMachineAvailable), by the
-  // collector's id: where the plan put each, and where it went. Empty while every machine is
-  // available, and then every collector runs where the plan put it.
+  // collector's id: where the plan put each, and where it runs instead (`machineOf` says the same).
+  // Empty while every machine is available, and then every collector runs where the plan put it.
   readonly moved: Readonly<Record<string, Readonly<Move>>>
 }
 
 // How much of what a machine has the work takes, as a fraction. A machine that has none of it is
-// full as soon as anything is asked of it, and idle while nothing is.
-function shareOf(takes: number, has: number): number {
+// full as soon as anything is asked of it, and idle while nothing is. The fleet view (fleet.ts)
+// reads a machine's CPU and memory with this too, so they stay in step with its planned load.
+export function shareOf(takes: number, has: number): number {
   if (has > 0) return takes / has
   return takes > 0 ? 1 : 0
 }
@@ -338,39 +344,75 @@ export function isMachineAvailable(s: NetworkAgentState, name: string): boolean 
 }
 
 // The plan's placement once the machines that can't run collectors right now have sent theirs
-// elsewhere. `base` has every collector on the machine the plan gives it. Each collector of a
-// machine that is not available then moves, in the order of the plan, to the first machine that is
-// available (in the order they joined) and still has room, which is what it holds less the
-// collectors it already has. A collector that finds no room waits. Every other collector stays
-// where the plan put it, and so do the machines of the plan: how many are needed, the dashed cards
-// and the failover card count every machine that has joined, available or not.
+// elsewhere. `base` has every collector on the machine the plan gives it. The collectors the plan
+// gives a machine that is not available go to the machines that are, which have only the room that
+// is left: what each holds less the collectors the plan gives it already. They are placed in two
+// passes. First, a collector that is saved under the name of an available machine, which means it
+// runs there, stays on it if that machine has room. Without this, the plan could give the machine
+// that is away a collector that runs on another machine (the plan shares the work again when a
+// machine joins), and the collectors would trade places from one tick to the next and start again
+// each time. Then the rest go, in the order of the plan, to the first machine that is available (in
+// the order they joined) and still has room, and a collector that finds no room waits. Every other
+// collector stays where the plan put it, and so do the machines of the plan: how many are needed,
+// the dashed cards and the failover card count every machine that has joined, available or not.
 function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
   const unavailable = new Set(
     s.machines.filter(({ name }) => !isMachineAvailable(s, name)).map(({ name }) => name),
   )
   if (unavailable.size === 0) return base
 
-  // The room that each available machine has left, in the order they joined. The first machine runs
-  // the listeners, so it holds fewer.
+  // The room that each available machine has left, in the order they joined: what it holds (heldAt,
+  // which is less for the first machine, as it runs the listeners) less what the plan gives it.
   const listeners = listenerSize(s.monitor)
   const room: Array<{ name: string; left: number }> = []
   s.machines.forEach((machine, i) => {
     if (unavailable.has(machine.name)) return
-    const held = collectorsHeld(machine, listenersAt(i, listeners))
+    const held = heldAt(s, i, listeners)
     const has = base.machines[i].collectorIds.length
     room.push({ name: machine.name, left: Math.max(0, held - has) })
   })
 
+  // The collectors that have to move, in the order of the plan, each with the machine the plan
+  // gives it. One the plan puts on a machine that has not joined is not among them: it was not
+  // running on a machine that went away.
   const { collectors } = collectorPlan(s)
+  const leaving = collectors.flatMap((collector) => {
+    const from = base.machineOf[collector.id]
+    return from !== null && unavailable.has(from) ? [{ collector, from }] : []
+  })
+
+  // Takes one place from the first available machine (in the order they joined) that has room left
+  // and suits, and says which machine it is, or null when there is none.
+  const takePlace = (suits: (name: string) => boolean): string | null => {
+    const machine = room.find(({ name, left }) => left > 0 && suits(name))
+    if (machine === undefined) return null
+    machine.left -= 1
+    return machine.name
+  }
+
+  // Where each collector goes, by its id. In the first pass a collector saved under the name of an
+  // available machine, which means it runs there, takes a place on that machine if there is one.
+  // What is saved counts only once monitoring has started, as it does for the plan.
+  const goesTo = new Map<string, string | null>()
+  if (s.golive.started) {
+    for (const { collector } of leaving) {
+      const isSaved = (name: string): boolean =>
+        s.golive.collectors[collectorKey(collector, name)] !== undefined
+      const stays = takePlace(isSaved)
+      if (stays !== null) goesTo.set(collector.id, stays)
+    }
+  }
+  // In the second pass the rest take the places that are left, or null for the ones that find none.
+  for (const { collector } of leaving) {
+    if (!goesTo.has(collector.id)) goesTo.set(collector.id, takePlace(() => true))
+  }
+
   const machineOf: Record<string, string | null> = { ...base.machineOf }
   const moved: Record<string, Move> = {}
-  for (const { id } of collectors) {
-    const from = base.machineOf[id]
-    if (from === null || !unavailable.has(from)) continue
-    const target = room.find(({ left }) => left > 0)
-    if (target) target.left -= 1
-    machineOf[id] = target ? target.name : null
-    moved[id] = { from, to: machineOf[id] }
+  for (const { collector, from } of leaving) {
+    const to = goesTo.get(collector.id) ?? null
+    machineOf[collector.id] = to
+    moved[collector.id] = { from, to }
   }
 
   // What can start now is the devices on the collectors that have a machine.
@@ -389,7 +431,8 @@ export const placement = oncePerState((s) => moveFromUnavailable(s, buildPlaceme
 const NAME_BEFORE_NUMBER = FIRST_MACHINE.name.replace(/\d+$/, '')
 
 // The Demo's "Add a machine": the next machine joins, named after the first (nyc-netagent-02, -03,
-// …), with 4 vCPU / 8 GB and the first machine's Docker, connected. Nothing happens before the
+// …), with 4 vCPU / 8 GB and the first machine's Docker, connected. Once a new version of the
+// Network Agent is on offer it joins on that version (upgradeOnJoin). Nothing happens before the
 // first machine has connected, or once nine machines have joined, and the same state comes back.
 export function addMachine(s: NetworkAgentState): NetworkAgentState {
   const count = s.machines.length
@@ -400,5 +443,17 @@ export function addMachine(s: NetworkAgentState): NetworkAgentState {
     dockerVersion: FIRST_MACHINE.dockerVersion,
     status: 'connected',
   }
-  return { ...s, machines: [...s.machines, machine] }
+  const upgrade = upgradeOnJoin(s.upgrade, machine.name)
+  return { ...s, machines: [...s.machines, machine], upgrade }
+}
+
+// The upgrade part when the machine `name` joins. The install command pulls the latest Network
+// Agent, so once a new version is on offer a machine joins on it: it is done, and the offer does
+// not come back for it. Before the offer there is no new version, and the same upgrade part comes
+// back. So does a name that the upgrade holds already, which only a save that was edited can have
+// before the machine joins: it keeps the place the save gave it, as a name is in one place only.
+function upgradeOnJoin(upgrade: UpgradeState, name: string): UpgradeState {
+  const { offered, queue, current, done } = upgrade
+  const held = queue.includes(name) || current === name || done.includes(name)
+  return offered && !held ? { ...upgrade, done: [...done, name] } : upgrade
 }

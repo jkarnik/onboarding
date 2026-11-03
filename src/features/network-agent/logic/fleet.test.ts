@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { collectorRows, listenerRows, machineRows } from './fleet'
-import { joined, liveOver, running, settle } from './testStates'
-import { offerUpgrade, upgradeMachine } from './upgrade'
+import { joined, liveOver, running, settle, upgrading } from './testStates'
+import { machineUpgradeStatus, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
 // The tests of the rows the fleet view shows (step 7), on the presenter's sample: 9,870 devices in
 // 12 collectors. Three machines share them 3 / 5 / 4, because the first one also runs the
@@ -162,11 +162,6 @@ test('listener rows: flow and syslog, each one only if step 2 has it on', () => 
   expect(listenerRows(running(3, { extraFlowListener: true }))).toEqual([flow, syslog])
 })
 
-// The same demo with the new version offered, and `name` queued: nobody else is upgrading, so it
-// starts at once.
-const upgrading = (s: NetworkAgentState, name: string): NetworkAgentState =>
-  upgradeMachine(offerUpgrade(s), name)
-
 // Three machines hold 3 / 5 / 4. While the second upgrades, the third has room for one more, so
 // Collector 4 runs there, and Collectors 5 to 8 find no room and wait.
 test('an upgrading machine runs nothing, and its collectors move to the others or wait', () => {
@@ -195,6 +190,26 @@ test('an upgrading machine runs nothing, and its collectors move to the others o
   expect(rows[0]).toMatchObject({ status: 'running', lastPoll: '12 s ago' })
 })
 
+// "Upgrade all" starts the first machine and queues the others. A machine that waits for its turn
+// is not being upgraded: it reads "Online" and runs its collectors as before. The second machine is
+// full with its own 5, and the third takes in the one collector of the first that finds room.
+test('a machine that waits its turn to upgrade reads Online and keeps its collectors', () => {
+  const steady = running()
+  const s = upgradeAll(offerUpgrade(steady))
+  expect([ONE, TWO, THREE].map((name) => machineUpgradeStatus(s, name))).toEqual([
+    'upgrading', 'queued', 'queued',
+  ])
+  const rows = machineRows(s)
+  expect(rows.map(({ status }) => status)).toEqual(['Upgrading to 2.4.1', 'Online', 'Online'])
+  expect(rows[1]).toEqual(machineRows(steady)[1])
+  expect(rows[2]).toMatchObject({ name: THREE, version: '2.4.0', collectors: 5 })
+
+  const on = (state: NetworkAgentState, machine: string) =>
+    collectorRows(state).filter((row) => row.machine === machine)
+  expect(on(s, TWO)).toEqual(on(steady, TWO))
+  expect(on(s, TWO).map(({ status }) => status)).toEqual(Array(5).fill('running'))
+})
+
 test('when the upgrade is over the machine runs its collectors again, on the new version', () => {
   const s = settle(upgrading(running(), TWO))
   expect(machineRows(s).map(({ status, version }) => [status, version])).toEqual([
@@ -206,14 +221,61 @@ test('when the upgrade is over the machine runs its collectors again, on the new
 })
 
 // The listeners stay on the first machine while it upgrades (the placement does not move them), so
-// it still takes their share: 1.25 vCPU and 2 GB of its 4 and 8, and their traffic.
-test('the first machine still runs the listeners while it upgrades', () => {
+// it still takes their share of CPU and memory: 1.25 vCPU and 2 GB of its 4 and 8. The flow and
+// syslog that the devices send to its address stop until it is back, so none of their traffic
+// reaches it: it takes in nothing, because it runs no collector either.
+test('the first machine keeps the listeners while it upgrades, but their traffic pauses', () => {
   const [one, two, three] = machineRows(upgrading(running(), ONE))
   expect(one).toEqual({
     name: ONE, status: 'Upgrading to 2.4.1', version: '2.4.0', cpu: 25, memory: 23, disk: 18,
-    networkIn: '0.5 MB/s', networkOut: '0.1 MB/s', collectors: 0,
+    networkIn: '0.0 MB/s', networkOut: '0.0 MB/s', collectors: 0,
   })
   expect([two.collectors, three.collectors]).toEqual([5, 5])
+})
+
+const PAUSED_FLOW = { kind: 'flow', label: 'Flow', rate: 'paused' }
+const PAUSED_SYSLOG = { kind: 'syslog', label: 'Syslog', rate: 'paused' }
+
+// While the machine that runs the listeners upgrades, nothing arrives at them: each row that step 2
+// has on says "paused" where it said how much arrives.
+test('listener rows: flow and syslog read paused while the first machine upgrades', () => {
+  expect(listenerRows(upgrading(running(), ONE))).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  expect(listenerRows(upgrading(running(3, { syslog: false }), ONE))).toEqual([PAUSED_FLOW])
+  expect(listenerRows(upgrading(running(3, { flow: false }), ONE))).toEqual([PAUSED_SYSLOG])
+  expect(listenerRows(upgrading(running(3, { flow: false, syslog: false }), ONE))).toEqual([])
+  // With one machine, which is the first, it is the same.
+  expect(listenerRows(upgrading(running(1), ONE))).toEqual([PAUSED_FLOW, PAUSED_SYSLOG])
+  expect(machineRows(upgrading(running(1), ONE))[0]).toMatchObject({
+    status: 'Upgrading to 2.4.1', cpu: 25, memory: 23,
+    networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
+  })
+})
+
+// The first machine is the only one with the listeners, and so the only one whose upgrade pauses
+// them. While another machine upgrades, or the first one is waiting its turn behind it, they hear
+// everything and the first machine takes in their traffic as before.
+test('the listeners do not pause while another machine upgrades or the first one waits', () => {
+  const steady = running()
+  for (const other of [TWO, THREE]) {
+    expect(listenerRows(upgrading(steady, other))).toEqual(listenerRows(steady))
+    const [one] = machineRows(upgrading(steady, other))
+    expect(one).toMatchObject({ name: ONE, networkIn: '2.3 MB/s' })
+  }
+
+  const queued = upgradeMachine(upgrading(steady, TWO), ONE)
+  expect(machineUpgradeStatus(queued, ONE)).toBe('queued')
+  expect(listenerRows(queued)).toEqual(listenerRows(steady))
+  expect(machineRows(queued)[0]).toMatchObject({ status: 'Online', networkIn: '2.3 MB/s' })
+})
+
+// When the upgrade of the first machine is over it hears flow and syslog again, and takes in their
+// traffic with its collectors.
+test('the listeners are back when the first machine is done upgrading', () => {
+  const over = settle(upgrading(running(), ONE))
+  expect(listenerRows(over)).toEqual(listenerRows(running()))
+  expect(machineRows(over)[0]).toMatchObject({
+    name: ONE, status: 'Online', version: '2.4.1', networkIn: '2.3 MB/s', networkOut: '0.4 MB/s',
+  })
 })
 
 // A saved machine can have any size. One with no CPU or memory is full as soon as it is asked to

@@ -15,28 +15,33 @@ export const AGENT_VERSION = '2.4.0'
 // been upgraded.
 export const UPGRADE_VERSION = '2.4.1'
 
-// How many ticks one machine takes to upgrade. It is upgrading for this many ticks and then runs
-// UPGRADE_VERSION, so the ticks of the machine being upgraded go from 0 up to one less than this,
-// and at this count the next machine in the queue starts.
-export const UPGRADE_TICKS = 4
+// How many ticks one machine takes to upgrade: 10 ticks of 500 ms, which is 5 seconds. It is
+// upgrading for this many ticks and then runs UPGRADE_VERSION, so the ticks of the machine being
+// upgraded go from 0 up to one less than this, and at this count the next machine in the queue
+// starts. It has to be more than STARTING_TICKS (logic/golive.ts). A collector that moves to
+// another machine while its own upgrades starts there at no ticks, and needs STARTING_TICKS of them
+// to be running; when the upgrade is over it moves back and starts again. With fewer ticks than
+// that it would never be running while its machine is away.
+export const UPGRADE_TICKS = 10
 
 // The names of the machines that have joined, in the order they joined.
 function joinedNames(s: NetworkAgentState): string[] {
   return s.machines.map(({ name }) => name)
 }
 
-// The version a machine runs: the new one once it has been upgraded, and the one it came with until
-// then. It is worked out from the machines that are done, so it says nothing about whether the new
-// version has been offered.
+// The version a machine runs: the new one once it is done, which is when it has been upgraded, or
+// when it joined after the new version was offered (addMachine, machines.ts), and the one it came
+// with until then. It is worked out from the machines that are done, so it says nothing about
+// whether the new version has been offered.
 export function machineVersion(s: NetworkAgentState, name: string): string {
   return s.upgrade.done.includes(name) ? UPGRADE_VERSION : AGENT_VERSION
 }
 
 // Where a machine is in the upgrade, which is what the fleet view shows beside it. `current`: it
-// runs the newest version there is, because it has been upgraded or because no new version has been
-// offered. `upgrading`: it is being upgraded now. `queued`: it waits for its turn. `available`: a
-// new version is offered, and the machine has not been upgraded, is not being upgraded and is not
-// waiting, so it can be queued.
+// runs the newest version there is, because it has been upgraded, because it joined after the new
+// version was offered, or because no new version has been offered. `upgrading`: it is being
+// upgraded now. `queued`: it waits for its turn. `available`: a new version is offered, and the
+// machine has not been upgraded, is not being upgraded and is not waiting, so it can be queued.
 export type MachineUpgradeStatus = 'current' | 'upgrading' | 'queued' | 'available'
 
 // The status of a machine, by the lists of the saved upgrade. A machine that is done comes first,
@@ -85,10 +90,10 @@ function queueUp(s: NetworkAgentState, names: ReadonlyArray<string>): NetworkAge
 
 // "Upgrade all": every machine that has joined and can be upgraded joins the queue, in the order
 // they joined, after the ones that are waiting already. A machine that is done, being upgraded or
-// waiting is left as it is, so nothing is upgraded twice, and a machine that joins later is not in
-// the queue until this is pressed again. The first of the queue starts if nobody is being upgraded,
-// and the others follow one at a time: this is the rolling upgrade. The state comes back as it is
-// when there is nothing to queue or start.
+// waiting is left as it is, so nothing is upgraded twice, and neither is a machine that joined
+// after the new version was offered, which is on it already. The first of the queue starts if
+// nobody is being upgraded, and the others follow one at a time: this is the rolling upgrade. The
+// state comes back as it is when there is nothing to queue or start.
 export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
   const available = joinedNames(s).filter((name) => machineUpgradeStatus(s, name) === 'available')
   return queueUp(s, available)

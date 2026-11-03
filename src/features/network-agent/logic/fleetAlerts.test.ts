@@ -1,14 +1,19 @@
 import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { setMonitorMode } from './devices'
+import { foundDevices } from './discovery'
+import { listenerRows } from './fleet'
 import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
-import { joined, liveOver, running, settle } from './testStates'
-import { offerUpgrade, upgradeMachine } from './upgrade'
+import { collectorPlan } from './plan'
+import { advance } from './simulation'
+import { joined, liveOver, running, settle, upgrading } from './testStates'
+import { offerUpgrade, upgradeAll } from './upgrade'
 
 // The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
 // reminder of what was left for later, on the presenter's sample: 9,870 devices in 12 collectors.
 // Three machines share them 3 / 5 / 4, because the first one also runs the listeners and so holds
 // fewer. Collector 10 polls the store 10.64.21.0/26, where 6 devices don't answer.
-const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
+const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
 
 // A problem as the Overview lists it, by the kind of issue it is labeled with.
 const device = (text: string) => ({ kind: 'device', label: 'Device or network issue', text })
@@ -16,11 +21,6 @@ const agent = (text: string) => ({ kind: 'agent', label: 'Agent or machine issue
 
 // The store that does not answer, while the collector that polls it is running.
 const STORE = device("6 devices in 10.64.21.0/26 aren't answering polls.")
-
-// The same demo with the new version offered, and `name` queued: nobody else is upgrading, so it
-// starts at once.
-const upgrading = (s: NetworkAgentState, name: string): NetworkAgentState =>
-  upgradeMachine(offerUpgrade(s), name)
 
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
@@ -38,12 +38,15 @@ test('problems: collectors that wait for a machine, and a store nobody has polle
 })
 
 // While the second machine of three upgrades, Collector 4 runs on the third and Collectors 5 to 8
-// find no room and wait. Collector 10 stays where it was, running, so the store still shows.
+// find no room and wait: one of its 5 collectors runs elsewhere, and the line says so. Collector 10
+// stays where it was, running, so the store still shows.
 test('problems: an upgrading machine, and the collectors that find no room on the others', () => {
   expect(problems(upgrading(running(), TWO))).toEqual([
     STORE,
     agent('4 collectors are waiting for a machine.'),
-    agent('nyc-netagent-02 is upgrading; its collectors run on other machines.'),
+    agent(
+      'nyc-netagent-02 is upgrading; 1 of its 5 collectors runs on another machine, the rest wait.',
+    ),
   ])
 })
 
@@ -51,16 +54,17 @@ test('problems: an upgrading machine, and the collectors that find no room on th
 test('problems: an upgrade with room on the other machines leaves nothing waiting', () => {
   expect(problems(upgrading(running(4), TWO))).toEqual([
     STORE,
-    agent('nyc-netagent-02 is upgrading; its collectors run on other machines.'),
+    agent('nyc-netagent-02 is upgrading; its collectors run on other machines meanwhile.'),
   ])
 })
 
 // Collector 10 is on the third machine. While that one upgrades, the collector has no room on the
-// other two and waits, so it has not polled and the store is not reported.
+// other two and waits, so it has not polled and the store is not reported. None of the machine's
+// four collectors finds room, and the line says they wait.
 test('problems: the store is not reported while its collector is not running', () => {
   expect(problems(upgrading(running(), THREE))).toEqual([
     agent('4 collectors are waiting for a machine.'),
-    agent('nyc-netagent-03 is upgrading; its collectors run on other machines.'),
+    agent("nyc-netagent-03 is upgrading; its collectors wait until it's back."),
   ])
 })
 
@@ -79,13 +83,149 @@ test('problems: none before monitoring has started', () => {
 })
 
 // The collector that has to run on a machine that is upgrading, and has no other that has room,
-// is the only collector there is: it waits, and one collector is told in the singular.
+// is the only collector there is: it waits, and one collector is told in the singular. This is the
+// machine with the listeners, so flow and syslog pause too.
 test('problems: one collector waiting is told in the singular', () => {
   const sole = settle(joined(liveOver('10.64.21.1-10.64.21.4'), 1))
   expect(problems(upgrading(sole, ONE))).toEqual([
     agent('1 collector is waiting for a machine.'),
-    agent('nyc-netagent-01 is upgrading; its collectors run on other machines.'),
+    agent("nyc-netagent-01 is upgrading; its collectors wait until it's back."),
+    agent('Flow and syslog pause while nyc-netagent-01 upgrades.'),
   ])
+})
+
+// The texts of the agent and machine issues, which are the ones about the agent's own machines.
+const agentTexts = (s: NetworkAgentState): string[] =>
+  problems(s).filter(({ kind }) => kind === 'agent').map(({ text }) => text)
+
+// "Upgrade all", pressed with the new version on offer, and ticked until every machine is done. For
+// each machine, in the order they are upgraded, the lists of agent and machine issues that were
+// shown while it was upgrading, each different list once. One list means the lines held for the
+// machine's whole turn.
+function shownWhileUpgradingAll(s: NetworkAgentState): Map<string, string[][]> {
+  const shown = new Map<string, string[][]>()
+  let now = upgradeAll(offerUpgrade(s))
+  for (let i = 0; now.upgrade.current !== null; i++) {
+    if (i === 500) throw new Error('the upgrade never ended')
+    const lists = shown.get(now.upgrade.current) ?? []
+    const texts = agentTexts(now)
+    if (!lists.some((list) => list.join('\n') === texts.join('\n'))) lists.push(texts)
+    shown.set(now.upgrade.current, lists)
+    now = advance(now)
+  }
+  return shown
+}
+
+// "Upgrade all" on three machines has a different story at each step, and the line of the machine
+// being upgraded says which. The first machine has 3 collectors: one finds room on the third
+// machine and two wait. It runs the listeners, so flow and syslog pause with it.
+test('problems: Upgrade all on three machines, step 1: one of three collectors finds room', () => {
+  expect(shownWhileUpgradingAll(running()).get(ONE)).toEqual([[
+    '2 collectors are waiting for a machine.',
+    'nyc-netagent-01 is upgrading; 1 of its 3 collectors runs on another machine, the rest wait.',
+    'Flow and syslog pause while nyc-netagent-01 upgrades.',
+  ]])
+})
+
+// Step 2: the second machine has 5 collectors, and the only room is the one place on the third.
+test('problems: Upgrade all on three machines, step 2: one of five collectors finds room', () => {
+  expect(shownWhileUpgradingAll(running()).get(TWO)).toEqual([[
+    '4 collectors are waiting for a machine.',
+    'nyc-netagent-02 is upgrading; 1 of its 5 collectors runs on another machine, the rest wait.',
+  ]])
+})
+
+// Step 3: the other two machines are full, so none of the third machine's 4 collectors runs
+// anywhere, and the line does not say they do.
+test('problems: Upgrade all on three machines, step 3: none of four collectors finds room', () => {
+  expect(shownWhileUpgradingAll(running()).get(THREE)).toEqual([[
+    '4 collectors are waiting for a machine.',
+    "nyc-netagent-03 is upgrading; its collectors wait until it's back.",
+  ]])
+})
+
+// The line of a machine whose collectors all run on other machines meanwhile.
+const allMoved = (machine: string) =>
+  `${machine} is upgrading; its collectors run on other machines meanwhile.`
+
+// With a fourth machine (3 / 3 / 3 / 3) the others have room for every collector of the machine
+// that upgrades, at each of the four steps, so nothing waits. Only the first machine runs the
+// listeners, so only its step has the line about them.
+test('problems: Upgrade all on four machines, the collectors of each machine all find room', () => {
+  const shown = shownWhileUpgradingAll(running(4))
+  expect([...shown.keys()]).toEqual([ONE, TWO, THREE, FOUR])
+  expect(shown.get(ONE)).toEqual([[
+    allMoved(ONE),
+    'Flow and syslog pause while nyc-netagent-01 upgrades.',
+  ]])
+  for (const name of [TWO, THREE, FOUR]) expect(shown.get(name)).toEqual([[allMoved(name)]])
+})
+
+// The third machine is a little larger and holds 6 collectors, 2 more than the 4 the plan gives it.
+// While the second machine upgrades, 2 of its 5 collectors find room there and the other 3 wait.
+test('problems: some of the collectors find room, and the line says how many', () => {
+  const first = joined(liveOver(), 3)
+  const roomy = settle({
+    ...first,
+    machines: first.machines.map((m, i) => (i === 2 ? { ...m, vcpu: 4.5, memoryGb: 9 } : m)),
+  })
+  expect(agentTexts(upgrading(roomy, TWO))).toEqual([
+    '3 collectors are waiting for a machine.',
+    'nyc-netagent-02 is upgrading; 2 of its 5 collectors run on other machines, the rest wait.',
+  ])
+})
+
+// A machine the plan gives no collector has nothing to move or to wait, so the line only says that
+// it is upgrading. Two machines share the one collector of a small scan, and it is on the first.
+test('problems: an upgrading machine with no collectors is only said to be upgrading', () => {
+  const small = settle(joined(liveOver('10.64.21.1-10.64.21.4'), 2))
+  expect(agentTexts(upgrading(small, TWO))).toEqual(['nyc-netagent-02 is upgrading.'])
+})
+
+// The listeners run on the first machine, so while it upgrades, the ones step 2 turned on stop
+// taking in what the senders send, and the line names them. The extra flow listener runs beside the
+// flow one: it adds no line, and it is never on without flow. Four machines have room for the
+// first machine's collectors, so nothing else is said.
+test.each([
+  ['flow and syslog', {}, 'Flow and syslog pause'],
+  ['flow only', { syslog: false }, 'Flow pauses'],
+  ['syslog only', { flow: false }, 'Syslog pauses'],
+  ['flow and extra flow', { syslog: false, extraFlowListener: true }, 'Flow pauses'],
+  ['syslog and extra flow without flow', { flow: false, extraFlowListener: true }, 'Syslog pauses'],
+])('problems: the first machine upgrading pauses its listeners: %s', (_on, monitor, pauses) => {
+  expect(agentTexts(upgrading(running(4, monitor), ONE))).toEqual([
+    allMoved(ONE),
+    `${pauses} while nyc-netagent-01 upgrades.`,
+  ])
+})
+
+test('problems: no listener is on, so nothing pauses when the first machine upgrades', () => {
+  const none = running(4, { flow: false, syslog: false })
+  expect(agentTexts(upgrading(none, ONE))).toEqual([allMoved(ONE)])
+})
+
+// Only the first machine runs the listeners, so another machine upgrading leaves them alone.
+test('problems: the listeners do not pause when another machine upgrades', () => {
+  expect(agentTexts(upgrading(running(4), TWO))).toEqual([allMoved(TWO)])
+})
+
+// The listener rows (fleet.ts) and the problems go by one rule for when the listeners pause, so
+// they never disagree: with each machine upgrading in turn, a line says they pause exactly when the
+// rows that are shown say "paused".
+test.each([
+  ['flow and syslog', {}],
+  ['flow only', { syslog: false }],
+  ['syslog only', { flow: false }],
+  ['neither', { flow: false, syslog: false }],
+])('problems: the rows and the problems agree on when the listeners pause: %s', (_on, monitor) => {
+  const steady = running(3, monitor)
+  for (const name of [ONE, TWO, THREE]) {
+    const s = upgrading(steady, name)
+    const rows = listenerRows(s)
+    const rowsSayPaused = rows.length > 0 && rows.every(({ rate }) => rate === 'paused')
+    const linesSayPaused = agentTexts(s).some((text) => / pauses? while /.test(text))
+    expect(linesSayPaused, `${name} upgrading`).toBe(rowsSayPaused)
+  }
 })
 
 // The number of devices is what the collector shows timing out. A scan of 4 addresses in that
@@ -172,6 +312,77 @@ test.each([
   ])
 })
 
+// The alert of `machine` at `load`% planned load when polling half as often saves no collector: the
+// same `needs` are still needed, and the machine stays at about `after`%.
+const stillAlertOf = (machine: string, load: number, needs: string, after: number) => ({
+  machine,
+  text: `${machine} is at ${load}% planned load`,
+  effect:
+    `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
+})
+
+// The state with every device monitored with Ping only.
+const allPing = (s: NetworkAgentState): NetworkAgentState =>
+  setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ping')
+
+// A device on Ping only loads the same whatever its interval, so with every device on it polling
+// half as often saves no collector: the sample's 9,870 devices need 2 either way, and a machine of
+// 1.5 vCPU and 3 GB is full with them. The effect says "still need", as the notes under the plan
+// do, and that the machine stays as full as it is.
+test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
+  const s = allPing(onlyMachine(1.5, 3))
+  expect(collectorPlan(s).collectors).toHaveLength(2)
+  expect(collectorPlan(s).whatIf.collectors).toBe(2)
+  expect(capacityAlerts(s)).toEqual([{
+    machine: ONE,
+    text: 'nyc-netagent-01 is at 100% planned load',
+    effect:
+      'Polling half as often would still need 2 collectors ' +
+      'and leave nyc-netagent-01 at about 100%.',
+  }])
+})
+
+// One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in
+// the singular.
+test('capacity: one collector that half the polling would not save is told in the singular', () => {
+  const s = onlyMachine(0.75, 1.5, '10.64.0.0/26')
+  expect(collectorPlan(s).collectors).toHaveLength(1)
+  expect(collectorPlan(s).whatIf.collectors).toBe(1)
+  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '1 collector', 100)])
+})
+
+// The alert of `machine` at `load`% planned load when polling half as often would need fewer
+// collectors, `needs`, but not relieve this machine: it stays at about `after`%, which is still an
+// alert.
+const butAlertOf = (machine: string, load: number, needs: string, after: number) => ({
+  machine,
+  text: `${machine} is at ${load}% planned load`,
+  effect: `Polling half as often would need ${needs} but leave ${machine} at about ${after}%.`,
+})
+
+// The extra flow listener takes the first machine's last room: it holds 3 collectors beside the
+// listeners, and with 3 is full at 100%. Polling half as often needs 6 collectors of the 12, but
+// the first machine still holds 3, so it stays at 100%, and the effect does not say it is brought
+// down. With a second machine, 5 of the 12 are on it (94%), and the 6 are shared 3 / 3: it would be
+// at 56%, which the effect does say.
+test('capacity: when half the polling needs fewer collectors but leaves the machine full', () => {
+  expect(capacityAlerts(running(1, { extraFlowListener: true }))).toEqual([
+    butAlertOf(ONE, 100, '6 collectors', 100),
+  ])
+  expect(capacityAlerts(running(2, { extraFlowListener: true }))).toEqual([
+    butAlertOf(ONE, 100, '6 collectors', 100),
+    alertOf(TWO, 94, '6 collectors', 56),
+  ])
+})
+
+// A machine of 5 vCPU and 10 GB holds 6 collectors, which is exactly 90%: an alert, and the same 6
+// collectors are what half the polling needs, so it stays at exactly the alert's 90%, which is not
+// relieved. With a little more room the 6 are at 89%, and there is no alert at all.
+test('capacity: staying at exactly 90% is not relief, and 89% is no alert', () => {
+  expect(capacityAlerts(onlyMachine(5, 10))).toEqual([butAlertOf(ONE, 90, '6 collectors', 90)])
+  expect(capacityAlerts(onlyMachine(5.05, 10.1))).toEqual([])
+})
+
 // The alert is about the plan's load, and the plan does not change while a machine upgrades.
 test('capacity: the alert stays while the machine upgrades', () => {
   expect(capacityAlerts(upgrading(running(), TWO))).toEqual(capacityAlerts(running()))
@@ -202,4 +413,21 @@ test('the reminder: none when the review was not left for later', () => {
 test('the reminder: none before monitoring has started', () => {
   expect(deferredReminder(notStarted(left(running(), true)))).toBeNull()
   expect(deferredReminder(notStarted(left(running(), false)))).toBeNull()
+})
+
+// The problems and the alerts of a state are worked out once and kept, as the rows of fleet.ts are,
+// so a screen that asks on every render does not work them out again. A copy of a state is another
+// state, and gives equal lines.
+test('the problems and the capacity alerts of a state are worked out once and kept', () => {
+  const s = upgrading(running(), TWO)
+  expect(problems(s)).toHaveLength(3)
+  expect(capacityAlerts(s)).toHaveLength(1)
+  expect(problems(s)).toBe(problems(s))
+  expect(capacityAlerts(s)).toBe(capacityAlerts(s))
+
+  const copy = { ...s }
+  expect(problems(copy)).not.toBe(problems(s))
+  expect(problems(copy)).toEqual(problems(s))
+  expect(capacityAlerts(copy)).not.toBe(capacityAlerts(s))
+  expect(capacityAlerts(copy)).toEqual(capacityAlerts(s))
 })

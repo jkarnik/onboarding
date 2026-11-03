@@ -245,10 +245,13 @@ export interface GoLiveState {
 // new version (UPGRADE_VERSION in logic/upgrade.ts) available. `queue` holds the machines waiting
 // for their turn, in order. `current` is the machine being upgraded, or null, and `ticks` is how
 // many ticks it has had, from 0 up to UPGRADE_TICKS - 1, because at UPGRADE_TICKS it is done. `done`
-// holds the machines now on the new version. A name is in only one of `done`, `current` and
-// `queue`. A name that is not a joined machine is not removed from the save, and the logic ignores
-// it. Nothing is under way before the offer: until `offered` is true, `queue` is empty, `current` is
-// null and `ticks` is 0. `ticks` is also 0 while `current` is null.
+// holds the machines now on the new version: those that were upgraded, and those that joined once
+// the new version was offered, which join on it. A name is in only one of `done`, `current` and
+// `queue`. A name that is not a joined machine stays in the save as it is, but the logic does not
+// ignore it. When its turn comes, in `queue` or as `current`, the logic consumes it: it leaves the
+// list without being upgraded and is not counted as done. Nothing is under way before the offer:
+// until `offered` is true, `queue` is empty, `current` is null and `ticks` is 0. `ticks` is also 0
+// while `current` is null.
 export interface UpgradeState {
   offered: boolean
   queue: string[]

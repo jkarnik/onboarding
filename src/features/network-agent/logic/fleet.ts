@@ -1,7 +1,7 @@
 import type { MonitorState, NetworkAgentState } from '../types'
 import { collectorStatuses } from './golive'
 import type { CollectorStatus } from './golive'
-import { COLLECTOR_SIZE, listenerSize, placement } from './machines'
+import { COLLECTOR_SIZE, listenerSize, placement, shareOf, sumOf } from './machines'
 import type { Size } from './machines'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
@@ -23,9 +23,9 @@ import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion } from './upgrade
 export type MachineStatus = 'Online' | `Upgrading to ${typeof UPGRADE_VERSION}`
 
 // One machine of the fleet. `cpu`, `memory` and `disk` are whole percents of what the machine has.
-// `networkIn` and `networkOut` are written as "2.3 MB/s". `collectors` is how many collectors run
-// on it right now, which is none while it is being upgraded, and more than the plan gives it on a
-// machine that took in the collectors of one that is.
+// `networkIn` and `networkOut` are written as "2.3 MB/s". `collectors` is how many collectors are
+// placed on it right now, starting or running, which is none while it is being upgraded, and more
+// than the plan gives it on a machine that took in the collectors of one that is.
 export interface MachineRow {
   readonly name: string
   readonly status: MachineStatus
@@ -55,8 +55,9 @@ export interface CollectorRow {
 }
 
 // One listener that step 2 turned on, and how much arrives at it: "4,440 flows/s" for flow and
-// "240 messages/s" for syslog. The extra flow listener has no row of its own: the flow it hears is
-// counted in the flow row.
+// "240 messages/s" for syslog, or "paused" while the machine that runs the listeners is being
+// upgraded, when nothing arrives. The extra flow listener has no row of its own: the flow it hears
+// is counted in the flow row.
 export interface ListenerRow {
   readonly kind: 'flow' | 'syslog'
   readonly label: string
@@ -68,9 +69,6 @@ export interface ListenerRow {
 // in the plan.
 export const PROBLEM_RANGE = '10.64.21.0/26'
 export const PROBLEM_DEVICES = 6
-
-// The sum of the numbers.
-const sumOf = (numbers: ReadonlyArray<number>): number => numbers.reduce((sum, n) => sum + n, 0)
 
 // A number with one decimal place, a 0 too: 2.34 reads "2.3" and 100 reads "100.0".
 const oneDecimal = (n: number): string => (Math.round(n * 10) / 10).toFixed(1)
@@ -96,23 +94,47 @@ function listenerRates(
   }
 }
 
-// The rows of the listeners: flow, then syslog, each only if step 2 turned it on.
+// What a listener's row says while the listeners are paused, in place of how much arrives.
+const PAUSED = 'paused'
+
+// Whether the upgrade of the machine `name` pauses the listeners: it is the machine that runs them,
+// which is the first, and it is being upgraded. It keeps them while it upgrades (machines.ts does
+// not move them), and the devices send flow and syslog to its address, so nothing arrives until it
+// is back. A machine that only waits for its turn to upgrade still runs them, and any other machine
+// upgrading leaves them alone. This is the one place that says when the listeners pause: the rows
+// here and the problems of fleetAlerts.ts both ask it.
+export function pausesListeners(s: NetworkAgentState, name: string): boolean {
+  const runsThem = placement(s).machines.some(
+    (machine) => machine.joined && machine.name === name && machine.listeners,
+  )
+  return runsThem && machineUpgradeStatus(s, name) === 'upgrading'
+}
+
+// Whether the listeners are paused: the upgrade of a machine that has joined pauses them.
+const listenersPaused = (s: NetworkAgentState): boolean =>
+  s.machines.some(({ name }) => pausesListeners(s, name))
+
+// The rows of the listeners: flow, then syslog, each only if step 2 turned it on. While the
+// listeners are paused each says so, and not how much arrives.
 function buildListenerRows(s: NetworkAgentState): ReadonlyArray<Readonly<ListenerRow>> {
   if (!s.golive.started) return []
   const { flows, messages } = listenerRates(s.monitor)
+  const paused = listenersPaused(s)
+  const rateOf = (arriving: string): string => (paused ? PAUSED : arriving)
   const rows: ListenerRow[] = []
   if (s.monitor.flow) {
-    rows.push({ kind: 'flow', label: 'Flow', rate: `${formatCount(flows)} flows/s` })
+    rows.push({ kind: 'flow', label: 'Flow', rate: rateOf(`${formatCount(flows)} flows/s`) })
   }
   if (s.monitor.syslog) {
-    rows.push({ kind: 'syslog', label: 'Syslog', rate: `${formatCount(messages)} messages/s` })
+    const rate = rateOf(`${formatCount(messages)} messages/s`)
+    rows.push({ kind: 'syslog', label: 'Syslog', rate })
   }
   return rows
 }
 
-// The listeners of a state, and what arrives at each, once monitoring has started. They are worked
-// out once for each state. The rows are shared by everyone who asks about the state, so they are
-// read-only.
+// The listeners of a state, and what arrives at each, or that they are paused, once monitoring has
+// started. They are worked out once for each state. The rows are shared by everyone who asks about
+// the state, so they are read-only.
 export const listenerRows = oncePerState(buildListenerRows)
 
 // How the demo makes up a machine's numbers. Its CPU and memory are the share of what it has that
@@ -120,7 +142,8 @@ export const listenerRows = oncePerState(buildListenerRows)
 // CPU and 90% of memory: the system and the agent keep the rest. Its disk is 18% for the system and
 // the agent, and 2% more for the data of each collector. Network in is 0.8 kB/s for each device its
 // collectors poll, and the machine with the listeners takes in 0.1 kB/s more for each flow a second
-// and 0.3 kB/s more for each syslog message a second. Network out is 15% of network in.
+// and 0.3 kB/s more for each syslog message a second, except while the listeners are paused.
+// Network out is 15% of network in.
 const CPU_WHEN_FULL = 80
 const MEMORY_WHEN_FULL = 90
 const DISK_BASE = 18
@@ -140,29 +163,30 @@ const UPGRADING: MachineStatus = `Upgrading to ${UPGRADE_VERSION}`
 const megabytesPerSecond = (kilobytes: number): string => `${oneDecimal(kilobytes / 1000)} MB/s`
 
 // A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
-// all of it reads as `whenFull`. A machine that has none of it is full as soon as anything is asked
-// of it, and idle while nothing is, as in machines.ts, so a saved machine of no size reads as a
-// number and not as NaN.
-function percentOf(takes: number, has: number, whenFull: number): number {
-  if (has > 0) return Math.round((whenFull * takes) / has)
-  return takes > 0 ? whenFull : 0
-}
+// all of it reads as `whenFull`. The share is the one the machine's planned load is worked out from
+// (shareOf, machines.ts), so a machine that has none of it is full as soon as anything is asked of
+// it, and idle while nothing is, and a saved machine of no size reads as a number and not as NaN.
+const percentOf = (takes: number, has: number, whenFull: number): number =>
+  Math.round(whenFull * shareOf(takes, has))
 
 // The rows of the machines that have joined, in the order they joined. A machine's numbers are
 // those of the collectors it runs right now (`machineOf`), which are not always the ones the plan
 // gives it: while a machine is being upgraded it runs none, and another machine may run some of
-// its. The first machine also takes the listeners, and keeps them while it is being upgraded. A
-// collector counts for its machine as soon as it has one, starting or running.
+// its. The first machine also takes the listeners, and keeps their share of CPU and memory while it
+// is being upgraded. They hear nothing then (listenersPaused), so their traffic is not in its
+// network. A collector counts for its machine as soon as it has one, starting or running.
 function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineRow>> {
   if (!s.golive.started) return []
   const { machines, machineOf } = placement(s)
   const { collectors } = collectorPlan(s)
   const listeners = listenerSize(s.monitor)
   const { flows, messages } = listenerRates(s.monitor)
+  const paused = listenersPaused(s)
   return machines.filter(({ joined }) => joined).map((machine): MachineRow => {
     const mine = collectors.filter(({ id }) => machineOf[id] === machine.name)
     const own = machine.listeners ? listeners : NOTHING
-    const fromListeners = machine.listeners ? KB_PER_FLOW * flows + KB_PER_MESSAGE * messages : 0
+    const hears = machine.listeners && !paused
+    const fromListeners = hears ? KB_PER_FLOW * flows + KB_PER_MESSAGE * messages : 0
     const kilobytesIn = KB_PER_DEVICE * sumOf(mine.map(({ devices }) => devices)) + fromListeners
     return {
       name: machine.name,

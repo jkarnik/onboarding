@@ -7,14 +7,14 @@ import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } fro
 import { collectorKey } from './collectorKeys'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
-import { addMachine, placement } from './machines'
+import { addMachine, collectorsHeld, listenerSize, placement } from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
-import { settle } from './testStates'
-import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
+import { running, settle } from './testStates'
+import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
   expect(TICK_MS).toBe(500)
@@ -179,7 +179,8 @@ const keysOn = (s: NetworkAgentState, machine: string): string[] =>
 
 test('advance rolls an upgrade along with everything else that ticks', () => {
   // The new version is offered and "Upgrade all" is pressed: the first machine is upgrading.
-  const all = upgradeAll(offerUpgrade(runningSample()))
+  const sample = runningSample()
+  const all = upgradeAll(offerUpgrade(sample))
   expect(all.upgrade).toMatchObject({ current: 'nyc-netagent-01', ticks: 0, queue: FLEET.slice(1) })
 
   // One tick of the chain is a tick of the upgrade too, and after UPGRADE_TICKS the first machine
@@ -195,6 +196,8 @@ test('advance rolls an upgrade along with everything else that ticks', () => {
   expect(over.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: FLEET })
   expect(allRunning(over)).toBe(true)
   expect(placement(over).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 5, 4])
+  // Not only as many collectors on each machine as before: each is on the machine it ran on.
+  expect(placement(over).machineOf).toEqual(placement(sample).machineOf)
   expect(advance(over)).toBe(over)
 })
 
@@ -220,6 +223,150 @@ test('the upgrade ticks last: collectors that move are saved on the tick after i
   const next = advance(over)
   const ticksOnFirst = keysOn(next, 'nyc-netagent-01').map((key) => next.golive.collectors[key])
   expect(ticksOnFirst).toEqual([1, 1, 1])
+})
+
+test('a collector that moves off an upgrading machine runs on another before it goes back', () => {
+  // While the first machine upgrades, Collector 1 runs on the third. It starts there at no ticks,
+  // is running STARTING_TICKS ticks later, and the upgrade lasts longer than that, so it runs there
+  // for the rest of the upgrade.
+  const all = upgradeAll(offerUpgrade(runningSample()))
+  expect(placement(all).machineOf['collector-1']).toBe('nyc-netagent-03')
+  expect(collectorStatuses(tick(all, STARTING_TICKS - 1))['collector-1']).toBe('starting')
+  expect(collectorStatuses(tick(all, STARTING_TICKS))['collector-1']).toBe('running')
+  expect(collectorStatuses(tick(all, UPGRADE_TICKS - 1))['collector-1']).toBe('running')
+})
+
+// A roll with a machine joining part-way: the running sample on `count` machines, the new version
+// offered and "Upgrade all" pressed, ticked `ticks` times, and then the next machine joins.
+const rollWithJoin = (count: number, ticks: number): NetworkAgentState =>
+  addMachine(tick(upgradeAll(offerUpgrade(running(count))), ticks))
+
+// One tick of the demo as the state before it and the state after it.
+type Tick = [NetworkAgentState, NetworkAgentState]
+
+// The first `count` ticks of the demo from a state, or fewer if a tick changes nothing: the demo has
+// settled. Working out where the collectors run takes a pass over the devices for every state, so a
+// test that looks at every tick keeps `count` low.
+function ticksFrom(s: NetworkAgentState, count: number): Tick[] {
+  const ticks: Tick[] = []
+  let now = s
+  while (ticks.length < count) {
+    const next = advance(now)
+    if (next === now) break
+    ticks.push([now, next])
+    now = next
+  }
+  return ticks
+}
+
+// The ids of the collectors that are running, in the order of the plan.
+const runningIn = (s: NetworkAgentState): string[] =>
+  Object.entries(collectorStatuses(s)).flatMap(([id, status]) => (status === 'running' ? [id] : []))
+
+test('a machine that joins during the second upgrade does not make two collectors swap machines', () => {
+  // Three machines running, "Upgrade all" pressed, and the second machine has been upgrading for
+  // one tick when "Add a machine" is pressed. The join re-balances the collectors, once.
+  const joined = rollWithJoin(3, UPGRADE_TICKS + 1)
+  expect(joined.upgrade).toMatchObject({ current: 'nyc-netagent-02', ticks: 1 })
+  const machines = (s: NetworkAgentState): string[] =>
+    Array.from({ length: 12 }, (_, i) =>
+      String(placement(s).machineOf[`collector-${i + 1}`]).slice(-2))
+  expect(machines(joined)).toEqual('01 01 01 03 03 03 04 04 03 03 04 04'.split(' '))
+
+  // One tick later, with nothing pressed, every collector is where it was. Collectors 8 and 10 used
+  // to change places, and both started again, though 10 had run on the third machine all along.
+  const next = advance(joined)
+  expect(machines(next)).toEqual(machines(joined))
+  expect(machines(advance(next))).toEqual(machines(next))
+  expect(runningIn(joined)).toContain('collector-10')
+  for (const id of runningIn(joined)) expect(collectorStatuses(next)[id], id).toBe('running')
+})
+
+// The press that starts a roll: "Upgrade all", or the "Upgrade" of one machine.
+const pressUpgrade = (s: NetworkAgentState, who: string): NetworkAgentState =>
+  who === 'all' ? upgradeAll(s) : upgradeMachine(s, who)
+
+// Whether no machine runs more collectors than it holds. The first one also runs the listeners.
+function withinWhatMachinesHold(s: NetworkAgentState): boolean {
+  const on = Object.values(placement(s).machineOf)
+  return s.machines.every((machine, i) => {
+    const listeners = i === 0 ? listenerSize(s.monitor) : { vcpu: 0, memoryGb: 0 }
+    return on.filter((name) => name === machine.name).length <= collectorsHeld(machine, listeners)
+  })
+}
+
+// What holds at every tick of a roll. Nothing runs on the machine that is upgrading, and no machine
+// runs more than it holds. A tick that neither starts nor ends an upgrade leaves every collector on
+// the machine it runs on, so the ones that are running keep running. `where` says which roll it is,
+// for the message of a test that fails.
+function expectSteadyRoll(ticks: ReadonlyArray<Tick>, where: string): void {
+  for (const [before, after] of ticks) {
+    const at = `${where}; ${after.upgrade.current} upgrading at tick ${after.upgrade.ticks}`
+    for (const s of [before, after]) {
+      expect(withinWhatMachinesHold(s), at).toBe(true)
+      if (s.upgrade.current !== null) {
+        expect(Object.values(placement(s).machineOf), at).not.toContain(s.upgrade.current)
+      }
+    }
+    if (after.upgrade.current !== before.upgrade.current) continue
+
+    expect(placement(after).machineOf, at).toEqual(placement(before).machineOf)
+    for (const id of runningIn(before)) {
+      expect(collectorStatuses(after)[id], `${id}, ${at}`).toBe('running')
+    }
+  }
+}
+
+// The moments of a roll at which a machine is made to join, in ticks since the press of "Upgrade":
+// the first three ticks of each upgrade, its last two, and the end of the roll. The ticks between
+// are like the third, because by then what is saved says where every collector runs, and the
+// placement reads only which collectors are saved and which machine is upgrading, not how far each
+// collector or the upgrade has come.
+function joinMoments(upgrades: number): number[] {
+  const moments = new Set([upgrades * UPGRADE_TICKS])
+  for (let i = 0; i < upgrades; i++) {
+    for (const inside of [0, 1, 2, UPGRADE_TICKS - 2, UPGRADE_TICKS - 1]) {
+      moments.add(i * UPGRADE_TICKS + inside)
+    }
+  }
+  return [...moments].sort((a, b) => a - b)
+}
+
+test.each([
+  [3, 'all'], [4, 'all'], [3, 'nyc-netagent-01'], [3, 'nyc-netagent-02'], [3, 'nyc-netagent-03'],
+])(
+  'a machine that joins during an upgrade on %s machines (%s) moves no collector twice',
+  (count, who) => {
+    // The join re-balances the collectors, once, and that is all it does. Each join is followed for
+    // as long as an upgrade takes and three ticks more: past the start of the next upgrade.
+    const moments = joinMoments(who === 'all' ? count : 1)
+    let roll = pressUpgrade(offerUpgrade(running(count)), who)
+    for (let ticks = 0; ticks <= moments[moments.length - 1]; ticks++) {
+      if (moments.includes(ticks)) {
+        const window = ticksFrom(addMachine(roll), UPGRADE_TICKS + 3)
+        expectSteadyRoll(window, `joined after ${ticks} ticks`)
+      }
+      roll = advance(roll)
+    }
+  },
+)
+
+test.each([3, 4])('a roll on %s machines keeps to what each holds and brings every collector home', (count) => {
+  const before = running(count)
+  const ticks = ticksFrom(upgradeAll(offerUpgrade(before)), 500)
+  expectSteadyRoll(ticks, 'no join')
+
+  // The roll ends with every machine on the new version, every collector running, and each machine
+  // with the collectors it had, not only as many of them.
+  const over = ticks[ticks.length - 1][1]
+  expect(over.upgrade)
+    .toMatchObject({ current: null, queue: [], done: before.machines.map(({ name }) => name) })
+  expect(allRunning(over)).toBe(true)
+  expect(placement(over).moved).toEqual({})
+  const counts = (s: NetworkAgentState) =>
+    placement(s).machines.map(({ collectorIds }) => collectorIds.length)
+  expect(counts(over)).toEqual(counts(before))
+  expect(placement(over).machineOf).toEqual(placement(before).machineOf)
 })
 
 test('advance ticks the scan of added ranges along with everything else that ticks', () => {
