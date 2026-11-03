@@ -15,6 +15,7 @@ import {
 } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
 import { resetProfile, setProfilePolling } from './profiles'
+import { failMachine, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import {
@@ -928,6 +929,19 @@ test('recording every tick of a rolling upgrade saves its one version, as record
   expect(newest(everyTick)).toEqual({ version: 11, what: 'Upgraded to 2.4.1', when: '2 days ago' })
   // A settled demo records nothing more.
   expect(settleRecorded(everyTick)).toBe(everyTick)
+})
+
+// A machine that stops responding during the roll is passed over, so it is not on the new version.
+// The upgrade is over, and saved, when its replacement joins, which is on the new version. That is
+// before "Replaced nyc-netagent-01": the journey puts the upgrade first.
+test('a machine that fails in the roll: the upgrade is saved when its replacement joins', () => {
+  const rolling = recorded(recordedJourney(), settle, (s) => upgradeAll(offerUpgrade(s)))
+  const rolled = settleRecorded(recorded(rolling, (s) => failMachine(s, 'nyc-netagent-01')))
+  expect(rolled.upgrade.done).toEqual(['nyc-netagent-02', 'nyc-netagent-03'])
+  expect(whats(rolled)).not.toContain('Upgraded to 2.4.1')
+
+  const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))
+  expect(whats(mended).slice(-2)).toEqual(['Upgraded to 2.4.1', 'Replaced nyc-netagent-01'])
 })
 
 // A single IP is counted apart from the ranges ("3 ranges, 1 IP"), and a count of none is left out.

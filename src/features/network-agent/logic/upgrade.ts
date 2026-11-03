@@ -1,4 +1,5 @@
 import type { NetworkAgentState, UpgradeState } from '../types'
+import { isMachineFailed, uncoveredFailures } from './machines'
 
 // The rolling upgrade (step 7): the Network Agent on the machines moves to a newer version, one
 // machine at a time. Only how far it has come is saved (NetworkAgentState.upgrade in types.ts); the
@@ -6,7 +7,15 @@ import type { NetworkAgentState, UpgradeState } from '../types'
 // is pure. A reducer takes the whole Network Agent state and gives back the next one, and when
 // nothing would change it gives back the very state it was handed, so the store can skip the save.
 // This file must not import the store or the normalizers: the normalizer of the upgrade state
-// imports UPGRADE_TICKS from here.
+// imports UPGRADE_TICKS from here. It reads which machines have stopped responding (step 8) from
+// machines.ts, which in turn must not import this file.
+//
+// The roll passes over a machine that has stopped responding: it can't be upgraded, so it leaves
+// the queue, or ends its turn if it was being upgraded, and it is not counted as done. Its
+// replacement joins on the new version (joinReplacement, recovery.ts). And the roll waits while a
+// failure is not covered, which is when a collector found no room on the other machines: taking
+// another machine down would stop more collectors. A turn that has started finishes, and the next
+// one starts once the failure is covered, when the machine is replaced or the others make room.
 
 // The version every machine runs until it is upgraded.
 export const AGENT_VERSION = '2.4.0'
@@ -64,47 +73,71 @@ export function offerUpgrade(s: NetworkAgentState): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true } }
 }
 
+// Whether a machine can have a turn: it has joined, and it has not stopped responding.
+function takesATurn(s: NetworkAgentState, name: string): boolean {
+  return joinedNames(s).includes(name) && !isMachineFailed(s, name)
+}
+
+// Whether a failure is not covered once `upgrade` is the upgrade part of the state: a machine that
+// has stopped responding has a collector that finds no machine (uncoveredFailures, machines.ts).
+// Which machines can run collectors depends on the machine being upgraded and not on the queue, so
+// the state is only built again when that is another machine than the state has now.
+function failureIsUncovered(s: NetworkAgentState, upgrade: UpgradeState): boolean {
+  if (s.recovery.failed.length === 0) return false
+  const after = upgrade.current === s.upgrade.current ? s : { ...s, upgrade }
+  return uncoveredFailures(after).length > 0
+}
+
 // The upgrade once the next machine of the queue has started, if nobody is being upgraded. The
-// first name in the queue that is a machine that has joined leaves it and is upgraded from no
-// ticks. The names before it that are not machines are skipped when their turn comes, and leave the
-// queue without being upgraded, and the names after it keep their places. If no name in the queue
-// is a machine, they are all skipped. While somebody is being upgraded, or nobody waits, the same
-// upgrade comes back.
-function startNext(upgrade: UpgradeState, joined: ReadonlyArray<string>): UpgradeState {
+// first name in the queue that is a machine that has joined and is responding leaves it and is
+// upgraded from no ticks. The names before it that are not such machines are skipped when their
+// turn comes, and leave the queue without being upgraded, and the names after it keep their places.
+// If no name in the queue is such a machine, they are all skipped. While somebody is being
+// upgraded, or nobody waits, or a failure is not covered (failureIsUncovered), the same upgrade
+// comes back: the roll waits, and the machines stay in the queue.
+function startNext(s: NetworkAgentState, upgrade: UpgradeState): UpgradeState {
   if (upgrade.current !== null || upgrade.queue.length === 0) return upgrade
-  const at = upgrade.queue.findIndex((name) => joined.includes(name))
+  const at = upgrade.queue.findIndex((name) => takesATurn(s, name))
   if (at === -1) return { ...upgrade, queue: [] }
+  if (failureIsUncovered(s, upgrade)) return upgrade
   return { ...upgrade, queue: upgrade.queue.slice(at + 1), current: upgrade.queue[at], ticks: 0 }
 }
 
 // Puts these machines at the end of the queue, in the order given, and starts the first of the
-// queue if nobody is being upgraded. Nothing is queued or started before the new version is
-// offered. When nothing is added and nothing starts, the same state comes back.
+// queue if nobody is being upgraded and no failure waits for room. Nothing is queued or started
+// before the new version is offered. When nothing is added and nothing starts, the same state
+// comes back.
 function queueUp(s: NetworkAgentState, names: ReadonlyArray<string>): NetworkAgentState {
   const before = s.upgrade
   if (!before.offered) return s
   const queued = names.length === 0 ? before : { ...before, queue: [...before.queue, ...names] }
-  const upgrade = startNext(queued, joinedNames(s))
+  const upgrade = startNext(s, queued)
   return upgrade === before ? s : { ...s, upgrade }
+}
+
+// Whether a machine can be queued: it has joined, it is responding, a new version is on offer for
+// it, and it is not done, being upgraded or waiting.
+function canBeQueued(s: NetworkAgentState, name: string): boolean {
+  return takesATurn(s, name) && machineUpgradeStatus(s, name) === 'available'
 }
 
 // "Upgrade all": every machine that has joined and can be upgraded joins the queue, in the order
 // they joined, after the ones that are waiting already. A machine that is done, being upgraded or
 // waiting is left as it is, so nothing is upgraded twice, and neither is a machine that joined
-// after the new version was offered, which is on it already. The first of the queue starts if
-// nobody is being upgraded, and the others follow one at a time: this is the rolling upgrade. The
-// state comes back as it is when there is nothing to queue or start.
+// after the new version was offered, which is on it already, or one that has stopped responding,
+// which can't be upgraded. The first of the queue starts if nobody is being upgraded and no failure
+// waits for room, and the others follow one at a time: this is the rolling upgrade. The state comes
+// back as it is when there is nothing to queue or start.
 export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
-  const available = joinedNames(s).filter((name) => machineUpgradeStatus(s, name) === 'available')
-  return queueUp(s, available)
+  return queueUp(s, joinedNames(s).filter((name) => canBeQueued(s, name)))
 }
 
 // A machine's own "Upgrade": the same for one machine. It goes to the end of the queue, and starts
-// if nobody is being upgraded. A name that is no machine that has joined, and a machine that is
-// done, being upgraded or waiting already, change nothing.
+// if nobody is being upgraded and no failure waits for room. A name that is no machine that has
+// joined, a machine that has stopped responding, and a machine that is done, being upgraded or
+// waiting already, change nothing.
 export function upgradeMachine(s: NetworkAgentState, name: string): NetworkAgentState {
-  const canBeQueued = joinedNames(s).includes(name) && machineUpgradeStatus(s, name) === 'available'
-  return canBeQueued ? queueUp(s, [name]) : s
+  return canBeQueued(s, name) ? queueUp(s, [name]) : s
 }
 
 // One tick of the upgrade. The machine being upgraded has one more tick. At UPGRADE_TICKS it is
@@ -113,6 +146,13 @@ export function upgradeMachine(s: NetworkAgentState, name: string): NetworkAgent
 // waiting, or before the new version is offered, the same state comes back, so the store skips the
 // write.
 //
+// A machine that has stopped responding is passed over. At every tick it leaves the queue, and if
+// it is the machine being upgraded its turn ends at once, without it being done: it was not
+// upgraded, and its replacement joins on the new version. When a turn ends, or nobody is being
+// upgraded, the next machine does not start while a failure is not covered (failureIsUncovered):
+// the roll waits, with the machines in the queue, and goes on at the first tick that finds it
+// covered.
+//
 // The save is only repaired when it loads, so this keeps the rules itself. A name is in one place:
 // the machine that starts leaves the queue, and the one that is done leaves `current`. The ticks go
 // back to 0 when a machine starts or nobody is being upgraded. A queue that is saved with nobody
@@ -120,24 +160,28 @@ export function upgradeMachine(s: NetworkAgentState, name: string): NetworkAgent
 // joined is skipped when its turn comes: in the queue, and as the machine being upgraded too, which
 // is dropped and not counted as done.
 export function advanceUpgrade(s: NetworkAgentState): NetworkAgentState {
-  const { offered, current, ticks, done } = s.upgrade
+  const { offered, queue, current, ticks, done } = s.upgrade
   if (!offered) return s
-  const joined = joinedNames(s)
-  const upgrading = current !== null && joined.includes(current)
+  const upgrading = current !== null && takesATurn(s, current)
+
+  // The machines that have stopped responding leave the queue, whoever is being upgraded.
+  const waiting = queue.filter((name) => !isMachineFailed(s, name))
+  const upgrade: UpgradeState =
+    waiting.length === queue.length ? s.upgrade : { ...s.upgrade, queue: waiting }
   if (upgrading && ticks + 1 < UPGRADE_TICKS) {
-    return { ...s, upgrade: { ...s.upgrade, ticks: ticks + 1 } }
+    return { ...s, upgrade: { ...upgrade, ticks: ticks + 1 } }
   }
 
-  // Nobody is being upgraded now, or the upgrade of the machine that was has just ended.
+  // Nobody is being upgraded now, or the turn of the machine that was has just ended.
   const over: UpgradeState =
     current === null
-      ? s.upgrade
+      ? upgrade
       : {
-          ...s.upgrade,
+          ...upgrade,
           current: null,
           ticks: 0,
           done: upgrading ? [...done, current] : done,
         }
-  const upgrade = startNext(over, joined)
-  return upgrade === s.upgrade ? s : { ...s, upgrade }
+  const next = startNext(s, over)
+  return next === s.upgrade ? s : { ...s, upgrade: next }
 }

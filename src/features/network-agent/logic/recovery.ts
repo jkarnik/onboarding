@@ -1,7 +1,7 @@
 import { LISTENER_IP, installCommand } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { setupHistory } from './history'
-import { isMachineFailed, movedFrom, uncoveredFailures } from './machines'
+import { isMachineFailed, movedFrom, uncoveredFailures, upgradeOnJoin } from './machines'
 import { listOf } from './planText'
 import { listenersDown } from './summary'
 import { countOf } from './targets'
@@ -101,6 +101,9 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 // had, so the collectors that were on the old one fit on it. It is connected, it leaves `failed`
 // (isMachineAvailable is true for it again), and there is no replacement waiting. The collectors it
 // takes over start on it, because a collector is saved under its machine's name (collectorKeys.ts).
+// Once a new version of the Network Agent is on offer it joins on that version, as any machine that
+// joins does (upgradeOnJoin, machines.ts): it is done, though the machine it replaces was not
+// upgraded. A rolling upgrade that waited for the failure to be covered goes on (advanceUpgrade).
 // Its name goes to the end of `replaced`, and the screen is told which version of the saved setup it
 // was restored from (restoredText): the newest one saved before the replacement, which is the last
 // version of the history of the state as it is before the join. The version for the replacement
@@ -119,6 +122,7 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
     machines: s.machines.map((machine, i) =>
       i === at ? { ...machine, status: 'connected' as const } : machine,
     ),
+    upgrade: upgradeOnJoin(s.upgrade, replacing.name),
     recovery: {
       ...s.recovery,
       failed: s.recovery.failed.filter((name) => name !== replacing.name),

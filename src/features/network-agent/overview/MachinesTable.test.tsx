@@ -267,9 +267,13 @@ test('restored: the new machine joins under the same name, Online and with its c
 
   tick(REPLACE_WAIT_TICKS)
 
-  // The same collectors as before the failure: 5 of the 12. The new version is still on offer to it.
+  // The same collectors as before the failure: 5 of the 12. The new machine joins on the new
+  // version, so it is up to date and has no Upgrade button. The other two can still be upgraded.
   expect(columnOf(1)).toEqual(['Online', 'Online', 'Online'])
   expect(cellsOf(rowOf(TWO))[7]).toBe('5')
-  expect(within(rowOf(TWO)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+  expect(columnOf(2)).toEqual(['2.4.0', '2.4.1', '2.4.0'])
+  expect(cellsOf(rowOf(TWO))[8]).toBe('Up to date')
+  expect(within(rowOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+  expect(within(rowOf(ONE)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
 })

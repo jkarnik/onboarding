@@ -20,7 +20,7 @@ import { advance } from './simulation'
 import { needsAttention } from './summary'
 import { fullJourney, joined, liveOver, recorded, running, settle } from './testStates'
 import type { Change } from './testStates'
-import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
+import { offerUpgrade, upgradeAll } from './upgrade'
 
 // Recovering from a machine that stops responding (step 8), on the presenter's sample: 9,870 devices
 // in 12 collectors. Three machines share them 3 / 5 / 4, because the first one also runs the
@@ -273,25 +273,28 @@ test('twice: a newer failure that is not covered leaves the banner of an older o
   expect(needsAttention(s)).toBe(true)
 })
 
-// During an upgrade: "Upgrade all" starts the first machine, with the second and the third queued.
-// If the machine being upgraded fails, it stays unavailable when its turn is over, and the queue
-// goes on as it always does.
+// During an upgrade: "Upgrade all" starts the first machine, with the others queued. If the machine
+// being upgraded fails, its turn ends at once and it is not upgraded, so it is not done. It stays
+// unavailable, and with room for its collectors on the others the queue goes on without it.
 test('during an upgrade: the machine that fails stays unavailable, and the queue goes on', () => {
-  const upgrading = upgradeAll(offerUpgrade(running()))
-  expect(upgrading.upgrade).toMatchObject({ current: ONE, queue: [TWO, THREE] })
+  const names = [ONE, TWO, THREE, FOUR]
+  const upgrading = upgradeAll(offerUpgrade(running(4)))
+  expect(upgrading.upgrade).toMatchObject({ current: ONE, queue: [TWO, THREE, FOUR] })
   const s = failMachine(upgrading, ONE)
   expect(isMachineAvailable(s, ONE)).toBe(false)
 
-  let now = s
-  for (let i = 0; i < UPGRADE_TICKS; i++) now = advance(now)
-  expect(now.upgrade).toMatchObject({ current: TWO, queue: [THREE], done: [ONE] })
-  expect([ONE, TWO, THREE].map((name) => isMachineAvailable(now, name))).toEqual([false, false, true])
+  // The next tick ends its turn, and the second machine starts.
+  const now = advance(s)
+  expect(now.upgrade).toMatchObject({ current: TWO, queue: [THREE, FOUR], done: [] })
+  expect(names.map((name) => isMachineAvailable(now, name))).toEqual([false, false, true, true])
 
-  // When the queue is done, the first machine is still the one that is down.
+  // When the queue is done, the first machine is still the one that is down, on the old version.
   const end = settle(now)
-  expect(end.upgrade).toMatchObject({ current: null, queue: [], done: [ONE, TWO, THREE] })
-  expect([ONE, TWO, THREE].map((name) => isMachineAvailable(end, name))).toEqual([false, true, true])
-  expect(machineRows(end).map(({ status }) => status)).toEqual(['Offline', 'Online', 'Online'])
+  expect(end.upgrade).toMatchObject({ current: null, queue: [], done: [TWO, THREE, FOUR] })
+  expect(names.map((name) => isMachineAvailable(end, name))).toEqual([false, true, true, true])
+  expect(machineRows(end).map(({ status, version }) => [status, version])).toEqual([
+    ['Offline', '2.4.0'], ['Online', '2.4.1'], ['Online', '2.4.1'], ['Online', '2.4.1'],
+  ])
 })
 
 // Five machines share the collectors 3 / 3 / 2 / 2 / 2, and the last three are small: they hold
@@ -538,6 +541,25 @@ test('replace: the collectors it takes over start again, and run after STARTING_
   const end = settle(replacingTwo())
   expect(statusesOf(end)).toEqual(Array(12).fill('running'))
   expect(advance(end)).toBe(end)
+})
+
+// The install command pulls the latest Network Agent, so once a new version is on offer a machine
+// that joins is on it (addMachine does the same for a machine that is added): the new machine is
+// done. Before the offer there is no new version, and a machine that was upgraded before it failed
+// is done already.
+test('replace: the new machine joins on the new version when one is on offer', () => {
+  const offered = offerUpgrade(threeMachines())
+  const back = joinReplacement(startReplacement(failMachine(offered, TWO), TWO))
+  expect(back.upgrade).toEqual({ ...offered.upgrade, done: [TWO] })
+  expect(machineRows(back).map(({ version }) => version)).toEqual(['2.4.0', '2.4.1', '2.4.0'])
+
+  const early = joinReplacement(startReplacement(failMachine(threeMachines(), TWO), TWO))
+  expect(early.upgrade).toBe(threeMachines().upgrade)
+
+  const rolled = settle(upgradeAll(offered))
+  expect(rolled.upgrade.done).toEqual([ONE, TWO, THREE])
+  const again = joinReplacement(startReplacement(failMachine(rolled, TWO), TWO))
+  expect(again.upgrade).toBe(rolled.upgrade)
 })
 
 // What the screen says is the history's: the version the replacement was restored from, and when the
