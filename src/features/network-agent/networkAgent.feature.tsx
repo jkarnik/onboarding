@@ -4,6 +4,7 @@ import { resetNetworkAgent } from './data/networkAgentStore'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 import { ProfileEditorPage } from './editor/ProfileEditorPage'
+import { NewDevicesPage } from './overview/NewDevicesPage'
 import { OverviewPage } from './overview/OverviewPage'
 import { DevicesPage } from './review/DevicesPage'
 import { ProfilesPage } from './review/ProfilesPage'
@@ -19,6 +20,9 @@ export const networkAgentFeature: FeatureManifest = {
     // resumes the step the customer is on.
     { path: '/network-agent/setup', element: <Navigate to="/network-agent" replace /> },
     { path: '/network-agent/setup/:step', element: <SetupPage /> },
+    // The review of the devices a scheduled discovery found, opened from the overview's alert. It has
+    // no link of its own in the nav, so Overview stays lit while the presenter is in it.
+    { path: '/network-agent/new-devices', element: <NewDevicesPage /> },
     { path: '/network-agent/devices', element: <DevicesPage /> },
     { path: '/network-agent/profiles', element: <ProfilesPage /> },
     // The SNMP profile editor, full width in a page of its own. It has no link of its own in the
@@ -30,9 +34,12 @@ export const networkAgentFeature: FeatureManifest = {
       kind: 'section',
       label: 'Network Agent',
       links: [
-        // `end` keeps Overview off the Devices and Profiles pages; setup has no link of its own, so
-        // Overview stays lit while the presenter is in it.
-        { to: '/network-agent', label: 'Overview', end: true, alsoActiveOn: ['/network-agent/setup'] },
+        // `end` keeps Overview off the Devices and Profiles pages; setup and the review of new devices
+        // have no link of their own, so Overview stays lit while the presenter is in either.
+        {
+          to: '/network-agent', label: 'Overview', end: true,
+          alsoActiveOn: ['/network-agent/setup', '/network-agent/new-devices'],
+        },
         { to: '/network-agent/devices', label: 'Devices' },
         { to: '/network-agent/profiles', label: 'Profiles' },
       ],

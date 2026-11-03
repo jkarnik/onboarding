@@ -1,9 +1,11 @@
 import { STARTING_TICKS } from '../logic/golive'
 import type { GoLiveState } from '../types'
+import { normalizeSnapshot } from './normalizeDiscovery'
 import { booleanOr, isRecord, tickCountOr } from './normalizeHelpers'
 
-// The go-live part of the saved state: whether the customer has started monitoring, and how far each
-// collector that has started has got. The rules every normalizer follows are in normalize.ts.
+// The go-live part of the saved state: whether the customer has started monitoring, how far each
+// collector that has started has got, and the step 2 answers it started with. The rules every
+// normalizer follows are in normalize.ts.
 
 // What the key of a collector looks like: one or more ranges, each an address and a prefix length
 // such as `10.10.0.0/21`, joined by commas, then `@` and the name of the machine it runs on, as in
@@ -30,13 +32,19 @@ function normalizeCollectors(
   return collectors
 }
 
-// The two fields are repaired on their own, and a started that is not true or false is not started.
-// Nothing has started before the start, so a state that is not started has no collectors, whatever
-// the save holds beside it. That is decided after started is repaired, so what comes back is valid
-// and loads again as it is, including when the started that was damaged took the collectors with it.
+// The three fields are repaired on their own, and a started that is not true or false is not started.
+// Nothing has started before the start, so a state that is not started has no collectors and no
+// baseline, whatever the save holds beside it. That is decided after started is repaired, so what
+// comes back is valid and loads again as it is, including when the started that was damaged took the
+// collectors with it. The baseline is a snapshot, repaired like the discovery's, and a save made before
+// it was kept loads with none.
 export function normalizeGoLive(saved: unknown, initial: GoLiveState): GoLiveState {
   if (!isRecord(saved)) return initial
   const started = booleanOr(saved.started, initial.started)
-  if (!started) return { started, collectors: {} }
-  return { started, collectors: normalizeCollectors(saved.collectors, initial.collectors) }
+  if (!started) return { started, collectors: {}, baseline: null }
+  return {
+    started,
+    collectors: normalizeCollectors(saved.collectors, initial.collectors),
+    baseline: normalizeSnapshot(saved.baseline),
+  }
 }

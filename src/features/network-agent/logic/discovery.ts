@@ -2,9 +2,9 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
-import type { DiscoverySnapshot, DraftProgress, NetworkAgentState } from '../types'
+import type { DiscoverySnapshot, DiscoveryState, DraftProgress, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
-import { buildInventory } from './inventory'
+import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { startDiscoveryProblem } from './monitor'
 import { buildSenders } from './senders'
@@ -180,6 +180,21 @@ function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   )
 }
 
+// Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
+// credentials in the order they are tried, and the flow and syslog answers. It is what a discovery
+// runs over (startDiscovery), and what saving step 2 after go live takes as the one in force
+// (applyLiveMonitor).
+function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
+  const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
+  return {
+    targetsText,
+    neverScanText,
+    credentialIds: credentials.filter((c) => credentialProblem(c) === null).map((c) => c.id),
+    flow,
+    syslog,
+  }
+}
+
 // "Start discovery": takes a snapshot of step 2 and starts the clock. It does nothing while
 // startDiscoveryProblem has something to say, so the snapshot always has a range to scan and a
 // complete credential. Only the complete credentials go in the snapshot, by id and in list order,
@@ -189,19 +204,17 @@ function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
 // listeners scan nothing. If the ranges, the never-scan list or the credentials changed, a new
 // discovery starts from the new snapshot, and a setup that had moved past Discover goes back to it,
 // so that what follows reviews this discovery's results. The drafts are not touched: profiles
-// already built stay built.
+// already built stay built. Once monitoring has started step 2 is saved with applyLiveMonitor, which
+// never starts a new discovery, so what was found stays found.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (startDiscoveryProblem(s) !== null) return s
-  const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
-  const snapshot: DiscoverySnapshot = {
-    targetsText,
-    neverScanText,
-    credentialIds: credentials.filter((c) => credentialProblem(c) === null).map((c) => c.id),
-    flow,
-    syslog,
-  }
+  const snapshot = snapshotOfStep2(s)
+  const { flow, syslog } = snapshot
   const current = s.discovery.snapshot
-  const fresh: NetworkAgentState = { ...s, discovery: { status: 'running', ticks: 0, snapshot } }
+  const fresh: NetworkAgentState = {
+    ...s,
+    discovery: { status: 'running', ticks: 0, snapshot, extraScan: null },
+  }
   if (s.discovery.status === 'idle' || current === null) return fresh
   if (sameScan(current, snapshot)) {
     if (current.flow === flow && current.syslog === syslog) return s
@@ -217,8 +230,8 @@ export function advanceDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (status !== 'running' || snapshot === null) return s
   const total = scopeOf(snapshot).totalTicks
   const next = ticks + 1
-  if (next >= total) return { ...s, discovery: { status: 'done', ticks: total, snapshot } }
-  return { ...s, discovery: { status: 'running', ticks: next, snapshot } }
+  if (next >= total) return { ...s, discovery: { ...s.discovery, status: 'done', ticks: total } }
+  return { ...s, discovery: { ...s.discovery, ticks: next } }
 }
 
 // The presenter's "skip discovery to the end": a running discovery is done at once, with the
@@ -226,7 +239,8 @@ export function advanceDiscovery(s: NetworkAgentState): NetworkAgentState {
 export function skipDiscovery(s: NetworkAgentState): NetworkAgentState {
   const { status, snapshot } = s.discovery
   if (status !== 'running' || snapshot === null) return s
-  return { ...s, discovery: { status: 'done', ticks: scopeOf(snapshot).totalTicks, snapshot } }
+  const ticks = scopeOf(snapshot).totalTicks
+  return { ...s, discovery: { ...s.discovery, status: 'done', ticks } }
 }
 
 // A device in the list of devices just found.
@@ -423,9 +437,12 @@ function progressOf(s: NetworkAgentState): Progress | null {
 // and they are there whatever the progress of the discovery, so one started again does not lose them.
 // A device the scheduled discovery found and the customer has ignored, or not yet decided about, is
 // only in the review list and is not here. No device in the list is outside the snapshot's targets.
+// The devices inside the ranges of a scan of added ranges that is still under way are not here yet,
+// because that scan has not found them (see "Live editing of step 2" below).
 export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const progress = progressOf(s)
-  const fromDiscovery = progress === null ? [] : progress.scope.devices.slice(0, progress.found)
+  const fromDiscovery =
+    progress === null ? [] : withoutExtraScan(s, progress.scope.devices.slice(0, progress.found))
   const added = eventDevices(s).filter(({ id }) => s.scheduled.decisions[id] === 'added')
   return added.length === 0 ? fromDiscovery : [...fromDiscovery, ...added]
 }
@@ -457,4 +474,179 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     senders: senderCounts(snapshot, scope, found),
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
+}
+
+// Live editing of step 2: changing what to monitor once monitoring has started. The first discovery
+// can't be started again for this, because nothing is found while it runs, a plan with no devices has
+// no collectors, and every collector would stop. So the discovery stays done, and saving takes the new
+// step 2 as the snapshot in force. The devices outside it are no longer found at once, and the plan
+// re-sizes without them. A range or address that was added is scanned by itself, for EXTRA_SCAN_TICKS
+// ticks, and its devices join those found when that ends. Everything found before stays found, so no
+// collector that polls the same devices stops.
+
+// How long the scan of added ranges takes: 6 ticks of 500 ms, which is 3 s, about as long as a
+// collector takes to start.
+export const EXTRA_SCAN_TICKS = 6
+
+// What saving step 2 would do now. `none`: nothing, because step 2 says what is in force already, or
+// step 2 can't be saved (startDiscoveryProblem has something to say), or monitoring has not started.
+// `save`: the changes apply at once. `discover`: they add a range or an address, which is scanned.
+export type LiveMonitorAction = 'none' | 'save' | 'discover'
+
+// The first and last address of a stretch of addresses, both included.
+type Stretch = readonly [first: number, last: number]
+
+// The stretches of one line that none of the covering lines reach, in address order.
+function uncoveredStretches(entry: TargetEntry, covering: readonly TargetEntry[]): Stretch[] {
+  const overlapping = covering
+    .filter(({ start, end }) => end >= entry.start && start <= entry.end)
+    .sort((a, b) => a.start - b.start)
+  const stretches: Stretch[] = []
+  let next = entry.start
+  for (const { start, end } of overlapping) {
+    if (start > next) stretches.push([next, start - 1])
+    next = Math.max(next, end + 1)
+  }
+  if (next <= entry.end) stretches.push([next, entry.end])
+  return stretches
+}
+
+// What to scan for one line of the new ranges, given the lines that covered the ranges before. Nothing
+// if they covered it whole. The line as typed if they covered none of it. If they covered part of it,
+// as a /16 made a /15 does, each stretch left, written "first-last" ("10.11.0.0-10.11.255.255"), so
+// that an address that was found is never scanned and held back again.
+function linesToScan(entry: TargetEntry, covering: readonly TargetEntry[]): string[] {
+  const stretches = uncoveredStretches(entry, covering)
+  const [only] = stretches
+  if (stretches.length === 1 && only[0] === entry.start && only[1] === entry.end) return [entry.text]
+  return stretches.map(([from, to]) =>
+    from === to ? ipFromNumber(from) : `${ipFromNumber(from)}-${ipFromNumber(to)}`,
+  )
+}
+
+// The ranges and addresses that the new ranges add to the old ones, as lines to scan, in the order
+// they were typed and each once. A line whose addresses were all covered adds none.
+function addedRanges(before: string, after: string): string[] {
+  const covering = parseTargets(before).entries
+  const added: string[] = []
+  for (const entry of parseTargets(after).entries) {
+    for (const line of linesToScan(entry, covering)) if (!added.includes(line)) added.push(line)
+  }
+  return added
+}
+
+// Whether two texts hold the same lines as step 2 reads them, in the same order. Blank lines and
+// spaces round a line are not a difference.
+function sameLines(a: string, b: string): boolean {
+  const first = parseTargets(a).entries
+  const second = parseTargets(b).entries
+  return first.length === second.length && first.every((entry, i) => entry.text === second[i].text)
+}
+
+// Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
+// turning a listener off is a change to save, and the lines are compared as read.
+function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+  return (
+    sameLines(a.targetsText, b.targetsText) &&
+    sameLines(a.neverScanText, b.neverScanText) &&
+    a.credentialIds.length === b.credentialIds.length &&
+    a.credentialIds.every((id, i) => id === b.credentialIds[i]) &&
+    a.flow === b.flow &&
+    a.syslog === b.syslog
+  )
+}
+
+// What saving step 2 would do now (see LiveMonitorAction): step 2 as it is, compared with the snapshot
+// in force. A range or address that adds addresses no range covered before is `discover`, and any other
+// difference is `save`. A different order or a blank line is no difference, and a credential that is
+// not finished is not tried, so it isn't one either. Before monitoring has started, with no snapshot,
+// or with a step 2 that can't start a discovery, there is nothing to do.
+export function liveMonitorAction(s: NetworkAgentState): LiveMonitorAction {
+  const current = s.discovery.snapshot
+  if (s.status !== 'live' || current === null || startDiscoveryProblem(s) !== null) return 'none'
+  const next = snapshotOfStep2(s)
+  if (addedRanges(current.targetsText, next.targetsText).length > 0) return 'discover'
+  return sameAnswers(current, next) ? 'none' : 'save'
+}
+
+// A scan of added ranges that has not ended yet, or null.
+function scanUnderway(scan: DiscoveryState['extraScan']): DiscoveryState['extraScan'] {
+  return scan !== null && scan.ticks < EXTRA_SCAN_TICKS ? scan : null
+}
+
+// The scan for the lines just added: any scan still under way goes on with them, from the start, so
+// the devices it was holding back stay held back until all of them are found.
+function scanOfAdded(
+  previous: DiscoveryState['extraScan'],
+  added: readonly string[],
+): NonNullable<DiscoveryState['extraScan']> {
+  const under = scanUnderway(previous)?.ranges ?? []
+  return { ranges: [...under, ...added.filter((line) => !under.includes(line))], ticks: 0 }
+}
+
+// Saves step 2 once monitoring has started, which is what its button does then. The discovery stays
+// done and takes step 2 as its snapshot, so the devices outside the new ranges and the new never-scan
+// list are no longer found at once, and the plan re-sizes. When ranges or addresses were added, their
+// scan starts at no ticks and their devices are not found until it ends. Any other change starts no
+// scan: a scan under way carries on, and the result of one that has ended is let go, because a
+// result belongs to the change that made it. With nothing to save, before monitoring has started, or
+// with a step 2 that can't be saved, the same state comes back.
+export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
+  const action = liveMonitorAction(s)
+  const current = s.discovery.snapshot
+  if (action === 'none' || current === null) return s
+  const snapshot = snapshotOfStep2(s)
+  const extraScan =
+    action === 'discover'
+      ? scanOfAdded(s.discovery.extraScan, addedRanges(current.targetsText, snapshot.targetsText))
+      : scanUnderway(s.discovery.extraScan)
+  return { ...s, discovery: { ...s.discovery, snapshot, extraScan } }
+}
+
+// Whether a device is inside one of these ranges or addresses, which are lines as step 2 reads them.
+function insideLines(lines: readonly string[]): (device: Readonly<Device>) => boolean {
+  const entries = parseTargets(lines.join('\n')).entries
+  return (device) => inTargets(entries, ipToNumber(device.ip) ?? -1)
+}
+
+// The devices, less those inside the ranges of a scan of added ranges that has not ended: it has not
+// found them yet. With no scan, or one that has ended, they all come back.
+function withoutExtraScan(
+  s: NetworkAgentState,
+  devices: ReadonlyArray<Readonly<Device>>,
+): ReadonlyArray<Readonly<Device>> {
+  const scan = scanUnderway(s.discovery.extraScan)
+  if (scan === null) return devices
+  const held = insideLines(scan.ranges)
+  return devices.filter((device) => !held(device))
+}
+
+// What the scan of added ranges shows: the ranges it scans, whether it is still running, and how many
+// devices it found in them. Nothing is found until it ends, then all of them are, so `found` is 0
+// while it runs and after it for ranges that hold no device. Null when there is no scan.
+export interface ExtraScanView {
+  ranges: string[]
+  running: boolean
+  found: number
+}
+
+// The scan of added ranges as the setup summary shows it, worked out from the saved scan and the
+// snapshot in force. Null when no scan has been made, or the last one was let go.
+export function extraScanView(s: NetworkAgentState): ExtraScanView | null {
+  const { snapshot, extraScan } = s.discovery
+  if (snapshot === null || extraScan === null) return null
+  const running = scanUnderway(extraScan) !== null
+  const inScan = insideLines(extraScan.ranges)
+  const found = running ? 0 : scopeOf(snapshot).devices.filter(inScan).length
+  return { ranges: [...extraScan.ranges], running, found }
+}
+
+// One tick of a scan of added ranges that is running: the devices inside its ranges are found on the
+// tick that makes the last of EXTRA_SCAN_TICKS. With no scan, or one that has ended, the same state
+// comes back, so the store skips the write.
+export function advanceExtraScan(s: NetworkAgentState): NetworkAgentState {
+  const under = scanUnderway(s.discovery.extraScan)
+  if (under === null) return s
+  const extraScan = { ...under, ticks: under.ticks + 1 }
+  return { ...s, discovery: { ...s.discovery, extraScan } }
 }

@@ -6,13 +6,18 @@ import { NETWORK_AGENT_KEY, getState, initialState, updateState } from './data/n
 import type { DraftModelId } from './data/profiles'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
+import { startMonitoring } from './logic/golive'
 import { connectAgentNow } from './logic/install'
 import { MAX_MACHINES, addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
+import { triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { withMachines } from './logic/testStates'
+import { MONITORING_STARTED, withMachines } from './logic/testStates'
+import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
+import { ScheduledAlert } from './overview/ScheduledAlert'
+import { UpgradeBanner } from './overview/UpgradeBanner'
 import { UnrecognizedList } from './review/UnrecognizedList'
 import type { NetworkAgentState } from './types'
 
@@ -24,6 +29,8 @@ const fillButton = () =>
 const skipButton = () => screen.getByRole('button', { name: 'Skip discovery to the end' })
 const mergeButton = () => screen.getByRole('button', { name: "Merge a draft profile's PR" })
 const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
+const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
+const offerButton = () => screen.getByRole('button', { name: 'Offer an upgrade' })
 
 test('connect the agent now is disabled before setup and connects during setup', async () => {
   const user = userEvent.setup()
@@ -373,4 +380,130 @@ test.each<[string, string]>([
   render(<NetworkAgentDemoControls />)
 
   expect(addMachineButton()).toBeDisabled()
+})
+
+// The next two buttons simulate the events of step 7 that the Overview reacts to: the scheduled
+// discovery finding new devices, and a new version of the agent being offered. Both come once
+// monitoring has started, which is when the customer presses Start monitoring in step 6, so these
+// are the states either side of it: the Acme sample with its first discovery done, and the same demo
+// once monitoring has started, on its one machine.
+const discoveredState = skipDiscovery(runningState)
+const monitoringState = startMonitoring(discoveredState)
+
+// Monitoring that has started on a demo with no snapshot of a discovery. The setup is over, but the
+// trigger has no ranges to look at again, so it stays off while the offer is on.
+const noSnapshotState: NetworkAgentState = { ...initialState(), ...MONITORING_STARTED }
+
+// The trigger button follows its reducer the way the others do: off exactly when triggering would
+// change nothing, which is before monitoring has started and once the event has happened, the one
+// time it does. The Overview's alert is rendered beside it to show the event.
+const ALERT = 'Scheduled discovery found 14 new devices in 3 ranges'
+
+test('trigger a scheduled discovery waits for monitoring, then brings the alert to the Overview', async () => {
+  const user = userEvent.setup()
+  updateState(() => discoveredState)
+  render(
+    <MemoryRouter>
+      <NetworkAgentDemoControls />
+      <ScheduledAlert />
+    </MemoryRouter>,
+  )
+  // Discovery is done, but monitoring has not started, so there is no schedule to run.
+  expect(triggerButton()).toBeDisabled()
+
+  // Pressing Start monitoring elsewhere turns the button on. The alert waits for the trigger.
+  act(() => updateState(startMonitoring))
+  expect(triggerButton()).toBeEnabled()
+  expect(screen.queryByText(ALERT)).not.toBeInTheDocument()
+
+  await user.click(triggerButton())
+
+  expect(screen.getByText(ALERT)).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Review new devices' })).toBeInTheDocument()
+  // The event happens once, so there is nothing left to trigger.
+  expect(triggerButton()).toBeDisabled()
+})
+
+test.each<[string, NetworkAgentState, boolean]>([
+  ['an empty demo', initialState(), true],
+  ['setup, still waiting for the agent', setupState, true],
+  ['discovery done, monitoring not started', discoveredState, true],
+  ['monitoring started, no discovery to look at again', noSnapshotState, true],
+  ['monitoring started', monitoringState, false],
+  ['monitoring started, an upgrade offered', offerUpgrade(monitoringState), false],
+  ['the scheduled discovery triggered', triggerScheduledDiscovery(monitoringState), true],
+])('trigger is disabled exactly when triggering changes nothing: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(triggerButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(triggerScheduledDiscovery(state) === state) // the same answer the control reads
+})
+
+// The offer button is the same kind of control: off exactly when offering would change nothing, which
+// is before monitoring has started and once the version has been offered. It needs no discovery, only
+// the start, so it is on for a demo the trigger is off for. The Overview's banner is rendered beside
+// it to show the offer. The banner is there while a machine can be upgraded, and the demo has one.
+const BANNER = 'Network Agent 2.4.1 is available'
+
+test('offer an upgrade waits for monitoring, then brings the banner to the Overview', async () => {
+  const user = userEvent.setup()
+  updateState(() => discoveredState)
+  render(
+    <>
+      <NetworkAgentDemoControls />
+      <UpgradeBanner />
+    </>,
+  )
+  // Discovery is done, but monitoring has not started, so there is no agent to upgrade.
+  expect(offerButton()).toBeDisabled()
+
+  // Pressing Start monitoring elsewhere turns the button on. The banner waits for the offer.
+  act(() => updateState(startMonitoring))
+  expect(offerButton()).toBeEnabled()
+  expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
+
+  await user.click(offerButton())
+
+  expect(screen.getByText(BANNER)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Upgrade all' })).toBeInTheDocument()
+  // The version is offered once, so there is nothing left to offer.
+  expect(offerButton()).toBeDisabled()
+})
+
+test.each<[string, NetworkAgentState, boolean]>([
+  ['an empty demo', initialState(), true],
+  ['setup, still waiting for the agent', setupState, true],
+  ['discovery done, monitoring not started', discoveredState, true],
+  ['monitoring started, no discovery to look at again', noSnapshotState, false],
+  ['monitoring started', monitoringState, false],
+  ['monitoring started, the scheduled discovery triggered', triggerScheduledDiscovery(monitoringState), false],
+  ['the upgrade offered', offerUpgrade(monitoringState), true],
+  ['the upgrade rolling', upgradeAll(offerUpgrade(monitoringState)), true],
+])('offer is disabled exactly when offering changes nothing: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(offerButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(offerUpgrade(state) === state) // the same answer the control reads
+})
+
+// Both buttons read the go-live part of any demo, and the scheduled, discovery and upgrade parts of
+// one whose monitoring has started, so a save without one of those could make the panel throw. The
+// store repairs each on load. Repaired, the start the save holds is kept and the rest is as in a new
+// demo: nothing is offered, so the offer is on, and there is no snapshot of a discovery, so the
+// trigger is off. A save with no go-live part is a demo that has not started, and both are off.
+const STARTED = '"golive":{"started":true,"collectors":{}}'
+
+test.each<[string, string, boolean]>([
+  ['no go-live part', '{"golive":null}', true],
+  ['monitoring started, no scheduled part', `{${STARTED},"scheduled":null}`, false],
+  ['monitoring started, no discovery part', `{${STARTED},"discovery":null}`, false],
+  ['monitoring started, no upgrade part', `{${STARTED},"upgrade":null}`, false],
+])('trigger and offer render with a null part in the save: %s', (_name, saved, offerDisabled) => {
+  localStorage.setItem(NETWORK_AGENT_KEY, saved)
+  render(<NetworkAgentDemoControls />)
+
+  expect(triggerButton()).toBeDisabled()
+  expect(offerButton()).toHaveProperty('disabled', offerDisabled)
 })

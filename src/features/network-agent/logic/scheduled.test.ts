@@ -276,7 +276,7 @@ test('the models only a scheduled discovery finds have the devices and the walk 
 // The go-live part of a demo in which the customer has not pressed Start monitoring. `liveOver` builds
 // one in which they have: the go-live flag (`golive.started`) says so, which Start monitoring sets
 // with the status.
-const NOT_STARTED = { started: false, collectors: {} }
+const NOT_STARTED = { started: false, collectors: {}, baseline: null }
 
 // The trigger: the Demo menu's "Trigger a scheduled discovery". It works once monitoring has started,
 // and only once.

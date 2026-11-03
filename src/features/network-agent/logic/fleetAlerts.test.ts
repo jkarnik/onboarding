@@ -24,7 +24,7 @@ const STORE = device("6 devices in 10.64.21.0/26 aren't answering polls.")
 
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s, status: 'setup', golive: { started: false, collectors: {} },
+  ...s, status: 'setup', golive: { started: false, collectors: {}, baseline: null },
 })
 
 test('problems: the sample on three machines has one, the store that does not answer', () => {

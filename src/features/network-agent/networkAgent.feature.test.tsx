@@ -6,6 +6,7 @@ import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor } from './logic/monitor'
 import { startSetup } from './logic/setup'
+import { eventFound } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -21,6 +22,7 @@ test('network agent manifest exposes its routes and nav section', () => {
     '/network-agent',
     '/network-agent/setup',
     '/network-agent/setup/:step',
+    '/network-agent/new-devices',
     '/network-agent/devices',
     '/network-agent/profiles',
     '/network-agent/profiles/:profileId/edit',
@@ -38,9 +40,10 @@ test('network agent manifest exposes its routes and nav section', () => {
     ])
     // Without `end`, the Overview link would also light up on Devices and Profiles.
     expect(section.links.map((l) => l.end)).toEqual([true, undefined, undefined])
-    // `end` also keeps it off the setup pages, so setup is listed as an extra path to stay lit on.
+    // `end` also keeps it off the setup pages and the review of new devices, which have no link of
+    // their own, so both are listed as extra paths to stay lit on.
     expect(section.links.map((l) => l.alsoActiveOn)).toEqual([
-      ['/network-agent/setup'],
+      ['/network-agent/setup', '/network-agent/new-devices'],
       undefined,
       undefined,
     ])
@@ -141,6 +144,26 @@ test('/network-agent/profiles shows the Profiles page once discovery is done', (
   expect(
     screen.queryByText('Profiles appear here after discovery matches your devices.'),
   ).not.toBeInTheDocument()
+})
+
+// The review of the new devices is reached from the overview's alert. With the scheduled discovery run,
+// the table is only on the page, which makes this the proof that the route's element is NewDevicesPage.
+test('/network-agent/new-devices shows the new devices page once the scheduled discovery has run', () => {
+  updateState(() => eventFound())
+  renderAt('/network-agent/new-devices')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'New devices' })).toBeInTheDocument()
+  expect(screen.getByRole('table', { name: 'New devices' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back to overview' })).toHaveAttribute('href', '/network-agent')
+})
+
+// A bookmark of the page, or Back to it after everything is decided about, is not an error.
+test('/network-agent/new-devices says there is nothing to review when the scheduled discovery has not run', () => {
+  renderAt('/network-agent/new-devices')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'New devices' })).toBeInTheDocument()
+  expect(screen.getByText('No new devices to review.')).toBeInTheDocument()
+  expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
 
 // The editor page has tests of its own. Here it is only shown that the route reaches it, with a

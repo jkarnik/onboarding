@@ -83,6 +83,7 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       flow: true,
       syslog: true,
     },
+    extraScan: null,
   })
   // Nothing but the discovery slice changes, and the state it was given is not touched.
   expect({ ...s, discovery: ready.discovery }).toEqual(ready)
@@ -112,7 +113,9 @@ test('the sample takes 60 ticks, and then it is done', () => {
   expect(s59.discovery).toMatchObject({ status: 'running', ticks: 59 })
 
   const s60 = advanceDiscovery(s59)
-  expect(s60.discovery).toEqual({ status: 'done', ticks: 60, snapshot: s0.discovery.snapshot })
+  expect(s60.discovery).toEqual({
+    status: 'done', ticks: 60, snapshot: s0.discovery.snapshot, extraScan: null,
+  })
   // Nothing is left to tick, so the state comes back as it is.
   expect(advanceDiscovery(s60)).toBe(s60)
   // A tick builds a new state and leaves the one it was given alone.
@@ -142,7 +145,9 @@ test('skipping finishes a running discovery at once, as if every tick had run', 
   const s = tick(started(), 5)
   const skipped = skipDiscovery(s)
 
-  expect(skipped.discovery).toEqual({ status: 'done', ticks: 60, snapshot: s.discovery.snapshot })
+  expect(skipped.discovery).toEqual({
+    status: 'done', ticks: 60, snapshot: s.discovery.snapshot, extraScan: null,
+  })
   expect(skipped).toEqual(tick(started(), 60))
 })
 
@@ -225,6 +230,7 @@ test('a listener change from a later step keeps the finished discovery and the s
     status: 'done',
     ticks: later.discovery.ticks,
     snapshot: { ...later.discovery.snapshot, flow: false },
+    extraScan: null,
   })
   expect(changed.drafts).toBe(later.drafts)
   expect(discoveryView(changed).senders.flow).toEqual({ total: 0, matched: 0 })
