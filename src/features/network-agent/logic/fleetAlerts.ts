@@ -1,6 +1,7 @@
 import type { NetworkAgentState } from '../types'
-import { PROBLEM_RANGE, collectorRows, machineRows } from './fleet'
+import { PROBLEM_RANGE, collectorRows, machineRows, pausesListeners } from './fleet'
 import { placement, plannedLoadsWith } from './machines'
+import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
 import { countOf } from './targets'
 import { machineUpgradeStatus } from './upgrade'
@@ -11,7 +12,8 @@ import { machineUpgradeStatus } from './upgrade'
 // later. Nothing here is saved. Every line is worked out from the state each time, from the rows of
 // fleet.ts, the placement of the collectors (machines.ts) and the plan (plan.ts), so the same state
 // always gives the same lines. There is nothing to warn about before monitoring has started, and
-// until then every list here is empty. Every function is pure.
+// until then every list here is empty. Every function is pure. The lines of a state are worked out
+// once and kept for as long as the state lives.
 
 // A problem the fleet has. A device or network issue is something on the customer's side, in
 // their devices or their network. An agent or machine issue is something with the Network Agent or
@@ -55,11 +57,12 @@ function upgradingText(name: string, total: number, onOthers: number): string {
 }
 
 // The line about the listeners while the machine that runs them is being upgraded: whichever of
-// flow and syslog step 2 turned on stops until the machine is back. A machine that runs no
-// listeners, which is any but the first, has no such line, and neither has the first while both are
-// off. The extra flow listener runs beside the flow one, so it is part of "Flow".
+// flow and syslog step 2 turned on stops until the machine is back. Whether the upgrade of the
+// machine `name` pauses them is the fleet view's rule (pausesListeners, fleet.ts), so a machine
+// that runs no listeners, which is any but the first, has no such line, and neither has the first
+// while both are off. The extra flow listener runs beside the flow one, so it is part of "Flow".
 function listenerProblems(s: NetworkAgentState, name: string): Problem[] {
-  if (!placement(s).machines.some((m) => m.name === name && m.listeners)) return []
+  if (!pausesListeners(s, name)) return []
   const { flow, syslog } = s.monitor
   if (flow && syslog) return [agentProblem(`Flow and syslog pause while ${name} upgrades.`)]
   if (flow) return [agentProblem(`Flow pauses while ${name} upgrades.`)]
@@ -93,9 +96,13 @@ function agentProblems(s: NetworkAgentState): Problem[] {
 
 // Everything that is wrong with the fleet right now, device and network issues first, then agent
 // and machine issues. Nothing is wrong, and so the list is empty, before monitoring has started.
-export function problems(s: NetworkAgentState): Problem[] {
+function buildProblems(s: NetworkAgentState): ReadonlyArray<Readonly<Problem>> {
   return [...deviceProblems(s), ...agentProblems(s)]
 }
+
+// The problems of a state. They are worked out once for each state. The lines are shared by
+// everyone who asks about the state, so they are read-only.
+export const problems = oncePerState(buildProblems)
 
 // The planned load, as a whole percent, from which the Overview warns about a machine: 90% or more.
 export const CAPACITY_ALERT_AT = 90
@@ -128,7 +135,7 @@ function halvingEffect(name: string, needs: string, saves: boolean, after: numbe
 // (plannedLoadsWith), so it says how many collectors there would be and how full this machine would
 // then be. Devices on Ping only gain nothing from polling less often, so with enough of them the
 // collectors that are needed stay the same, and the effect says so.
-export function capacityAlerts(s: NetworkAgentState): CapacityAlert[] {
+function buildCapacityAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<CapacityAlert>> {
   if (!s.golive.started) return []
   const { collectors, whatIf } = collectorPlan(s)
   const after = plannedLoadsWith(s, whatIf.collectors)
@@ -144,6 +151,10 @@ export function capacityAlerts(s: NetworkAgentState): CapacityAlert[] {
       : [],
   )
 }
+
+// The capacity alerts of a state. They are worked out once for each state. The alerts are shared by
+// everyone who asks about the state, so they are read-only.
+export const capacityAlerts = oncePerState(buildCapacityAlerts)
 
 // What the customer is reminded of when they left step 4, "Review and customize", for later.
 const DEFERRED_REMINDER =

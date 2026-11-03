@@ -179,7 +179,8 @@ const keysOn = (s: NetworkAgentState, machine: string): string[] =>
 
 test('advance rolls an upgrade along with everything else that ticks', () => {
   // The new version is offered and "Upgrade all" is pressed: the first machine is upgrading.
-  const all = upgradeAll(offerUpgrade(runningSample()))
+  const sample = runningSample()
+  const all = upgradeAll(offerUpgrade(sample))
   expect(all.upgrade).toMatchObject({ current: 'nyc-netagent-01', ticks: 0, queue: FLEET.slice(1) })
 
   // One tick of the chain is a tick of the upgrade too, and after UPGRADE_TICKS the first machine
@@ -195,6 +196,8 @@ test('advance rolls an upgrade along with everything else that ticks', () => {
   expect(over.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: FLEET })
   expect(allRunning(over)).toBe(true)
   expect(placement(over).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 5, 4])
+  // Not only as many collectors on each machine as before: each is on the machine it ran on.
+  expect(placement(over).machineOf).toEqual(placement(sample).machineOf)
   expect(advance(over)).toBe(over)
 })
 
@@ -354,7 +357,7 @@ test.each([3, 4])('a roll on %s machines keeps to what each holds and brings eve
   expectSteadyRoll(ticks, 'no join')
 
   // The roll ends with every machine on the new version, every collector running, and each machine
-  // with as many as it had.
+  // with the collectors it had, not only as many of them.
   const over = ticks[ticks.length - 1][1]
   expect(over.upgrade)
     .toMatchObject({ current: null, queue: [], done: before.machines.map(({ name }) => name) })
@@ -363,4 +366,5 @@ test.each([3, 4])('a roll on %s machines keeps to what each holds and brings eve
   const counts = (s: NetworkAgentState) =>
     placement(s).machines.map(({ collectorIds }) => collectorIds.length)
   expect(counts(over)).toEqual(counts(before))
+  expect(placement(over).machineOf).toEqual(placement(before).machineOf)
 })

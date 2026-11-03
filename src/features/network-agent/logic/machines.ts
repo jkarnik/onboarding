@@ -43,8 +43,9 @@ const FLOW_LISTENER: Size = { vcpu: 0.75, memoryGb: 1 }
 const SYSLOG_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
 const EXTRA_FLOW_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
 
-// The sum of the numbers.
-const sumOf = (numbers: ReadonlyArray<number>): number => numbers.reduce((sum, n) => sum + n, 0)
+// The sum of the numbers. The fleet view (fleet.ts) adds up with this too.
+export const sumOf = (numbers: ReadonlyArray<number>): number =>
+  numbers.reduce((sum, n) => sum + n, 0)
 
 // The sizes added up.
 function together(sizes: ReadonlyArray<Size>): Size {
@@ -155,8 +156,9 @@ export interface Placement {
 }
 
 // How much of what a machine has the work takes, as a fraction. A machine that has none of it is
-// full as soon as anything is asked of it, and idle while nothing is.
-function shareOf(takes: number, has: number): number {
+// full as soon as anything is asked of it, and idle while nothing is. The fleet view (fleet.ts)
+// reads a machine's CPU and memory with this too, so they stay in step with its planned load.
+export function shareOf(takes: number, has: number): number {
   if (has > 0) return takes / has
   return takes > 0 ? 1 : 0
 }
@@ -359,13 +361,13 @@ function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
   )
   if (unavailable.size === 0) return base
 
-  // The room that each available machine has left, in the order they joined. The first machine runs
-  // the listeners, so it holds fewer.
+  // The room that each available machine has left, in the order they joined: what it holds (heldAt,
+  // which is less for the first machine, as it runs the listeners) less what the plan gives it.
   const listeners = listenerSize(s.monitor)
   const room: Array<{ name: string; left: number }> = []
   s.machines.forEach((machine, i) => {
     if (unavailable.has(machine.name)) return
-    const held = collectorsHeld(machine, listenersAt(i, listeners))
+    const held = heldAt(s, i, listeners)
     const has = base.machines[i].collectorIds.length
     room.push({ name: machine.name, left: Math.max(0, held - has) })
   })

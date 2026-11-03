@@ -1,7 +1,7 @@
 import type { MonitorState, NetworkAgentState } from '../types'
 import { collectorStatuses } from './golive'
 import type { CollectorStatus } from './golive'
-import { COLLECTOR_SIZE, listenerSize, placement } from './machines'
+import { COLLECTOR_SIZE, listenerSize, placement, shareOf, sumOf } from './machines'
 import type { Size } from './machines'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
@@ -23,9 +23,9 @@ import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion } from './upgrade
 export type MachineStatus = 'Online' | `Upgrading to ${typeof UPGRADE_VERSION}`
 
 // One machine of the fleet. `cpu`, `memory` and `disk` are whole percents of what the machine has.
-// `networkIn` and `networkOut` are written as "2.3 MB/s". `collectors` is how many collectors run
-// on it right now, which is none while it is being upgraded, and more than the plan gives it on a
-// machine that took in the collectors of one that is.
+// `networkIn` and `networkOut` are written as "2.3 MB/s". `collectors` is how many collectors are
+// placed on it right now, starting or running, which is none while it is being upgraded, and more
+// than the plan gives it on a machine that took in the collectors of one that is.
 export interface MachineRow {
   readonly name: string
   readonly status: MachineStatus
@@ -70,9 +70,6 @@ export interface ListenerRow {
 export const PROBLEM_RANGE = '10.64.21.0/26'
 export const PROBLEM_DEVICES = 6
 
-// The sum of the numbers.
-const sumOf = (numbers: ReadonlyArray<number>): number => numbers.reduce((sum, n) => sum + n, 0)
-
 // A number with one decimal place, a 0 too: 2.34 reads "2.3" and 100 reads "100.0".
 const oneDecimal = (n: number): string => (Math.round(n * 10) / 10).toFixed(1)
 
@@ -100,16 +97,22 @@ function listenerRates(
 // What a listener's row says while the listeners are paused, in place of how much arrives.
 const PAUSED = 'paused'
 
-// Whether the listeners are paused: the machine that runs them, which is the first, is being
-// upgraded. It keeps them while it upgrades (machines.ts does not move them), and the devices send
-// flow and syslog to its address, so nothing arrives until it is back. A machine that only waits
-// for its turn to upgrade still runs them, and any other machine upgrading leaves them alone.
-function listenersPaused(s: NetworkAgentState): boolean {
-  return placement(s).machines.some(
-    ({ name, joined, listeners }) =>
-      joined && listeners && machineUpgradeStatus(s, name) === 'upgrading',
+// Whether the upgrade of the machine `name` pauses the listeners: it is the machine that runs them,
+// which is the first, and it is being upgraded. It keeps them while it upgrades (machines.ts does
+// not move them), and the devices send flow and syslog to its address, so nothing arrives until it
+// is back. A machine that only waits for its turn to upgrade still runs them, and any other machine
+// upgrading leaves them alone. This is the one place that says when the listeners pause: the rows
+// here and the problems of fleetAlerts.ts both ask it.
+export function pausesListeners(s: NetworkAgentState, name: string): boolean {
+  const runsThem = placement(s).machines.some(
+    (machine) => machine.joined && machine.name === name && machine.listeners,
   )
+  return runsThem && machineUpgradeStatus(s, name) === 'upgrading'
 }
+
+// Whether the listeners are paused: the upgrade of a machine that has joined pauses them.
+const listenersPaused = (s: NetworkAgentState): boolean =>
+  s.machines.some(({ name }) => pausesListeners(s, name))
 
 // The rows of the listeners: flow, then syslog, each only if step 2 turned it on. While the
 // listeners are paused each says so, and not how much arrives.
@@ -160,13 +163,11 @@ const UPGRADING: MachineStatus = `Upgrading to ${UPGRADE_VERSION}`
 const megabytesPerSecond = (kilobytes: number): string => `${oneDecimal(kilobytes / 1000)} MB/s`
 
 // A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
-// all of it reads as `whenFull`. A machine that has none of it is full as soon as anything is asked
-// of it, and idle while nothing is, as in machines.ts, so a saved machine of no size reads as a
-// number and not as NaN.
-function percentOf(takes: number, has: number, whenFull: number): number {
-  if (has > 0) return Math.round((whenFull * takes) / has)
-  return takes > 0 ? whenFull : 0
-}
+// all of it reads as `whenFull`. The share is the one the machine's planned load is worked out from
+// (shareOf, machines.ts), so a machine that has none of it is full as soon as anything is asked of
+// it, and idle while nothing is, and a saved machine of no size reads as a number and not as NaN.
+const percentOf = (takes: number, has: number, whenFull: number): number =>
+  Math.round(whenFull * shareOf(takes, has))
 
 // The rows of the machines that have joined, in the order they joined. A machine's numbers are
 // those of the collectors it runs right now (`machineOf`), which are not always the ones the plan

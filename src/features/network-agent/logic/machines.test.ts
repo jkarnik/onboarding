@@ -16,7 +16,7 @@ import {
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
-import { withMachines } from './testStates'
+import { upgrading, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -35,12 +35,6 @@ const holdings = (p: Placement) =>
 
 // No listener on, so nothing is set aside on a machine.
 const NO_LISTENERS = { vcpu: 0, memoryGb: 0 }
-
-// The same demo with `name` upgrading now, the one machine that can't run collectors for a while.
-const upgrading = (s: NetworkAgentState, name: string): NetworkAgentState => ({
-  ...s,
-  upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 },
-})
 
 // The same demo with that upgrade over: nobody is upgrading now, and `name` is on the new version.
 const upgraded = (s: NetworkAgentState, name: string): NetworkAgentState => ({

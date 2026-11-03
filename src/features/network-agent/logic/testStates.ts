@@ -83,3 +83,11 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
   const live = liveOver()
   return settle(joined({ ...live, monitor: { ...live.monitor, ...monitor } }, machines))
 }
+
+// The same demo with the new version on offer and `name` upgrading, from no ticks: the one machine
+// that can't run collectors for a while. The rest of the upgrade part stays as it was. It is set by
+// hand, and not by the Demo's offer and "Upgrade" (upgrade.ts), which need monitoring to have
+// started, so this works on a demo that has not started too, and for a name that no machine has.
+export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState {
+  return { ...s, upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 } }
+}

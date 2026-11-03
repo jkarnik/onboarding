@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { collectorRows, listenerRows, machineRows } from './fleet'
-import { joined, liveOver, running, settle } from './testStates'
-import { machineUpgradeStatus, offerUpgrade, upgradeMachine } from './upgrade'
+import { joined, liveOver, running, settle, upgrading } from './testStates'
+import { machineUpgradeStatus, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
 // The tests of the rows the fleet view shows (step 7), on the presenter's sample: 9,870 devices in
 // 12 collectors. Three machines share them 3 / 5 / 4, because the first one also runs the
@@ -162,11 +162,6 @@ test('listener rows: flow and syslog, each one only if step 2 has it on', () => 
   expect(listenerRows(running(3, { extraFlowListener: true }))).toEqual([flow, syslog])
 })
 
-// The same demo with the new version offered, and `name` queued: nobody else is upgrading, so it
-// starts at once.
-const upgrading = (s: NetworkAgentState, name: string): NetworkAgentState =>
-  upgradeMachine(offerUpgrade(s), name)
-
 // Three machines hold 3 / 5 / 4. While the second upgrades, the third has room for one more, so
 // Collector 4 runs there, and Collectors 5 to 8 find no room and wait.
 test('an upgrading machine runs nothing, and its collectors move to the others or wait', () => {
@@ -193,6 +188,26 @@ test('an upgrading machine runs nothing, and its collectors move to the others o
   ])
   expect(rows.slice(3, 8).map(({ lastPoll }) => lastPoll)).toEqual(Array(5).fill(null))
   expect(rows[0]).toMatchObject({ status: 'running', lastPoll: '12 s ago' })
+})
+
+// "Upgrade all" starts the first machine and queues the others. A machine that waits for its turn
+// is not being upgraded: it reads "Online" and runs its collectors as before. The second machine is
+// full with its own 5, and the third takes in the one collector of the first that finds room.
+test('a machine that waits its turn to upgrade reads Online and keeps its collectors', () => {
+  const steady = running()
+  const s = upgradeAll(offerUpgrade(steady))
+  expect([ONE, TWO, THREE].map((name) => machineUpgradeStatus(s, name))).toEqual([
+    'upgrading', 'queued', 'queued',
+  ])
+  const rows = machineRows(s)
+  expect(rows.map(({ status }) => status)).toEqual(['Upgrading to 2.4.1', 'Online', 'Online'])
+  expect(rows[1]).toEqual(machineRows(steady)[1])
+  expect(rows[2]).toMatchObject({ name: THREE, version: '2.4.0', collectors: 5 })
+
+  const on = (state: NetworkAgentState, machine: string) =>
+    collectorRows(state).filter((row) => row.machine === machine)
+  expect(on(s, TWO)).toEqual(on(steady, TWO))
+  expect(on(s, TWO).map(({ status }) => status)).toEqual(Array(5).fill('running'))
 })
 
 test('when the upgrade is over the machine runs its collectors again, on the new version', () => {

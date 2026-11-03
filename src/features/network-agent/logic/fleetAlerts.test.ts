@@ -2,11 +2,12 @@ import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { setMonitorMode } from './devices'
 import { foundDevices } from './discovery'
+import { listenerRows } from './fleet'
 import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
 import { collectorPlan } from './plan'
 import { advance } from './simulation'
-import { joined, liveOver, running, settle } from './testStates'
-import { offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
+import { joined, liveOver, running, settle, upgrading } from './testStates'
+import { offerUpgrade, upgradeAll } from './upgrade'
 
 // The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
 // reminder of what was left for later, on the presenter's sample: 9,870 devices in 12 collectors.
@@ -20,11 +21,6 @@ const agent = (text: string) => ({ kind: 'agent', label: 'Agent or machine issue
 
 // The store that does not answer, while the collector that polls it is running.
 const STORE = device("6 devices in 10.64.21.0/26 aren't answering polls.")
-
-// The same demo with the new version offered, and `name` queued: nobody else is upgrading, so it
-// starts at once.
-const upgrading = (s: NetworkAgentState, name: string): NetworkAgentState =>
-  upgradeMachine(offerUpgrade(s), name)
 
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
@@ -213,6 +209,25 @@ test('problems: the listeners do not pause when another machine upgrades', () =>
   expect(agentTexts(upgrading(running(4), TWO))).toEqual([allMoved(TWO)])
 })
 
+// The listener rows (fleet.ts) and the problems go by one rule for when the listeners pause, so
+// they never disagree: with each machine upgrading in turn, a line says they pause exactly when the
+// rows that are shown say "paused".
+test.each([
+  ['flow and syslog', {}],
+  ['flow only', { syslog: false }],
+  ['syslog only', { flow: false }],
+  ['neither', { flow: false, syslog: false }],
+])('problems: the rows and the problems agree on when the listeners pause: %s', (_on, monitor) => {
+  const steady = running(3, monitor)
+  for (const name of [ONE, TWO, THREE]) {
+    const s = upgrading(steady, name)
+    const rows = listenerRows(s)
+    const rowsSayPaused = rows.length > 0 && rows.every(({ rate }) => rate === 'paused')
+    const linesSayPaused = agentTexts(s).some((text) => / pauses? while /.test(text))
+    expect(linesSayPaused, `${name} upgrading`).toBe(rowsSayPaused)
+  }
+})
+
 // The number of devices is what the collector shows timing out. A scan of 4 addresses in that
 // store finds 4 devices and all 4 time out, and a scan of 1 address finds 1.
 test('problems: the store has as many devices as the collector shows timing out', () => {
@@ -366,4 +381,21 @@ test('the reminder: none when the review was not left for later', () => {
 test('the reminder: none before monitoring has started', () => {
   expect(deferredReminder(notStarted(left(running(), true)))).toBeNull()
   expect(deferredReminder(notStarted(left(running(), false)))).toBeNull()
+})
+
+// The problems and the alerts of a state are worked out once and kept, as the rows of fleet.ts are,
+// so a screen that asks on every render does not work them out again. A copy of a state is another
+// state, and gives equal lines.
+test('the problems and the capacity alerts of a state are worked out once and kept', () => {
+  const s = upgrading(running(), TWO)
+  expect(problems(s)).toHaveLength(3)
+  expect(capacityAlerts(s)).toHaveLength(1)
+  expect(problems(s)).toBe(problems(s))
+  expect(capacityAlerts(s)).toBe(capacityAlerts(s))
+
+  const copy = { ...s }
+  expect(problems(copy)).not.toBe(problems(s))
+  expect(problems(copy)).toEqual(problems(s))
+  expect(capacityAlerts(copy)).not.toBe(capacityAlerts(s))
+  expect(capacityAlerts(copy)).toEqual(capacityAlerts(s))
 })
