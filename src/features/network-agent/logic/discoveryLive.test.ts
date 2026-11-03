@@ -10,6 +10,7 @@ import {
 } from './discovery'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
+import { placement } from './machines'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
   setExtraFlowListener, setFlow, setNeverScanText, setSyslog, setTargetsText,
@@ -573,4 +574,118 @@ test('a never-scan list that stays or only grows adds nothing to scan', () => {
   // An entry outside every range is taken off, and nothing was ever excluded by it.
   const outside = liveOver(SAMPLE_TARGETS_TEXT, '172.16.0.0/16')
   expect(liveMonitorAction(setNeverScanText(outside, ''))).toBe('save')
+})
+
+// Where the collectors run across a live edit of step 2 (machines.ts, shareOut). The edit may change
+// how many collectors each machine is meant to take, but a collector whose ranges it leaves alone is
+// not restarted: it stays on its machine, under its key, and its ticks go on.
+
+// The ranges in a collector key (collectorKeys.ts) without its machine: `10.10.0.0/21@nyc-netagent-01`
+// gives `10.10.0.0/21`.
+const rangesOf = (key: string): string => key.slice(0, key.indexOf('@'))
+
+// The keys that `before` saved whose ranges the plan of `after` still has: the collectors the edit
+// left alone.
+function keysKept(before: NetworkAgentState, after: NetworkAgentState): string[] {
+  const planned = new Set(
+    collectorPlan(after).collectors.map(({ ranges }) => ranges.map(({ cidr }) => cidr).join(',')),
+  )
+  return Object.keys(before.golive.collectors).filter((key) => planned.has(rangesOf(key)))
+}
+
+// Ticks the edited state until nothing changes. On every state on the way the kept keys are still
+// saved with all their ticks: no collector moved to another machine or started again.
+function settleKeeping(before: NetworkAgentState, edited: NetworkAgentState): NetworkAgentState {
+  const kept = keysKept(before, settle(edited))
+  let now = edited
+  for (let tick = 0; tick < 500; tick++) {
+    for (const key of kept) expect(now.golive.collectors[key], key).toBe(STARTING_TICKS)
+    const next = advance(now)
+    if (next === now) return now
+    now = next
+  }
+  throw new Error('the demo never settled')
+}
+
+// How many collectors each machine that has joined runs, in the order the machines joined.
+const shape = (s: NetworkAgentState): number[] =>
+  placement(s).machines.filter(({ joined: has }) => has).map(({ collectorIds }) => collectorIds.length)
+
+// The keys a state has saved, in a fixed order.
+const keysOf = (s: NetworkAgentState): string[] => Object.keys(s.golive.collectors).sort()
+
+test.each([
+  ['flow', setFlow],
+  ['syslog', setSyslog],
+] as const)('turning %s off, and on again, restarts no collector', (_kind, set) => {
+  const before = live()
+  expect(shape(before)).toEqual([3, 5, 4])
+
+  // With a listener off the first machine has room for a fourth. It does not take Collector 4 from the
+  // second machine, which runs it: all twelve stay where they are.
+  const off = settleKeeping(before, applyLiveMonitor(set(before, false)))
+  expect(keysKept(before, off)).toHaveLength(12)
+  expect(keysOf(off)).toEqual(keysOf(before))
+  expect(shape(off)).toEqual([3, 5, 4])
+
+  // And with it back on, nothing moves either.
+  const on = settleKeeping(off, applyLiveMonitor(set(off, true)))
+  expect(keysOf(on)).toEqual(keysOf(before))
+  expect(shape(on)).toEqual([3, 5, 4])
+})
+
+test('taking a range out moves no collector whose ranges are unchanged', () => {
+  const before = live()
+  const edited = applyLiveMonitor(setTargetsText(before, '10.10.0.0/16\n10.200.0.0/16'))
+
+  // Twelve collectors become four. Three of the old ones poll the same ranges and stay on the first
+  // machine, which holds them; the fourth took in a block of the range that is gone, so it is another
+  // collector, and it takes the second machine, which is the earliest that is below its share.
+  const after = settleKeeping(before, edited)
+  expect(keysKept(before, after)).toEqual([
+    '10.10.0.0/21@nyc-netagent-01', '10.10.8.0/21@nyc-netagent-01', '10.10.16.0/21@nyc-netagent-01',
+  ])
+  expect(keysOf(after)).toEqual([
+    '10.10.0.0/21@nyc-netagent-01', '10.10.16.0/21@nyc-netagent-01',
+    '10.10.24.0/22@nyc-netagent-02', '10.10.8.0/21@nyc-netagent-01',
+  ])
+})
+
+test('adding a range that holds devices restarts only the collectors whose ranges change', () => {
+  // Three machines and the 10.10 range: four collectors, all running.
+  const before = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
+  expect(keysOf(before)).toHaveLength(4)
+
+  // The scan ends on the sixth tick and the plan grows to twelve. Three collectors poll the ranges
+  // they polled and keep their machines; the fourth takes in a block of the new range, so it is
+  // another collector, and the nine others start.
+  const after = settleKeeping(before, applyLiveMonitor(withRange(before, '10.64.0.0/16')))
+  expect(keysKept(before, after)).toHaveLength(3)
+  expect(keysOf(after)).toHaveLength(12)
+  expect(shape(after)).toEqual([3, 5, 4])
+})
+
+test('after a live edit is applied, the next tick shares the collectors the same way', () => {
+  // The edits that shift how many collectors each machine takes, on one, two and three machines (the
+  // plan needs three, so with fewer some collectors wait), the sample's twelve and the 10.10 range's four.
+  const ranges = [SAMPLE_TARGETS_TEXT, '10.10.0.0/16\n10.200.0.0/16']
+  for (const targets of ranges) {
+    for (const machines of [1, 2, 3, 4]) {
+      const base = settle(joined(liveOver(targets), machines))
+      for (const edit of [
+        (s: NetworkAgentState) => setFlow(s, false),
+        (s: NetworkAgentState) => setSyslog(s, false),
+        (s: NetworkAgentState) => setExtraFlowListener(s, true),
+        (s: NetworkAgentState) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16'),
+      ]) {
+        const edited = applyLiveMonitor(edit(base))
+        // The tick saves the keys of the placement, and then the placement is the same one, as it is
+        // when the collectors have come up.
+        const one = advance(edited)
+        expect(placement(one).machineOf).toEqual(placement(edited).machineOf)
+        expect(placement(one).machines).toEqual(placement(edited).machines)
+        expect(placement(settle(one)).machines).toEqual(placement(edited).machines)
+      }
+    }
+  }
 })
