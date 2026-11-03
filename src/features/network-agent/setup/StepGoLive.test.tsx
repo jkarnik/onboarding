@@ -110,11 +110,13 @@ test('shows the plan', () => {
   expect(notes.map((note) => note.textContent)).toEqual(sizingNotes(getState()))
 
   // The machines: the one that has joined, the two the plan still needs, and the one for failover.
+  // Each card is a region named by its title, which is a heading one level under "Machines".
   expect(screen.getByRole('heading', { level: 3, name: 'Machines' })).toBeInTheDocument()
   for (const name of [
     'nyc-netagent-01', 'Machine 2 · needs 4 vCPU / 8 GB', 'Machine 3 · needs 4 vCPU / 8 GB',
     'Extra machine for failover (recommended)',
   ]) {
+    expect(screen.getByRole('heading', { level: 4, name })).toBeInTheDocument()
     expect(screen.getByRole('region', { name })).toBeInTheDocument()
   }
 

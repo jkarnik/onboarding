@@ -31,8 +31,10 @@ const FAILOVER = 'Extra machine for failover (recommended)'
 const MACHINE_2 = 'Machine 2 · needs 4 vCPU / 8 GB'
 const MACHINE_3 = 'Machine 3 · needs 4 vCPU / 8 GB'
 
-// Each card is a region named by its title, so the titles are the cards on the page, in order.
-const titles = () => screen.getAllByRole('region').map((card) => card.getAttribute('aria-label'))
+// Each card is a region named by its title, and the title is an h4, one level under step 6's
+// "Machines" heading (an h3). So the h4 headings are the cards on the page, in order.
+const titles = () =>
+  screen.getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)
 const card = (title: string) => screen.getByRole('region', { name: title })
 
 // The load bars on the page, in order, by the percent each one is at.
@@ -63,7 +65,7 @@ test('one machine joined', () => {
   for (const [title, collectors] of [[MACHINE_2, '5 collectors'], [MACHINE_3, '4 collectors']]) {
     const needed = card(title)
     expect(needed).toHaveStyle({ borderStyle: 'dashed' })
-    expect(within(needed).getByText(title)).toBeInTheDocument()
+    expect(within(needed).getByRole('heading', { level: 4, name: title })).toBeInTheDocument()
     expect(within(needed).queryByText('4 vCPU / 8 GB')).not.toBeInTheDocument()
     expect(within(needed).getByText(collectors)).toBeInTheDocument()
     expect(within(needed).queryByRole('meter')).not.toBeInTheDocument()
@@ -72,12 +74,31 @@ test('one machine joined', () => {
   // The failover card is dashed too. It says why the machine is recommended, and has no bar.
   const failover = card(FAILOVER)
   expect(failover).toHaveStyle({ borderStyle: 'dashed' })
-  expect(within(failover).getByText(FAILOVER)).toBeInTheDocument()
+  expect(within(failover).getByRole('heading', { level: 4, name: FAILOVER })).toBeInTheDocument()
   expect(within(failover).getByText(FAILOVER_TEXT)).toBeInTheDocument()
   expect(within(failover).queryByRole('meter')).not.toBeInTheDocument()
 
   // The only bar on the page is the first machine's.
   expect(screen.getAllByRole('meter')).toEqual([bar])
+})
+
+// The title names its card by pointing at it, so the card carries no second copy of the words for
+// a screen reader to say again, and moving by heading lands on every machine, the failover one too.
+test('each card is named by its title', () => {
+  discovered()
+  render(<MachineCards />)
+
+  const cards = screen.getAllByRole('region')
+  expect(cards).toHaveLength(4)
+  const ids = cards.map((region) => {
+    const heading = within(region).getByRole('heading', { level: 4 })
+    expect(heading.id).not.toBe('')
+    expect(region).toHaveAttribute('aria-labelledby', heading.id)
+    expect(region).not.toHaveAttribute('aria-label')
+    return heading.id
+  })
+  // Each card has an id of its own to be named by.
+  expect(new Set(ids).size).toBe(4)
 })
 
 test('machines joining', () => {

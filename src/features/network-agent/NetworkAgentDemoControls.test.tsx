@@ -11,6 +11,7 @@ import { MAX_MACHINES, addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
+import { withMachines } from './logic/testStates'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { UnrecognizedList } from './review/UnrecognizedList'
 import type { NetworkAgentState } from './types'
@@ -298,13 +299,6 @@ test.each<[string, string]>([
 // nothing, which is before the first machine has connected and once the demo has the most machines
 // it adds up to.
 const connectedState = connectAgentNow(setupState)
-
-// The same demo with `more` machines joined beside the ones it has.
-function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {
-  let joined = state
-  for (let i = 0; i < more; i++) joined = addMachine(joined)
-  return joined
-}
 
 const machineNames = () => getState().machines.map((machine) => machine.name)
 

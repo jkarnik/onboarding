@@ -38,17 +38,21 @@ function bodyRows() {
 
 const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell')
 
-// The lines of a cell, one for each element in it: a collector with two ranges has two lines in its
-// Ranges cell, and a running one has its first data under its status.
+// The lines of a Ranges cell, one for each range: a collector with two ranges has two lines. The
+// table puts each range on a line of its own, and this reads them that way.
 const linesOf = (cell: HTMLElement) =>
   Array.from(cell.children).map((line) => line.textContent)
 
+// What the Status cell says for a running collector: the word, and under it that its first data
+// arrived. They are two elements, so the text of the cell runs them together with no space.
+const RUNNING = 'RunningFirst data received'
+
 // What a body row shows, cell by cell: the name, the lines of the ranges, the devices, the machine
-// and the lines of the status.
+// and the status. The status is read as the text of its cell, whatever the pill is made of.
 function shown(row: HTMLElement) {
   const [name, ranges, devices, machine, status] = cellsOf(row)
   return [
-    name.textContent, linesOf(ranges), devices.textContent, machine.textContent, linesOf(status),
+    name.textContent, linesOf(ranges), devices.textContent, machine.textContent, status.textContent,
   ]
 }
 
@@ -73,29 +77,29 @@ test("lists the sample's collectors", () => {
   expect(shown(rows[0])).toEqual([
     'Collector 1',
     ['10.10.0.0/21 · part 1 of 2: too big for one collector'],
-    '710', 'nyc-netagent-01', ['Ready'],
+    '710', 'nyc-netagent-01', 'Ready',
   ])
   expect(shown(rows[1])).toEqual([
     'Collector 2',
     ['10.10.8.0/21 · part 2 of 2: too big for one collector'],
-    '710', 'nyc-netagent-01', ['Ready'],
+    '710', 'nyc-netagent-01', 'Ready',
   ])
   expect(shown(rows[2])).toEqual([
-    'Collector 3', ['10.10.16.0/21'], '860', 'nyc-netagent-01', ['Ready'],
+    'Collector 3', ['10.10.16.0/21'], '860', 'nyc-netagent-01', 'Ready',
   ])
 
   // Collector 4 takes two ranges, a line for each. No machine has joined for it, or for the rest.
   expect(shown(rows[3])).toEqual([
-    'Collector 4', ['10.10.24.0/22', '10.64.60.0/24'], '872', '—', ['Waiting for machine'],
+    'Collector 4', ['10.10.24.0/22', '10.64.60.0/24'], '872', '—', 'Waiting for machine',
   ])
   expect(shown(rows[4])).toEqual([
-    'Collector 5', ['10.64.0.0/22'], '868', '—', ['Waiting for machine'],
+    'Collector 5', ['10.64.0.0/22'], '868', '—', 'Waiting for machine',
   ])
   for (const row of rows.slice(3)) {
-    expect(shown(row).slice(3)).toEqual(['—', ['Waiting for machine']])
+    expect(shown(row).slice(3)).toEqual(['—', 'Waiting for machine'])
   }
   expect(shown(rows[11])).toEqual([
-    'Collector 12', ['10.64.28.0/22'], '824', '—', ['Waiting for machine'],
+    'Collector 12', ['10.64.28.0/22'], '824', '—', 'Waiting for machine',
   ])
 })
 
@@ -106,7 +110,7 @@ test('running collectors say first data arrived', () => {
   // Monitoring starts: the three collectors that have a machine come up, and have sent nothing yet.
   act(() => updateState(startMonitoring))
   const starting = bodyRows().slice(0, 3)
-  for (const row of starting) expect(shown(row)[4]).toEqual(['Starting'])
+  for (const row of starting) expect(shown(row)[4]).toBe('Starting')
   expect(screen.queryByText('First data received')).not.toBeInTheDocument()
   expect(within(starting[0]).getByText('Starting')).toHaveStyle({ color: 'var(--muted)' })
 
@@ -115,14 +119,14 @@ test('running collectors say first data arrived', () => {
   tick(STARTING_TICKS)
   const rows = bodyRows()
   for (const row of rows.slice(0, 3)) {
-    expect(shown(row)[4]).toEqual(['Running', 'First data received'])
+    expect(shown(row)[4]).toBe(RUNNING)
     expect(within(row).getByText('Running')).toHaveStyle({ color: 'var(--green)' })
     expect(within(row).getByText('First data received')).toHaveStyle({ color: 'var(--muted)' })
   }
 
   // The collectors still waiting for a machine have not started, and have no data to report.
   for (const row of rows.slice(3)) {
-    expect(shown(row).slice(3)).toEqual(['—', ['Waiting for machine']])
+    expect(shown(row).slice(3)).toEqual(['—', 'Waiting for machine'])
   }
   expect(screen.getAllByText('First data received')).toHaveLength(3)
 })
@@ -130,19 +134,19 @@ test('running collectors say first data arrived', () => {
 test('follows the state', () => {
   discovered()
   render(<CollectorTable />)
-  expect(shown(bodyRows()[4]).slice(3)).toEqual(['—', ['Waiting for machine']])
+  expect(shown(bodyRows()[4]).slice(3)).toEqual(['—', 'Waiting for machine'])
 
   // A second machine joins while the table is on the page. It takes collectors 4 to 8, which are
   // ready to start, and collector 9 is still waiting.
   act(() => updateState(addMachine))
   const rows = bodyRows()
   expect(rows).toHaveLength(12)
-  expect(shown(rows[4]).slice(3)).toEqual(['nyc-netagent-02', ['Ready']])
+  expect(shown(rows[4]).slice(3)).toEqual(['nyc-netagent-02', 'Ready'])
   for (const row of rows.slice(3, 8)) {
-    expect(shown(row).slice(3)).toEqual(['nyc-netagent-02', ['Ready']])
+    expect(shown(row).slice(3)).toEqual(['nyc-netagent-02', 'Ready'])
   }
-  expect(shown(rows[8]).slice(3)).toEqual(['—', ['Waiting for machine']])
-  expect(shown(rows[0]).slice(3)).toEqual(['nyc-netagent-01', ['Ready']])
+  expect(shown(rows[8]).slice(3)).toEqual(['—', 'Waiting for machine'])
+  expect(shown(rows[0]).slice(3)).toEqual(['nyc-netagent-01', 'Ready'])
 })
 
 test('collectors on a machine that joins later start on their own', () => {
@@ -156,16 +160,16 @@ test('collectors on a machine that joins later start on their own', () => {
   act(() => updateState(addMachine))
   let rows = bodyRows()
   for (const row of rows.slice(3, 8)) {
-    expect(shown(row).slice(3)).toEqual(['nyc-netagent-02', ['Starting']])
+    expect(shown(row).slice(3)).toEqual(['nyc-netagent-02', 'Starting'])
   }
-  expect(shown(rows[0])[4]).toEqual(['Running', 'First data received'])
+  expect(shown(rows[0])[4]).toBe(RUNNING)
 
   tick(STARTING_TICKS)
   rows = bodyRows()
   for (const row of rows.slice(3, 8)) {
-    expect(shown(row)[4]).toEqual(['Running', 'First data received'])
+    expect(shown(row)[4]).toBe(RUNNING)
   }
-  expect(shown(rows[8])[4]).toEqual(['Waiting for machine'])
+  expect(shown(rows[8])[4]).toBe('Waiting for machine')
 })
 
 test('follows the polling interval of step 4', () => {

@@ -14,6 +14,7 @@ import {
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
+import { withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -21,13 +22,6 @@ const sampleReady = (): NetworkAgentState =>
 
 // The same demo with discovery run to the end, so all 9,870 devices are found, in 12 collectors.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
-
-// The same demo with `more` machines joined beside the ones it has.
-function withMachines(s: NetworkAgentState, more: number): NetworkAgentState {
-  let joined = s
-  for (let i = 0; i < more; i++) joined = addMachine(joined)
-  return joined
-}
 
 // The ids of collectors `first` to `last`, the way a machine lists what it holds.
 const ids = (first: number, last: number): string[] =>

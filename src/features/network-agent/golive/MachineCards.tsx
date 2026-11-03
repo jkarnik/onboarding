@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react'
+import { useId } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { placement } from '../logic/machines'
 import type { MachinePlan } from '../logic/machines'
@@ -31,7 +32,8 @@ const CARD: CSSProperties = {
 // no fill.
 const NOT_THERE: CSSProperties = { background: 'transparent', borderStyle: 'dashed' }
 
-const TITLE: CSSProperties = { fontSize: 14, fontWeight: 600 }
+// A heading comes with margins of its own in the browser, and the card wants none.
+const TITLE: CSSProperties = { margin: 0, fontSize: 14, fontWeight: 600 }
 
 // What the machine runs.
 const RUNS: CSSProperties = { marginTop: 6, fontSize: 13 }
@@ -76,19 +78,31 @@ function LoadBar({ percent }: { percent: number }) {
   )
 }
 
+// A card: a region named by its title. The title is an h4, one level under step 6's "Machines"
+// heading (an h3), so moving by heading lands on every machine. The region is named by pointing at
+// that heading, so the words are on the page once and a screen reader says them once. A card for
+// something that is not there yet is dashed.
+function Card({ title, dashed, children }: { title: string; dashed: boolean; children: ReactNode }) {
+  const titleId = useId()
+  return (
+    <section aria-labelledby={titleId} style={dashed ? { ...CARD, ...NOT_THERE } : CARD}>
+      <h4 id={titleId} style={TITLE}>{title}</h4>
+      {children}
+    </section>
+  )
+}
+
 // One machine of the plan. One that has joined shows its size and a bar for its planned load. One
 // the customer still has to add is dashed and has no bar, and its title already says the size it
 // needs, so the size is not said again. What the machine runs comes from the caller, which has the
 // saved demo that the words for it are worked out from.
 function MachineCard({ machine, runs }: { machine: Readonly<MachinePlan>; runs: string }) {
-  const title = machineTitle(machine)
   return (
-    <section aria-label={title} style={machine.joined ? CARD : { ...CARD, ...NOT_THERE }}>
-      <div style={TITLE}>{title}</div>
+    <Card title={machineTitle(machine)} dashed={!machine.joined}>
       {machine.joined && <div style={QUIET}>{machineSizeText(machine)}</div>}
       <div style={RUNS}>{runs}</div>
       {machine.joined && <LoadBar percent={machine.loadPercent} />}
-    </section>
+    </Card>
   )
 }
 
@@ -96,10 +110,9 @@ function MachineCard({ machine, runs }: { machine: Readonly<MachinePlan>; runs: 
 // yet, so it is dashed and has no bar.
 function FailoverCard() {
   return (
-    <section aria-label={FAILOVER_TITLE} style={{ ...CARD, ...NOT_THERE }}>
-      <div style={TITLE}>{FAILOVER_TITLE}</div>
+    <Card title={FAILOVER_TITLE} dashed>
       <p style={QUIET}>{FAILOVER_TEXT}</p>
-    </section>
+    </Card>
   )
 }
 

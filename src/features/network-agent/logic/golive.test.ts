@@ -16,6 +16,7 @@ import { collectorPlan } from './plan'
 import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -39,13 +40,6 @@ function settle(s: NetworkAgentState): NetworkAgentState {
 
 // The sample with discovery done, one machine joined and nothing else left to tick.
 const settled = (): NetworkAgentState => settle(discovered())
-
-// `more` machines joined beside the ones the state has.
-function withMachines(s: NetworkAgentState, more: number): NetworkAgentState {
-  let joined = s
-  for (let i = 0; i < more; i++) joined = addMachine(joined)
-  return joined
-}
 
 // `count` ticks of the whole demo.
 function tick(s: NetworkAgentState, count: number): NetworkAgentState {

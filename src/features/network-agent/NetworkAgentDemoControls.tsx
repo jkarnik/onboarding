@@ -16,9 +16,8 @@ function mergeNextDraftPr(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The Network Agent's section of the shared Demo controls panel: one ghost button per jump
-// ahead or event to simulate, stacked in a column. They connect the agent, fill in step 2, skip
-// discovery to its end, merge a draft profile's pull request, and add a machine for step 6 to
-// place collectors on. Later phases add their buttons below the existing ones.
+// ahead or event to simulate, stacked in a column. Later phases add their buttons below the
+// existing ones.
 //
 // Each button runs one reducer and is disabled while that reducer would change nothing. A reducer
 // with nothing to do returns the very same state (the store relies on that to skip a write), so
