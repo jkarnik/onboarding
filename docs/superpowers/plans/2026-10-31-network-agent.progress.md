@@ -20,12 +20,12 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | done (T1–T4 + fix wave in a worktree, merged at 720314b; main-side fixes 9a6e890..b9d90a0; Task 5 1ee5740; checked in the app) | 1ee5740 |
 | 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | done (7 tasks + fix wave 8a1cfca..ed9f73f, re-reviews clean); merged into main at 59d3699 and 4a0fadb; step 6 re-checked in the app | ed9f73f |
 | 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | done (4 tasks + fix wave 39f2bdf, c073137; re-review clean; checked in the app) | c073137 |
-| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | built (5 tasks, task reviews clean); merged into main at af1506c; phase-end reviews running, then the fix wave | 6884f49 |
+| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | done: 5 tasks + a 5-fix wave (sticky two-pass placement, upgrade sentences, UPGRADE_TICKS 10, a joining machine is up to date), re-review clean; merged into main at 7fe1d62 | 7fe1d62 |
 | 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | done (4 tasks + fix wave in a worktree, re-review clean); merged into main at ea8fbb4 | ffc4d17 |
-| 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | building on main: T5 done (df97461); T1 running; T2–T4, T6 next | df97461 |
-| 09 | Step 8 Recover: failed machines, replacement, history, Support | `2026-10-31-network-agent-09-recover.md` | building in worktree `onboarding-network-management` (branch `network-agent-recover`): T1, T4 done (f865b4d, e79622c + cc34968); main merged in (8bbb9f6); T2 running; T5–T7 wait for 08c | cc34968 |
+| 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | built (6 tasks), phase-end reviews done, fix 1 done (348273a); fix 2 (banner during the roll) running in the golive worktree, fix 3 (small screen fixes) next | 348273a |
+| 09 | Step 8 Recover: failed machines, replacement, history, Support | `2026-10-31-network-agent-09-recover.md` | built (7 tasks) in worktree `onboarding-network-management`; phase-end reviews done; fix wave running: fix 1 done (89024c7, saved history + replacements), fix 2 (the history only grows once live) running; fixes 3–6 next, then merge | 89024c7 |
 | 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
-| 10b | Editing the setup later: summary, live step 2, versions | `2026-10-31-network-agent-10b-edit-setup.md` | planned (328c133); after 08c and 09 | — |
+| 10b | Editing the setup later: summary, live step 2, versions | `2026-10-31-network-agent-10b-edit-setup.md` | building on main: T1 done (1ac7d04 + fix round a65feb2), re-review running; T2 next; T3–T5 after 09 merges | a65feb2 |
 | 11a | Network management: module + Tagging rules | `2026-10-31-network-agent-11a-network-management-tagging.md` | done, merged (6bc10fe) | e8562b5 |
 | 11b | Network management: Sites & topology | `2026-10-31-network-agent-11b-sites-topology.md` | done, merged (e849646) | e9841d6 |
 | 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` | done, merged (7e14c15) | 060a0e4 |
@@ -138,3 +138,8 @@ Ledgers: `.superpowers/sdd/<plan>/progress.md` in each checkout; deferred items:
   07–09); a profile with a non-60 s interval counts as Customized (spec §4).
 - The editor re-applies "Hide deprecated" and the search after a redraw (the selector dropped them —
   one of the spec's rules to keep); custom metrics = metrics the start doesn't collect.
+
+**2026-11-03, later:** 08a merged into main at 7fe1d62 (138 files / 2,703 tests). The setup history
+becomes a saved log that only grows once live (09 ruling, from its final review: the spec's "each
+saved change adds a version"). Two agents stopped on the account's daily usage limit and were
+restarted.
