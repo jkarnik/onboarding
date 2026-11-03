@@ -3,9 +3,11 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
+import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { setReviewDeferred } from '../logic/devices'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
 import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running } from '../logic/testStates'
@@ -298,12 +300,14 @@ test('the listeners are a section of their own, with a figure for each one that 
   expect(within(section).getByText('Syslog · 240 messages/s')).toBeInTheDocument()
 })
 
-test('the sections come in order: machines, collectors, listeners, then the schedule', () => {
+test('the sections come in order: machines, collectors, listeners, the schedule, then the saved setup', () => {
   updateState(() => running())
   renderOverview()
 
   const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-  expect(headings).toEqual(['Machines', 'Collectors', 'Listeners', 'Discovery schedule'])
+  expect(headings).toEqual([
+    'Machines', 'Collectors', 'Listeners', 'Discovery schedule', 'Saved setup',
+  ])
 })
 
 // True when `later` comes after `earlier` on the page.
@@ -405,4 +409,149 @@ test('a fleet with room to spare and no discovery waiting shows neither alert', 
   expect(screen.queryByText(/planned load/)).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
+})
+
+// A machine that stopped responding (step 8), one tick after it fails, which drops the collectors saved
+// under its name, as a tick does in the app. In the presenter's three machines the second has no room
+// to spare on the others, and in four the others have room for its collectors.
+const failedTwo = (machines: number) => advance(failMachine(running(machines), 'nyc-netagent-02'))
+
+const WAITING = 'Waiting for the new machine…'
+const RESTORED =
+  'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
+
+test('offline: the row reads Offline, and Replace machine opens the box with the command', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  const { container } = renderOverview()
+
+  expect(machineRowsShown().map(([name, status]) => `${name}: ${status}`)).toEqual([
+    'nyc-netagent-01: Online', 'nyc-netagent-02: Offline', 'nyc-netagent-03: Online',
+  ])
+  // No room on the others, so there is no banner, and the problems say how many collectors wait.
+  expect(screen.getByText('nyc-netagent-02 is offline; 4 collectors are waiting.')).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+  expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.getByText(WAITING)).toBeInTheDocument()
+  expect(screen.getByText(/Nothing needs re-entering\.$/)).toBeInTheDocument()
+})
+
+test('restored: after the wait the box is gone, the row is Online and the page says where it was restored from', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  renderOverview()
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+  expect(machineRowsShown().map(([, status]) => status)).toEqual(['Online', 'Online', 'Online'])
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
+  // The collectors are back, so none waits any more.
+  expect(screen.queryByText(/is offline/)).not.toBeInTheDocument()
+  expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
+})
+
+// "Replace machine" is a button that goes when it is pressed, and its box opens above the tables, so the
+// focus goes to the box and not to the page, and the line that follows the join takes it after that.
+test('Replace machine keeps the focus: the box takes it, and so does the restored line after it', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  renderOverview()
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  expect(screen.getByText(/^Replacing nyc-netagent-02\./)).toHaveFocus()
+  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(screen.getByText('The command has a new token; the old one no longer works.')).toBeInTheDocument()
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(RESTORED)).toHaveFocus()
+})
+
+test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
+  updateState(() => advance(failMachine(setReviewDeferred(offerUpgrade(running(4)), true), 'nyc-netagent-02')))
+  renderOverview()
+
+  // The upgrade banner is a status too, and a status has no name to find it by, so the recovery panel's
+  // is the one that holds the words about the failure.
+  const banner = screen
+    .getByText(/^nyc-netagent-02 stopped responding\./)
+    .closest('[role="status"]') as HTMLElement
+  expect(banner).toHaveTextContent('nyc-netagent-02 stopped responding. Its 3 collectors moved to')
+  expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
+  expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
+  expect(follows(banner, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(banner, screen.getByText(REMINDER))).toBe(true)
+  expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+const SAVED_INTRO =
+  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
+  'exclusion rules, profiles, the deployment plan and the discovery schedule.'
+
+// The saved setup's section, found by its heading, and the versions it lists as their text.
+const savedSetup = () =>
+  screen.getByRole('heading', { level: 2, name: 'Saved setup' }).closest('section') as HTMLElement
+const savedVersions = () =>
+  within(within(savedSetup()).getByRole('list', { name: 'Saved setup versions' }))
+    .getAllByRole('listitem')
+    .map((line) => line.textContent)
+const supportSwitch = () =>
+  within(savedSetup()).getByRole('checkbox', { name: 'Share with New Relic Support' })
+
+test('the saved setup is the last section: what is saved, the versions newest first, the Support switch', () => {
+  updateState(() => running())
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Saved setup' })
+  expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' }), heading)).toBe(true)
+  expect(within(savedSetup()).getByText(SAVED_INTRO)).toBeInTheDocument()
+  expect(savedVersions()).toEqual([
+    'Version 6 · nyc-netagent-03 joined · 2 days ago',
+    'Version 5 · nyc-netagent-02 joined · 3 days ago',
+    'Version 4 · Started monitoring · 4 days ago',
+    'Version 3 · Discovered 9,870 devices · 5 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 6 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 7 days ago',
+  ])
+  expect(supportSwitch()).not.toBeChecked()
+  expect(
+    within(savedSetup()).getByText('Gives New Relic Support read-only access to your saved setup.'),
+  ).toBeInTheDocument()
+})
+
+test('the Support switch on the page is saved when it is pressed', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(supportSwitch())
+
+  expect(supportSwitch()).toBeChecked()
+  expect(getState().recovery.shareWithSupport).toBe(true)
+})
+
+test('after a replacement, the version the page restored from is in the saved setup, below the replacement', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  renderOverview()
+  expect(savedVersions()[0]).toBe('Version 6 · nyc-netagent-03 joined · 2 days ago')
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  expect(savedVersions().slice(0, 2)).toEqual([
+    'Version 7 · Replaced nyc-netagent-02 · today',
+    'Version 6 · nyc-netagent-03 joined · 2 days ago',
+  ])
 })

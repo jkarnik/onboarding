@@ -14,6 +14,8 @@ import { CollectorsTable } from './CollectorsTable'
 import { Listeners } from './Listeners'
 import { MachinesTable } from './MachinesTable'
 import { ProblemList } from './ProblemList'
+import { RecoveryPanel } from './RecoveryPanel'
+import { SavedSetup } from './SavedSetup'
 import { ScheduledAlert } from './ScheduledAlert'
 import { UpgradeBanner } from './UpgradeBanner'
 
@@ -72,13 +74,15 @@ function Reminder() {
   )
 }
 
-// The alerts, one bordered row (AlertRow) each, in this order: the problems, the capacity alerts, the
-// upgrade banner, the scheduled-discovery alert and the reminder. A kind with nothing to say adds no
-// row, so a fleet with nothing to warn about shows no alerts at all. The upgrade banner hands the focus
-// to `focusGoesTo` when it goes with the focus on it.
+// The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
+// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
+// scheduled-discovery alert and the reminder. A kind with nothing to say adds no row, so a fleet with
+// nothing to warn about shows no alerts at all. The upgrade banner hands the focus to `focusGoesTo`
+// when it goes with the focus on it.
 function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   return (
     <div>
+      <RecoveryPanel />
       <ProblemList />
       <CapacityAlerts />
       <UpgradeBanner focusGoesTo={focusGoesTo} />
@@ -116,8 +120,9 @@ function SchedulePicker() {
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading with
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
 // there is nothing to say), the alerts, then a section each for the machines, the collectors, the
-// listeners and, last, the discovery schedule. The heading of the machines takes the focus when the
-// upgrade banner goes with the focus on it, which is when the roll that the banner followed ends.
+// listeners, the discovery schedule and, last, the saved setup. The heading of the machines takes
+// the focus when the upgrade banner goes with the focus on it, which is when the roll that the banner
+// followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   const machinesHeading = useRef<HTMLHeadingElement>(null)
@@ -137,6 +142,9 @@ export function FleetOverview() {
       </Section>
       <Section title="Discovery schedule">
         <SchedulePicker />
+      </Section>
+      <Section title="Saved setup">
+        <SavedSetup />
       </Section>
     </div>
   )

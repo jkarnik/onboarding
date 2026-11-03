@@ -260,6 +260,48 @@ export interface UpgradeState {
   done: string[]
 }
 
+// What is saved about recovering from a machine that has failed, and nothing else about it: whether a
+// machine shows Offline, where its collectors went and what the banner says are all worked out from
+// this and from the plan. Machines are named as they are in `machines`. `failed` holds the names of
+// the machines that have stopped responding, each once, in the order they failed. A name leaves the
+// list when its replacement joins. `replacing` is the replacement that is waiting to join, or null
+// when there is none. Its `name` is the failed machine it takes the place of, its `token` is the one
+// in the install command the customer runs on the new machine (always REPLACEMENT_TOKEN in
+// logic/recovery.ts), and its `ticks` is how long it has waited, from 0 up to REPLACE_WAIT_TICKS - 1,
+// because at REPLACE_WAIT_TICKS the machine joins and `replacing` is null again. `shareWithSupport`
+// is whether "Share with New Relic Support" is on, which gives Support read-only access to the saved
+// setup. It is off until the customer turns it on. `restored` is the last replacement that joined: the
+// `version` of the saved setup it was restored from, a whole number from 1 up, and the `machine` it
+// replaced, named as in `machines`. It is null before any replacement, and again from the next failure,
+// because the message about it lasts until then. `replaced` holds the machines replaced so far, oldest
+// first, a name for each time its machine was replaced, so a machine replaced twice is listed twice.
+// A name that is not a joined machine is not removed from the save, and the logic ignores it.
+export interface RecoveryState {
+  failed: string[]
+  replacing: { name: string; token: string; ticks: number } | null
+  shareWithSupport: boolean
+  restored: { version: number; machine: string } | null
+  replaced: string[]
+}
+
+// One version of the saved setup, as the history keeps it. `step` is the step of the journey that
+// made it (`excluded`, for example), and `key` is the item within that step: a rule's id, a profile's
+// id, a machine's name, or the step's own id when the step has one item. `what` is the text of the
+// version, and `today` is whether it was saved today.
+export interface SavedVersion {
+  step: string
+  key: string
+  what: string
+  today: boolean
+}
+
+// What is saved about the setup history, and nothing else about it: the versions of the saved setup,
+// oldest first. Versions are only ever added, so one keeps its place and its text for good, and a
+// Reset empties the list with the rest of the state.
+export interface HistoryState {
+  versions: SavedVersion[]
+}
+
 export interface NetworkAgentState {
   status: AgentStatus
   currentStep: SetupStepKey
@@ -273,4 +315,6 @@ export interface NetworkAgentState {
   golive: GoLiveState
   upgrade: UpgradeState
   scheduled: ScheduledState
+  recovery: RecoveryState
+  history: HistoryState
 }

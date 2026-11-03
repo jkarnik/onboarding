@@ -8,7 +8,7 @@ import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } fro
 import { connectAgentNow } from './install'
 import {
   COLLECTOR_SIZE, MAX_MACHINES, NEW_MACHINE_SIZE, addMachine, collectorsHeld, isMachineAvailable,
-  listenerSize, placement, plannedLoadsWith,
+  isMachineFailed, listenerSize, movedFrom, placement, plannedLoadsWith, uncoveredFailures,
 } from './machines'
 import type { Placement } from './machines'
 import {
@@ -16,7 +16,7 @@ import {
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
-import { upgrading, withMachines } from './testStates'
+import { joined, liveOver, upgrading, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -40,6 +40,13 @@ const NO_LISTENERS = { vcpu: 0, memoryGb: 0 }
 const upgraded = (s: NetworkAgentState, name: string): NetworkAgentState => ({
   ...s,
   upgrade: { ...s.upgrade, current: null, ticks: 0, done: [...s.upgrade.done, name] },
+})
+
+// The same demo with these machines having stopped responding, in the order given: the machines of
+// recovery.failed, as the Demo's "Fail a machine" leaves them.
+const failedAt = (s: NetworkAgentState, ...names: string[]): NetworkAgentState => ({
+  ...s,
+  recovery: { ...s.recovery, failed: names },
 })
 
 // The devices on these collectors of the plan.
@@ -945,6 +952,143 @@ test('the placement of a state is worked out once', () => {
   expect(placement(s)).toBe(placement(s))
   // A state with another machine is another state, with a placement of its own.
   expect(placement(addMachine(s))).not.toBe(placement(s))
+})
+
+test('a machine that has stopped responding is not available, until it is replaced', () => {
+  const three = withMachines(discovered(), 2)
+  const names = three.machines.map(({ name }) => name)
+  expect(names.map((name) => isMachineFailed(three, name))).toEqual([false, false, false])
+
+  // The failed ones can't run collectors, one or two of them.
+  const second = failedAt(three, 'nyc-netagent-02')
+  expect(names.map((name) => isMachineFailed(second, name))).toEqual([false, true, false])
+  expect(names.map((name) => isMachineAvailable(second, name))).toEqual([true, false, true])
+  const both = failedAt(three, 'nyc-netagent-02', 'nyc-netagent-03')
+  expect(names.map((name) => isMachineAvailable(both, name))).toEqual([true, false, false])
+
+  // A machine that fails while it upgrades is still unavailable when its upgrade is over. Only
+  // leaving `failed`, which is what its replacement does, makes it available again.
+  const during = failedAt(upgrading(three, 'nyc-netagent-01'), 'nyc-netagent-01')
+  const over = upgraded(during, 'nyc-netagent-01')
+  expect(isMachineAvailable(during, 'nyc-netagent-01')).toBe(false)
+  expect(isMachineAvailable(over, 'nyc-netagent-01')).toBe(false)
+  expect(isMachineAvailable(failedAt(over), 'nyc-netagent-01')).toBe(true)
+})
+
+test("a failed machine's collectors move as an upgrading machine's do", () => {
+  const three = withMachines(discovered(), 2)
+  const failed = placement(failedAt(three, 'nyc-netagent-02'))
+  expect(failed).toEqual(placement(upgrading(three, 'nyc-netagent-02')))
+  // Collector 4 runs on the third machine, and Collectors 5 to 8 find no room and wait.
+  expect(failed.machineOf['collector-4']).toBe('nyc-netagent-03')
+  expect(ids(5, 8).map((id) => failed.machineOf[id])).toEqual([null, null, null, null])
+  // The machines of the plan are as they were: the failed one is still one that has joined.
+  expect(failed.machines).toEqual(placement(three).machines)
+})
+
+test.each([0, 1, 2, 3, 8])(
+  'with %s more machines, whichever one fails, its collectors go where an upgrade would send them',
+  (more) => {
+    const s = withMachines(discovered(), more)
+    for (const { name } of s.machines) {
+      expect(placement(failedAt(s, name))).toEqual(placement(upgrading(s, name)))
+    }
+  },
+)
+
+test('a failed name that is no machine moves nothing', () => {
+  // A name left in the save that no joined machine has: the logic ignores it.
+  const three = withMachines(discovered(), 2)
+  const p = placement(failedAt(three, 'nyc-netagent-07'))
+  expect(p.moved).toEqual({})
+  expect(p).toEqual(placement(three))
+})
+
+test('two failed machines: nothing runs on either, and what finds no room waits', () => {
+  // Four machines share the collectors 3 / 3 / 3 / 3. The first is full, so only the fourth has
+  // room, for two of the six collectors of the second and the third: Collectors 4 and 5, in the
+  // order of the plan. The other four wait.
+  const four = withMachines(discovered(), 3)
+  const p = placement(failedAt(four, 'nyc-netagent-02', 'nyc-netagent-03'))
+  expect(p.moved).toEqual({
+    'collector-4': { from: 'nyc-netagent-02', to: 'nyc-netagent-04' },
+    'collector-5': { from: 'nyc-netagent-02', to: 'nyc-netagent-04' },
+    'collector-6': { from: 'nyc-netagent-02', to: null },
+    'collector-7': { from: 'nyc-netagent-03', to: null },
+    'collector-8': { from: 'nyc-netagent-03', to: null },
+    'collector-9': { from: 'nyc-netagent-03', to: null },
+  })
+  const running = Object.values(p.machineOf)
+  expect(running).not.toContain('nyc-netagent-02')
+  expect(running).not.toContain('nyc-netagent-03')
+  expect(running.filter((machine) => machine === 'nyc-netagent-04')).toHaveLength(5)
+})
+
+test('where the collectors of a machine went: one entry for each, in the order of the plan', () => {
+  const three = withMachines(discovered(), 2)
+  // Collector 4 runs on the third machine, and Collectors 5 to 8 wait.
+  const went = ['nyc-netagent-03', null, null, null, null]
+  expect(movedFrom(failedAt(three, 'nyc-netagent-02'), 'nyc-netagent-02')).toEqual(went)
+  // It is the same for a machine that is upgrading, because it is the same move.
+  expect(movedFrom(upgrading(three, 'nyc-netagent-02'), 'nyc-netagent-02')).toEqual(went)
+  // A machine that can run collectors has none that moved, and neither has a name no machine has.
+  expect(movedFrom(failedAt(three, 'nyc-netagent-02'), 'nyc-netagent-01')).toEqual([])
+  expect(movedFrom(three, 'nyc-netagent-02')).toEqual([])
+  expect(movedFrom(failedAt(three, 'nyc-netagent-07'), 'nyc-netagent-07')).toEqual([])
+})
+
+// An uncovered failure is a failed machine with at least one collector that no other machine could
+// take, so it waits.
+test('uncoveredFailures: none while no machine has failed', () => {
+  expect(uncoveredFailures(discovered())).toEqual([])
+  expect(uncoveredFailures(withMachines(discovered(), 2))).toEqual([])
+})
+
+// Four machines share the collectors 3 / 3 / 3 / 3, and the third and the fourth hold five each, so
+// the three collectors of the second find room.
+test('uncoveredFailures: none for a failure whose collectors all found room', () => {
+  const failed = failedAt(withMachines(discovered(), 3), 'nyc-netagent-02')
+  expect(movedFrom(failed, 'nyc-netagent-02')).toEqual(Array(3).fill(expect.any(String)))
+  expect(uncoveredFailures(failed)).toEqual([])
+})
+
+// Three machines hold 3 / 5 / 4: one of the second's five finds room on the third, four wait. A
+// machine that upgrades has collectors that wait too, but it has not failed.
+test('uncoveredFailures: the name of a failed machine whose collectors wait', () => {
+  const three = withMachines(discovered(), 2)
+  expect(uncoveredFailures(failedAt(three, 'nyc-netagent-02'))).toEqual(['nyc-netagent-02'])
+  expect(movedFrom(upgrading(three, 'nyc-netagent-02'), 'nyc-netagent-02')).toContain(null)
+  expect(uncoveredFailures(upgrading(three, 'nyc-netagent-02'))).toEqual([])
+})
+
+// Collectors move in the order of the plan, so the first machine's three find room and only two of
+// the second's three do: the failure of the first is covered, and the second's is not.
+test('uncoveredFailures: a covered failure is left out beside one that is not', () => {
+  const four = withMachines(discovered(), 3)
+  expect(uncoveredFailures(failedAt(four, 'nyc-netagent-01', 'nyc-netagent-02'))).toEqual([
+    'nyc-netagent-02',
+  ])
+})
+
+// Only the fourth machine has room, for two of the six collectors of the second and the third, so
+// both failures are uncovered. They come in the order of `recovery.failed`, whatever order the
+// machines joined in.
+test('uncoveredFailures: in the order the machines failed', () => {
+  const four = withMachines(discovered(), 3)
+  expect(uncoveredFailures(failedAt(four, 'nyc-netagent-02', 'nyc-netagent-03'))).toEqual([
+    'nyc-netagent-02', 'nyc-netagent-03',
+  ])
+  expect(uncoveredFailures(failedAt(four, 'nyc-netagent-03', 'nyc-netagent-02'))).toEqual([
+    'nyc-netagent-03', 'nyc-netagent-02',
+  ])
+})
+
+// A failed machine with no collector to send has none that wait, and neither has a name no machine
+// has. A narrow scan is one collector on the first machine, and the second is the spare.
+test('uncoveredFailures: a failed machine with no collector to move is not among them', () => {
+  const narrow = joined(liveOver('10.64.0.0/22'), 2)
+  expect(uncoveredFailures(failedAt(narrow, 'nyc-netagent-02'))).toEqual([])
+  expect(uncoveredFailures(failedAt(withMachines(discovered(), 2), 'nyc-netagent-07'))).toEqual([])
 })
 
 test('addMachine joins the next machine of the demo', () => {

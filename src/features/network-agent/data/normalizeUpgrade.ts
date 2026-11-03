@@ -1,25 +1,9 @@
 import { UPGRADE_TICKS } from '../logic/upgrade'
 import type { UpgradeState } from '../types'
-import { booleanOr, isRecord, tickCountOr } from './normalizeHelpers'
+import { booleanOr, isName, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
 
 // The upgrade part of the saved state: whether the new version has been offered, and how far the
 // rolling upgrade of the machines has come. The rules every normalizer follows are in normalize.ts.
-
-// What a machine's name has to be: text that is not empty. Only that is checked, not whether a joined
-// machine has the name. Machines join and the plan changes under a save, so the logic skips a name
-// it does not know when its turn comes, and a save keeps the names it was given.
-function isName(v: unknown): v is string {
-  return typeof v === 'string' && v !== ''
-}
-
-// The names a saved list stands for. Each entry is checked on its own, so one that is damaged is left
-// out and the others are kept, in their order: anything that is not a name. A name that is listed
-// twice is kept once, where it first is. `initial` is returned when what was saved is not a list, so
-// there is nothing to repair it from.
-function namesOr(saved: unknown, initial: string[]): string[] {
-  if (!Array.isArray(saved)) return initial
-  return [...new Set(saved.filter(isName))]
-}
 
 // The five fields are repaired on their own, and then made to agree with one another, so what comes
 // back is valid and loads again as it is.

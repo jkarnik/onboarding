@@ -3,9 +3,11 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { addMachine } from '../logic/machines'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from '../logic/upgrade'
+import type { NetworkAgentState } from '../types'
 import { MachinesTable } from './MachinesTable'
 
 beforeEach(() => localStorage.clear())
@@ -22,7 +24,7 @@ function bodyRows() {
 }
 
 // What a row says, cell by cell, as text: the machine, its status, version, CPU, memory, disk,
-// network in / out, collectors and the upgrade cell. A button in the upgrade cell reads as its label.
+// network in / out, collectors and the action cell. A button in the action cell reads as its label.
 const cellsOf = (row: HTMLElement) =>
   within(row).getAllByRole('cell').map((cell) => cell.textContent)
 
@@ -33,7 +35,7 @@ function rowOf(name: string) {
   return row
 }
 
-// One column of the table, top to bottom: 1 is Status, 2 is Version and 8 is the upgrade cell.
+// One column of the table, top to bottom: 1 is Status, 2 is Version and 8 is the action cell.
 const columnOf = (column: number) => bodyRows().map((row) => cellsOf(row)[column])
 
 // `count` ticks of the demo, with the table on the page.
@@ -52,7 +54,7 @@ test('lists the machines with their numbers, in the order they joined', () => {
   const headers = within(machinesTable()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual([
     'Machine', 'Status', 'Version', 'CPU', 'Memory', 'Disk', 'Network in / out', 'Collectors',
-    'Upgrade',
+    'Action',
   ])
   // The first machine runs the listeners too, so it holds 3 of the 12 collectors and the others 5
   // and 4. No new version is on offer, so every machine is up to date.
@@ -61,6 +63,36 @@ test('lists the machines with their numbers, in the order they joined', () => {
     [TWO, 'Online', '2.4.0', '75%', '84%', '28%', '3.4 MB/s / 0.5 MB/s', '5', 'Up to date'],
     [THREE, 'Online', '2.4.0', '60%', '68%', '26%', '2.6 MB/s / 0.4 MB/s', '4', 'Up to date'],
   ])
+})
+
+// The last column holds "Upgrade" for a machine that is online and "Replace machine" for one that has
+// stopped responding, so it is headed by what both are: an action.
+test('the last column is headed Action, and holds both Upgrade and Replace machine', () => {
+  updateState(() => failMachine(offered(), TWO))
+  render(<MachinesTable />)
+
+  const headers = within(machinesTable()).getAllByRole('columnheader')
+  expect(headers[headers.length - 1]).toHaveTextContent(/^Action$/)
+  expect(within(machinesTable()).queryByRole('columnheader', { name: 'Upgrade' })).not.toBeInTheDocument()
+  expect(within(rowOf(ONE)).getByRole('button', { name: `Upgrade ${ONE}` })).toBeInTheDocument()
+  expect(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeInTheDocument()
+})
+
+// The widths are fixed and are a share of the table, which is never narrower than 1,000 px. At that
+// width 15% left the Replace machine button (about 130 px, with its padding) about 1 px to spare in the
+// 140 px a column has after its own padding, and a slightly wider font wrapped it onto two lines.
+test('the columns add up to the whole table, and the last has room to spare for Replace machine', () => {
+  updateState(() => running())
+  render(<MachinesTable />)
+
+  const headers = within(machinesTable()).getAllByRole('columnheader')
+  const widths = headers.map((header) => header.style.width)
+  expect(widths.every((width) => /^\d+%$/.test(width))).toBe(true)
+  const shares = widths.map((width) => parseInt(width, 10))
+  expect(shares.reduce((sum, share) => sum + share, 0)).toBe(100)
+  expect(shares[shares.length - 1]).toBeGreaterThanOrEqual(16)
+  // Status is the other column that needs room: "Upgrading to 2.4.1" is about 127 px of its 140.
+  expect(shares[1]).toBeGreaterThanOrEqual(16)
 })
 
 test('says so, in place of the table, when no machine has joined', () => {
@@ -177,6 +209,123 @@ test('a machine that is being upgraded shows 0 collectors, not an empty cell', (
   render(<MachinesTable />)
 
   expect(cellsOf(rowOf(ONE))[7]).toBe('0')
+})
+
+// A machine that stopped responding (step 8): one tick after it fails, which drops the collectors saved
+// under its name, as a tick does in the app. In the presenter's three machines the second has no room
+// to spare on the others, so its row reads Offline and some of its collectors wait.
+const failedTwo = (s = running()) => advance(failMachine(s, TWO))
+
+test('offline: a machine that stopped responding reads Offline, with Replace machine in place of Upgrade', () => {
+  updateState(() => failedTwo(offered()))
+  render(<MachinesTable />)
+
+  // It reports nothing, so it has no figures, and it runs no collector.
+  expect(cellsOf(rowOf(TWO))).toEqual([
+    TWO, 'Offline', '2.4.0', '—', '—', '—', '—', '0', 'Replace machine',
+  ])
+  expect(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
+  // Each Upgrade button is named for its machine, so any name that starts with Upgrade is one.
+  expect(within(rowOf(TWO)).queryByRole('button', { name: /^Upgrade/ })).not.toBeInTheDocument()
+  // The other two are as they were: online, with the Upgrade that is on offer, and nothing to replace.
+  expect(columnOf(1)).toEqual(['Online', 'Offline', 'Online'])
+  for (const name of [ONE, THREE]) {
+    expect(within(rowOf(name)).getByRole('button', { name: `Upgrade ${name}` })).toBeInTheDocument()
+    expect(within(rowOf(name)).queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
+  }
+})
+
+// An offline machine reports nothing. A dash stands where its CPU, memory, disk and network would
+// be, in the quiet grey, as it does in the Collectors table for a collector with no polls: a 0%
+// would read as an idle machine that is up. The collectors it runs are a real 0. This holds whether
+// or not its collectors found room (a fourth machine takes them in), and for the first machine too.
+test.each<[string, () => NetworkAgentState, string]>([
+  ['with no room for its collectors', () => failedTwo(), TWO],
+  ['with room for its collectors', () => failedTwo(running(4)), TWO],
+  ['the first machine, which runs the listeners', () => advance(failMachine(running(), ONE)), ONE],
+])('offline: the figures of the machine are dashes, %s', (_case, build, name) => {
+  updateState(build)
+  render(<MachinesTable />)
+
+  const cells = cellsOf(rowOf(name))
+  expect(cells.slice(0, 2)).toEqual([name, 'Offline'])
+  expect(cells.slice(3, 7)).toEqual(['—', '—', '—', '—'])
+  expect(cells[7]).toBe('0')
+  const figures = within(rowOf(name)).getAllByRole('cell').slice(3, 7)
+  for (const cell of figures) {
+    expect(within(cell).getByText('—')).toHaveStyle({ color: 'var(--muted)' })
+  }
+  // The other machines keep their numbers.
+  for (const other of bodyRows().filter((row) => cellsOf(row)[0] !== name)) {
+    expect(cellsOf(other).slice(3, 7)).not.toContain('—')
+  }
+})
+
+test('offline: only the machine that stopped responding has Replace machine, and its status is red', () => {
+  updateState(() => failedTwo())
+  render(<MachinesTable />)
+
+  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  expect(within(rowOf(TWO)).getByText('Offline')).toHaveStyle({ color: 'var(--red)' })
+  expect(within(rowOf(ONE)).getByText('Online')).toHaveStyle({ color: 'var(--green)' })
+})
+
+test('Replace machine asks for a new machine: the row says Replacing and offers no button', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo())
+  render(<MachinesTable />)
+
+  await user.click(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' }))
+
+  expect(getState().recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
+  // The old machine stays down until the new one joins.
+  expect(cellsOf(rowOf(TWO))[1]).toBe('Offline')
+  expect(cellsOf(rowOf(TWO))[8]).toBe('Replacing…')
+  expect(within(rowOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('with a replacement on its way, the Replace machine of another offline machine is off until it joins', async () => {
+  const user = userEvent.setup()
+  updateState(() => advance(failMachine(failMachine(running(4), THREE), TWO)))
+  render(<MachinesTable />)
+  const replaceOf = (name: string) =>
+    within(rowOf(name)).getByRole('button', { name: 'Replace machine' })
+  expect(replaceOf(TWO)).toBeEnabled()
+  expect(replaceOf(THREE)).toBeEnabled()
+
+  await user.click(replaceOf(TWO))
+
+  // The saved setup holds one replacement, so the other waits for its turn, and pressing it does nothing.
+  expect(replaceOf(THREE)).toBeDisabled()
+  await user.click(replaceOf(THREE))
+  expect(getState().recovery.replacing).toMatchObject({ name: TWO })
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(replaceOf(THREE)).toBeEnabled()
+  expect(columnOf(1)).toEqual(['Online', 'Online', 'Offline', 'Online'])
+})
+
+test('restored: the new machine joins under the same name, Online and with its collectors back', () => {
+  updateState(() => startReplacement(failedTwo(offered()), TWO))
+  render(<MachinesTable />)
+  expect(cellsOf(rowOf(TWO))[1]).toBe('Offline')
+
+  tick(REPLACE_WAIT_TICKS)
+
+  // The collectors that waited for it: 4 of the 12, and not the 5 it had before the failure. The
+  // fifth, Collector 4, found room on the third machine while this one was down and stays there, which
+  // leaves the third machine one above its four and this one one below its five. The new machine joins
+  // on the new version, so it is up to date and has no Upgrade button. The other two can still be
+  // upgraded.
+  expect(columnOf(1)).toEqual(['Online', 'Online', 'Online'])
+  expect(cellsOf(rowOf(TWO))[7]).toBe('4')
+  expect(cellsOf(rowOf(THREE))[7]).toBe('5')
+  expect(columnOf(2)).toEqual(['2.4.0', '2.4.1', '2.4.0'])
+  expect(cellsOf(rowOf(TWO))[8]).toBe('Up to date')
+  expect(within(rowOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+  expect(within(rowOf(ONE)).getByRole('button', { name: `Upgrade ${ONE}` })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
 })
 
 // The install command pulls the latest image, so a machine that joins once the new version is on

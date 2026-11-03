@@ -33,3 +33,46 @@ test('sets the command in a box that scrolls sideways on a narrow screen', () =>
     background: 'var(--panel-2)', overflowX: 'auto',
   })
 })
+
+// A replacement machine joins with a token of its own (step 8), and its command looks the same: the
+// box and the button are both built from the token the component is given.
+const OTHER_TOKEN = 'nrjt-acme-0123456789ab'
+
+test('a token that is given is the one in the command Copy puts on the clipboard', async () => {
+  const user = userEvent.setup()
+  const { container } = render(<InstallCommand token={OTHER_TOKEN} />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(OTHER_TOKEN))
+  expect(container).not.toHaveTextContent('0123456789ab')
+})
+
+test('the box shows the command of that token masked as step 1 masks its own', () => {
+  const { container } = render(<InstallCommand token={OTHER_TOKEN} />)
+
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+  expect(container).not.toHaveTextContent(OTHER_TOKEN)
+})
+
+test('what is shown is what is copied: the same command, with the token masked', async () => {
+  const user = userEvent.setup()
+  const { container } = render(<InstallCommand token={OTHER_TOKEN} />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  const copied = await navigator.clipboard.readText()
+  const shown = container.querySelector('pre')?.textContent
+  expect(shown).not.toBe(copied)
+  expect(shown?.replace(MASKED_JOIN_TOKEN, OTHER_TOKEN)).toBe(copied)
+})
+
+// The mask keeps how the token starts, up to its first dash, and hides the rest, so the box is built
+// from the token it was given and not from a text of its own.
+test('the box keeps the start of the token it is given and hides the rest', () => {
+  const { container } = render(<InstallCommand token="nrjx-acme-0123456789ab" />)
+
+  const bullets = MASKED_JOIN_TOKEN.slice('nrjt-'.length)
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(`nrjx-${bullets}`))
+  expect(container).not.toHaveTextContent('0123456789ab')
+})

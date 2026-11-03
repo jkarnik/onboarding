@@ -7,10 +7,15 @@ import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '.
 import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
+import { uncoveredFailures } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { REPLACEMENT_TOKEN, failMachine, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
-import { agentIntegration, listenerNames, listenersPart, needsAttention } from './summary'
+import {
+  agentIntegration, listenerNames, listenersDown, listenersPart, needsAttention,
+} from './summary'
 import { formatCount } from './targets'
+import { running } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -189,8 +194,102 @@ test("a machine that is offline is still one of the setup's machines", () => {
   expect(agentIntegration(lone)?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
 })
 
-test('nothing needs attention yet: phase 09 fills that in', () => {
-  for (const s of [initialState(), sampleReady(), live(discovered())]) {
+test('nothing needs attention while no machine has stopped responding', () => {
+  for (const s of [initialState(), sampleReady(), live(discovered()), running(), running(4)]) {
     expect(needsAttention(s)).toBe(false)
   }
+})
+
+// Three machines hold 3 / 5 / 4. When the second stops responding the first is full and the third
+// has room for one of its five, so four collectors wait: the failure is not covered.
+test('a machine that stopped responding, with no room for its collectors, needs attention', () => {
+  const s = failMachine(running(), 'nyc-netagent-02')
+  expect(needsAttention(s)).toBe(true)
+  expect(agentIntegration(s)).toMatchObject({ status: 'attention', statusLabel: 'Needs attention' })
+  // The machine is still one of the setup's, so it still counts.
+  expect(agentIntegration(s)?.summary).toBe('9,870 devices · 3 machines · flow + syslog')
+})
+
+// A fourth machine has room for the second one's collectors: the failure is covered and data goes
+// on, so the row says Running.
+test('one whose collectors all found room does not', () => {
+  const s = failMachine(running(4), 'nyc-netagent-02')
+  expect(needsAttention(s)).toBe(false)
+  expect(agentIntegration(s)).toMatchObject({ status: 'running', statusLabel: 'Running' })
+})
+
+// Whether a failure is covered is worked out from where the collectors run, so it changes with the
+// machines: the second and then the third of four stop responding and the six collectors of the
+// two find room for two only.
+test('it follows where the collectors run: a second failure uncovers the first', () => {
+  const first = failMachine(running(4), 'nyc-netagent-02')
+  const second = failMachine(first, 'nyc-netagent-03')
+  expect([first, second].map(needsAttention)).toEqual([false, true])
+})
+
+test('a replacement that is on its way needs attention, whether or not the failure was covered', () => {
+  const failed = failMachine(running(4), 'nyc-netagent-02')
+  const replacing = { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 0 }
+  expect(needsAttention({ ...failed, recovery: { ...failed.recovery, replacing } })).toBe(true)
+})
+
+test('a failed name that no machine has needs no attention', () => {
+  const s = running()
+  expect(needsAttention({ ...s, recovery: { ...s.recovery, failed: ['nyc-netagent-07'] } })).toBe(false)
+})
+
+// Four machines share the collectors 3 / 3 / 3 / 3, and the others have room for the three of the
+// first, so its failure is covered. But the first machine runs the flow and syslog listeners, and
+// devices keep sending to its address: the customer has to give the new machine that IP or point
+// the DNS name at it, as the listener note says.
+test.each([
+  ['flow and syslog', {}],
+  ['flow only', { syslog: false }],
+  ['syslog only', { flow: false }],
+])('the first machine down needs attention while %s is on, though its collectors found room', (
+  _on, monitor,
+) => {
+  const s = failMachine(running(4, monitor), 'nyc-netagent-01')
+  expect(uncoveredFailures(s)).toEqual([])
+  expect(needsAttention(s)).toBe(true)
+  expect(agentIntegration(s)).toMatchObject({ status: 'attention', statusLabel: 'Needs attention' })
+})
+
+test('the first machine down needs no attention with neither listener on and its collectors covered', () => {
+  const s = failMachine(running(4, { flow: false, syslog: false }), 'nyc-netagent-01')
+  expect(s.recovery.failed).toEqual(['nyc-netagent-01'])
+  expect(needsAttention(s)).toBe(false)
+  expect(agentIntegration(s)).toMatchObject({ status: 'running', statusLabel: 'Running' })
+})
+
+// The listeners are the first machine's, so another machine down leaves them alone.
+test('another machine down, with its collectors covered, needs no attention while a listener is on', () => {
+  expect(needsAttention(failMachine(running(4, { syslog: false }), 'nyc-netagent-04'))).toBe(false)
+})
+
+test('the first machine down with no room for its collectors needs attention, whatever is on', () => {
+  const s = failMachine(running(3, { flow: false, syslog: false }), 'nyc-netagent-01')
+  expect(uncoveredFailures(s)).toEqual(['nyc-netagent-01'])
+  expect(needsAttention(s)).toBe(true)
+})
+
+test("the row is back to Running when a new machine takes the first one's place", () => {
+  const failed = failMachine(running(4), 'nyc-netagent-01')
+  const asked = startReplacement(failed, 'nyc-netagent-01')
+  expect(needsAttention(asked)).toBe(true)
+  expect(needsAttention(joinReplacement(asked))).toBe(false)
+})
+
+// The listeners that are down are the ones step 2 has on, while the first machine, which runs them,
+// has stopped responding: the same names the listener note says, in the order of listenerNames.
+test('listenersDown: the listeners that are on, while the first machine is down', () => {
+  const [one, two] = ['nyc-netagent-01', 'nyc-netagent-02']
+  expect(listenersDown(failMachine(running(), one))).toEqual(['flow', 'syslog'])
+  expect(listenersDown(failMachine(running(3, { syslog: false }), one))).toEqual(['flow'])
+  expect(listenersDown(failMachine(running(3, { flow: false }), one))).toEqual(['syslog'])
+  expect(listenersDown(failMachine(running(3, { flow: false, syslog: false }), one))).toEqual([])
+  // None while the first machine responds, whichever other machine is down, and none without one.
+  expect(listenersDown(running())).toEqual([])
+  expect(listenersDown(failMachine(running(), two))).toEqual([])
+  expect(listenersDown(initialState())).toEqual([])
 })

@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
+import { failMachine, joinReplacement, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
 import { Listeners } from './Listeners'
 
@@ -61,4 +62,24 @@ test('follows step 2: a listener that is turned off goes from the page', () => {
   act(() => updateState((s) => ({ ...s, monitor: { ...s.monitor, flow: false } })))
 
   expect(figures()).toEqual([SYSLOG])
+})
+
+// The devices send flow and syslog to the first machine's address, so while it is offline nothing
+// arrives, though the other machines have room for its collectors: each figure says "paused". They
+// are back when a new machine takes its place.
+test('the figures say paused while the first machine is offline, and are back once it is replaced', () => {
+  updateState(() => failMachine(running(4), 'nyc-netagent-01'))
+  render(<Listeners />)
+  expect(figures()).toEqual(['Flow · paused', 'Syslog · paused'])
+
+  act(() => updateState((s) => joinReplacement(startReplacement(s, 'nyc-netagent-01'))))
+
+  expect(figures()).toEqual([FLOW, SYSLOG])
+})
+
+test('another machine being offline leaves the figures as they were', () => {
+  updateState(() => failMachine(running(4), 'nyc-netagent-02'))
+  render(<Listeners />)
+
+  expect(figures()).toEqual([FLOW, SYSLOG])
 })

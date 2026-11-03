@@ -39,9 +39,11 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 //   below moved up under the second click of a double-click, and the press had no answer.
 // - Otherwise, while some machine can still be upgraded: "Network Agent 2.4.1 is available", with
 //   "Upgrade all" beside it. It comes back after a roll if a machine is still on the old version,
-//   because only some were upgraded, one by one.
+//   because only some were upgraded, one by one. A machine that has stopped responding (its row reads
+//   Offline) can't be upgraded until it is replaced, so it is not one of them: "Upgrade all" would do
+//   nothing for it.
 // - Otherwise nothing: before the version is offered, while no machine has joined, and once every
-//   machine runs the new version.
+//   machine that responds runs the new version.
 // A machine that joins after the offer is on the new version already, so it is not offered the upgrade
 // and does not bring the banner back. The banner shows no count such as "2 of 3 upgraded": the machines
 // that are done include those that joined on the new version, so they are not the ones the roll has
@@ -57,8 +59,10 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // be upgraded, and that count moves the focus, not whether a roll is under way: an "Upgrade" pressed in
 // the table while another machine is upgrading finds the banner saying the same before and after. The
 // offer, which makes more machines able to be upgraded, and a page that opens in the middle of a roll
-// leave the focus alone. As in StepGoLive's actions, a layout effect moves the focus as soon as the
-// button is gone, before the browser can drop it, and a ref holds the count from before.
+// leave the focus alone, and so does a machine that stops responding: it is no press, so it stays in
+// that count, though it does not keep the banner up. As in StepGoLive's actions, a layout effect moves
+// the focus as soon as the button is gone, before the browser can drop it, and a ref holds the count
+// from before.
 //
 // The banner goes when the roll ends with no machine left to upgrade, and the focus the press left on its
 // text would fall to the page. So when the banner goes while its text holds the focus, the focus moves to
@@ -66,9 +70,14 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // BannerRow). A focus anywhere else stays where it is, and a banner that is given no element moves none.
 export function UpgradeBanner({ focusGoesTo }: { focusGoesTo?: RefObject<HTMLElement> }) {
   const state = useNetworkAgent()
-  const statuses = machineRows(state).map(({ name }) => machineUpgradeStatus(state, name))
+  const rows = machineRows(state)
+  const statuses = rows.map(({ name }) => machineUpgradeStatus(state, name))
   const rolling = statuses.some((status) => status === 'upgrading' || status === 'queued')
   const available = statuses.filter((status) => status === 'available').length
+  // A machine that has stopped responding (its row reads Offline) can't be upgraded until it is replaced,
+  // so it can't keep the banner up: "Upgrade all" would have nothing to do for it. It stays in `available`,
+  // which only moves the focus, as a failure is no press.
+  const canUpgrade = statuses.some((status, i) => status === 'available' && rows[i].status !== 'Offline')
   const text = useRef<HTMLDivElement>(null)
   const wasAvailable = useRef(available)
 
@@ -77,7 +86,7 @@ export function UpgradeBanner({ focusGoesTo }: { focusGoesTo?: RefObject<HTMLEle
     wasAvailable.current = available
   }, [available])
 
-  if (!rolling && available === 0) return null
+  if (!rolling && !canUpgrade) return null
   return (
     <BannerRow
       text={text}

@@ -19,10 +19,10 @@ export const STARTING_TICKS = 6
 
 // How far a collector of the plan has come. `waiting`: it has no machine to run on right now,
 // because the machine the plan gives it has not joined yet, or because that machine is being
-// upgraded and no other machine has room for it. `ready`: it has a machine, and monitoring has not
-// been started. `starting`: monitoring is started and it has had fewer than STARTING_TICKS ticks
-// since it started. `running`: it has had them all, which is where the screen shows "First data
-// received".
+// upgraded or has stopped responding and no other machine has room for it. `ready`: it has a
+// machine, and monitoring has not been started. `starting`: monitoring is started and it has had
+// fewer than STARTING_TICKS ticks since it started. `running`: it has had them all, which is where
+// the screen shows "First data received".
 export type CollectorStatus = 'waiting' | 'ready' | 'starting' | 'running'
 
 // A collector of the plan, by its id, and the key it is saved under (collectorKeys.ts), which is

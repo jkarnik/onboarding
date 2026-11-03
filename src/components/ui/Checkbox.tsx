@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react'
 
 // `label` is written beside the box. A box with no visible label, such as one in a table row,
-// takes `ariaLabel` instead, so a screen reader still hears what it is for.
+// takes `ariaLabel` instead, so a screen reader still hears what it is for. Words elsewhere on the
+// page that say more about the box, such as what turning it on does, are tied to it by their `id`,
+// which `ariaDescribedBy` takes, so a screen reader reads them after its name.
 export function Checkbox({
-  checked, indeterminate, onChange, label, ariaLabel,
+  checked, indeterminate, onChange, label, ariaLabel, ariaDescribedBy,
 }: {
   checked: boolean; indeterminate?: boolean; onChange: (c: boolean) => void
-  label?: string; ariaLabel?: string
+  label?: string; ariaLabel?: string; ariaDescribedBy?: string
 }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => { if (ref.current) ref.current.indeterminate = !!indeterminate && !checked }, [indeterminate, checked])
@@ -16,6 +18,7 @@ export function Checkbox({
         ref={ref}
         type="checkbox"
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />

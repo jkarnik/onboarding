@@ -6,10 +6,10 @@ import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
-import type { DraftStage, NetworkAgentState, SetupStepKey } from '../types'
+import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
-  advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, standardNameOf,
-  startDiscovery,
+  advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, snapshotDevices,
+  standardNameOf, startDiscovery,
 } from './discovery'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { buildInventory } from './inventory'
@@ -1050,4 +1050,45 @@ test('the Discover screen counts the devices of the first discovery only', () =>
 
   expect(discoveryView(added)).toEqual(discoveryView(liveOver()))
   expect(discoveryView(added).found).toBe(9870)
+})
+
+// The snapshot a discovery was started with.
+function snapshotOf(s: NetworkAgentState): DiscoverySnapshot {
+  if (s.discovery.snapshot === null) throw new Error('Start discovery took no snapshot')
+  return s.discovery.snapshot
+}
+
+// What a discovery will find is fixed from the moment it starts: the devices in the scope of its
+// snapshot. foundDevices lists the first so many of them as the discovery goes, and then the devices
+// of a scheduled discovery that the customer has added.
+test('snapshotDevices lists every device the discovery will find, before it has found any', () => {
+  const running = started()
+  const all = snapshotDevices(snapshotOf(running))
+
+  expect(foundDevices(running)).toEqual([])
+  expect(all).toHaveLength(9870)
+  // The devices found at any point are the first of them, and at the end they are all of them.
+  const half = foundDevices(tick(running, 30))
+  expect(idsOf(all.slice(0, half.length))).toEqual(idsOf(half))
+  expect(idsOf(all)).toEqual(idsOf(foundDevices(skipDiscovery(running))))
+})
+
+test('snapshotDevices keeps to the ranges of the snapshot, and leaves out its never-scan list', () => {
+  const stores = scanOf('10.64.0.0/16')
+  const quiet = startDiscovery(setNeverScanText(setTargetsText(sampleReady(), '10.64.0.0/16'), '10.64.1.0/24'))
+
+  expect(snapshotDevices(snapshotOf(stores))).toHaveLength(6950)
+  expect(snapshotDevices(snapshotOf(stores)).every((device) => device.ip.startsWith('10.64.'))).toBe(true)
+  const withoutOne = snapshotDevices(snapshotOf(quiet))
+  expect(withoutOne.length).toBeGreaterThan(0)
+  expect(withoutOne.length).toBeLessThan(6950)
+  expect(withoutOne.some((device) => device.ip.startsWith('10.64.1.'))).toBe(false)
+})
+
+test('snapshotDevices holds none of the devices a scheduled discovery found and the customer added', () => {
+  const all = Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, 'added' as const]))
+  const added = decided(eventFound(), all)
+
+  expect(foundDevices(added)).toHaveLength(9884)
+  expect(snapshotDevices(snapshotOf(added))).toHaveLength(9870)
 })

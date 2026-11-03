@@ -13,8 +13,9 @@ import { countOf, formatCount } from './targets'
 // step 2 turned on, and nothing here is saved, so changing a polling interval or the metrics of a
 // profile in step 4 changes the words with the plan. Every function here is pure.
 
-// Names in a sentence: "A", "A and B", "A, B and C".
-function listOf(names: ReadonlyArray<string>): string {
+// Names in a sentence: "A", "A and B", "A, B and C". The sentences about a failed machine
+// (recovery.ts) say their names the same way.
+export function listOf(names: ReadonlyArray<string>): string {
   if (names.length < 2) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }

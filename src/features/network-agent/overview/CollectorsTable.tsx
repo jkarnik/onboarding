@@ -18,7 +18,7 @@ import { CELL, MUTED, NOTHING, TABLE_BOX, tableStyle } from './tableStyles'
 // the logic, so the table follows a machine that joins, the collectors that start and the ones that
 // move to another machine while theirs is upgraded.
 
-// What a cell shows of a figure the collector does not have.
+// What a cell shows of a figure there is none of.
 const NO_FIGURE = '—'
 
 // The widths are fixed, so the columns stay where they are when a pill grows from "Starting" to
@@ -42,8 +42,9 @@ const TABLE_MIN_WIDTH = 960
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
 // A figure or a name: a figure of the collector's polls, or the name of the machine it runs on. Where
-// the collector has none, a dash in the quiet grey.
-function Figure({ value }: { value: string | null }) {
+// the collector has none, a dash in the quiet grey. The table of machines shows the figures of a
+// machine that reports nothing the same way.
+export function Figure({ value }: { value: string | null }) {
   return value === null ? <span style={MUTED}>{NO_FIGURE}</span> : <>{value}</>
 }
 

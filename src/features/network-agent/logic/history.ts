@@ -1,0 +1,418 @@
+import { DRAFT_MODELS } from '../data/profiles'
+import type { DeviceCategory } from '../data/profiles'
+import { eventDevices } from '../data/scheduled'
+import type { ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
+import { discoveryView, isMerged, snapshotDevices, standardNameOf } from './discovery'
+import { excludingRule, ruleLabel } from './exclusions'
+import { oncePerState } from './memo'
+import { sameValue } from './profileEditor'
+import { profileRows } from './profiles'
+import { countOf, parseTargets } from './targets'
+import { UPGRADE_VERSION } from './upgrade'
+
+// The saved setup's version history (step 8). The setup is saved in the customer's New Relic account,
+// and every change to it is a version that they can read and not change. The app keeps no clock, so
+// when a version was saved is fixed text, not a date.
+//
+// Before go live the setup is a draft, and its history is worked out from it as the state shows it:
+// each step of the journey says which versions have happened (a machine has installed, discovery is
+// done, a rule was added), in the order the journey goes. Go live saves those versions in the log
+// (`history` in the state). From then on, each saved change appends a version (the store passes every
+// change it saves through recordVersions), and the log is never reordered or pruned (a Reset empties
+// it with the rest). When the log is empty (before go live, or an old save), the history is the one
+// worked out from the state.
+//
+// A step gives its versions as items, each with a key that tells it from the others of its step (a
+// rule's id, a profile's id, a machine's name). recordVersions compares the items of the state before
+// a change with the items of the state after it, by key, and appends what is new. A step whose item
+// can be changed again says so itself, by comparing what the item stands for, by value: a device
+// choice given another value, a profile saved again with a change.
+
+// One saved version of the setup: its number, counting from 1 with the oldest, what changed, and
+// when, as text such as "2 days ago".
+export interface SetupVersion {
+  version: number
+  what: string
+  when: string
+}
+
+// One thing a step of the journey says has happened. `key` tells it from the other items of its step:
+// a rule's id, a profile's id, a machine's name, or the step's own name when the step has one item.
+// `what` is the text of its version. `undo` is the text of the version that records it going again,
+// for the items that can go: a rule that is removed, a profile that is reset, the device choices when
+// the last of them is taken back. An item without one leaves nothing behind when it goes.
+interface Item {
+  key: string
+  what: string
+  undo?: string
+}
+
+// A step of the journey. Its `name` is what the log saves as the `step` of a version. An *edit* is
+// saved today when it is made after go live, and so is a step that is `today` (a replacement). A step
+// that is *frozen* once live is not recorded then: a change to step 2 made after go live gets
+// versions of its own (phase 10b). `revised` is asked about an item that both states have: it gives
+// the text of a version to append when what the item stands for was changed between them, compared by
+// value, and null when it was not. A step without it appends nothing for an item the log has already,
+// and the item keeps the text it was saved with.
+interface Step {
+  name: string
+  items: (s: NetworkAgentState) => Item[]
+  edit?: boolean
+  frozen?: boolean
+  today?: boolean
+  revised?: (prev: NetworkAgentState, next: NetworkAgentState, item: Item) => string | null
+}
+
+// What a kind of device is called in a sentence, in the plural. A rule that removes devices of one
+// kind is named for it ("Excluded phones by ..."). A profile named for a kind of device ends with
+// the same word ("Ruckus ICX switches"), which the history leaves off. The UPS profiles do not end
+// with "UPS units" ("Eaton 9PX UPS"), so they keep their whole names.
+const KIND_NOUNS: Readonly<Record<DeviceCategory, string>> = {
+  switch: 'switches',
+  router: 'routers',
+  firewall: 'firewalls',
+  'access-point': 'access points',
+  ups: 'UPS units',
+  pdu: 'PDUs',
+  'lte-router': 'LTE routers',
+  'ip-phone': 'phones',
+  printer: 'printers',
+}
+
+// The nouns longest first, so that a profile ending with "LTE routers" loses both words and not only
+// "routers".
+const KIND_NOUNS_LONGEST_FIRST = Object.values(KIND_NOUNS).sort((a, b) => b.length - a.length)
+
+// A profile's name without the kind of device that ends it: "Ruckus ICX switches" is "Ruckus ICX",
+// as the history names the profile. A name that does not end with a kind of device is kept whole.
+function productLineOf(name: string): string {
+  const kind = KIND_NOUNS_LONGEST_FIRST.find((noun) => name.endsWith(` ${noun}`))
+  return kind === undefined ? name : name.slice(0, name.length - kind.length - 1)
+}
+
+// "Installed the agent on nyc-netagent-01": the first machine that joined. The machines that join
+// after it are versions of their own, further on.
+function installed(s: NetworkAgentState): Item[] {
+  if (s.machines.length === 0) return []
+  return [{ key: 'installed', what: `Installed the agent on ${s.machines[0].name}` }]
+}
+
+// "Chose what to monitor: 3 ranges, 1 IP, 2 credentials, flow and syslog": step 2's answers as
+// discovery ran on them, which is what the snapshot taken when Start discovery was pressed holds. Step
+// 2 can be changed afterwards, and the version goes on saying what discovery ran on until Start
+// discovery is pressed again. Before the first press there is no version. A single IP is counted
+// apart from the ranges (a CIDR range or a start-end range, as parseTargets tells them apart), and
+// a count of none is left out. The credentials counted are the complete ones, the only ones the
+// snapshot holds. Flow and syslog are named when they are on, and both are left out when neither is.
+function chose(s: NetworkAgentState): Item[] {
+  const { snapshot } = s.discovery
+  if (snapshot === null) return []
+  const { targetsText, credentialIds, flow, syslog } = snapshot
+  const { entries } = parseTargets(targetsText)
+  const ips = entries.filter(({ kind }) => kind === 'ip').length
+  const ranges = entries.length - ips
+  const parts = [
+    ranges > 0 ? countOf(ranges, 'range') : '',
+    ips > 0 ? countOf(ips, 'IP') : '',
+    countOf(credentialIds.length, 'credential'),
+  ].filter((part) => part !== '')
+  const listening = [flow ? 'flow' : '', syslog ? 'syslog' : ''].filter((word) => word !== '')
+  if (listening.length > 0) parts.push(listening.join(' and '))
+  return [{ key: 'chose', what: `Chose what to monitor: ${parts.join(', ')}` }]
+}
+
+// "Discovered 9,870 devices": what the latest discovery found, once it is done: the one the snapshot
+// was taken for, which Start discovery replaces when step 2's ranges, never-scan list or credentials
+// have changed. The devices that a scheduled discovery found and the customer added later are not in
+// this count, because they have a version of their own, and a discovery that found nothing saves
+// nothing.
+function discovered(s: NetworkAgentState): Item[] {
+  if (s.discovery.status !== 'done') return []
+  const { found } = discoveryView(s)
+  return found === 0 ? [] : [{ key: 'discovered', what: `Discovered ${countOf(found, 'device')}` }]
+}
+
+// The kinds of device each rule removes, by the rule's id, among the devices of the latest discovery
+// (those in the scope of its snapshot): the ones the rule is the first to match, as the rules are
+// checked in the order they were added. Those devices are all there from the moment a discovery
+// starts, so the answer does not change while it runs again, and the devices of a scheduled discovery
+// that the customer adds later do not change it. A rule that removes none has no entry.
+function kindsRemoved(s: NetworkAgentState): Map<string, Set<DeviceCategory>> {
+  const kinds = new Map<string, Set<DeviceCategory>>()
+  const { snapshot } = s.discovery
+  if (snapshot === null) return kinds
+  for (const device of snapshotDevices(snapshot)) {
+    const rule = excludingRule(s, device)
+    if (rule === null) continue
+    const seen = kinds.get(rule.id) ?? new Set<DeviceCategory>()
+    kinds.set(rule.id, seen.add(device.category))
+  }
+  return kinds
+}
+
+// What a rule removes, in a word: the kind of device when they are all of one kind ("phones"), and
+// "devices" when they are of several kinds, or when it removes none.
+function removedNoun(kinds: ReadonlySet<DeviceCategory> | undefined): string {
+  if (kinds === undefined || kinds.size !== 1) return 'devices'
+  const [only] = kinds
+  return KIND_NOUNS[only]
+}
+
+// A rule as it reads after the devices it removes. Most kinds read "by" and then the label as the
+// Review screen words it, with the first letter in lower case ("by range 10.64.60.0/24") unless the
+// label starts with an acronym ("by MAC vendor Polycom"). A hostname rule is not worded that way,
+// since "by hostname contains lab" is not a sentence: it reads "with hostnames containing lab". The
+// value stays as the customer typed it.
+function ruleInSentence(rule: ExclusionRule): string {
+  if (rule.kind === 'hostname') return `with hostnames containing ${rule.value}`
+  return `by ${ruleLabel(rule).replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase())}`
+}
+
+// "Excluded phones by MAC vendor Polycom": one version for each exclusion rule, in the order the
+// rules were added, under the rule's id. A rule that is removed later is a version of its own,
+// "Stopped excluding phones by MAC vendor Polycom".
+function excluded(s: NetworkAgentState): Item[] {
+  const { rules } = s.review
+  if (rules.length === 0) return []
+  const kinds = kindsRemoved(s)
+  return rules.map((rule) => {
+    const rest = `${removedNoun(kinds.get(rule.id))} ${ruleInSentence(rule)}`
+    return { key: rule.id, what: `Excluded ${rest}`, undo: `Stopped excluding ${rest}` }
+  })
+}
+
+// What the version for the devices with a choice of their own says: "Changed how 214 devices are
+// monitored", and "Changed how 1 device is monitored" for one.
+const changedHow = (devices: number): string =>
+  `Changed how ${countOf(devices, 'device')} ${devices === 1 ? 'is' : 'are'} monitored`
+
+// "Changed how 214 devices are monitored": the devices the customer gave a choice of their own in
+// step 4 (Ping only, ignored, or a polling interval). A device is counted once however many choices
+// it has, and none is a version when there are no choices. Made after go live, a choice is a version
+// that counts only the devices it changed (see devicesChanged). That holds when the last choices are
+// taken back too: the version says the same, since every one of those devices changed.
+function reconfigured(s: NetworkAgentState): Item[] {
+  const changed = Object.keys(s.review.settings).length
+  if (changed === 0) return []
+  const what = changedHow(changed)
+  return [{ key: 'reconfigured', what, undo: what }]
+}
+
+// How many devices have a choice in step 4 that is not the same in the two states: a choice that is
+// new, one that is gone and one that is different (compared by value) each count the device once. A
+// device that keeps its choice with another value counts, though the number of devices with a choice
+// stays the same, so this is what tells a change from none.
+function devicesChanged(prev: NetworkAgentState, next: NetworkAgentState): number {
+  const [before, after] = [prev.review.settings, next.review.settings]
+  // Most ticks leave the choices as they are, the very object, and there is nothing to pass over.
+  if (before === after) return 0
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)])
+  let changed = 0
+  for (const id of ids) {
+    const [was, now] = [before[id], after[id]]
+    const same = was === now || (
+      was !== undefined && now !== undefined &&
+      was.mode === now.mode && was.pollingSeconds === now.pollingSeconds
+    )
+    if (!same) changed += 1
+  }
+  return changed
+}
+
+// "Customized the Ruckus ICX profile": one version for each profile the customer saved from the
+// profile editor, in the order they were saved, under the profile's id. The profile is named as the
+// Profiles table names it, less the kind of device that ends the name. A polling interval set in that
+// table does not save a profile, and is no version of its own. A profile saved again with a change is
+// the same version again, and one that is reset later is a version of its own, "Reset the Ruckus ICX
+// profile".
+function customized(s: NetworkAgentState): Item[] {
+  const saved = Object.keys(s.profiles.customized)
+  if (saved.length === 0) return []
+  const rows = new Map(profileRows(s).map((row) => [row.id, row]))
+  return saved.flatMap((id) => {
+    const row = rows.get(id)
+    if (row === undefined) return []
+    const profile = `the ${productLineOf(row.name)} profile`
+    return [{ key: id, what: `Customized ${profile}`, undo: `Reset ${profile}` }]
+  })
+}
+
+// "PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile": one version for each draft profile
+// whose pull request has merged, in the order of the catalog.
+function mergedPullRequests(s: NetworkAgentState): Item[] {
+  return DRAFT_MODELS.filter(({ id }) => isMerged(s.drafts[id])).map(({ id, pr }) => ({
+    key: id,
+    what: `PR #${pr} merged: ${standardNameOf(id)} is a standard profile`,
+  }))
+}
+
+// "Started monitoring": the press of Start monitoring. It has no count. The state does not keep how
+// many devices started then, and how many can start today would mislead, since every machine that
+// has joined since starts more.
+function started(s: NetworkAgentState): Item[] {
+  return s.golive.started ? [{ key: 'started', what: 'Started monitoring' }] : []
+}
+
+// "nyc-netagent-02 joined": one version for each machine that joined after the first, under the
+// machine's name.
+function joined(s: NetworkAgentState): Item[] {
+  return s.machines.slice(1).map(({ name }) => ({ key: name, what: `${name} joined` }))
+}
+
+// "Added 14 devices": the devices of a scheduled discovery that the customer added. Ignoring a
+// device saves nothing, and all the devices added are one version, so a version is not made for
+// each press of Add. It is made once every device the scheduled discovery found has a decision and at
+// least one was added, so the event is one version however the customer went through the devices.
+function addedLater(s: NetworkAgentState): Item[] {
+  const { decisions } = s.scheduled
+  const found = eventDevices(s)
+  if (found.length === 0 || found.some(({ id }) => decisions[id] === undefined)) return []
+  const added = found.filter(({ id }) => decisions[id] === 'added').length
+  return added === 0 ? [] : [{ key: 'addedLater', what: `Added ${countOf(added, 'device')}` }]
+}
+
+// "Upgraded to 2.4.1": every machine that has joined runs the new version. A machine in the upgrade's
+// list that is not a joined machine does not count either way.
+function upgraded(s: NetworkAgentState): Item[] {
+  const done = new Set(s.upgrade.done)
+  const all = s.machines.length > 0 && s.machines.every(({ name }) => done.has(name))
+  return all ? [{ key: 'upgraded', what: `Upgraded to ${UPGRADE_VERSION}` }] : []
+}
+
+// "Replaced nyc-netagent-02": one version for each time a machine was replaced, in the order they
+// were, under its place in the saved list (`recovery.replaced`), counting from 0, as text. A machine
+// replaced twice is listed twice, so it has two versions. The list is saved because the message about
+// the last replacement (`recovery.restored`) goes at the next failure and the versions must not.
+function replaced(s: NetworkAgentState): Item[] {
+  return s.recovery.replaced.map((machine, i) => ({ key: String(i), what: `Replaced ${machine}` }))
+}
+
+// The steps of the journey, in the order they go. Each gives the items its facts show have happened,
+// and none when they show that nothing has. Rules, device choices and profiles are edits: made after
+// go live they are saved today. Step 2 and the discovery are frozen once live. A replacement is last,
+// and it is saved today. Two edits are asked about what they hold already (`revised`): the device
+// choices, when any of them differs between the two states (the version counts the devices that
+// differ, not all that have a choice), and a profile, when its saved copy does (the version reads as
+// the first one did).
+const JOURNEY: ReadonlyArray<Step> = [
+  { name: 'installed', items: installed },
+  { name: 'chose', items: chose, frozen: true },
+  { name: 'discovered', items: discovered, frozen: true },
+  { name: 'excluded', items: excluded, edit: true },
+  {
+    name: 'reconfigured', items: reconfigured, edit: true,
+    revised: (prev, next) => {
+      const devices = devicesChanged(prev, next)
+      return devices === 0 ? null : changedHow(devices)
+    },
+  },
+  {
+    name: 'customized', items: customized, edit: true,
+    revised: (prev, next, { key, what }) =>
+      sameValue(prev.profiles.customized[key], next.profiles.customized[key]) ? null : what,
+  },
+  { name: 'mergedPullRequests', items: mergedPullRequests },
+  { name: 'started', items: started },
+  { name: 'joined', items: joined },
+  { name: 'addedLater', items: addedLater },
+  { name: 'upgraded', items: upgraded },
+  { name: 'replaced', items: replaced, today: true },
+]
+
+// What the history says for a version saved today, in place of its days.
+const TODAY = 'today'
+
+// The items of every step for a state, in the order of the journey: one list for each step. They are
+// worked out once for each state, because the rules take a pass over the devices found, and a tick
+// compares the state before it with the state after it, which was the state after on the tick before.
+// The lists are shared by everyone who asks about the state, so they are read-only.
+const stepItems = oncePerState(
+  (s): ReadonlyArray<ReadonlyArray<Readonly<Item>>> => JOURNEY.map(({ items }) => items(s)),
+)
+
+// The versions a state shows as they would be saved, oldest first: every item of every step, in the
+// order of the journey. Only a replacement is saved today. These are the log at go live, and the
+// history of a state that has no log. The list is new each time, so a state can keep it.
+export function seedVersions(s: NetworkAgentState): SavedVersion[] {
+  const items = stepItems(s)
+  return JOURNEY.flatMap((step, i) =>
+    items[i].map(({ key, what }) => ({ step: step.name, key, what, today: step.today === true })),
+  )
+}
+
+// The versions a change made, in the order of the journey, to append to `log`. The items of the state
+// before the change and of the state after it are compared by key, step by step, leaving out the steps
+// that are frozen once live. An item that is new is appended with its text. An item that is gone is
+// appended with its undo, if it has one ("Stopped excluding ...", "Reset the ... profile"), and
+// leaves nothing behind otherwise. An item in both is appended again only for a step that asks for it
+// (`revised`: the device choices with another value, a profile saved again with a change), with the
+// text the step gives; the other steps keep the text they were saved with, whatever the item reads now.
+// A version is saved today when it is a replacement or an edit, or when the version before it is: a
+// dated version never follows a today one.
+function appendedBy(
+  prev: NetworkAgentState,
+  next: NetworkAgentState,
+  log: ReadonlyArray<SavedVersion>,
+): SavedVersion[] {
+  const [before, after] = [stepItems(prev), stepItems(next)]
+  const added: SavedVersion[] = []
+  let today = log.length > 0 && log[log.length - 1].today
+  JOURNEY.forEach((step, i) => {
+    if (step.frozen === true) return
+    const save = (key: string, what: string): void => {
+      today = today || step.today === true || step.edit === true
+      added.push({ step: step.name, key, what, today })
+    }
+    const was = new Set(before[i].map(({ key }) => key))
+    const now = new Set(after[i].map(({ key }) => key))
+    for (const { key, undo } of before[i]) {
+      if (!now.has(key) && undo !== undefined) save(key, undo)
+    }
+    for (const item of after[i]) {
+      if (!was.has(item.key)) save(item.key, item.what)
+      else {
+        const again = step.revised?.(prev, next, item) ?? null
+        if (again !== null) save(item.key, again)
+      }
+    }
+  })
+  return added
+}
+
+// The state to keep after a change, with the versions the change made added to its log: `prev` is the
+// state before the change and `next` the state it made. The log goes on from go live, so `next` comes
+// back as it is, and nothing is recorded, when
+// - the log is not the one `prev` had: a Reset or a load replaced it, and it is kept as it is;
+// - `next` is not live: the setup is still a draft, and its history is worked out from it;
+// - or the change made no version, which is most ticks.
+// The press of Start monitoring (`prev` is not live, `next` is) starts the log with the versions the
+// state shows (seedVersions). After that the log only grows: an empty log, which is an old save that
+// went live before the log was kept, starts from the versions `prev` shows, and goes on from there.
+export function recordVersions(prev: NetworkAgentState, next: NetworkAgentState): NetworkAgentState {
+  if (next.history !== prev.history || !next.golive.started) return next
+  if (!prev.golive.started) return { ...next, history: { versions: seedVersions(next) } }
+  const log = prev.history.versions.length > 0 ? prev.history.versions : seedVersions(prev)
+  const added = appendedBy(prev, next, log)
+  return added.length === 0 ? next : { ...next, history: { versions: [...log, ...added] } }
+}
+
+// The history of a state, oldest version first: the log, or the versions worked out from the state
+// when the log is empty. The versions are numbered by their places, from 1. One that was saved today
+// says "today". The others come before it: the newest of them was saved 2 days ago and each one
+// before it a day earlier, so the first of ten was saved 11 days ago.
+function buildHistory(s: NetworkAgentState): ReadonlyArray<Readonly<SetupVersion>> {
+  const log = s.history.versions.length > 0 ? s.history.versions : seedVersions(s)
+  const dated = log.filter(({ today }) => !today).length
+  let older = 0
+  return log.map(({ what, today }, i) => {
+    const when = today ? TODAY : `${dated - older + 1} days ago`
+    if (!today) older += 1
+    return { version: i + 1, what, when }
+  })
+}
+
+// The saved setup's versions for a state, oldest first (view-only: the screen reads them and
+// changes nothing). They are worked out once for each state, so a screen that asks on every render
+// does not pass over the devices again. The list is shared by everyone who asks about the state, so
+// it is read-only: copy it before reversing it to show the newest first.
+export const setupHistory = oncePerState(buildHistory)

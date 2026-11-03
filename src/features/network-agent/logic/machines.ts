@@ -14,9 +14,10 @@ import type { PlannedCollector } from './plan'
 // on the machine it runs on, as long as its ranges are still in the plan and every machine stays
 // within one of the number it is meant to take (shareOut): the keys that are saved for the started
 // collectors (collectorKeys.ts) say where each one runs. A machine that can't run collectors right
-// now (one being upgraded) sends its collectors to the other machines that have room, the ones
-// that already run on one of them first, and the ones that find none wait. Every function here is
-// pure. The placement of a state is worked out in one pass and kept for as long as the state lives.
+// now (one being upgraded, or one that has stopped responding) sends its collectors to the other
+// machines that have room, the ones that already run on one of them first, and the ones that find
+// none wait. Every function here is pure. The placement of a state is worked out in one pass and
+// kept for as long as the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -421,10 +422,29 @@ function buildPlacement(s: NetworkAgentState): Placement {
   }
 }
 
-// Whether a machine can run collectors right now. For now only a machine that is being upgraded
-// can't, until its upgrade is over. It says nothing about whether the machine has joined.
+// Whether a machine has stopped responding: the customer failed it (step 8) and its replacement has
+// not joined yet. It says nothing about whether the machine has joined.
+export function isMachineFailed(s: NetworkAgentState, name: string): boolean {
+  return s.recovery.failed.includes(name)
+}
+
+// The machines that have stopped responding and left a collector with no machine to run on: at
+// least one of their collectors found no room on the others (movedFrom has a null), so it waits.
+// They are in the order of `recovery.failed`, which is the order they failed in. A failure whose
+// collectors all found room is covered, and so is one with no collector to move and one named for a
+// machine that has not joined. This is the one place that says whether a failure is covered: the
+// banner (recovery.ts), the row's need for attention (summary.ts) and the problems of the Overview
+// (fleetAlerts.ts) all ask it, so they never disagree.
+export function uncoveredFailures(s: NetworkAgentState): string[] {
+  return s.recovery.failed.filter((name) => movedFrom(s, name).includes(null))
+}
+
+// Whether a machine can run collectors right now. A machine that is being upgraded can't, until its
+// upgrade is over, and one that has stopped responding can't, until it is replaced. A machine that
+// fails while it is being upgraded stays unavailable when the upgrade is over. It says nothing
+// about whether the machine has joined.
 export function isMachineAvailable(s: NetworkAgentState, name: string): boolean {
-  return s.upgrade.current !== name
+  return s.upgrade.current !== name && !isMachineFailed(s, name)
 }
 
 // The plan's placement once the machines that can't run collectors right now have sent theirs
@@ -510,6 +530,16 @@ function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
 // shared by everyone who asks about the state, so it is read-only.
 export const placement = oncePerState((s) => moveFromUnavailable(s, buildPlacement(s)))
 
+// Where the collectors of one machine went while it can't run collectors right now: one entry for
+// each, in the order of the plan, which is the name of the machine that runs it now, or null while
+// it waits for one. The list is empty for a machine that is available, for a name that is no machine
+// that has joined, and for a machine that had no collector to send.
+export function movedFrom(s: NetworkAgentState, name: string): Array<string | null> {
+  return Object.values(placement(s).moved)
+    .filter(({ from }) => from === name)
+    .map(({ to }) => to)
+}
+
 // What the names of the machines the demo adds start with: the first machine's name without its
 // number, "nyc-netagent-" for "nyc-netagent-01".
 const NAME_BEFORE_NUMBER = FIRST_MACHINE.name.replace(/\d+$/, '')
@@ -531,12 +561,15 @@ export function addMachine(s: NetworkAgentState): NetworkAgentState {
   return { ...s, machines: [...s.machines, machine], upgrade }
 }
 
-// The upgrade part when the machine `name` joins. The install command pulls the latest Network
-// Agent, so once a new version is on offer a machine joins on it: it is done, and the offer does
-// not come back for it. Before the offer there is no new version, and the same upgrade part comes
-// back. So does a name that the upgrade holds already, which only a save that was edited can have
-// before the machine joins: it keeps the place the save gave it, as a name is in one place only.
-function upgradeOnJoin(upgrade: UpgradeState, name: string): UpgradeState {
+// The upgrade part when the machine `name` joins: a machine the Demo adds (addMachine), or the new
+// machine that takes the place of one that stopped responding (joinReplacement, recovery.ts). The
+// install command pulls the latest Network Agent, so once a new version is on offer a machine joins
+// on it: it is done, and the offer does not come back for it. Before the offer there is no new
+// version, and the same upgrade part comes back. So does a name that the upgrade holds already:
+// the machine that a replacement takes the place of, if it was upgraded before it stopped
+// responding, or in a save that was edited, a name before its machine joins. It keeps the place it
+// has, as a name is in one place only.
+export function upgradeOnJoin(upgrade: UpgradeState, name: string): UpgradeState {
   const { offered, queue, current, done } = upgrade
   const held = queue.includes(name) || current === name || done.includes(name)
   return offered && !held ? { ...upgrade, done: [...done, name] } : upgrade

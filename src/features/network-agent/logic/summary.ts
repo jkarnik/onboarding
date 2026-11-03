@@ -1,5 +1,6 @@
 import type { MonitorState, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
+import { isMachineFailed, uncoveredFailures } from './machines'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { countOf } from './targets'
 
@@ -24,10 +25,18 @@ export interface AgentIntegration {
 // The account picked in step 1 isn't saved, so the row always uses the sample account's name.
 const NAME = 'Network Agent – Acme Retail Production'
 
-// Whether the running fleet has a problem to look at, such as a machine that is offline with no
-// failover headroom. Phase 09 fills this in; until then nothing needs attention.
-export function needsAttention(_s: NetworkAgentState): boolean {
-  return false
+// Whether the running fleet has a problem to look at: a machine has stopped responding and some of
+// its collectors found no other machine to run on, which is a failure with no failover headroom
+// (with headroom the collectors move and data goes on, so it is no problem); or the first machine,
+// which runs the flow and syslog listeners, has stopped responding while one of them is on, even if
+// its collectors found room (listenersDown); or the replacement for a failed machine has been asked
+// for and has not joined yet. Whether the collectors found room is worked out from where they run
+// now (uncoveredFailures, machines.ts), so a machine that joins and has room for the ones that
+// waited covers the failure. Nothing needs attention while no machine has failed.
+export function needsAttention(s: NetworkAgentState): boolean {
+  return (
+    s.recovery.replacing !== null || uncoveredFailures(s).length > 0 || listenersDown(s).length > 0
+  )
 }
 
 // The row's status for the saved one, and the only place the saved status is read: the pill, Resume
@@ -78,6 +87,16 @@ export function listenerNames(monitor: Pick<MonitorState, 'flow' | 'syslog'>): s
   if (monitor.flow) names.push('flow')
   if (monitor.syslog) names.push('syslog')
   return names
+}
+
+// The listeners that are down, by name, in the order of listenerNames: the ones step 2 turned on,
+// while the machine that runs them, the first to join, has stopped responding. Devices keep sending
+// flow and syslog to its address and the listeners can't move to another machine, so they stay down
+// until the customer gives the new machine that IP or points their DNS name at it (listenerNote,
+// recovery.ts). None while that machine responds, and none while neither listener is on.
+export function listenersDown(s: NetworkAgentState): string[] {
+  const firstIsDown = s.machines.length > 0 && isMachineFailed(s, s.machines[0].name)
+  return firstIsDown ? listenerNames(s.monitor) : []
 }
 
 // Step 2's yes answers: "flow + syslog", "flow", "syslog", or null when both are off.

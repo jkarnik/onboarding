@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { nextSeqOr } from './normalizeHelpers'
+import { namesOr, nextSeqOr } from './normalizeHelpers'
 
 // Two ids, so a counter has to be 6 or more to be past them.
 const IDS = ['rule-3', 'rule-5']
@@ -34,4 +34,29 @@ test('nextSeqOr counts the ids of the prefix it is given', () => {
 
   expect(nextSeqOr(1, 1, ids, 'cred')).toBe(10)
   expect(nextSeqOr(1, 1, ids, 'rule')).toBe(4)
+})
+
+// The names a saved list stands for. Each entry is a name or is dropped, and a name listed twice is
+// kept once, where it first is. `initial` is taken only when what was saved is not a list. The store
+// tests only ever load with an `initial` of [], so the rows here use another to show it is taken.
+const NOBODY_YET = ['nyc-netagent-09']
+
+test.each<[what: string, saved: unknown, names: string[]]>([
+  ['names are kept, in their order', ['b', 'a', 'c'], ['b', 'a', 'c']],
+  ['an empty list stays empty, and does not take initial', [], []],
+  ['entries that are not text are dropped', ['a', 7, null, true, [], {}, 'b'], ['a', 'b']],
+  ['empty text is not a name, so it is dropped', ['a', '', 'b'], ['a', 'b']],
+  ['a name listed twice is kept once, where it first is', ['b', 'a', 'b', 'c', 'a'], ['b', 'a', 'c']],
+  ['a list of nothing but entries that are not names is empty', [7, '', null], []],
+  [
+    'names an object already has are only names',
+    ['__proto__', 'toString', '__proto__'],
+    ['__proto__', 'toString'],
+  ],
+  ['nothing saved takes initial', undefined, NOBODY_YET],
+  ['null takes initial', null, NOBODY_YET],
+  ['text takes initial', 'a', NOBODY_YET],
+  ['an object takes initial', { 0: 'a' }, NOBODY_YET],
+])('namesOr: %s', (_what, saved, names) => {
+  expect(namesOr(saved, NOBODY_YET)).toEqual(names)
 })

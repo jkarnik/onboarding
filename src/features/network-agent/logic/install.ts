@@ -1,5 +1,6 @@
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState, PreflightCheckId, PreflightStatus } from '../types'
+import { joinReplacement } from './recovery'
 
 // How many ticks the demo waits for the agent before its first machine shows up.
 export const CONNECT_AFTER_TICKS = 12
@@ -41,10 +42,13 @@ function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
   }
 }
 
-// Skips the wait for the agent. Only a demo in setup that has not connected yet changes.
+// Skips the wait for the agent: the Demo's "Connect the agent now". A demo in setup that has not
+// connected yet gets its first machine. A replacement machine that is waiting to take the place of a
+// failed one (step 8) joins at once, and leaves the state that waiting out its ticks leaves. For any
+// other demo the same state comes back.
 export function connectAgentNow(s: NetworkAgentState): NetworkAgentState {
-  if (s.status !== 'setup' || isAgentConnected(s)) return s
-  return addFirstMachine(s)
+  if (s.status === 'setup' && !isAgentConnected(s)) return addFirstMachine(s)
+  return joinReplacement(s)
 }
 
 // A check that has not reached its result yet. A tick works on the first one, and the list

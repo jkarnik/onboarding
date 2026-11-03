@@ -1,4 +1,5 @@
 import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
+import { recordVersions } from '../logic/history'
 import type { DraftProgress, NetworkAgentState } from '../types'
 import { normalizeNetworkAgent } from './normalize'
 
@@ -56,6 +57,11 @@ export function initialState(): NetworkAgentState {
     // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
     // has not happened yet, so it has found no devices and there is nothing to decide.
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    // No machine has failed, so none is being replaced, none has been replaced and no setup has been
+    // restored. New Relic Support cannot read the saved setup until the customer turns sharing on.
+    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
+    // No change has been saved yet, so the setup history has no versions.
+    history: { versions: [] },
   }
 }
 
@@ -69,9 +75,15 @@ const store = createPersistedStore<NetworkAgentState>(
 )
 
 // getState() returns the same object until the saved state changes. updateState(fn) saves fn(state)
-// and notifies, unless fn returns the very state it was given, which does nothing.
+// and notifies, unless fn returns the very state it was given, which does nothing. Each saved change
+// goes past the recorder (recordVersions in logic/history.ts) first: once monitoring is live, the
+// versions the change made are added to the setup history that the state holds, so no screen or tick
+// has to record its own. This is the only way the state is written, apart from a Reset, which empties
+// the history with the rest.
 export const getState = store.get
-export const updateState = store.update
+export function updateState(fn: (s: NetworkAgentState) => NetworkAgentState): void {
+  store.update((s) => recordVersions(s, fn(s)))
+}
 export const subscribe = store.subscribe
 export const resetNetworkAgent = store.reset
 

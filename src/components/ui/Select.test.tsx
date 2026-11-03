@@ -25,6 +25,24 @@ test('labels the list, shows the value and reports the option picked', async () 
   expect(onChange).toHaveBeenCalledWith('120')
 })
 
+test('is on unless it is turned off, and a list that is off cannot be changed', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const { rerender } = render(<Select label="Polling" value="60" onChange={onChange} options={OPTIONS} />)
+  expect(screen.getByLabelText('Polling')).toBeEnabled()
+
+  rerender(<Select label="Polling" value="60" onChange={onChange} options={OPTIONS} disabled />)
+
+  const list = screen.getByLabelText('Polling')
+  expect(list).toBeDisabled() // the select element itself, not just its look
+  await user.selectOptions(list, '120 s')
+  expect(onChange).not.toHaveBeenCalled()
+  expect(list).toHaveValue('60') // it still shows what it holds
+
+  rerender(<Select label="Polling" value="60" onChange={onChange} options={OPTIONS} disabled={false} />)
+  expect(screen.getByLabelText('Polling')).toBeEnabled()
+})
+
 test('shows its label unless asked to hide it', () => {
   const { container } = render(<Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} />)
 
