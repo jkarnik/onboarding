@@ -1,0 +1,140 @@
+import { beforeEach, expect, test } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
+import { getState, updateState } from '../data/networkAgentStore'
+import { setReviewDeferred } from '../logic/devices'
+import { addMachine } from '../logic/machines'
+import { setSchedule } from '../logic/scheduled'
+import { joined, liveOver } from '../logic/testStates'
+import { FleetOverview } from './FleetOverview'
+
+beforeEach(() => localStorage.clear())
+
+// Stands in for the setup page, which has its own tests: here it only shows which step opened.
+function StepStub() {
+  const { step } = useParams()
+  return <div>{`setup step: ${step}`}</div>
+}
+
+// The overview at its address, with the setup page's route beside it for the links that lead there.
+function renderOverview() {
+  return render(
+    <MemoryRouter initialEntries={['/network-agent']}>
+      <Routes>
+        <Route path="/network-agent" element={<FleetOverview />} />
+        <Route path="/network-agent/setup/:step" element={<StepStub />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+// The demo once monitoring has started on three machines, with the first discovery done: the first
+// machine and two the Demo's "Add a machine" has added.
+const threeMachines = () => joined(liveOver(), 3)
+
+const SUMMARY = '9,870 devices · 3 machines · flow + syslog'
+
+test('a live demo shows the heading and what the agent is monitoring', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+})
+
+test('the summary follows the demo as it changes', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  act(() => updateState(addMachine))
+
+  expect(screen.getByText('9,870 devices · 4 machines · flow + syslog')).toBeInTheDocument()
+  expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
+})
+
+test('a live demo with nothing to summarize has a heading and no empty line under it', () => {
+  updateState((s) => ({ ...s, status: 'live' }))
+  const { container } = renderOverview()
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(container.querySelector('p:empty')).toBeNull()
+})
+
+const picker = () => screen.getByRole('combobox', { name: 'Discovery schedule' })
+
+test('the schedule is every 6 hours until the customer chooses another', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' })).toBeInTheDocument()
+  expect(picker()).toHaveDisplayValue('Every 6 hours')
+  const choices = within(picker()).getAllByRole('option').map((option) => option.textContent)
+  expect(choices).toEqual(['Every hour', 'Every 6 hours', 'Every day'])
+  expect(screen.getByText('Scheduled discovery checks your ranges for new devices.')).toBeInTheDocument()
+})
+
+test('choosing another schedule saves it', async () => {
+  const user = userEvent.setup()
+  updateState(threeMachines)
+  renderOverview()
+
+  await user.selectOptions(picker(), 'Every day')
+
+  expect(getState().scheduled.schedule).toBe('daily')
+  expect(picker()).toHaveDisplayValue('Every day')
+})
+
+test('the schedule shows the one saved, also when it is changed elsewhere', () => {
+  updateState(() => setSchedule(threeMachines(), 'hourly'))
+  renderOverview()
+  expect(picker()).toHaveDisplayValue('Every hour')
+
+  act(() => updateState((s) => setSchedule(s, 'daily')))
+
+  expect(picker()).toHaveDisplayValue('Every day')
+})
+
+const REMINDER =
+  'You left Review and customize for later. Your devices are monitored with the defaults until you review them.'
+
+test('a customer who left step 4 for later is reminded, with a link to it', async () => {
+  const user = userEvent.setup()
+  updateState(() => setReviewDeferred(threeMachines(), true))
+  renderOverview()
+
+  expect(screen.getByText(REMINDER)).toBeInTheDocument()
+  const link = screen.getByRole('link', { name: 'Review and customize' })
+  expect(link).toHaveAttribute('href', '/network-agent/setup/review')
+
+  await user.click(link)
+
+  expect(screen.getByText('setup step: review')).toBeInTheDocument()
+})
+
+test('there is no reminder when step 4 was not left for later', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
+})
+
+test('the reminder comes and goes with the choice', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  act(() => updateState((s) => setReviewDeferred(s, true)))
+  expect(screen.getByText(REMINDER)).toBeInTheDocument()
+
+  act(() => updateState((s) => setReviewDeferred(s, false)))
+  expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
+})
+
+test('there is no reminder before monitoring has started, whatever was chosen', () => {
+  const notStarted = { ...threeMachines(), golive: { started: false, collectors: {} } }
+  updateState(() => setReviewDeferred(notStarted, true))
+  renderOverview()
+
+  expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
+})
