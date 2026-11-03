@@ -8,10 +8,12 @@ import { SCHEDULE_CHOICES, isDiscoverySchedule, setSchedule } from '../logic/sch
 import { setupPath } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { AlertRow } from './AlertRow'
+import { CapacityAlerts } from './CapacityAlerts'
 import { CollectorsTable } from './CollectorsTable'
 import { Listeners } from './Listeners'
 import { MachinesTable } from './MachinesTable'
 import { ProblemList } from './ProblemList'
+import { ScheduledAlert } from './ScheduledAlert'
 import { UpgradeBanner } from './UpgradeBanner'
 
 // The words of the reminder's link: the name of the step it leads to, as step 4 is called in the list
@@ -68,9 +70,9 @@ function Alerts() {
   return (
     <div>
       <ProblemList />
-      {/* Slot, not built yet: the capacity alerts */}
+      <CapacityAlerts />
       <UpgradeBanner />
-      {/* Slot, not built yet: the scheduled-discovery alert */}
+      <ScheduledAlert />
       <Reminder />
     </div>
   )

@@ -1,0 +1,138 @@
+import { beforeEach, expect, test } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { getState, updateState } from '../data/networkAgentStore'
+import { JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { capacityAlerts } from '../logic/fleetAlerts'
+import { addMachine } from '../logic/machines'
+import { running } from '../logic/testStates'
+import { CapacityAlerts } from './CapacityAlerts'
+
+beforeEach(() => localStorage.clear())
+
+// The names the machines join under: the first is the agent's own, and the Demo adds the others.
+const [ONE, TWO] = [1, 2].map((n) => `nyc-netagent-0${n}`)
+
+// How the Overview words the second machine of the presenter's three, which the plan fills to 94%.
+const TWO_AT_94 = 'nyc-netagent-02 is at 94% planned load'
+
+// The alerts at the Overview's address, with a stand-in for the Profiles page, which has tests of
+// its own: here it only shows that the link opened it.
+function renderAlerts() {
+  return render(
+    <MemoryRouter initialEntries={['/network-agent']}>
+      <Routes>
+        <Route path="/network-agent" element={<CapacityAlerts />} />
+        <Route path="/network-agent/profiles" element={<p>The Profiles page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+// The row of the alert that says `text`: the box that holds the message and, beside it, the options.
+// The text is a line of the message, and the message is the first part of the row.
+const rowOf = (text: string) => screen.getByText(text).parentElement?.parentElement as HTMLElement
+
+// True when `later` comes after `earlier` on the page.
+const follows = (earlier: HTMLElement, later: HTMLElement) =>
+  Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+test('three machines: the second is nearly full, and the alert says how full', () => {
+  updateState(() => running())
+  renderAlerts()
+
+  expect(capacityAlerts(getState()).map(({ machine }) => machine)).toEqual([TWO])
+  expect(screen.getByText(TWO_AT_94)).toBeInTheDocument()
+})
+
+test('under the text comes the effect of polling less often, as the logic words it', () => {
+  updateState(() => running())
+  renderAlerts()
+
+  // The sentence is worked out by the logic, so the test reads it from there and does not repeat it.
+  const [alert] = capacityAlerts(getState())
+  const text = screen.getByText(alert.text)
+  const effect = screen.getByText(alert.effect)
+
+  expect(text.parentElement).toBe(effect.parentElement)
+  expect(follows(text, effect)).toBe(true)
+})
+
+test('offers two ways out beside the message: the install command to copy, and polling less often', () => {
+  updateState(() => running())
+  renderAlerts()
+
+  const row = within(rowOf(TWO_AT_94))
+  expect(row.getByRole('button', { name: 'Copy install command' })).toBeInTheDocument()
+  expect(row.getByRole('link', { name: 'Poll less often' })).toBeInTheDocument()
+})
+
+test('Copy install command puts step 1\'s command on the clipboard, and the token stays off the screen', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  const { container } = renderAlerts()
+
+  await user.click(screen.getByRole('button', { name: 'Copy install command' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+test('Poll less often leads to the Profiles page, where the polling interval is set', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderAlerts()
+
+  const link = screen.getByRole('link', { name: 'Poll less often' })
+  expect(link).toHaveAttribute('href', '/network-agent/profiles')
+
+  await user.click(link)
+
+  expect(screen.getByText('The Profiles page')).toBeInTheDocument()
+})
+
+test('four machines: none is nearly full, so there is no alert and no room taken', () => {
+  updateState(() => running(4))
+  const { container } = renderAlerts()
+
+  expect(capacityAlerts(getState())).toEqual([])
+  expect(container).toBeEmptyDOMElement()
+})
+
+test('there is no alert before monitoring has started', () => {
+  updateState(() => ({ ...running(), golive: { started: false, collectors: {} } }))
+  const { container } = renderAlerts()
+
+  expect(capacityAlerts(getState())).toEqual([])
+  expect(container).toBeEmptyDOMElement()
+})
+
+test('follows the demo: a fourth machine that joins takes the alert away', () => {
+  updateState(() => running())
+  renderAlerts()
+  expect(screen.getByText(TWO_AT_94)).toBeInTheDocument()
+
+  act(() => updateState(addMachine))
+
+  expect(capacityAlerts(getState())).toEqual([])
+  expect(screen.queryByText(TWO_AT_94)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Copy install command' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+})
+
+test('each machine at the limit has an alert of its own, in the order the machines joined', () => {
+  // Two machines of 4 vCPU hold 5 collectors each when no listener takes a share: both are at 94%.
+  updateState(() => running(2, { flow: false, syslog: false }))
+  renderAlerts()
+
+  const alerts = capacityAlerts(getState())
+  expect(alerts.map(({ machine }) => machine)).toEqual([ONE, TWO])
+  const [first, second] = alerts.map(({ text }) => screen.getByText(text))
+  expect(follows(first, second)).toBe(true)
+  // Each alert has its own effect and its own two options.
+  for (const { effect } of alerts) expect(screen.getByText(effect)).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Copy install command' })).toHaveLength(2)
+  expect(screen.getAllByRole('link', { name: 'Poll less often' })).toHaveLength(2)
+})

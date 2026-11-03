@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { setReviewDeferred } from '../logic/devices'
-import { problems } from '../logic/fleetAlerts'
+import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
-import { setSchedule } from '../logic/scheduled'
+import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
@@ -20,13 +20,17 @@ function StepStub() {
   return <div>{`setup step: ${step}`}</div>
 }
 
-// The overview at its address, with the setup page's route beside it for the links that lead there.
+// The overview at its address, with the routes of the pages its links lead to beside it: the setup
+// page, the review of the new devices and the Profiles page. Each has tests of its own, so here
+// each only shows that its link opened it.
 function renderOverview() {
   return render(
     <MemoryRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<FleetOverview />} />
         <Route path="/network-agent/setup/:step" element={<StepStub />} />
+        <Route path="/network-agent/new-devices" element={<div>The review page</div>} />
+        <Route path="/network-agent/profiles" element={<div>The Profiles page</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -282,4 +286,80 @@ test('with one machine, the alert and the collectors table both say that collect
   expect(screen.getByText('Agent or machine issue')).toBeInTheDocument()
   expect(screen.getByText('9 collectors are waiting for a machine.')).toBeInTheDocument()
   expect(within(collectorsTable()).getAllByText('Waiting for machine')).toHaveLength(9)
+})
+
+// The presenter's three machines with every kind of alert at once: the second machine at 94% planned
+// load, the new version on offer, the 14 devices of a scheduled discovery waiting and step 4 left for
+// later. The first discovery's timed-out devices are a problem as well.
+const everyAlert = () => setReviewDeferred(triggerScheduledDiscovery(offerUpgrade(running())), true)
+
+const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
+
+test('a machine at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
+  updateState(everyAlert)
+  renderOverview()
+
+  const [problem] = problems(getState())
+  const [capacity] = capacityAlerts(getState())
+  const text = screen.getByText(capacity.text)
+  const effect = screen.getByText(capacity.effect)
+  expect(follows(screen.getByText(problem.label), text)).toBe(true)
+  expect(follows(text, effect)).toBe(true)
+  expect(follows(effect, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(effect, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+test('the scheduled-discovery alert comes after the upgrade banner and before the reminder', () => {
+  updateState(everyAlert)
+  renderOverview()
+
+  expect(scheduledAlert(getState())).toBe(SCHEDULED_14)
+  const alert = screen.getByText(SCHEDULED_14)
+  expect(follows(screen.getByText(UPGRADE_BANNER), alert)).toBe(true)
+  expect(follows(alert, screen.getByText(REMINDER))).toBe(true)
+  expect(follows(alert, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+test('the trigger brings the scheduled-discovery alert in, and its link opens the review', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+  expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
+
+  act(() => updateState(triggerScheduledDiscovery))
+  expect(screen.getByText(SCHEDULED_14)).toBeInTheDocument()
+
+  await user.click(screen.getByRole('link', { name: 'Review new devices' }))
+
+  expect(screen.getByText('The review page')).toBeInTheDocument()
+})
+
+test('the capacity alert is gone when a fourth machine joins', () => {
+  updateState(() => running())
+  renderOverview()
+  expect(screen.getByRole('button', { name: 'Copy install command' })).toBeInTheDocument()
+
+  act(() => updateState(addMachine))
+
+  expect(screen.queryByRole('button', { name: 'Copy install command' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+})
+
+test('Poll less often, on the capacity alert, opens Profiles', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(screen.getByRole('link', { name: 'Poll less often' }))
+
+  expect(screen.getByText('The Profiles page')).toBeInTheDocument()
+})
+
+test('a fleet with room to spare and no discovery waiting shows neither alert', () => {
+  updateState(() => running(4))
+  renderOverview()
+
+  expect(screen.queryByText(/planned load/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
 })
