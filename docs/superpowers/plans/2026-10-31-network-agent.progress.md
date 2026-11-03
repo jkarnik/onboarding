@@ -143,3 +143,9 @@ Ledgers: `.superpowers/sdd/<plan>/progress.md` in each checkout; deferred items:
 becomes a saved log that only grows once live (09 ruling, from its final review: the spec's "each
 saved change adds a version"). Two agents stopped on the account's daily usage limit and were
 restarted.
+
+**Paused 2026-11-03 at the user's request.** Three agents were stopped:
+- 10b Task 1 fix round 2, the placement rule that keeps running collectors in place during live edits. Its partial work is in the stash "paused: 10b T1 fix round 2 …" on main.
+- The merge of main into `network-agent-recover`. All conflicts are resolved in the tree, but nothing is staged or committed, so the worktree is still mid-merge.
+- The 08c fix-wave re-review, which had produced no verdicts yet.
+To resume: pop the stash, finish the recover merge, and re-run the 08c re-review. Each workspace's ledger says how.
