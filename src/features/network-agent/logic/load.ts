@@ -91,6 +91,16 @@ function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>>
 // entries are shared by everyone who asks about the state, so they are read-only.
 export const monitoredLoads = oncePerState(buildLoads)
 
+// What these load together: the loads added up one after another, from the first. Anything with a
+// load counts, so the plan adds up its devices, its ranges and its collectors with this too. Every
+// total of a load is added here, in this order, so the plan's load and the average that the
+// capacity divides by come from the same sum.
+export function totalLoad(items: ReadonlyArray<{ readonly load: number }>): number {
+  let total = 0
+  for (const { load } of items) total += load
+  return total
+}
+
 // How many devices one collector can take when the devices load what these do: its capacity divided
 // by their average load, to the nearest 10. At the sample's settings that is 1,030. Twice the load
 // on every device halves it, and half the load doubles it. A half rounds up, so 515 is 520. It is
@@ -98,8 +108,7 @@ export const monitoredLoads = oncePerState(buildLoads)
 // divide by. It takes loads and not a state, so the plan can ask what the capacity would be if
 // every SNMP device loaded half as much.
 export function capacityAtLoads(loads: ReadonlyArray<Readonly<LoadedDevice>>): number {
-  let total = 0
-  for (const { load } of loads) total += load
+  const total = totalLoad(loads)
   if (total <= 0) return COLLECTOR_CAPACITY
   return Math.round((COLLECTOR_CAPACITY * loads.length) / total / 10) * 10
 }

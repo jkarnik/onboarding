@@ -8,6 +8,7 @@ import { advanceInstall, connectAgentNow, preflightDone } from './install'
 import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
+import { settle } from './simulationTestHarness'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
   expect(TICK_MS).toBe(500)
@@ -63,13 +64,8 @@ test('advance brings the collectors up along with everything else that ticks', (
   expect(one.drafts['ruckus-icx-8200-48pf'].stage).not.toBe('waiting')
 
   // Run on until a tick changes nothing. The drafts have finished, and the three collectors on the
-  // first machine are running. The cap is for a chain that never settles, which fails the test.
-  let s = one
-  for (let i = 0; i < 500; i++) {
-    const next = advance(s)
-    if (next === s) break
-    s = next
-  }
+  // first machine are running.
+  const s = settle(one)
   expect(DRAFT_MODELS.every(({ id }) => s.drafts[id].stage === 'monitoring')).toBe(true)
   expect(Object.values(collectorStatuses(s)).slice(0, 3)).toEqual(['running', 'running', 'running'])
   expect(advance(s)).toBe(s)

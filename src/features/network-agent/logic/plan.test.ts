@@ -7,7 +7,7 @@ import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
-import { COLLECTOR_LIMIT, monitoredLoads } from './load'
+import { COLLECTOR_LIMIT, monitoredLoads, totalLoad } from './load'
 import type { LoadedDevice } from './load'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { buildUnits, collectorPlan, packUnits, planUnits, unitCidrOf } from './plan'
@@ -165,7 +165,7 @@ test('a range halves until each part fits', () => {
   // No part is over the limit, no device is lost or counted twice, and the ranges stay in order.
   expect(units.every(({ load }) => load <= COLLECTOR_LIMIT)).toBe(true)
   expect(units.reduce((sum, { devices }) => sum + devices, 0)).toBe(9870)
-  expect(units.reduce((sum, { load }) => sum + load, 0)).toBe(19740)
+  expect(totalLoad(units)).toBe(19740)
   expect(standInOrder(units)).toBe(true)
 })
 
@@ -520,7 +520,7 @@ test('step 4 re-sizes the plan', () => {
   )
   // Every device is on a collector, and none is over the limit.
   expect(sumOf(fast.collectors, ({ devices }) => devices)).toBe(9870)
-  expect(sumOf(fast.collectors, ({ load }) => load)).toBe(14900)
+  expect(totalLoad(fast.collectors)).toBe(14900)
   expect(fast.collectors.every(({ load }) => load <= COLLECTOR_LIMIT)).toBe(true)
 })
 

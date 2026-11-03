@@ -157,7 +157,7 @@ export function machineSizeText({ vcpu, memoryGb }: Pick<MachinePlan, 'vcpu' | '
 
 // The title of a machine's card: the name of a machine that has joined, else what the machine the
 // customer still has to add needs: "Machine 2 · needs 4 vCPU / 8 GB".
-export function machineTitle(m: Readonly<MachinePlan>): string {
+export function machineTitle(m: MachinePlan): string {
   return m.joined ? m.name : `${m.name} · needs ${machineSizeText(m)}`
 }
 
@@ -168,7 +168,7 @@ const BOTH_LISTENERS: Pick<MonitorState, 'flow' | 'syslog'> = { flow: true, sysl
 // The listeners a machine runs, named as step 2 has them on: "flow and syslog listeners", "flow
 // listener" or "syslog listener". Null for a machine that runs none, or when step 2 has none on.
 function listenersOn(
-  m: Readonly<MachinePlan>,
+  m: MachinePlan,
   monitor: Pick<MonitorState, 'flow' | 'syslog'>,
 ): string | null {
   const names = m.listeners ? listenerNames(monitor) : []
@@ -182,7 +182,7 @@ function listenersOn(
 // no collector says only those, "Flow and syslog listeners". A machine that runs nothing says "No
 // collectors yet". Left out, `monitor` has both listeners on.
 export function machineLoadText(
-  m: Readonly<MachinePlan>,
+  m: MachinePlan,
   monitor: Pick<MonitorState, 'flow' | 'syslog'> = BOTH_LISTENERS,
 ): string {
   const listeners = listenersOn(m, monitor)

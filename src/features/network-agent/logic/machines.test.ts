@@ -4,7 +4,7 @@ import type { NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
 import { setMonitorMode } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { advanceGoLive, collectorStatuses, startMonitoring } from './golive'
+import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import {
   COLLECTOR_SIZE, MAX_MACHINES, NEW_MACHINE_SIZE, addMachine, collectorsHeld, isMachineAvailable,
@@ -72,8 +72,22 @@ const keysOn = (s: NetworkAgentState, machine: string, first: number, last: numb
 const startedWith = (s: NetworkAgentState, keys: ReadonlyArray<string>): NetworkAgentState => ({
   ...s,
   status: 'live',
-  golive: { started: true, collectors: Object.fromEntries(keys.map((key) => [key, 2])) },
+  golive: {
+    started: true,
+    collectors: Object.fromEntries(keys.map((key) => [key, STARTING_TICKS])),
+  },
 })
+
+// The go-live part of the demo ticked `count` times: only the collectors tick here.
+function goLiveTicks(s: NetworkAgentState, count: number): NetworkAgentState {
+  let now = s
+  for (let i = 0; i < count; i++) now = advanceGoLive(now)
+  return now
+}
+
+// Three machines have joined, monitoring has started and all twelve collectors are up: 3 / 5 / 4.
+const runningOnThree = (): NetworkAgentState =>
+  goLiveTicks(startMonitoring(withMachines(discovered(), 2)), STARTING_TICKS)
 
 // The number in a collector's id, to put ids in the order of the plan.
 const numberOf = (id: string): number => Number(id.replace('collector-', ''))
@@ -327,7 +341,10 @@ test('what is saved counts only once monitoring has started', () => {
   // Collector 12 is saved as running on the first machine, which takes 3 of the 12.
   const three = withMachines(discovered(), 2)
   const saved = keysOn(three, 'nyc-netagent-01', 12, 12)
-  const notStarted = { ...three, golive: { started: false, collectors: { [saved[0]]: 2 } } }
+  const notStarted = {
+    ...three,
+    golive: { started: false, collectors: { [saved[0]]: STARTING_TICKS } },
+  }
   expect(holdings(placement(notStarted))).toEqual(holdings(placement(three)))
 
   // Once started the first machine keeps it, and the places it has left go in plan order.
@@ -643,33 +660,33 @@ test('the placement of a state that is upgrading is worked out once', () => {
 
 test('a collector that moves starts again on its new machine, and again when it comes back', () => {
   // Three machines, monitoring started and all twelve collectors up.
-  const running = advanceGoLive(advanceGoLive(startMonitoring(withMachines(discovered(), 2))))
+  const running = runningOnThree()
   const statuses = (s: NetworkAgentState): string[] => Object.values(collectorStatuses(s))
   const all = (status: string, count: number): string[] =>
     Array.from({ length: count }, () => status)
   expect(statuses(running)).toEqual(all('running', 12))
 
-  // The second machine upgrades. Collector 4 starts on the third machine, which takes two ticks to
-  // bring it up, and collectors 5 to 8 wait.
+  // The second machine upgrades. Collector 4 starts on the third machine, which takes
+  // STARTING_TICKS ticks to bring it up, and collectors 5 to 8 wait.
   const during = upgrading(running, 'nyc-netagent-02')
   const starting = [...all('running', 3), 'starting', ...all('waiting', 4), ...all('running', 4)]
   expect(statuses(during)).toEqual(starting)
-  const one = advanceGoLive(during)
-  expect(statuses(one)).toEqual(starting)
-  const two = advanceGoLive(one)
-  expect(statuses(two)).toEqual([...all('running', 4), ...all('waiting', 4), ...all('running', 4)])
+  const almost = goLiveTicks(during, STARTING_TICKS - 1)
+  expect(statuses(almost)).toEqual(starting)
+  const up = advanceGoLive(almost)
+  expect(statuses(up)).toEqual([...all('running', 4), ...all('waiting', 4), ...all('running', 4)])
 
-  // The machine is back. Its five collectors start on it again, for two ticks.
-  const back = upgraded(two, 'nyc-netagent-02')
+  // The machine is back. Its five collectors start on it again, for STARTING_TICKS ticks.
+  const back = upgraded(up, 'nyc-netagent-02')
   expect(statuses(back))
     .toEqual([...all('running', 3), ...all('starting', 5), ...all('running', 4)])
-  expect(statuses(advanceGoLive(back))).toEqual(statuses(back))
-  expect(statuses(advanceGoLive(advanceGoLive(back)))).toEqual(all('running', 12))
+  expect(statuses(goLiveTicks(back, STARTING_TICKS - 1))).toEqual(statuses(back))
+  expect(statuses(goLiveTicks(back, STARTING_TICKS))).toEqual(all('running', 12))
 })
 
 test('a collector moved onto a machine does not push out one that runs there', () => {
   // Three machines, started and all up: 3 / 5 / 4.
-  const running = advanceGoLive(advanceGoLive(startMonitoring(withMachines(discovered(), 2))))
+  const running = runningOnThree()
   const before = placement(running).machines
   expect(before.map(({ collectorIds }) => collectorIds)).toEqual([ids(1, 3), ids(4, 8), ids(9, 12)])
 

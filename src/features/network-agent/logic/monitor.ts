@@ -186,14 +186,22 @@ function listener(id: ListenerId, label: string, port: number): Listener {
   return { id, label, address: `${LISTENER_IP} UDP ${port}` }
 }
 
+// Whether the extra flow listener runs. It runs beside the flow one, so it is never on without
+// flow, whatever the extra flow answer says. The listeners listed below and the room they take on
+// the first machine (listenerSize in machines.ts) both go by this.
+export function extraFlowListenerOn(
+  monitor: Pick<MonitorState, 'flow' | 'extraFlowListener'>,
+): boolean {
+  return monitor.flow && monitor.extraFlowListener
+}
+
 // The listeners the customer's yes answers have started, in the order they are shown: flow, then
 // the extra flow listener, then syslog. Each one starts at once, before discovery finishes.
 export function listeners(s: NetworkAgentState): Listener[] {
-  const { flow, extraFlowListener, syslog } = s.monitor
+  const { flow, syslog } = s.monitor
   const list: Listener[] = []
   if (flow) list.push(listener('flow', 'Flow', FLOW_PORT))
-  // The extra listener runs beside the flow one, so it is never listed without flow.
-  if (flow && extraFlowListener) {
+  if (extraFlowListenerOn(s.monitor)) {
     list.push(listener('flow-extra', 'Cisco ASA, NBAR and Palo Alto flow', EXTRA_FLOW_PORT))
   }
   if (syslog) list.push(listener('syslog', 'Syslog', SYSLOG_PORT))

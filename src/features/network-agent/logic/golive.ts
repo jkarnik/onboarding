@@ -11,18 +11,22 @@ import { collectorPlan } from './plan'
 // so this file only asks it where each collector runs. It must not import the store or the
 // normalizers: the normalizer of the go-live state imports STARTING_TICKS from here.
 
-// How many ticks a collector is "Starting" after it starts. At this count it is "Running", and it
-// stays there, so the ticks of a started collector go from 0 up to this number and no further.
-export const STARTING_TICKS = 2
+// How many ticks a collector is "Starting" after it starts: 6 ticks of 500 ms, which is 3 s, long
+// enough for an audience to watch "Starting" turn into "Running". At this count it is "Running",
+// and it stays there, so the ticks of a started collector go from 0 up to this number and no
+// further.
+export const STARTING_TICKS = 6
 
-// How far a collector of the plan has come. `waiting`: no machine has joined for it yet. `ready`:
-// it has a machine, and monitoring has not been started. `starting`: monitoring is started and it
-// has had fewer than STARTING_TICKS ticks since it started. `running`: it has had them all, which
-// is where the screen shows "First data received".
+// How far a collector of the plan has come. `waiting`: it has no machine to run on right now,
+// because the machine the plan gives it has not joined yet, or because that machine is being
+// upgraded and no other machine has room for it. `ready`: it has a machine, and monitoring has not
+// been started. `starting`: monitoring is started and it has had fewer than STARTING_TICKS ticks
+// since it started. `running`: it has had them all, which is where the screen shows "First data
+// received".
 export type CollectorStatus = 'waiting' | 'ready' | 'starting' | 'running'
 
 // A collector of the plan, by its id, and the key it is saved under (collectorKeys.ts), which is
-// null while no machine has joined for it.
+// null while it has no machine to run on.
 interface KeyedCollector {
   readonly id: string
   readonly key: string | null
@@ -77,8 +81,8 @@ export function canStartMonitoring(s: NetworkAgentState): boolean {
 }
 
 // Starts monitoring: the setup is finished (`status` is live), and every collector that has a
-// machine starts, at no ticks. The ones still waiting for a machine start on their own when it
-// joins. If monitoring cannot be started, the same state comes back.
+// machine starts, at no ticks. The ones still waiting for a machine start on their own when one
+// takes them. If monitoring cannot be started, the same state comes back.
 export function startMonitoring(s: NetworkAgentState): NetworkAgentState {
   if (!canStartMonitoring(s)) return s
   const collectors: Record<string, number> = {}

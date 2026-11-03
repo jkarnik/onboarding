@@ -2,6 +2,7 @@ import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, MonitorState, NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
 import { oncePerState } from './memo'
+import { extraFlowListenerOn } from './monitor'
 import { collectorPlan } from './plan'
 import type { PlannedCollector } from './plan'
 
@@ -53,16 +54,24 @@ function together(sizes: ReadonlyArray<Size>): Size {
 }
 
 // What the listeners that step 2 turned on take together, all of them on the first machine. Nothing
-// is taken while flow and syslog are both off. The extra flow listener counts only with flow on,
-// because it is never started without it.
+// is taken while flow and syslog are both off. The extra flow listener counts only when it runs
+// (extraFlowListenerOn), which is never without flow.
 export function listenerSize(
   monitor: Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>,
 ): Size {
   const running: Size[] = []
   if (monitor.flow) running.push(FLOW_LISTENER)
-  if (monitor.flow && monitor.extraFlowListener) running.push(EXTRA_FLOW_LISTENER)
+  if (extraFlowListenerOn(monitor)) running.push(EXTRA_FLOW_LISTENER)
   if (monitor.syslog) running.push(SYSLOG_LISTENER)
   return together(running)
+}
+
+// What the listeners take of the machine in place `i`, counting from 0 in the order the machines
+// joined: all of them (`listeners`, from listenerSize) on the first machine, and nothing on any
+// other. This is the one place that says where the listeners run, so what a machine holds and how
+// full its card says it will be cannot disagree.
+function listenersAt(i: number, listeners: Size): Size {
+  return i === 0 ? listeners : NOTHING
 }
 
 // How far apart two amounts can be and still be the same. Sizes are sums of decimals, and a
@@ -121,7 +130,7 @@ export interface Placement {
   // machine that has joined is here, whether or not it can run collectors right now, and each one
   // has the collectors the plan gives it and the load that comes with them. Where the collectors
   // run right now is `machineOf`.
-  readonly machines: ReadonlyArray<Readonly<MachinePlan>>
+  readonly machines: ReadonlyArray<MachinePlan>
   // The machine each collector runs on right now, by the collector's id: the name of a machine that
   // has joined, or null for a collector that waits, because its machine has not joined yet or
   // because its machine can't run it right now and no other machine has room for it.
@@ -229,7 +238,7 @@ function buildPlacement(s: NetworkAgentState): Placement {
   // The machine in place `i`, counting from 0: one that has joined, else a new one.
   const sizeAt = (i: number): Size =>
     i < joinedMachines.length ? joinedMachines[i] : NEW_MACHINE_SIZE
-  const heldAt = (i: number): number => collectorsHeld(sizeAt(i), i === 0 ? listeners : NOTHING)
+  const heldAt = (i: number): number => collectorsHeld(sizeAt(i), listenersAt(i, listeners))
 
   // The machines the plan needs: the first, and then one more at a time until they hold every
   // collector. With no collector the first is still needed, for the listeners.
@@ -263,7 +272,7 @@ function buildPlacement(s: NetworkAgentState): Placement {
   let startNow = 0
   shareOut(s, collectors, counts).forEach((mine, i) => {
     const isJoined = i < joinedMachines.length
-    const own = i === 0 ? listeners : NOTHING
+    const own = listenersAt(i, listeners)
     const name = isJoined ? joinedMachines[i].name : `Machine ${i + 1}`
     for (const { id } of mine) machineOf[id] = isJoined ? name : null
     if (isJoined) startNow += sumOf(mine.map(({ devices }) => devices))
@@ -314,7 +323,7 @@ function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
   const room: Array<{ name: string; left: number }> = []
   s.machines.forEach((machine, i) => {
     if (unavailable.has(machine.name)) return
-    const held = collectorsHeld(machine, i === 0 ? listeners : NOTHING)
+    const held = collectorsHeld(machine, listenersAt(i, listeners))
     const has = base.machines[i].collectorIds.length
     room.push({ name: machine.name, left: Math.max(0, held - has) })
   })

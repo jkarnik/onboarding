@@ -15,6 +15,7 @@ import { foundDevices, profileNameOf, skipDiscovery, startDiscovery } from '../l
 import { draftStages, mergeDraftPr } from '../logic/drafts'
 import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
+import { STARTING_TICKS } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
@@ -341,7 +342,7 @@ test('keeps valid saved state as it is', () => {
       collectors: {
         '10.10.0.0/21@nyc-netagent-01': 0,
         '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01': 1,
-        '10.64.0.0/22@nyc-netagent-02': 2,
+        '10.64.0.0/22@nyc-netagent-02': STARTING_TICKS,
       },
     },
   }
@@ -1443,16 +1444,30 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads golive saved as %s as
   expect(state.golive).toEqual(NOT_STARTED)
 })
 
-test('golive is repaired field by field', () => {
-  // A started that is not true or false is not started. Nothing has started then, so the collectors
-  // beside it go too (the next test), and the whole of it is the default.
-  for (const started of ['yes', 1, null, [], {}]) {
-    expect(goliveOf({ started, collectors: { [ONE_RANGE]: 1 } })).toEqual(NOT_STARTED)
-  }
-  // Collectors that are not a record are none, or missing, and the start beside them is kept.
-  for (const collectors of ['x', 5, true, null, [ONE_RANGE]]) {
-    expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {} })
-  }
+// A started that is not true or false is not started. Nothing has started then, so the collectors
+// beside it go too (the next test), and the whole of it is the default.
+test.each<[string, unknown]>([
+  ['text', 'yes'],
+  ['a number', 1],
+  ['null', null],
+  ['a list', []],
+  ['an object', {}],
+])('golive saved with started as %s is the default', (_what, started) => {
+  expect(goliveOf({ started, collectors: { [ONE_RANGE]: 1 } })).toEqual(NOT_STARTED)
+})
+
+// Collectors that are not a record are none, or missing, and the start beside them is kept.
+test.each<[string, unknown]>([
+  ['text', 'x'],
+  ['a number', 5],
+  ['true', true],
+  ['null', null],
+  ['a list', [ONE_RANGE]],
+])('golive saved with collectors as %s has none and keeps the start', (_what, collectors) => {
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {} })
+})
+
+test('golive saved without collectors has none and keeps the start', () => {
   expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {} })
 })
 
@@ -1480,7 +1495,8 @@ test.each<[string, unknown]>([
 })
 
 // Each collector is kept or dropped on its own. Its key is one or more ranges joined by commas, then
-// @ and the machine's name. Its ticks are a whole number from 0 up to the last, 2, where it stays.
+// @ and the machine's name. Its ticks are a whole number from 0 up to the last, STARTING_TICKS,
+// where it stays.
 test('collector entries are checked', () => {
   const state = goliveOf({
     started: true,
@@ -1497,21 +1513,27 @@ test('collector entries are checked', () => {
 
   expect(state).toEqual({
     started: true,
-    collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': 2 },
+    collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': STARTING_TICKS },
   })
 })
 
-test.each([0, 1, 2])('keeps a collector saved with %i ticks', (ticks) => {
-  const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
+test.each([0, 1, STARTING_TICKS - 1, STARTING_TICKS])(
+  'keeps a collector saved with %i ticks',
+  (ticks) => {
+    const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
 
-  expect(state.collectors).toEqual({ [ONE_RANGE]: ticks })
-})
+    expect(state.collectors).toEqual({ [ONE_RANGE]: ticks })
+  },
+)
 
-test.each([3, 9, 99, Number.MAX_SAFE_INTEGER])('a collector saved with %i ticks has 2, the last', (ticks) => {
-  const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
+test.each([STARTING_TICKS + 1, 9, 99, Number.MAX_SAFE_INTEGER])(
+  'a collector saved with %i ticks has the last, STARTING_TICKS',
+  (ticks) => {
+    const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
 
-  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
-})
+    expect(state.collectors).toEqual({ [ONE_RANGE]: STARTING_TICKS })
+  },
+)
 
 // The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
 // neither would reach the normalizer.

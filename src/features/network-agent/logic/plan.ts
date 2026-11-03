@@ -4,6 +4,7 @@ import type { NetworkAgentState } from '../types'
 import { addressNumber, ipFromNumber } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, monitoredLoads,
+  totalLoad,
 } from './load'
 import type { LoadedDevice } from './load'
 import { oncePerState } from './memo'
@@ -34,8 +35,9 @@ export interface PlanUnit {
   // Null for a range kept whole. For a part of a range that was too big for one collector and was
   // halved: the range it was cut from, shown as `cidr` is, and what sits in the whole of it ("15
   // stores"), and which part this is of how many, counting from 1 in address order ("part 1 of 2:
-  // too big for one collector").
-  split: { from: string; part: number; of: number; label: string } | null
+  // too big for one collector"). Read-only, because `Readonly<PlanUnit>` is shallow and would leave
+  // it open to change.
+  split: Readonly<{ from: string; part: number; of: number; label: string }> | null
 }
 
 // A range of addresses as numbers: its first address, and the bits its network takes (the 22 in
@@ -125,21 +127,30 @@ const LOAD_TOLERANCE = 1e-9
 const fits = (load: number, room: number): boolean => load <= room + LOAD_TOLERANCE
 
 // What the members load together.
-function loadOf(members: ReadonlyArray<Member>): number {
-  let total = 0
-  for (const { entry } of members) total += entry.load
-  return total
-}
+const loadOf = (members: ReadonlyArray<Member>): number =>
+  totalLoad(members.map(({ entry }) => entry))
 
 // What sits in a range, in the words the plan uses: a whole range, or one part cut from it, given the
 // members that sit in it. A block of stores is counted by the stores that have a monitored device in
-// it, so a store whose devices are all left out is not counted.
+// it, so a store whose devices are all left out is not counted. A kind added to SiteKind fails to
+// compile here until it is given a label.
 function labelOf(kind: Home['kind'], members: ReadonlyArray<Member>): string {
-  if (kind === 'hq') return 'HQ'
-  if (kind === 'datacenter') return 'data center'
-  if (kind === 'other') return 'other'
-  const stores = new Set(members.map(({ entry }) => entry.device.siteId)).size
-  return stores === 1 ? '1 store' : `${stores} stores`
+  switch (kind) {
+    case 'hq':
+      return 'HQ'
+    case 'datacenter':
+      return 'data center'
+    case 'other':
+      return 'other'
+    case 'store': {
+      const stores = new Set(members.map(({ entry }) => entry.device.siteId)).size
+      return stores === 1 ? '1 store' : `${stores} stores`
+    }
+    default: {
+      const unmapped: never = kind
+      throw new Error(`The kind of range "${String(unmapped)}" has no label`)
+    }
+  }
 }
 
 // How many bits the network of a store's range takes: each store has a /26 to itself.
@@ -354,15 +365,15 @@ function sumOf<T>(items: ReadonlyArray<T>, pick: (item: T) => number): number {
   return total
 }
 
-// A group of units from packUnits as the collector it makes, which is the `number`th of the plan,
+// A group of units from packUnits as the collector it makes, which is number `place` of the plan,
 // counting from 1.
-function collectorOf(ranges: PlanUnit[], number: number): PlannedCollector {
+function collectorOf(ranges: PlanUnit[], place: number): PlannedCollector {
   return {
-    id: `collector-${number}`,
-    name: `Collector ${number}`,
+    id: `collector-${place}`,
+    name: `Collector ${place}`,
     ranges,
     devices: sumOf(ranges, ({ devices }) => devices),
-    load: sumOf(ranges, ({ load }) => load),
+    load: totalLoad(ranges),
   }
 }
 
@@ -398,7 +409,7 @@ function whatIfOf(loads: ReadonlyArray<Readonly<LoadedDevice>>): CollectorPlan['
   const slowed = loads.map((entry) =>
     entry.mode === 'snmp' ? { ...entry, load: entry.load / 2 } : entry,
   )
-  const anythingLoads = sumOf(slowed, ({ load }) => load) > 0
+  const anythingLoads = totalLoad(slowed) > 0
   return {
     capacity: anythingLoads ? capacityAtLoads(slowed) : 2 * COLLECTOR_CAPACITY,
     collectors: packUnits(buildUnits(slowed, COLLECTOR_LIMIT), COLLECTOR_LIMIT).length,
@@ -411,7 +422,7 @@ function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
   const units = planUnits(s)
   return {
     devices: loads.length,
-    load: sumOf(loads, ({ load }) => load),
+    load: totalLoad(loads),
     capacity: capacityAtSettings(s),
     collectors: packUnits(units, COLLECTOR_LIMIT).map((ranges, i) => collectorOf(ranges, i + 1)),
     splits: splitsOf(units),
