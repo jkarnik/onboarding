@@ -1,7 +1,7 @@
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
-import type { ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
+import type { DiscoverySnapshot, ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
 import { discoveryView, isMerged, snapshotDevices, standardNameOf } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
@@ -27,6 +27,11 @@ import { UPGRADE_VERSION } from './upgrade'
 // a change with the items of the state after it, by key, and appends what is new. A step whose item
 // can be changed again says so itself, by comparing what the item stands for, by value: a device
 // choice given another value, a profile saved again with a change.
+//
+// Step 2 is frozen once live, and a change made to it then is the step `liveEdits`. Its items are not
+// facts of their own but a difference: what step 2 is saved with now against what monitoring started
+// with. The log only grows, so a change undone does not take its version away. The item goes, and its
+// undo is appended ("Started the syslog listener" after "Stopped the syslog listener").
 
 // One saved version of the setup: its number, counting from 1 with the oldest, what changed, and
 // when, as text such as "2 days ago".
@@ -287,13 +292,107 @@ function replaced(s: NetworkAgentState): Item[] {
   return s.recovery.replaced.map((machine, i) => ({ key: String(i), what: `Replaced ${machine}` }))
 }
 
+// The lines of a list typed in step 2, as step 2 reads it: each one trimmed, a blank one left out, and
+// one typed twice counted once. A line that can't be read is not one, and a snapshot holds none.
+const linesOf = (text: string): string[] => [
+  ...new Set(parseTargets(text).entries.map((entry) => entry.text)),
+]
+
+// What a list of step 2 says of a line that goes into it (`put`) and of one that comes off it (`take`).
+interface ListWording {
+  put: (line: string) => string
+  take: (line: string) => string
+}
+
+// The ranges and addresses to scan: a line put in is monitored, and one taken off is not.
+const RANGES: ListWording = {
+  put: (line) => `Added ${line} to what's monitored`,
+  take: (line) => `Stopped monitoring ${line}`,
+}
+
+// The never-scan list: a line put in is not scanned, and one taken off is.
+const NEVER_SCAN: ListWording = {
+  put: (line) => `Stopped scanning ${line}`,
+  take: (line) => `Started scanning ${line}`,
+}
+
+// How a list of step 2 differs from the same list when monitoring started, one item for each line,
+// under the key `<kind>:<line>`. The lines added come first, in the order they are in now, then the
+// lines of the baseline that were taken off, in the order they were in. Each line's undo is the other
+// wording, so putting a line back, or taking it off again, is a version of its own.
+function listEdits(before: string, after: string, kind: string, { put, take }: ListWording): Item[] {
+  const [was, now] = [linesOf(before), linesOf(after)]
+  const [had, has] = [new Set(was), new Set(now)]
+  return [
+    ...now.filter((line) => !had.has(line)).map((line) => (
+      { key: `${kind}:${line}`, what: put(line), undo: take(line) }
+    )),
+    ...was.filter((line) => !has.has(line)).map((line) => (
+      { key: `${kind}:${line}`, what: take(line), undo: put(line) }
+    )),
+  ]
+}
+
+// The extra flow listener is named as its card in step 2 names it.
+const EXTRA_FLOW = 'Cisco ASA, NBAR and Palo Alto flow'
+
+// A listener that is on now and was off when monitoring started is "Started the flow listener", and one
+// that was on and is off now is "Stopped ...", each the undo of the other. A snapshot made before an
+// answer was kept (it is `undefined`) can't tell, so it is no difference. `key` tells the listener.
+function listenerEdit(key: string, name: string, was?: boolean, now?: boolean): Item[] {
+  if (was === undefined || now === undefined || was === now) return []
+  const [start, stop] = [`Started the ${name} listener`, `Stopped the ${name} listener`]
+  return [{ key, what: now ? start : stop, undo: now ? stop : start }]
+}
+
+const CREDENTIALS_CHANGED = 'Changed the SNMP credentials'
+
+// Whether two snapshots try different credentials: other ids, the same ids in another order (they are
+// tried in order), or one edited in place, which only the fingerprint tells. A snapshot made before the
+// fingerprint was kept has none, and then only the ids can tell.
+function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
+  const sameIds =
+    a.credentialIds.length === b.credentialIds.length &&
+    a.credentialIds.every((id, i) => id === b.credentialIds[i])
+  const [x, y] = [a.credentialsFingerprint, b.credentialsFingerprint]
+  return !sameIds || (x !== undefined && y !== undefined && x !== y)
+}
+
+// What step 2 has been saved with since monitoring started (phase 10b): the difference between the
+// answers it started with (`golive.baseline`) and the ones in force now (the discovery's snapshot,
+// which saving step 2 takes), one item for each change, in this order: the ranges and addresses, the
+// flow listener, the extra flow listener and the syslog one, the credentials, and the never-scan list.
+// The credentials are one item, "Changed the SNMP credentials", whatever changed in them. A change
+// that is undone leaves no difference, and the item's undo, if it has one, records that: the
+// credentials item has none, so credentials changed back to the baseline's leave nothing behind. A
+// save made before monitoring kept a baseline has nothing to compare with, and so has no items.
+function liveEdits(s: NetworkAgentState): Item[] {
+  const { baseline } = s.golive
+  const { snapshot } = s.discovery
+  if (baseline === null || snapshot === null) return []
+  const credentials = credentialsDiffer(baseline, snapshot)
+    ? [{ key: 'credentials', what: CREDENTIALS_CHANGED }]
+    : []
+  return [
+    ...listEdits(baseline.targetsText, snapshot.targetsText, 'range', RANGES),
+    ...listenerEdit('flow', 'flow', baseline.flow, snapshot.flow),
+    ...listenerEdit('flow-extra', EXTRA_FLOW, baseline.extraFlowListener, snapshot.extraFlowListener),
+    ...listenerEdit('syslog', 'syslog', baseline.syslog, snapshot.syslog),
+    ...credentials,
+    ...listEdits(baseline.neverScanText, snapshot.neverScanText, 'never', NEVER_SCAN),
+  ]
+}
+
 // The steps of the journey, in the order they go. Each gives the items its facts show have happened,
 // and none when they show that nothing has. Rules, device choices and profiles are edits: made after
-// go live they are saved today. Step 2 and the discovery are frozen once live. A replacement is last,
-// and it is saved today. Two edits are asked about what they hold already (`revised`): the device
-// choices, when any of them differs between the two states (the version counts the devices that
-// differ, not all that have a choice), and a profile, when its saved copy does (the version reads as
-// the first one did).
+// go live they are saved today. Step 2 and the discovery are frozen once live: what step 2 is saved
+// with then is `liveEdits`, an edit too, which comes after the upgrade because nothing in it can
+// happen before monitoring has started. A replacement is last, and it is saved today. Three edits are
+// asked about what they hold already (`revised`): the device choices, when any of them differs between
+// the two states (the version counts the devices that differ, not all that have a choice), a profile,
+// when its saved copy does (the version reads as the first one did), and the SNMP credentials, when
+// the ones tried differ between the two states (each change to them is a version, while they differ
+// from the baseline's).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
@@ -316,6 +415,14 @@ const JOURNEY: ReadonlyArray<Step> = [
   { name: 'joined', items: joined },
   { name: 'addedLater', items: addedLater },
   { name: 'upgraded', items: upgraded },
+  {
+    name: 'liveEdits', items: liveEdits, edit: true,
+    revised: (prev, next, { key, what }) => {
+      const [was, now] = [prev.discovery.snapshot, next.discovery.snapshot]
+      const again = key === 'credentials' && was !== null && now !== null && credentialsDiffer(was, now)
+      return again ? what : null
+    },
+  },
   { name: 'replaced', items: replaced, today: true },
 ]
 
