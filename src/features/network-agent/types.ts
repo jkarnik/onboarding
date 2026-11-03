@@ -227,6 +227,26 @@ export interface UpgradeState {
   done: string[]
 }
 
+// What is saved about recovering from a machine that has failed, and nothing else about it: whether a
+// machine shows Offline, where its collectors went and what the banner says are all worked out from
+// this and from the plan. Machines are named as they are in `machines`. `failed` holds the names of
+// the machines that have stopped responding, each once, in the order they failed. A name leaves the
+// list when its replacement joins. `replacing` is the replacement that is waiting to join, or null
+// when there is none. Its `name` is the failed machine it takes the place of, its `token` is the one
+// in the install command the customer runs on the new machine (always REPLACEMENT_TOKEN in
+// logic/recovery.ts), and its `ticks` is how long it has waited, from 0 up to REPLACE_WAIT_TICKS - 1,
+// because at REPLACE_WAIT_TICKS the machine joins and `replacing` is null again. `shareWithSupport`
+// is whether "Share with New Relic Support" is on, which gives Support read-only access to the saved
+// setup. It is off until the customer turns it on. `restored` is the version of the saved setup that
+// the last replacement was restored from, a whole number from 1 up, or null when there is none to
+// name. A name that is not a joined machine is not removed from the save, and the logic ignores it.
+export interface RecoveryState {
+  failed: string[]
+  replacing: { name: string; token: string; ticks: number } | null
+  shareWithSupport: boolean
+  restored: number | null
+}
+
 export interface NetworkAgentState {
   status: AgentStatus
   currentStep: SetupStepKey
@@ -240,4 +260,5 @@ export interface NetworkAgentState {
   golive: GoLiveState
   upgrade: UpgradeState
   scheduled: ScheduledState
+  recovery: RecoveryState
 }

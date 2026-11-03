@@ -4,8 +4,8 @@ import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, subscribe, updateState, useNetworkAgent,
 } from './networkAgentStore'
 import {
-  ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, LISTENER_IP, MASKED_JOIN_TOKEN, SAMPLE_CREDENTIALS,
-  SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+  ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
+  SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
@@ -19,12 +19,13 @@ import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows, setProfilePolling } from '../logic/profiles'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState,
-  NetworkAgentState, ReviewState, SavedSelection, ScheduledState,
+  NetworkAgentState, RecoveryState, ReviewState, SavedSelection, ScheduledState,
 } from '../types'
 import {
   AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
@@ -38,7 +39,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, and scheduled discovery set to every 6 hours with nothing found', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed or being replaced, with sharing with Support off', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -72,6 +73,7 @@ test('initialState is empty, on the install step, with every check pending, noth
     golive: { started: false, collectors: {} },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null },
   })
 })
 
@@ -178,6 +180,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     golive: initialState().golive,
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
+    recovery: initialState().recovery,
   })
 })
 
@@ -299,6 +302,7 @@ test('keeps valid saved state as it is', () => {
     golive: initialState().golive,
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
+    recovery: initialState().recovery,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -320,6 +324,7 @@ test('keeps valid saved state as it is', () => {
     golive: initialState().golive,
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
+    recovery: initialState().recovery,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -365,8 +370,19 @@ test('keeps valid saved state as it is', () => {
       done: ['nyc-netagent-01'],
     },
   }
+  const recovering: NetworkAgentState = {
+    ...live,
+    recovery: {
+      failed: ['nyc-netagent-02'],
+      replacing: { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 3 },
+      shareWithSupport: true,
+      restored: 14,
+    },
+  }
 
-  for (const saved of [midPreflight, clockWarning, rechecking, discovering, finished, live, upgrading]) {
+  for (const saved of [
+    midPreflight, clockWarning, rechecking, discovering, finished, live, upgrading, recovering,
+  ]) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
 })
@@ -2044,6 +2060,254 @@ test('Reset empties it: nothing is offered and nobody is waiting, upgrading or d
   resetNetworkAgent()
 
   expect(getState().upgrade).toEqual(NOT_OFFERED)
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// Recovery from a machine that stops responding (step 8): which machines have failed, the
+// replacement that is waiting to join, whether Support may read the saved setup, and the version of
+// it that the last replacement restored. The four fields are repaired on their own, and so is each
+// name in the list and each field of the replacement.
+const recoveryOf = (recovery: unknown) => loadSaved(JSON.stringify({ recovery })).recovery
+const NO_RECOVERY: RecoveryState = { failed: [], replacing: null, shareWithSupport: false, restored: null }
+const REPLACING_02 = { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 2 }
+const RECOVERING: RecoveryState = {
+  failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: 14,
+}
+
+test('a save without recovery loads at the default', () => {
+  const state = loadSaved('{"status":"setup"}')
+
+  expect(state.status).toBe('setup')
+  expect(state.recovery).toEqual(NO_RECOVERY)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads recovery saved as %s at the default', (value) => {
+  const state = loadSaved(`{"status":"setup","recovery":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.recovery).toEqual(NO_RECOVERY)
+})
+
+test('a save with failed machines and a replacement keeps it whole', () => {
+  expect(recoveryOf(RECOVERING)).toEqual(RECOVERING)
+})
+
+// The two values the mocks use for a replacement: it takes 6 ticks to join, and the command for the
+// new machine has a token of its own, which is not the one the first machine joined with.
+test('a replacement takes 6 ticks to join, with the token nrjt-acme-2b6d90e4c1f7', () => {
+  expect([REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN]).toEqual([6, 'nrjt-acme-2b6d90e4c1f7'])
+  expect(REPLACEMENT_TOKEN).not.toBe(JOIN_TOKEN)
+})
+
+// The list of failed machines. Each entry is kept or dropped on its own, and a value that is not a
+// list has nobody in it. A name is text that is not empty. The list holds names, not machines:
+// whether a joined machine has that name is for the logic to ask, which skips a name it does not know.
+// Every test from here damages one field of a recovery that has two machines failed and a
+// replacement on its way, so the others show they are kept.
+test.each(['x', 5, true, null, {}])('recovery saved with failed as %j has none failed', (failed) => {
+  expect(recoveryOf({ ...RECOVERING, failed })).toEqual({ ...RECOVERING, failed: [] })
+})
+
+test.each<[string, unknown[], string[]]>([
+  ['names are kept, in the order they failed', [NYC_04, NYC_01, NYC_03], [NYC_04, NYC_01, NYC_03]],
+  [
+    'entries that are not names are dropped, and the names are kept',
+    [NYC_02, 7, '', null, NYC_03, [], {}, true, NYC_04],
+    [NYC_02, NYC_03, NYC_04],
+  ],
+  [
+    'a name listed twice is kept once, where it first is',
+    [NYC_03, NYC_02, NYC_03, NYC_04, NYC_02],
+    [NYC_03, NYC_02, NYC_04],
+  ],
+  ['a list of nothing but entries that are not names is empty', [7, '', null, [], {}, true], []],
+])('failed: %s', (_what, failed, expected) => {
+  expect(recoveryOf({ ...RECOVERING, failed }).failed).toEqual(expected)
+})
+
+// A replacement is the name of the failed machine it takes the place of, with a token and the ticks
+// it has waited. Without a name there is nobody it could be for, so it is no replacement, whether
+// the whole of it is damaged or only its name.
+test.each<[string, unknown]>([
+  ['text', 'x'],
+  ['a number', 5],
+  ['true', true],
+  ['null', null],
+  ['a list', [NYC_02]],
+  ['an empty object', {}],
+  ['an object with no name', { token: REPLACEMENT_TOKEN, ticks: 2 }],
+  ['a name that is a number', { ...REPLACING_02, name: 7 }],
+  ['a name that is null', { ...REPLACING_02, name: null }],
+  ['a name that is a list', { ...REPLACING_02, name: [NYC_02] }],
+  ['a name that is empty text', { ...REPLACING_02, name: '' }],
+])('recovery saved with replacing as %s has no replacement, and the rest is kept', (_what, replacing) => {
+  expect(recoveryOf({ ...RECOVERING, replacing })).toEqual({ ...RECOVERING, replacing: null })
+})
+
+// The token is the one of the replacement whatever the save holds, because the mocks have only that.
+test.each<[string, Record<string, unknown>]>([
+  ['another token', { token: 'nrjt-acme-0123456789ab' }],
+  ['the token the first machine joined with', { token: JOIN_TOKEN }],
+  ['a token that is a number', { token: 7 }],
+  ['a token that is null', { token: null }],
+  ['a token that is empty text', { token: '' }],
+  ['no token', {}],
+])('a replacement saved with %s has the token of the replacement', (_what, token) => {
+  const replacing = { name: NYC_02, ticks: 2, ...token }
+
+  expect(recoveryOf({ ...RECOVERING, replacing }).replacing).toEqual(REPLACING_02)
+})
+
+// The ticks of a replacement that is waiting go from 0 up to 5. At the sixth tick (REPLACE_WAIT_TICKS)
+// the machine has joined and there is no replacement, so no saved state holds 6. A count that is too
+// high is taken as the last.
+test.each([0, 1, 2, 3, 4, 5])('keeps a replacement saved with %i ticks', (ticks) => {
+  const { replacing } = recoveryOf({ ...RECOVERING, replacing: { ...REPLACING_02, ticks } })
+
+  expect(replacing).toEqual({ ...REPLACING_02, ticks })
+})
+
+test.each([6, 9, 99, Number.MAX_SAFE_INTEGER])('a replacement saved with %i ticks has 5, the last', (ticks) => {
+  const { replacing } = recoveryOf({ ...RECOVERING, replacing: { ...REPLACING_02, ticks } })
+
+  expect(replacing).toEqual({ ...REPLACING_02, ticks: 5 })
+})
+
+// The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
+// neither would reach the normalizer.
+test.each<[string, string]>([
+  ['a negative number', '-1'],
+  ['a fraction', '1.5'],
+  ['text', '"2"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[2]'],
+  ['an object', '{"ticks":2}'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('a replacement saved with ticks as %s has 0 ticks, and the rest is kept', (_what, ticks) => {
+  const saved = `{"recovery":{"failed":["${NYC_02}"],"replacing":{"name":"${NYC_02}","ticks":${ticks}}}}`
+
+  expect(loadSaved(saved).recovery).toEqual({
+    ...NO_RECOVERY, failed: [NYC_02], replacing: { ...REPLACING_02, ticks: 0 },
+  })
+})
+
+test('a replacement saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
+  const saved = `{"recovery":{"replacing":{"name":"${NYC_02}","ticks":-0}}}` // JSON.parse keeps the sign
+  const ticks = loadSaved(saved).recovery.replacing?.ticks
+
+  expect(Object.is(ticks, 0)).toBe(true)
+})
+
+// "Share with New Relic Support" is off until the customer turns it on, so a value that is not true
+// or false is off.
+test.each([true, false])('keeps shareWithSupport saved as %j', (shareWithSupport) => {
+  expect(recoveryOf({ ...RECOVERING, shareWithSupport }).shareWithSupport).toBe(shareWithSupport)
+})
+
+test.each(['yes', 'true', 1, 0, null, [], {}])('shareWithSupport saved as %j is off', (value) => {
+  expect(recoveryOf({ ...RECOVERING, shareWithSupport: value })).toEqual({
+    ...RECOVERING, shareWithSupport: false,
+  })
+})
+
+// The version a replacement was restored from is a version in the history, which starts at 1. So it is
+// a whole number from 1 up that can be counted on, and anything else is none. The values that JSON.stringify
+// would change (infinity, -0) are JSON text.
+test.each([1, 2, 14, 9999, Number.MAX_SAFE_INTEGER])('keeps restored saved as %i', (restored) => {
+  expect(recoveryOf({ ...RECOVERING, restored }).restored).toBe(restored)
+})
+
+test.each<[string, string]>([
+  ['zero', '0'],
+  ['negative zero', '-0'],
+  ['a negative number', '-3'],
+  ['a fraction', '14.5'],
+  ['text', '"14"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[14]'],
+  ['an object', '{"version":14}'],
+  ['infinity', '1e999'], // JSON.parse turns this into Infinity
+  ['too big to count on', '1e300'],
+])('recovery saved with restored as %s has none restored, and the rest is kept', (_what, restored) => {
+  const saved = `{"recovery":{"failed":["${NYC_02}"],"shareWithSupport":true,"restored":${restored}}}`
+
+  expect(loadSaved(saved).recovery).toEqual({ ...NO_RECOVERY, failed: [NYC_02], shareWithSupport: true })
+})
+
+test('a field that is missing takes its default, and the others are kept', () => {
+  expect(recoveryOf({ shareWithSupport: true })).toEqual({ ...NO_RECOVERY, shareWithSupport: true })
+  expect(recoveryOf({ failed: [NYC_02] })).toEqual({ ...NO_RECOVERY, failed: [NYC_02] })
+  expect(recoveryOf({ restored: 3 })).toEqual({ ...NO_RECOVERY, restored: 3 })
+  expect(recoveryOf({ replacing: { name: NYC_02 } })).toEqual({
+    ...NO_RECOVERY, replacing: { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 0 },
+  })
+})
+
+// The fields do not depend on one another. Whether the machine a replacement is for is listed as
+// failed, or is a joined machine at all, is for the logic to ask, which skips a name it does not know.
+test('a replacement is kept whether or not its machine is listed as failed', () => {
+  const saved = { failed: [NYC_04], replacing: REPLACING_02 }
+
+  expect(recoveryOf(saved)).toEqual({ ...NO_RECOVERY, ...saved })
+})
+
+// What loads is valid, so loading it again changes nothing.
+test.each<[string, unknown]>([
+  ['failed as text', { ...RECOVERING, failed: 'x' }],
+  ['names that are not names', { ...RECOVERING, failed: [NYC_03, 7, '', NYC_03, null] }],
+  ['a replacement with no name', { ...RECOVERING, replacing: { ticks: 2 } }],
+  ['a replacement with another token', { ...RECOVERING, replacing: { ...REPLACING_02, token: 'x' } }],
+  ['a replacement with ticks past the last', { ...RECOVERING, replacing: { ...REPLACING_02, ticks: 9 } }],
+  ['shareWithSupport as text', { ...RECOVERING, shareWithSupport: 'yes' }],
+  ['restored as 0', { ...RECOVERING, restored: 0 }],
+])('recovery saved with %s loads the same when it is loaded again', (_what, recovery) => {
+  const first = recoveryOf(recovery)
+
+  // What loads first is a whole recovery state, so the second load has something to be compared with.
+  expect(Object.keys(first).sort()).toEqual(['failed', 'replacing', 'restored', 'shareWithSupport'])
+  expect(recoveryOf(first)).toEqual(first)
+})
+
+test('keeps only the fields that are known, and a name like __proto__ is just a name', () => {
+  // Written as text, because an object literal would take "__proto__" for its parent. The names are
+  // ones a plain object already has, which a list that tracked names in one would take as seen.
+  const state = loadSaved(
+    '{"recovery":{"extra":1,"failed":["__proto__","constructor","toString","constructor"],' +
+      '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true}}',
+  )
+
+  expect(state.recovery).toEqual({
+    failed: ['__proto__', 'constructor', 'toString'],
+    replacing: { name: 'valueOf', token: REPLACEMENT_TOKEN, ticks: 1 },
+    shareWithSupport: true,
+    restored: null,
+  })
+})
+
+test('keeps the recovery through a reload', () => {
+  updateState((s) => ({ ...s, recovery: RECOVERING }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.recovery).toEqual(RECOVERING)
+  expect(reloaded).toEqual(saved)
+})
+
+test('Reset empties it: nothing has failed, nothing is being replaced and sharing is off', () => {
+  updateState((s) => ({ ...s, recovery: RECOVERING }))
+  expect(getState().recovery.failed).toEqual([NYC_02, NYC_04])
+
+  resetNetworkAgent()
+
+  expect(getState().recovery).toEqual(NO_RECOVERY)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
 })
 

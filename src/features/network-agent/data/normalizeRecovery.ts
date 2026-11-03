@@ -1,0 +1,44 @@
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
+import type { RecoveryState } from '../types'
+import { booleanOr, isName, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
+
+// The recovery part of the saved state: the machines that have failed, the replacement that is
+// waiting to join, whether New Relic Support may read the saved setup, and the version the last
+// replacement was restored from. The rules every normalizer follows are in normalize.ts.
+
+// The replacement a saved value stands for, or null when it is none. A replacement is the failed
+// machine it takes the place of, so a value that is not an object, or whose name is not a name, is
+// none, and that holds for a damaged value as much as for null. The token is always the one of the
+// replacement (REPLACEMENT_TOKEN) whatever the save holds, because the mocks have only that one. The
+// ticks are a whole number from 0 up, or 0, and stop at the last one, which is one less than
+// REPLACE_WAIT_TICKS: at that count the machine has joined, and there is no replacement.
+function normalizeReplacing(saved: unknown): RecoveryState['replacing'] {
+  if (!isRecord(saved) || !isName(saved.name)) return null
+  return {
+    name: saved.name,
+    token: REPLACEMENT_TOKEN,
+    ticks: Math.min(tickCountOr(saved.ticks, 0), REPLACE_WAIT_TICKS - 1),
+  }
+}
+
+// The version of the saved setup that a replacement was restored from, or null when the save does not
+// hold one. Versions start at 1, so it is a whole number from 1 up that can be counted on. Zero and
+// -0 are not versions.
+function versionOrNull(saved: unknown): number | null {
+  return typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : null
+}
+
+// The four fields are repaired on their own, so a field that is damaged does not cost the good ones
+// beside it, and what comes back is valid and loads again as it is. None of them depends on another:
+// whether the machine a replacement is for is listed as failed, or is a joined machine at all, is for
+// the logic to ask, which skips a name it does not know. A field that is not part of the state is
+// not kept.
+export function normalizeRecovery(saved: unknown, initial: RecoveryState): RecoveryState {
+  if (!isRecord(saved)) return initial
+  return {
+    failed: namesOr(saved.failed, initial.failed),
+    replacing: normalizeReplacing(saved.replacing),
+    shareWithSupport: booleanOr(saved.shareWithSupport, initial.shareWithSupport),
+    restored: versionOrNull(saved.restored),
+  }
+}

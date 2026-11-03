@@ -56,6 +56,9 @@ export function initialState(): NetworkAgentState {
     // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
     // has not happened yet, so it has found no devices and there is nothing to decide.
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    // No machine has failed, so none is being replaced and no setup has been restored. New Relic
+    // Support cannot read the saved setup until the customer turns sharing on.
+    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null },
   }
 }
 

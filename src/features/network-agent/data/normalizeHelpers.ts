@@ -46,3 +46,19 @@ export function nextSeqOr(
   const seq = typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : initial
   return Math.max(seq, seqPastIds(ids, prefix))
 }
+
+// What a machine's name has to be: text that is not empty. Only that is checked, not whether a joined
+// machine has the name. Machines join and the plan changes under a save, so the logic skips a name
+// it does not know when its turn comes, and a save keeps the names it was given.
+export function isName(v: unknown): v is string {
+  return typeof v === 'string' && v !== ''
+}
+
+// The names a saved list stands for. Each entry is checked on its own, so one that is damaged is left
+// out and the others are kept, in their order: anything that is not a name. A name that is listed
+// twice is kept once, where it first is. `initial` is returned when what was saved is not a list, so
+// there is nothing to repair it from.
+export function namesOr(saved: unknown, initial: string[]): string[] {
+  if (!Array.isArray(saved)) return initial
+  return [...new Set(saved.filter(isName))]
+}
