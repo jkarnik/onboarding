@@ -298,7 +298,9 @@ test('counts the four IF-MIB counters as 4 more metrics, all added by hand', () 
 })
 
 // The real editor, opened on the Ruckus data as the app opens it, saves with the four IF-MIB counters
-// ticked. What it posts must pass the app's check as it is, and count as the Decisions say.
+// ticked. What it posts must pass the app's check as it is, and count as the Decisions say. Loading
+// the real editor takes 1 to 3 s, and more when the machine is busy, so this test gets 20 s and not
+// Vitest's 5.
 test('counts what the real editor saves', async () => {
   const dataFile = 'ruckus-icx-8200-48pf.json'
   const device = { name: 'RUCKUS ICX 7150-48P', detail: 'walk from NY-NYC-HQ01-SW1 (10.64.1.2)' }
@@ -319,7 +321,7 @@ test('counts what the real editor saves', async () => {
   expect(saved?.sys_object_id).toBe('') // a walk, not a sysObjectID
   if (saved === null) throw new Error('The editor saved a selection the app cannot keep')
   expect(selectionCounts(readData(dataFile), saved)).toEqual({ metrics: 114, customMetrics: 4 })
-})
+}, 20_000)
 
 // The real editor, opened on the LTE data, with one of its picked tags converted to a metric.
 test('counts a tag converted in the real editor as a metric the customer added', async () => {

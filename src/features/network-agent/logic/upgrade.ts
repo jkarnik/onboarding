@@ -15,10 +15,14 @@ export const AGENT_VERSION = '2.4.0'
 // been upgraded.
 export const UPGRADE_VERSION = '2.4.1'
 
-// How many ticks one machine takes to upgrade. It is upgrading for this many ticks and then runs
-// UPGRADE_VERSION, so the ticks of the machine being upgraded go from 0 up to one less than this,
-// and at this count the next machine in the queue starts.
-export const UPGRADE_TICKS = 4
+// How many ticks one machine takes to upgrade: 10 ticks of 500 ms, which is 5 seconds. It is
+// upgrading for this many ticks and then runs UPGRADE_VERSION, so the ticks of the machine being
+// upgraded go from 0 up to one less than this, and at this count the next machine in the queue
+// starts. It has to be more than STARTING_TICKS (logic/golive.ts). A collector that moves to
+// another machine while its own upgrades starts there at no ticks, and needs STARTING_TICKS of them
+// to be running; when the upgrade is over it moves back and starts again. With fewer ticks than
+// that it would never be running while its machine is away.
+export const UPGRADE_TICKS = 10
 
 // The names of the machines that have joined, in the order they joined.
 function joinedNames(s: NetworkAgentState): string[] {

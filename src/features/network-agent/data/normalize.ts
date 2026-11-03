@@ -30,10 +30,11 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // A slice whose shape changes updates its normalizer in the same commit, so a save from before the
 // change still loads, with defaults where it needs them.
 //
-// A rule that spans slices, for example "a saved step past step 2 needs a discovery snapshot",
-// can't be checked by one slice's normalizer, because each only sees its own slice. Such a rule
-// belongs in `normalizeNetworkAgent`, after the slices are repaired, so that it works on values that
-// are valid already. Like every check here, it must leave a state that is already valid unchanged.
+// A rule that spans slices, for example "a saved step past step 2 needs a discovery snapshot" or
+// "an upgrade is not under way before monitoring has started", can't be checked by one slice's
+// normalizer, because each only sees its own slice. Such a rule belongs in
+// `normalizeNetworkAgent`, after the slices are repaired, so that it works on values that are valid
+// already. Like every check here, it must leave a state that is already valid unchanged.
 //
 // What comes back is valid and JSON-safe. update() saves it and the next load runs it through here
 // again, so a state that is already valid has to come back from this file unchanged.
@@ -68,6 +69,20 @@ function stopAtStep2WithoutSnapshot(state: NetworkAgentState): NetworkAgentState
   return pastStep2 && state.discovery.snapshot === null ? { ...state, currentStep: 'monitor' } : state
 }
 
+// An upgrade can't be under way before monitoring has started, because the Demo offers the new
+// version only after "Start monitoring" (offerUpgrade in logic/upgrade.ts). A save that says
+// monitoring has not started, or whose `started` was damaged and so loads as not started, can
+// still hold a machine being upgraded or waiting, and the ticker would keep the upgrade going. So
+// it loads with nobody waiting or being upgraded and no ticks. What was offered, and what is done,
+// are kept, as they are for an offer that says false. A save that is started, or whose upgrade has
+// nothing under way, comes back as it is. This reads the go-live and upgrade slices after both are
+// repaired.
+function stopUpgradeBeforeStart(state: NetworkAgentState): NetworkAgentState {
+  const { queue, current } = state.upgrade
+  if (state.golive.started || (queue.length === 0 && current === null)) return state
+  return { ...state, upgrade: { ...state.upgrade, queue: [], current: null, ticks: 0 } }
+}
+
 // The normalizer the store runs on a saved object. `initial` is initialState(), so a field that is
 // missing or not valid comes out at its default. A top-level key that is not part of the state is
 // not kept.
@@ -92,5 +107,5 @@ export function normalizeNetworkAgent(
     upgrade: normalizeUpgrade(saved.upgrade, initial.upgrade),
     scheduled: normalizeScheduled(saved.scheduled, initial.scheduled),
   }
-  return stopAtStep2WithoutSnapshot(repaired)
+  return stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))
 }

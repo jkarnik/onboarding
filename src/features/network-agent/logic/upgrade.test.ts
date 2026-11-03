@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeUpgrade } from '../data/normalizeUpgrade'
 import type { NetworkAgentState, UpgradeState } from '../types'
+import { STARTING_TICKS } from './golive'
 import { connectAgentNow } from './install'
 import { addMachine } from './machines'
 import { startSetup } from './setup'
@@ -91,7 +92,7 @@ test('upgrade all is rolling: the first machine upgrades and the others wait the
 })
 
 // Where the rolling upgrade of three machines is after some ticks, as the status and the version
-// of each: a machine upgrades for UPGRADE_TICKS (4) ticks, and then the next one starts.
+// of each: a machine upgrades for UPGRADE_TICKS ticks, and then the next one starts.
 const ROLLING: Array<[number, MachineUpgradeStatus[], string[]]> = [
   [0, ['upgrading', 'queued', 'queued'], ['2.4.0', '2.4.0', '2.4.0']],
   [UPGRADE_TICKS - 1, ['upgrading', 'queued', 'queued'], ['2.4.0', '2.4.0', '2.4.0']],
@@ -100,7 +101,7 @@ const ROLLING: Array<[number, MachineUpgradeStatus[], string[]]> = [
   [2 * UPGRADE_TICKS, ['current', 'current', 'upgrading'], ['2.4.1', '2.4.1', '2.4.0']],
   [3 * UPGRADE_TICKS - 1, ['current', 'current', 'upgrading'], ['2.4.1', '2.4.1', '2.4.0']],
   [3 * UPGRADE_TICKS, ['current', 'current', 'current'], ['2.4.1', '2.4.1', '2.4.1']],
-  [40, ['current', 'current', 'current'], ['2.4.1', '2.4.1', '2.4.1']],
+  [4 * UPGRADE_TICKS, ['current', 'current', 'current'], ['2.4.1', '2.4.1', '2.4.1']],
 ]
 
 test.each(ROLLING)('after %i ticks of upgrading all three machines', (count, status, version) => {
@@ -109,24 +110,33 @@ test.each(ROLLING)('after %i ticks of upgrading all three machines', (count, sta
   expect(versions(s)).toEqual(version)
 })
 
-test('each machine upgrades for 4 ticks, and the next one starts at no ticks', () => {
-  expect(UPGRADE_TICKS).toBe(4)
+test('each machine upgrades for UPGRADE_TICKS ticks, and the next one starts at no ticks', () => {
   const all = upgradeAll(offered())
   expect(tick(all, 1).upgrade).toEqual({ ...all.upgrade, ticks: 1 })
-  expect(tick(all, 3).upgrade).toEqual({ ...all.upgrade, ticks: 3 })
-  expect(tick(all, 4).upgrade).toEqual({
+  expect(tick(all, UPGRADE_TICKS - 1).upgrade).toEqual({
+    ...all.upgrade, ticks: UPGRADE_TICKS - 1,
+  })
+  expect(tick(all, UPGRADE_TICKS).upgrade).toEqual({
     offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE],
   })
-  expect(tick(all, 8).upgrade).toEqual({
+  expect(tick(all, 2 * UPGRADE_TICKS).upgrade).toEqual({
     offered: true, queue: [], current: THREE, ticks: 0, done: [ONE, TWO],
   })
 
-  // After 12 ticks it is over, and a tick after that changes nothing.
-  const end = tick(all, 12)
+  // After three machines' worth of ticks it is over, and a tick after that changes nothing.
+  const end = tick(all, 3 * UPGRADE_TICKS)
   expect(end.upgrade).toEqual({
     offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, THREE],
   })
   expect(advanceUpgrade(end)).toBe(end)
+})
+
+// A collector that moves off the machine that upgrades starts on another one, and needs
+// STARTING_TICKS ticks to be running there. It moves back when the upgrade ends. So the upgrade
+// has to take longer than a start, or the collector is still starting when it has to start again,
+// and never shows a number while its machine is away.
+test('an upgrade takes longer than a collector that moved takes to start', () => {
+  expect(UPGRADE_TICKS).toBeGreaterThan(STARTING_TICKS)
 })
 
 test('one machine: only it is upgraded, and nothing else starts when it is done', () => {

@@ -109,25 +109,37 @@ export interface CapacityAlert {
   readonly effect: string
 }
 
+// What polling half as often would do about a machine that is nearly full: `needs` is the
+// collectors that would be needed ("6 collectors") and `after` is how full the machine would then
+// be. Polling less often saves nothing when the plan would still have as many collectors (`saves`
+// is false), and then the sentence says the devices would still need them, as the notes under the
+// plan do (planText.ts), and that the machine stays about as full.
+function halvingEffect(name: string, needs: string, saves: boolean, after: number): string {
+  const poll = 'Polling half as often would'
+  if (saves) return `${poll} need ${needs} and bring ${name} to about ${after}%.`
+  return `${poll} still need ${needs} and leave ${name} at about ${after}%.`
+}
+
 // The machines that have joined and are at or above CAPACITY_ALERT_AT, in the order they joined,
 // once monitoring has started. A machine's load is the planned load of its card in the plan of
 // collectors (placement), which does not change while a machine upgrades. The effect is worked out
 // the way the plan itself works: polling every device half as often needs the collectors of
 // `whatIf` (plan.ts), and the machines that have joined share those the way they share the plan's
 // (plannedLoadsWith), so it says how many collectors there would be and how full this machine would
-// then be.
+// then be. Devices on Ping only gain nothing from polling less often, so with enough of them the
+// collectors that are needed stay the same, and the effect says so.
 export function capacityAlerts(s: NetworkAgentState): CapacityAlert[] {
   if (!s.golive.started) return []
-  const { whatIf } = collectorPlan(s)
+  const { collectors, whatIf } = collectorPlan(s)
   const after = plannedLoadsWith(s, whatIf.collectors)
+  const needs = countOf(whatIf.collectors, 'collector')
+  const saves = whatIf.collectors !== collectors.length
   return placement(s).machines.flatMap((machine, i) =>
     machine.joined && machine.loadPercent >= CAPACITY_ALERT_AT
       ? [{
           machine: machine.name,
           text: `${machine.name} is at ${machine.loadPercent}% planned load`,
-          effect:
-            `Polling half as often would need ${countOf(whatIf.collectors, 'collector')} ` +
-            `and bring ${machine.name} to about ${after[i]}%.`,
+          effect: halvingEffect(machine.name, needs, saves, after[i]),
         }]
       : [],
   )

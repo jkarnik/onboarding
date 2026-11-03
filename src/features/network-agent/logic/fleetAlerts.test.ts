@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { setMonitorMode } from './devices'
+import { foundDevices } from './discovery'
 import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
+import { collectorPlan } from './plan'
 import { advance } from './simulation'
 import { joined, liveOver, running, settle } from './testStates'
 import { offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
@@ -292,6 +295,45 @@ test.each([
   expect(capacityAlerts(onlyMachine(vcpu, memoryGb, targets))).toEqual([
     alertOf(ONE, 100, needs, after),
   ])
+})
+
+// The alert of `machine` at `load`% planned load when polling half as often saves no collector: the
+// same `needs` are still needed, and the machine stays at about `after`%.
+const stillAlertOf = (machine: string, load: number, needs: string, after: number) => ({
+  machine,
+  text: `${machine} is at ${load}% planned load`,
+  effect:
+    `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
+})
+
+// The state with every device monitored with Ping only.
+const allPing = (s: NetworkAgentState): NetworkAgentState =>
+  setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ping')
+
+// A device on Ping only loads the same whatever its interval, so with every device on it polling
+// half as often saves no collector: the sample's 9,870 devices need 2 either way, and a machine of
+// 1.5 vCPU and 3 GB is full with them. The effect says "still need", as the notes under the plan
+// do, and that the machine stays as full as it is.
+test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
+  const s = allPing(onlyMachine(1.5, 3))
+  expect(collectorPlan(s).collectors).toHaveLength(2)
+  expect(collectorPlan(s).whatIf.collectors).toBe(2)
+  expect(capacityAlerts(s)).toEqual([{
+    machine: ONE,
+    text: 'nyc-netagent-01 is at 100% planned load',
+    effect:
+      'Polling half as often would still need 2 collectors ' +
+      'and leave nyc-netagent-01 at about 100%.',
+  }])
+})
+
+// One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in
+// the singular.
+test('capacity: one collector that half the polling would not save is told in the singular', () => {
+  const s = onlyMachine(0.75, 1.5, '10.64.0.0/26')
+  expect(collectorPlan(s).collectors).toHaveLength(1)
+  expect(collectorPlan(s).whatIf.collectors).toBe(1)
+  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '1 collector', 100)])
 })
 
 // The alert is about the plan's load, and the plan does not change while a machine upgrades.

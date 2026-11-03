@@ -222,6 +222,17 @@ test('the upgrade ticks last: collectors that move are saved on the tick after i
   expect(ticksOnFirst).toEqual([1, 1, 1])
 })
 
+test('a collector that moves off an upgrading machine runs on another before it goes back', () => {
+  // While the first machine upgrades, Collector 1 runs on the third. It starts there at no ticks,
+  // is running STARTING_TICKS ticks later, and the upgrade lasts longer than that, so it runs there
+  // for the rest of the upgrade.
+  const all = upgradeAll(offerUpgrade(runningSample()))
+  expect(placement(all).machineOf['collector-1']).toBe('nyc-netagent-03')
+  expect(collectorStatuses(tick(all, STARTING_TICKS - 1))['collector-1']).toBe('starting')
+  expect(collectorStatuses(tick(all, STARTING_TICKS))['collector-1']).toBe('running')
+  expect(collectorStatuses(tick(all, UPGRADE_TICKS - 1))['collector-1']).toBe('running')
+})
+
 // A roll with a machine joining part-way: the running sample on `count` machines, the new version
 // offered and "Upgrade all" pressed, ticked `ticks` times, and then the next machine joins.
 const rollWithJoin = (count: number, ticks: number): NetworkAgentState =>

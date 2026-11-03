@@ -22,6 +22,7 @@ import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows, setProfilePolling } from '../logic/profiles'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
+import { TICK_MS } from '../logic/simulation'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState,
@@ -1843,8 +1844,12 @@ test('Reset empties it: monitoring is not started and no collector has started',
 // The rolling upgrade (step 7): whether the presenter offered the new version, and how far the
 // upgrade has come, by machine name. The five fields are repaired on their own, and so is each name
 // in the two lists. A name is in one place only (done, being upgraded or waiting), and nothing is
-// under way before the offer.
-const upgradeOf = (upgrade: unknown) => loadSaved(JSON.stringify({ upgrade })).upgrade
+// under way before the offer, or before monitoring has started (see the end of this section). The
+// saves here say monitoring has started, so that an upgrade under way is kept.
+const STARTED = { started: true, collectors: {} }
+const STARTED_JSON = JSON.stringify(STARTED)
+const upgradeOf = (upgrade: unknown) =>
+  loadSaved(JSON.stringify({ golive: STARTED, upgrade })).upgrade
 const NYC_01 = 'nyc-netagent-01'
 const NYC_02 = 'nyc-netagent-02'
 const NYC_03 = 'nyc-netagent-03'
@@ -1908,7 +1913,9 @@ test.each<[string, string]>([
   ['infinity', '1e999'], // JSON.parse turns this into Infinity
   ['too big to count on', '1e300'],
 ])('upgrade saved with ticks as %s has 0 ticks, and the rest is kept', (_what, ticks) => {
-  const saved = `{"upgrade":{"offered":true,"queue":["${NYC_03}"],"current":"${NYC_02}","ticks":${ticks},"done":["${NYC_01}"]}}`
+  const saved =
+    `{"golive":${STARTED_JSON},"upgrade":{"offered":true,"queue":["${NYC_03}"],` +
+    `"current":"${NYC_02}","ticks":${ticks},"done":["${NYC_01}"]}}`
 
   expect(loadSaved(saved).upgrade).toEqual({ ...UNDER_WAY, ticks: 0 })
 })
@@ -1969,29 +1976,37 @@ test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
   expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected })
 })
 
-// The version every machine runs, the version on offer, and how many ticks one machine takes to
-// upgrade. The last is why the ticks saved here stop at 3.
-test('machines run 2.4.0, the offer is 2.4.1, and one machine takes 4 ticks to upgrade', () => {
-  expect([AGENT_VERSION, UPGRADE_VERSION, UPGRADE_TICKS]).toEqual(['2.4.0', '2.4.1', 4])
+// The version every machine runs, the version on offer, and how long one machine takes to upgrade:
+// UPGRADE_TICKS ticks, which is 5 seconds. The count is why the ticks saved here stop one short of
+// it.
+test('machines run 2.4.0, the offer is 2.4.1, and one machine takes 5 seconds to upgrade', () => {
+  const seconds = (UPGRADE_TICKS * TICK_MS) / 1000
+  expect([AGENT_VERSION, UPGRADE_VERSION, seconds]).toEqual(['2.4.0', '2.4.1', 5])
 })
 
-// The ticks of the machine being upgraded go from 0 up to 3. At the fourth tick (UPGRADE_TICKS) it
-// is done and leaves, so no saved state holds 4. A count that is too high is taken as the last, and
-// with nobody upgrading there is nothing to count.
-test.each([0, 1, 2, 3])('keeps an upgrade saved with %i ticks', (ticks) => {
+// The ticks of the machine being upgraded go from 0 up to one less than UPGRADE_TICKS. At
+// UPGRADE_TICKS it is done and leaves, so no saved state holds that many. A count that is too high
+// is taken as the last, and with nobody upgrading there is nothing to count.
+const LAST_TICK = UPGRADE_TICKS - 1
+
+test.each([0, 1, LAST_TICK - 1, LAST_TICK])('keeps an upgrade saved with %i ticks', (ticks) => {
   expect(upgradeOf({ ...UNDER_WAY, ticks }).ticks).toBe(ticks)
 })
 
-test.each([4, 9, 99, Number.MAX_SAFE_INTEGER])('an upgrade saved with %i ticks has 3, the last', (ticks) => {
-  expect(upgradeOf({ ...UNDER_WAY, ticks })).toEqual({ ...UNDER_WAY, ticks: 3 })
-})
+test.each([UPGRADE_TICKS, UPGRADE_TICKS + 5, 99, Number.MAX_SAFE_INTEGER])(
+  'an upgrade saved with %i ticks has the last',
+  (ticks) => {
+    expect(upgradeOf({ ...UNDER_WAY, ticks })).toEqual({ ...UNDER_WAY, ticks: LAST_TICK })
+  },
+)
 
 test.each([1, 3, 9])('an upgrade with nobody upgrading and %i ticks has none', (ticks) => {
   expect(upgradeOf({ ...UNDER_WAY, current: null, ticks })).toEqual({ ...UNDER_WAY, current: null, ticks: 0 })
 })
 
 test('an upgrade saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
-  const saved = `{"upgrade":{"offered":true,"current":"${NYC_02}","ticks":-0}}` // JSON.parse keeps the sign
+  // JSON.parse keeps the sign.
+  const saved = `{"golive":${STARTED_JSON},"upgrade":{"offered":true,"current":"${NYC_02}","ticks":-0}}`
   const { ticks } = loadSaved(saved).upgrade
 
   expect(Object.is(ticks, 0)).toBe(true)
@@ -2017,7 +2032,7 @@ test.each<[string, unknown]>([
     'a machine in all three places',
     { ...UNDER_WAY, queue: [NYC_01, NYC_02], current: NYC_01, done: [NYC_01] },
   ],
-  ['ticks past the last', { ...UNDER_WAY, ticks: 9 }],
+  ['ticks past the last', { ...UNDER_WAY, ticks: UPGRADE_TICKS + 5 }],
   ['ticks and nobody upgrading', { ...UNDER_WAY, current: null }],
   ['names that are not names', { ...UNDER_WAY, queue: [NYC_03, 7, '', NYC_03], done: [null, NYC_01] }],
   ['queue as text', { ...UNDER_WAY, queue: 'x' }],
@@ -2033,7 +2048,8 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
   // Written as text, because an object literal would take "__proto__" for its parent. The names
   // are ones a plain object already has, which a list that tracked names in one would take as seen.
   const state = loadSaved(
-    '{"upgrade":{"offered":true,"extra":1,"queue":["__proto__","constructor","toString","constructor"],' +
+    `{"golive":${STARTED_JSON},"upgrade":{"offered":true,"extra":1,` +
+      '"queue":["__proto__","constructor","toString","constructor"],' +
       '"current":"valueOf","done":["hasOwnProperty"]}}',
   )
 
@@ -2045,7 +2061,7 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
 
 test('keeps the upgrade through a reload', () => {
   const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01] }
-  updateState((s) => ({ ...s, upgrade }))
+  updateState((s) => ({ ...s, golive: STARTED, upgrade }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -2067,6 +2083,49 @@ test('Reset empties it: nothing is offered and nobody is waiting, upgrading or d
 
   expect(getState().upgrade).toEqual(NOT_OFFERED)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// An upgrade can't be under way before monitoring has started, because the Demo offers it only
+// after "Start monitoring". Neither slice sees the other, so the normalizer decides it after both
+// are repaired: a save whose go-live part says monitoring has not started, or says it in a way that
+// is damaged, which loads as not started, has nobody waiting or upgrading and no ticks, whatever
+// its upgrade part holds. What was offered and what is done stay, as they do for an offer that says
+// false.
+test.each<[string, unknown]>([
+  ['monitoring not started', { started: false, collectors: {} }],
+  ['no go-live part', undefined],
+  ['a go-live part as text', 'started'],
+  ['started as text', { started: 'yes', collectors: {} }],
+  ['started as null', { started: null, collectors: {} }],
+])('a save with %s has nobody waiting or upgrading, offered and done kept', (_what, golive) => {
+  const state = loadSaved(JSON.stringify({ golive, upgrade: UNDER_WAY }))
+
+  expect(state.golive.started).toBe(false)
+  expect(state.upgrade).toEqual({
+    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01],
+  })
+})
+
+test('a save with monitoring started keeps an upgrade that is under way', () => {
+  const state = loadSaved(JSON.stringify({ golive: STARTED, upgrade: UNDER_WAY }))
+
+  expect(state.golive.started).toBe(true)
+  expect(state.upgrade).toEqual(UNDER_WAY)
+})
+
+test('an upgrade cleared for want of a start loads the same when it is loaded again', () => {
+  const first = loadSaved(JSON.stringify({ upgrade: UNDER_WAY }))
+  expect(first.upgrade.current).toBeNull()
+
+  expect(loadSaved(JSON.stringify(first))).toEqual(first)
+})
+
+// Nothing under way means nothing to clear: an offer and a list of machines done, saved before the
+// start, load as they are.
+test('a save that is not started but has nothing under way loads as it is', () => {
+  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01] }
+
+  expect(loadSaved(JSON.stringify({ upgrade })).upgrade).toEqual(upgrade)
 })
 
 // Step 3 works from a snapshot of step 2 taken when discovery starts, so a save that is past step 2
