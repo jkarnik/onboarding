@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { buttonLinkStyle } from '../../../components/ui/Button'
 import { getState, updateState } from '../data/networkAgentStore'
 import { isRecord } from '../data/normalizeHelpers'
 import { normalizeSelection } from '../data/normalizeProfiles'
@@ -9,7 +10,6 @@ import {
   selectionCounts,
 } from '../logic/profileEditor'
 import type { EditorTarget, OidData } from '../logic/profileEditor'
-import { GHOST_LINK } from '../review/BackToSetupLink'
 
 // The profile editor page, /network-agent/profiles/:profileId/edit. The editor is a page of its own,
 // public/profile-editor/editor.html, shown here full width in a frame under a top bar with a way
@@ -34,6 +34,9 @@ const SAVED_NOTICE = 'Saved to your account'
 
 const TOP_BAR: CSSProperties = { display: 'flex', alignItems: 'center', gap: 16, margin: '0 0 12px' }
 const TITLE: CSSProperties = { margin: 0, fontSize: 18 }
+
+// The way back is a link that looks like a ghost Button, so it follows the button.
+const BACK_LINK = buttonLinkStyle('ghost')
 
 // The frame fills the rest of the content area. The line that covers it while the editor is not
 // open yet sits on top of the frame, so the editor is never seen as an empty page.
@@ -62,7 +65,7 @@ function ProfileEditor({ profileId }: { profileId: string }) {
   return (
     <div>
       <div style={TOP_BAR}>
-        <Link to={back} style={GHOST_LINK}><span aria-hidden="true">←</span> {backLabelFor(back)}</Link>
+        <Link to={back} style={BACK_LINK}><span aria-hidden="true">←</span> {backLabelFor(back)}</Link>
         {target !== null && <h1 style={TITLE}>{target.name}</h1>}
       </div>
       {target === null ? (

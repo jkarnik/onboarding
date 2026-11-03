@@ -1,6 +1,8 @@
 // The SNMP profile catalog behind the Network Agent's discovery. Discovery matches every device it
 // finds to a profile, and a device whose model has no profile gets one drafted automatically. So
-// the profiles in use are the 28 standard ones plus the 3 draft models: 31 in all.
+// the profiles in use are the 28 standard ones plus the 3 draft models the first discovery finds:
+// 31 in all. A fourth model, found only by scheduled discovery once monitoring has started, joins
+// them when its devices are added.
 // The data is fixed: no randomness and no dates.
 
 export type DeviceCategory =
@@ -25,7 +27,16 @@ export interface ProfileDef {
   metrics: number
 }
 
-export type DraftModelId = 'ruckus-icx-8200-48pf' | 'northlink-lte-200' | 'voltrix-pdu-24'
+export type DraftModelId =
+  | 'ruckus-icx-8200-48pf'
+  | 'northlink-lte-200'
+  | 'voltrix-pdu-24'
+  | 'linkwave-ax3000'
+
+// Which discovery finds a model's devices: the first one, which scans the customer's ranges and finds
+// the 9,870 devices of the inventory, or a scheduled one, which runs once monitoring has started and
+// finds devices that are not in the inventory.
+export type DraftFoundBy = 'discovery' | 'scheduled'
 
 // A device model that matched no profile. Discovery pulls an SNMP walk from one of its devices,
 // drafts a profile from the walk and opens a pull request to the New Relic profile repo.
@@ -36,6 +47,8 @@ export interface DraftModelDef {
   category: DeviceCategory
   /** The sysObjectID every device of the model answers with. */
   sysObjectId: string
+  /** Which discovery finds the model's devices. */
+  foundBy: DraftFoundBy
   /** How many devices of the model discovery finds. */
   devices: number
   /** The IP of the device the walk is pulled from. */
@@ -135,10 +148,12 @@ export const STANDARD_PROFILES: ReadonlyArray<Readonly<ProfileDef>> = [
     model: 'LaserJet Enterprise M507', category: 'printer', metrics: 32 },
 ]
 
-// The three device models that match no standard profile, 118 devices in all. Discovery pulls a
-// walk from one device of each, at its walkHost, and drafts a profile from the answers. The LTE and
-// PDU hosts are the first Northlink LTE-200 and the first Voltrix PDU in the Acme Retail inventory.
-// Shared by every consumer, so typed read-only.
+// The device models that match no standard profile. The first three are found by the first discovery:
+// 118 devices in all, in the Acme Retail inventory. The fourth, the Linkwave AX3000, is found only by
+// scheduled discovery, 2 devices in a range that is in no inventory. Discovery pulls a walk from one
+// device of each, at its walkHost, and drafts a profile from the answers. The LTE and PDU hosts are the
+// first Northlink LTE-200 and the first Voltrix PDU in the inventory, and the Linkwave host is the
+// first of its two routers. Shared by every consumer, so typed read-only.
 export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
   {
     id: 'ruckus-icx-8200-48pf',
@@ -146,6 +161,7 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     model: 'ICX 8200-48PF',
     category: 'switch',
     sysObjectId: '1.3.6.1.4.1.1991.1.3.68.2.3',
+    foundBy: 'discovery',
     devices: 48,
     walkHost: '10.64.21.14',
     oidsAnswered: 84,
@@ -160,6 +176,7 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     model: 'LTE-200',
     category: 'lte-router',
     sysObjectId: '1.3.6.1.4.1.65001.1.200',
+    foundBy: 'discovery',
     devices: 30,
     walkHost: '10.64.0.5',
     oidsAnswered: 62,
@@ -174,6 +191,7 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     model: 'PDU-24',
     category: 'pdu',
     sysObjectId: '1.3.6.1.4.1.65002.2.24',
+    foundBy: 'discovery',
     devices: 40,
     walkHost: '10.10.17.235',
     oidsAnswered: 38,
@@ -182,7 +200,28 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     pr: 484,
     draftName: 'Voltrix PDU-24 (draft)',
   },
+  // A consumer-grade Wi-Fi router. Its OID data is public/profile-editor/oid-data/linkwave-ax3000.json:
+  // 34 OIDs answer the walk, 15 are picked, and 27 metrics are 13 of those picks and 14 of the base
+  // profiles it applies.
+  {
+    id: 'linkwave-ax3000',
+    vendor: 'Linkwave',
+    model: 'AX3000',
+    category: 'access-point',
+    sysObjectId: '1.3.6.1.4.1.65003.1.3000',
+    foundBy: 'scheduled',
+    devices: 2,
+    walkHost: '10.10.40.12',
+    oidsAnswered: 34,
+    oidsPicked: 15,
+    metrics: 27,
+    pr: 485,
+    draftName: 'Linkwave AX3000 (draft)',
+  },
 ]
 
-// The profiles in use: the standard ones and the draft models, 28 + 3.
-export const PROFILES_IN_USE = STANDARD_PROFILES.length + DRAFT_MODELS.length
+// The profiles in use: the standard ones and the draft models the first discovery finds, 28 + 3. The
+// Linkwave's draft is not counted. It is built only after scheduled discovery has found a Linkwave
+// router, and it is in use only if the customer adds one.
+export const PROFILES_IN_USE =
+  STANDARD_PROFILES.length + DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').length

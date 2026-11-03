@@ -173,7 +173,9 @@ test('the last step has no Continue button', () => {
     screen.getByText('Step 6 of 6 · About 2 min, plus about 2 min per extra machine'),
   ).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Go live' })).toBeInTheDocument()
-  expect(screen.getByText('This step is built in a later phase.')).toBeInTheDocument()
+  // The step's own view is there, with its start button. This demo has found nothing, so the button
+  // is off.
+  expect(screen.getByRole('button', { name: /^Start monitoring/ })).toBeDisabled()
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 

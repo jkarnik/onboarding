@@ -1,17 +1,20 @@
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelDef, DraftModelId } from '../data/profiles'
+import { eventDevices } from '../data/scheduled'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { foundDevices, isMerged } from './discovery'
+import type { Device } from './inventory'
 
 // Step 5, "Unrecognized devices": the automatic pipeline that gives a device model with no profile
 // one. As soon as discovery has found a device of the model, New Relic pulls an SNMP walk from it
 // (`walk`), drafts a profile from the walk with the SNMP profile creation skill (`draft`) and starts
 // monitoring the model's devices with the draft while a pull request to the New Relic profile repo
-// is open (`monitoring`). Only each model's stage, the ticks it has done in it and whether its pull
-// request has merged are saved (see DraftProgress in types.ts). `mergeDraftPr` sets `merged`, which
-// the Demo menu simulates, and the ticks here leave it as it is. The lines the screen shows are
-// worked out from the stage and `merged`. Every reducer is pure. When nothing would change it gives
-// back the very state it was handed, so the store can skip the save.
+// is open (`monitoring`). A scheduled discovery that finds a device of a new model starts it the same
+// way, without waiting for the customer to add the device. Only each model's stage, the ticks it has
+// done in it and whether its pull request has merged are saved (see DraftProgress in types.ts).
+// `mergeDraftPr` sets `merged`, which the Demo menu simulates, and the ticks here leave it as it is.
+// The lines the screen shows are worked out from the stage and `merged`. Every reducer is pure. When
+// nothing would change it gives back the very state it was handed, so the store can skip the save.
 
 // The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
 // that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
@@ -27,19 +30,32 @@ export function lastTickIn(stage: DraftStage): number {
   return stage === 'walk' || stage === 'draft' ? TIMED_STAGES[stage].ticks - 1 : 0
 }
 
-// The models that discovery has found at least one device of so far.
-function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
+// The models with no profile that at least one of the devices is of.
+function modelsOf(devices: ReadonlyArray<Readonly<Device>>): Set<DraftModelId> {
   const models = new Set<DraftModelId>()
-  for (const device of foundDevices(s)) {
+  for (const device of devices) {
     if (device.draftModelId !== null) models.add(device.draftModelId)
   }
   return models
 }
 
+// The models the pipeline works on: those that discovery has found at least one device of so far, and
+// those that the scheduled discovery has found one of, whether or not the customer has added it. The
+// pipeline does not wait for the customer, so the profile of a new device type is drafted while they
+// decide about its devices.
+function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
+  const models = modelsOf(foundDevices(s))
+  for (const id of modelsOf(eventDevices(s))) models.add(id)
+  return models
+}
+
 // The new device types discovery has found so far: the models with no profile that at least one
-// found device is of, in the order of DRAFT_MODELS and not in the order they were found.
+// found device is of, in the order of DRAFT_MODELS and not in the order they were found. A device the
+// scheduled discovery found counts only once the customer has added it, which is when it is among the
+// devices found. Its model's card on step 5 and its row in the Profiles table wait for that, although
+// the model's draft is built from the moment the device is found (see modelsFound).
 export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
-  const found = modelsFound(s)
+  const found = modelsOf(foundDevices(s))
   return DRAFT_MODELS.filter(({ id }) => found.has(id))
 }
 

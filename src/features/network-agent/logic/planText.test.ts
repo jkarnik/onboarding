@@ -13,6 +13,7 @@ import {
 } from './planText'
 import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
+import { withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -25,13 +26,6 @@ const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleR
 // A demo that scanned only `range`, with discovery run to the end.
 const scanned = (range: string): NetworkAgentState =>
   skipDiscovery(startDiscovery(setTargetsText(sampleReady(), range)))
-
-// `more` machines joined beside the ones the state has.
-function withMachines(s: NetworkAgentState, more: number): NetworkAgentState {
-  let joined = s
-  for (let i = 0; i < more; i++) joined = addMachine(joined)
-  return joined
-}
 
 // The ids of every device found.
 const everyDevice = (s: NetworkAgentState): string[] => foundDevices(s).map(({ id }) => id)

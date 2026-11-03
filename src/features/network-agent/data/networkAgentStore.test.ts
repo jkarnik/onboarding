@@ -25,10 +25,11 @@ import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState,
-  NetworkAgentState, ReviewState, SavedSelection,
+  NetworkAgentState, ReviewState, SavedSelection, ScheduledState,
 } from '../types'
 import {
   AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
+  SCHEDULED_DECISIONS,
 } from './normalize'
 
 beforeEach(() => localStorage.clear())
@@ -38,7 +39,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started and no upgrade offered', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, and scheduled discovery set to every 6 hours with nothing found', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -66,10 +67,12 @@ test('initialState is empty, on the install step, with every check pending, noth
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
       'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
+      'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
     profiles: { customized: {}, polling: {} },
     golive: { started: false, collectors: {} },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
   })
 })
 
@@ -175,6 +178,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     profiles: initialState().profiles,
     golive: initialState().golive,
     upgrade: initialState().upgrade,
+    scheduled: initialState().scheduled,
   })
 })
 
@@ -253,17 +257,21 @@ const SNAPSHOT: DiscoverySnapshot = {
   syslog: true,
 }
 
-// The three models part of the way through the pipeline: one still waiting, one drafting, and one
-// monitoring with its pull request merged. And the three models once all of them are monitoring.
+// The three models the first discovery finds, part of the way through the pipeline: one still
+// waiting, one drafting, and one monitoring with its pull request merged. And the three models once
+// all of them are monitoring. The fourth model, the Linkwave, is found only by scheduled discovery, so
+// it is waiting in both.
 const DRAFTS_MIDWAY: NetworkAgentState['drafts'] = {
   'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
   'northlink-lte-200': { stage: 'draft', ticksInStage: 2, merged: false },
   'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: true },
+  'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
 }
 const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
   'ruckus-icx-8200-48pf': { stage: 'monitoring', ticksInStage: 0, merged: false },
   'northlink-lte-200': { stage: 'monitoring', ticksInStage: 0, merged: false },
   'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
 }
 
 // A save that is already valid has to come back as it went in. Between them these states hold
@@ -291,6 +299,7 @@ test('keeps valid saved state as it is', () => {
     profiles: initialState().profiles,
     golive: initialState().golive,
     upgrade: initialState().upgrade,
+    scheduled: initialState().scheduled,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -311,6 +320,7 @@ test('keeps valid saved state as it is', () => {
     profiles: initialState().profiles,
     golive: initialState().golive,
     upgrade: initialState().upgrade,
+    scheduled: initialState().scheduled,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -669,7 +679,7 @@ test('a running discovery one tick short of its total stays running', () => {
 })
 
 // Step 5's pipeline: where each model with no profile is. Each model is repaired on its own, field
-// by field, so one that is damaged costs the other two nothing.
+// by field, so one that is damaged costs the others nothing.
 const draftsOf = (drafts: unknown) => loadSaved(JSON.stringify({ drafts })).drafts
 const LTE_ID = 'northlink-lte-200'
 
@@ -756,6 +766,32 @@ test('keeps only the models and the fields that are known', () => {
 
   expect(Object.keys(drafts).sort()).toEqual(Object.keys(initialState().drafts).sort())
   expect(drafts[LTE_ID]).toEqual({ stage: 'walk', ticksInStage: 1, merged: false })
+})
+
+// A demo saved before the Linkwave AX3000 model was added has three models in its drafts. The fourth
+// loads as waiting, as every model does before discovery finds a device of it, and the three are kept.
+test('a save made with three draft models loads the Linkwave as waiting and keeps the three', () => {
+  const saved = {
+    'ruckus-icx-8200-48pf': { stage: 'monitoring', ticksInStage: 0, merged: true },
+    [LTE_ID]: { stage: 'draft', ticksInStage: 2, merged: false },
+    'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  }
+  const drafts = draftsOf(saved)
+
+  expect(drafts).toEqual({ ...saved, 'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false } })
+  expect(Object.keys(drafts).sort()).toEqual(
+    ['linkwave-ax3000', 'northlink-lte-200', 'ruckus-icx-8200-48pf', 'voltrix-pdu-24'],
+  )
+})
+
+test('the Linkwave is repaired on its own like the other models', () => {
+  const stage = (value: unknown) => draftsOf({ 'linkwave-ax3000': value })['linkwave-ax3000']
+
+  expect(stage({ stage: 'walk', ticksInStage: 2, merged: false })).toEqual({ stage: 'walk', ticksInStage: 2, merged: false })
+  expect(stage({ stage: 'building', ticksInStage: 2, merged: false })).toEqual({
+    stage: 'waiting', ticksInStage: 0, merged: false,
+  })
+  expect(stage('walk')).toEqual({ stage: 'waiting', ticksInStage: 0, merged: false })
 })
 
 // Step 4's choices: how each device is monitored, and whether "Do this later" was pressed. Each
@@ -1419,6 +1455,188 @@ test('a merge survives a reload', () => {
     name: 'RUCKUS ICX 8200-48PF', source: 'standard', sourceText: 'Standard', draftPr: null,
     action: 'customize',
   })
+})
+
+// Scheduled discovery: how often it runs, whether the one event it simulates has found its 14 new
+// devices, and what the customer decided about each. Each field is repaired on its own, and the
+// decisions are repaired one at a time.
+const scheduledOf = (scheduled: unknown) => loadSaved(JSON.stringify({ scheduled })).scheduled
+const DEFAULT_SCHEDULED: ScheduledState = { schedule: 'every-6-hours', found: false, decisions: {} }
+// Two of the 14 devices, one added and one ignored.
+const DECIDED: ScheduledState['decisions'] = { 'dev-9871': 'added', 'dev-9880': 'ignored' }
+
+test('accepts the decisions added and ignored', () => {
+  expect(SCHEDULED_DECISIONS).toEqual(['added', 'ignored'])
+})
+
+test('a save without scheduled loads at the default: every 6 hours, not found, no decisions', () => {
+  expect(loadSaved('{"status":"setup"}').scheduled).toEqual({
+    schedule: 'every-6-hours', found: false, decisions: {},
+  })
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads scheduled saved as %s at the default', (value) => {
+  const state = loadSaved(`{"status":"setup","scheduled":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.scheduled).toEqual(DEFAULT_SCHEDULED)
+})
+
+test.each(['hourly', 'every-6-hours', 'daily'])('keeps the schedule saved as %s', (schedule) => {
+  expect(scheduledOf({ schedule, found: true, decisions: DECIDED })).toEqual({
+    schedule, found: true, decisions: DECIDED,
+  })
+})
+
+test.each<[string, unknown]>([
+  ['an unknown schedule', 'weekly'],
+  ['a schedule in another case', 'Hourly'],
+  ['a label', 'Every 6 hours'],
+  ['the empty text', ''],
+  ['a number', 6],
+  ['null', null],
+  ['a list', ['daily']],
+  ['no value at all', undefined],
+])('a schedule saved as %s loads as every 6 hours, and found and the decisions are kept', (_name, schedule) => {
+  expect(scheduledOf({ schedule, found: true, decisions: DECIDED })).toEqual({
+    schedule: 'every-6-hours', found: true, decisions: DECIDED,
+  })
+})
+
+// A found that is not true or false is not an event that happened, so it is false, and nothing is
+// decided before the event. The schedule beside it is kept.
+test.each<[string, unknown]>([
+  ['text', 'yes'], ['a number', 1], ['null', null], ['a list', [true]], ['no value at all', undefined],
+])('found saved as %s loads as false with no decisions, and the schedule is kept', (_name, found) => {
+  expect(scheduledOf({ schedule: 'daily', found, decisions: DECIDED })).toEqual({
+    schedule: 'daily', found: false, decisions: {},
+  })
+})
+
+// Nothing can be decided about a device before the event finds it, so decisions saved with no event
+// are a hand edit or a mistake, and they go.
+test('no decisions before the event: a save with found false loads with none, and keeps the schedule', () => {
+  expect(scheduledOf({ schedule: 'hourly', found: false, decisions: DECIDED })).toEqual({
+    schedule: 'hourly', found: false, decisions: {},
+  })
+})
+
+test('keeps the decisions of an event that was found, whether there are any or not', () => {
+  expect(scheduledOf({ schedule: 'daily', found: true, decisions: DECIDED }).decisions).toEqual(DECIDED)
+  expect(scheduledOf({ schedule: 'daily', found: true, decisions: {} }).decisions).toEqual({})
+})
+
+// A device that is not one of the event's 14 can't be decided here: the devices of the first
+// discovery are chosen in step 4. The names every object has are in the list too, and none of them
+// may reach the decisions or change what they inherit.
+test.each(['dev-1', 'dev-9870', 'dev-9885', 'dev-09871', 'dev-9871 ', 'x', '', '__proto__', 'constructor'])(
+  'a decision for %j, which is not one of the 14 devices, is dropped and the one beside it is kept',
+  (id) => {
+    const saved = { schedule: 'daily', found: true, decisions: { [id]: 'added', 'dev-9872': 'ignored' } }
+    const { decisions } = scheduledOf(saved)
+
+    expect(decisions).toEqual({ 'dev-9872': 'ignored' })
+    expect(Object.keys(decisions)).toEqual(['dev-9872'])
+    expect(Object.getPrototypeOf(decisions)).toBe(Object.prototype)
+  },
+)
+
+test.each<[string, unknown]>([
+  ['an unknown decision', 'removed'],
+  ['a decision in another case', 'Added'],
+  ['the empty text', ''],
+  ['a number', 1],
+  ['true', true],
+  ['null', null],
+  ['a list', ['added']],
+  ['an object', { decision: 'added' }],
+])('a decision saved as %s is dropped, and the one beside it is kept', (_name, bad) => {
+  const saved = { schedule: 'daily', found: true, decisions: { 'dev-9871': bad, 'dev-9872': 'added' } }
+
+  expect(scheduledOf(saved).decisions).toEqual({ 'dev-9872': 'added' })
+})
+
+test.each(['[]', '"x"', '5', 'true', 'null'])('loads no decisions saved as %s, and keeps the schedule and found', (value) => {
+  const state = loadSaved(`{"scheduled":{"schedule":"daily","found":true,"decisions":${value}}}`)
+
+  expect(state.scheduled).toEqual({ schedule: 'daily', found: true, decisions: {} })
+})
+
+// One save with a bad value of each kind: a schedule that is none of the three, a decision for a
+// device that is not one of the 14, and a decision that is neither added nor ignored. Each is
+// repaired on its own, and what is good beside them is kept.
+test('scheduled is repaired field by field', () => {
+  const saved = {
+    schedule: 'weekly',
+    found: true,
+    decisions: {
+      'dev-1': 'added', 'dev-9871': 'added', 'dev-9872': 'removed', 'dev-9873': 'ignored', 'dev-9885': 'ignored',
+    },
+  }
+
+  expect(scheduledOf(saved)).toEqual({
+    schedule: 'every-6-hours',
+    found: true,
+    decisions: { 'dev-9871': 'added', 'dev-9873': 'ignored' },
+  })
+})
+
+test('keeps only the fields that are known', () => {
+  const saved = { schedule: 'daily', found: true, decisions: DECIDED, nextRun: 'in 3 hours' }
+
+  expect(scheduledOf(saved)).toEqual({ schedule: 'daily', found: true, decisions: DECIDED })
+  expect(Object.keys(scheduledOf(saved)).sort()).toEqual(['decisions', 'found', 'schedule'])
+})
+
+// A save that is valid already has to come back as it went in, and so does what comes back.
+const ALL_DECIDED: ScheduledState['decisions'] = Object.fromEntries(
+  Array.from({ length: 14 }, (_, i) => [`dev-${9871 + i}`, i % 2 === 0 ? 'added' : 'ignored'] as const),
+)
+
+test.each<[string, ScheduledState]>([
+  ['the default', DEFAULT_SCHEDULED],
+  ['every hour with nothing found', { schedule: 'hourly', found: false, decisions: {} }],
+  ['an event found and nothing decided yet', { schedule: 'every-6-hours', found: true, decisions: {} }],
+  ['an event with two of the 14 decided', { schedule: 'daily', found: true, decisions: DECIDED }],
+  ['an event with all 14 decided', { schedule: 'daily', found: true, decisions: ALL_DECIDED }],
+])('keeps valid scheduled state as it is: %s', (_name, scheduled) => {
+  const saved = { ...initialState(), scheduled }
+  const loaded = loadSaved(JSON.stringify(saved))
+
+  expect(loaded).toEqual(saved)
+  expect(loadSaved(JSON.stringify(loaded))).toEqual(saved)
+})
+
+// A demo saved before scheduled discovery was added has three draft models and no scheduled slice.
+// The slice loads at its default, the fourth model loads as waiting, and the rest of the save is kept.
+test('a save made before scheduled discovery loads it at the default and keeps the rest', () => {
+  const drafts = {
+    'ruckus-icx-8200-48pf': { stage: 'monitoring', ticksInStage: 0, merged: true },
+    'northlink-lte-200': { stage: 'draft', ticksInStage: 2, merged: false },
+    'voltrix-pdu-24': { stage: 'monitoring', ticksInStage: 0, merged: false },
+  }
+  const state = loadSaved(
+    JSON.stringify({ status: 'setup', currentStep: 'monitor', monitor: FILLED_MONITOR, drafts }),
+  )
+
+  expect(state.scheduled).toEqual(DEFAULT_SCHEDULED)
+  expect(state.drafts['linkwave-ax3000']).toEqual({ stage: 'waiting', ticksInStage: 0, merged: false })
+  expect(state).toMatchObject({ status: 'setup', currentStep: 'monitor', monitor: FILLED_MONITOR, drafts })
+})
+
+// The schedule and the decisions are saved with the rest of the state, and a reload gives them back.
+test('the schedule and the decisions survive a reload', () => {
+  updateState((s) => ({ ...s, scheduled: { schedule: 'daily', found: true, decisions: DECIDED } }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.scheduled).toEqual({ schedule: 'daily', found: true, decisions: DECIDED })
+  expect(reloaded).toEqual(saved)
 })
 
 // Step 6's choices: whether the customer pressed Start monitoring, and how far each collector that

@@ -11,14 +11,25 @@ import {
 } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
+import { triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { MONITORING_STARTED, decided } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
 const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
 const LTE: DraftModelId = 'northlink-lte-200'
 const PDU: DraftModelId = 'voltrix-pdu-24'
+const LINKWAVE: DraftModelId = 'linkwave-ax3000'
+
+// The models the first discovery finds. The Linkwave is found only by a scheduled discovery, after
+// monitoring has started, so none of the sample's devices is one: it keeps waiting through the whole
+// first discovery, and the tests of the first discovery leave it out of "every model".
+const FIRST_MODELS = DRAFT_MODELS.filter((m) => m.foundBy === 'discovery')
+// The stage of each model, in the order of DRAFT_MODELS, once the first discovery has run and its
+// three models' drafts are done.
+const FIRST_DONE: DraftStage[] = ['monitoring', 'monitoring', 'monitoring', 'waiting']
 
 // A demo in setup with the presenter's sample in step 2: three /16 ranges and two complete
 // credentials, so discovery can start.
@@ -52,6 +63,7 @@ test('every model starts out waiting', () => {
     [RUCKUS]: progress('waiting'),
     [LTE]: progress('waiting'),
     [PDU]: progress('waiting'),
+    [LINKWAVE]: progress('waiting'),
   })
 })
 
@@ -172,6 +184,17 @@ test('each model has its own vendor, model, host, counts and pull request in its
       status: 'done',
     },
   ])
+  expect(draftStages(LINKWAVE, progress('monitoring'))).toEqual([
+    {
+      label: 'Pulling an SNMP walk from a Linkwave AX3000 at 10.10.40.12… 34 OIDs answered',
+      status: 'done',
+    },
+    { label: `${DRAFT} 15 OIDs picked`, status: 'done' },
+    {
+      label: 'Monitoring now with the draft · PR #485 opened to the New Relic profile repo',
+      status: 'done',
+    },
+  ])
 })
 
 test('a walk that has not started names the model\'s own vendor, model and host', () => {
@@ -193,21 +216,22 @@ test('the monitoring line is pending, with no pull request number, until the mod
   }
 })
 
-test('skipping discovery starts all three walks on the next tick', () => {
+test('skipping discovery starts the three walks on the next tick, and not the Linkwave\'s', () => {
   const skipped = skipDiscovery(startedSample())
   expect(skipped.discovery.status).toBe('done')
   expect(skipped.drafts).toEqual(initialState().drafts) // the skip itself moves no model
 
   expect(advance(skipped).drafts).toEqual({
     [RUCKUS]: progress('walk'), [LTE]: progress('walk'), [PDU]: progress('walk'),
+    [LINKWAVE]: progress('waiting'), // no device of it is in the inventory
   })
 })
 
 test('skipping discovery while models are under way lets them carry on and starts the others', () => {
   // Part of the way through the sample, discovery has found two of the three models.
   const partway = ticks(startedSample(), 20)
-  const underway = DRAFT_MODELS.filter((m) => partway.drafts[m.id].stage !== 'waiting')
-  const waiting = DRAFT_MODELS.filter((m) => partway.drafts[m.id].stage === 'waiting')
+  const underway = FIRST_MODELS.filter((m) => partway.drafts[m.id].stage !== 'waiting')
+  const waiting = FIRST_MODELS.filter((m) => partway.drafts[m.id].stage === 'waiting')
   expect(underway).toHaveLength(2)
   expect(waiting).toHaveLength(1)
 
@@ -258,7 +282,7 @@ test('over the sample each model starts when its first device is found, and all 
   }
 
   expect(startedOn.size).toBe(3) // each model started on a tick of its own
-  expect(stagesOf(s)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+  expect(stagesOf(s)).toEqual(FIRST_DONE)
 })
 
 test('newDeviceTypes lists the models found so far, in the order of the catalog', () => {
@@ -321,7 +345,7 @@ test('only the progress of each model is saved', () => {
 
   const saved = JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}')
 
-  expect(Object.keys(saved.drafts).sort()).toEqual([LTE, RUCKUS, PDU]) // in alphabetical order
+  expect(Object.keys(saved.drafts).sort()).toEqual([LINKWAVE, LTE, RUCKUS, PDU]) // in alphabetical order
   for (const progressOfModel of Object.values<object>(saved.drafts)) {
     expect(Object.keys(progressOfModel).sort()).toEqual(['merged', 'stage', 'ticksInStage'])
   }
@@ -394,7 +418,7 @@ test('nextMergeable is the first model that is monitoring and has not merged, in
 test('the Demo merges only models the current scan found', () => {
   // The full sample scan has run to its end, and then long enough for every draft to be monitoring.
   const full = ticks(skipDiscovery(startedSample()), 9)
-  expect(stagesOf(full)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+  expect(stagesOf(full)).toEqual(FIRST_DONE)
 
   // A narrower re-scan of 10.10.0.0/16 has run to its end. It leaves the drafts as they were, but the
   // devices it found are of one new model only, so step 5 shows one card.
@@ -417,7 +441,7 @@ test('the Demo merges only models the current scan found', () => {
 
 test('merging the next model again and again takes the three models in order, then none is left', () => {
   let s = ticks(startedSample(), 60)
-  expect(stagesOf(s)).toEqual(['monitoring', 'monitoring', 'monitoring'])
+  expect(stagesOf(s)).toEqual(FIRST_DONE)
 
   // A merge that changed nothing would leave the same model next for ever, so the loop has a cap and
   // the test fails when it reaches it, instead of never ending.
@@ -433,7 +457,8 @@ test('merging the next model again and again takes the three models in order, th
 
   expect(order).toEqual([RUCKUS, LTE, PDU])
   expect(nextMergeable(s)).toBeNull()
-  expect(DRAFT_MODELS.map((m) => s.drafts[m.id].merged)).toEqual([true, true, true])
+  expect(FIRST_MODELS.map((m) => s.drafts[m.id].merged)).toEqual([true, true, true])
+  expect(s.drafts[LINKWAVE]).toEqual(progress('waiting')) // it was never found, so it was never offered
 })
 
 // A merged draft's lines: the third says the pull request merged and the profile is a standard one
@@ -477,7 +502,7 @@ test('merging a model changes the third line of that model alone', () => {
   const s = ticks(startedSample(), 60)
   const after = mergeDraftPr(s, LTE)
   const thirdLines = (state: NetworkAgentState) =>
-    DRAFT_MODELS.map(({ id }) => draftStages(id, state.drafts[id])[2].label)
+    FIRST_MODELS.map(({ id }) => draftStages(id, state.drafts[id])[2].label)
 
   expect(thirdLines(s)).toEqual([
     'Monitoring now with the draft · PR #482 opened to the New Relic profile repo',
@@ -489,4 +514,88 @@ test('merging a model changes the third line of that model alone', () => {
     'PR #483 merged · now a standard profile',
     'Monitoring now with the draft · PR #484 opened to the New Relic profile repo',
   ])
+})
+
+// The scheduled discovery. Monitoring has started (MONITORING_STARTED), the first discovery has run to
+// its end and its three models' drafts are monitoring. The trigger then makes the scheduled discovery
+// find its 14 new devices, which the pipeline sees whether or not the customer adds them.
+const liveDone = (): NetworkAgentState => ({ ...ticks(startedSample(), 60), ...MONITORING_STARTED })
+const eventStarted = (): NetworkAgentState => triggerScheduledDiscovery(liveDone())
+
+test('the Linkwave keeps waiting after the first discovery until the event happens', () => {
+  const live = liveDone()
+  expect(live.drafts[LINKWAVE]).toEqual(progress('waiting'))
+  expect(advanceDrafts(live)).toBe(live)
+  expect(ticks(live, 30).drafts[LINKWAVE]).toEqual(progress('waiting'))
+})
+
+test.each<[number, DraftProgress]>([
+  [0, progress('waiting')], // the trigger itself moves no model
+  [1, progress('walk')], // the first tick after it starts the walk
+  [4, progress('walk', 3)], // the walk takes 4 ticks
+  [5, progress('draft')],
+  [8, progress('draft', 3)], // and the draft takes 4 more
+  [9, progress('monitoring')],
+  [40, progress('monitoring')], // monitoring is where it stays
+])('%i ticks after the event the Linkwave draft is at %o though no Linkwave device is added', (n, expected) => {
+  const s = eventStarted()
+  expect(foundDevices(s).some((device) => device.draftModelId === LINKWAVE)).toBe(false)
+
+  expect(ticks(s, n).drafts[LINKWAVE]).toEqual(expected)
+})
+
+test('the other three models are left as they were by the event', () => {
+  const before = liveDone()
+  const after = ticks(triggerScheduledDiscovery(before), 12)
+
+  for (const { id } of FIRST_MODELS) expect(after.drafts[id]).toBe(before.drafts[id])
+  expect(stagesOf(after)).toEqual(['monitoring', 'monitoring', 'monitoring', 'monitoring'])
+})
+
+// The draft is built while the customer decides, but step 5 shows a model's card only for a device that
+// is found, and a device the customer has not added, or has ignored, is not found.
+test('a Linkwave router is a new device type to step 5 only once the customer has added it', () => {
+  const finished = ticks(eventStarted(), 12)
+  expect(finished.drafts[LINKWAVE].stage).toBe('monitoring')
+  const typesOf = (s: NetworkAgentState) => newDeviceTypes(s).map((model) => model.id)
+
+  expect(typesOf(finished)).toEqual([RUCKUS, LTE, PDU]) // found, but not added: no card yet
+  expect(typesOf(decided(finished, { 'dev-9884': 'added' }))).toEqual([RUCKUS, LTE, PDU, LINKWAVE])
+  // A switch or an access point already has a profile, so adding one makes no new type.
+  expect(typesOf(decided(finished, { 'dev-9871': 'added', 'dev-9880': 'added' }))).toEqual([RUCKUS, LTE, PDU])
+})
+
+test('ignoring both Linkwave routers leaves their draft to finish, with no card for it', () => {
+  const ignored = decided(eventStarted(), { 'dev-9883': 'ignored', 'dev-9884': 'ignored' })
+  const finished = ticks(ignored, 12)
+
+  expect(finished.drafts[LINKWAVE]).toEqual(progress('monitoring'))
+  expect(newDeviceTypes(finished).map((model) => model.id)).toEqual([RUCKUS, LTE, PDU])
+})
+
+test('the Demo offers the Linkwave draft to merge only once a Linkwave router is added', () => {
+  let s = ticks(eventStarted(), 12)
+  for (const id of [RUCKUS, LTE, PDU]) s = mergeDraftPr(s, id)
+
+  expect(nextMergeable(s)).toBeNull() // its pull request is open, but no router is found to show a merge
+  expect(nextMergeable(decided(s, { 'dev-9884': 'added' }))).toBe(LINKWAVE)
+})
+
+// What the event finds depends on the ranges the discovery scanned, so a scan that does not cover the
+// routers' range leaves their draft waiting, and one that covers it alone starts the draft.
+test.each(['10.64.0.0/16', '10.10.16.0/21'])(
+  'a discovery over %s, which holds no Linkwave router, leaves their draft waiting after the event',
+  (targets) => {
+    const scanned = { ...skipDiscovery(scanOf(targets)), ...MONITORING_STARTED }
+
+    expect(ticks(triggerScheduledDiscovery(scanned), 30).drafts[LINKWAVE]).toEqual(progress('waiting'))
+  },
+)
+
+test('a discovery over the routers\' range alone starts their draft with the event', () => {
+  const scanned = { ...skipDiscovery(scanOf('10.10.40.0/24')), ...MONITORING_STARTED }
+  const s = triggerScheduledDiscovery(scanned)
+
+  expect(foundDevices(s)).toEqual([]) // the inventory has nothing there, and nothing is added
+  expect(advance(s).drafts[LINKWAVE]).toEqual(progress('walk'))
 })

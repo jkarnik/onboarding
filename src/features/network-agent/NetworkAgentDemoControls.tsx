@@ -3,6 +3,7 @@ import { updateState, useNetworkAgent } from './data/networkAgentStore'
 import { skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { connectAgentNow } from './logic/install'
+import { addMachine } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
 import type { NetworkAgentState } from './types'
 
@@ -56,6 +57,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(mergeNextDraftPr)}
       >
         Merge a draft profile's PR
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={addMachine(state) === state}
+        onClick={() => updateState(addMachine)}
+      >
+        Add a machine
       </Button>
     </div>
   )

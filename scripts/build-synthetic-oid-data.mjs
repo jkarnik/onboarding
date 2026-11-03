@@ -1,20 +1,21 @@
-// Builds the OID data for the two device models that have no standard profile, in the shape of the
+// Builds the OID data for the three device models that have no standard profile, in the shape of the
 // Ruckus switch's data, for the SNMP profile editor:
 //
 //   public/profile-editor/oid-data/northlink-lte-200.json  Northlink LTE-200, an LTE backup router
 //   public/profile-editor/oid-data/voltrix-pdu-24.json     Voltrix PDU-24, a rack power distribution unit
+//   public/profile-editor/oid-data/linkwave-ax3000.json    Linkwave AX3000, a consumer Wi-Fi router
 //
-// Both models and their MIBs are made up. Their OIDs sit under the private enterprise numbers 65001
-// (Northlink) and 65002 (Voltrix), the ones the sysObjectIDs in data/profiles.ts use. Each model's
-// OIDs are written below as compact rows. The script expands them into the Ruckus data's fields,
-// adds the Ruckus data's applied system and IF-MIB base profiles (copied), stops if the counts do not
-// match what the app shows for the model, and writes the file.
+// All three models and their MIBs are made up. Their OIDs sit under the private enterprise numbers
+// 65001 (Northlink), 65002 (Voltrix) and 65003 (Linkwave), the ones the sysObjectIDs in data/profiles.ts
+// use. Each model's OIDs are written below as compact rows. The script expands them into the Ruckus
+// data's fields, adds the Ruckus data's applied system and IF-MIB base profiles (copied), stops if the
+// counts do not match what the app shows for the model, and writes the file.
 //
 // Usage: node scripts/build-synthetic-oid-data.mjs [--out <folder>]
-// It reads the Ruckus data that scripts/split-selector.mjs writes, and writes the two files beside it,
-// or into <folder> with --out (the tests build into a folder of their own and compare the result with
-// the tracked files). A file is written only when its content changes, so a re-run leaves both files
-// byte for byte as they were.
+// It reads the Ruckus data that scripts/split-selector.mjs writes, and writes the three files beside
+// it, or into <folder> with --out (the tests build into a folder of their own and compare the result
+// with the tracked files). A file is written only when its content changes, so a re-run leaves all
+// three files byte for byte as they were.
 //
 // A row is [name, type, role, flags, units?, extra?]:
 //   role   't' = suggested as a tag (metric_tag), 'm' = suggested as a metric
@@ -32,7 +33,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const DATA_DIR = resolve(ROOT, 'public/profile-editor/oid-data')
 const RUCKUS = resolve(DATA_DIR, 'ruckus-icx-8200-48pf.json')
 
-// The Ruckus data's applied base profiles that both models apply as well.
+// The Ruckus data's applied base profiles that every model here applies as well.
 const BASE_PROFILES = ['_general/system-mib.yml', '_general/if-mib.yml']
 
 // A type of named numbers as the data holds it: { label: number }, in label order like the Ruckus data.
@@ -342,9 +343,107 @@ const PDU = {
   want: { oids: 50, confirmed: 38, picked: 19, unlocked: 0 },
 }
 
+// ---- Linkwave AX3000: LINKWAVE-AX-MIB, 1.3.6.1.4.1.65003.2 (enterprise 65003, sysObjectID .1.3000) ----
+// A consumer-grade Wi-Fi router with two radios. Only scheduled discovery finds it, in a range the
+// first discovery did not scan. The agent locked every OID.
+const LW_MIB = 'LINKWAVE-AX-MIB'
+const LW_ARC = '1.3.6.1.4.1.65003.2'
+
+// The router itself. It has no fan, so the walk gets no answer for the fan speed.
+const LW_SYSTEM = {
+  group: 'lwSystem',
+  base: `${LW_ARC}.1`,
+  rows: [
+    ['lwSysModel', 'DisplayString', 't', 'c'],
+    ['lwSysSerialNumber', 'DisplayString', 't', 'c'],
+    ['lwSysFirmwareVersion', 'DisplayString', 't', 'c'],
+    ['lwSysCpuLoad', 'Gauge32', 'm', 'cp', '%'],
+    ['lwSysMemoryUsed', 'Gauge32', 'm', 'cp', '%'],
+    ['lwSysTemperature', 'Integer32', 'm', 'cp', '°C'],
+    ['lwSysUptime', 'TimeTicks', 'm', 'c'],
+    ['lwSysRebootCount', 'Counter32', 'm', 'c'],
+    ['lwSysFanSpeed', 'Gauge32', 'm', '', 'rpm'],
+  ],
+}
+
+// One row for each radio: the 2.4 GHz one and the 5 GHz one. The band is a tag, so the readings of the
+// two radios stay apart. The router does not report the retry rate or a limit on clients.
+const LW_RADIO = {
+  group: 'lwRadioTable',
+  table: `${LW_ARC}.2`,
+  rows: [
+    ['lwRadioBand', 'INTEGER', 't', 'cp', null, { enum: 'band2g4:1 band5g:2' }],
+    ['lwRadioState', 'INTEGER', 'm', 'cp', null, { enum: 'down:2 radarWait:3 up:1' }],
+    ['lwRadioChannel', 'Unsigned32', 'm', 'c'],
+    ['lwRadioChannelWidth', 'Unsigned32', 'm', 'c', 'MHz'],
+    ['lwRadioTxPower', 'Integer32', 'm', 'cp', 'dBm', { hint: 'd-1' }],
+    ['lwRadioUtilization', 'Gauge32', 'm', 'cp', '%'],
+    ['lwRadioNoiseFloor', 'Integer32', 'm', 'cp', 'dBm'],
+    ['lwRadioClientCount', 'Gauge32', 'm', 'cp'],
+    ['lwRadioRetryRate', 'Gauge32', 'm', '', '%'],
+    ['lwRadioMaxClients', 'Gauge32', 'm', ''],
+  ],
+}
+
+// One row for each network name (SSID) the router broadcasts. The name is a tag. The router does not
+// say whether a network is the guest one.
+const LW_SSID = {
+  group: 'lwSsidTable',
+  table: `${LW_ARC}.3`,
+  rows: [
+    ['lwSsidName', 'DisplayString', 't', 'cp'],
+    ['lwSsidSecurity', 'INTEGER', 't', 'c', null, { enum: 'open:0 wpa2Psk:1 wpa2Wpa3:3 wpa3Sae:2' }],
+    ['lwSsidEnabled', 'TruthValue', 'm', 'c'],
+    ['lwSsidClientCount', 'Gauge32', 'm', 'cp'],
+    ['lwSsidRxBytes', 'Counter64', 'm', 'c', 'bytes'],
+    ['lwSsidTxBytes', 'Counter64', 'm', 'c', 'bytes'],
+    ['lwSsidGuestNetwork', 'TruthValue', 't', ''],
+  ],
+}
+
+// One row for each device on the router's Wi-Fi. The agent picked nothing from this table. Clients come
+// and go, so a tag for each (the address) would start a new series for every one, and a reading with no
+// tag would not say which client it belongs to. The client counts of the radios and SSIDs cover them.
+// The host name is not answered.
+const LW_CLIENT = {
+  group: 'lwClientTable',
+  table: `${LW_ARC}.4`,
+  rows: [
+    ['lwClientMac', 'MacAddress', 't', 'c'],
+    ['lwClientIpAddress', 'IpAddress', 't', 'c'],
+    ['lwClientRssi', 'Integer32', 'm', 'c', 'dBm'],
+    ['lwClientTxRate', 'Gauge32', 'm', 'c', 'Mbit/s'],
+    ['lwClientRxRate', 'Gauge32', 'm', 'c', 'Mbit/s'],
+    ['lwClientHostname', 'DisplayString', 't', ''],
+  ],
+}
+
+// The WAN port, the one link to the internet provider. The router does not say which DNS server it uses.
+const LW_WAN = {
+  group: 'lwWan',
+  base: `${LW_ARC}.5`,
+  rows: [
+    ['lwWanState', 'INTEGER', 'm', 'cp', null, { enum: 'connecting:3 down:2 up:1' }],
+    ['lwWanIpAddress', 'IpAddress', 't', 'c'],
+    ['lwWanGateway', 'IpAddress', 't', 'c'],
+    ['lwWanRxBytes', 'Counter64', 'm', 'cp', 'bytes'],
+    ['lwWanTxBytes', 'Counter64', 'm', 'cp', 'bytes'],
+    ['lwWanLinkSpeed', 'Gauge32', 'm', 'cp', 'Mbit/s'],
+    ['lwWanUptime', 'TimeTicks', 'm', 'c'],
+    ['lwWanDnsServer', 'IpAddress', 't', ''],
+  ],
+}
+
+const LINKWAVE = {
+  file: 'linkwave-ax3000.json',
+  mib: LW_MIB,
+  groups: [LW_SYSTEM, LW_RADIO, LW_SSID, LW_CLIENT, LW_WAN],
+  want: { oids: 40, confirmed: 34, picked: 15, unlocked: 0 },
+}
+
 // ---- Building ----
 
-// The folder the two files are written to: beside the Ruckus data, or the one `--out` names.
+// The folder the files are written to: beside the Ruckus data, or the one `--out` names.
 function outDirOf(args) {
   if (args.length === 0) return DATA_DIR
   if (args.length === 2 && args[0] === '--out' && !args[1].startsWith('--')) return resolve(args[1])
@@ -396,7 +495,7 @@ function main() {
   })
   const baseOids = base.reduce((total, one) => total + one.oids.length, 0)
 
-  for (const model of [LTE, PDU]) {
+  for (const model of [LTE, PDU, LINKWAVE]) {
     const device = model.groups.map((group) => section(model.mib, group))
     const found = check(model, device)
     const path = resolve(outDir, model.file)

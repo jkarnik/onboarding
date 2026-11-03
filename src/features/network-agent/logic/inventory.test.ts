@@ -259,7 +259,8 @@ test('the HQ and the data centers take consecutive addresses from .1 of their ra
 })
 
 test('each draft model walks a host that is one of its devices', () => {
-  for (const model of DRAFT_MODELS) {
+  // The Linkwave AX3000 is found by scheduled discovery and is in no inventory, so it is left out.
+  for (const model of DRAFT_MODELS.filter((m) => m.foundBy === 'discovery')) {
     const device = DEVICES.find((d) => d.ip === model.walkHost)
     expect(device?.draftModelId, model.id).toBe(model.id)
     expect(DEVICES.filter((d) => d.draftModelId === model.id), model.id).toHaveLength(model.devices)
@@ -272,6 +273,8 @@ test('each draft model walks a host that is one of its devices', () => {
     expect(DRAFT_MODELS.find((m) => m.id === id)?.walkHost, id).toBe(ip)
   }
   expect(DEVICES.find((d) => d.draftModelId === 'ruckus-icx-8200-48pf')?.ip).not.toBe('10.64.21.14')
+  // The Linkwave's walk host is in a range of its own, 10.10.40.0/24, that no inventory device is in.
+  expect(DEVICES.some((d) => d.ip.startsWith('10.10.40.'))).toBe(false)
 })
 
 test("a device's vendor, model and category come from its profile or draft model", () => {

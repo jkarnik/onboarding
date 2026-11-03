@@ -92,7 +92,7 @@ test('reopens a Customized profile', () => {
 })
 
 test('opens each draft with its sysObjectID', () => {
-  expect(DRAFT_MODELS).toHaveLength(3)
+  expect(DRAFT_MODELS).toHaveLength(4)
   for (const model of DRAFT_MODELS) {
     expect(editorTargetFor(initialState(), model.id)).toEqual({
       profileId: model.id,
@@ -112,6 +112,11 @@ test('opens each draft with its sysObjectID', () => {
     name: 'Northlink LTE-200',
     detail: 'sysObjectID: 1.3.6.1.4.1.65001.1.200',
     sysObjectId: '1.3.6.1.4.1.65001.1.200',
+  })
+  expect(editorTargetFor(initialState(), 'linkwave-ax3000')?.device).toEqual({
+    name: 'Linkwave AX3000',
+    detail: 'sysObjectID: 1.3.6.1.4.1.65003.1.3000',
+    sysObjectId: '1.3.6.1.4.1.65003.1.3000',
   })
 })
 
@@ -153,8 +158,10 @@ test('a merged draft opens as a standard profile', () => {
 })
 
 test('a draft is named for its model only once its own pull request has merged', () => {
-  expect(DRAFT_MODELS).toHaveLength(3)
-  for (const { id, vendor, model, draftName } of DRAFT_MODELS) {
+  // The models the first discovery finds; the scheduled one has no device until its event.
+  const found = DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery')
+  expect(found).toHaveLength(3)
+  for (const { id, vendor, model, draftName } of found) {
     expect(editorTargetFor(built(id), id)?.name, id).toBe(draftName)
     expect(editorTargetFor(merged(id), id)?.name, id).toBe(`${vendor} ${model}`)
     // The merge of another model's pull request does not change this one.

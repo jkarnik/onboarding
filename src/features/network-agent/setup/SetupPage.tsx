@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
-import { Button } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
@@ -8,6 +7,7 @@ import {
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
+import { StepGoLive } from './StepGoLive'
 import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
 import { StepReview } from './StepReview'
@@ -18,31 +18,15 @@ export interface StepProps {
   onContinue: () => void
 }
 
-// Stands in for a step until its real view is built. The last step has no Continue, because
-// there is nothing after it to continue to.
-function placeholderFor(key: SetupStepKey): ComponentType<StepProps> {
-  const index = stepIndex(key)
-  const { label } = SETUP_STEPS[index]
-  const isLast = index === SETUP_STEPS.length - 1
-  return function StepPlaceholder({ onContinue }: StepProps) {
-    return (
-      <section>
-        <h2 style={{ margin: '0 0 8px' }}>{label}</h2>
-        <p style={{ margin: '0 0 16px', color: 'var(--muted)' }}>This step is built in a later phase.</p>
-        {!isLast && <Button onClick={onContinue}>Continue</Button>}
-      </section>
-    )
-  }
-}
-
-// The view for each step. Building a step means replacing its entry here.
+// The view for each step. The last step, Go live, has no Continue, because there is nothing after it
+// to continue to.
 const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   install: StepInstall,
   monitor: StepMonitor,
   discover: StepDiscover,
   review: StepReview,
   unrecognized: StepUnrecognized,
-  'go-live': placeholderFor('go-live'),
+  'go-live': StepGoLive,
 }
 
 // The page at /network-agent/setup/:step: the progress indicator, then the view for that step.

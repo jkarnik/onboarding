@@ -113,6 +113,12 @@ export function parseTargets(text: string): { entries: TargetEntry[]; problems: 
   return { entries, problems }
 }
 
+// Whether an address, as a number, is inside one of the entries: at or after the start of one and at
+// or before its end. A list with no entry holds no address.
+export function inTargets(entries: readonly TargetEntry[], address: number): boolean {
+  return entries.some((entry) => address >= entry.start && address <= entry.end)
+}
+
 // A run of addresses, first and last both included.
 type Run = [first: number, last: number]
 

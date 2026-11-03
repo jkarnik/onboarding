@@ -37,12 +37,14 @@ export function initialState(): NetworkAgentState {
     // No device has a choice of its own yet, so every one is monitored with SNMP, and no rule
     // takes any out. The first rule is `rule-1`. No flow interface is dropped yet.
     review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
-    // Every model with no profile waits for discovery to find it. Listing the models here, as a
-    // record keyed by the type, means a model added to DraftModelId must be added here too.
+    // Every model with no profile waits for discovery to find it: the first three for the first
+    // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
+    // the type, means a model added to DraftModelId must be added here too.
     drafts: {
       'ruckus-icx-8200-48pf': waiting(),
       'northlink-lte-200': waiting(),
       'voltrix-pdu-24': waiting(),
+      'linkwave-ax3000': waiting(),
     },
     // Every profile is as it ships until the customer saves a change to it in the profile editor,
     // and polls every 60 seconds until they set another interval in the Profiles table.
@@ -51,6 +53,9 @@ export function initialState(): NetworkAgentState {
     golive: { started: false, collectors: {} },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
+    // has not happened yet, so it has found no devices and there is nothing to decide.
+    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
   }
 }
 

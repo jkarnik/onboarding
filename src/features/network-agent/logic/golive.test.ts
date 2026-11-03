@@ -16,7 +16,7 @@ import { collectorPlan } from './plan'
 import { profileRows, setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
-import { settle } from './simulationTestHarness'
+import { settle, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -26,15 +26,9 @@ const sampleReady = (): NetworkAgentState =>
 // The install and the drafts are still to tick.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
-// The sample with discovery done, one machine joined and nothing else left to tick.
+// The sample with discovery done, one machine joined and nothing else left to tick, so that only the
+// go-live ticks change it after.
 const settled = (): NetworkAgentState => settle(discovered())
-
-// `more` machines joined beside the ones the state has.
-function withMachines(s: NetworkAgentState, more: number): NetworkAgentState {
-  let joined = s
-  for (let i = 0; i < more; i++) joined = addMachine(joined)
-  return joined
-}
 
 // `count` ticks of the whole demo.
 function tick(s: NetworkAgentState, count: number): NetworkAgentState {

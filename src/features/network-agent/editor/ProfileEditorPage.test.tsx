@@ -146,6 +146,25 @@ test('shows the back link and the frame', async () => {
   expect(fetchMock).toHaveBeenCalledWith('/profile-editor/oid-data/ruckus-icx-8200-48pf.json')
 })
 
+// The way back is a link in the look of a ghost button: an outline in the text colour, with the
+// button's room around the words and its corners, a box in the line and no underline. The style the
+// link was given is read, not the one the browser works out, because jsdom works out no border for
+// a link.
+test('the way back looks like a ghost button', async () => {
+  answerWith(DATA)
+  renderAt('/network-agent/profiles/ruckus-icx/edit')
+  await settle()
+
+  const { style } = screen.getByRole('link', { name: 'Back to profiles' })
+  expect({
+    background: style.background, color: style.color, border: style.border, padding: style.padding,
+    borderRadius: style.borderRadius, display: style.display, textDecoration: style.textDecoration,
+  }).toEqual({
+    background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)',
+    padding: '8px 14px', borderRadius: 'var(--radius)', display: 'inline-block', textDecoration: 'none',
+  })
+})
+
 test('links back to the page it was asked to, when that is inside the Network Agent', async () => {
   answerWith(DATA)
   const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')

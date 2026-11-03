@@ -1,6 +1,7 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
+import { eventDevices } from '../data/scheduled'
 import type { DiscoverySnapshot, DraftProgress, NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
 import { buildInventory } from './inventory'
@@ -9,7 +10,7 @@ import { startDiscoveryProblem } from './monitor'
 import { buildSenders } from './senders'
 import type { Sender } from './senders'
 import { stepIndex } from './setup'
-import { countTargetIps, formatCount, ipToNumber, parseTargets } from './targets'
+import { countTargetIps, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // Step 3, "Discover": a simulated discovery of the Acme Retail network, about an hour and a half of
@@ -81,11 +82,6 @@ interface Scope {
   separateNetworks: SeparateNetwork[]
 }
 
-// Whether an address is inside one of the entries.
-function within(entries: readonly TargetEntry[], address: number): boolean {
-  return entries.some((entry) => address >= entry.start && address <= entry.end)
-}
-
 // The address of each inventory device as a number, in inventory order. The inventory never
 // changes, so this is worked out once.
 let inventoryAddresses: number[] | null = null
@@ -137,7 +133,7 @@ function buildScope(snapshot: DiscoverySnapshot): Scope {
   const ipCount = countTargetIps(targets, neverScan)
   const addresses = addressesOfInventory()
   const devices = buildInventory().filter(
-    (_, i) => within(targets, addresses[i]) && !within(neverScan, addresses[i]),
+    (_, i) => inTargets(targets, addresses[i]) && !inTargets(neverScan, addresses[i]),
   )
   const unrecognizedIn = new Uint32Array(devices.length + 1)
   devices.forEach((device, i) => {
@@ -421,11 +417,17 @@ function progressOf(s: NetworkAgentState): Progress | null {
   return { snapshot, scope, done, made, found }
 }
 
-// The devices found so far, in the order they were found. This is the first so many of the
-// inventory devices in scope, so it never holds a device outside the snapshot's targets.
+// The devices found so far, in the order they were found. These are the first so many of the
+// inventory devices in scope, and then the devices of the scheduled discovery that the customer has
+// added, in the order of the data. The added ones are not in the inventory, so none is listed twice,
+// and they are there whatever the progress of the discovery, so one started again does not lose them.
+// A device the scheduled discovery found and the customer has ignored, or not yet decided about, is
+// only in the review list and is not here. No device in the list is outside the snapshot's targets.
 export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const progress = progressOf(s)
-  return progress === null ? [] : progress.scope.devices.slice(0, progress.found)
+  const fromDiscovery = progress === null ? [] : progress.scope.devices.slice(0, progress.found)
+  const added = eventDevices(s).filter(({ id }) => s.scheduled.decisions[id] === 'added')
+  return added.length === 0 ? fromDiscovery : [...fromDiscovery, ...added]
 }
 
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,

@@ -7,9 +7,11 @@ import type { DraftModelId } from './data/profiles'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { connectAgentNow } from './logic/install'
+import { MAX_MACHINES, addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
+import { withMachines } from './logic/testStates'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { UnrecognizedList } from './review/UnrecognizedList'
 import type { NetworkAgentState } from './types'
@@ -21,6 +23,7 @@ const fillButton = () =>
   screen.getByRole('button', { name: "Fill in Acme Retail's ranges and credentials" })
 const skipButton = () => screen.getByRole('button', { name: 'Skip discovery to the end' })
 const mergeButton = () => screen.getByRole('button', { name: "Merge a draft profile's PR" })
+const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
 
 test('connect the agent now is disabled before setup and connects during setup', async () => {
   const user = userEvent.setup()
@@ -289,4 +292,85 @@ test.each<[string, string]>([
   render(<NetworkAgentDemoControls />)
 
   expect(mergeButton()).toBeDisabled()
+})
+
+// The add button simulates one more machine joining, as if the customer ran the install command on
+// another server. It follows its reducer the way the others do: off exactly when adding would change
+// nothing, which is before the first machine has connected and once the demo has the most machines
+// it adds up to.
+const connectedState = connectAgentNow(setupState)
+
+const machineNames = () => getState().machines.map((machine) => machine.name)
+
+test('add a machine adds a machine named after the first, one for each click', async () => {
+  const user = userEvent.setup()
+  updateState(() => connectedState)
+  render(<NetworkAgentDemoControls />)
+  expect(addMachineButton()).toBeEnabled()
+
+  await user.click(addMachineButton())
+  expect(machineNames()).toEqual(['nyc-netagent-01', 'nyc-netagent-02'])
+
+  // Each click after it adds the next, and the button stays on while the demo has room.
+  await user.click(addMachineButton())
+  expect(machineNames()).toEqual(['nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03'])
+  expect(addMachineButton()).toBeEnabled()
+})
+
+test('add a machine waits for the first machine', async () => {
+  const user = userEvent.setup()
+  render(<NetworkAgentDemoControls />)
+  // An empty demo has no machine to add another beside.
+  expect(addMachineButton()).toBeDisabled()
+
+  // Setup has started, but the agent has not connected, so there is still no first machine.
+  act(() => updateState(startSetup))
+  expect(addMachineButton()).toBeDisabled()
+
+  // The first machine connecting turns the button on.
+  await user.click(connectButton())
+  expect(addMachineButton()).toBeEnabled()
+})
+
+test('add a machine stops at nine machines', async () => {
+  const user = userEvent.setup()
+  // One machine short of the most the demo adds up to (nine), so one click reaches it.
+  updateState(() => withMachines(connectedState, MAX_MACHINES - 2))
+  render(<NetworkAgentDemoControls />)
+  expect(getState().machines).toHaveLength(MAX_MACHINES - 1)
+  expect(addMachineButton()).toBeEnabled()
+
+  await user.click(addMachineButton())
+
+  expect(getState().machines).toHaveLength(MAX_MACHINES)
+  // Nothing left to add once the demo has the most machines it allows.
+  expect(addMachineButton()).toBeDisabled()
+})
+
+test.each<[string, NetworkAgentState, boolean]>([
+  ['an empty demo', initialState(), true],
+  ['setup, still waiting for the agent', setupState, true],
+  ['the first machine connected', connectedState, false],
+  ['a second machine joined', withMachines(connectedState, 1), false],
+  ['one machine short of the most', withMachines(connectedState, MAX_MACHINES - 2), false],
+  ['the most machines', withMachines(connectedState, MAX_MACHINES - 1), true],
+])('add a machine is disabled exactly when adding changes nothing: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(addMachineButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(addMachine(state) === state) // the same answer the control reads
+})
+
+// The add button reads the machines of any demo, empty or in setup, so a save with no machine list
+// could make it throw. The store repairs it on load to no machines, so there is no first machine to
+// add another beside and the button is off either way.
+test.each<[string, string]>([
+  ['an empty demo', '{"machines":null}'],
+  ['a demo in setup', '{"status":"setup","machines":null}'],
+])('add a machine renders with a machines:null save: %s', (_name, saved) => {
+  localStorage.setItem(NETWORK_AGENT_KEY, saved)
+  render(<NetworkAgentDemoControls />)
+
+  expect(addMachineButton()).toBeDisabled()
 })
