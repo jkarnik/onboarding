@@ -247,10 +247,31 @@ test('every change to the credentials is a version while they differ from the ba
   expect(afterStart(recorded(second, save(syslog(false))))).toEqual([
     'Changed the SNMP credentials', 'Changed the SNMP credentials', 'Stopped the syslog listener',
   ])
-  // Changed back to what monitoring started with there is no difference left, and the item has no undo.
+  // Changed back to what monitoring started with there is no difference left: the item goes, and its
+  // undo, in the same words, is the version for the change back.
   expect(afterStart(recorded(first, save(rotateCommunity('acme-ro-7Rq2'))))).toEqual([
-    'Changed the SNMP credentials',
+    'Changed the SNMP credentials', 'Changed the SNMP credentials',
   ])
+})
+
+test('a credential added and then removed is two versions of "Changed the SNMP credentials", both today', () => {
+  const added = recorded(started(), save(addCommunity('branch-ro-4Kd8')))
+  const lastId = (s: NetworkAgentState) => s.monitor.credentials[s.monitor.credentials.length - 1].id
+  const removed = recorded(added, save((s) => removeCredential(s, lastId(s))))
+  const entry = { step: 'liveEdits', key: 'credentials', what: 'Changed the SNMP credentials', today: true }
+
+  // The credentials are as monitoring started, and the second save is still a saved change.
+  expect(removed.discovery.snapshot?.credentialIds).toEqual(started().discovery.snapshot?.credentialIds)
+  expect(afterStart(removed)).toEqual(Array(2).fill('Changed the SNMP credentials'))
+  expect(removed.history.versions.slice(7)).toEqual([entry, entry])
+  expect(setupHistory(removed).slice(-2).map(({ version, when }) => [version, when])).toEqual([
+    [8, 'today'], [9, 'today'],
+  ])
+  // And the same again: added once more, it is a version, and removed again, one more.
+  const again = recorded(
+    removed, save(addCommunity('branch-ro-4Kd8')), save((s) => removeCredential(s, lastId(s))),
+  )
+  expect(afterStart(again)).toEqual(Array(4).fill('Changed the SNMP credentials'))
 })
 
 test('a baseline from before the fingerprint was kept cannot tell an edit in place, but tells ids', () => {

@@ -363,15 +363,16 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
 // which saving step 2 takes), one item for each change, in this order: the ranges and addresses, the
 // flow listener, the extra flow listener and the syslog one, the credentials, and the never-scan list.
 // The credentials are one item, "Changed the SNMP credentials", whatever changed in them. A change
-// that is undone leaves no difference, and the item's undo, if it has one, records that: the
-// credentials item has none, so credentials changed back to the baseline's leave nothing behind. A
-// save made before monitoring kept a baseline has nothing to compare with, and so has no items.
+// that is undone leaves no difference, and the item's undo records that. The credentials' undo says
+// the same words, because changing them back is a change like any other (as the device choices'
+// does). A save made before monitoring kept a baseline has nothing to compare with, and so has no
+// items.
 function liveEdits(s: NetworkAgentState): Item[] {
   const { baseline } = s.golive
   const { snapshot } = s.discovery
   if (baseline === null || snapshot === null) return []
   const credentials = credentialsDiffer(baseline, snapshot)
-    ? [{ key: 'credentials', what: CREDENTIALS_CHANGED }]
+    ? [{ key: 'credentials', what: CREDENTIALS_CHANGED, undo: CREDENTIALS_CHANGED }]
     : []
   return [
     ...listEdits(baseline.targetsText, snapshot.targetsText, 'range', RANGES),
@@ -391,8 +392,8 @@ function liveEdits(s: NetworkAgentState): Item[] {
 // asked about what they hold already (`revised`): the device choices, when any of them differs between
 // the two states (the version counts the devices that differ, not all that have a choice), a profile,
 // when its saved copy does (the version reads as the first one did), and the SNMP credentials, when
-// the ones tried differ between the two states (each change to them is a version, while they differ
-// from the baseline's).
+// the ones tried differ between the two states (each change to them is a version while they differ
+// from the baseline's, and the change back to it is one too, by the item's undo).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
