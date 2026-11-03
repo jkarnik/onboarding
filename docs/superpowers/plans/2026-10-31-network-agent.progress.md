@@ -18,14 +18,14 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 05a | Profile editor (the selector, hosted) | `2026-10-31-network-agent-05a-profile-editor.md` | done (5 tasks + fix wave) | b8c34ce |
 | 05b | Profiles tab and Customized profiles | `2026-10-31-network-agent-05b-profiles-tab.md` | done (4 tasks + fix wave 747c68e..812e1c2; re-review clean; checked in the app) | 812e1c2 |
 | 06 | Step 5 Unrecognized devices + PR merge | `2026-10-31-network-agent-06-unrecognized-devices.md` | done (T1–T4 + fix wave in a worktree, merged at 720314b; main-side fixes 9a6e890..b9d90a0; Task 5 1ee5740; checked in the app) | 1ee5740 |
-| 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | built (7 tasks); merged into main at 59d3699; fix wave done in the golive worktree (8a1cfca..ed9f73f); re-review running; then merge again | ed9f73f |
+| 07a | Step 6 logic: collector plan, machines, starting | `2026-10-31-network-agent-07a-plan-logic.md` | done (7 tasks + fix wave 8a1cfca..ed9f73f, re-reviews clean); merged into main at 59d3699 and 4a0fadb; step 6 re-checked in the app | ed9f73f |
 | 07b | Step 6 screen + Demo "Add a machine" | `2026-10-31-network-agent-07b-golive-screen.md` | done (4 tasks + fix wave 39f2bdf, c073137; re-review clean; checked in the app) | c073137 |
-| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | T1–T2 done in the golive worktree (6640678, b66ccc7); T3–T5 after 07a's fix wave | b66ccc7 |
+| 08a | Step 7 logic: fleet rows, problems, capacity, rolling upgrades | `2026-10-31-network-agent-08a-fleet-logic.md` | T1–T2 done (in main via 4a0fadb); T3 running in the golive worktree, then T4–T5 | b66ccc7 |
 | 08b | Scheduled discovery: 14 new devices, Add / Ignore, Linkwave AX3000 draft | `2026-10-31-network-agent-08b-scheduled-discovery.md` | done (4 tasks + fix wave in a worktree, re-review clean); merged into main at ea8fbb4 | ffc4d17 |
 | 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | planned (60e2116); after 07b, 08a, 08b | — |
-| 09 | Step 8 Recover | — | todo | — |
+| 09 | Step 8 Recover: failed machines, replacement, history, Support | `2026-10-31-network-agent-09-recover.md` | building in worktree `onboarding-network-management` (branch `network-agent-recover`): T1 done (f865b4d), T4 running; T2–T3 wait for 08a T4–T5, T5–T7 for 08c | f865b4d |
 | 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
-| 10b | Editing the setup later (setup summary) | — | todo, after 07–09 | — |
+| 10b | Editing the setup later: summary, live step 2, versions | `2026-10-31-network-agent-10b-edit-setup.md` | planned (328c133); after 08c and 09 | — |
 | 11a | Network management: module + Tagging rules | `2026-10-31-network-agent-11a-network-management-tagging.md` | done, merged (6bc10fe) | e8562b5 |
 | 11b | Network management: Sites & topology | `2026-10-31-network-agent-11b-sites-topology.md` | done, merged (e849646) | e9841d6 |
 | 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` | done, merged (7e14c15) | 060a0e4 |
@@ -40,6 +40,7 @@ After 05b T4 (cdcce2e): 108 test files / 1,670 tests passing, build OK.
 After the 06 merge and its test fix (9a6e890): 112 test files / 1,779 tests passing, build OK.
 After the 07a merge (59d3699): 118 test files / 2,051 tests passing, tsc and build OK.
 After 07b and the 08b merge (ea8fbb4): 124 test files / 2,280 tests passing, tsc and build OK.
+After the 07a fix-wave merge (4a0fadb): 124 test files / 2,341 tests passing, tsc and build OK.
 
 ## Current phase
 
