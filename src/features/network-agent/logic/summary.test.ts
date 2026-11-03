@@ -9,7 +9,7 @@ import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
-import { agentIntegration, needsAttention } from './summary'
+import { agentIntegration, listenerNames, listenersPart, needsAttention } from './summary'
 import { formatCount } from './targets'
 
 beforeEach(() => localStorage.clear())
@@ -113,6 +113,17 @@ test('listeners off', () => {
   expect(summaryOf(setSyslog(discovered(), false))).toBe('9,870 devices · 1 machine · flow')
   // With both off there is no listener part, and no dangling separator.
   expect(summaryOf(setSyslog(setFlow(discovered(), false), false))).toBe('9,870 devices · 1 machine')
+})
+
+test('the listeners that are on are named in one place, for every screen that says them', () => {
+  // The Go live screen builds its own sentences from these names, so they are shared.
+  expect(listenerNames({ flow: true, syslog: true })).toEqual(['flow', 'syslog'])
+  expect(listenerNames({ flow: true, syslog: false })).toEqual(['flow'])
+  expect(listenerNames({ flow: false, syslog: true })).toEqual(['syslog'])
+  expect(listenerNames({ flow: false, syslog: false })).toEqual([])
+  expect(listenersPart({ flow: true, syslog: true })).toBe('flow + syslog')
+  expect(listenersPart({ flow: false, syslog: true })).toBe('syslog')
+  expect(listenersPart({ flow: false, syslog: false })).toBeNull()
 })
 
 test('while discovery runs, the devices found so far are counted', () => {

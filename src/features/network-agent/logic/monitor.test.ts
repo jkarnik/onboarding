@@ -5,6 +5,7 @@ import type { NetworkAgentState } from '../types'
 import { newCredential, type SnmpCredential } from './credentials'
 import {
   addCredential,
+  extraFlowListenerOn,
   fillSampleMonitor,
   listeners,
   monitorTargets,
@@ -257,6 +258,16 @@ test('the extra flow listener is only listed while flow is on', () => {
   // A state like this is repaired when it loads, but the list should not depend on that.
   const odd: NetworkAgentState = { ...started, monitor: { ...started.monitor, extraFlowListener: true } }
   expect(listeners(odd)).toEqual([])
+})
+
+// The rule the list above and the room the listeners take (listenerSize) both go by.
+test.each([
+  [false, false, false],
+  [false, true, false],
+  [true, false, false],
+  [true, true, true],
+])('with flow %s and the extra flow answer %s, the extra flow listener runs: %s', (flow, extra, runs) => {
+  expect(extraFlowListenerOn({ flow, extraFlowListener: extra })).toBe(runs)
 })
 
 test('seqPast is the first counter value past every cred-N id', () => {

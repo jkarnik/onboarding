@@ -36,6 +36,10 @@ const nothingMonitored = (): NetworkAgentState => {
   return setMonitorMode(base, everyDevice(base), 'ignored')
 }
 
+// What each machine's card says it runs, with the listeners as step 2 has them.
+const machineTexts = (s: NetworkAgentState): string[] =>
+  placement(s).machines.map((m) => machineLoadText(m, s.monitor))
+
 test('the header on the sample with one machine', () => {
   expect(planHeader(discovered())).toBe(
     '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines',
@@ -119,6 +123,34 @@ test('one collector, and no collector yet', () => {
   ])
 })
 
+test('a machine names the listeners that step 2 has on', () => {
+  // The first machine runs what step 2 has on, and its card says which: both, flow only or syslog
+  // only. One listener takes less of the machine than both do, so it holds a collector more.
+  expect(machineTexts(discovered())).toEqual([
+    '3 collectors + flow and syslog listeners', '5 collectors', '4 collectors',
+  ])
+  expect(machineTexts(setSyslog(discovered(), false))).toEqual([
+    '4 collectors + flow listener', '4 collectors', '4 collectors',
+  ])
+  expect(machineTexts(setFlow(discovered(), false))).toEqual([
+    '4 collectors + syslog listener', '4 collectors', '4 collectors',
+  ])
+  // Without step 2's answers the card says what it said before it was given them: both listeners.
+  const [first] = placement(setSyslog(discovered(), false)).machines
+  expect(machineLoadText(first)).toBe('4 collectors + flow and syslog listeners')
+})
+
+test('a machine that runs listeners and no collector names the listeners', () => {
+  // Nothing is monitored, so the first machine runs only the listeners. With none of them on it
+  // has nothing to run, and says so.
+  const none = nothingMonitored()
+  expect(machineTexts(none)).toEqual(['Flow and syslog listeners'])
+  expect(machineTexts(setSyslog(none, false))).toEqual(['Flow listener'])
+  expect(machineTexts(setFlow(none, false))).toEqual(['Syslog listener'])
+  expect(machineTexts(setSyslog(setFlow(none, false), false))).toEqual(['No collectors yet'])
+  expect(machineLoadText(placement(none).machines[0])).toBe('Flow and syslog listeners')
+})
+
 test('the start button counts what can start now', () => {
   expect(startLabel(discovered())).toBe('Start monitoring what fits now (2,280 devices)')
   // The second machine takes collectors 4 to 8, so 6,558 devices can start.
@@ -131,8 +163,9 @@ test('singulars', () => {
   expect(planHeader(store)).toBe(
     '58 devices · 1 SNMP collector + flow + syslog · needs ~4 vCPU on 1 machine',
   )
+  // Polling half as often saves this one collector nothing, so the line does not say "instead of".
   expect(sizingNotes(store)[4]).toBe(
-    'Doubling the polling interval would let one collector poll about 2,060 devices, so these devices would need 1 collector instead of 1.',
+    'Doubling the polling interval would let one collector poll about 2,060 devices, so these devices would still need 1 collector.',
   )
   // One device left to monitor.
   const base = discovered()
@@ -184,13 +217,28 @@ test('no shared collector', () => {
   expect(notes[3]).toBe('No range is too big for one collector, so none is split.')
 })
 
-test('the shared collector is the first one that has several ranges', () => {
+test('the shared collector is the first one whose ranges are whole subnets', () => {
   // The data center polled every 30 s is cut in six, and two of its /23s share Collector 3, which
-  // comes before the HQ's collector.
+  // comes before the HQ's collector. Two parts of one split range are a poor example of subnets
+  // that share a collector, so the example is the first collector with several whole ranges.
   const base = discovered()
   const dc = setPolling(base, devicesInRange(base, '10.10.0.0/20') ?? [], 30)
   expect(sizingNotes(dc)[2]).toBe(
-    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 3 polls 10.10.2.0/23 (data center) and 10.10.10.0/23 (data center).',
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 7 polls 10.10.24.0/22 (HQ) and 10.64.60.0/24 (4 stores).',
+  )
+})
+
+test('with no collector of whole ranges, the first with several ranges is the shared one', () => {
+  // The data center and the HQ polled every 30 s are both cut in parts, so no collector has only
+  // whole ranges. Collector 2 is the first with several, a part of each.
+  const base = discovered()
+  const fast = setPolling(
+    setPolling(base, devicesInRange(base, '10.10.0.0/20') ?? [], 30),
+    devicesInRange(base, '10.10.24.0/22') ?? [],
+    30,
+  )
+  expect(sizingNotes(fast)[2]).toBe(
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 2 polls 10.10.1.0/24 (data center) and 10.10.26.0/23 (HQ).',
   )
 })
 
@@ -236,20 +284,64 @@ test('several splits are a sentence each, in address order', () => {
   )
 })
 
+test('a split block of stores is named by all its stores, and each part by its own', () => {
+  // The Ruckus ICX switches polled every 30 s load twice as much, so 10.64.0.0/22 is cut in two
+  // /23s. Collector 5 takes the first (eight of the block's 15 stores) and the 4 stores of
+  // 10.64.60.0/24. A /23 holds at most eight stores, so it cannot be said to hold 15.
+  const notes = sizingNotes(setProfilePolling(discovered(), 'ruckus-icx', 30))
+  expect(notes[2]).toBe(
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 5 polls 10.64.0.0/23 (8 stores) and 10.64.60.0/24 (4 stores).',
+  )
+  // The sentence about the split still says what the whole block holds.
+  expect(notes[3]).toContain(
+    "10.64.0.0/22 (15 stores, 868 devices) is too big for one collector, so it's split into 10.64.0.0/23 (464) and 10.64.2.0/23 (404).",
+  )
+})
+
 test('step 4 re-sizes the words', () => {
   // The Poly phones polled every 30 s load twice as much: a collector takes fewer devices, and the
-  // plan grows to 21 collectors on 5 machines. The fill follows what a collector takes now.
+  // plan grows to 21 collectors on 5 machines. The phones load more than the other devices, so what
+  // a collector can poll is an average now, and the fill gives no count of devices.
   const fast = setProfilePolling(discovered(), 'poly-vvx', 30)
   expect(planHeader(fast)).toBe(
     '9,870 devices · 21 SNMP collectors + flow + syslog · needs ~20 vCPU on 5 machines',
   )
   const notes = sizingNotes(fast)
-  expect(notes[0]).toBe('At your current settings, one collector can poll about 680 devices.')
+  expect(notes[0]).toBe('At your current settings, one collector can poll about 680 devices on average.')
   expect(notes[1]).toBe(
-    'Each collector is filled to about 85% (up to about 578 devices), leaving room for devices that later discoveries find.',
+    'Each collector is filled to about 85%, leaving room for devices that later discoveries find.',
   )
   expect(notes[4]).toBe(
     'Doubling the polling interval would let one collector poll about 1,360 devices, so these devices would need 11 collectors instead of 21.',
+  )
+})
+
+test('when devices load a collector differently, what it can poll is an average', () => {
+  // The Poly phones polled every 300 s load a fifth of what the other devices do. One collector can
+  // poll about 1,740 devices on average, but a collector of phones polls more than the 1,478 that
+  // "up to about" would have promised, so the fill gives no count of devices.
+  const phones = setProfilePolling(discovered(), 'poly-vvx', 300)
+  const notes = sizingNotes(phones)
+  expect(notes[0]).toBe('At your current settings, one collector can poll about 1,740 devices on average.')
+  expect(notes[1]).toBe(
+    'Each collector is filled to about 85%, leaving room for devices that later discoveries find.',
+  )
+  const fullest = Math.max(...collectorPlan(phones).collectors.map(({ devices }) => devices))
+  expect(fullest).toBeGreaterThan(1478)
+})
+
+test('when doubling the interval saves nothing, the line says the devices still need the same', () => {
+  // A device on Ping only loads a flat 0.1 whatever its interval, so with every device on Ping only
+  // polling half as often changes nothing: 2 collectors still, and one collector takes the same
+  // 10,300 devices. Every device loads the same, so the first two notes keep their counts.
+  const base = discovered()
+  const notes = sizingNotes(setMonitorMode(base, everyDevice(base), 'ping'))
+  expect(notes[0]).toBe('At your current settings, one collector can poll about 10,300 devices.')
+  expect(notes[1]).toBe(
+    'Each collector is filled to about 85% (up to about 8,750 devices), leaving room for devices that later discoveries find.',
+  )
+  expect(notes[4]).toBe(
+    'Doubling the polling interval would let one collector poll about 10,300 devices, so these devices would still need 2 collectors.',
   )
 })
 
@@ -269,12 +361,12 @@ test('nothing monitored', () => {
   expect(planHeader(none)).toBe(
     '0 devices · 0 SNMP collectors + flow + syslog · needs ~4 vCPU on 1 machine',
   )
+  // There is no collector for polling half as often to save, so that line is left out: four notes.
   expect(sizingNotes(none)).toEqual([
     'At your current settings, one collector can poll about 1,030 devices.',
     'Each collector is filled to about 85% (up to about 875 devices), leaving room for devices that later discoveries find.',
     'Devices on the same subnet stay together on one collector.',
     'No range is too big for one collector, so none is split.',
-    'Doubling the polling interval would let one collector poll about 1,030 devices, so these devices would need 0 collectors instead of 0.',
   ])
   expect(startLabel(none)).toBe('Start monitoring (0 devices)')
 })

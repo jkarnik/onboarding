@@ -125,7 +125,7 @@ export function MachineCards() {
   return (
     <div style={ROW}>
       {machines.map((machine) => (
-        <MachineCard key={machine.name} machine={machine} runs={machineLoadText(machine)} />
+        <MachineCard key={machine.name} machine={machine} runs={machineLoadText(machine, state.monitor)} />
       ))}
       {recommendFailover && <FailoverCard />}
     </div>

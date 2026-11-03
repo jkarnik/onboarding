@@ -9,7 +9,7 @@ import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
-  monitoredLoads,
+  monitoredLoads, totalLoad,
 } from './load'
 import { fillSampleMonitor } from './monitor'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
@@ -80,7 +80,7 @@ test('every sample device loads 1', () => {
 test('only the devices found so far have a load, none before discovery starts', () => {
   expect(monitoredLoads(sampleReady())).toEqual([])
 
-  // 30 ticks into discovery: the offices and data centers are found, not the stores.
+  // 30 ticks into the 60 of the scan: some of the devices are found, and not yet all of them.
   let s = startDiscovery(sampleReady())
   for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
   const found = foundDevices(s)
@@ -179,6 +179,27 @@ test('Ping only loads 0.1', () => {
   expect(loadsById(setMonitorMode(changed, ['dev-1'], 'snmp')).get('dev-1')).toBe(2)
 })
 
+test('each load says whether its device is on SNMP or Ping only', () => {
+  const base = discovered()
+  const modeOf = (s: NetworkAgentState, id: string) =>
+    monitoredLoads(s).find(({ device }) => device.id === id)?.mode
+
+  // Every sample device is on SNMP. A device set to Ping only says so, and its neighbours do not.
+  expect(monitoredLoads(base).every(({ mode }) => mode === 'snmp')).toBe(true)
+  const ping = setMonitorMode(base, ['dev-1', 'dev-2'], 'ping')
+  expect(modeOf(ping, 'dev-1')).toBe('ping')
+  expect(modeOf(ping, 'dev-2')).toBe('ping')
+  expect(modeOf(ping, 'dev-3')).toBe('snmp')
+  expect(monitoredLoads(ping).filter(({ mode }) => mode === 'ping')).toHaveLength(2)
+
+  // The mode is how the device is monitored, not how much it loads: a device polled every 300 s
+  // loads 0.2 and is still on SNMP, and one set back to SNMP says so again.
+  const slow = setPolling(ping, ['dev-3'], 300)
+  expect(modeOf(slow, 'dev-3')).toBe('snmp')
+  expect(loadsById(slow).get('dev-3')).toBe(0.2)
+  expect(modeOf(setMonitorMode(ping, ['dev-1'], 'snmp'), 'dev-1')).toBe('snmp')
+})
+
 test('ignored and excluded devices are left out', () => {
   const base = discovered()
   const members = devicesInRange(base, RANGE) ?? []
@@ -225,6 +246,15 @@ test('capacity at the settings', () => {
   // It is the average that counts: a few heavier devices change it only a little.
   expect(capacityAtSettings(setPolling(base, ['dev-1', 'dev-2'], 30))).toBe(1030)
 
+  // Only the devices that are monitored are averaged, not every device found. With half of them
+  // ignored, the other half still load 1 each, so 1,030 stays; polled every 30 s they load 2 each,
+  // and it is 520. Dividing by all 9,870 devices found would give 2,060 and 1,030.
+  const ignoredHalf = setMonitorMode(base, half, 'ignored')
+  const otherHalf = all.filter((_, i) => i % 2 === 1)
+  expect(monitoredLoads(ignoredHalf)).toHaveLength(4935)
+  expect(capacityAtSettings(ignoredHalf)).toBe(1030)
+  expect(capacityAtSettings(setPolling(ignoredHalf, otherHalf, 30))).toBe(520)
+
   // Nothing monitored: before discovery has found a device, and with all of them ignored.
   expect(capacityAtSettings(sampleReady())).toBe(1030)
   expect(capacityAtSettings(setMonitorMode(base, all, 'ignored'))).toBe(1030)
@@ -233,8 +263,7 @@ test('capacity at the settings', () => {
 test('capacity at any loads, not only those of a state', () => {
   const s = discovered()
   const loads = monitoredLoads(s)
-  const scaled = (factor: number) =>
-    loads.map(({ device, load }) => ({ device, load: load * factor }))
+  const scaled = (factor: number) => loads.map((entry) => ({ ...entry, load: entry.load * factor }))
 
   // The state's own loads give the state's capacity.
   expect(capacityAtLoads(loads)).toBe(1030)
@@ -248,10 +277,21 @@ test('capacity at any loads, not only those of a state', () => {
   expect(capacityAtLoads(scaled(0))).toBe(1030)
 })
 
+test('totalLoad adds up what the devices load', () => {
+  const loads = monitoredLoads(discovered())
+  expect(totalLoad(loads)).toBe(9870)
+  expect(totalLoad([])).toBe(0)
+  // Anything that has a load counts, such as the units and the collectors of the plan.
+  expect(totalLoad([{ load: 875 }, { load: 0.5 }])).toBe(875.5)
+  // The loads are added one after another from the first, which is the one order every total of a
+  // load keeps: 0.1 + 0.2 + 0.3 comes to 0.6000000000000001, and 0.1 + (0.2 + 0.3) to 0.6.
+  expect(totalLoad([{ load: 0.1 }, { load: 0.2 }, { load: 0.3 }])).toBe(0.1 + 0.2 + 0.3)
+  expect(totalLoad([{ load: 0.1 }, { load: 0.2 }, { load: 0.3 }])).not.toBe(0.6)
+})
+
 test('the loads of a state are worked out once, and each state has its own', () => {
   const s = discovered()
   expect(monitoredLoads(s)).toBe(monitoredLoads(s))
-  expect(capacityAtSettings(s)).toBe(capacityAtSettings(s))
 
   // The next state is worked out on its own, and the first state's answer is as it was.
   const next = setPolling(s, ['dev-1'], 30)
