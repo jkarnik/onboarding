@@ -1,27 +1,14 @@
 import { expect, test } from 'vitest'
-import { FIRST_MACHINE, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
-import type { MonitorState, NetworkAgentState } from '../types'
+import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import type { NetworkAgentState } from '../types'
 import { collectorRows, listenerRows, machineRows } from './fleet'
-import { liveOver, settle, withMachines } from './testStates'
+import { joined, liveOver, running, settle } from './testStates'
 import { offerUpgrade, upgradeMachine } from './upgrade'
 
 // The tests of the rows the fleet view shows (step 7), on the presenter's sample: 9,870 devices in
 // 12 collectors. Three machines share them 3 / 5 / 4, because the first one also runs the
 // listeners and so holds fewer.
 const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
-
-// A live demo (monitoring started, discovery done) with `machines` machines joined, the first being
-// the agent's own. No tick has run yet, so no collector has come up.
-function joined(live: NetworkAgentState, machines: number): NetworkAgentState {
-  return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
-}
-
-// The sample, live, on `machines` machines and ticked until every collector that has a machine is
-// running. `monitor` changes what step 2 said.
-function running(machines = 3, monitor: Partial<MonitorState> = {}): NetworkAgentState {
-  const live = liveOver()
-  return settle(joined({ ...live, monitor: { ...live.monitor, ...monitor } }, machines))
-}
 
 test('machine rows: one for each machine, in the order they joined', () => {
   expect(machineRows(running())).toEqual([

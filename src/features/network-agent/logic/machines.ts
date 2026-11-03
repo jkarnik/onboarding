@@ -216,10 +216,22 @@ function shareOut(
   return counts.map((_count, i) => collectors.filter((_collector, k) => machineAt[k] === i))
 }
 
-// The plan's collectors placed on machines. The machines are the ones that have joined, in the
-// order they joined, then the ones the plan still needs, which are new machines of
-// NEW_MACHINE_SIZE. The first machine also runs the listeners, so it holds fewer collectors. The
-// plan needs the fewest machines that hold every collector, and at least the first.
+// The size of the machine in place `i`, counting from 0: one that has joined, else a new one that
+// the plan still needs.
+function sizeAt(s: NetworkAgentState, i: number): Size {
+  return i < s.machines.length ? s.machines[i] : NEW_MACHINE_SIZE
+}
+
+// How many collectors the machine in place `i` holds beside the listeners that run on it.
+function heldAt(s: NetworkAgentState, i: number, listeners: Size): number {
+  return collectorsHeld(sizeAt(s, i), listenersAt(i, listeners))
+}
+
+// How many machines the plan needs, and how many collectors each machine takes, when the plan has
+// `collectorCount` collectors. The plan needs the fewest machines that hold every collector, and at
+// least the first. The machines are the ones that have joined, in the order they joined, then the
+// ones the plan still needs, which are new machines of NEW_MACHINE_SIZE. The first machine also
+// runs the listeners, so it holds fewer collectors.
 //
 // Each machine in turn takes a share of the collectors: the collectors left divided by the
 // machines left, rounded up. The machines that have joined share the work among themselves first,
@@ -230,42 +242,63 @@ function shareOut(
 // machine takes, from the number of collectors alone, and `shareOut` says which ones. Every machine
 // that has joined is taken to be available here: `placement` moves the collectors of the ones that
 // are not.
-function buildPlacement(s: NetworkAgentState): Placement {
-  const { collectors } = collectorPlan(s)
+function shareCounts(
+  s: NetworkAgentState,
+  collectorCount: number,
+): { needed: number; counts: number[] } {
   const listeners = listenerSize(s.monitor)
   const joinedMachines = s.machines
-
-  // The machine in place `i`, counting from 0: one that has joined, else a new one.
-  const sizeAt = (i: number): Size =>
-    i < joinedMachines.length ? joinedMachines[i] : NEW_MACHINE_SIZE
-  const heldAt = (i: number): number => collectorsHeld(sizeAt(i), listenersAt(i, listeners))
 
   // The machines the plan needs: the first, and then one more at a time until they hold every
   // collector. With no collector the first is still needed, for the listeners.
   let needed = 1
-  let room = heldAt(0)
-  while (room < collectors.length) {
-    room += heldAt(needed)
+  let room = heldAt(s, 0, listeners)
+  while (room < collectorCount) {
+    room += heldAt(s, needed, listeners)
     needed += 1
   }
 
   // The machines the work is shared over: those that have joined, even if the plan needs fewer, and
   // those it still needs. `holdsAfter[i]` is what the machines after the one in place `i` hold.
   const total = Math.max(joinedMachines.length, needed)
-  const holds = Array.from({ length: total }, (_, i) => heldAt(i))
+  const holds = Array.from({ length: total }, (_, i) => heldAt(s, i, listeners))
   const holdsAfter = holds.map((_, i) => sumOf(holds.slice(i + 1)))
 
   // How many collectors each machine takes.
   const counts: number[] = []
   let placed = 0
   for (let i = 0; i < total; i++) {
-    const left = collectors.length - placed
+    const left = collectorCount - placed
     const sharedWith = (i < joinedMachines.length ? joinedMachines.length : total) - i
     const share = Math.ceil(left / sharedWith)
     const count = Math.min(holds[i], left, Math.max(share, left - holdsAfter[i]))
     counts.push(count)
     placed += count
   }
+  return { needed, counts }
+}
+
+// How full each machine that has joined would be, as a whole percent, if the plan had
+// `collectorCount` collectors in place of the ones it has, shared out the way the plan shares them:
+// the planned load that its card would show. They come in the order the machines joined, and the
+// machines the plan still needs are not among them. How full a machine is depends only on how many
+// collectors it takes, so which ones are not worked out.
+export function plannedLoadsWith(s: NetworkAgentState, collectorCount: number): number[] {
+  const listeners = listenerSize(s.monitor)
+  const { counts } = shareCounts(s, collectorCount)
+  return s.machines.map((machine, i) =>
+    loadPercentOf(machine, counts[i], listenersAt(i, listeners)),
+  )
+}
+
+// The plan's collectors placed on machines: how many each machine takes (shareCounts), and which
+// ones (shareOut). Each machine that has joined comes with the collectors it takes and how full
+// they make it, and the machines the plan still needs come after them.
+function buildPlacement(s: NetworkAgentState): Placement {
+  const { collectors } = collectorPlan(s)
+  const listeners = listenerSize(s.monitor)
+  const joinedMachines = s.machines
+  const { needed, counts } = shareCounts(s, collectors.length)
 
   const machines: MachinePlan[] = []
   const machineOf: Record<string, string | null> = {}
@@ -278,12 +311,12 @@ function buildPlacement(s: NetworkAgentState): Placement {
     if (isJoined) startNow += sumOf(mine.map(({ devices }) => devices))
     machines.push({
       name,
-      vcpu: sizeAt(i).vcpu,
-      memoryGb: sizeAt(i).memoryGb,
+      vcpu: sizeAt(s, i).vcpu,
+      memoryGb: sizeAt(s, i).memoryGb,
       joined: isJoined,
       collectorIds: mine.map(({ id }) => id),
       listeners: own.vcpu > 0 || own.memoryGb > 0,
-      loadPercent: loadPercentOf(sizeAt(i), mine.length, own),
+      loadPercent: loadPercentOf(sizeAt(s, i), mine.length, own),
     })
   })
 
@@ -291,7 +324,7 @@ function buildPlacement(s: NetworkAgentState): Placement {
     machines,
     machineOf,
     needed,
-    neededVcpu: sumOf(Array.from({ length: needed }, (_, i) => sizeAt(i).vcpu)),
+    neededVcpu: sumOf(Array.from({ length: needed }, (_, i) => sizeAt(s, i).vcpu)),
     recommendFailover: joinedMachines.length < needed + 1,
     startNow,
     moved: {},

@@ -8,7 +8,7 @@ import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } fro
 import { connectAgentNow } from './install'
 import {
   COLLECTOR_SIZE, MAX_MACHINES, NEW_MACHINE_SIZE, addMachine, collectorsHeld, isMachineAvailable,
-  listenerSize, placement,
+  listenerSize, placement, plannedLoadsWith,
 } from './machines'
 import type { Placement } from './machines'
 import {
@@ -199,6 +199,26 @@ test('the failover machine rebalances', () => {
   })
   expect(four.machines.map(({ loadPercent }) => loadPercent)).toEqual([88, 56, 56, 56])
   expect(four.machineOf['collector-7']).toBe('nyc-netagent-03')
+})
+
+// How full the machines would be with some other number of collectors uses the plan's own rule, so
+// with the collectors the plan has now it gives the loads that the cards show.
+test.each([1, 2, 3, 4])("the loads at the plan's collectors are the cards' (%s machines)", (n) => {
+  const s = withMachines(discovered(), n - 1)
+  const cards = placement(s).machines.slice(0, n).map(({ loadPercent }) => loadPercent)
+  expect(plannedLoadsWith(s, collectorPlan(s).collectors.length)).toEqual(cards)
+})
+
+test('the loads with other collectors: machines that have joined, shared as the plan does', () => {
+  // Polling half as often needs 6 collectors, and three machines share them 2 / 2 / 2. The first
+  // one also runs the listeners: 2.75 of its 4 vCPU and 5 of its 8 GB. The others take 1.5 and 3.
+  const three = withMachines(discovered(), 2)
+  expect(plannedLoadsWith(three, 6)).toEqual([69, 38, 38])
+  // With no collector at all the listeners are alone on the first machine, as in 'nothing
+  // monitored'.
+  expect(plannedLoadsWith(three, 0)).toEqual([31, 0, 0])
+  // Only the first machine has joined: the two the plan still needs are not in the answer.
+  expect(plannedLoadsWith(discovered(), 12)).toEqual([88])
 })
 
 test('listeners off', () => {
