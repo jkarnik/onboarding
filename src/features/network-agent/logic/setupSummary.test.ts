@@ -1,13 +1,17 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
-import type { NetworkAgentState } from '../types'
+import type { MonitorState, NetworkAgentState } from '../types'
 import { setMonitorMode } from './devices'
-import { EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices } from './discovery'
+import {
+  EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
 import { addExclusionRule } from './exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
-import { setSyslog, setTargetsText } from './monitor'
+import {
+  fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
+} from './monitor'
 import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
@@ -16,14 +20,25 @@ import { idsOf, liveOver, running, upgrading } from './testStates'
 
 // The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
 // sections says, on the presenter's sample, 9,870 devices in 12 collectors on three machines. The
-// tests that change step 2 do it with `running`'s second argument, which sets what step 2 holds
-// without a new discovery, as the summary shows step 2 as it is.
+// lines of What to monitor are what is saved (the snapshot discovery keeps), so the tests that change
+// an answer save it, as the live step 2's button does (`saved`), and a few edit step 2 and do not.
 
 // One section of the summary, by its id.
 function section(s: NetworkAgentState, id: SummarySection['id']): SummarySection {
   const found = setupSummary(s).find((one) => one.id === id)
   if (found === undefined) throw new Error(`The summary has no "${id}" section`)
   return found
+}
+
+// The one line of the Devices section.
+const devicesLine = (s: NetworkAgentState): string => section(s, 'devices').lines[0]
+
+// The sample with step 2 changed and then saved, as the live step 2's button does. The changes in the
+// tests that use it only narrow what is scanned or change the other answers, so no scan of added ranges
+// starts and the lines are the section's four.
+function saved(change: Partial<MonitorState>): NetworkAgentState {
+  const s = running()
+  return applyLiveMonitor({ ...s, monitor: { ...s.monitor, ...change } })
 }
 
 test('the sample, live on three machines: the four sections, their lines and their links', () => {
@@ -100,12 +115,19 @@ test('before monitoring has started, no machine is listed', () => {
   expect(section(connected, 'machines').lines).toEqual([])
 })
 
+// What to monitor on the sample as it is saved.
+const SAMPLE_MONITOR_LINES = [
+  '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
+  'Never scan: none',
+  '2 credentials',
+  'Flow and syslog listeners on',
+]
+
 test('what to monitor with one of each: the singular forms', () => {
-  const s = running(3, {
+  const s = saved({
     targetsText: '10.10.0.0/16',
     neverScanText: '10.10.5.0/24',
     credentials: [SAMPLE_CREDENTIALS[0]],
-    flow: true,
     syslog: false,
   })
   expect(section(s, 'monitor').lines).toEqual([
@@ -116,33 +138,41 @@ test('what to monitor with one of each: the singular forms', () => {
   ])
 })
 
-// Single IPs are counted apart from ranges, a count of 0 is left out, and a line is shown as typed.
+// Single IPs are counted apart from ranges, a count of 0 is left out, and a line is shown as typed. The
+// addresses are inside the sample's ranges, so saving them scans nothing new.
 test.each([
   ['an address alone', '10.10.5.20', '1 IP: 10.10.5.20'],
   ['a range and an address', '10.10.0.0/16\n10.10.5.20', '1 range and 1 IP: 10.10.0.0/16, 10.10.5.20'],
   [
     'ranges of both kinds and addresses, in the order typed, with spaces and blank lines',
-    ' 10.10.1.1-10.10.1.200 \n10.20.0.1\n\n10.64.0.0/16\n10.20.0.2',
-    '2 ranges and 2 IPs: 10.10.1.1-10.10.1.200, 10.20.0.1, 10.64.0.0/16, 10.20.0.2',
+    ' 10.10.1.1-10.10.1.200 \n10.200.0.1\n\n10.64.0.0/16\n10.200.0.2',
+    '2 ranges and 2 IPs: 10.10.1.1-10.10.1.200, 10.200.0.1, 10.64.0.0/16, 10.200.0.2',
   ],
 ])('the ranges line: %s', (_name, targetsText, line) => {
-  expect(section(running(3, { targetsText }), 'monitor').lines[0]).toBe(line)
+  expect(section(saved({ targetsText }), 'monitor').lines[0]).toBe(line)
 })
 
 test('the never-scan line lists its entries as typed, and says none when there are none', () => {
-  const never = (neverScanText: string) => section(running(3, { neverScanText }), 'monitor').lines[1]
+  const never = (neverScanText: string) => section(saved({ neverScanText }), 'monitor').lines[1]
   expect(never('')).toBe('Never scan: none')
-  expect(never(' \n\n')).toBe('Never scan: none')
   expect(never('10.10.5.0/24\n10.64.9.9\n10.200.0.1-10.200.0.9')).toBe(
     'Never scan: 10.10.5.0/24, 10.64.9.9, 10.200.0.1-10.200.0.9',
   )
 })
 
-test('the credentials line counts the credentials that are complete, the ones that are tried', () => {
+test('the credentials line counts the credentials saved, a new one once it is', () => {
+  const third = { id: 'cred-3', version: 'v2c' as const, community: 'acme-ro-9Kx4' }
+  const s = saved({ credentials: [...SAMPLE_CREDENTIALS, third] })
+  expect(section(s, 'monitor').lines[2]).toBe('3 credentials')
+})
+
+// A credential with nothing in it is not tried (a discovery takes the complete ones), so it is not
+// counted, and it is no change to save either.
+test('an unfinished credential is not counted, and is no change to save', () => {
   const unfinished = { id: 'cred-3', version: 'v2c' as const, community: '' }
-  const credentials = [...SAMPLE_CREDENTIALS, unfinished]
-  expect(section(running(3, { credentials }), 'monitor').lines[2]).toBe('2 credentials')
-  expect(section(running(3, { credentials: [unfinished] }), 'monitor').lines[2]).toBe('0 credentials')
+  const s = running()
+  const typed = { ...s, monitor: { ...s.monitor, credentials: [...s.monitor.credentials, unfinished] } }
+  expect(section(typed, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
 })
 
 test.each([
@@ -151,11 +181,56 @@ test.each([
   [false, true, 'Syslog listener on'],
   [false, false, 'Flow and syslog listeners off'],
 ])('the listeners line with flow %s and syslog %s', (flow, syslog, line) => {
-  expect(section(running(3, { flow, syslog }), 'monitor').lines[3]).toBe(line)
+  expect(section(saved({ flow, syslog }), 'monitor').lines[3]).toBe(line)
 })
 
-// The one line of the Devices section.
-const devicesLine = (s: NetworkAgentState): string => section(s, 'devices').lines[0]
+const UNSAVED = "Step 2 has changes that aren't saved."
+
+// While live, the lines are what is saved, the answers that are in effect, as the devices and the plan
+// are. Step 2 holds the edit, and the last line says so, until the edit is saved.
+test('step 2 edited and not saved: the lines show what is saved, and say there are changes', () => {
+  // The 10.64 range, which holds 6,950 of the devices, is taken out of step 2's box and nothing more.
+  const edited = setTargetsText(running(), '10.10.0.0/16\n10.200.0.0/16')
+  expect(section(edited, 'monitor').lines).toEqual([...SAMPLE_MONITOR_LINES, UNSAVED])
+  expect(devicesLine(edited)).toMatch(/^9,870 devices monitored · /)
+
+  const done = applyLiveMonitor(edited)
+  expect(section(done, 'monitor').lines).toEqual([
+    '2 ranges: 10.10.0.0/16, 10.200.0.0/16',
+    'Never scan: none',
+    '2 credentials',
+    'Flow and syslog listeners on',
+  ])
+  expect(devicesLine(done)).toMatch(/^2,920 devices monitored · /)
+})
+
+// Every kind of change step 2 can save is one, and none of them shows in the lines before it is saved.
+const UNSAVED_EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]> = [
+  ['a range added', (s) => setTargetsText(s, `${s.monitor.targetsText}\n10.20.0.0/16`)],
+  ['an entry added to never scan', (s) => setNeverScanText(s, '10.10.5.0/24')],
+  ['a credential removed', (s) => removeCredential(s, 'cred-2')],
+  ['flow turned off', (s) => setFlow(s, false)],
+  ['syslog turned off', (s) => setSyslog(s, false)],
+]
+
+test.each(UNSAVED_EDITS)('%s, not saved: the lines stay as saved and say so', (_name, edit) => {
+  expect(section(edit(running()), 'monitor').lines).toEqual([...SAMPLE_MONITOR_LINES, UNSAVED])
+})
+
+// Before go live nothing is saved yet, so What to monitor is step 2 as it holds it, even once a
+// discovery has taken a snapshot of it. The page is not reached then, and the note never shows.
+test('before monitoring has started, What to monitor is step 2 as it is', () => {
+  const filled = fillSampleMonitor(startSetup(initialState()))
+  expect(section(filled, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
+
+  const edited = setTargetsText(skipDiscovery(startDiscovery(filled)), '10.10.0.0/16')
+  expect(section(edited, 'monitor').lines).toEqual([
+    '1 range: 10.10.0.0/16',
+    'Never scan: none',
+    '2 credentials',
+    'Flow and syslog listeners on',
+  ])
+})
 
 // A rule for a range where nothing is found, so it removes no device. A standard profile polled at 120 s
 // instead of 60 s is the customer's own.
@@ -266,6 +341,16 @@ test('a save that adds nothing to scan leaves no scan line', () => {
     'Never scan: none',
     '2 credentials',
     'Flow listener on',
+  ])
+})
+
+// The scan of an added range is saved, so it is in the lines, and the note about changes that are not
+// saved stays the last line.
+test('the note about unsaved changes comes after the line about a scan', () => {
+  const scanning = scanned(running(), '10.20.0.0/16', 2)
+  expect(section(setSyslog(scanning, false), 'monitor').lines.slice(-2)).toEqual([
+    'Discovering new devices in 10.20.0.0/16…',
+    UNSAVED,
   ])
 })
 

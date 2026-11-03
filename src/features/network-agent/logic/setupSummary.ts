@@ -1,6 +1,6 @@
-import type { MonitorState, NetworkAgentState } from '../types'
+import type { NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
-import { extraScanView } from './discovery'
+import { extraScanView, liveMonitorAction } from './discovery'
 import { rulePreviews } from './exclusions'
 import { machineRows } from './fleet'
 import { flowDevices, interfaceKept } from './flowSources'
@@ -15,7 +15,8 @@ import type { TargetEntry } from './targets'
 // part of the setup, a few lines of plain words and the links into the step that changes that part.
 // Nothing here is saved. Every line is worked out from the state each time, and a number is the one
 // the screen of that step shows for the same state, taken from a function that screen calls and not
-// counted again here. Every function here is pure.
+// counted again here. What to monitor says the answers of step 2 that are saved (answersOf), which are
+// the ones in effect, as the devices and the plan are. Every function here is pure.
 
 // One section of the page. `links` are the ways into the steps that change it, each with the words
 // it is shown with and the address it opens. Machines has none: its buttons are the page's own.
@@ -41,10 +42,35 @@ function machineLines(s: NetworkAgentState): string[] {
   })
 }
 
-// What step 2 scans, as its box holds it: ranges (a CIDR or start–end) counted apart from single
+// The answers of step 2 that the lines of What to monitor state. Once live they are the saved ones: the
+// snapshot that discovery keeps, which each save of step 2 takes anew (applyLiveMonitor). It is what
+// the agents run on, and what the devices and the plan are worked out from. Step 2's own fields may hold
+// an edit that is not saved yet, so they are not read then. `credentials` is how many are tried, the
+// snapshot's complete ones. Before go live nothing is saved yet, and the fields are the answers, even if
+// a discovery has taken a snapshot of them. A live demo with no snapshot has the fields too.
+interface Answers {
+  targetsText: string
+  neverScanText: string
+  credentials: number
+  flow: boolean
+  syslog: boolean
+}
+
+function answersOf(s: NetworkAgentState): Answers {
+  const { snapshot } = s.discovery
+  if (s.status === 'live' && snapshot !== null) {
+    const { targetsText, neverScanText, credentialIds, flow, syslog } = snapshot
+    return { targetsText, neverScanText, credentials: credentialIds.length, flow, syslog }
+  }
+  const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
+  const complete = credentials.filter((c) => credentialProblem(c) === null)
+  return { targetsText, neverScanText, credentials: complete.length, flow, syslog }
+}
+
+// What is scanned, as step 2 reads the box: ranges (a CIDR or start–end) counted apart from single
 // addresses, then each line as typed, in order. A count of 0 is left out.
-function rangesLine(s: NetworkAgentState): string {
-  const { entries } = parseTargets(s.monitor.targetsText)
+function rangesLine({ targetsText }: Answers): string {
+  const { entries } = parseTargets(targetsText)
   const addresses = entries.filter(({ kind }) => kind === 'ip').length
   const ranges = entries.length - addresses
   const counts = [
@@ -54,30 +80,27 @@ function rangesLine(s: NetworkAgentState): string {
   return counts.length === 0 ? 'No ranges or IPs' : `${counts.join(' and ')}: ${textsOf(entries)}`
 }
 
-// What step 2 never scans, as its box holds it, or "none".
-function neverScanLine(s: NetworkAgentState): string {
-  const { entries } = parseTargets(s.monitor.neverScanText)
+// What is never scanned, as step 2 reads the box, or "none".
+function neverScanLine({ neverScanText }: Answers): string {
+  const { entries } = parseTargets(neverScanText)
   return `Never scan: ${entries.length === 0 ? 'none' : textsOf(entries)}`
 }
 
 // How many credentials are tried: the complete ones, as a discovery takes them (an unfinished one is not
 // tried, so it is not counted).
-function credentialsLine(s: NetworkAgentState): string {
-  const complete = s.monitor.credentials.filter((c) => credentialProblem(c) === null)
-  return countOf(complete.length, 'credential')
-}
+const credentialsLine = ({ credentials }: Answers): string => countOf(credentials, 'credential')
 
 // The listeners, said as the screens name them: "Flow and syslog listeners on", "Flow listener on",
 // "Syslog listener on", or "Flow and syslog listeners off" when neither is.
-function listenersLine(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string {
-  const names = listenerNames(monitor)
+function listenersLine(answers: Answers): string {
+  const names = listenerNames(answers)
   if (names.length === 0) return 'Flow and syslog listeners off'
   const text = names.join(' and ')
   const noun = names.length === 1 ? 'listener' : 'listeners'
   return `${text.charAt(0).toUpperCase()}${text.slice(1)} ${noun} on`
 }
 
-// What the scan of added ranges says, which goes last in the section: that it is under way while it
+// What the scan of added ranges says, which goes after the answers: that it is under way while it
 // runs, then what it found. The devices in its ranges are not found, and not in the numbers of the
 // devices line, until it ends. Null when no scan was made.
 function scanLine(s: NetworkAgentState): string | null {
@@ -87,6 +110,22 @@ function scanLine(s: NetworkAgentState): string | null {
   if (scan.running) return `Discovering new devices in ${ranges}…`
   if (scan.found === 0) return `No new devices in ${ranges}.`
   return `Found ${countOf(scan.found, 'new device')} in ${ranges}.`
+}
+
+const UNSAVED = "Step 2 has changes that aren't saved."
+
+// The lines of What to monitor: the saved answers, then the scan of added ranges if there is one, and
+// last a note while step 2 holds a change that saving would apply (liveMonitorAction has something to
+// do, which it has only once live), so that the lines are not taken for what step 2 shows.
+function monitorLines(s: NetworkAgentState): string[] {
+  const answers = answersOf(s)
+  const lines = [
+    rangesLine(answers), neverScanLine(answers), credentialsLine(answers), listenersLine(answers),
+  ]
+  const scan = scanLine(s)
+  if (scan !== null) lines.push(scan)
+  if (liveMonitorAction(s) !== 'none') lines.push(UNSAVED)
+  return lines
 }
 
 // How many flow interfaces are dropped, among those of the flow senders the Flow tab lists. A choice
@@ -118,16 +157,12 @@ const PROFILES_PATH = `${setupPath('review')}?tab=profiles`
 // The summary, a section for each part of the setup, in the order the page shows them. The plan's
 // line is the one over the plan in step 6.
 export function setupSummary(s: NetworkAgentState): SummarySection[] {
-  const scan = scanLine(s)
   return [
     { id: 'machines', title: 'Machines', lines: machineLines(s), links: [] },
     {
       id: 'monitor',
       title: 'What to monitor',
-      lines: [
-        rangesLine(s), neverScanLine(s), credentialsLine(s), listenersLine(s.monitor),
-        ...(scan === null ? [] : [scan]),
-      ],
+      lines: monitorLines(s),
       links: [{ label: 'Edit', to: setupPath('monitor') }],
     },
     {
