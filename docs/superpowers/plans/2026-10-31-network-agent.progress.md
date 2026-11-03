@@ -42,8 +42,8 @@ After the 07a merge (59d3699): 118 test files / 2,051 tests passing, tsc and bui
 
 ## Current phase
 
-**PAUSED 2026-11-03 at the user's request.** All three checkouts are clean; the stopped work is in
-named stashes (`git stash list` in any checkout):
+**Paused and resumed 2026-11-03 at the user's request.** The stopped work was restored from its stashes
+and re-dispatched; the steps below are the queue from here:
 - `paused: 07a fix 5 in progress …` (golive worktree) — re-dispatch 07a fix 5, then 07a's fix-wave
   re-review, then merge `network-agent-golive` into main and apply its two MachineCards carries
   (`machineLoadText(machine, state.monitor)`; the test's 'Flow and syslog listeners').
