@@ -17,7 +17,14 @@ export const FIRST_MACHINE: Machine = {
 
 export const JOIN_TOKEN = 'nrjt-acme-7f3a91c2e8d4'
 
-export const MASKED_JOIN_TOKEN = 'nrjt-••••••••'
+// A join token as the screen shows it: how every token starts, up to its first dash ("nrjt-"), and
+// eight bullets in place of the rest, so the token itself is never on the page. Every machine's token
+// is masked the same way, and the install command is shown with this in place of the token.
+export function maskedToken(token: string): string {
+  return `${token.slice(0, token.indexOf('-') + 1)}${'•'.repeat(8)}`
+}
+
+export const MASKED_JOIN_TOKEN = maskedToken(JOIN_TOKEN)
 
 export const TOKEN_EXPIRY = '24 hours'
 

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { JOIN_TOKEN } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { machineRows } from './fleet'
@@ -11,8 +11,7 @@ import { addMachine, isMachineAvailable, isMachineFailed, placement } from './ma
 import { resetProfile } from './profiles'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, failMachine, failureBanner,
-  joinReplacement, listenerNote, replacementCommand, restoredText, setShareWithSupport,
-  startReplacement,
+  joinReplacement, listenerNote, restoredText, setShareWithSupport, startReplacement,
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
@@ -766,9 +765,12 @@ test('the Support switch is kept through a failure and its replacement', () => {
   expect(tick(startReplacement(on, TWO), REPLACE_WAIT_TICKS).recovery.shareWithSupport).toBe(true)
 })
 
-test('the command for the new machine is the install command with the token of the replacement', () => {
-  expect(replacementCommand()).toBe(installCommand(REPLACEMENT_TOKEN))
-  expect(replacementCommand()).toContain('NR_JOIN_TOKEN=nrjt-acme-2b6d90e4c1f7')
-  expect(replacementCommand()).not.toContain(JOIN_TOKEN)
-  expect(replacementCommand()).not.toBe(installCommand(JOIN_TOKEN))
+// The box for the new machine builds its command from the token the replacement holds, so that token
+// is the replacement's own and not the one the first machine joined with.
+test('a replacement holds a token of its own, which is not the one the first machine joined with', () => {
+  const token = startReplacement(failedTwo(), TWO).recovery.replacing?.token
+
+  expect(token).toBe(REPLACEMENT_TOKEN)
+  expect(token).toBe('nrjt-acme-2b6d90e4c1f7')
+  expect(token).not.toBe(JOIN_TOKEN)
 })

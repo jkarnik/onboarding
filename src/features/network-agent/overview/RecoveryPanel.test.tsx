@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, failureBanner, restoredText, startReplacement,
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, failureBanner, joinReplacement, restoredText,
+  startReplacement,
 } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
+import { NetworkAgentDemoControls } from '../NetworkAgentDemoControls'
 import { RecoveryPanel } from './RecoveryPanel'
 
 beforeEach(() => localStorage.clear())
@@ -39,6 +41,8 @@ const CREDENTIALS =
   'automatically. Nothing needs re-entering.'
 const RESTORED =
   'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
+const NEW_TOKEN = 'The command has a new token; the old one no longer works.'
+const LEAD_IN = /^Replacing nyc-netagent-02\./
 
 test('a fleet whose machines all respond shows nothing at all', () => {
   updateState(() => running())
@@ -128,9 +132,52 @@ test('the command is masked as step 1 masks its own, and Copy puts the real one 
   // The command is the first install's with the new token: not the one the first machine joined with.
   const copied = await navigator.clipboard.readText()
   expect(copied).toBe(installCommand(REPLACEMENT_TOKEN))
+  expect(copied).toContain('nrjt-acme-2b6d90e4c1f7')
   expect(copied).not.toContain(JOIN_TOKEN)
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
+})
+
+test('what the box shows is the command Copy puts on the clipboard, with the new token masked', async () => {
+  const user = userEvent.setup()
+  updateState(() => replacing(3, TWO))
+  const { container } = render(<RecoveryPanel />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  const copied = await navigator.clipboard.readText()
+  const shown = container.querySelector('pre')?.textContent
+  expect(shown).not.toBe(copied)
+  expect(shown?.replace(MASKED_JOIN_TOKEN, REPLACEMENT_TOKEN)).toBe(copied)
+})
+
+test('the box says the command has a new token, under the command and above the wait', () => {
+  updateState(() => replacing(3, TWO))
+  render(<RecoveryPanel />)
+
+  const sentence = screen.getByText(NEW_TOKEN)
+  expect(follows(screen.getByRole('button', { name: 'Copy' }), sentence)).toBe(true)
+  expect(follows(sentence, screen.getByText(WAITING))).toBe(true)
+})
+
+test('nothing says the token is new before a replacement is asked for, or once the machine has joined', () => {
+  updateState(() => failed(3, TWO))
+  const { unmount } = render(<RecoveryPanel />)
+  expect(screen.queryByText(NEW_TOKEN)).not.toBeInTheDocument()
+  unmount()
+
+  updateState(() => joinReplacement(replacing(3, TWO)))
+  render(<RecoveryPanel />)
+  expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  expect(screen.queryByText(NEW_TOKEN)).not.toBeInTheDocument()
+})
+
+test('the wait is a status, so a screen reader says it', () => {
+  updateState(() => replacing(3, TWO))
+  render(<RecoveryPanel />)
+
+  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(screen.getByText(WAITING)).toBe(screen.getByRole('status'))
 })
 
 test('the box keeps waiting until the last tick of the wait, and says nothing else meanwhile', () => {
@@ -176,10 +223,98 @@ test('the first machine fails with room on the others: the banner, the note, the
   updateState(() => replacing(4, ONE))
   render(<RecoveryPanel />)
 
-  const banner = screen.getByRole('status')
+  // Two statuses now: the banner, then the wait that is inside the box.
+  const banner = screen.getAllByRole('status')[0]
   const note = screen.getByText(noteFor('flow and syslog'))
   const box = screen.getByText(WAITING)
   expect(banner).toHaveTextContent('nyc-netagent-01 stopped responding. Its 3 collectors moved to')
   expect(follows(banner, note)).toBe(true)
   expect(follows(note, box)).toBe(true)
+})
+
+// The focus. "Replace machine" is a button in the Machines table that goes when it is pressed, and the
+// box it opens is above that table, so the panel moves the focus itself: to the lead-in of the box
+// when it opens, and to the restored line when the new machine has joined and the box goes. A panel
+// that opens with the box or the line already there, as a reloaded page does, leaves the focus alone.
+
+test('asking for a replacement moves the focus to the lead-in of the box that opens', () => {
+  updateState(() => failed(3, TWO))
+  render(<RecoveryPanel />)
+  expect(document.body).toHaveFocus()
+
+  act(() => updateState((s) => startReplacement(s, TWO)))
+
+  const lead = screen.getByText(LEAD_IN)
+  expect(lead).toHaveFocus()
+  // A stop for the script, not one for the Tab key.
+  expect(lead).toHaveAttribute('tabindex', '-1')
+})
+
+test('a panel that opens with a replacement on its way leaves the focus where it is', () => {
+  updateState(() => replacing(3, TWO))
+  render(<RecoveryPanel />)
+
+  expect(screen.getByText(LEAD_IN)).toBeInTheDocument()
+  expect(document.body).toHaveFocus()
+})
+
+test('the focus is moved once: the ticks of the wait do not take it back', async () => {
+  const user = userEvent.setup()
+  updateState(() => failed(3, TWO))
+  render(<RecoveryPanel />)
+  act(() => updateState((s) => startReplacement(s, TWO)))
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  tick(REPLACE_WAIT_TICKS - 1)
+
+  expect(screen.getByRole('button')).toHaveFocus()
+})
+
+test('once the new machine joins, the focus moves to the restored line, where the box was', () => {
+  updateState(() => replacing(3, TWO))
+  render(<RecoveryPanel />)
+
+  tick(REPLACE_WAIT_TICKS)
+
+  const line = screen.getByText(RESTORED)
+  expect(line).toHaveFocus()
+  expect(line).toHaveAttribute('tabindex', '-1')
+})
+
+test("the Demo's Connect the agent now brings the replacement in, and the focus goes to the restored line", async () => {
+  const user = userEvent.setup()
+  updateState(() => replacing(3, TWO))
+  render(
+    <>
+      <RecoveryPanel />
+      <NetworkAgentDemoControls />
+    </>,
+  )
+
+  await user.click(screen.getByRole('button', { name: 'Connect the agent now' }))
+
+  expect(screen.getByText(/^Restored from your saved setup/)).toHaveFocus()
+})
+
+test('a panel that opens with the restored line there leaves the focus where it is', () => {
+  updateState(() => joinReplacement(replacing(3, TWO)))
+  render(<RecoveryPanel />)
+
+  expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  expect(document.body).toHaveFocus()
+})
+
+test('a second failure and replacement move the focus the same way, to the box and then the line', () => {
+  updateState(() => replacing(4, TWO))
+  render(<RecoveryPanel />)
+  tick(REPLACE_WAIT_TICKS)
+  expect(screen.getByText(/^Restored from/)).toHaveFocus()
+
+  act(() => updateState((s) => failMachine(s, THREE)))
+  tick(1)
+  act(() => updateState((s) => startReplacement(s, THREE)))
+  expect(screen.getByText(/^Replacing nyc-netagent-03\./)).toHaveFocus()
+
+  tick(REPLACE_WAIT_TICKS)
+  expect(screen.getByText(/^Restored from/)).toHaveFocus()
 })
