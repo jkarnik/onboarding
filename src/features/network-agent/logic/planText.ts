@@ -1,22 +1,17 @@
 import type { MonitorState, NetworkAgentState } from '../types'
 import type { CollectorStatus } from './golive'
-import { COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL } from './load'
+import { COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, monitoredLoads } from './load'
 import { placement } from './machines'
 import type { MachinePlan } from './machines'
-import { collectorPlan } from './plan'
+import { collectorPlan, sameLoad } from './plan'
 import type { CollectorPlan, PlanSplit, PlanUnit } from './plan'
-import { formatCount } from './targets'
+import { listenerNames, listenersPart } from './summary'
+import { countOf, formatCount } from './targets'
 
 // Step 6, "Go live": the collector plan in the words the screen uses for it. Every number in these
 // words comes from the plan (collectorPlan), from where its collectors run (placement) or from what
 // step 2 turned on, and nothing here is saved, so changing a polling interval or the metrics of a
 // profile in step 4 changes the words with the plan. Every function here is pure.
-
-// A count with its noun, the way the plan says it: "1 machine", "3 machines". Counts have thousands
-// separators. The nouns here all make their plural with an s.
-function counted(count: number, noun: string): string {
-  return `${formatCount(count)} ${count === 1 ? noun : `${noun}s`}`
-}
 
 // Names in a sentence: "A", "A and B", "A, B and C".
 function listOf(names: ReadonlyArray<string>): string {
@@ -24,23 +19,19 @@ function listOf(names: ReadonlyArray<string>): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-// What runs beside the SNMP collectors, as step 2 has it: " + flow + syslog", " + flow", " + syslog",
-// or nothing when both are off.
-function listenersText(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string {
-  return `${monitor.flow ? ' + flow' : ''}${monitor.syslog ? ' + syslog' : ''}`
-}
-
 // The line over the plan: how many devices it covers, the collectors and listeners they need, and
 // the machines to run them on, as in "9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12
-// vCPU on 3 machines". The machines are the ones the plan needs, so the extra one for failover is
-// not counted.
+// vCPU on 3 machines". The listeners are the ones step 2 has on, said as the Integrations row says
+// them (listenersPart), and none is added when both are off. The machines are the ones the plan
+// needs, so the extra one for failover is not counted.
 export function planHeader(s: NetworkAgentState): string {
   const { devices, collectors } = collectorPlan(s)
   const { needed, neededVcpu } = placement(s)
+  const listeners = listenersPart(s.monitor)
   return [
-    counted(devices, 'device'),
-    `${counted(collectors.length, 'SNMP collector')}${listenersText(s.monitor)}`,
-    `needs ~${formatCount(neededVcpu)} vCPU on ${counted(needed, 'machine')}`,
+    countOf(devices, 'device'),
+    `${countOf(collectors.length, 'SNMP collector')}${listeners === null ? '' : ` + ${listeners}`}`,
+    `needs ~${formatCount(neededVcpu)} vCPU on ${countOf(needed, 'machine')}`,
   ].join(' · ')
 }
 
@@ -54,15 +45,42 @@ const FILL_PERCENT = Math.round(FILL * 100)
 const filledDevices = (capacity: number): number =>
   Math.round((COLLECTOR_LIMIT * capacity) / COLLECTOR_CAPACITY)
 
+// Whether every monitored device loads a collector the same: all of the sample's devices at their
+// defaults load 1, and so do all devices that share one interval and one profile. It is true with
+// nothing monitored, as there are no devices to differ.
+function loadsAllSame(s: NetworkAgentState): boolean {
+  const loads = monitoredLoads(s)
+  return loads.every(({ load }) => sameLoad(load, loads[0].load))
+}
+
+// The sentence about what one collector can poll. The capacity is the plain capacity over the
+// average load of the devices, so when their loads differ it is a count of devices only on average,
+// and the sentence says so.
+function capacityText({ capacity }: Readonly<CollectorPlan>, allSame: boolean): string {
+  return `At your current settings, one collector can poll about ${formatCount(capacity)} devices${allSame ? '' : ' on average'}.`
+}
+
+// The sentence about how full a collector is filled. When every device loads the same, the fill is
+// a count of devices as well as a percent. When they differ, it is the percent alone: a collector of
+// light devices holds more devices than the average gives, and one of heavy devices fewer.
+function fillText({ capacity }: Readonly<CollectorPlan>, allSame: boolean): string {
+  const upTo = allSame ? ` (up to about ${formatCount(filledDevices(capacity))} devices)` : ''
+  return `Each collector is filled to about ${FILL_PERCENT}%${upTo}, leaving room for devices that later discoveries find.`
+}
+
 // A range in a sentence, with what sits in it: "10.10.24.0/22 (HQ)".
 const rangeName = ({ cidr, label }: Readonly<PlanUnit>): string => `${cidr} (${label})`
 
 // The sentence about subnets: they stay together on one collector. When a collector takes several
-// ranges, the first of them is the example of subnets that share one. Without one the sentence ends
-// after "one collector".
+// ranges, one of them is the example of subnets that share one: the first whose ranges are all whole
+// subnets, since two parts of one split range on a collector sit oddly beside "stay together". When
+// every such collector takes a part of a split range, the first of them is the example. Without one
+// the sentence ends after "one collector".
 function subnetsText(plan: Readonly<CollectorPlan>): string {
   const together = 'Devices on the same subnet stay together on one collector'
-  const shared = plan.collectors.find(({ ranges }) => ranges.length > 1)
+  const several = plan.collectors.filter(({ ranges }) => ranges.length > 1)
+  const shared =
+    several.find(({ ranges }) => ranges.every(({ split }) => split === null)) ?? several[0]
   if (shared === undefined) return `${together}.`
   return `${together}, and several subnets can share one: ${shared.name} polls ${listOf(shared.ranges.map(rangeName))}.`
 }
@@ -74,7 +92,7 @@ function splitText({ cidr, label, devices, parts }: Readonly<PlanSplit>): string
   const into = sameSize
     ? `${listOf(parts.map((part) => part.cidr))}, ${formatCount(parts[0].devices)} each`
     : listOf(parts.map((part) => `${part.cidr} (${formatCount(part.devices)})`))
-  return `${cidr} (${label}, ${counted(devices, 'device')}) is too big for one collector, so it's split into ${into}.`
+  return `${cidr} (${label}, ${countOf(devices, 'device')}) is too big for one collector, so it's split into ${into}.`
 }
 
 // The sentences about the ranges that are split, one for each, in address order and run together
@@ -85,24 +103,32 @@ function splitsText(plan: Readonly<CollectorPlan>): string {
 }
 
 // The sentence about polling half as often: what a collector could poll then, and how many
-// collectors these devices would need instead of the ones the plan has.
+// collectors these devices would need instead of the ones the plan has. When that is as many as the
+// plan has, polling less often saves nothing, and the sentence says the devices would still need
+// them. It is never asked with no collector: sizingNotes leaves the sentence out then.
 function pollingText({ collectors, whatIf }: Readonly<CollectorPlan>): string {
-  return `Doubling the polling interval would let one collector poll about ${formatCount(whatIf.capacity)} devices, so these devices would need ${counted(whatIf.collectors, 'collector')} instead of ${formatCount(collectors.length)}.`
+  const poll = `Doubling the polling interval would let one collector poll about ${formatCount(whatIf.capacity)} devices`
+  const needed = countOf(whatIf.collectors, 'collector')
+  return whatIf.collectors === collectors.length
+    ? `${poll}, so these devices would still need ${needed}.`
+    : `${poll}, so these devices would need ${needed} instead of ${formatCount(collectors.length)}.`
 }
 
 // The notes under the plan that say how it was sized: five lines, always in this order. What one
 // collector can poll; how full it is filled; subnets that stay together and share; the ranges that
 // are split, or that none is; and what polling half as often would save. The fourth line has a
-// sentence for each range that is split.
+// sentence for each range that is split. With nothing monitored there is no collector for polling
+// half as often to save, so the last line is left out and there are four.
 export function sizingNotes(s: NetworkAgentState): string[] {
   const plan = collectorPlan(s)
-  return [
-    `At your current settings, one collector can poll about ${formatCount(plan.capacity)} devices.`,
-    `Each collector is filled to about ${FILL_PERCENT}% (up to about ${formatCount(filledDevices(plan.capacity))} devices), leaving room for devices that later discoveries find.`,
+  const allSame = loadsAllSame(s)
+  const notes = [
+    capacityText(plan, allSame),
+    fillText(plan, allSame),
     subnetsText(plan),
     splitsText(plan),
-    pollingText(plan),
   ]
+  return plan.collectors.length === 0 ? notes : [...notes, pollingText(plan)]
 }
 
 // A range of a collector as the screen lists it: the CIDR, and for a part of a range that was too
@@ -131,17 +157,41 @@ export function machineSizeText({ vcpu, memoryGb }: Pick<MachinePlan, 'vcpu' | '
 
 // The title of a machine's card: the name of a machine that has joined, else what the machine the
 // customer still has to add needs: "Machine 2 · needs 4 vCPU / 8 GB".
-export function machineTitle(m: Readonly<MachinePlan>): string {
+export function machineTitle(m: MachinePlan): string {
   return m.joined ? m.name : `${m.name} · needs ${machineSizeText(m)}`
 }
 
-// What a machine runs: its collectors, and the listeners too on the machine that runs them, as in
-// "3 collectors + flow and syslog listeners" or "5 collectors". A machine with no collector says
-// "No collectors yet".
-export function machineLoadText(m: Readonly<MachinePlan>): string {
-  if (m.collectorIds.length === 0) return 'No collectors yet'
-  const collectors = counted(m.collectorIds.length, 'collector')
-  return m.listeners ? `${collectors} + flow and syslog listeners` : collectors
+// The listeners a card is taken to run when it is not given step 2's answers: both, which is what
+// every card said before it could be given them.
+const BOTH_LISTENERS: Pick<MonitorState, 'flow' | 'syslog'> = { flow: true, syslog: true }
+
+// The listeners a machine runs, named as step 2 has them on: "flow and syslog listeners", "flow
+// listener" or "syslog listener". Null for a machine that runs none, or when step 2 has none on.
+function listenersOn(
+  m: MachinePlan,
+  monitor: Pick<MonitorState, 'flow' | 'syslog'>,
+): string | null {
+  const names = m.listeners ? listenerNames(monitor) : []
+  if (names.length === 0) return null
+  return `${listOf(names)} ${names.length === 1 ? 'listener' : 'listeners'}`
+}
+
+// What a machine runs: its collectors, and beside them the listeners on the machine that runs them,
+// as step 2 has them (`monitor`): "3 collectors + flow and syslog listeners", "4 collectors + flow
+// listener", "4 collectors + syslog listener", or "5 collectors". A machine that runs listeners and
+// no collector says only those, "Flow and syslog listeners". A machine that runs nothing says "No
+// collectors yet". Left out, `monitor` has both listeners on.
+export function machineLoadText(
+  m: MachinePlan,
+  monitor: Pick<MonitorState, 'flow' | 'syslog'> = BOTH_LISTENERS,
+): string {
+  const listeners = listenersOn(m, monitor)
+  if (m.collectorIds.length === 0) {
+    if (listeners === null) return 'No collectors yet'
+    return `${listeners.charAt(0).toUpperCase()}${listeners.slice(1)}`
+  }
+  const collectors = countOf(m.collectorIds.length, 'collector')
+  return listeners === null ? collectors : `${collectors} + ${listeners}`
 }
 
 // The extra machine the plan recommends beyond the ones it needs, and why.
@@ -156,7 +206,7 @@ export const FAILOVER_TEXT =
 export function startLabel(s: NetworkAgentState): string {
   const { machineOf, startNow } = placement(s)
   const everyCollectorHasAMachine = Object.values(machineOf).every((machine) => machine !== null)
-  const devices = counted(startNow, 'device')
+  const devices = countOf(startNow, 'device')
   return everyCollectorHasAMachine
     ? `Start monitoring (${devices})`
     : `Start monitoring what fits now (${devices})`

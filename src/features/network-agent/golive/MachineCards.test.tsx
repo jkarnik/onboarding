@@ -173,6 +173,6 @@ test('shows the machine that runs the listeners while there is nothing to poll',
   // the listeners, and the plan still recommends a machine beside it.
   expect(titles()).toEqual(['nyc-netagent-01', FAILOVER])
   const first = card('nyc-netagent-01')
-  expect(within(first).getByText('No collectors yet')).toBeInTheDocument()
+  expect(within(first).getByText('Flow and syslog listeners')).toBeInTheDocument()
   expect(within(first).getByRole('meter', { name: 'Planned load' })).toBeInTheDocument()
 })

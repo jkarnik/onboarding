@@ -4,7 +4,8 @@ import { DRAFT_MODELS } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
-import { STARTING_TICKS, collectorKey, collectorStatuses, startMonitoring } from './golive'
+import { collectorKey } from './collectorKeys'
+import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
 import { addMachine, placement } from './machines'
 import { fillSampleMonitor } from './monitor'
@@ -13,6 +14,7 @@ import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './sche
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
 import { settle } from './testStates'
+import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
   expect(TICK_MS).toBe(500)
@@ -166,4 +168,56 @@ test('the collector whose ranges changed starts again, and the others stay runni
   expect(Object.keys(running.golive.collectors)).toContain(keyOf(running, 'collector-3')) // it was saved so
   expect(keys).toContain(keyOf(up, 'collector-3'))
   expect(keys).not.toContain(keyOf(running, 'collector-3'))
+})
+
+// The names of the three machines of the running sample.
+const FLEET = ['nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03']
+
+// The keys that are saved in the go-live part for the collectors that run on a machine.
+const keysOn = (s: NetworkAgentState, machine: string): string[] =>
+  Object.keys(s.golive.collectors).filter((key) => key.endsWith(`@${machine}`))
+
+test('advance rolls an upgrade along with everything else that ticks', () => {
+  // The new version is offered and "Upgrade all" is pressed: the first machine is upgrading.
+  const all = upgradeAll(offerUpgrade(runningSample()))
+  expect(all.upgrade).toMatchObject({ current: 'nyc-netagent-01', ticks: 0, queue: FLEET.slice(1) })
+
+  // One tick of the chain is a tick of the upgrade too, and after UPGRADE_TICKS the first machine
+  // is on the new version and the second is upgrading.
+  expect(advance(all).upgrade).toMatchObject({ current: 'nyc-netagent-01', ticks: 1 })
+  expect(tick(all, UPGRADE_TICKS).upgrade).toEqual({
+    offered: true, queue: [FLEET[2]], current: FLEET[1], ticks: 0, done: [FLEET[0]],
+  })
+
+  // Run on until a tick changes nothing: the upgrade is over, and the collectors that moved off a
+  // machine and back have come up again, so every one of the twelve is running.
+  const over = settle(all)
+  expect(over.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: FLEET })
+  expect(allRunning(over)).toBe(true)
+  expect(placement(over).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 5, 4])
+  expect(advance(over)).toBe(over)
+})
+
+test('the upgrade ticks last: collectors that move are saved on the tick after it', () => {
+  // While the first machine upgrades its collectors have none of its keys: Collector 1 runs on the
+  // third machine, which has room for it, and Collectors 2 and 3 wait.
+  const all = upgradeAll(offerUpgrade(runningSample()))
+  const during = tick(all, UPGRADE_TICKS - 1)
+  expect(placement(during).machineOf).toMatchObject({
+    'collector-1': 'nyc-netagent-03', 'collector-2': null, 'collector-3': null,
+  })
+  expect(keysOn(during, 'nyc-netagent-01')).toEqual([])
+
+  // The tick that ends the upgrade ticks the collectors first, then the upgrade. The first machine
+  // has its collectors back as this tick leaves the state, so they show as starting at no ticks,
+  // and are saved by the next tick, which starts them at 1.
+  const over = advance(during)
+  expect(over.upgrade.done).toEqual(['nyc-netagent-01'])
+  expect(keysOn(over, 'nyc-netagent-01')).toEqual([])
+  expect(collectorStatuses(over)).toMatchObject({
+    'collector-1': 'starting', 'collector-2': 'starting',
+  })
+  const next = advance(over)
+  const ticksOnFirst = keysOn(next, 'nyc-netagent-01').map((key) => next.golive.collectors[key])
+  expect(ticksOnFirst).toEqual([1, 1, 1])
 })

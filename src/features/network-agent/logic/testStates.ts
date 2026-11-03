@@ -1,7 +1,7 @@
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { FIRST_MACHINE, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { NetworkAgentState } from '../types'
+import type { MonitorState, NetworkAgentState } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { addMachine } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
@@ -65,7 +65,21 @@ export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liv
 
 // The same demo with `more` machines joined beside the ones it has.
 export function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {
-  let joined = state
-  for (let i = 0; i < more; i++) joined = addMachine(joined)
-  return joined
+  let grown = state
+  for (let i = 0; i < more; i++) grown = addMachine(grown)
+  return grown
+}
+
+// A live demo (monitoring started, discovery done) with exactly `machines` machines joined, the
+// first being the agent's own. No tick has run yet, so no collector has come up.
+export function joined(live: NetworkAgentState, machines: number): NetworkAgentState {
+  return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
+}
+
+// The presenter's sample, live, on `machines` machines and ticked until every collector that has a
+// machine is running. Three machines share its 12 collectors 3 / 5 / 4, because the first one also
+// runs the listeners and so holds fewer. `monitor` changes what step 2 said.
+export function running(machines = 3, monitor: Partial<MonitorState> = {}): NetworkAgentState {
+  const live = liveOver()
+  return settle(joined({ ...live, monitor: { ...live.monitor, ...monitor } }, machines))
 }
