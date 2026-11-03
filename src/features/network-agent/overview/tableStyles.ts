@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 // The look the Network Agent's tables of what is running share: the Overview's tables of machines
 // and of collectors, and step 6's table of collectors. They take it from here, so they look alike
 // and cannot drift apart. What differs from table to table, its columns, their widths and the width
-// below which it scrolls, stays with the table.
+// below which it scrolls, stays with the table. Their header row is HeaderRow, beside this file.
 
 // The box a table stands in. A table wider than the page scrolls sideways inside the box, and the box
 // has the border and rounded corners, which a table with collapsed borders can't have itself.
@@ -42,3 +42,8 @@ export const CELL_MIDDLE: CSSProperties = { ...CELL, verticalAlign: 'middle' }
 // Words in the quiet grey: a dash for a figure there is none of, and the line that stands in place
 // of a table with nothing to show.
 export const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+
+// What stands in place of a table of collectors while the plan has no collector, in the MUTED look. The
+// Overview's table and step 6's say the same words, so they take them from here. (The table of machines
+// has a line of its own.)
+export const NOTHING = 'No collectors yet: there are no devices to monitor.'

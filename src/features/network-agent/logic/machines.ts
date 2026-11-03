@@ -11,12 +11,13 @@ import type { PlannedCollector } from './plan'
 // needs and where each collector runs is worked out each time from the plan, those machines and
 // the listeners that step 2 turned on, so changing a polling interval or the metrics of a profile
 // in step 4 re-sizes it. Once monitoring has started, a re-size leaves a collector that is running
-// on the machine it runs on, as long as its ranges are still in the plan: the keys that are saved
-// for the started collectors (collectorKeys.ts) say where each one runs. A machine that can't run
-// collectors right now (one being upgraded, or one that has stopped responding) sends its
-// collectors to the other machines that have room, the ones that already run on one of them
-// first, and the ones that find none wait. Every function here is pure. The placement of a state
-// is worked out in one pass and kept for as long as the state lives.
+// on the machine it runs on, as long as its ranges are still in the plan and every machine stays
+// within one of the number it is meant to take (shareOut): the keys that are saved for the started
+// collectors (collectorKeys.ts) say where each one runs. A machine that can't run collectors right
+// now (one being upgraded, or one that has stopped responding) sends its collectors to the other
+// machines that have room, the ones that already run on one of them first, and the ones that find
+// none wait. Every function here is pure. The placement of a state is worked out in one pass and
+// kept for as long as the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -171,55 +172,135 @@ function loadPercentOf(size: Size, count: number, listeners: Size): number {
   return Math.round(100 * Math.max(shareOf(vcpu, size.vcpu), shareOf(memoryGb, size.memoryGb)))
 }
 
+// How many collectors the machine in place `i` has in a sharing so far. A sharing is the place of
+// the machine each collector goes to, by the place of the collector in the plan, or -1 while it has
+// none.
+const takenBy = (machineAt: ReadonlyArray<number>, i: number): number =>
+  machineAt.filter((at) => at === i).length
+
+// The collectors that keep running where they run. Before monitoring starts, none do. Once it has,
+// each machine that has joined in turn, in the order they joined, keeps the collectors saved under
+// its name (collectorKey) whose ranges are still in the plan, up to `limits[i]` of them. If more
+// run on it, it keeps the ones the plan would give it by place first (the first `counts[0]`
+// collectors of the plan, then the next `counts[1]`, and so on), then the others, each in the order
+// of the plan. What it does not keep is left for the others. Gives the sharing so far, with -1 for
+// those.
+function keepRunning(
+  s: NetworkAgentState,
+  collectors: ReadonlyArray<PlannedCollector>,
+  counts: ReadonlyArray<number>,
+  limits: ReadonlyArray<number>,
+): number[] {
+  const machineAt = collectors.map(() => -1)
+  if (!s.golive.started) return machineAt
+  const ends = counts.map((_count, i) => sumOf(counts.slice(0, i + 1)))
+  const homeOf = (k: number): number => ends.findIndex((end) => k < end)
+  s.machines.forEach(({ name }, i) => {
+    const running = collectors.flatMap((collector, k) =>
+      machineAt[k] === -1 && s.golive.collectors[collectorKey(collector, name)] !== undefined
+        ? [k]
+        : [],
+    )
+    const own = running.filter((k) => homeOf(k) === i)
+    const others = running.filter((k) => homeOf(k) !== i)
+    for (const k of [...own, ...others].slice(0, limits[i])) machineAt[k] = i
+  })
+  return machineAt
+}
+
+// Gives the collectors that have no place yet (-1 in `machineAt`) to the machines, in the order of
+// the plan, machine by machine: the machine in place `i` takes the next `takes[i]` of them.
+function handOut(machineAt: number[], takes: ReadonlyArray<number>): void {
+  const unplaced = machineAt.flatMap((at, k) => (at === -1 ? [k] : []))
+  let next = 0
+  takes.forEach((take, i) => {
+    for (const k of unplaced.slice(next, next + take)) machineAt[k] = i
+    next += take
+  })
+}
+
+// The steady sharing (see shareOut), or null when monitoring has not started or the steady sharing
+// is not fair. `takes[i]` is how many of the collectors that are not kept the machine in place `i`
+// takes, worked out one collector at a time from how far below its count each machine is.
+function steadySharing(
+  s: NetworkAgentState,
+  collectors: ReadonlyArray<PlannedCollector>,
+  counts: ReadonlyArray<number>,
+  holds: ReadonlyArray<number>,
+): number[] | null {
+  if (!s.golive.started) return null
+  const machineAt = keepRunning(s, collectors, counts, holds)
+  const kept = counts.map((_count, i) => takenBy(machineAt, i))
+  const takes = counts.map(() => 0)
+  for (let left = takenBy(machineAt, -1); left > 0; left--) {
+    const below = counts.map((count, i) => count - kept[i] - takes[i])
+    const furthest = Math.max(...below)
+    const at =
+      furthest > 0
+        ? below.indexOf(furthest)
+        : holds.findIndex((held, i) => held - kept[i] - takes[i] > 0)
+    if (at === -1) return null
+    takes[at] += 1
+  }
+  const fair = s.machines.every((_machine, i) => Math.abs(counts[i] - kept[i] - takes[i]) <= 1)
+  if (!fair) return null
+  handOut(machineAt, takes)
+  return machineAt
+}
+
 // Shares the collectors of the plan out to the machines, in the order of the machines: the machine
-// in place `i` takes `counts[i]` of them. Each machine comes back with its collectors in the order
-// of the plan.
+// in place `i` is meant to take `counts[i]` of them (shareCounts) and holds `holds[i]`. Each
+// machine comes back with its collectors in the order of the plan.
 //
 // Before monitoring starts, the first machine takes the first collectors of the plan, the next
-// machine the ones after them, and so on. Once it has started, each machine that has joined first
-// keeps the collectors that run on it: the ones saved under its name (collectorKey), if their
-// ranges are still in the plan. A re-size can move a collector along the plan, and this keeps it
-// from moving to another machine, which would start it again, or to a machine that has not joined,
-// which would stop it. If more run on a machine than it takes, it keeps the ones the plan would
-// give it by place first, then the others, each in the order of the plan, and the rest are left
-// over. Every collector that is not kept, the new and the changed ones and those left over, takes
-// the places that are left, in the order of the plan, machine by machine.
+// machine the ones after them, and so on. Once it has started, a collector that runs on a machine
+// (its key under that machine's name is in golive.collectors, collectorKey) and whose ranges are
+// still in the plan is left where it runs when that is fair: a move to another machine starts it
+// again, and a move to a machine that has not joined stops it. A re-size can shift the counts by
+// one without a collector changing, as the first machine runs the listeners, so turning flow or
+// syslog off gives it room for one more and the counts go from 3 / 5 / 4 to 4 / 4 / 4. That must
+// not move one. So once monitoring has started, a *steady* sharing is tried first:
+//   1. Each machine keeps every collector it runs whose ranges are still in the plan, up to what
+//      it holds (`holds`, the room shareCounts uses for it), not just up to its count. When it runs
+//      more than it holds, it keeps the ones the plan would give it by place first, then the
+//      others, each in the order of the plan.
+//   2. The collectors that are not kept, the new and the changed ones and those left over, go to
+//      the machines one at a time: to the one furthest below its count, a tie going to the earlier
+//      machine, and when none is below its count, to the first one with room left. The ones that
+//      fall to a machine are the next in the order of the plan, machine by machine.
+//   3. It is kept only if it is fair: every machine that has joined ends up within one collector
+//      of its count, neither more than one below it nor more than one above.
+// If it is not fair, today's sharing is used (evenSharing): a machine keeps what it runs only up to
+// its count, and the rest take the places that are left. So a machine that joins after the start
+// (it runs nothing and is meant to take several), a replacement for a failed machine, and a saved
+// state that is far from the counts all get the full share, while a small shift moves nothing. A
+// collector that was lent to another machine while its own upgraded is a collector like any
+// other: when that machine is back within one of its count the lent collector stays where it was
+// lent, so it starts no more than once. The steady sharing leaves the collectors that run exactly
+// as it places them, so the next tick shares them the same way.
 function shareOut(
   s: NetworkAgentState,
   collectors: ReadonlyArray<PlannedCollector>,
   counts: ReadonlyArray<number>,
+  holds: ReadonlyArray<number>,
 ): PlannedCollector[][] {
-  // The place of the machine each collector goes to, or -1 while it has none, and how many places
-  // each machine has left.
-  const machineAt = collectors.map(() => -1)
-  const left = [...counts]
-
-  if (s.golive.started) {
-    // The machine each collector would have if only its place in the plan counted: the first
-    // `counts[0]` collectors, then the next `counts[1]`, and so on.
-    const ends = counts.map((_count, i) => sumOf(counts.slice(0, i + 1)))
-    const homeOf = (k: number): number => ends.findIndex((end) => k < end)
-    s.machines.forEach(({ name }, i) => {
-      const running = collectors.flatMap((collector, k) =>
-        machineAt[k] === -1 && s.golive.collectors[collectorKey(collector, name)] !== undefined
-          ? [k]
-          : [],
-      )
-      const own = running.filter((k) => homeOf(k) === i)
-      const others = running.filter((k) => homeOf(k) !== i)
-      const kept = [...own, ...others].slice(0, counts[i])
-      for (const k of kept) machineAt[k] = i
-      left[i] -= kept.length
-    })
-  }
-
-  const unplaced = machineAt.flatMap((at, k) => (at === -1 ? [k] : []))
-  let next = 0
-  left.forEach((room, i) => {
-    for (const k of unplaced.slice(next, next + room)) machineAt[k] = i
-    next += room
-  })
+  const machineAt =
+    steadySharing(s, collectors, counts, holds) ?? evenSharing(s, collectors, counts)
   return counts.map((_count, i) => collectors.filter((_collector, k) => machineAt[k] === i))
+}
+
+// Today's sharing: each machine keeps the collectors that run on it up to its count only, and every
+// other collector takes the places that are left, in the order of the plan, machine by machine. The
+// place of the machine each collector goes to comes back, by the place of the collector in the
+// plan.
+function evenSharing(
+  s: NetworkAgentState,
+  collectors: ReadonlyArray<PlannedCollector>,
+  counts: ReadonlyArray<number>,
+): number[] {
+  const machineAt = keepRunning(s, collectors, counts, counts)
+  handOut(machineAt, counts.map((count, i) => count - takenBy(machineAt, i)))
+  return machineAt
 }
 
 // The size of the machine in place `i`, counting from 0: one that has joined, else a new one that
@@ -245,13 +326,14 @@ function heldAt(s: NetworkAgentState, i: number, listeners: Size): number {
 // and what fits now can start now. Whatever they cannot hold goes to the machines still needed,
 // which share it the same way. A machine takes no more than it holds, and no fewer than the
 // machines after it need it to, so that every collector gets a place. That fixes how many each
-// machine takes, from the number of collectors alone, and `shareOut` says which ones. Every machine
-// that has joined is taken to be available here: `placement` moves the collectors of the ones that
-// are not.
+// machine is meant to take, from the number of collectors alone, and `shareOut` says which ones
+// (once monitoring has started it may leave a machine one more or one fewer). Every machine that
+// has joined is taken to be available here: `placement` moves the collectors of the ones that are
+// not. `holds` is what each machine holds (heldAt), which `shareOut` needs as well.
 function shareCounts(
   s: NetworkAgentState,
   collectorCount: number,
-): { needed: number; counts: number[] } {
+): { needed: number; counts: number[]; holds: number[] } {
   const listeners = listenerSize(s.monitor)
   const joinedMachines = s.machines
 
@@ -281,14 +363,16 @@ function shareCounts(
     counts.push(count)
     placed += count
   }
-  return { needed, counts }
+  return { needed, counts, holds }
 }
 
 // How full each machine that has joined would be, as a whole percent, if the plan had
 // `collectorCount` collectors in place of the ones it has, shared out the way the plan shares them:
 // the planned load that its card would show. They come in the order the machines joined, and the
 // machines the plan still needs are not among them. How full a machine is depends only on how many
-// collectors it takes, so which ones are not worked out.
+// collectors it takes, so which ones are not worked out. It is the number each machine is meant to
+// take (shareCounts), so once monitoring has started a machine that runs one more or one fewer
+// (shareOut) has a card that differs from this by that collector.
 export function plannedLoadsWith(s: NetworkAgentState, collectorCount: number): number[] {
   const listeners = listenerSize(s.monitor)
   const { counts } = shareCounts(s, collectorCount)
@@ -297,19 +381,20 @@ export function plannedLoadsWith(s: NetworkAgentState, collectorCount: number): 
   )
 }
 
-// The plan's collectors placed on machines: how many each machine takes (shareCounts), and which
-// ones (shareOut). Each machine that has joined comes with the collectors it takes and how full
-// they make it, and the machines the plan still needs come after them.
+// The plan's collectors placed on machines: how many each machine is meant to take (shareCounts),
+// and which ones it takes (shareOut), which can be one more or one fewer once monitoring has
+// started. Each machine that has joined comes with the collectors it takes and how full they make
+// it, and the machines the plan still needs come after them.
 function buildPlacement(s: NetworkAgentState): Placement {
   const { collectors } = collectorPlan(s)
   const listeners = listenerSize(s.monitor)
   const joinedMachines = s.machines
-  const { needed, counts } = shareCounts(s, collectors.length)
+  const { needed, counts, holds } = shareCounts(s, collectors.length)
 
   const machines: MachinePlan[] = []
   const machineOf: Record<string, string | null> = {}
   let startNow = 0
-  shareOut(s, collectors, counts).forEach((mine, i) => {
+  shareOut(s, collectors, counts, holds).forEach((mine, i) => {
     const isJoined = i < joinedMachines.length
     const own = listenersAt(i, listeners)
     const name = isJoined ? joinedMachines[i].name : `Machine ${i + 1}`

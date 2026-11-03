@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useRef } from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
@@ -42,11 +43,19 @@ const HINT: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize
 // Select takes a plain array.
 const SCHEDULE_OPTIONS = [...SCHEDULE_CHOICES]
 
-// A part of the Overview: its heading, then what it shows. The headings are h2, under the page's h1.
-function Section({ title, children }: { title: string; children: ReactNode }) {
+// A part of the Overview: its heading, then what it shows. The headings are h2, under the page's h1. A
+// section given `headingRef` has a heading that can take the focus by script and is no stop on the Tab
+// key (`tabIndex={-1}`), and the ref points to it.
+function Section({ title, headingRef, children }: {
+  title: string
+  headingRef?: RefObject<HTMLHeadingElement>
+  children: ReactNode
+}) {
   return (
     <section>
-      <h2 style={SECTION_HEADING}>{title}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef === undefined ? undefined : -1} style={SECTION_HEADING}>
+        {title}
+      </h2>
       {children}
     </section>
   )
@@ -68,14 +77,15 @@ function Reminder() {
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
 // the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
 // scheduled-discovery alert and the reminder. A kind with nothing to say adds no row, so a fleet with
-// nothing to warn about shows no alerts at all.
-function Alerts() {
+// nothing to warn about shows no alerts at all. The upgrade banner hands the focus to `focusGoesTo`
+// when it goes with the focus on it.
+function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   return (
     <div>
       <RecoveryPanel />
       <ProblemList />
       <CapacityAlerts />
-      <UpgradeBanner />
+      <UpgradeBanner focusGoesTo={focusGoesTo} />
       <ScheduledAlert />
       <Reminder />
     </div>
@@ -110,15 +120,18 @@ function SchedulePicker() {
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading with
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
 // there is nothing to say), the alerts, then a section each for the machines, the collectors, the
-// listeners, the discovery schedule and, last, the saved setup.
+// listeners, the discovery schedule and, last, the saved setup. The heading of the machines takes
+// the focus when the upgrade banner goes with the focus on it, which is when the roll that the banner
+// followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
+  const machinesHeading = useRef<HTMLHeadingElement>(null)
   return (
     <div>
       <h1 style={{ margin: '0 0 8px' }}>Network Agent</h1>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}
-      <Alerts />
-      <Section title="Machines">
+      <Alerts focusGoesTo={machinesHeading} />
+      <Section title="Machines" headingRef={machinesHeading}>
         <MachinesTable />
       </Section>
       <Section title="Collectors">

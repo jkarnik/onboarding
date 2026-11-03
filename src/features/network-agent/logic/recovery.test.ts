@@ -41,6 +41,17 @@ const machinesOf = (s: NetworkAgentState, first: number, last: number): Array<st
 const statusesOf = (s: NetworkAgentState): string[] =>
   ids(1, 12).map((id) => collectorStatuses(s)[id])
 
+// How many collectors each machine runs right now, in the order the machines joined.
+const sizesOf = (s: NetworkAgentState): number[] =>
+  placement(s).machines.map(({ collectorIds }) => collectorIds.length)
+
+// Whether every machine runs within one of the number of collectors it is meant to take (its count,
+// which the sample's machines get as 3 / 5 / 4 on three machines), and the same twelve are placed.
+function expectWithinOne(after: ReadonlyArray<number>, counts: ReadonlyArray<number>): void {
+  after.forEach((size, i) => expect(Math.abs(size - counts[i])).toBeLessThanOrEqual(1))
+  expect(after.reduce((sum, n) => sum + n, 0)).toBe(counts.reduce((sum, n) => sum + n, 0))
+}
+
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
   ...s, status: 'setup', golive: { started: false, collectors: {}, baseline: null },
@@ -503,7 +514,10 @@ test('a tick with no replacement waiting changes nothing', () => {
 
 // Three machines share the collectors 3 / 5 / 4. When the second stops responding, Collector 4 finds
 // room on the third and Collectors 5 to 8 wait. Six ticks after "Replace machine" the new machine has
-// joined under the name of the old one, and the collectors are on it as they were.
+// joined under the name of the old one and has the collectors that waited for it, 5 to 8. Collector 4
+// found room on the third machine and stays there, running: that leaves the third machine one above
+// its four and the second one below its five, which is fair, so moving Collector 4 back would only
+// start it again. The machines share the collectors 3 / 4 / 5, each within one of its count.
 test('replace: six ticks later the machine is back under its name, with its collectors', () => {
   const before = threeMachines()
   const waiting = tick(replacingTwo(), REPLACE_WAIT_TICKS - 1)
@@ -523,22 +537,42 @@ test('replace: six ticks later the machine is back under its name, with its coll
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
   expect(back.machines[1]).toEqual({ ...before.machines[1], status: 'connected' })
   expect(machineRows(back).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online'])
-  expect(machinesOf(back, 1, 12)).toEqual(machinesOf(before, 1, 12))
+  // Collectors 5 to 8, which waited, are back on it. Collector 4 is still on the third machine, and
+  // the others are where they were.
+  expect(machinesOf(back, 1, 12)).toEqual([
+    ...Array(3).fill(ONE), THREE, ...Array(4).fill(TWO), ...Array(4).fill(THREE),
+  ])
+  expect(sizesOf(before)).toEqual([3, 5, 4])
+  expect(sizesOf(back)).toEqual([3, 4, 5])
+  expectWithinOne(sizesOf(back), sizesOf(before))
   expect(needsAttention(back)).toBe(false)
   expect(problems(back)).toEqual(problems(before))
   expect(restoredText(back)).toBe(RESTORED_SAMPLE)
 })
 
+// The collectors the replacement takes over are the ones that waited for it, Collectors 5 to 8, and
+// they start again on it. Collector 4 is not one of them: it found room on the third machine, stays
+// there and keeps running, with its ticks counting on, so it starts no more than once.
 test('replace: the collectors it takes over start again, and run after STARTING_TICKS ticks', () => {
   const back = backTwo()
-  const starting = [...Array(3).fill('running'), ...Array(5).fill('starting'), ...Array(4).fill('running')]
+  const starting = [...Array(4).fill('running'), ...Array(4).fill('starting'), ...Array(4).fill('running')]
 
   expect(statusesOf(back)).toEqual(starting)
   expect(statusesOf(tick(back, STARTING_TICKS - 1))).toEqual(starting)
   expect(statusesOf(tick(back, STARTING_TICKS))).toEqual(Array(12).fill('running'))
-  // Left to itself the demo ends with every collector running and nothing left to tick.
+  // Collector 4 is on the third machine and running in every one of those states, and never starting.
+  let now = back
+  for (let ticks = 0; ticks <= STARTING_TICKS; ticks++) {
+    expect(machinesOf(now, 4, 4)).toEqual([THREE])
+    expect(statusesOf(now)[3]).toBe('running')
+    now = advance(now)
+  }
+  // Left to itself the demo ends with every collector running and nothing left to tick, the second
+  // machine one below its five and the third one above its four.
   const end = settle(replacingTwo())
   expect(statusesOf(end)).toEqual(Array(12).fill('running'))
+  expect(sizesOf(end)).toEqual([3, 4, 5])
+  expectWithinOne(sizesOf(end), sizesOf(threeMachines()))
   expect(advance(end)).toBe(end)
 })
 

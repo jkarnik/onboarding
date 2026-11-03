@@ -8,6 +8,9 @@
   --green: #16a34a;
   --amber: #d97706;
   --red: #dc2626;
+  /* Red for small text on the dark surfaces. --red is 3.8:1 on --panel, below the 4.5:1 that text needs;
+     this is 6.6:1 (7.0:1 on --bg, 6.2:1 on --panel-2). --red stays for fills, where white stands on it. */
+  --red-text: #f87171;
   --blue: #3b82f6;
   --radius: 8px;
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
