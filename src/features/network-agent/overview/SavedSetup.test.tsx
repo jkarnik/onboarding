@@ -23,6 +23,7 @@ const INTRO =
 const SWITCH = 'Share with New Relic Support'
 const SWITCH_NOTE = 'Gives New Relic Support read-only access to your saved setup.'
 const NO_VERSIONS = 'No versions are saved yet.'
+const VIEW_ONLY = 'Versions are view-only.'
 
 // A profile as the editor's save gives it: the Ruckus ICX switches, customized.
 const CUSTOMIZED: CustomizedProfile = {
@@ -137,12 +138,27 @@ test('from top to bottom: what is saved, the versions, the Support switch and wh
   expect(follows(supportSwitch(), screen.getByText(SWITCH_NOTE))).toBe(true)
 })
 
+test('says under the list that the versions are view-only', () => {
+  updateState(journey)
+  render(<SavedSetup />)
+
+  const note = screen.getByText(VIEW_ONLY)
+  expect(follows(screen.getByRole('list', { name: 'Saved setup versions' }), note)).toBe(true)
+  // It stands between the list and the Support switch, and it is words, not a line of the list.
+  expect(follows(note, supportSwitch())).toBe(true)
+  expect(note.closest('li')).toBeNull()
+  expect(within(screen.getByRole('list', { name: 'Saved setup versions' })).queryByText(VIEW_ONLY))
+    .not.toBeInTheDocument()
+})
+
 test('a setup with no versions says so and shows no empty list', () => {
   updateState((s) => ({ ...s, status: 'live' }))
   render(<SavedSetup />)
 
   expect(screen.getByText(NO_VERSIONS)).toBeInTheDocument()
   expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  // The note is for the list, so with no list it has nothing to say.
+  expect(screen.queryByText(VIEW_ONLY)).not.toBeInTheDocument()
   // What is saved and the Support switch are there all the same.
   expect(screen.getByText(INTRO)).toBeInTheDocument()
   expect(supportSwitch()).toBeInTheDocument()
@@ -168,6 +184,32 @@ test('the Support switch is off until the customer turns it on, and says what it
   expect(supportSwitch()).not.toBeChecked()
   expect(screen.getByText(SWITCH_NOTE)).toBeInTheDocument()
   expect(getState().recovery.shareWithSupport).toBe(false)
+})
+
+test('the Support switch is described by the sentence under it, and its name stays its own words', () => {
+  updateState(() => running())
+  render(<SavedSetup />)
+
+  // A screen reader reads the sentence after the name, so the sentence is tied to the switch.
+  expect(supportSwitch()).toHaveAccessibleDescription(SWITCH_NOTE)
+  expect(supportSwitch()).toHaveAccessibleName(SWITCH)
+  expect(supportSwitch()).toHaveAttribute('aria-describedby', screen.getByText(SWITCH_NOTE).id)
+  expect(screen.getByText(SWITCH_NOTE).id).not.toBe('')
+})
+
+test('two saved setups on a page each point their switch at their own sentence', () => {
+  updateState(() => setShareWithSupport(running(), true))
+  render(<><SavedSetup /><SavedSetup /></>)
+
+  // Each section ties its switch to its own sentence: the ids are not shared.
+  const [first, second] = screen.getAllByRole('checkbox', { name: SWITCH })
+  const [firstNote, secondNote] = screen.getAllByText(SWITCH_NOTE)
+  expect(first).toBeChecked()
+  expect(first).toHaveAccessibleDescription(SWITCH_NOTE)
+  expect(second).toHaveAccessibleDescription(SWITCH_NOTE)
+  expect(first.getAttribute('aria-describedby')).toBe(firstNote.id)
+  expect(second.getAttribute('aria-describedby')).toBe(secondNote.id)
+  expect(firstNote.id).not.toBe(secondNote.id)
 })
 
 test('turning the Support switch on saves it, and turning it off saves that', async () => {

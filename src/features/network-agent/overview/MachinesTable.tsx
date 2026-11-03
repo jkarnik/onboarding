@@ -12,33 +12,36 @@ import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableSty
 // The Overview's table of machines (step 7): a row for each machine that has joined, in the order
 // they joined. A row says whether the machine is online, taking the new version or not responding,
 // the version it runs, how much of its CPU, memory and disk is used, the network that comes in and
-// goes out, and how many collectors run on it. The last cell is the machine's part in the upgrade: an
-// "Upgrade" button while the new version is on offer and the machine has not been queued, and a word
-// for where it is otherwise. A machine that has stopped responding (step 8) reads Offline and has
-// "Replace machine" in that cell in place of the upgrade. It reports nothing, so a dash stands
-// where its CPU, memory, disk and network would be, as in the Collectors table for a collector with
-// no polls; the collectors it runs are a real 0. The table keeps nothing of its own and works
-// nothing out. Every figure and word comes from the saved demo through the logic, so the table
-// follows a machine that joins, the collectors that move, the upgrade as it rolls from one machine
-// to the next and a machine that fails and is replaced.
+// goes out, and how many collectors run on it. The last cell, under "Action", is the machine's part
+// in the upgrade: an "Upgrade" button while the new version is on offer and the machine has not been
+// queued, and a word for where it is otherwise. A machine that has stopped responding (step 8) reads
+// Offline and has "Replace machine" in that cell in place of the upgrade. It reports nothing, so a
+// dash stands where its CPU, memory, disk and network would be, as in the Collectors table for a
+// collector with no polls; the collectors it runs are a real 0. The table keeps nothing of its own
+// and works nothing out. Every figure and word comes from the saved demo through the logic, so the
+// table follows a machine that joins, the collectors that move, the upgrade as it rolls from one
+// machine to the next and a machine that fails and is replaced.
 
 // What stands in place of the table while no machine has joined.
 const NOTHING = 'No machines yet: none has joined.'
 
 // The widths are fixed, so the columns stay where they are when a status changes from "Online" to
 // "Upgrading to 2.4.1", and they add up to 100%. Status and Network in / out have the most room,
-// because their words are the longest, and the last column has the room for the "Replace machine"
-// button, whose two words stand on one line.
+// because their words are the longest, and the last column has as much, for the "Replace machine"
+// button, whose two words stand on one line. At the table's 1,000 px minimum, 16% leaves that button
+// (about 130 px) about 10 px to spare; 15% left about 1 px, and a slightly wider font wrapped it.
+// The last column is headed Action because it holds "Upgrade" in one row and "Replace machine" in
+// another.
 const COLUMNS = [
   { name: 'Machine', width: '14%' },
-  { name: 'Status', width: '17%' },
+  { name: 'Status', width: '16%' },
   { name: 'Version', width: '8%' },
   { name: 'CPU', width: '6%' },
   { name: 'Memory', width: '8%' },
   { name: 'Disk', width: '6%' },
   { name: 'Network in / out', width: '16%' },
   { name: 'Collectors', width: '10%' },
-  { name: 'Upgrade', width: '15%' },
+  { name: 'Action', width: '16%' },
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell.

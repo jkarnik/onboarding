@@ -416,6 +416,24 @@ test('restored: after the wait the box is gone, the row is Online and the page s
   expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
 })
 
+// "Replace machine" is a button that goes when it is pressed, and its box opens above the tables, so the
+// focus goes to the box and not to the page, and the line that follows the join takes it after that.
+test('Replace machine keeps the focus: the box takes it, and so does the restored line after it', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  renderOverview()
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  expect(screen.getByText(/^Replacing nyc-netagent-02\./)).toHaveFocus()
+  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(screen.getByText('The command has a new token; the old one no longer works.')).toBeInTheDocument()
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(RESTORED)).toHaveFocus()
+})
+
 test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
   updateState(() => advance(failMachine(setReviewDeferred(offerUpgrade(running(4)), true), 'nyc-netagent-02')))
   renderOverview()

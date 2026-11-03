@@ -1,4 +1,4 @@
-import { LISTENER_IP, installCommand } from '../data/sampleData'
+import { LISTENER_IP } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { setupHistory } from './history'
 import { isMachineFailed, movedFrom, uncoveredFailures, upgradeOnJoin } from './machines'
@@ -24,7 +24,9 @@ export const REPLACE_WAIT_TICKS = 6
 
 // The join token in the install command for a replacement machine. "Replace machine" gives the same
 // command as the first install, with a new token, so this is not the token the first machine joined
-// with (JOIN_TOKEN in data/sampleData.ts). The mocks have only this one.
+// with (JOIN_TOKEN in data/sampleData.ts). The mocks have only this one. It is saved with the
+// replacement (`replacing.token`), and the box hands that token to InstallCommand, which builds both
+// the command it shows, masked, and the command it copies from it.
 export const REPLACEMENT_TOKEN = 'nrjt-acme-2b6d90e4c1f7'
 
 // The Demo's "Fail a machine": a machine stops responding. It works once monitoring has started, on
@@ -160,12 +162,6 @@ export function restoredText(s: NetworkAgentState): string | null {
     `Restored from your saved setup (version ${saved.version}, saved ${saved.when}). ` +
     'No re-discovery needed.'
   )
-}
-
-// The command to run on the new machine: the same as the first install's, with the token of the
-// replacement (REPLACEMENT_TOKEN) in place of the one the first machine joined with.
-export function replacementCommand(): string {
-  return installCommand(REPLACEMENT_TOKEN)
 }
 
 // "Share with New Relic Support": turns on, or off, read-only access for New Relic Support to the

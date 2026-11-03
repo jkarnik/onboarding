@@ -24,7 +24,7 @@ function bodyRows() {
 }
 
 // What a row says, cell by cell, as text: the machine, its status, version, CPU, memory, disk,
-// network in / out, collectors and the upgrade cell. A button in the upgrade cell reads as its label.
+// network in / out, collectors and the action cell. A button in the action cell reads as its label.
 const cellsOf = (row: HTMLElement) =>
   within(row).getAllByRole('cell').map((cell) => cell.textContent)
 
@@ -35,7 +35,7 @@ function rowOf(name: string) {
   return row
 }
 
-// One column of the table, top to bottom: 1 is Status, 2 is Version and 8 is the upgrade cell.
+// One column of the table, top to bottom: 1 is Status, 2 is Version and 8 is the action cell.
 const columnOf = (column: number) => bodyRows().map((row) => cellsOf(row)[column])
 
 // `count` ticks of the demo, with the table on the page.
@@ -54,7 +54,7 @@ test('lists the machines with their numbers, in the order they joined', () => {
   const headers = within(machinesTable()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual([
     'Machine', 'Status', 'Version', 'CPU', 'Memory', 'Disk', 'Network in / out', 'Collectors',
-    'Upgrade',
+    'Action',
   ])
   // The first machine runs the listeners too, so it holds 3 of the 12 collectors and the others 5
   // and 4. No new version is on offer, so every machine is up to date.
@@ -63,6 +63,36 @@ test('lists the machines with their numbers, in the order they joined', () => {
     [TWO, 'Online', '2.4.0', '75%', '84%', '28%', '3.4 MB/s / 0.5 MB/s', '5', 'Up to date'],
     [THREE, 'Online', '2.4.0', '60%', '68%', '26%', '2.6 MB/s / 0.4 MB/s', '4', 'Up to date'],
   ])
+})
+
+// The last column holds "Upgrade" for a machine that is online and "Replace machine" for one that has
+// stopped responding, so it is headed by what both are: an action.
+test('the last column is headed Action, and holds both Upgrade and Replace machine', () => {
+  updateState(() => failMachine(offered(), TWO))
+  render(<MachinesTable />)
+
+  const headers = within(machinesTable()).getAllByRole('columnheader')
+  expect(headers[headers.length - 1]).toHaveTextContent(/^Action$/)
+  expect(within(machinesTable()).queryByRole('columnheader', { name: 'Upgrade' })).not.toBeInTheDocument()
+  expect(within(rowOf(ONE)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+  expect(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeInTheDocument()
+})
+
+// The widths are fixed and are a share of the table, which is never narrower than 1,000 px. At that
+// width 15% left the Replace machine button (about 130 px, with its padding) about 1 px to spare in the
+// 140 px a column has after its own padding, and a slightly wider font wrapped it onto two lines.
+test('the columns add up to the whole table, and the last has room to spare for Replace machine', () => {
+  updateState(() => running())
+  render(<MachinesTable />)
+
+  const headers = within(machinesTable()).getAllByRole('columnheader')
+  const widths = headers.map((header) => header.style.width)
+  expect(widths.every((width) => /^\d+%$/.test(width))).toBe(true)
+  const shares = widths.map((width) => parseInt(width, 10))
+  expect(shares.reduce((sum, share) => sum + share, 0)).toBe(100)
+  expect(shares[shares.length - 1]).toBeGreaterThanOrEqual(16)
+  // Status is the other column that needs room: "Upgrading to 2.4.1" is about 127 px of its 140.
+  expect(shares[1]).toBeGreaterThanOrEqual(16)
 })
 
 test('says so, in place of the table, when no machine has joined', () => {
