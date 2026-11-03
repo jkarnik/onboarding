@@ -81,7 +81,7 @@ test('a failure ends the message about the last replacement, and keeps the rest'
   const s = running()
   const recovery = {
     failed: [], restored: { version: 7, machine: TWO }, shareWithSupport: true,
-    replacing: { name: TWO, token: REPLACEMENT_TOKEN, ticks: 3 },
+    replacing: { name: TWO, token: REPLACEMENT_TOKEN, ticks: 3 }, replaced: [],
   }
 
   expect(failMachine({ ...s, recovery }, THREE).recovery).toEqual({
@@ -309,6 +309,7 @@ const recovering = (): NetworkAgentState => ({
     replacing: { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 2 },
     shareWithSupport: false,
     restored: { version: 7, machine: 'nyc-netagent-02' },
+    replaced: [],
   },
 })
 
@@ -473,6 +474,7 @@ test('replace: six ticks later the machine is back under its name, with its coll
   const back = advance(waiting)
   expect(back.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: TWO },
+    replaced: [],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
   expect(back.machines[1]).toEqual({ ...before.machines[1], status: 'connected' })
@@ -567,6 +569,7 @@ test('a machine added meanwhile is named as usual, and does not end the replacem
   const back = tick(added, REPLACE_WAIT_TICKS - 2)
   expect(back.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 7, machine: TWO },
+    replaced: [],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE, FOUR])
 

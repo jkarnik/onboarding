@@ -162,6 +162,7 @@ test('connectAgentNow also joins a replacement that is waiting, at once', () => 
   expect(joined).not.toBe(waiting)
   expect(joined.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: SECOND },
+    replaced: [],
   })
   expect(joined.machines.map(({ name }) => name)).toEqual(waiting.machines.map(({ name }) => name))
   expect(joined.machines.map(({ status }) => status)).toEqual(['connected', 'connected', 'connected'])

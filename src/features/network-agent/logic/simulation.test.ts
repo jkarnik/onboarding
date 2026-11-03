@@ -271,6 +271,7 @@ test('advance settles once the replacement has joined and its collectors are run
 
   expect(end.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: FLEET[1] },
+    replaced: [],
   })
   expect(allRunning(end)).toBe(true)
   expect(placement(end).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 5, 4])

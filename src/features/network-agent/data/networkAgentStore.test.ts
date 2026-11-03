@@ -25,8 +25,9 @@ import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
-  CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, MonitorState,
-  NetworkAgentState, RecoveryState, ReviewState, SavedSelection, ScheduledState,
+  CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, HistoryState,
+  MonitorState, NetworkAgentState, RecoveryState, ReviewState, SavedSelection, SavedVersion,
+  ScheduledState,
 } from '../types'
 import {
   AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
@@ -40,7 +41,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed or being replaced, with sharing with Support off', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, and no versions in the setup history', () => {
   expect(initialState()).toEqual({
     status: 'empty',
     currentStep: 'install',
@@ -74,7 +75,8 @@ test('initialState is empty, on the install step, with every check pending, noth
     golive: { started: false, collectors: {} },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
-    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null },
+    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
+    history: { versions: [] },
   })
 })
 
@@ -182,6 +184,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
     recovery: initialState().recovery,
+    history: initialState().history,
   })
 })
 
@@ -280,8 +283,9 @@ const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
 // A save that is already valid has to come back as it went in. Between them these states hold
 // every preflight status, a machine of each status, both values of clockRechecked, step 2 both
 // empty and filled in, discovery idle, part of the way through and finished, the drafts all
-// waiting, part of the way through and all monitoring, monitoring not started and started, and an
-// upgrade not offered and one part of the way through.
+// waiting, part of the way through and all monitoring, monitoring not started and started, an
+// upgrade not offered and one part of the way through, a recovery with a machine replaced twice, and
+// a setup history that is empty and one with versions, a repeat among them.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     status: 'setup',
@@ -304,6 +308,7 @@ test('keeps valid saved state as it is', () => {
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
     recovery: initialState().recovery,
+    history: initialState().history,
   }
   const clockWarning: NetworkAgentState = {
     status: 'setup',
@@ -326,6 +331,7 @@ test('keeps valid saved state as it is', () => {
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
     recovery: initialState().recovery,
+    history: initialState().history,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -378,11 +384,23 @@ test('keeps valid saved state as it is', () => {
       replacing: { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 3 },
       shareWithSupport: true,
       restored: { version: 14, machine: 'nyc-netagent-02' },
+      replaced: ['nyc-netagent-02', 'nyc-netagent-02'],
+    },
+  }
+  const versioned: NetworkAgentState = {
+    ...recovering,
+    history: {
+      versions: [
+        { step: 'excluded', key: 'rule-1', what: 'Excluded phones by MAC vendor Polycom', today: false },
+        { step: 'replaced', key: 'nyc-netagent-02', what: 'Replaced nyc-netagent-02', today: true },
+        { step: 'replaced', key: 'nyc-netagent-02', what: 'Replaced nyc-netagent-02', today: true },
+      ],
     },
   }
 
   for (const saved of [
     midPreflight, clockWarning, rechecking, discovering, finished, live, upgrading, recovering,
+    versioned,
   ]) {
     expect(loadSaved(JSON.stringify(saved))).toEqual(saved)
   }
@@ -2086,15 +2104,19 @@ test('Reset empties it: nothing is offered and nobody is waiting, upgrading or d
 })
 
 // Recovery from a machine that stops responding (step 8): which machines have failed, the
-// replacement that is waiting to join, whether Support may read the saved setup, and the version of
-// it that the last replacement restored, with the machine it replaced. The four fields are repaired on
-// their own, and so is each name in the list and each field of the replacement.
+// replacement that is waiting to join, whether Support may read the saved setup, the version of
+// it that the last replacement restored, with the machine it replaced, and the machines replaced so
+// far. The five fields are repaired on their own, and so is each name in the lists and each field of
+// the replacement.
 const recoveryOf = (recovery: unknown) => loadSaved(JSON.stringify({ recovery })).recovery
-const NO_RECOVERY: RecoveryState = { failed: [], replacing: null, shareWithSupport: false, restored: null }
+const NO_RECOVERY: RecoveryState = {
+  failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [],
+}
 const REPLACING_02 = { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 2 }
 const RESTORED_02 = { version: 14, machine: NYC_02 }
 const RECOVERING: RecoveryState = {
   failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
+  replaced: [NYC_02, NYC_02],
 }
 
 test('a save without recovery loads at the default', () => {
@@ -2146,6 +2168,40 @@ test.each<[string, unknown[], string[]]>([
   ['a list of nothing but entries that are not names is empty', [7, '', null, [], {}, true], []],
 ])('failed: %s', (_what, failed, expected) => {
   expect(recoveryOf({ ...RECOVERING, failed }).failed).toEqual(expected)
+})
+
+// The machines replaced so far. Each entry is kept or dropped on its own, as in the list of failed
+// machines, and a value that is not a list has none replaced. Unlike that list, this one is a record
+// of what happened, oldest first, and not a set of names: a machine that was replaced twice is
+// listed twice, so a name that comes again is kept where it comes.
+test.each(['x', 5, true, null, {}])('recovery saved with replaced as %j has none replaced', (replaced) => {
+  expect(recoveryOf({ ...RECOVERING, replaced })).toEqual({ ...RECOVERING, replaced: [] })
+})
+
+test.each<[string, unknown[], string[]]>([
+  ['a machine replaced twice is listed twice', [NYC_02, NYC_02], [NYC_02, NYC_02]],
+  [
+    'names are kept in the order they were replaced, repeats and all',
+    [NYC_04, NYC_02, NYC_04, NYC_01, NYC_02, NYC_02],
+    [NYC_04, NYC_02, NYC_04, NYC_01, NYC_02, NYC_02],
+  ],
+  [
+    'entries that are not names are dropped, and the names are kept',
+    [NYC_02, 7, '', null, NYC_03, [], {}, true, NYC_02],
+    [NYC_02, NYC_03, NYC_02],
+  ],
+  ['a list of nothing but entries that are not names is empty', [7, '', null, [], {}, true], []],
+  ['an empty list stays empty', [], []],
+])('replaced: %s', (_what, replaced, expected) => {
+  expect(recoveryOf({ ...RECOVERING, replaced }).replaced).toEqual(expected)
+})
+
+test('a recovery saved before replaced existed loads with none replaced, and the rest is kept', () => {
+  const saved = {
+    failed: [NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
+  }
+
+  expect(recoveryOf(saved)).toEqual({ ...saved, replaced: [] })
 })
 
 // A replacement is the name of the failed machine it takes the place of, with a token and the ticks
@@ -2296,6 +2352,9 @@ test('a field that is missing takes its default, and the others are kept', () =>
   expect(recoveryOf({ shareWithSupport: true })).toEqual({ ...NO_RECOVERY, shareWithSupport: true })
   expect(recoveryOf({ failed: [NYC_02] })).toEqual({ ...NO_RECOVERY, failed: [NYC_02] })
   expect(recoveryOf({ restored: RESTORED_02 })).toEqual({ ...NO_RECOVERY, restored: RESTORED_02 })
+  expect(recoveryOf({ replaced: [NYC_03, NYC_03] })).toEqual({
+    ...NO_RECOVERY, replaced: [NYC_03, NYC_03],
+  })
   expect(recoveryOf({ replacing: { name: NYC_02 } })).toEqual({
     ...NO_RECOVERY, replacing: { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 0 },
   })
@@ -2320,11 +2379,15 @@ test.each<[string, unknown]>([
   ['restored as the old shape, a number', { ...RECOVERING, restored: 14 }],
   ['restored with version 0', { ...RECOVERING, restored: { ...RESTORED_02, version: 0 } }],
   ['restored with no machine', { ...RECOVERING, restored: { version: 14, machine: '' } }],
+  ['replaced as text', { ...RECOVERING, replaced: 'x' }],
+  ['replaced with names that are not names', { ...RECOVERING, replaced: [NYC_03, 7, '', NYC_03, null] }],
 ])('recovery saved with %s loads the same when it is loaded again', (_what, recovery) => {
   const first = recoveryOf(recovery)
 
   // What loads first is a whole recovery state, so the second load has something to be compared with.
-  expect(Object.keys(first).sort()).toEqual(['failed', 'replacing', 'restored', 'shareWithSupport'])
+  expect(Object.keys(first).sort()).toEqual([
+    'failed', 'replaced', 'replacing', 'restored', 'shareWithSupport',
+  ])
   expect(recoveryOf(first)).toEqual(first)
 })
 
@@ -2334,7 +2397,8 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
   const state = loadSaved(
     '{"recovery":{"extra":1,"failed":["__proto__","constructor","toString","constructor"],' +
       '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true,' +
-      '"restored":{"version":3,"machine":"hasOwnProperty","extra":1}}}',
+      '"restored":{"version":3,"machine":"hasOwnProperty","extra":1},' +
+      '"replaced":["__proto__","constructor","constructor"]}}',
   )
 
   expect(state.recovery).toEqual({
@@ -2342,6 +2406,7 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
     replacing: { name: 'valueOf', token: REPLACEMENT_TOKEN, ticks: 1 },
     shareWithSupport: true,
     restored: { version: 3, machine: 'hasOwnProperty' },
+    replaced: ['__proto__', 'constructor', 'constructor'],
   })
 })
 
@@ -2366,6 +2431,161 @@ test('Reset empties it: nothing has failed, nothing is being replaced and sharin
   resetNetworkAgent()
 
   expect(getState().recovery).toEqual(NO_RECOVERY)
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// The setup history (step 8): the versions of the saved setup, oldest first, as a log that only grows.
+// A version is the journey step that made it, the item within that step (a rule's id, a profile's id,
+// a machine's name, or the step's own id), its text, and whether it was saved today. Each version is
+// repaired on its own, so one that is damaged is dropped and the others are kept.
+const historyOf = (history: unknown) => loadSaved(JSON.stringify({ history })).history
+const NO_HISTORY: HistoryState = { versions: [] }
+const EXCLUDED_1: SavedVersion = {
+  step: 'excluded', key: 'rule-1', what: 'Excluded phones by MAC vendor Polycom', today: false,
+}
+const CUSTOMIZED_RUCKUS: SavedVersion = {
+  step: 'customized', key: 'ruckus-icx', what: 'Customized the Ruckus ICX profile', today: false,
+}
+const REPLACED_02: SavedVersion = { step: 'replaced', key: NYC_02, what: `Replaced ${NYC_02}`, today: true }
+const VERSIONS: SavedVersion[] = [EXCLUDED_1, CUSTOMIZED_RUCKUS, REPLACED_02, REPLACED_02]
+
+test('a save without a history loads with no versions', () => {
+  const state = loadSaved('{"status":"setup"}')
+
+  expect(state.status).toBe('setup')
+  expect(state.history).toEqual(NO_HISTORY)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads history saved as %s with no versions', (value) => {
+  const state = loadSaved(`{"status":"setup","history":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.history).toEqual(NO_HISTORY)
+})
+
+test('a save with versions keeps them as saved, in the order saved, with the repeat', () => {
+  expect(historyOf({ versions: VERSIONS })).toEqual({ versions: VERSIONS })
+})
+
+test.each(['x', 5, true, null, {}])('history saved with versions as %j has no versions', (versions) => {
+  expect(historyOf({ versions })).toEqual(NO_HISTORY)
+})
+
+// A version is kept when it is an object whose step, key and what are text that is not empty. Any
+// other entry is dropped, and the good ones beside it stay, in their order.
+test.each<[string, unknown]>([
+  ['text', 'x'],
+  ['a number', 7],
+  ['true', true],
+  ['null', null],
+  ['a list', [EXCLUDED_1.step, EXCLUDED_1.key, EXCLUDED_1.what]],
+  ['an empty object', {}],
+  ['an object with an empty what', { ...EXCLUDED_1, what: '' }],
+  ['an object with no what', { step: EXCLUDED_1.step, key: EXCLUDED_1.key, today: false }],
+  ['an object with a what that is a list', { ...EXCLUDED_1, what: [EXCLUDED_1.what] }],
+  ['an object with an empty key', { ...EXCLUDED_1, key: '' }],
+  ['an object with no key', { step: EXCLUDED_1.step, what: EXCLUDED_1.what, today: false }],
+  ['an object with a key that is null', { ...EXCLUDED_1, key: null }],
+  ['an object with an empty step', { ...EXCLUDED_1, step: '' }],
+  ['an object with no step', { key: EXCLUDED_1.key, what: EXCLUDED_1.what, today: false }],
+  ['an object with a step that is a number', { ...EXCLUDED_1, step: 3 }],
+])('a version saved as %s is dropped, and the others are kept', (_what, damaged) => {
+  const versions = [CUSTOMIZED_RUCKUS, damaged, REPLACED_02]
+
+  expect(historyOf({ versions })).toEqual({ versions: [CUSTOMIZED_RUCKUS, REPLACED_02] })
+})
+
+test('a list of nothing but versions that are damaged has no versions', () => {
+  const versions = ['x', 7, null, {}, [], { ...EXCLUDED_1, what: '' }, { ...EXCLUDED_1, key: 4 }]
+
+  expect(historyOf({ versions })).toEqual(NO_HISTORY)
+})
+
+// Whether a version was saved today is true or false, and false when the save holds anything else,
+// or nothing. The version is kept either way, because it was saved, whatever the save says of when.
+test.each([true, false])('keeps a version saved with today as %j', (today) => {
+  expect(historyOf({ versions: [{ ...REPLACED_02, today }] })).toEqual({
+    versions: [{ ...REPLACED_02, today }],
+  })
+})
+
+test.each(['yes', 'true', 1, 0, null, [], {}])(
+  'a version saved with today as %j is kept, as not today',
+  (today) => {
+    expect(historyOf({ versions: [{ ...REPLACED_02, today }] })).toEqual({
+      versions: [{ ...REPLACED_02, today: false }],
+    })
+  },
+)
+
+test('a version saved without today is kept, as not today', () => {
+  const { step, key, what } = REPLACED_02
+
+  expect(historyOf({ versions: [{ step, key, what }] })).toEqual({
+    versions: [{ ...REPLACED_02, today: false }],
+  })
+})
+
+// The log only grows, so the order the versions were saved in is the order they load in. A version
+// the same as an earlier one is a version of its own, because the same change can be saved twice, so
+// no repeat is dropped.
+test('versions load in the order saved, and a repeat is kept where it comes', () => {
+  const versions = [REPLACED_02, EXCLUDED_1, REPLACED_02, REPLACED_02, CUSTOMIZED_RUCKUS, EXCLUDED_1]
+
+  expect(historyOf({ versions }).versions).toEqual(versions)
+  expect(historyOf({ versions }).versions).toHaveLength(6)
+})
+
+test('keeps only the fields that are known, and a step like __proto__ is just a step', () => {
+  // Written as text, because an object literal would take "__proto__" for its parent.
+  const state = loadSaved(
+    '{"history":{"extra":1,"versions":[{"step":"__proto__","key":"constructor","what":"toString",' +
+      '"today":true,"extra":1}]}}',
+  )
+
+  expect(state.history).toEqual({
+    versions: [{ step: '__proto__', key: 'constructor', what: 'toString', today: true }],
+  })
+})
+
+// What loads is valid, so loading it again changes nothing.
+test.each<[string, unknown]>([
+  ['versions as text', { versions: 'x' }],
+  [
+    'versions that are damaged among good ones',
+    { versions: [EXCLUDED_1, 7, { ...REPLACED_02, what: '' }, REPLACED_02] },
+  ],
+  ['a version with today as text', { versions: [{ ...REPLACED_02, today: 'yes' }] }],
+  ['a version with a field that is not known', { versions: [{ ...EXCLUDED_1, extra: 1 }] }],
+])('history saved with %s loads the same when it is loaded again', (_what, history) => {
+  const first = historyOf(history)
+
+  // What loads first is a whole history, so the second load has something to be compared with.
+  expect(Object.keys(first)).toEqual(['versions'])
+  expect(historyOf(first)).toEqual(first)
+})
+
+test('keeps the history through a reload', () => {
+  updateState((s) => ({ ...s, history: { versions: VERSIONS } }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.history).toEqual({ versions: VERSIONS })
+  expect(reloaded).toEqual(saved)
+})
+
+test('Reset empties it: the log has no versions and nothing is saved', () => {
+  updateState((s) => ({ ...s, history: { versions: VERSIONS } }))
+  expect(getState().history.versions).toHaveLength(4)
+
+  resetNetworkAgent()
+
+  expect(getState().history).toEqual(NO_HISTORY)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
 })
 

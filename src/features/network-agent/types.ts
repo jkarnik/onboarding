@@ -240,13 +240,33 @@ export interface UpgradeState {
 // setup. It is off until the customer turns it on. `restored` is the last replacement that joined: the
 // `version` of the saved setup it was restored from, a whole number from 1 up, and the `machine` it
 // replaced, named as in `machines`. It is null before any replacement, and again from the next failure,
-// because the message about it lasts until then. A name that is not a joined machine is not removed
-// from the save, and the logic ignores it.
+// because the message about it lasts until then. `replaced` holds the machines replaced so far, oldest
+// first, a name for each time its machine was replaced, so a machine replaced twice is listed twice.
+// A name that is not a joined machine is not removed from the save, and the logic ignores it.
 export interface RecoveryState {
   failed: string[]
   replacing: { name: string; token: string; ticks: number } | null
   shareWithSupport: boolean
   restored: { version: number; machine: string } | null
+  replaced: string[]
+}
+
+// One version of the saved setup, as the history keeps it. `step` is the step of the journey that
+// made it (`excluded`, for example), and `key` is the item within that step: a rule's id, a profile's
+// id, a machine's name, or the step's own id when the step has one item. `what` is the text of the
+// version, and `today` is whether it was saved today.
+export interface SavedVersion {
+  step: string
+  key: string
+  what: string
+  today: boolean
+}
+
+// What is saved about the setup history, and nothing else about it: the versions of the saved setup,
+// oldest first. Versions are only ever added, so one keeps its place and its text for good, and a
+// Reset empties the list with the rest of the state.
+export interface HistoryState {
+  versions: SavedVersion[]
 }
 
 export interface NetworkAgentState {
@@ -263,4 +283,5 @@ export interface NetworkAgentState {
   upgrade: UpgradeState
   scheduled: ScheduledState
   recovery: RecoveryState
+  history: HistoryState
 }

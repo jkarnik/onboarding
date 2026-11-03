@@ -3,9 +3,9 @@ import type { RecoveryState } from '../types'
 import { booleanOr, isName, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
 
 // The recovery part of the saved state: the machines that have failed, the replacement that is
-// waiting to join, whether New Relic Support may read the saved setup, and the last replacement that
-// joined (the version it was restored from and the machine it replaced). The rules every normalizer
-// follows are in normalize.ts.
+// waiting to join, whether New Relic Support may read the saved setup, the last replacement that
+// joined (the version it was restored from and the machine it replaced), and the machines replaced so
+// far. The rules every normalizer follows are in normalize.ts.
 
 // The replacement a saved value stands for, or null when it is none. A replacement is the failed
 // machine it takes the place of, so a value that is not an object, or whose name is not a name, is
@@ -39,7 +39,15 @@ function normalizeRestored(saved: unknown): RecoveryState['restored'] {
   return version === null ? null : { version, machine: saved.machine }
 }
 
-// The four fields are repaired on their own, so a field that is damaged does not cost the good ones
+// The machines replaced so far, oldest first. Each entry is checked on its own, so one that is not a
+// name is left out and the others are kept, in their order. Unlike the failed machines, a name that is
+// listed twice is kept twice: a machine that was replaced twice is two replacements, and the list is
+// a record of them and not a set of names. What was saved is none replaced when it is not a list.
+function normalizeReplaced(saved: unknown): string[] {
+  return Array.isArray(saved) ? saved.filter(isName) : []
+}
+
+// The five fields are repaired on their own, so a field that is damaged does not cost the good ones
 // beside it, and what comes back is valid and loads again as it is. None of them depends on another:
 // whether the machine a replacement is for is listed as failed, or is a joined machine at all, is for
 // the logic to ask, which skips a name it does not know. A field that is not part of the state is
@@ -51,5 +59,6 @@ export function normalizeRecovery(saved: unknown, initial: RecoveryState): Recov
     replacing: normalizeReplacing(saved.replacing),
     shareWithSupport: booleanOr(saved.shareWithSupport, initial.shareWithSupport),
     restored: normalizeRestored(saved.restored),
+    replaced: normalizeReplaced(saved.replaced),
   }
 }
