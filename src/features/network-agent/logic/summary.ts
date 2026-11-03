@@ -52,8 +52,9 @@ function statusOf(s: NetworkAgentState): AgentIntegrationStatus | null {
 
 // The devices being monitored: those on SNMP and those on Ping only. A device that a rule excludes
 // or the customer ignores is found but not monitored, so it is in neither count, and Delete does not
-// claim to stop monitoring it. While discovery runs, only the devices found so far are counted.
-function monitoredDevices(s: NetworkAgentState): number {
+// claim to stop monitoring it. While discovery runs, only the devices found so far are counted. The
+// setup summary says the same number (setupSummary.ts), so the two cannot differ.
+export function monitoredDevices(s: NetworkAgentState): number {
   const { snmp, ping } = deviceCounts(s)
   return snmp + ping
 }
