@@ -54,10 +54,19 @@ export interface DiscoverySnapshot {
 // and the tick count each time they are shown. `idle` is before Start discovery, with no snapshot
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
+//
+// `extraScan` is the scan of the ranges and addresses the customer added to step 2 after monitoring
+// started (logic/discovery.ts, "Live editing of step 2"): the first discovery is not run again, and
+// only these are scanned. `ranges` are the lines to scan, each one range or address as step 2 reads
+// it. `ticks` counts the ticks of that scan, from 0 up to EXTRA_SCAN_TICKS, where it stays: the
+// devices inside the ranges are found when it gets there, and the result is kept until the next change
+// is saved. It is null when no such scan has been made, and always null while the discovery is not
+// done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number
   snapshot: DiscoverySnapshot | null
+  extraScan: { ranges: string[]; ticks: number } | null
 }
 
 // How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it
@@ -204,9 +213,15 @@ export interface ScheduledState {
 // (logic/golive.ts), where it stays. A collector that moves to another machine or changes its ranges
 // has another key, so it starts again, and the entry of a key that no collector has is dropped.
 // Nothing has started before the start, so `collectors` is empty until `started` is true.
+//
+// `baseline` is the discovery's snapshot as it was when monitoring started: the step 2 answers the
+// setup went live with. What the customer changes in step 2 afterwards moves the snapshot on, and the
+// baseline stays, so the setup history can tell what has changed since the start. It is null before the
+// start, and in a save made before it was kept.
 export interface GoLiveState {
   started: boolean
   collectors: Record<string, number>
+  baseline: DiscoverySnapshot | null
 }
 
 // How far the rolling upgrade of the machines has come, and nothing else about it is saved: the

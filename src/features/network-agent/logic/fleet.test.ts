@@ -113,7 +113,7 @@ test('collector rows: the last poll is a few seconds ago, differently for each c
 test('before monitoring starts there is nothing to show', () => {
   // Discovery is over and three machines have joined, but Start monitoring has not been pressed.
   const waiting: NetworkAgentState = {
-    ...running(), status: 'setup', golive: { started: false, collectors: {} },
+    ...running(), status: 'setup', golive: { started: false, collectors: {}, baseline: null },
   }
   expect(machineRows(waiting)).toEqual([])
   expect(collectorRows(waiting)).toEqual([])

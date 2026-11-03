@@ -3,12 +3,12 @@ import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
-import { skipDiscovery, startDiscovery } from './discovery'
+import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { collectorKey } from './collectorKeys'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
 import { addMachine, placement } from './machines'
-import { fillSampleMonitor } from './monitor'
+import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
@@ -220,4 +220,20 @@ test('the upgrade ticks last: collectors that move are saved on the tick after i
   const next = advance(over)
   const ticksOnFirst = keysOn(next, 'nyc-netagent-01').map((key) => next.golive.collectors[key])
   expect(ticksOnFirst).toEqual([1, 1, 1])
+})
+
+test('advance ticks the scan of added ranges along with everything else that ticks', () => {
+  // The sample live with every collector running, and a range with no device in it added to step 2.
+  const running = runningSample()
+  const s = applyLiveMonitor(setTargetsText(running, `${running.monitor.targetsText}\n10.20.0.0/16`))
+  expect(s.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 0 })
+
+  // One tick of the chain is a tick of the scan too.
+  expect(advance(s).discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 1 })
+  const over = tick(s, EXTRA_SCAN_TICKS)
+  expect(over.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: EXTRA_SCAN_TICKS })
+  // It found nothing, so every collector went on as it was, and the next tick has nothing to do.
+  expect(over.golive.collectors).toEqual(running.golive.collectors)
+  expect(allRunning(over)).toBe(true)
+  expect(advance(over)).toBe(over)
 })

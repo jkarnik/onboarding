@@ -82,12 +82,15 @@ export function canStartMonitoring(s: NetworkAgentState): boolean {
 
 // Starts monitoring: the setup is finished (`status` is live), and every collector that has a
 // machine starts, at no ticks. The ones still waiting for a machine start on their own when one
-// takes them. If monitoring cannot be started, the same state comes back.
+// takes them. The step 2 answers it starts with, the discovery's snapshot, are kept as the baseline
+// that later changes to step 2 are compared with. If monitoring cannot be started, the same state
+// comes back.
 export function startMonitoring(s: NetworkAgentState): NetworkAgentState {
   if (!canStartMonitoring(s)) return s
   const collectors: Record<string, number> = {}
   for (const key of placedKeys(s)) collectors[key] = 0
-  return { ...s, status: 'live', golive: { started: true, collectors } }
+  const golive = { started: true, collectors, baseline: s.discovery.snapshot }
+  return { ...s, status: 'live', golive }
 }
 
 // One tick of the collectors once monitoring has started. Every collector that has a machine is

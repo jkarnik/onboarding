@@ -69,6 +69,7 @@ const startedWith = (s: NetworkAgentState, keys: ReadonlyArray<string>): Network
   golive: {
     started: true,
     collectors: Object.fromEntries(keys.map((key) => [key, STARTING_TICKS])),
+    baseline: null,
   },
 })
 
@@ -357,7 +358,7 @@ test('what is saved counts only once monitoring has started', () => {
   const saved = keysOn(three, 'nyc-netagent-01', 12, 12)
   const notStarted = {
     ...three,
-    golive: { started: false, collectors: { [saved[0]]: STARTING_TICKS } },
+    golive: { started: false, collectors: { [saved[0]]: STARTING_TICKS }, baseline: null },
   }
   expect(holdings(placement(notStarted))).toEqual(holdings(placement(three)))
 

@@ -222,6 +222,7 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       flow: true,
       syslog: true,
     },
+    extraScan: null,
   }
   expect(getState().discovery).toEqual(expected)
   expect(atContinue).toEqual([expected])
@@ -234,6 +235,6 @@ test('a blocked Start discovery starts nothing', async () => {
 
   await user.click(startButton()) // disabled, so nothing happens
 
-  expect(getState().discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null })
+  expect(getState().discovery).toEqual({ status: 'idle', ticks: 0, snapshot: null, extraScan: null })
   expect(onContinue).not.toHaveBeenCalled()
 })
