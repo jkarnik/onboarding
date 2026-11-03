@@ -13,6 +13,7 @@ import { CollectorsTable } from './CollectorsTable'
 import { Listeners } from './Listeners'
 import { MachinesTable } from './MachinesTable'
 import { ProblemList } from './ProblemList'
+import { RecoveryPanel } from './RecoveryPanel'
 import { ScheduledAlert } from './ScheduledAlert'
 import { UpgradeBanner } from './UpgradeBanner'
 
@@ -63,12 +64,14 @@ function Reminder() {
   )
 }
 
-// The alerts, one bordered row (AlertRow) each, in this order: the problems, the capacity alerts, the
-// upgrade banner, the scheduled-discovery alert and the reminder. A kind with nothing to say adds no
-// row, so a fleet with nothing to warn about shows no alerts at all.
+// The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
+// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
+// scheduled-discovery alert and the reminder. A kind with nothing to say adds no row, so a fleet with
+// nothing to warn about shows no alerts at all.
 function Alerts() {
   return (
     <div>
+      <RecoveryPanel />
       <ProblemList />
       <CapacityAlerts />
       <UpgradeBanner />

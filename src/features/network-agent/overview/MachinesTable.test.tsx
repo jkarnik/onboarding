@@ -3,6 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { addMachine } from '../logic/machines'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from '../logic/upgrade'
@@ -162,4 +163,86 @@ test('a machine that is being upgraded shows 0 collectors, not an empty cell', (
   render(<MachinesTable />)
 
   expect(cellsOf(rowOf(ONE))[7]).toBe('0')
+})
+
+// A machine that stopped responding (step 8): one tick after it fails, which drops the collectors saved
+// under its name, as a tick does in the app. In the presenter's three machines the second has no room
+// to spare on the others, so its row reads Offline and some of its collectors wait.
+const failedTwo = (s = running()) => advance(failMachine(s, TWO))
+
+test('offline: a machine that stopped responding reads Offline, with Replace machine in place of Upgrade', () => {
+  updateState(() => failedTwo(offered()))
+  render(<MachinesTable />)
+
+  // It reports nothing, so its numbers are 0, and it runs no collector.
+  expect(cellsOf(rowOf(TWO))).toEqual([
+    TWO, 'Offline', '2.4.0', '0%', '0%', '0%', '0.0 MB/s / 0.0 MB/s', '0', 'Replace machine',
+  ])
+  expect(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
+  expect(within(rowOf(TWO)).queryByRole('button', { name: 'Upgrade' })).not.toBeInTheDocument()
+  // The other two are as they were: online, with the Upgrade that is on offer, and nothing to replace.
+  expect(columnOf(1)).toEqual(['Online', 'Offline', 'Online'])
+  for (const name of [ONE, THREE]) {
+    expect(within(rowOf(name)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+    expect(within(rowOf(name)).queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
+  }
+})
+
+test('offline: only the machine that stopped responding has Replace machine, and its status is red', () => {
+  updateState(() => failedTwo())
+  render(<MachinesTable />)
+
+  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  expect(within(rowOf(TWO)).getByText('Offline')).toHaveStyle({ color: 'var(--red)' })
+  expect(within(rowOf(ONE)).getByText('Online')).toHaveStyle({ color: 'var(--green)' })
+})
+
+test('Replace machine asks for a new machine: the row says Replacing and offers no button', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo())
+  render(<MachinesTable />)
+
+  await user.click(within(rowOf(TWO)).getByRole('button', { name: 'Replace machine' }))
+
+  expect(getState().recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
+  // The old machine stays down until the new one joins.
+  expect(cellsOf(rowOf(TWO))[1]).toBe('Offline')
+  expect(cellsOf(rowOf(TWO))[8]).toBe('Replacing…')
+  expect(within(rowOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+})
+
+test('with a replacement on its way, the Replace machine of another offline machine is off until it joins', async () => {
+  const user = userEvent.setup()
+  updateState(() => advance(failMachine(failMachine(running(4), THREE), TWO)))
+  render(<MachinesTable />)
+  const replaceOf = (name: string) =>
+    within(rowOf(name)).getByRole('button', { name: 'Replace machine' })
+  expect(replaceOf(TWO)).toBeEnabled()
+  expect(replaceOf(THREE)).toBeEnabled()
+
+  await user.click(replaceOf(TWO))
+
+  // The saved setup holds one replacement, so the other waits for its turn, and pressing it does nothing.
+  expect(replaceOf(THREE)).toBeDisabled()
+  await user.click(replaceOf(THREE))
+  expect(getState().recovery.replacing).toMatchObject({ name: TWO })
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(replaceOf(THREE)).toBeEnabled()
+  expect(columnOf(1)).toEqual(['Online', 'Online', 'Offline', 'Online'])
+})
+
+test('restored: the new machine joins under the same name, Online and with its collectors back', () => {
+  updateState(() => startReplacement(failedTwo(offered()), TWO))
+  render(<MachinesTable />)
+  expect(cellsOf(rowOf(TWO))[1]).toBe('Offline')
+
+  tick(REPLACE_WAIT_TICKS)
+
+  // The same collectors as before the failure: 5 of the 12. The new version is still on offer to it.
+  expect(columnOf(1)).toEqual(['Online', 'Online', 'Online'])
+  expect(cellsOf(rowOf(TWO))[7]).toBe('5')
+  expect(within(rowOf(TWO)).getByRole('button', { name: 'Upgrade' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
 })

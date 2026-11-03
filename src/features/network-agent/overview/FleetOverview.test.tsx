@@ -3,9 +3,11 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
+import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { setReviewDeferred } from '../logic/devices'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
 import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running } from '../logic/testStates'
@@ -362,4 +364,65 @@ test('a fleet with room to spare and no discovery waiting shows neither alert', 
   expect(screen.queryByText(/planned load/)).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
+})
+
+// A machine that stopped responding (step 8), one tick after it fails, which drops the collectors saved
+// under its name, as a tick does in the app. In the presenter's three machines the second has no room
+// to spare on the others, and in four the others have room for its collectors.
+const failedTwo = (machines: number) => advance(failMachine(running(machines), 'nyc-netagent-02'))
+
+const WAITING = 'Waiting for the new machine…'
+const RESTORED =
+  'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
+
+test('offline: the row reads Offline, and Replace machine opens the box with the command', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  const { container } = renderOverview()
+
+  expect(machineRowsShown().map(([name, status]) => `${name}: ${status}`)).toEqual([
+    'nyc-netagent-01: Online', 'nyc-netagent-02: Offline', 'nyc-netagent-03: Online',
+  ])
+  // No room on the others, so there is no banner, and the problems say how many collectors wait.
+  expect(screen.getByText('nyc-netagent-02 is offline; 4 collectors are waiting.')).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+  expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.getByText(WAITING)).toBeInTheDocument()
+  expect(screen.getByText(/Nothing needs re-entering\.$/)).toBeInTheDocument()
+})
+
+test('restored: after the wait the box is gone, the row is Online and the page says where it was restored from', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  renderOverview()
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+  expect(machineRowsShown().map(([, status]) => status)).toEqual(['Online', 'Online', 'Online'])
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
+  // The collectors are back, so none waits any more.
+  expect(screen.queryByText(/is offline/)).not.toBeInTheDocument()
+  expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
+})
+
+test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
+  updateState(() => advance(failMachine(setReviewDeferred(offerUpgrade(running(4)), true), 'nyc-netagent-02')))
+  renderOverview()
+
+  const banner = screen.getByRole('status')
+  expect(banner).toHaveTextContent('nyc-netagent-02 stopped responding. Its 3 collectors moved to')
+  expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
+  expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
+  expect(follows(banner, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(banner, screen.getByText(REMINDER))).toBe(true)
+  expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })

@@ -2,40 +2,44 @@ import { Button } from '../../../components/ui/Button'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { machineRows } from '../logic/fleet'
-import type { MachineRow } from '../logic/fleet'
+import type { MachineRow, MachineStatus } from '../logic/fleet'
+import { startReplacement } from '../logic/recovery'
 import { machineUpgradeStatus, upgradeMachine } from '../logic/upgrade'
 import type { MachineUpgradeStatus } from '../logic/upgrade'
 import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of machines (step 7): a row for each machine that has joined, in the order
-// they joined. A row says whether the machine is online or taking the new version, the version it
-// runs, how much of its CPU, memory and disk is used, the network that comes in and goes out, and how
-// many collectors run on it. The last cell is the machine's part in the upgrade: an "Upgrade" button
-// while the new version is on offer and the machine has not been queued, and a word for where it is
-// otherwise. The table keeps nothing of its own and works nothing out. Every figure and word comes
-// from the saved demo through the logic, so the table follows a machine that joins, the collectors
-// that move and the upgrade as it rolls from one machine to the next.
+// they joined. A row says whether the machine is online, taking the new version or not responding,
+// the version it runs, how much of its CPU, memory and disk is used, the network that comes in and
+// goes out, and how many collectors run on it. The last cell is the machine's part in the upgrade: an
+// "Upgrade" button while the new version is on offer and the machine has not been queued, and a word
+// for where it is otherwise. A machine that has stopped responding (step 8) reads Offline and has
+// "Replace machine" in that cell in place of the upgrade. The table keeps nothing of its own and
+// works nothing out. Every figure and word comes from the saved demo through the logic, so the table
+// follows a machine that joins, the collectors that move, the upgrade as it rolls from one machine
+// to the next and a machine that fails and is replaced.
 
 // What stands in place of the table while no machine has joined.
 const NOTHING = 'No machines yet: none has joined.'
 
 // The widths are fixed, so the columns stay where they are when a status changes from "Online" to
 // "Upgrading to 2.4.1", and they add up to 100%. Status and Network in / out have the most room,
-// because their words are the longest.
+// because their words are the longest, and the last column has the room for the "Replace machine"
+// button, whose two words stand on one line.
 const COLUMNS = [
-  { name: 'Machine', width: '15%' },
+  { name: 'Machine', width: '14%' },
   { name: 'Status', width: '17%' },
   { name: 'Version', width: '8%' },
-  { name: 'CPU', width: '7%' },
+  { name: 'CPU', width: '6%' },
   { name: 'Memory', width: '8%' },
-  { name: 'Disk', width: '7%' },
-  { name: 'Network in / out', width: '17%' },
+  { name: 'Disk', width: '6%' },
+  { name: 'Network in / out', width: '16%' },
   { name: 'Collectors', width: '10%' },
-  { name: 'Upgrade', width: '11%' },
+  { name: 'Upgrade', width: '15%' },
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell.
-const TABLE_MIN_WIDTH = 960
+const TABLE_MIN_WIDTH = 1000
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
@@ -62,16 +66,46 @@ function UpgradeCell({ name, status }: { name: string; status: MachineUpgradeSta
   return <span style={MUTED}>{UPGRADE_WORDS[status]}</span>
 }
 
-// One machine: a cell for each column. The status is a pill: the green one while the machine is
-// online, and the quiet one, with its own words, while it takes the new version.
+// What a "Replace machine" that is off says when it is hovered: the saved setup holds one replacement
+// at a time, so the others have to wait for the new machine to join.
+const ONE_AT_A_TIME = 'One machine is replaced at a time.'
+
+// The last cell of the row of a machine that has stopped responding, in place of the upgrade: the
+// "Replace machine" button, which asks for a new machine to take its place. While a replacement is on
+// its way the machine it is for says so in the quiet grey, and the button of any other machine that
+// has stopped responding is off until the new machine has joined.
+function ReplaceCell({ name, replacing }: { name: string; replacing: string | null }) {
+  if (replacing === name) return <span style={MUTED}>Replacing…</span>
+  const waitsForAnother = replacing !== null
+  return (
+    <Button
+      variant="ghost"
+      disabled={waitsForAnother}
+      title={waitsForAnother ? ONE_AT_A_TIME : undefined}
+      onClick={() => updateState((s) => startReplacement(s, name))}
+    >
+      Replace machine
+    </Button>
+  )
+}
+
+// The pill of a status: the green one while the machine is online, the red one while it has stopped
+// responding, and the quiet one, with its own words, while it takes the new version.
+function pillOf(status: MachineStatus): 'connected' | 'error' | 'syncing' {
+  if (status === 'Online') return 'connected'
+  return status === 'Offline' ? 'error' : 'syncing'
+}
+
+// One machine: a cell for each column. The status is a pill (pillOf). The last cell is the upgrade, or
+// "Replace machine" for a machine that has stopped responding, which can't be upgraded.
 function BodyRow({
-  row, upgrade,
-}: { row: Readonly<MachineRow>; upgrade: MachineUpgradeStatus }) {
+  row, upgrade, replacing,
+}: { row: Readonly<MachineRow>; upgrade: MachineUpgradeStatus; replacing: string | null }) {
   return (
     <tr>
       <td style={CELL_MIDDLE}>{row.name}</td>
       <td style={CELL_MIDDLE}>
-        <StatusPill status={row.status === 'Online' ? 'connected' : 'syncing'} label={row.status} />
+        <StatusPill status={pillOf(row.status)} label={row.status} />
       </td>
       <td style={CELL_MIDDLE}>{row.version}</td>
       <td style={CELL_MIDDLE}>{`${row.cpu}%`}</td>
@@ -80,7 +114,9 @@ function BodyRow({
       <td style={CELL_MIDDLE}>{`${row.networkIn} / ${row.networkOut}`}</td>
       <td style={CELL_MIDDLE}>{row.collectors}</td>
       <td style={CELL_MIDDLE}>
-        <UpgradeCell name={row.name} status={upgrade} />
+        {row.status === 'Offline'
+          ? <ReplaceCell name={row.name} replacing={replacing} />
+          : <UpgradeCell name={row.name} status={upgrade} />}
       </td>
     </tr>
   )
@@ -102,6 +138,7 @@ function HeaderRow() {
 export function MachinesTable() {
   const state = useNetworkAgent()
   const rows = machineRows(state)
+  const replacing = state.recovery.replacing?.name ?? null
 
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
@@ -113,7 +150,12 @@ export function MachinesTable() {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <BodyRow key={row.name} row={row} upgrade={machineUpgradeStatus(state, row.name)} />
+            <BodyRow
+              key={row.name}
+              row={row}
+              upgrade={machineUpgradeStatus(state, row.name)}
+              replacing={replacing}
+            />
           ))}
         </tbody>
       </table>
