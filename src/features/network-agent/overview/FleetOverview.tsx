@@ -14,6 +14,7 @@ import { Listeners } from './Listeners'
 import { MachinesTable } from './MachinesTable'
 import { ProblemList } from './ProblemList'
 import { RecoveryPanel } from './RecoveryPanel'
+import { SavedSetup } from './SavedSetup'
 import { ScheduledAlert } from './ScheduledAlert'
 import { UpgradeBanner } from './UpgradeBanner'
 
@@ -109,7 +110,7 @@ function SchedulePicker() {
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading with
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
 // there is nothing to say), the alerts, then a section each for the machines, the collectors, the
-// listeners and, last, the discovery schedule.
+// listeners, the discovery schedule and, last, the saved setup.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   return (
@@ -128,6 +129,9 @@ export function FleetOverview() {
       </Section>
       <Section title="Discovery schedule">
         <SchedulePicker />
+      </Section>
+      <Section title="Saved setup">
+        <SavedSetup />
       </Section>
     </div>
   )

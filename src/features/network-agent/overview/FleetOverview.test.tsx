@@ -257,12 +257,14 @@ test('the listeners are a section of their own, with a figure for each one that 
   expect(within(section).getByText('Syslog · 240 messages/s')).toBeInTheDocument()
 })
 
-test('the sections come in order: machines, collectors, listeners, then the schedule', () => {
+test('the sections come in order: machines, collectors, listeners, the schedule, then the saved setup', () => {
   updateState(() => running())
   renderOverview()
 
   const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-  expect(headings).toEqual(['Machines', 'Collectors', 'Listeners', 'Discovery schedule'])
+  expect(headings).toEqual([
+    'Machines', 'Collectors', 'Listeners', 'Discovery schedule', 'Saved setup',
+  ])
 })
 
 // True when `later` comes after `earlier` on the page.
@@ -425,4 +427,66 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
   expect(follows(banner, screen.getByText(UPGRADE_BANNER))).toBe(true)
   expect(follows(banner, screen.getByText(REMINDER))).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+const SAVED_INTRO =
+  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
+  'exclusion rules, profiles, the deployment plan and the discovery schedule.'
+
+// The saved setup's section, found by its heading, and the versions it lists as their text.
+const savedSetup = () =>
+  screen.getByRole('heading', { level: 2, name: 'Saved setup' }).closest('section') as HTMLElement
+const savedVersions = () =>
+  within(within(savedSetup()).getByRole('list', { name: 'Saved setup versions' }))
+    .getAllByRole('listitem')
+    .map((line) => line.textContent)
+const supportSwitch = () =>
+  within(savedSetup()).getByRole('checkbox', { name: 'Share with New Relic Support' })
+
+test('the saved setup is the last section: what is saved, the versions newest first, the Support switch', () => {
+  updateState(() => running())
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Saved setup' })
+  expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' }), heading)).toBe(true)
+  expect(within(savedSetup()).getByText(SAVED_INTRO)).toBeInTheDocument()
+  expect(savedVersions()).toEqual([
+    'Version 6 · nyc-netagent-03 joined · 2 days ago',
+    'Version 5 · nyc-netagent-02 joined · 3 days ago',
+    'Version 4 · Started monitoring · 4 days ago',
+    'Version 3 · Discovered 9,870 devices · 5 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 6 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 7 days ago',
+  ])
+  expect(supportSwitch()).not.toBeChecked()
+  expect(
+    within(savedSetup()).getByText('Gives New Relic Support read-only access to your saved setup.'),
+  ).toBeInTheDocument()
+})
+
+test('the Support switch on the page is saved when it is pressed', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(supportSwitch())
+
+  expect(supportSwitch()).toBeChecked()
+  expect(getState().recovery.shareWithSupport).toBe(true)
+})
+
+test('after a replacement, the version the page restored from is in the saved setup, below the replacement', async () => {
+  const user = userEvent.setup()
+  updateState(() => failedTwo(3))
+  renderOverview()
+  expect(savedVersions()[0]).toBe('Version 6 · nyc-netagent-03 joined · 2 days ago')
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(RESTORED)).toBeInTheDocument()
+  expect(savedVersions().slice(0, 2)).toEqual([
+    'Version 7 · Replaced nyc-netagent-02 · today',
+    'Version 6 · nyc-netagent-03 joined · 2 days ago',
+  ])
 })
