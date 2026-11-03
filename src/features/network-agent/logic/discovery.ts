@@ -168,6 +168,14 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
   return scopeOf(snapshot).totalTicks
 }
 
+// The devices the discovery over this snapshot finds once it is done, in the order it finds them: the
+// inventory devices inside its ranges and outside its never-scan list. They are fixed from the moment
+// the discovery starts, where foundDevices lists only the first so many of them as it goes, and they
+// hold none of the devices of a scheduled discovery that the customer added.
+export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Readonly<Device>> {
+  return scopeOf(snapshot).devices
+}
+
 // Whether two snapshots scan the same network the same way: the same ranges, the same never-scan
 // list and the same credentials in the same order. The flow and syslog answers are left out,
 // because listeners take in what devices send and scan nothing.

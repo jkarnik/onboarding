@@ -2,13 +2,12 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { CustomizedProfile, DraftProgress, NetworkAgentState } from '../types'
 import { setMonitorMode, setPolling } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
-import { addExclusionRule } from './exclusions'
+import { addExclusionRule, rulePreviews } from './exclusions'
 import { startMonitoring } from './golive'
 import { setupHistory } from './history'
 import { connectAgentNow } from './install'
-import { placement } from './machines'
 import {
   addCredential, fillSampleMonitor, removeCredential, setFlow, setSyslog, setTargetsText,
 } from './monitor'
@@ -42,6 +41,20 @@ const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile
 // What the versions say, oldest first.
 const whats = (s: NetworkAgentState): string[] => setupHistory(s).map(({ what }) => what)
 
+// The versions after the first one that starts with `text`. A test names where it begins reading by
+// what a version says, not by how many versions come before it, so a version added ahead of it
+// breaks no test.
+function after(s: NetworkAgentState, text: string): string[] {
+  const list = whats(s)
+  const at = list.findIndex((what) => what.startsWith(text))
+  if (at < 0) throw new Error(`No version starts with "${text}": ${list.join(' | ')}`)
+  return list.slice(at + 1)
+}
+
+// What comes after the discovery, and after the start.
+const afterDiscovery = (s: NetworkAgentState): string[] => after(s, 'Discovered ')
+const afterStart = (s: NetworkAgentState): string[] => after(s, 'Started monitoring')
+
 // The sample journey: installed, step 2, discovery, a Polycom rule, the Ruckus ICX switches
 // customized, the Ruckus 8200's pull request merged, the start, two more machines and the 14 devices
 // of a scheduled discovery added.
@@ -69,14 +82,13 @@ test('the sample journey has ten versions, in the order it happened', () => {
       version: 6, when: '6 days ago',
       what: 'PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile',
     },
-    // The start counts the devices that can start today, which is more than the 2,280 the first
-    // machine alone started: the other two machines have joined since.
-    { version: 7, what: 'Started monitoring 4,854 devices', when: '5 days ago' },
+    // The start has no count: how many devices started then is not kept, and how many can start
+    // today would mislead, with two more machines joined since.
+    { version: 7, what: 'Started monitoring', when: '5 days ago' },
     { version: 8, what: 'nyc-netagent-02 joined', when: '4 days ago' },
     { version: 9, what: 'nyc-netagent-03 joined', when: '3 days ago' },
     { version: 10, what: 'Added 14 devices', when: '2 days ago' },
   ])
-  expect(placement(journey).startNow).toBe(4854)
 })
 
 test('a demo with nothing installed has no versions, and one that has only installed has one', () => {
@@ -164,22 +176,51 @@ test.each<[string, Change, string]>([
   expect(whats(startDiscovery(change(sampleReady())))[1]).toBe(`Chose what to monitor: ${said}`)
 })
 
+// Step 2 is not locked once discovery has started: the customer can come back and change it. The
+// version says what discovery ran on, so it holds still until Start discovery is pressed again.
+test.each<[string, Change, string]>([
+  ['the ranges', (s) => setTargetsText(s, '10.10.0.0/16'), '1 range, 2 credentials, flow and syslog'],
+  ['a credential', (s) => removeCredential(s, 'cred-2'), '3 ranges, 1 credential, flow and syslog'],
+  ['flow', (s) => setFlow(s, false), '3 ranges, 2 credentials, syslog'],
+  ['syslog', (s) => setSyslog(s, false), '3 ranges, 2 credentials, flow'],
+])('changing %s in step 2 after Start discovery changes nothing until it is pressed again', (
+  _case, change, then,
+) => {
+  const running = startDiscovery(sampleReady())
+  const edited = change(running)
+
+  expect(edited.monitor).not.toEqual(running.monitor)
+  expect(whats(edited)).toEqual(whats(running))
+  expect(whats(edited)[1]).toBe('Chose what to monitor: 3 ranges, 2 credentials, flow and syslog')
+  expect(whats(startDiscovery(edited))[1]).toBe(`Chose what to monitor: ${then}`)
+})
+
+test('emptying step 2 after Start discovery does not unsave the version', () => {
+  const running = startDiscovery(sampleReady())
+  const emptied = removeCredential(removeCredential(setTargetsText(running, ''), 'cred-1'), 'cred-2')
+
+  // With no range and no credential left, Start discovery would not run again either.
+  expect(startDiscovery(emptied)).toBe(emptied)
+  expect(whats(emptied)).toEqual(whats(running))
+})
+
 test.each([
   ['mac-vendor', 'Polycom', 'Excluded phones by MAC vendor Polycom'],
   ['mac-vendor', 'Zebra Technologies', 'Excluded printers by MAC vendor Zebra Technologies'],
   // Cisco makes switches, routers, firewalls and phones, so one word for them is "devices".
   ['mac-vendor', 'Cisco Systems', 'Excluded devices by MAC vendor Cisco Systems'],
-  ['range', '10.64.21.14', 'Excluded switches by Range 10.64.21.14'],
+  // After "by" the kind of rule is in lower case, and "MAC" above keeps its capitals as an acronym.
+  ['range', '10.64.21.14', 'Excluded switches by range 10.64.21.14'],
   // A rule that removes nothing has no kind of device to name.
-  ['hostname', 'no-such-host', 'Excluded devices by Hostname contains no-such-host'],
+  ['hostname', 'no-such-host', 'Excluded devices by hostname contains no-such-host'],
 ] as const)('a %s rule for %s reads "%s"', (kind, value, said) => {
-  expect(whats(addExclusionRule(discovered(), kind, value)).slice(3)).toEqual([said])
+  expect(afterDiscovery(addExclusionRule(discovered(), kind, value))).toEqual([said])
 })
 
 test('each rule is a version in the order the rules were added', () => {
   const printers = addExclusionRule(discovered(), 'mac-vendor', 'Zebra Technologies')
 
-  expect(whats(addExclusionRule(printers, 'mac-vendor', 'Polycom')).slice(3)).toEqual([
+  expect(afterDiscovery(addExclusionRule(printers, 'mac-vendor', 'Polycom'))).toEqual([
     'Excluded printers by MAC vendor Zebra Technologies',
     'Excluded phones by MAC vendor Polycom',
   ])
@@ -192,29 +233,69 @@ test('a rule is named for the devices it removes, so an earlier rule takes its d
   const hostname = (s: NetworkAgentState) => addExclusionRule(s, 'hostname', host)
 
   expect(host).not.toBe('')
-  expect(whats(hostname(range(base))).slice(3)).toEqual([
-    'Excluded switches by Range 10.64.21.14',
-    `Excluded devices by Hostname contains ${host}`,
+  expect(afterDiscovery(hostname(range(base)))).toEqual([
+    'Excluded switches by range 10.64.21.14',
+    `Excluded devices by hostname contains ${host}`,
   ])
-  expect(whats(range(hostname(base))).slice(3)).toEqual([
-    `Excluded switches by Hostname contains ${host}`,
-    'Excluded devices by Range 10.64.21.14',
+  expect(afterDiscovery(range(hostname(base)))).toEqual([
+    `Excluded switches by hostname contains ${host}`,
+    'Excluded devices by range 10.64.21.14',
+  ])
+})
+
+// A rule is named for the devices of the first discovery, the ones in its scope. They are all there
+// from the moment a discovery starts, though it has found none yet, so the noun does not change while
+// it runs.
+test('a rule keeps its noun while the discovery runs again, before it has found a device', () => {
+  const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
+  // Another list of credentials is a new scan over the same ranges: it starts again, at no ticks.
+  const again = startDiscovery(removeCredential(ruled, 'cred-2'))
+  const underway = advanceDiscovery(advanceDiscovery(again))
+
+  expect(again.discovery).toMatchObject({ status: 'running', ticks: 0 })
+  expect(foundDevices(again)).toEqual([])
+  expect(foundDevices(underway).length).toBeGreaterThan(0)
+  expect(foundDevices(underway).length).toBeLessThan(9870)
+  for (const s of [again, underway, skipDiscovery(again)]) {
+    expect(whats(s)).toContain('Excluded phones by MAC vendor Polycom')
+  }
+})
+
+test('a rule is named for what it removed from the first discovery, so added devices do not rename it', () => {
+  // The two Linkwave routers a scheduled discovery finds are in a range the first discovery has no
+  // device in, so a rule for that range removes none of its devices.
+  const found = triggerScheduledDiscovery(startMonitoring(discovered()))
+  const ruled = addExclusionRule(found, 'range', '10.10.40.0/24')
+  const added = addScheduled(ruled, LINKWAVE_IDS)
+
+  expect(afterDiscovery(ruled)).toEqual(['Excluded devices by range 10.10.40.0/24', 'Started monitoring'])
+  expect(rulePreviews(ruled).map(({ removes }) => removes)).toEqual([0])
+  // Now the routers are among the devices found and the rule removes both of them, as access points,
+  // yet the rule is still named for the first discovery.
+  expect(foundDevices(added).filter(({ ip }) => ip.startsWith('10.10.40.'))).toHaveLength(2)
+  expect(rulePreviews(added).map(({ removes }) => removes)).toEqual([2])
+  expect(afterDiscovery(added)).toEqual([
+    'Excluded devices by range 10.10.40.0/24', 'Started monitoring', 'Added 2 devices',
   ])
 })
 
 test('device choices are one version that counts the devices, and none while there are none', () => {
   const base = discovered()
   const [a, b, c] = idsOf(foundDevices(base))
-  const tail = (s: NetworkAgentState) => whats(s).slice(3)
 
-  expect(tail(base)).toEqual([])
-  expect(tail(setMonitorMode(base, [a, b], 'ignored'))).toEqual(['Changed how 2 devices are monitored'])
-  expect(tail(setMonitorMode(base, [a], 'ping'))).toEqual(['Changed how 1 device is monitored'])
+  expect(afterDiscovery(base)).toEqual([])
+  expect(afterDiscovery(setMonitorMode(base, [a, b], 'ignored'))).toEqual([
+    'Changed how 2 devices are monitored',
+  ])
+  expect(afterDiscovery(setMonitorMode(base, [a], 'ping'))).toEqual([
+    'Changed how 1 device is monitored',
+  ])
   // A polling interval is a choice too, and a device with two choices is still one device.
   const chosen = setPolling(setMonitorMode(base, [a, b], 'ignored'), [b, c], 120)
-  expect(tail(chosen)).toEqual(['Changed how 3 devices are monitored'])
+  expect(afterDiscovery(chosen)).toEqual(['Changed how 3 devices are monitored'])
   // A device set back to the default is no longer a choice, so it leaves the count.
-  expect(tail(setMonitorMode(setMonitorMode(base, [a], 'ignored'), [a], 'snmp'))).toEqual([])
+  const back = setMonitorMode(setMonitorMode(base, [a], 'ignored'), [a], 'snmp')
+  expect(afterDiscovery(back)).toEqual([])
 })
 
 test.each([
@@ -229,17 +310,31 @@ test.each([
 ])('customizing %s reads "%s"', (id, said) => {
   const saved = saveCustomizedProfile(discovered(), id, customizedOf(100, 2))
 
-  expect(whats(saved).slice(3)).toEqual([said])
+  expect(afterDiscovery(saved)).toEqual([said])
 })
 
 test('a customized draft loses its "(draft)" when its pull request merges', () => {
   const saved = saveCustomizedProfile(discovered(), 'ruckus-icx-8200-48pf', customizedOf(110, 1))
 
-  expect(whats(saved).slice(3)).toEqual(['Customized the RUCKUS ICX 8200-48PF (draft) profile'])
-  expect(whats(mergeDraftPr(saved, 'ruckus-icx-8200-48pf')).slice(3)).toEqual([
+  expect(afterDiscovery(saved)).toEqual(['Customized the RUCKUS ICX 8200-48PF (draft) profile'])
+  expect(afterDiscovery(mergeDraftPr(saved, 'ruckus-icx-8200-48pf'))).toEqual([
     'Customized the RUCKUS ICX 8200-48PF profile',
     'PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile',
   ])
+})
+
+// The normalizer keeps a saved profile only under the id of a profile in use, so only a state built by
+// hand holds one under another id. The history cannot name it, and passes it over.
+test('a saved profile that is not one of the profiles in use is passed over', () => {
+  const base = discovered()
+  const withStray = (customized: NetworkAgentState['profiles']['customized']): NetworkAgentState => ({
+    ...base, profiles: { ...base.profiles, customized },
+  })
+
+  expect(afterDiscovery(withStray({ 'no-such-profile': customizedOf(5, 1) }))).toEqual([])
+  expect(afterDiscovery(withStray({
+    'no-such-profile': customizedOf(5, 1), 'ruckus-icx': customizedOf(113, 3),
+  }))).toEqual(['Customized the Ruckus ICX profile'])
 })
 
 test('each customized profile is a version, in the order they were saved, and an interval is none', () => {
@@ -248,7 +343,7 @@ test('each customized profile is a version, in the order they were saved, and an
   const both = saveCustomizedProfile(ruckus, 'northlink-lte-200', customizedOf(40, 5))
 
   // Neither the order of the Profiles table (drafts first) nor the alphabet.
-  expect(whats(both).slice(3)).toEqual([
+  expect(afterDiscovery(both)).toEqual([
     'Customized the Ruckus ICX profile',
     'Customized the Northlink LTE-200 (draft) profile',
   ])
@@ -263,44 +358,46 @@ test('each merged pull request is a version, in the order of the models, merged 
   const early: DraftProgress = { stage: 'draft', ticksInStage: 0, merged: true }
   const flagged = { ...built, drafts: { ...built.drafts, 'voltrix-pdu-24': early } }
 
-  expect(whats(merged).slice(3)).toEqual([
+  expect(afterDiscovery(merged)).toEqual([
     'PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile',
     'PR #483 merged: Northlink LTE-200 is a standard profile',
   ])
-  expect(whats(built)).toHaveLength(3)
-  expect(whats(flagged)).toHaveLength(3)
+  expect(afterDiscovery(built)).toEqual([])
+  expect(afterDiscovery(flagged)).toEqual([])
 })
 
-test('starting monitoring is a version with the devices that start, 2,280 on the first machine', () => {
+// The start has no count. How many devices started then is not kept, and how many can start today
+// would mislead: it grows with every machine that joins after the start.
+test('starting monitoring is a version with no count, whatever machines have joined since', () => {
   const started = startMonitoring(discovered())
 
-  expect(whats(started).slice(3)).toEqual(['Started monitoring 2,280 devices'])
-  expect(whats(discovered())).toHaveLength(3)
+  expect(afterDiscovery(started)).toEqual(['Started monitoring'])
+  expect(afterDiscovery(withMachines(started, 2))).toEqual([
+    'Started monitoring', 'nyc-netagent-02 joined', 'nyc-netagent-03 joined',
+  ])
+  expect(afterDiscovery(discovered())).toEqual([])
 })
 
-test('one device found and started reads in the singular', () => {
+test('one device found reads in the singular', () => {
   const single = setTargetsText(sampleReady(), '10.64.21.14')
-  const one = startMonitoring(settle(skipDiscovery(startDiscovery(single))))
 
-  expect(whats(one)).toEqual([
+  expect(whats(skipDiscovery(startDiscovery(single)))).toEqual([
     'Installed the agent on nyc-netagent-01',
     'Chose what to monitor: 1 range, 2 credentials, flow and syslog',
     'Discovered 1 device',
-    'Started monitoring 1 device',
   ])
 })
 
 test('the devices a scheduled discovery adds are one version, and the discovery still counts 9,870', () => {
   const found = triggerScheduledDiscovery(startMonitoring(discovered()))
-  const tail = (s: NetworkAgentState) => whats(s).slice(4)
 
-  expect(tail(found)).toEqual([])
-  expect(tail(addScheduled(found, DC_IDS))).toEqual(['Added 9 devices'])
-  expect(tail(addScheduled(found, [DC_IDS[0]]))).toEqual(['Added 1 device'])
+  expect(afterStart(found)).toEqual([])
+  expect(afterStart(addScheduled(found, DC_IDS))).toEqual(['Added 9 devices'])
+  expect(afterStart(addScheduled(found, [DC_IDS[0]]))).toEqual(['Added 1 device'])
   // Ignoring a device saves no version, and only the devices added are counted.
-  expect(tail(ignoreScheduled(found, DC_IDS))).toEqual([])
-  expect(tail(addScheduled(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual(['Added 3 devices'])
-  expect(whats(addScheduled(found, DC_IDS))[2]).toBe('Discovered 9,870 devices')
+  expect(afterStart(ignoreScheduled(found, DC_IDS))).toEqual([])
+  expect(afterStart(addScheduled(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual(['Added 3 devices'])
+  expect(whats(addScheduled(found, DC_IDS))).toContain('Discovered 9,870 devices')
 })
 
 test('the upgrade is a version once every machine that has joined runs the new version', () => {
@@ -336,7 +433,7 @@ test('every kind of version has its place in the journey, and a replacement come
     ['Changed how 2 devices are monitored', '9 days ago'],
     ['Customized the Ruckus ICX profile', '8 days ago'],
     ['PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile', '7 days ago'],
-    [expect.stringMatching(/^Started monitoring [\d,]+ devices$/), '6 days ago'],
+    ['Started monitoring', '6 days ago'],
     ['nyc-netagent-02 joined', '5 days ago'],
     ['nyc-netagent-03 joined', '4 days ago'],
     ['Added 14 devices', '3 days ago'],

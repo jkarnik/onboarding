@@ -1,10 +1,8 @@
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
-import type { NetworkAgentState } from '../types'
-import { credentialProblem } from './credentials'
-import { discoveryView, foundDevices, isMerged, standardNameOf } from './discovery'
+import type { ExclusionRule, NetworkAgentState } from '../types'
+import { discoveryView, isMerged, snapshotDevices, standardNameOf } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
-import { placement } from './machines'
 import { oncePerState } from './memo'
 import { profileRows } from './profiles'
 import { countOf, parseTargets } from './targets'
@@ -58,17 +56,19 @@ function installed(s: NetworkAgentState): string[] {
   return s.machines.length === 0 ? [] : [`Installed the agent on ${s.machines[0].name}`]
 }
 
-// "Chose what to monitor: 3 ranges, 2 credentials, flow and syslog": step 2's answers, saved once the
-// customer has pressed Start discovery. The credentials counted are the complete ones, which are
-// the ones discovery tries. Flow and syslog are named when they are on, and both are left out when
-// neither is.
+// "Chose what to monitor: 3 ranges, 2 credentials, flow and syslog": step 2's answers as discovery
+// ran on them, which is what the snapshot taken when Start discovery was pressed holds. Step 2 can
+// be changed afterwards, and the version goes on saying what discovery ran on until Start discovery
+// is pressed again. Before the first press there is no version. The credentials counted are the
+// complete ones, the only ones the snapshot holds. Flow and syslog are named when they are on, and
+// both are left out when neither is.
 function chose(s: NetworkAgentState): string[] {
-  if (s.discovery.status === 'idle') return []
-  const { targetsText, credentials, flow, syslog } = s.monitor
-  const complete = credentials.filter((c) => credentialProblem(c) === null).length
+  const { snapshot } = s.discovery
+  if (snapshot === null) return []
+  const { targetsText, credentialIds, flow, syslog } = snapshot
   const parts = [
     countOf(parseTargets(targetsText).entries.length, 'range'),
-    countOf(complete, 'credential'),
+    countOf(credentialIds.length, 'credential'),
   ]
   const listening = [flow ? 'flow' : '', syslog ? 'syslog' : ''].filter((word) => word !== '')
   if (listening.length > 0) parts.push(listening.join(' and '))
@@ -84,12 +84,16 @@ function discovered(s: NetworkAgentState): string[] {
   return found === 0 ? [] : [`Discovered ${countOf(found, 'device')}`]
 }
 
-// The kinds of device each rule removes, by the rule's id: the devices found that the rule is the first
-// to match, as the rules are checked in the order they were added. A rule that removes none has no
-// entry.
+// The kinds of device each rule removes, by the rule's id, among the devices of the first discovery
+// (those in the scope of its snapshot): the ones the rule is the first to match, as the rules are
+// checked in the order they were added. Those devices are all there from the moment a discovery
+// starts, so the answer does not change while it runs again, and the devices of a scheduled discovery
+// that the customer adds later do not change it. A rule that removes none has no entry.
 function kindsRemoved(s: NetworkAgentState): Map<string, Set<DeviceCategory>> {
   const kinds = new Map<string, Set<DeviceCategory>>()
-  for (const device of foundDevices(s)) {
+  const { snapshot } = s.discovery
+  if (snapshot === null) return kinds
+  for (const device of snapshotDevices(snapshot)) {
     const rule = excludingRule(s, device)
     if (rule === null) continue
     const seen = kinds.get(rule.id) ?? new Set<DeviceCategory>()
@@ -106,13 +110,20 @@ function removedNoun(kinds: ReadonlySet<DeviceCategory> | undefined): string {
   return KIND_NOUNS[only]
 }
 
+// A rule as it reads after "by": its label as the Review screen words it, with the first letter in
+// lower case ("range 10.64.60.0/24") unless the label starts with an acronym ("MAC vendor Polycom").
+// The value stays as the customer typed it.
+function ruleInSentence(rule: ExclusionRule): string {
+  return ruleLabel(rule).replace(/^[A-Z](?![A-Z])/, (letter) => letter.toLowerCase())
+}
+
 // "Excluded phones by MAC vendor Polycom": one version for each exclusion rule, in the order the
-// rules were added, with the rule named as the Review screen names it.
+// rules were added.
 function excluded(s: NetworkAgentState): string[] {
   const { rules } = s.review
   if (rules.length === 0) return []
   const kinds = kindsRemoved(s)
-  return rules.map((rule) => `Excluded ${removedNoun(kinds.get(rule.id))} by ${ruleLabel(rule)}`)
+  return rules.map((rule) => `Excluded ${removedNoun(kinds.get(rule.id))} by ${ruleInSentence(rule)}`)
 }
 
 // "Changed how 214 devices are monitored": the devices the customer gave a choice of their own in
@@ -146,11 +157,11 @@ function mergedPullRequests(s: NetworkAgentState): string[] {
   )
 }
 
-// "Started monitoring 2,280 devices": the press of Start monitoring. The state does not keep how many
-// devices started then, so the number is how many can start today (the devices on a collector that
-// has a machine). It is the number then for as long as no machine has joined since.
+// "Started monitoring": the press of Start monitoring. It has no count. The state does not keep how
+// many devices started then, and how many can start today would mislead, since every machine that
+// has joined since starts more.
 function started(s: NetworkAgentState): string[] {
-  return s.golive.started ? [`Started monitoring ${countOf(placement(s).startNow, 'device')}`] : []
+  return s.golive.started ? ['Started monitoring'] : []
 }
 
 // "nyc-netagent-02 joined": one version for each machine that joined after the first.
