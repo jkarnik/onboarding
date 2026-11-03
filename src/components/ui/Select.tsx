@@ -8,17 +8,20 @@ const LABEL_SHOWN: CSSProperties = { display: 'block', fontSize: 13, color: 'var
 // still read out as the list's name. It also drops the 12px that a field in a form leaves under it,
 // which would only push the row apart. The label is `position: relative` whether or not it is
 // hidden, so that the hidden words, which are placed absolutely, stay inside it.
+//
+// `disabled` turns the list off: it still shows its value, but it can't be opened or changed.
 export function Select({
-  label, value, onChange, options, hideLabel = false,
+  label, value, onChange, options, hideLabel = false, disabled = false,
 }: {
   label: string; value: string; onChange: (v: string) => void
-  options: { value: string; label: string }[]; hideLabel?: boolean
+  options: { value: string; label: string }[]; hideLabel?: boolean; disabled?: boolean
 }) {
   return (
     <label style={{ display: 'block', position: 'relative', marginBottom: hideLabel ? 0 : 12 }}>
       <span style={hideLabel ? VISUALLY_HIDDEN : LABEL_SHOWN}>{label}</span>
       <select
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         style={{ width: '100%', padding: '8px 10px', background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', color: 'var(--text)' }}
       >

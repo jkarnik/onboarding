@@ -97,7 +97,8 @@ test('shows a running setup', () => {
 
 // The presenter's three machines hold the 12 collectors 3 / 5 / 4. When the second stops responding
 // the first is full and the third has room for one of its five, so four collectors wait: nothing
-// covers the failure. With a fourth machine the others have room for all five and data goes on.
+// covers the failure. With a fourth machine the 12 are held 3 / 3 / 3 / 3, so the second holds only
+// three, and the third and fourth have room for all of them: data goes on.
 const SECOND = 'nyc-netagent-02'
 
 test('shows a setup that needs attention in red, with nothing to resume', () => {
