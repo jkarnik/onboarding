@@ -1,5 +1,5 @@
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { Machine, MonitorState, NetworkAgentState } from '../types'
+import type { Machine, MonitorState, NetworkAgentState, UpgradeState } from '../types'
 import { collectorKey } from './collectorKeys'
 import { oncePerState } from './memo'
 import { extraFlowListenerOn } from './monitor'
@@ -431,7 +431,8 @@ export const placement = oncePerState((s) => moveFromUnavailable(s, buildPlaceme
 const NAME_BEFORE_NUMBER = FIRST_MACHINE.name.replace(/\d+$/, '')
 
 // The Demo's "Add a machine": the next machine joins, named after the first (nyc-netagent-02, -03,
-// …), with 4 vCPU / 8 GB and the first machine's Docker, connected. Nothing happens before the
+// …), with 4 vCPU / 8 GB and the first machine's Docker, connected. Once a new version of the
+// Network Agent is on offer it joins on that version (upgradeOnJoin). Nothing happens before the
 // first machine has connected, or once nine machines have joined, and the same state comes back.
 export function addMachine(s: NetworkAgentState): NetworkAgentState {
   const count = s.machines.length
@@ -442,5 +443,17 @@ export function addMachine(s: NetworkAgentState): NetworkAgentState {
     dockerVersion: FIRST_MACHINE.dockerVersion,
     status: 'connected',
   }
-  return { ...s, machines: [...s.machines, machine] }
+  const upgrade = upgradeOnJoin(s.upgrade, machine.name)
+  return { ...s, machines: [...s.machines, machine], upgrade }
+}
+
+// The upgrade part when the machine `name` joins. The install command pulls the latest Network
+// Agent, so once a new version is on offer a machine joins on it: it is done, and the offer does
+// not come back for it. Before the offer there is no new version, and the same upgrade part comes
+// back. So does a name that the upgrade holds already, which only a save that was edited can have
+// before the machine joins: it keeps the place the save gave it, as a name is in one place only.
+function upgradeOnJoin(upgrade: UpgradeState, name: string): UpgradeState {
+  const { offered, queue, current, done } = upgrade
+  const held = queue.includes(name) || current === name || done.includes(name)
+  return offered && !held ? { ...upgrade, done: [...done, name] } : upgrade
 }

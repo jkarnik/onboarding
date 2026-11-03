@@ -118,13 +118,19 @@ export interface CapacityAlert {
 
 // What polling half as often would do about a machine that is nearly full: `needs` is the
 // collectors that would be needed ("6 collectors") and `after` is how full the machine would then
-// be. Polling less often saves nothing when the plan would still have as many collectors (`saves`
-// is false), and then the sentence says the devices would still need them, as the notes under the
-// plan do (planText.ts), and that the machine stays about as full.
+// be. Three things can happen. Polling less often can save nothing, when the plan would still have
+// as many collectors (`saves` is false): the sentence says the devices would still need them, as
+// the notes under the plan do (planText.ts), and that the machine stays about as full. It can save
+// collectors and still not relieve this machine, when `after` is still at or above
+// CAPACITY_ALERT_AT (the machine holds as many as before, say because the extra flow listener takes
+// its room): the sentence says it would need fewer but leave the machine that full, and does not
+// say it is brought down. Or it relieves it, and the sentence says how far.
 function halvingEffect(name: string, needs: string, saves: boolean, after: number): string {
   const poll = 'Polling half as often would'
-  if (saves) return `${poll} need ${needs} and bring ${name} to about ${after}%.`
-  return `${poll} still need ${needs} and leave ${name} at about ${after}%.`
+  if (!saves) return `${poll} still need ${needs} and leave ${name} at about ${after}%.`
+  const stillFull = after >= CAPACITY_ALERT_AT
+  if (stillFull) return `${poll} need ${needs} but leave ${name} at about ${after}%.`
+  return `${poll} need ${needs} and bring ${name} to about ${after}%.`
 }
 
 // The machines that have joined and are at or above CAPACITY_ALERT_AT, in the order they joined,
@@ -134,7 +140,8 @@ function halvingEffect(name: string, needs: string, saves: boolean, after: numbe
 // `whatIf` (plan.ts), and the machines that have joined share those the way they share the plan's
 // (plannedLoadsWith), so it says how many collectors there would be and how full this machine would
 // then be. Devices on Ping only gain nothing from polling less often, so with enough of them the
-// collectors that are needed stay the same, and the effect says so.
+// collectors that are needed stay the same, and the effect says so. It also says so when fewer are
+// needed but this machine would stay as full as the alert (halvingEffect).
 function buildCapacityAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<CapacityAlert>> {
   if (!s.golive.started) return []
   const { collectors, whatIf } = collectorPlan(s)

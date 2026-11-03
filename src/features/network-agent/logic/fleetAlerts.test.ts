@@ -351,6 +351,38 @@ test('capacity: one collector that half the polling would not save is told in th
   expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '1 collector', 100)])
 })
 
+// The alert of `machine` at `load`% planned load when polling half as often would need fewer
+// collectors, `needs`, but not relieve this machine: it stays at about `after`%, which is still an
+// alert.
+const butAlertOf = (machine: string, load: number, needs: string, after: number) => ({
+  machine,
+  text: `${machine} is at ${load}% planned load`,
+  effect: `Polling half as often would need ${needs} but leave ${machine} at about ${after}%.`,
+})
+
+// The extra flow listener takes the first machine's last room: it holds 3 collectors beside the
+// listeners, and with 3 is full at 100%. Polling half as often needs 6 collectors of the 12, but
+// the first machine still holds 3, so it stays at 100%, and the effect does not say it is brought
+// down. With a second machine, 5 of the 12 are on it (94%), and the 6 are shared 3 / 3: it would be
+// at 56%, which the effect does say.
+test('capacity: when half the polling needs fewer collectors but leaves the machine full', () => {
+  expect(capacityAlerts(running(1, { extraFlowListener: true }))).toEqual([
+    butAlertOf(ONE, 100, '6 collectors', 100),
+  ])
+  expect(capacityAlerts(running(2, { extraFlowListener: true }))).toEqual([
+    butAlertOf(ONE, 100, '6 collectors', 100),
+    alertOf(TWO, 94, '6 collectors', 56),
+  ])
+})
+
+// A machine of 5 vCPU and 10 GB holds 6 collectors, which is exactly 90%: an alert, and the same 6
+// collectors are what half the polling needs, so it stays at exactly the alert's 90%, which is not
+// relieved. With a little more room the 6 are at 89%, and there is no alert at all.
+test('capacity: staying at exactly 90% is not relief, and 89% is no alert', () => {
+  expect(capacityAlerts(onlyMachine(5, 10))).toEqual([butAlertOf(ONE, 90, '6 collectors', 90)])
+  expect(capacityAlerts(onlyMachine(5.05, 10.1))).toEqual([])
+})
+
 // The alert is about the plan's load, and the plan does not change while a machine upgrades.
 test('capacity: the alert stays while the machine upgrades', () => {
   expect(capacityAlerts(upgrading(running(), TWO))).toEqual(capacityAlerts(running()))

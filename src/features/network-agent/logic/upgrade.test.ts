@@ -204,27 +204,69 @@ test('nothing is queued or upgraded twice', () => {
   expect(upgradeMachine(end, TWO)).toBe(end)
 })
 
-test('a machine that joins mid-upgrade is not queued until "Upgrade all" is pressed again', () => {
+// The install command pulls the latest Network Agent, so a machine that joins once the new version
+// is on offer joins on it. It is up to date, and has no turn in the roll that goes on without it.
+test('a machine that joins mid-upgrade is on the new version and takes no turn', () => {
   // The first machine is done, the second upgrading and the third waiting when a fourth joins.
   const rolling = tickUpgrade(upgradeAll(offered()), UPGRADE_TICKS + 1)
   const grown = addMachine(rolling)
-  expect(grown.upgrade).toBe(rolling.upgrade)
   const names = [...THREE_MACHINES, FOUR]
-  expect(statuses(grown, names)).toEqual(['current', 'upgrading', 'queued', 'available'])
-  expect(versions(grown, names)).toEqual(['2.4.1', '2.4.0', '2.4.0', '2.4.0'])
+  expect(grown.upgrade).toEqual({ ...rolling.upgrade, done: [ONE, FOUR] })
+  expect(statuses(grown, names)).toEqual(['current', 'upgrading', 'queued', 'current'])
+  expect(versions(grown, names)).toEqual(['2.4.1', '2.4.0', '2.4.0', '2.4.1'])
 
-  // The rolling upgrade goes on without it, and leaves it waiting for a press of its own.
+  // The rolling upgrade goes on without it, and ends with all four on the new version.
   const rolled = tickUpgrade(grown, 3 * UPGRADE_TICKS)
   expect(rolled.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: THREE_MACHINES,
+    offered: true, queue: [], current: null, ticks: 0, done: [ONE, FOUR, TWO, THREE],
   })
-  expect(statuses(rolled, names)).toEqual(['current', 'current', 'current', 'available'])
+  expect(statuses(rolled, names)).toEqual(['current', 'current', 'current', 'current'])
   expect(advanceUpgrade(rolled)).toBe(rolled)
 
-  // "Upgrade all" then takes it, and starts it at once as nobody is upgrading.
-  expect(upgradeAll(rolled).upgrade).toMatchObject({ queue: [], current: FOUR, ticks: 0 })
-  // Pressed while the second machine is still upgrading, it goes to the end of the queue.
-  expect(upgradeAll(grown).upgrade).toMatchObject({ current: TWO, queue: [THREE, FOUR] })
+  // "Upgrade all" has nothing to take, whether the roll is under way or over.
+  expect(upgradeAll(grown)).toBe(grown)
+  expect(upgradeAll(rolled)).toBe(rolled)
+})
+
+// After the whole fleet was made current the new version does not come back as available for a
+// machine that is added: it is on it already.
+test('a machine added after "Upgrade all" has run to the end is on the new version', () => {
+  const rolled = tickUpgrade(upgradeAll(offered()), 3 * UPGRADE_TICKS)
+  expect(statuses(rolled)).toEqual(['current', 'current', 'current'])
+
+  const grown = addMachine(rolled)
+  expect(machineVersion(grown, FOUR)).toBe('2.4.1')
+  expect(machineUpgradeStatus(grown, FOUR)).toBe('current')
+  // Nothing is left to upgrade: no press and no tick changes anything.
+  expect(upgradeAll(grown)).toBe(grown)
+  expect(upgradeMachine(grown, FOUR)).toBe(grown)
+  expect(advanceUpgrade(grown)).toBe(grown)
+})
+
+// Before the offer there is no new version, so a machine that joins runs the one every machine has,
+// and is offered the new one with the rest.
+test('a machine that joins before the offer runs 2.4.0, and is offered the new version', () => {
+  const live = started(3)
+  const grown = addMachine(live)
+  expect(grown.upgrade).toBe(live.upgrade)
+  expect(machineVersion(grown, FOUR)).toBe('2.4.0')
+
+  const names = [...THREE_MACHINES, FOUR]
+  expect(statuses(offerUpgrade(grown), names)).toEqual(Array(4).fill('available'))
+})
+
+// A save that was edited can name a machine before it joins. The name then keeps the place the save
+// gave it, and is in one place only, so what comes back loads again as it is.
+test.each([
+  ['done', { done: [FOUR] }],
+  ['queued', { queue: [FOUR] }],
+  ['upgrading', { current: FOUR }],
+])('a machine that joins under a name the upgrade holds (%s) keeps its place', (_in, part) => {
+  const before = saved(offered(), part)
+  const grown = addMachine(before)
+  expect(grown.upgrade).toBe(before.upgrade)
+  expect(normalizeUpgrade(JSON.parse(JSON.stringify(grown.upgrade)), initialState().upgrade))
+    .toEqual(grown.upgrade)
 })
 
 test('a queued name that is not a machine is skipped when its turn comes', () => {
@@ -298,8 +340,8 @@ test('every step of an upgrade is a state the store would load as it is', () => 
   // The store repairs a save only when it loads one, so the steps themselves must keep to the rules
   // it repairs by: a name in one place only, ticks below UPGRADE_TICKS and none while nobody
   // upgrades, and nothing under way before the offer. The steps here are a user's: one machine on
-  // its own, then "Upgrade all", a machine that joins, "Upgrade all" again, and the ticks to the
-  // end.
+  // its own, then "Upgrade all", a machine that joins (on the new version, so it is done at once),
+  // "Upgrade all" again, which has nothing to take, and the ticks to the end.
   let s = offered()
   const steps: NetworkAgentState[] = [s]
   const go = (next: NetworkAgentState): void => {
@@ -315,7 +357,7 @@ test('every step of an upgrade is a state the store would load as it is', () => 
   for (let i = 0; i < 5 * UPGRADE_TICKS; i++) go(advanceUpgrade(s))
 
   expect(s.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [TWO, ONE, THREE, FOUR],
+    offered: true, queue: [], current: null, ticks: 0, done: [FOUR, TWO, ONE, THREE],
   })
   const initial = initialState().upgrade
   for (const step of steps) {
