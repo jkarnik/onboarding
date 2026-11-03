@@ -1,38 +1,23 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { getState, initialState, updateState } from '../../network-agent/data/networkAgentStore'
+import { getState, initialState, updateState, useNetworkAgent } from '../../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discovery'
 import { connectAgentNow } from '../../network-agent/logic/install'
 import { fillSampleMonitor } from '../../network-agent/logic/monitor'
+import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from '../../network-agent/logic/recovery'
 import { SETUP_STEPS, completeStep, startSetup } from '../../network-agent/logic/setup'
+import { advance } from '../../network-agent/logic/simulation'
 import { agentIntegration } from '../../network-agent/logic/summary'
+import { running } from '../../network-agent/logic/testStates'
 import type { NetworkAgentState } from '../../network-agent/types'
+import { NetworkAgentDemoControls } from '../../network-agent/NetworkAgentDemoControls'
 import { ProtocolIcon } from '../catalog/ProtocolIcon'
 import { NetworkAgentRow } from './NetworkAgentRow'
 
-// needsAttention() is false until phase 09, so no saved state reaches the red pill yet. This lets one
-// test ask the real summary for a row that needs attention. Every other test reads it as it is.
-const forced = vi.hoisted(() => ({ attention: false }))
-vi.mock('../../network-agent/logic/summary', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../network-agent/logic/summary')>()
-  return {
-    ...actual,
-    agentIntegration: (s: NetworkAgentState) => {
-      const row = actual.agentIntegration(s)
-      return row && forced.attention
-        ? { ...row, status: 'attention' as const, statusLabel: 'Needs attention' }
-        : row
-    },
-  }
-})
-
-beforeEach(() => {
-  localStorage.clear()
-  forced.attention = false
-})
+beforeEach(() => localStorage.clear())
 
 const NAME = 'Network Agent – Acme Retail Production'
 
@@ -110,12 +95,61 @@ test('shows a running setup', () => {
   expect(button('Delete')).toBeInTheDocument()
 })
 
+// The presenter's three machines hold the 12 collectors 3 / 5 / 4. When the second stops responding
+// the first is full and the third has room for one of its five, so four collectors wait: nothing
+// covers the failure. With a fourth machine the others have room for all five and data goes on.
+const SECOND = 'nyc-netagent-02'
+
 test('shows a setup that needs attention in red, with nothing to resume', () => {
-  forced.attention = true
-  renderRow(live())
+  renderRow(failMachine(running(), SECOND))
 
   expect(screen.getByText('Needs attention')).toHaveStyle({ color: 'var(--red)' })
+  // The machine that stopped responding is still one of the setup's, so it still counts.
+  expect(screen.getByText('9,870 devices · 3 machines · flow + syslog')).toBeInTheDocument()
   expect(resumeButton()).not.toBeInTheDocument()
+})
+
+test('a failure that the other machines have room for leaves the row running', () => {
+  renderRow(failMachine(running(4), SECOND))
+
+  expect(screen.getByText('Running')).toHaveStyle({ color: 'var(--green)' })
+  expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
+})
+
+// The row the way the Integrations page keeps it: worked out from the saved setup again each time
+// that changes, so what happens to the fleet reaches it without a reload.
+function LiveRow() {
+  const agent = agentIntegration(useNetworkAgent())
+  return agent === null ? null : <NetworkAgentRow agent={agent} onDelete={() => {}} />
+}
+
+// Start to end on the presenter's three machines: the Demo's Fail stops the second, which leaves
+// collectors waiting, so the row is red; asking for a replacement (the Overview's Replace machine)
+// keeps it red while the new machine is on its way; and it is green again the moment the machine
+// joins, with a tick every half second as in the app.
+test("the Demo's Fail turns the row red until the replacement has joined", async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  render(
+    <MemoryRouter>
+      <LiveRow />
+      <NetworkAgentDemoControls />
+    </MemoryRouter>,
+  )
+  expect(screen.getByText('Running')).toHaveStyle({ color: 'var(--green)' })
+
+  await user.click(screen.getByRole('button', { name: 'Fail' })) // the list starts on the second machine
+  act(() => updateState(advance))
+  expect(getState().recovery.failed).toEqual([SECOND])
+  expect(screen.getByText('Needs attention')).toHaveStyle({ color: 'var(--red)' })
+
+  act(() => updateState((s) => startReplacement(s, SECOND)))
+  for (let i = 0; i < REPLACE_WAIT_TICKS - 1; i++) act(() => updateState(advance))
+  expect(screen.getByText('Needs attention')).toHaveStyle({ color: 'var(--red)' }) // still on its way
+
+  act(() => updateState(advance)) // the last tick of the wait: the new machine joins
+  expect(screen.getByText('Running')).toHaveStyle({ color: 'var(--green)' })
+  expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()
 })
 
 test('Edit opens the Overview', async () => {

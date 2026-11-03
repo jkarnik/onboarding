@@ -10,10 +10,11 @@ import { startMonitoring } from './logic/golive'
 import { connectAgentNow } from './logic/install'
 import { MAX_MACHINES, addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
+import { failMachine, startReplacement } from './logic/recovery'
 import { triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { MONITORING_STARTED, withMachines } from './logic/testStates'
+import { MONITORING_STARTED, running, withMachines } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { ScheduledAlert } from './overview/ScheduledAlert'
@@ -31,6 +32,10 @@ const mergeButton = () => screen.getByRole('button', { name: "Merge a draft prof
 const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
 const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
 const offerButton = () => screen.getByRole('button', { name: 'Offer an upgrade' })
+const failButton = () => screen.getByRole('button', { name: 'Fail' })
+const machineList = () => screen.getByRole('combobox', { name: 'Machine to fail' }) as HTMLSelectElement
+const listedMachines = () =>
+  within(machineList()).queryAllByRole('option').map((option) => option.textContent)
 
 test('connect the agent now is disabled before setup and connects during setup', async () => {
   const user = userEvent.setup()
@@ -506,4 +511,140 @@ test.each<[string, string, boolean]>([
 
   expect(triggerButton()).toBeDisabled()
   expect(offerButton()).toHaveProperty('disabled', offerDisabled)
+})
+
+// The last control fails a machine (step 8): one of the machines stops responding. It needs a choice
+// the buttons above don't, so it is a list of the machines that are connected and have not failed,
+// and a button that fails the one picked. The list starts on the second machine, which is the one the
+// story fails (the first holds the listeners), or on the first when that is the only one. The pick is
+// the panel's own and is not saved.
+const ONE = 'nyc-netagent-01'
+const TWO = 'nyc-netagent-02'
+const THREE = 'nyc-netagent-03'
+const FOUR = 'nyc-netagent-04'
+
+test('fail lists the connected machines and starts on the second', () => {
+  updateState(() => running(3))
+  render(<NetworkAgentDemoControls />)
+
+  expect(listedMachines()).toEqual([ONE, TWO, THREE])
+  expect(machineList()).toHaveValue(TWO)
+})
+
+test('fail starts on the first machine when it is the only one', () => {
+  updateState(() => running(1))
+  render(<NetworkAgentDemoControls />)
+
+  expect(listedMachines()).toEqual([ONE])
+  expect(machineList()).toHaveValue(ONE)
+})
+
+test('fail fails the machine in the list, which then leaves the list', async () => {
+  const user = userEvent.setup()
+  updateState(() => running(4))
+  render(<NetworkAgentDemoControls />)
+
+  await user.click(failButton())
+
+  expect(getState().recovery.failed).toEqual([TWO])
+  // A machine that has failed is not one to fail again. The list starts on the second one left.
+  expect(listedMachines()).toEqual([ONE, THREE, FOUR])
+  expect(machineList()).toHaveValue(THREE)
+  expect(failButton()).toBeEnabled()
+})
+
+test('fail fails the machine that was picked, and the list goes back to the second once it has failed', async () => {
+  const user = userEvent.setup()
+  updateState(() => running(4))
+  render(<NetworkAgentDemoControls />)
+
+  await user.selectOptions(machineList(), FOUR)
+  expect(machineList()).toHaveValue(FOUR)
+  await user.click(failButton())
+
+  expect(getState().recovery.failed).toEqual([FOUR])
+  expect(listedMachines()).toEqual([ONE, TWO, THREE])
+  expect(machineList()).toHaveValue(TWO)
+})
+
+test('the pick stays while its machine is in the list, even as more machines join', async () => {
+  const user = userEvent.setup()
+  updateState(() => running(3))
+  render(<NetworkAgentDemoControls />)
+
+  await user.selectOptions(machineList(), THREE)
+  act(() => updateState(addMachine))
+
+  expect(listedMachines()).toEqual([ONE, TWO, THREE, FOUR])
+  expect(machineList()).toHaveValue(THREE)
+})
+
+test('a machine that failed and came back is not picked again', async () => {
+  const user = userEvent.setup()
+  updateState(() => running(4))
+  render(<NetworkAgentDemoControls />)
+  await user.selectOptions(machineList(), THREE)
+  await user.click(failButton())
+
+  // The customer asks for a replacement, which joins under the same name and is in the list again.
+  act(() => updateState((s) => startReplacement(advance(s), THREE)))
+  await user.click(connectButton())
+
+  expect(listedMachines()).toEqual([ONE, TWO, THREE, FOUR])
+  expect(machineList()).toHaveValue(TWO) // the list starts on the second again
+})
+
+// The button follows its reducer the way the others do: off exactly when failing the machine in the
+// list would change nothing, which is before monitoring has started (the machines are there, but the
+// list's one can't fail yet) and once no machine is left that can.
+test.each<[string, NetworkAgentState, boolean]>([
+  ['an empty demo', initialState(), true],
+  ['setup, the agent connected', connectedState, true],
+  ['setup, three machines joined', withMachines(connectedState, 2), true],
+  ['discovery done, monitoring not started', discoveredState, true],
+  ['monitoring started on one machine', monitoringState, false],
+  ['monitoring started on three machines', running(3), false],
+  ['one of three failed', failMachine(running(3), TWO), false],
+  ['one machine, failed', failMachine(running(1), ONE), true],
+  ['two machines, both failed', failMachine(failMachine(running(2), ONE), TWO), true],
+])('fail is disabled exactly when failing changes nothing: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(failButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(failMachine(state, machineList().value) === state) // the same answer the control reads
+})
+
+// The control reads the machines, the ones that failed and the go-live part of any demo, so a save
+// without one of them could make the panel throw. The store repairs each on load: no machines leaves
+// nothing to list, no recovery part means none has failed, and no go-live part is a demo that has not
+// started, whose machines are listed but can't fail yet.
+test.each<[string, string, string[], boolean]>([
+  ['no machines', 'machines', [], true],
+  ['no recovery part', 'recovery', [ONE, TWO], false],
+  ['no go-live part', 'golive', [ONE, TWO], true],
+])('fail renders with a save that has lost a part: %s', (_name, part, listed, disabled) => {
+  localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ ...running(2), [part]: null }))
+  render(<NetworkAgentDemoControls />)
+
+  expect(listedMachines()).toEqual(listed)
+  expect(failButton()).toHaveProperty('disabled', disabled)
+})
+
+// "Connect the agent now" also skips the wait for a replacement machine (step 8): it follows its
+// reducer, so it turns itself on while a replacement is on its way and the machine joins at once.
+test('connect the agent now brings in the replacement that is on its way', async () => {
+  const user = userEvent.setup()
+  // The second of three has failed, a tick has gone by (as the app's does, every half second) and
+  // the customer has asked for a replacement.
+  updateState(() => startReplacement(advance(failMachine(running(3), TWO)), TWO))
+  render(<NetworkAgentDemoControls />)
+  expect(connectButton()).toBeEnabled()
+
+  await user.click(connectButton())
+
+  expect(getState().recovery).toMatchObject({ failed: [], replacing: null })
+  // The machine is back, so it is a machine to fail again, and nothing is left to skip.
+  expect(listedMachines()).toEqual([ONE, TWO, THREE])
+  expect(connectButton()).toBeDisabled()
 })
