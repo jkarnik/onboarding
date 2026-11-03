@@ -5,6 +5,8 @@ import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { connectAgentNow } from './logic/install'
 import { addMachine } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
+import { triggerScheduledDiscovery } from './logic/scheduled'
+import { offerUpgrade } from './logic/upgrade'
 import type { NetworkAgentState } from './types'
 
 // Merges the pull request of the next draft profile: the first model the current scan has found a
@@ -64,6 +66,20 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(addMachine)}
       >
         Add a machine
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={triggerScheduledDiscovery(state) === state}
+        onClick={() => updateState(triggerScheduledDiscovery)}
+      >
+        Trigger a scheduled discovery
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={offerUpgrade(state) === state}
+        onClick={() => updateState(offerUpgrade)}
+      >
+        Offer an upgrade
       </Button>
     </div>
   )

@@ -8,6 +8,7 @@ import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
 import { SETUP_STEPS, startSetup } from '../logic/setup'
+import { joined, liveOver } from '../logic/testStates'
 import type { SetupStepKey } from '../types'
 import { AreaEmptyState } from './AreaEmptyState'
 import { OverviewPage } from './OverviewPage'
@@ -120,7 +121,20 @@ test('resumes at the first step when the saved step is not a step', () => {
   expect(where()).toBe('REPLACE /network-agent/setup/install')
 })
 
-test('shows a Network Agent heading once the demo is live', () => {
+test('a live demo shows the overview', () => {
+  updateState(() => joined(liveOver(), 3))
+  renderAt('/network-agent')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.getByText('9,870 devices · 3 machines · flow + syslog')).toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Discovery schedule' })).toHaveDisplayValue('Every 6 hours')
+  // Nothing of the empty state is left, and the page was not sent on to a step.
+  expect(screen.queryByRole('heading', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
+  expect(where()).toBe('POP /network-agent')
+})
+
+test('a live demo with nothing monitored yet still shows the overview', () => {
   updateState((s) => ({ ...s, status: 'live' }))
   renderAt('/network-agent')
 

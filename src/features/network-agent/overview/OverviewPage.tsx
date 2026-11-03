@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { SETUP_STEPS, setupPath, startSetup } from '../logic/setup'
+import { FleetOverview } from './FleetOverview'
 
 const STEP_LIST: CSSProperties = {
   margin: '0 0 16px', padding: '12px 16px 12px 44px',
@@ -10,7 +11,7 @@ const STEP_LIST: CSSProperties = {
 }
 
 // The Network Agent's front door. An empty demo gets the pitch and a way to start setup; a demo
-// in setup is sent on to the step it is on; a live demo gets its heading until phase 08.
+// in setup is sent on to the step it is on; a live demo gets the fleet overview.
 export function OverviewPage() {
   const state = useNetworkAgent()
   const navigate = useNavigate()
@@ -18,7 +19,7 @@ export function OverviewPage() {
   // A saved step is repaired when it loads and every updater writes a real step, so this redirect
   // and the setup page's can't loop.
   if (state.status === 'setup') return <Navigate to={setupPath(state.currentStep)} replace />
-  if (state.status === 'live') return <h1 style={{ marginTop: 0 }}>Network Agent</h1>
+  if (state.status === 'live') return <FleetOverview />
 
   // Replaces the overview in the history: once setup has started the overview only redirects, so
   // Back from the first step should leave the area rather than bounce off it.
