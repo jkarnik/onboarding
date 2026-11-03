@@ -377,7 +377,7 @@ test('keeps valid saved state as it is', () => {
       failed: ['nyc-netagent-02'],
       replacing: { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 3 },
       shareWithSupport: true,
-      restored: 14,
+      restored: { version: 14, machine: 'nyc-netagent-02' },
     },
   }
 
@@ -2087,13 +2087,14 @@ test('Reset empties it: nothing is offered and nobody is waiting, upgrading or d
 
 // Recovery from a machine that stops responding (step 8): which machines have failed, the
 // replacement that is waiting to join, whether Support may read the saved setup, and the version of
-// it that the last replacement restored. The four fields are repaired on their own, and so is each
-// name in the list and each field of the replacement.
+// it that the last replacement restored, with the machine it replaced. The four fields are repaired on
+// their own, and so is each name in the list and each field of the replacement.
 const recoveryOf = (recovery: unknown) => loadSaved(JSON.stringify({ recovery })).recovery
 const NO_RECOVERY: RecoveryState = { failed: [], replacing: null, shareWithSupport: false, restored: null }
 const REPLACING_02 = { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 2 }
+const RESTORED_02 = { version: 14, machine: NYC_02 }
 const RECOVERING: RecoveryState = {
-  failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: 14,
+  failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
 }
 
 test('a save without recovery loads at the default', () => {
@@ -2234,11 +2235,30 @@ test.each(['yes', 'true', 1, 0, null, [], {}])('shareWithSupport saved as %j is 
   })
 })
 
-// The version a replacement was restored from is a version in the history, which starts at 1. So it is
-// a whole number from 1 up that can be counted on, and anything else is none. The values that JSON.stringify
-// would change (infinity, -0) are JSON text.
-test.each([1, 2, 14, 9999, Number.MAX_SAFE_INTEGER])('keeps restored saved as %i', (restored) => {
-  expect(recoveryOf({ ...RECOVERING, restored }).restored).toBe(restored)
+// The last replacement is the version of the saved setup it was restored from, and the machine it
+// replaced. The version is one in the history, which starts at 1, so it is a whole number from 1 up that
+// can be counted on, and the machine is named by text that is not empty. One without the other is not a
+// replacement that can be told about, so it is none. The values that JSON.stringify would change
+// (infinity, -0) are JSON text.
+test.each([1, 2, 14, 9999, Number.MAX_SAFE_INTEGER])('keeps restored saved with version %i', (version) => {
+  const restored = { version, machine: NYC_03 }
+
+  expect(recoveryOf({ ...RECOVERING, restored }).restored).toEqual(restored)
+})
+
+test.each<[string, string]>([
+  ['the old shape, a number', '14'],
+  ['text', '"14"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[14]'],
+  ['an empty object', '{}'],
+  ['a version and no machine', '{"version":14}'],
+  ['a machine and no version', `{"machine":"${NYC_02}"}`],
+])('recovery saved with restored as %s has none restored, and the rest is kept', (_what, restored) => {
+  const saved = `{"recovery":{"failed":["${NYC_02}"],"shareWithSupport":true,"restored":${restored}}}`
+
+  expect(loadSaved(saved).recovery).toEqual({ ...NO_RECOVERY, failed: [NYC_02], shareWithSupport: true })
 })
 
 test.each<[string, string]>([
@@ -2250,19 +2270,32 @@ test.each<[string, string]>([
   ['null', 'null'],
   ['true', 'true'],
   ['a list', '[14]'],
-  ['an object', '{"version":14}'],
+  ['an object', '{"number":14}'],
   ['infinity', '1e999'], // JSON.parse turns this into Infinity
   ['too big to count on', '1e300'],
-])('recovery saved with restored as %s has none restored, and the rest is kept', (_what, restored) => {
-  const saved = `{"recovery":{"failed":["${NYC_02}"],"shareWithSupport":true,"restored":${restored}}}`
+])('restored saved with version as %s has none restored, even with a machine', (_what, version) => {
+  const saved = `{"recovery":{"failed":["${NYC_02}"],"restored":{"version":${version},"machine":"${NYC_02}"}}}`
 
-  expect(loadSaved(saved).recovery).toEqual({ ...NO_RECOVERY, failed: [NYC_02], shareWithSupport: true })
+  expect(loadSaved(saved).recovery).toEqual({ ...NO_RECOVERY, failed: [NYC_02] })
+})
+
+test.each<[string, unknown]>([
+  ['a number', 2],
+  ['null', null],
+  ['true', true],
+  ['a list', [NYC_02]],
+  ['an object', { name: NYC_02 }],
+  ['empty text', ''],
+])('restored saved with machine as %s has none restored, even with a version', (_what, machine) => {
+  const restored = { version: 14, machine }
+
+  expect(recoveryOf({ ...RECOVERING, restored })).toEqual({ ...RECOVERING, restored: null })
 })
 
 test('a field that is missing takes its default, and the others are kept', () => {
   expect(recoveryOf({ shareWithSupport: true })).toEqual({ ...NO_RECOVERY, shareWithSupport: true })
   expect(recoveryOf({ failed: [NYC_02] })).toEqual({ ...NO_RECOVERY, failed: [NYC_02] })
-  expect(recoveryOf({ restored: 3 })).toEqual({ ...NO_RECOVERY, restored: 3 })
+  expect(recoveryOf({ restored: RESTORED_02 })).toEqual({ ...NO_RECOVERY, restored: RESTORED_02 })
   expect(recoveryOf({ replacing: { name: NYC_02 } })).toEqual({
     ...NO_RECOVERY, replacing: { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 0 },
   })
@@ -2284,7 +2317,9 @@ test.each<[string, unknown]>([
   ['a replacement with another token', { ...RECOVERING, replacing: { ...REPLACING_02, token: 'x' } }],
   ['a replacement with ticks past the last', { ...RECOVERING, replacing: { ...REPLACING_02, ticks: 9 } }],
   ['shareWithSupport as text', { ...RECOVERING, shareWithSupport: 'yes' }],
-  ['restored as 0', { ...RECOVERING, restored: 0 }],
+  ['restored as the old shape, a number', { ...RECOVERING, restored: 14 }],
+  ['restored with version 0', { ...RECOVERING, restored: { ...RESTORED_02, version: 0 } }],
+  ['restored with no machine', { ...RECOVERING, restored: { version: 14, machine: '' } }],
 ])('recovery saved with %s loads the same when it is loaded again', (_what, recovery) => {
   const first = recoveryOf(recovery)
 
@@ -2298,14 +2333,15 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
   // ones a plain object already has, which a list that tracked names in one would take as seen.
   const state = loadSaved(
     '{"recovery":{"extra":1,"failed":["__proto__","constructor","toString","constructor"],' +
-      '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true}}',
+      '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true,' +
+      '"restored":{"version":3,"machine":"hasOwnProperty","extra":1}}}',
   )
 
   expect(state.recovery).toEqual({
     failed: ['__proto__', 'constructor', 'toString'],
     replacing: { name: 'valueOf', token: REPLACEMENT_TOKEN, ticks: 1 },
     shareWithSupport: true,
-    restored: null,
+    restored: { version: 3, machine: 'hasOwnProperty' },
   })
 })
 

@@ -14,7 +14,10 @@ import {
   preflightDone,
   recheckClock,
 } from './install'
+import { advanceReplacement, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
+import { advance } from './simulation'
+import { running } from './testStates'
 
 const started = startSetup(initialState())
 
@@ -141,6 +144,44 @@ test('connectAgentNow connects once, and only during setup', () => {
   expect(connectAgentNow(empty)).toBe(empty)
   const live: NetworkAgentState = { ...initialState(), status: 'live' }
   expect(connectAgentNow(live)).toBe(live)
+})
+
+// The Demo's "Connect the agent now" also skips the wait for a replacement machine (step 8): the
+// machine that replaces a failed one joins at once, as it would when the ticks ran out.
+const SECOND = 'nyc-netagent-02'
+
+test('connectAgentNow also joins a replacement that is waiting, at once', () => {
+  // Three machines are running, the second has stopped responding, and its replacement has waited
+  // for two ticks.
+  const failed = advance(failMachine(running(), SECOND))
+  const waiting = advance(advance(startReplacement(failed, SECOND)))
+  expect(waiting.recovery.replacing).toMatchObject({ name: SECOND, ticks: 2 })
+  expect(waiting.recovery.failed).toEqual([SECOND])
+
+  const joined = connectAgentNow(waiting)
+  expect(joined).not.toBe(waiting)
+  expect(joined.recovery).toEqual({
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: SECOND },
+  })
+  expect(joined.machines.map(({ name }) => name)).toEqual(waiting.machines.map(({ name }) => name))
+  expect(joined.machines.map(({ status }) => status)).toEqual(['connected', 'connected', 'connected'])
+
+  // It leaves the state that waiting out the rest of the ticks leaves.
+  let waited = waiting
+  while (waited.recovery.replacing !== null) waited = advanceReplacement(waited)
+  expect(joined).toEqual(waited)
+  // The Demo's button is disabled when the state would not change, so with nothing left to join it is.
+  expect(connectAgentNow(joined)).toBe(joined)
+})
+
+test('connectAgentNow changes nothing for a running fleet with no replacement waiting', () => {
+  const fleet = running()
+  const failed = advance(failMachine(fleet, SECOND))
+
+  expect(connectAgentNow(fleet)).toBe(fleet)
+  // A failed machine is not joined until its replacement has been asked for.
+  expect(connectAgentNow(failed)).toBe(failed)
+  expect(connectAgentNow(startReplacement(failed, SECOND)).recovery.failed).toEqual([])
 })
 
 test('machineSummary describes a machine on one line', () => {

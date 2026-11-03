@@ -1,12 +1,16 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
+import { JOIN_TOKEN, installCommand } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { machineRows } from './fleet'
 import { problems } from './fleetAlerts'
 import { STARTING_TICKS, collectorStatuses } from './golive'
-import { addMachine, isMachineAvailable, placement } from './machines'
+import { setupHistory } from './history'
+import { addMachine, isMachineAvailable, isMachineFailed, placement } from './machines'
 import {
-  REPLACEMENT_TOKEN, failMachine, failureBanner, listenerNote, setShareWithSupport,
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, failMachine, failureBanner,
+  joinReplacement, listenerNote, replacementCommand, restoredText, setShareWithSupport,
+  startReplacement,
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
@@ -16,7 +20,8 @@ import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
 // Recovering from a machine that stops responding (step 8), on the presenter's sample: 9,870 devices
 // in 12 collectors. Three machines share them 3 / 5 / 4, because the first one also runs the
 // listeners and so holds fewer, and four share them 3 / 3 / 3 / 3. The first part of this file is
-// about a machine failing and the second about "Share with New Relic Support".
+// about a machine failing, the second about "Share with New Relic Support" and the third about
+// replacing a machine that failed.
 
 const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
 
@@ -75,7 +80,7 @@ test('the very state comes back for a machine that can not fail', () => {
 test('a failure ends the message about the last replacement, and keeps the rest', () => {
   const s = running()
   const recovery = {
-    failed: [], restored: 7, shareWithSupport: true,
+    failed: [], restored: { version: 7, machine: TWO }, shareWithSupport: true,
     replacing: { name: TWO, token: REPLACEMENT_TOKEN, ticks: 3 },
   }
 
@@ -303,7 +308,7 @@ const recovering = (): NetworkAgentState => ({
     failed: ['nyc-netagent-02'],
     replacing: { name: 'nyc-netagent-02', token: REPLACEMENT_TOKEN, ticks: 2 },
     shareWithSupport: false,
-    restored: 7,
+    restored: { version: 7, machine: 'nyc-netagent-02' },
   },
 })
 
@@ -338,4 +343,342 @@ test.each([true, false])('the very state comes back when the answer is %s alread
   }
 
   expect(setShareWithSupport(s, answer)).toBe(s)
+})
+
+// Replacing a machine that failed (step 8). "Replace machine" asks for a new machine under the name of
+// the one that stopped responding. It joins after REPLACE_WAIT_TICKS ticks, or at once with the Demo's
+// "Connect the agent now", takes over the collectors of the machine it replaces, and the screen says
+// which version of the saved setup it was restored from.
+
+// `count` ticks of the whole demo.
+function tick(s: NetworkAgentState, count: number): NetworkAgentState {
+  let now = s
+  for (let i = 0; i < count; i++) now = advance(now)
+  return now
+}
+
+// The names of the machines that have joined, in the order they joined.
+const namesOf = (s: NetworkAgentState): string[] => s.machines.map(({ name }) => name)
+
+// A state is never changed, so a test that needs one of these states shares it with the others, and
+// the plan is worked out for it once. It is built the first time a test asks.
+function lazy<T>(make: () => T): () => T {
+  let made: { state: T } | undefined
+  return () => {
+    if (made === undefined) made = { state: make() }
+    return made.state
+  }
+}
+
+// The presenter's sample on three machines and on four, running.
+const threeMachines = lazy(() => running())
+const fourMachines = lazy(() => running(4))
+
+// The second of three machines has stopped responding, and a tick has gone by, which is what drops the
+// old keys of its collectors, as it would before anyone presses "Replace machine". It has no room to
+// spare: Collector 4 found room on the third machine and Collectors 5 to 8 wait.
+const failedTwo = lazy(() => advance(failMachine(threeMachines(), TWO)))
+
+// The same, with the replacement asked for and no tick since.
+const replacingTwo = lazy(() => startReplacement(failedTwo(), TWO))
+
+// The same once the replacement has joined: it waits REPLACE_WAIT_TICKS ticks, and the last joins it.
+const backTwo = lazy(() => tick(replacingTwo(), REPLACE_WAIT_TICKS))
+
+// What the screen says about the replacement of the second machine in the sample: the history has six
+// versions before it (installed, step 2, discovery, the start and two machines that joined).
+const RESTORED_SAMPLE =
+  'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
+
+test('replace machine asks for a replacement of a machine that failed, waiting from no ticks', () => {
+  const s = failedTwo()
+  const asked = startReplacement(s, TWO)
+
+  expect(asked.recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
+  expect({ ...asked, recovery: s.recovery }).toEqual(s)
+  expect({ ...asked.recovery, replacing: null }).toEqual(s.recovery)
+  expect(s.recovery.replacing).toBeNull()
+  // The machine is down until the new one joins, and its collectors still wait.
+  expect(isMachineFailed(asked, TWO)).toBe(true)
+  expect(machinesOf(asked, 4, 8)).toEqual([THREE, null, null, null, null])
+})
+
+test('a failure with room to spare can be replaced too, and needs attention until it joins', () => {
+  const covered = failMachine(fourMachines(), TWO)
+  expect(needsAttention(covered)).toBe(false)
+
+  const asked = startReplacement(covered, TWO)
+  expect(asked.recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
+  expect(needsAttention(asked)).toBe(true)
+  expect(needsAttention(tick(asked, REPLACE_WAIT_TICKS))).toBe(false)
+})
+
+// Only a machine that has stopped responding can be replaced.
+test('not failed: a machine that works, or that is no machine, can not be replaced', () => {
+  const s = threeMachines()
+  const failed = failedTwo()
+  // A name in the failed list that no machine has joined under, which only a save edited by hand has.
+  const stray = { ...s, recovery: { ...s.recovery, failed: ['nyc-netagent-09'] } }
+
+  expect(startReplacement(s, TWO)).toBe(s)
+  expect(startReplacement(failed, THREE)).toBe(failed)
+  expect(startReplacement(failed, 'nyc-netagent-09')).toBe(failed)
+  expect(startReplacement(stray, 'nyc-netagent-09')).toBe(stray)
+})
+
+// The saved state holds one replacement, so they come one at a time.
+test('one at a time: while a replacement waits no other can be asked for, nor the same again', () => {
+  const asked = startReplacement(failMachine(failMachine(fourMachines(), TWO), THREE), TWO)
+
+  expect(startReplacement(asked, THREE)).toBe(asked)
+  expect(startReplacement(asked, TWO)).toBe(asked)
+  expect(asked.recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
+})
+
+test('the wait counts a tick at a time, and nothing else changes while it does', () => {
+  let now = replacingTwo()
+  for (let ticks = 1; ticks < REPLACE_WAIT_TICKS; ticks++) {
+    const before = now
+    now = advanceReplacement(before)
+
+    expect(now.recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks })
+    expect({ ...now.recovery, replacing: null }).toEqual({ ...before.recovery, replacing: null })
+    expect({ ...now, recovery: before.recovery }).toEqual(before)
+  }
+})
+
+test('a tick with no replacement waiting changes nothing', () => {
+  const s = threeMachines()
+  const failed = failedTwo()
+
+  expect(advanceReplacement(s)).toBe(s)
+  expect(advanceReplacement(failed)).toBe(failed)
+  expect(advanceReplacement(backTwo())).toBe(backTwo())
+})
+
+// Three machines share the collectors 3 / 5 / 4. When the second stops responding, Collector 4 finds
+// room on the third and Collectors 5 to 8 wait. Six ticks after "Replace machine" the new machine has
+// joined under the name of the old one, and the collectors are on it as they were.
+test('replace: six ticks later the machine is back under its name, with its collectors', () => {
+  const before = threeMachines()
+  const waiting = tick(replacingTwo(), REPLACE_WAIT_TICKS - 1)
+
+  // Five ticks in, it is still down and its collectors still wait.
+  expect(waiting.recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 5 })
+  expect(machineRows(waiting).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
+  expect(machinesOf(waiting, 4, 8)).toEqual([THREE, null, null, null, null])
+  expect(restoredText(waiting)).toBeNull()
+
+  // The sixth tick joins it, in its place.
+  const back = advance(waiting)
+  expect(back.recovery).toEqual({
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: TWO },
+  })
+  expect(namesOf(back)).toEqual([ONE, TWO, THREE])
+  expect(back.machines[1]).toEqual({ ...before.machines[1], status: 'connected' })
+  expect(machineRows(back).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online'])
+  expect(machinesOf(back, 1, 12)).toEqual(machinesOf(before, 1, 12))
+  expect(needsAttention(back)).toBe(false)
+  expect(problems(back)).toEqual(problems(before))
+  expect(restoredText(back)).toBe(RESTORED_SAMPLE)
+})
+
+test('replace: the collectors it takes over start again, and run after STARTING_TICKS ticks', () => {
+  const back = backTwo()
+  const starting = [...Array(3).fill('running'), ...Array(5).fill('starting'), ...Array(4).fill('running')]
+
+  expect(statusesOf(back)).toEqual(starting)
+  expect(statusesOf(tick(back, STARTING_TICKS - 1))).toEqual(starting)
+  expect(statusesOf(tick(back, STARTING_TICKS))).toEqual(Array(12).fill('running'))
+  // Left to itself the demo ends with every collector running and nothing left to tick.
+  const end = settle(replacingTwo())
+  expect(statusesOf(end)).toEqual(Array(12).fill('running'))
+  expect(advance(end)).toBe(end)
+})
+
+// What the screen says is the history's: the version the replacement was restored from, and when the
+// history says that version was saved. In the sample that is the newest version before it, as the
+// spec's example has it.
+test('restored text: none until a replacement has joined', () => {
+  expect(restoredText(threeMachines())).toBeNull()
+  expect(restoredText(failedTwo())).toBeNull()
+  expect(restoredText(replacingTwo())).toBeNull()
+})
+
+test('restored text: names the newest version before the replacement, which the history shows', () => {
+  const history = setupHistory(backTwo())
+
+  expect(history.slice(-2)).toEqual([
+    { version: 6, what: 'nyc-netagent-03 joined', when: '2 days ago' },
+    { version: 7, what: 'Replaced nyc-netagent-02', when: 'today' },
+  ])
+  expect(restoredText(backTwo())).toBe(RESTORED_SAMPLE)
+})
+
+// "When" is looked up by the version, so it follows the history: an older version was saved longer ago.
+test.each([
+  [1, '7 days ago'],
+  [3, '5 days ago'],
+  [6, '2 days ago'],
+])('restored text: version %i of six was saved %s', (version, when) => {
+  const s = threeMachines()
+  const restored = { ...s, recovery: { ...s.recovery, restored: { version, machine: TWO } } }
+
+  expect(restoredText(restored)).toBe(
+    `Restored from your saved setup (version ${version}, saved ${when}). No re-discovery needed.`,
+  )
+})
+
+// A version added after it (a fourth machine joined) puts every version a day further back.
+test('restored text: version 6 was saved 3 days ago once a fourth machine has joined', () => {
+  const s = fourMachines()
+  const restored = { ...s, recovery: { ...s.recovery, restored: { version: 6, machine: TWO } } }
+
+  expect(restoredText(restored)).toBe(
+    'Restored from your saved setup (version 6, saved 3 days ago). No re-discovery needed.',
+  )
+})
+
+// A version that the history does not have can not be said to have been saved at any time.
+test.each([8, 99])('restored text: none for version %i, which the history does not have', (version) => {
+  const s = threeMachines()
+
+  expect(restoredText({ ...s, recovery: { ...s.recovery, restored: { version, machine: TWO } } })).toBeNull()
+})
+
+test('restored text: the next failure ends it', () => {
+  const again = failMachine(backTwo(), THREE)
+
+  expect(restoredText(backTwo())).toBe(RESTORED_SAMPLE)
+  expect(again.recovery.restored).toBeNull()
+  expect(restoredText(again)).toBeNull()
+})
+
+// A fourth machine joins while the replacement waits. It is named as the demo names every machine,
+// and it does not end the replacement: the second machine joins as well, and the four share the
+// collectors 3 / 3 / 3 / 3.
+test('a machine added meanwhile is named as usual, and does not end the replacement', () => {
+  const waiting = tick(replacingTwo(), 2)
+  const added = addMachine(waiting)
+
+  expect(namesOf(added)).toEqual([ONE, TWO, THREE, FOUR])
+  expect(added.recovery).toBe(waiting.recovery)
+
+  const back = tick(added, REPLACE_WAIT_TICKS - 2)
+  expect(back.recovery).toEqual({
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 7, machine: TWO },
+  })
+  expect(namesOf(back)).toEqual([ONE, TWO, THREE, FOUR])
+
+  // The fourth machine is in the history, so the replacement was restored from a later version.
+  const end = settle(back)
+  expect(placement(end).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 3, 3, 3])
+  expect(Object.values(placement(end).machineOf)).not.toContain(null)
+  expect(statusesOf(end)).toEqual(Array(12).fill('running'))
+  expect(needsAttention(end)).toBe(false)
+  expect(restoredText(end)).toBe(
+    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
+  )
+})
+
+// With the second and the third of four machines down there is room for two of their six collectors.
+// Replacing the second brings its collectors back, and the third stays down until its turn.
+test('two failed: replacing one leaves the other down, and its turn comes after', () => {
+  const both = advance(failMachine(failMachine(fourMachines(), TWO), THREE))
+  const first = tick(startReplacement(both, TWO), REPLACE_WAIT_TICKS)
+
+  expect(first.recovery.failed).toEqual([THREE])
+  expect(first.recovery.replacing).toBeNull()
+  expect(first.recovery.restored).toEqual({ version: 7, machine: TWO })
+  expect([TWO, THREE].map((name) => isMachineAvailable(first, name))).toEqual([true, false])
+  expect(machineRows(first).map(({ status }) => status)).toEqual(['Online', 'Online', 'Offline', 'Online'])
+
+  const second = tick(startReplacement(first, THREE), REPLACE_WAIT_TICKS)
+  expect(second.recovery.failed).toEqual([])
+  expect(machineRows(second).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online', 'Online'])
+  // The message is about the last replacement. It was restored from the newest version of the setup,
+  // which is not the first replacement, and the history ends with this one.
+  expect(second.recovery.restored).toEqual({ version: 7, machine: THREE })
+  expect(setupHistory(second).slice(-2)).toEqual([
+    { version: 7, what: 'nyc-netagent-04 joined', when: '2 days ago' },
+    { version: 8, what: 'Replaced nyc-netagent-03', when: 'today' },
+  ])
+  expect(restoredText(second)).toBe(
+    'Restored from your saved setup (version 7, saved 2 days ago). No re-discovery needed.',
+  )
+})
+
+// The machine with the listeners: when it is replaced the banner and the note about its address go.
+test('the first machine: when it is replaced the banner and the listener note go', () => {
+  const failed = advance(failMachine(fourMachines(), ONE))
+  expect(failureBanner(failed)).not.toBeNull()
+  expect(listenerNote(failed)).not.toBeNull()
+
+  const back = tick(startReplacement(failed, ONE), REPLACE_WAIT_TICKS)
+  expect(failureBanner(back)).toBeNull()
+  expect(listenerNote(back)).toBeNull()
+  expect(machinesOf(back, 1, 3)).toEqual([ONE, ONE, ONE])
+  expect(back.recovery.restored).toEqual({ version: 7, machine: ONE })
+  expect(needsAttention(back)).toBe(false)
+})
+
+// The new machine takes the place of the old one in the list of machines, and has the size the old one
+// had, so the collectors that were on the old one fit on it. It joins connected, whatever the old one said.
+test('the machine is put back in its place, with the size it had, connected', () => {
+  const failed = failedTwo()
+  const old = { vcpu: 2.25, memoryGb: 4.5, dockerVersion: '25.0', status: 'offline' as const }
+  const resized = {
+    ...failed, machines: failed.machines.map((m) => (m.name === TWO ? { ...m, ...old } : m)),
+  }
+  const back = joinReplacement(startReplacement(resized, TWO))
+
+  expect(namesOf(back)).toEqual([ONE, TWO, THREE])
+  expect(back.machines[1]).toEqual({ name: TWO, ...old, status: 'connected' })
+  expect(back.machines[0]).toBe(resized.machines[0])
+  expect(back.machines[2]).toBe(resized.machines[2])
+})
+
+// A replacement for a name that no machine has joined under can only come from a save that was edited
+// by hand. There is nobody to take the place of, so it ends without a machine coming back.
+test('a replacement whose machine has not joined ends without joining anyone', () => {
+  const s = threeMachines()
+  const ghost = 'nyc-netagent-09'
+  const last = { name: ghost, token: REPLACEMENT_TOKEN, ticks: REPLACE_WAIT_TICKS - 1 }
+  const stray: NetworkAgentState = { ...s, recovery: { ...s.recovery, failed: [ghost], replacing: last } }
+  const after = advanceReplacement(stray)
+
+  expect(after.recovery).toEqual({ ...stray.recovery, replacing: null })
+  expect(after.machines).toBe(stray.machines)
+  expect(restoredText(after)).toBeNull()
+})
+
+// "Connect the agent now" and the end of the wait both join the replacement, so both leave the same state.
+test('joining at once leaves the state that waiting out the ticks leaves', () => {
+  const waiting = tick(replacingTwo(), 2)
+  let waited = waiting
+  for (let ticks = 2; ticks < REPLACE_WAIT_TICKS; ticks++) waited = advanceReplacement(waited)
+
+  expect(waited.recovery.replacing).toBeNull()
+  expect(joinReplacement(waiting)).toEqual(waited)
+})
+
+test('joining at once with no replacement waiting changes nothing', () => {
+  const s = failedTwo()
+
+  expect(joinReplacement(s)).toBe(s)
+  expect(joinReplacement(threeMachines())).toBe(threeMachines())
+  expect(joinReplacement(backTwo())).toBe(backTwo())
+})
+
+test('the Support switch is kept through a failure and its replacement', () => {
+  const on = setShareWithSupport(failedTwo(), true)
+
+  expect(tick(startReplacement(on, TWO), REPLACE_WAIT_TICKS).recovery.shareWithSupport).toBe(true)
+})
+
+test('the command for the new machine is the install command with the token of the replacement', () => {
+  expect(replacementCommand()).toBe(installCommand(REPLACEMENT_TOKEN))
+  expect(replacementCommand()).toContain('NR_JOIN_TOKEN=nrjt-acme-2b6d90e4c1f7')
+  expect(replacementCommand()).not.toContain(JOIN_TOKEN)
+  expect(replacementCommand()).not.toBe(installCommand(JOIN_TOKEN))
 })

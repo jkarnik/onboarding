@@ -193,9 +193,9 @@ const JOURNEY: ReadonlyArray<(s: NetworkAgentState) => string[]> = [
 ]
 
 // What a replacement says, and when. A replacement is not a step of the journey: it is last, and it
-// happened today. The saved state records that a machine was replaced (`restored`, the version it was
-// restored from) and not which machine, so the version does not name one.
-const REPLACED = 'Replaced a failed machine'
+// happened today. The saved state records the machine that was replaced beside the version it was
+// restored from (`restored`), so the version names it: "Replaced nyc-netagent-02".
+const replaced = (machine: string): string => `Replaced ${machine}`
 const TODAY = 'today'
 
 // The history of a state, oldest version first. The newest version of the journey was saved 2 days
@@ -208,8 +208,9 @@ function buildHistory(s: NetworkAgentState): ReadonlyArray<Readonly<SetupVersion
     what,
     when: `${whats.length - i + 1} days ago`,
   }))
-  if (s.recovery.restored === null) return versions
-  return [...versions, { version: versions.length + 1, what: REPLACED, when: TODAY }]
+  const { restored } = s.recovery
+  if (restored === null) return versions
+  return [...versions, { version: versions.length + 1, what: replaced(restored.machine), when: TODAY }]
 }
 
 // The saved setup's versions for a state, oldest first (view-only: the screen reads them and

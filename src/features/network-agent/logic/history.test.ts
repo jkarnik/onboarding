@@ -135,19 +135,30 @@ test.each([
   expect(history.map(({ version }) => version)).toEqual(days.map((_, i) => i + 1))
 })
 
+// The state after a machine was replaced: the version it was restored from, and the machine.
+const replacedIn = (s: NetworkAgentState, version: number, machine: string): NetworkAgentState => ({
+  ...s, recovery: { ...s.recovery, restored: { version, machine } },
+})
+
 test('a replacement is the newest version and says today, and the others keep their days', () => {
   const journey = sampleJourney()
   const before = setupHistory(journey)
-  const replaced = { ...journey, recovery: { ...journey.recovery, restored: 10 } }
-  const after = setupHistory(replaced)
+  const after = setupHistory(replacedIn(journey, 10, 'nyc-netagent-02'))
 
   expect(after).toHaveLength(11)
   expect(after.slice(0, 10)).toEqual(before)
-  expect(after[10]).toEqual({ version: 11, what: 'Replaced a failed machine', when: 'today' })
+  expect(after[10]).toEqual({ version: 11, what: 'Replaced nyc-netagent-02', when: 'today' })
   // The version it was restored from is the one just before it, saved 2 days ago.
   expect(after.find(({ version }) => version === 10)).toEqual({
     version: 10, what: 'Added 14 devices', when: '2 days ago',
   })
+})
+
+// The version names the machine that was replaced, whichever it was.
+test.each(['nyc-netagent-01', 'nyc-netagent-03', 'nyc-netagent-09'])('a replacement names %s', (machine) => {
+  const history = setupHistory(replacedIn(sampleJourney(), 10, machine))
+
+  expect(history[history.length - 1]).toMatchObject({ what: `Replaced ${machine}`, when: 'today' })
 })
 
 test('the history of a state is worked out once, and reading it changes nothing', () => {
@@ -422,7 +433,7 @@ test('every kind of version has its place in the journey, and a replacement come
   const full: NetworkAgentState = {
     ...setMonitorMode(journey, [a, b], 'ignored'),
     upgrade: { ...journey.upgrade, offered: true, done: names },
-    recovery: { ...journey.recovery, restored: 12 },
+    recovery: { ...journey.recovery, restored: { version: 12, machine: 'nyc-netagent-03' } },
   }
 
   expect(setupHistory(full).map(({ what, when }) => [what, when])).toEqual([
@@ -438,6 +449,6 @@ test('every kind of version has its place in the journey, and a replacement come
     ['nyc-netagent-03 joined', '4 days ago'],
     ['Added 14 devices', '3 days ago'],
     ['Upgraded to 2.4.1', '2 days ago'],
-    ['Replaced a failed machine', 'today'],
+    ['Replaced nyc-netagent-03', 'today'],
   ])
 })

@@ -10,6 +10,7 @@ import { advanceInstall, connectAgentNow, preflightDone } from './install'
 import { addMachine, placement } from './machines'
 import { fillSampleMonitor } from './monitor'
 import { collectorPlan, planUnits } from './plan'
+import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
@@ -220,4 +221,59 @@ test('the upgrade ticks last: collectors that move are saved on the tick after i
   const next = advance(over)
   const ticksOnFirst = keysOn(next, 'nyc-netagent-01').map((key) => next.golive.collectors[key])
   expect(ticksOnFirst).toEqual([1, 1, 1])
+})
+
+// The second of the three machines has stopped responding, a tick has gone by, and its replacement has
+// been asked for. Collector 4 found room on the third machine and Collectors 5 to 8 wait.
+const askedForReplacement = (): NetworkAgentState =>
+  startReplacement(advance(failMachine(runningSample(), FLEET[1])), FLEET[1])
+
+test('advance counts a replacement along with everything else that ticks', () => {
+  const asked = askedForReplacement()
+  expect(asked.recovery.replacing).toMatchObject({ name: FLEET[1], ticks: 0 })
+
+  // One tick of the chain is a tick of the replacement too, and of the collectors that came up.
+  const one = advance(asked)
+  expect(one.recovery.replacing).toMatchObject({ ticks: 1 })
+  expect(keyOf(one, 'collector-4')).toBe(keyOf(asked, 'collector-4'))
+  expect(one.golive.collectors[keyOf(one, 'collector-4')]).toBe(
+    asked.golive.collectors[keyOf(asked, 'collector-4')] + 1,
+  )
+
+  // After REPLACE_WAIT_TICKS the machine has joined.
+  expect(tick(asked, REPLACE_WAIT_TICKS - 1).recovery.replacing).toMatchObject({ ticks: 5 })
+  const back = tick(asked, REPLACE_WAIT_TICKS)
+  expect(back.recovery).toMatchObject({ failed: [], replacing: null })
+  expect(back.recovery.restored).toEqual({ version: 6, machine: FLEET[1] })
+})
+
+test('the replacement ticks last: collectors it takes over are saved on the tick after it', () => {
+  // While it waits, Collectors 5 to 8 have no machine and so none of its keys are saved.
+  const waiting = tick(askedForReplacement(), REPLACE_WAIT_TICKS - 1)
+  expect(placement(waiting).machineOf).toMatchObject({ 'collector-4': FLEET[2], 'collector-5': null })
+  expect(keysOn(waiting, FLEET[1])).toEqual([])
+
+  // The tick that joins it ticks the collectors first, then the replacement. The second machine has
+  // its collectors back as this tick leaves the state, so they show as starting at no ticks, and the
+  // next tick saves them, starting at 1.
+  const back = advance(waiting)
+  expect(back.recovery.replacing).toBeNull()
+  expect(keysOn(back, FLEET[1])).toEqual([])
+  expect(collectorStatuses(back)).toMatchObject({
+    'collector-4': 'starting', 'collector-5': 'starting', 'collector-8': 'starting',
+  })
+  const next = advance(back)
+  expect(keysOn(next, FLEET[1]).map((key) => next.golive.collectors[key])).toEqual([1, 1, 1, 1, 1])
+})
+
+test('advance settles once the replacement has joined and its collectors are running', () => {
+  const end = settle(askedForReplacement())
+
+  expect(end.recovery).toEqual({
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: FLEET[1] },
+  })
+  expect(allRunning(end)).toBe(true)
+  expect(placement(end).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 5, 4])
+  // With nothing left to tick, the same object comes back, so the store skips the write.
+  expect(advance(end)).toBe(end)
 })

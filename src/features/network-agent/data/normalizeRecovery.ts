@@ -3,8 +3,9 @@ import type { RecoveryState } from '../types'
 import { booleanOr, isName, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
 
 // The recovery part of the saved state: the machines that have failed, the replacement that is
-// waiting to join, whether New Relic Support may read the saved setup, and the version the last
-// replacement was restored from. The rules every normalizer follows are in normalize.ts.
+// waiting to join, whether New Relic Support may read the saved setup, and the last replacement that
+// joined (the version it was restored from and the machine it replaced). The rules every normalizer
+// follows are in normalize.ts.
 
 // The replacement a saved value stands for, or null when it is none. A replacement is the failed
 // machine it takes the place of, so a value that is not an object, or whose name is not a name, is
@@ -28,6 +29,16 @@ function versionOrNull(saved: unknown): number | null {
   return typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : null
 }
 
+// The last replacement that joined, or null when the save does not hold one: the version of the saved
+// setup it was restored from, and the machine it replaced. With either one damaged there is nothing
+// that can be told about the replacement, so it is none, as it is for a value that is not an object,
+// such as the bare version number that an earlier save held. Only the two fields are kept.
+function normalizeRestored(saved: unknown): RecoveryState['restored'] {
+  if (!isRecord(saved) || !isName(saved.machine)) return null
+  const version = versionOrNull(saved.version)
+  return version === null ? null : { version, machine: saved.machine }
+}
+
 // The four fields are repaired on their own, so a field that is damaged does not cost the good ones
 // beside it, and what comes back is valid and loads again as it is. None of them depends on another:
 // whether the machine a replacement is for is listed as failed, or is a joined machine at all, is for
@@ -39,6 +50,6 @@ export function normalizeRecovery(saved: unknown, initial: RecoveryState): Recov
     failed: namesOr(saved.failed, initial.failed),
     replacing: normalizeReplacing(saved.replacing),
     shareWithSupport: booleanOr(saved.shareWithSupport, initial.shareWithSupport),
-    restored: versionOrNull(saved.restored),
+    restored: normalizeRestored(saved.restored),
   }
 }
