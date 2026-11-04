@@ -2,9 +2,9 @@ import type { CSSProperties } from 'react'
 import type { Note, NoteKind } from './types'
 
 // What tells the two kinds apart: the tint of the card, the colour of its left edge, and the colours
-// of its pin. Amber is a note about one element and blue is a note about the backend. The amber pin
-// takes dark words (--bg is 6.1:1 on it, white only 3.2:1). The blue pin takes white words, as the
-// primary Button does. That is 3.7:1, short of the 4.5:1 that text needs (--bg would give 5.3:1).
+// of its pin. Amber is a note about one element and blue is a note about the backend. Both pins take
+// dark words (--bg), because white is short of the 4.5:1 that text needs on either: --bg is 6.1:1 on
+// the amber (white 3.2:1) and 5.3:1 on the blue (white 3.7:1).
 interface Look {
   tint: string
   edge: string
@@ -20,7 +20,7 @@ const LOOK: Record<NoteKind, Look> = {
   engineering: {
     tint: 'rgba(59, 130, 246, 0.12)',
     edge: 'var(--blue)',
-    pin: { background: 'var(--blue)', color: '#fff' },
+    pin: { background: 'var(--blue)', color: 'var(--bg)' },
   },
 }
 

@@ -80,9 +80,9 @@ test('the badge is a 20px circle with a 12px bold number, in the colours of its 
   )
 
   const circle = { width: '20px', height: '20px', borderRadius: '50%', fontSize: '12px', fontWeight: '700' }
-  // Dark words on the amber pin, white ones on the blue pin.
+  // Dark words on both pins: white is under the 4.5:1 that text needs on either colour.
   expect(screen.getByRole('img', { name: 'Note 1' })).toHaveStyle({ ...circle, background: 'var(--amber)', color: 'var(--bg)' })
-  expect(screen.getByRole('img', { name: 'Note 2' })).toHaveStyle({ ...circle, background: 'var(--blue)', color: '#fff' })
+  expect(screen.getByRole('img', { name: 'Note 2' })).toHaveStyle({ ...circle, background: 'var(--blue)', color: 'var(--bg)' })
 })
 
 test('sets the card in a padded 13px box with a bold title and bold labels', () => {
