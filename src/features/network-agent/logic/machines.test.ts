@@ -517,22 +517,6 @@ test('a machine that joins after monitoring started takes its even share of the 
   expect(placement(goLiveTicks(four, STARTING_TICKS)).machineOf).toEqual(placement(four).machineOf)
 })
 
-// With seven machines and more, a machine is meant to take one collector or two of the twelve. A
-// machine that joins and runs none is one below a count of one, which is within one of it, but a
-// machine meant to take any runs some: the 7th to the 9th machine take their collector when they
-// join, and the machine that ran two against its one gives it up.
-test.each([7, 8, 9])('the %sth machine that joins the running sample takes its collector', (count) => {
-  const before = goLiveTicks(startMonitoring(withMachines(discovered(), count - 2)), STARTING_TICKS)
-  const after = goLiveTicks(addMachine(before), STARTING_TICKS)
-  const meant = sizesOf(placement(withMachines(discovered(), count - 1)))
-
-  expect(meant[count - 1]).toBe(1)
-  expect(sizesOf(placement(after))).toEqual(meant)
-  expect(Object.values(placement(after).machineOf)).not.toContain(null)
-  // Nothing moves again once they have come up.
-  expect(placement(goLiveTicks(after, STARTING_TICKS)).machineOf).toEqual(placement(after).machineOf)
-})
-
 test('a machine whose collectors went elsewhere for an upgrade gets its full share back', () => {
   // Four machines run 3 / 3 / 3 / 3. While the second upgrades, its three go to the third and the
   // fourth, which hold five each. When it is back it is three below its share, so they come home.

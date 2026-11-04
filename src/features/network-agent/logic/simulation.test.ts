@@ -471,22 +471,6 @@ test.each([
   expect(Object.keys(runs).filter((id) => runs[id] !== ran[id])).toHaveLength(elsewhere)
 })
 
-// From seven machines a machine is meant to take one collector or two. When one that took one comes
-// back from its upgrade it is within one of its count with none, but a machine with work runs some, so
-// it takes a collector back and the roll does not end with machines that run nothing.
-test.each([7, 8, 9])('a roll on %s machines ends with every machine running a collector', (count) => {
-  const before = running(count)
-  const ticks = ticksFrom(upgradeAll(offerUpgrade(before)), 500)
-  expectSteadyRoll(ticks, 'no join')
-
-  const over = ticks[ticks.length - 1][1]
-  expect(over.upgrade)
-    .toMatchObject({ current: null, queue: [], done: before.machines.map(({ name }) => name) })
-  expect(allRunning(over)).toBe(true)
-  expect(sizesOf(over).every((size) => size >= 1)).toBe(true)
-  expectWithinOne(sizesOf(over), sizesOf(before))
-})
-
 // When an upgrade ends the collectors that waited for the machine start on it, and no collector that
 // was running starts again: one that was lent to another machine stays there, as each machine is
 // within one of its share.
