@@ -1,0 +1,126 @@
+<style>
+  .tag { display:inline-block; padding:.08rem .5rem; border-radius:999px; font-size:.7rem; font-weight:600; border:1px solid transparent; white-space:nowrap; }
+  .tag.doc  { background:rgba(10,132,255,.12);  color:var(--accent); border-color:rgba(10,132,255,.35); }
+  .tag.fb   { background:rgba(0,170,170,.13);   color:#008b8b;       border-color:rgba(0,170,170,.45); }
+  .tag.mine { background:rgba(52,199,89,.14);   color:#1f8f3a;       border-color:rgba(52,199,89,.45); }
+  .tag.open { background:rgba(255,59,48,.12);   color:#d70015;       border-color:rgba(255,59,48,.45); }
+  .legend { display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; margin-bottom:1.1rem; font-size:.78rem; color:var(--text-secondary); }
+  .layout { display:grid; grid-template-columns:230px 1fr; gap:1.1rem; align-items:start; }
+  @media (max-width:860px) { .layout { grid-template-columns:1fr; } }
+  .nav { background:#0b0e14; color:#e6e9ef; border-radius:12px; padding:.8rem .7rem; font-size:.82rem; border:1px solid #222838; }
+  .nav .sec { font-size:.64rem; letter-spacing:.08em; text-transform:uppercase; color:#8b93a7; margin:.85rem .4rem .3rem; }
+  .nav .sec:first-child { margin-top:.1rem; }
+  .nav .lnk { padding:.32rem .55rem; border-radius:6px; color:#c9cfdb; display:flex; justify-content:space-between; gap:.4rem; align-items:center; }
+  .nav .lnk.hl { background:#161b27; color:#fff; }
+  .nav .new { font-size:.6rem; font-weight:700; color:#0b0e14; background:#5eead4; border-radius:4px; padding:0 .3rem; }
+  .nav .sec.newsec { color:#5eead4; }
+  .areas { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:.9rem; }
+  .area { background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; padding:.9rem 1rem; font-size:.83rem; line-height:1.45; }
+  .area.new { border:2px solid #14b8a6; }
+  .area h3 { margin:0 0 .15rem; font-size:1rem; }
+  .area .what { color:var(--text-secondary); font-size:.78rem; margin-bottom:.6rem; }
+  .area ol, .area ul { margin:.2rem 0 .5rem 1.1rem; padding:0; }
+  .area li { margin-bottom:.3rem; }
+  .gone { margin-top:.5rem; font-size:.78rem; color:var(--text-secondary); border-top:1px dashed var(--border); padding-top:.5rem; }
+  .gone s { color:var(--text-tertiary); }
+  .srcs { margin-top:.5rem; display:flex; gap:.35rem; flex-wrap:wrap; }
+  .mm { margin-top:1.2rem; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--bg-secondary); }
+  .mm-head { padding:.6rem .85rem; border-bottom:1px solid var(--border); background:var(--bg-tertiary); }
+  .mm-title { font-weight:650; font-size:.88rem; }
+  .mm-sub { font-size:.75rem; color:var(--text-secondary); }
+  .mm-body { padding:.75rem .85rem; font-size:.8rem; }
+  table.plan { width:100%; border-collapse:collapse; font-size:.76rem; }
+  table.plan th { text-align:left; font-weight:600; color:var(--text-secondary); padding:.4rem .55rem; border-bottom:1px solid var(--border); white-space:nowrap; }
+  table.plan td { padding:.4rem .55rem; border-bottom:1px solid var(--border); vertical-align:top; }
+  table.plan tr:last-child td { border-bottom:none; }
+  .mono { font-family:ui-monospace,Menlo,monospace; font-size:.74rem; }
+  .muted { color:var(--text-secondary); }
+  .split-tag { font-size:.68rem; font-weight:600; color:#c77700; }
+  .job { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; background:rgba(20,184,166,.08); border:1px solid rgba(20,184,166,.4); border-radius:8px; padding:.45rem .6rem; font-size:.76rem; margin:.3rem 0 .5rem; }
+  .job b { font-weight:650; }
+  .btn { display:inline-block; font-size:.72rem; border:1px solid var(--border); border-radius:6px; padding:.1rem .45rem; background:var(--bg-primary); }
+</style>
+
+<h2>New structure: onboarding deploys the agent, Network management holds what's shared</h2>
+<p class="subtitle">Your latest changes. Tagging and sites move out of every onboarding into a new Network management section.</p>
+
+<div class="legend">Where each idea came from:
+  <span class="tag fb">Your feedback</span>
+  <span class="tag doc">Your doc</span>
+  <span class="tag mine">My call</span>
+  <span class="tag open">Open question</span>
+</div>
+
+<div class="layout">
+  <div class="nav">
+    <div class="sec">Network</div>
+    <div class="lnk">Summary</div>
+    <div class="lnk">Juniper Mist</div>
+    <div class="sec">Integrate</div>
+    <div class="lnk">Configure</div>
+    <div class="lnk hl">Integrations</div>
+    <div class="sec">Network Agent</div>
+    <div class="lnk">Overview</div>
+    <div class="lnk">Devices</div>
+    <div class="lnk">Profiles</div>
+    <div class="sec newsec">Network management</div>
+    <div class="lnk">Tagging rules <span class="new">NEW</span></div>
+    <div class="lnk">Sites &amp; topology <span class="new">NEW</span></div>
+  </div>
+
+  <div class="areas">
+    <div class="area">
+      <h3>Integrations</h3>
+      <div class="what">Where every onboarding starts</div>
+      <ul>
+        <li><b>Juniper Mist / Cisco Meraki wizard:</b> Connect &rarr; Scope &rarr; Name &amp; settings &rarr; Review. The tagging step is removed.</li>
+        <li><b>Network Agent:</b> opens the agent onboarding.</li>
+      </ul>
+      <div class="srcs"><span class="tag fb">No tagging in any onboarding</span><span class="tag open">One Network Agent tile, or keep three?</span></div>
+    </div>
+
+    <div class="area">
+      <h3>Network Agent onboarding</h3>
+      <div class="what">Deploy agents to monitor network devices. NetFlow and syslog are sub-parts.</div>
+      <ol>
+        <li>Install: one <span class="mono">docker run</span></li>
+        <li>What to monitor: IP ranges, credentials, then flow? syslog?</li>
+        <li>Discover</li>
+        <li>Review and customize: <b>Devices</b> (ignore, Ping/SNMP, polling, exclusions), <b>Profiles</b> (SNMP profile management), <b>Flow</b> (keep/drop)</li>
+        <li>Unrecognized devices: walk &rarr; profile skill &rarr; PR</li>
+        <li>Go live: orchestrator plan</li>
+      </ol>
+      Afterwards: Overview (fleet health, new-device alerts, upgrades) and recovery.
+      <div class="gone"><b>Removed:</b> <s>LLDP site grouping</s>, <s>Sites tab and site naming rule</s>, <s>Tags &amp; rules tab</s>.</div>
+      <div class="srcs"><span class="tag fb">Onboarding = deploy agents; flow and syslog are sub-parts</span><span class="tag fb">No site context</span><span class="tag mine">Exclusions stay here: they decide what gets monitored</span></div>
+    </div>
+
+    <div class="area new">
+      <h3>Network management</h3>
+      <div class="what">Shared across Juniper Mist, Cisco Meraki and the Network Agent</div>
+      <ul>
+        <li><b>Tagging rules:</b> regex tagging with a live preview, plus custom tags on devices and metrics. Rules apply to devices from every source, with a source filter.</li>
+        <li><b>Sites &amp; topology:</b> a background topology job builds cross-vendor topology across Juniper, Cisco and the Network Agent and creates sites. Rename sites, or set a naming rule, here.</li>
+      </ul>
+      <div class="job"><b>Topology job</b> last ran 25 min ago &middot; 123 sites from 3 sources &middot; next run in 5 h 35 m <span class="btn">Run now</span></div>
+      <div class="srcs"><span class="tag fb">Separate section for tagging rules</span><span class="tag fb">Topology job creates sites; renaming lives here</span><span class="tag mine">Source filter on rules</span><span class="tag mine">No topology map in this pass, just job status and sites</span></div>
+    </div>
+  </div>
+</div>
+
+<div class="mm">
+  <div class="mm-head"><div class="mm-title">What go-live looks like without sites</div><div class="mm-sub">The orchestrator still packs by capacity. Devices on the same subnet stay together where possible (my call), so each collector maps to clear IP ranges.</div></div>
+  <div class="mm-body">
+    <table class="plan">
+      <thead><tr><th>Collector</th><th>Ranges it polls</th><th>Devices</th><th>Machine</th></tr></thead>
+      <tbody>
+        <tr><td>snmp-01</td><td class="mono">10.10.0.0/21</td><td>710</td><td>nyc-netagent-01</td></tr>
+        <tr><td>snmp-02</td><td class="mono">10.10.8.0/21</td><td>710</td><td>nyc-netagent-01</td></tr>
+        <tr><td>snmp-03</td><td class="mono">10.10.16.0/21</td><td>860</td><td>nyc-netagent-01</td></tr>
+        <tr><td>snmp-04</td><td class="mono">10.64.0.0/20</td><td>872</td><td>Machine 2</td></tr>
+        <tr><td>snmp-05</td><td class="mono">10.64.16.0/20</td><td>868</td><td>Machine 2</td></tr>
+        <tr><td class="muted" colspan="4">&hellip; 7 more collectors, plus the flow and syslog listeners</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>

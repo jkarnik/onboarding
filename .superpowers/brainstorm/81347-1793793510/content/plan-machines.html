@@ -1,0 +1,48 @@
+<h2>The plan screen: what to provision, the command, and machines connecting in place</h2>
+<p class="subtitle">Step 5 · Go live. Each card turns Connected on this screen as its machine runs the command.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 5 of 5 · Go live</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <div style="font-weight:600">Provision 5 machines of 4 vCPU / 8 GB, plus 1 for failover</div>
+      <div style="color:#666;font-size:13px">12 SNMP collectors · 6 flow processors · 2 syslog processors · ~17 vCPU</div>
+
+      <div style="margin-top:12px;font-weight:600">Run this on each machine. It's the same command for all of them.</div>
+      <div style="display:flex;gap:8px;align-items:flex-start;margin-top:6px">
+        <code style="flex:1;background:#1e1e1e;color:#e6e6e6;padding:10px;border-radius:4px;font-size:12px;white-space:pre;overflow:hidden">docker run -d --name nr-network-agent --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e NR_JOIN_TOKEN=NRJ-7f3a•••• newrelic/network-agent:latest</code>
+        <button class="mock-button">Copy</button>
+      </div>
+
+      <div style="margin-top:14px;font-weight:600">Machines · 2 of 6 connected</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:13px">
+        <div style="border:1px solid #2e7d32;border-radius:6px;padding:8px;width:150px"><b>nyc-netagent-01</b><br><span style="color:#2e7d32">● Connected · leader</span><br>4 vCPU / 8 GB</div>
+        <div style="border:1px solid #2e7d32;border-radius:6px;padding:8px;width:150px"><b>nyc-netagent-02</b><br><span style="color:#2e7d32">● Connected</span><br>4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:150px;color:#666"><b>Machine 3</b><br>Waiting for it to run the command<br>needs 4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:150px;color:#666"><b>Machine 4</b><br>Waiting<br>needs 4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:150px;color:#666"><b>Machine 5</b><br>Waiting<br>needs 4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:150px;color:#666"><b>Failover machine</b><br>Recommended<br>needs 4 vCPU / 8 GB</div>
+      </div>
+
+      <div style="margin-top:14px;display:flex;justify-content:space-between">
+        <button class="mock-button" style="background:#fff;color:#333;border:1px solid #999">← Back</button>
+        <button class="mock-button">Start monitoring what fits now (2,620 devices)</button>
+      </div>
+    </div>
+
+    <div style="flex:2;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">The command</div>
+        <div><b>What happens:</b> one command for every machine, shown here and in step 1. A waiting card turns Connected when its machine checks in.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the operator checks the machine (Docker, CPU, memory, free ports), registers with New Relic over an outbound-only channel using the join token, and joins this setup's cluster. The leader then places containers on it. The Docker socket lets the operator start and stop containers itself.</div>
+        <div style="margin-top:4px;color:#8a5a00"><b>Open question:</b> does a new machine find the cluster on its own, or does New Relic tell it where the leader is?</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Start monitoring</div>
+        <div><b>What happens:</b> you can start before every machine is in. What doesn't fit yet waits, and starts as machines connect.</div>
+      </div>
+    </div>
+  </div>
+</div>

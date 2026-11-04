@@ -1,0 +1,50 @@
+<h2>Site names from SD-WAN tags, and the live machines</h2>
+<p class="subtitle">Top: Network management · Sites &amp; topology. Bottom: Network Agent · Overview after go live. Acme sample.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Sites &amp; topology</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0">
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Site</th><th>Named from</th><th>Devices</th><th></th></tr>
+        <tr><td><code>site-str118</code></td><td style="color:#8a5a00">No name in its SD-WAN tags · showing the site entity ID</td><td>31</td><td><a>Rename</a></td></tr>
+        <tr><td>Dallas Store 405</td><td>SD-WAN tag <code>site_name</code></td><td>42</td><td><a>Rename</a></td></tr>
+        <tr><td>Atlanta Store 233 <span style="font-size:11px;border:1px solid #7b1fa2;color:#7b1fa2;border-radius:8px;padding:0 6px">Suggested</span></td><td>SD-WAN tags <code>city=ATL</code> <code>store=233</code></td><td>38</td><td><a>Rename</a></td></tr>
+        <tr><td>New York HQ</td><td>Renamed by you</td><td>1,912</td><td><a>Rename</a></td></tr>
+      </table>
+    </div>
+    <div style="flex:2;min-width:0;background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+      <div><b>What happens:</b> a site takes the name its SD-WAN tags give. When the tags only hold the parts, a name is suggested from them. When nothing can be worked out, the site shows its entity ID. A rename always wins.</div>
+      <div style="margin-top:4px"><b>Backend:</b> the topology job reads the tags of each site's SD-WAN edge. A tag that is a name is used as is; otherwise an LLM proposes one from the tags, marked Suggested. Later runs keep renames.</div>
+    </div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:16px">
+  <div class="mockup-header">Network Agent · Overview · Machines</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0">
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Machine</th><th>Role</th><th>Its one container</th><th>Load</th></tr>
+        <tr><td>nyc-netagent-01</td><td>SNMP polling</td><td>3,290 devices</td><td>82%</td></tr>
+        <tr><td>nyc-netagent-02</td><td>SNMP polling</td><td>3,290 devices</td><td>82%</td></tr>
+        <tr><td>nyc-netagent-03</td><td>SNMP polling</td><td>3,290 devices</td><td>82%</td></tr>
+        <tr><td>nyc-flow-01</td><td>Flow · holds <code>10.20.0.21 UDP 9995</code></td><td>6,100 records/s</td><td>76%</td></tr>
+        <tr><td>nyc-flow-02</td><td>Flow</td><td>5,900 records/s</td><td>74%</td></tr>
+        <tr><td>nyc-syslog-01</td><td>Syslog · holds <code>10.20.0.22 UDP 514</code></td><td>3,000 messages/s</td><td>37%</td></tr>
+        <tr style="color:#666"><td>nyc-netagent-spare</td><td>Failover</td><td>none; stands in for any machine</td><td>0%</td></tr>
+      </table>
+    </div>
+    <div style="flex:2;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">A machine fails</div>
+        <div><b>What happens:</b> the failover machine takes over its container, its config and any address it held. Once a replacement joins, it becomes the new failover machine.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the control plane notices the missed heartbeats and re-assigns the work. No device is re-pointed.</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Upgrades and growth</div>
+        <div><b>What happens:</b> during a rolling upgrade, the failover machine stands in for each machine in turn. When a role nears capacity, an alert asks for one more machine, which joins with the same command.</div>
+      </div>
+    </div>
+  </div>
+</div>

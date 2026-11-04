@@ -1,0 +1,50 @@
+<h2>The plan screen, v2: a machine for each kind of work</h2>
+<p class="subtitle">Step 5 · Go live. The control plane decides each machine's role, containers and configs as it connects.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 5 of 5 · Go live</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <div style="font-weight:600">Provision 6 machines</div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Role</th><th>Load</th><th>Containers</th><th>Machines</th></tr>
+        <tr><td>SNMP polling</td><td>9,870 devices</td><td>12 collectors</td><td>3 × 4 vCPU / 8 GB</td></tr>
+        <tr><td>Flow</td><td>12,000 records/s</td><td>endpoint + 6 processors</td><td>1 × 8 vCPU / 16 GB</td></tr>
+        <tr><td>Syslog</td><td>3,000 messages/s</td><td>endpoint + 2 processors</td><td>1 × 4 vCPU / 8 GB</td></tr>
+        <tr><td>Failover</td><td>stands in for any</td><td>none until needed</td><td>1 × 8 vCPU / 16 GB</td></tr>
+      </table>
+
+      <div style="margin-top:12px;font-weight:600">Run this on each machine. It's the same command for all of them.</div>
+      <div style="display:flex;gap:8px;align-items:flex-start;margin-top:6px">
+        <code style="flex:1;background:#1e1e1e;color:#e6e6e6;padding:10px;border-radius:4px;font-size:12px;white-space:pre;overflow:hidden">docker run -d --name nr-network-agent --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -e NR_JOIN_TOKEN=NRJ-7f3a•••• newrelic/network-agent:latest</code>
+        <button class="mock-button">Copy</button>
+      </div>
+
+      <div style="margin-top:14px;font-weight:600">Machines · 2 of 6 connected</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:13px">
+        <div style="border:1px solid #2e7d32;border-radius:6px;padding:8px;width:160px"><b>nyc-netagent-01</b><br><span style="color:#2e7d32">● Connected</span><br>SNMP polling · 4 collectors</div>
+        <div style="border:1px solid #2e7d32;border-radius:6px;padding:8px;width:160px"><b>nyc-netagent-02</b><br><span style="color:#2e7d32">● Connected</span><br>Flow · endpoint + 6 processors<br><code>10.20.0.21 UDP 9995</code></div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:160px;color:#666"><b>Syslog machine</b><br>Waiting<br>needs 4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:160px;color:#666"><b>SNMP machine 2</b><br>Waiting<br>needs 4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:160px;color:#666"><b>SNMP machine 3</b><br>Waiting<br>needs 4 vCPU / 8 GB</div>
+        <div style="border:1px dashed #999;border-radius:6px;padding:8px;width:160px;color:#666"><b>Failover machine</b><br>Recommended<br>needs 8 vCPU / 16 GB</div>
+      </div>
+    </div>
+
+    <div style="flex:2;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">The command</div>
+        <div><b>What happens:</b> each card turns Connected, with its role, when its machine checks in.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the operator checks the machine and registers with New Relic over an outbound-only channel. The control plane then decides its role, its containers and their configs, matching the machine's size to the work still waiting, and starts and stops containers there through the Docker socket.</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Flow and syslog endpoints</div>
+        <div><b>What happens:</b> each endpoint's address appears on its machine's card when that machine connects. Point devices there.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the endpoint takes every record, tells the flow types apart and splits them across processors, which forward them to New Relic. Sizing: 1 processor per ~2,000 records/s.</div>
+        <div style="margin-top:4px;color:#8a5a00"><b>Open question:</b> when the flow machine fails, how does its address move to the failover machine: a virtual IP or a DNS name?</div>
+      </div>
+    </div>
+  </div>
+</div>

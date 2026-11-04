@@ -1,0 +1,41 @@
+<h2>The plan, v3: one container per machine, one address per kind of data</h2>
+<p class="subtitle">Acme sample. Every machine is 4 vCPU / 8 GB, so the failover machine can stand in for any of them.</p>
+
+<div class="mockup">
+  <div class="mockup-header">How flow reaches New Relic</div>
+  <div class="mockup-body" style="display:flex;align-items:center;gap:10px;font-size:13px;flex-wrap:wrap">
+    <div style="border:1px solid #999;border-radius:6px;padding:8px">Routers, switches, firewalls<br><span style="color:#666">every device sends to one address</span></div>
+    <div>→</div>
+    <div style="border:2px solid #1565c0;border-radius:6px;padding:8px"><b>Flow endpoint</b><br><code>10.20.0.21 UDP 9995</code><br><span style="color:#666">on flow-01, forwards each device's records</span></div>
+    <div>→</div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <div style="border:1px solid #2e7d32;border-radius:6px;padding:6px 8px">flow-01 · 1 container · ~6,000 records/s</div>
+      <div style="border:1px solid #2e7d32;border-radius:6px;padding:6px 8px">flow-02 · 1 container · ~6,000 records/s</div>
+    </div>
+    <div>→</div>
+    <div style="border:1px solid #999;border-radius:6px;padding:8px">New Relic</div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:16px">
+  <div class="mockup-header">Step 5 of 5 · Go live · Provision 7 machines</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Role</th><th>Load</th><th>One machine takes</th><th>Machines</th></tr>
+        <tr><td>SNMP polling</td><td>9,870 devices</td><td>~3,400 devices</td><td>3</td></tr>
+        <tr><td>Flow</td><td>12,000 records/s</td><td>~6,800 records/s</td><td>2, one holds the address</td></tr>
+        <tr><td>Syslog</td><td>3,000 messages/s</td><td>~6,800 messages/s</td><td>1, holds the address</td></tr>
+        <tr><td>Failover</td><td>stands in for any</td><td>nothing until needed</td><td>1</td></tr>
+      </table>
+      <div style="color:#666;font-size:12px;margin-top:6px">From NR's figures per CPU core: ~1,000 SNMP devices, ~2,000 flow records/s, ~2,000 syslog messages/s, filled to 85%.</div>
+    </div>
+    <div style="flex:2;min-width:0;background:#e8f0fe;border-left:4px solid #1565c0;padding:10px 12px;font-size:13px;line-height:1.45">
+      <div style="font-weight:700;margin-bottom:4px">Engineering note · the flow and syslog endpoints</div>
+      <div><b>Today:</b> customers shard flow and syslog themselves. They run several containers, point different devices at different machines, and re-point devices when volume grows or a machine fails.</div>
+      <div style="margin-top:4px"><b>New:</b> every device points at one address per kind of data. The control plane decides which machine handles which device's records, and the endpoint reroutes when a machine fails, fills up or joins.</div>
+      <div style="margin-top:4px"><b>Must get right:</b> keep each device on one machine (flow templates are per device); keep the device's own source address when forwarding; balance by each device's measured volume, not by device count.</div>
+      <div style="margin-top:4px;color:#8a5a00"><b>Open questions:</b> does the address move to a surviving machine as a virtual IP? Does the forwarder get its own machine, or ride on one that also processes?</div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,7 @@
+{"type":"server-started","port":64846,"host":"127.0.0.1","url_host":"localhost","url":"http://localhost:64846/?key=e787f0d2239af49782350b1291e23982c25b196fbc37c1cbc66b40ed221c351e","screen_dir":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/content","state_dir":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/state","idle_timeout_ms":43200000}
+{"type":"screen-added","file":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/content/journey-v3.html"}
+{"type":"screen-added","file":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/content/journey-v4.html"}
+{"type":"screen-added","file":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/content/journey-v5.html"}
+{"type":"screen-added","file":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/content/journey-v6.html"}
+{"type":"screen-added","file":"/Users/jkarnik/Code/onboarding/.superpowers/brainstorm/82020-1793343973/content/structure.html"}
+{"type":"server-stopped","reason":"idle timeout"}

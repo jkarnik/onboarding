@@ -1,0 +1,50 @@
+<h2>How a note sits next to a screen element</h2>
+<p class="subtitle">Example: step 1, Install, right after Copy is pressed. Each note is pinned to an element by its number.</p>
+
+<div class="mockup">
+  <div class="mockup-header" style="display:flex;justify-content:space-between;align-items:center">
+    <span>Set up the Network Agent · Step 1 of 5: Install</span>
+    <span style="font-size:12px;border:1px solid #c9a227;border-radius:12px;padding:2px 10px;background:#fff8d6">Notes: On</span>
+  </div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+
+    <div style="flex:3;min-width:0">
+      <h3 style="margin-top:0">Run this command on a machine that runs Docker</h3>
+      <div style="display:flex;gap:8px;align-items:center">
+        <code style="flex:1;background:#1e1e1e;color:#e6e6e6;padding:10px;border-radius:4px;font-size:12px;overflow:hidden;white-space:nowrap">docker run -d --name nr-network-agent -e NR_JOIN_TOKEN=NRJ-7f3a… newrelic/network-agent</code>
+        <button class="mock-button">Copied</button>
+        <span style="background:#c9a227;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700">1</span>
+      </div>
+
+      <div style="margin-top:16px;border:1px solid #ccc;border-radius:6px;padding:12px;display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div style="font-weight:600">Waiting for the agent to connect…</div>
+          <div style="color:#666;font-size:13px">Usually under a minute after the command runs.</div>
+        </div>
+        <span style="background:#c9a227;color:#fff;border-radius:50%;width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700">2</span>
+      </div>
+
+      <div style="margin-top:16px;display:flex;justify-content:space-between">
+        <button class="mock-button" style="background:#fff;color:#333;border:1px solid #999">← Back</button>
+        <button class="mock-button" style="opacity:.5">Continue →</button>
+      </div>
+    </div>
+
+    <div style="flex:2;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">1 · Copy</div>
+        <div><b>What happens:</b> the connection panel appears only after Copy is pressed.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the command carries a one-time join token. It starts the Network Operator, which checks Docker, permissions and packages, then opens an outbound-only channel to New Relic.</div>
+        <div style="margin-top:4px;color:#8a5a00"><b>Open question:</b> how long does a token stay valid, and can one token join several machines?</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">2 · Waiting to connect</div>
+        <div><b>What happens:</b> turns green when the first heartbeat arrives, then lists the machine's checks.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the first heartbeat reports the checks (Docker version, CPU, memory, clock, reach to New Relic). The backend marks the install connected.</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<p class="subtitle" style="margin-top:16px">Each note has the same three parts: what the user sees happen, what the backend must do for it, and, where your vision sets the goal but not the how, an open question for engineering. A switch in the header hides every note, for showing the mock without them.</p>

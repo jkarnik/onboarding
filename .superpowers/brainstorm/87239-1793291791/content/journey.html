@@ -1,0 +1,151 @@
+<style>
+  .jr-banner { display:flex; gap:.75rem; flex-wrap:wrap; margin:0 0 1.25rem; }
+  .jr-stat { background:var(--bg-secondary); border:1px solid var(--border); border-radius:10px; padding:.7rem 1rem; flex:1; min-width:170px; }
+  .jr-stat .big { font-size:1.35rem; font-weight:650; }
+  .jr-stat .small { font-size:.78rem; color:var(--text-secondary); }
+  .jr-legend { display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; margin-bottom:1.1rem; font-size:.78rem; color:var(--text-secondary); }
+  .tag { display:inline-block; padding:.08rem .5rem; border-radius:999px; font-size:.7rem; font-weight:600; border:1px solid transparent; white-space:nowrap; }
+  .tag.doc  { background:rgba(10,132,255,.12);  color:var(--accent); border-color:rgba(10,132,255,.35); }
+  .tag.nfl  { background:rgba(255,159,10,.14);  color:#c77700;       border-color:rgba(255,159,10,.45); }
+  .tag.ask  { background:rgba(175,82,222,.14);  color:#9a4fc4;       border-color:rgba(175,82,222,.45); }
+  .tag.mine { background:rgba(52,199,89,.14);   color:#1f8f3a;       border-color:rgba(52,199,89,.45); }
+  .tag.open { background:rgba(255,59,48,.12);   color:#d70015;       border-color:rgba(255,59,48,.45); }
+  .jr { position:relative; margin-left:1.1rem; border-left:2px solid var(--border); padding-left:1.6rem; }
+  .stage { position:relative; background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; padding:.95rem 1.1rem; margin-bottom:.9rem; }
+  .stage .num { position:absolute; left:-2.55rem; top:.85rem; width:1.8rem; height:1.8rem; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.82rem; }
+  .stage.bg .num { background:var(--text-tertiary); }
+  .stage-head { display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap; margin-bottom:.55rem; }
+  .stage-head h3 { margin:0; font-size:1.02rem; }
+  .time { font-size:.72rem; color:var(--text-secondary); background:var(--bg-tertiary); padding:.1rem .5rem; border-radius:6px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:1rem; font-size:.84rem; }
+  .cols .label { margin-bottom:.2rem; }
+  .cols p { margin:0; line-height:1.45; }
+  .removes { margin-top:.6rem; font-size:.8rem; color:var(--text-secondary); }
+  .removes b { color:var(--text-primary); font-weight:600; }
+  .srcs { margin-top:.5rem; display:flex; gap:.35rem; flex-wrap:wrap; }
+  .note { background:var(--bg-secondary); border:1px dashed var(--border); border-radius:12px; padding:.85rem 1.1rem; font-size:.84rem; line-height:1.5; margin-top:.4rem; }
+  .note + .note { margin-top:.6rem; }
+  code.x { font-size:.8rem; background:var(--bg-tertiary); padding:0 .3rem; border-radius:4px; }
+  @media (max-width:760px) { .cols { grid-template-columns:1fr; } }
+</style>
+
+<h2>A better way to deploy the Network Agent, end to end</h2>
+<p class="subtitle">My read of your Confluence doc plus the NFL rollout. Times are targets, not measurements. Reply in the terminal with what's wrong or missing.</p>
+
+<div class="jr-banner">
+  <div class="jr-stat"><div class="big">~30 min</div><div class="small">hands-on time for the first site</div></div>
+  <div class="jr-stat"><div class="big">~5 min</div><div class="small">each additional site (copy the first)</div></div>
+  <div class="jr-stat"><div class="big">&le; 2 hrs</div><div class="small">discovery, running in the background</div></div>
+  <div class="jr-stat"><div class="big">0</div><div class="small">YAML files, GitHub PRs or container restarts</div></div>
+</div>
+
+<div class="jr-legend">Where each idea came from:
+  <span class="tag doc">Your doc</span>
+  <span class="tag nfl">NFL rollout</span>
+  <span class="tag ask">Your ask today</span>
+  <span class="tag mine">My addition</span>
+  <span class="tag open">Open question</span>
+</div>
+
+<div class="jr">
+
+  <div class="stage">
+    <div class="num">1</div>
+    <div class="stage-head"><h3>Add your sites</h3><span class="time">~2 min, or import a list</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Name each location (13 stadiums &rarr; 13 sites) or upload a spreadsheet. Add site-wide tags such as region or business unit.</p></div>
+      <div><div class="label">Happens automatically</div><p>Each site gets its own install command and settings. You can set everything up before the host even exists, while IT is still provisioning it.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> re-explaining the setup for every location.</div>
+    <div class="srcs"><span class="tag nfl">NFL rollout</span><span class="tag doc">One agent per separate network</span><span class="tag mine">Spreadsheet import, set up before the host exists</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">2</div>
+    <div class="stage-head"><h3>Install the agent</h3><span class="time">~2 min per host</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Pick Docker, Linux or Kubernetes. Copy one command (it already carries your account and a registration token) and run it. Optionally add a second host for high availability.</p></div>
+      <div><div class="label">Happens automatically</div><p>The agent connects within seconds and runs preflight checks: outbound access to New Relic, required ports open, enough CPU and memory, clock set to UTC (needed for flow).</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> long <code class="x">docker run</code> commands, pasting license keys, env files, guessing why nothing shows up.</div>
+    <div class="srcs"><span class="tag doc">Bootstrap, auto-registration, HA</span><span class="tag mine">Preflight checks, a "send to firewall team" port list</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">3</div>
+    <div class="stage-head"><h3>Tell it what to watch</h3><span class="time">~5 min</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Paste IP ranges. For each range choose what to collect (Ping only, SNMP, Flow, Syslog), pick saved credentials, add tags, set a naming rule (<code class="x">TX-DAL-STR405-SW1</code> &rarr; State, City, Site, Type) and exclusions (printers, phones, cameras).</p></div>
+      <div><div class="label">Happens automatically</div><p>A live estimate of how long discovery will take and how much agent capacity the site needs.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> hand-editing <code class="x">snmp-base.yaml</code>.</div>
+    <div class="srcs"><span class="tag doc">CIDR scoping, regex tagging, custom tags, exclusions</span><span class="tag mine">Live time estimate</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">4</div>
+    <div class="stage-head"><h3>Discover</h3><span class="time">minutes to ~2 hrs, in the background</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Watch progress or walk away. You're notified when it's done.</p></div>
+      <div><div class="label">Happens automatically</div><p>Large ranges are split across workers, so even a /16 finishes in 1&ndash;2 hours instead of ~14. Devices appear as they're found.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> manual subnet splitting and overnight scans.</div>
+    <div class="srcs"><span class="tag doc">Split discovery to stay within 1&ndash;2 hrs</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">5</div>
+    <div class="stage-head"><h3>Review what was found</h3><span class="time">~10 min</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Bulk-ignore low-value devices, move devices between Ping, SNMP and SNMP + Flow, set polling frequency, and choose which devices or interfaces send flow (drop the rest before it costs ingest).</p></div>
+      <div><div class="label">Happens automatically</div><p>Every device is matched to a profile. Unrecognized ones are flagged for step 6.</p></div>
+    </div>
+    <div class="srcs"><span class="tag doc">Upgrade/downgrade, flow dropping, 1-click ignore</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">6</div>
+    <div class="stage-head"><h3>Fix unrecognized devices</h3><span class="time">~5 min per device model</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Open an unrecognized device and click "Inspect device"; the agent walks it for you. Pick metrics from a readable list with recommended ones pre-checked, preview live values, save. The same tool adds metrics to an existing profile.</p></div>
+      <div><div class="label">Happens automatically</div><p>The new profile applies to every matching device at every site.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> manual SNMP walks, GitHub forks and PRs, mounting profile folders.</div>
+    <div class="srcs"><span class="tag doc">SNMP Profile Management</span><span class="tag mine">Remote walk, recommended metrics, live preview</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">7</div>
+    <div class="stage-head"><h3>Go live</h3><span class="time">~2 min</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Check the summary (devices, collectors needed, estimated monthly ingest) and click "Start monitoring".</p></div>
+      <div><div class="label">Happens automatically</div><p>Starts the right number of collectors and splits devices across them. First data lands in minutes.</p></div>
+    </div>
+    <div class="srcs"><span class="tag doc">Auto-sharding, auto-deploy</span><span class="tag mine">Ingest estimate before you start</span></div>
+  </div>
+
+  <div class="stage bg">
+    <div class="num">8</div>
+    <div class="stage-head"><h3>Run it day to day</h3><span class="time">ongoing</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>One fleet view of sites, hosts and collectors, with health, poll success and versions. One-click upgrades. Approve newly found devices.</p></div>
+      <div><div class="label">Happens automatically</div><p>Scheduled re-discovery, capacity alerts, rebalancing when a collector fills up.</p></div>
+    </div>
+    <div class="srcs"><span class="tag doc">Unified dashboard, OTA upgrades, elastic scaling</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">9</div>
+    <div class="stage-head"><h3>Recover from a failure</h3><span class="time">~5 min</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>When a host dies, click "Replace host" and run one command on a new machine. With two hosts, failover happens on its own.</p></div>
+      <div><div class="label">Happens automatically</div><p>New Relic keeps the full setup: sites, ranges, rules, device list, profiles, which collector polls what, and a version history. The new host pulls it down, skips re-discovery, and data continues on the same entities. NR Support can see the same setup to help.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> rebuilding from whatever YAML the customer kept.</div>
+    <div class="srcs"><span class="tag ask">Copy of the setup on NR's side</span><span class="tag doc">HA failover</span><span class="tag mine">Version history, support view</span><span class="tag open">Are device credentials part of that copy?</span></div>
+  </div>
+
+</div>
+
+<div class="note"><b>Where it lives (my call):</b> its own Network Agent area in the left nav. The SNMP, NetFlow and Syslog tiles in the catalog just link into it.</div>
+<div class="note"><b>Not in this pass (my call, easy to change):</b> edge buffering / store-and-forward (your "last priority"), the deeper Kubernetes and VM-clustering mechanics (the mock just shows "add a second host"), and real deployments (simulated data only).</div>

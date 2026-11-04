@@ -1,0 +1,197 @@
+<style>
+  .jr-banner { display:flex; gap:.75rem; flex-wrap:wrap; margin:0 0 1.25rem; }
+  .jr-stat { background:var(--bg-secondary); border:1px solid var(--border); border-radius:10px; padding:.7rem 1rem; flex:1; min-width:170px; }
+  .jr-stat .big { font-size:1.35rem; font-weight:650; }
+  .jr-stat .small { font-size:.78rem; color:var(--text-secondary); }
+  .jr-legend { display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; margin-bottom:1.1rem; font-size:.78rem; color:var(--text-secondary); }
+  .tag { display:inline-block; padding:.08rem .5rem; border-radius:999px; font-size:.7rem; font-weight:600; border:1px solid transparent; white-space:nowrap; }
+  .tag.doc  { background:rgba(10,132,255,.12);  color:var(--accent); border-color:rgba(10,132,255,.35); }
+  .tag.nfl  { background:rgba(255,159,10,.14);  color:#c77700;       border-color:rgba(255,159,10,.45); }
+  .tag.fb   { background:rgba(0,170,170,.13);   color:#008b8b;       border-color:rgba(0,170,170,.45); }
+  .tag.ask  { background:rgba(175,82,222,.14);  color:#9a4fc4;       border-color:rgba(175,82,222,.45); }
+  .tag.mine { background:rgba(52,199,89,.14);   color:#1f8f3a;       border-color:rgba(52,199,89,.45); }
+  .tag.open { background:rgba(255,59,48,.12);   color:#d70015;       border-color:rgba(255,59,48,.45); }
+  .jr { position:relative; margin-left:1.1rem; border-left:2px solid var(--border); padding-left:1.6rem; }
+  .stage { position:relative; background:var(--bg-secondary); border:1px solid var(--border); border-radius:12px; padding:.95rem 1.1rem; margin-bottom:.9rem; }
+  .stage.focus { border:2px solid var(--accent); }
+  .stage .num { position:absolute; left:-2.55rem; top:.85rem; width:1.8rem; height:1.8rem; border-radius:50%; background:var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:.82rem; }
+  .stage.bg .num { background:var(--text-tertiary); }
+  .stage-head { display:flex; align-items:baseline; gap:.6rem; flex-wrap:wrap; margin-bottom:.55rem; }
+  .stage-head h3 { margin:0; font-size:1.02rem; }
+  .time { font-size:.72rem; color:var(--text-secondary); background:var(--bg-tertiary); padding:.1rem .5rem; border-radius:6px; }
+  .changed { font-size:.68rem; font-weight:700; color:#008b8b; text-transform:uppercase; letter-spacing:.04em; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:1rem; font-size:.84rem; }
+  .cols .label { margin-bottom:.2rem; }
+  .cols p { margin:0; line-height:1.45; }
+  .removes { margin-top:.6rem; font-size:.8rem; color:var(--text-secondary); }
+  .removes b { color:var(--text-primary); font-weight:600; }
+  .srcs { margin-top:.5rem; display:flex; gap:.35rem; flex-wrap:wrap; }
+  .note { background:var(--bg-secondary); border:1px dashed var(--border); border-radius:12px; padding:.85rem 1.1rem; font-size:.84rem; line-height:1.5; margin-top:.4rem; }
+  .note + .note { margin-top:.6rem; }
+  code.x { font-size:.8rem; background:var(--bg-tertiary); padding:0 .3rem; border-radius:4px; }
+
+  /* go-live mock */
+  .gl { margin-top:.9rem; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--bg-primary); }
+  .gl-head { display:flex; justify-content:space-between; align-items:center; gap:.75rem; flex-wrap:wrap; padding:.65rem .85rem; border-bottom:1px solid var(--border); background:var(--bg-tertiary); }
+  .gl-title { font-weight:650; font-size:.88rem; }
+  .gl-sub { font-size:.75rem; color:var(--text-secondary); }
+  .seg { display:inline-flex; border:1px solid var(--border); border-radius:7px; overflow:hidden; font-size:.72rem; }
+  .seg span { padding:.25rem .6rem; }
+  .seg span.on { background:var(--accent); color:#fff; }
+  table.plan { width:100%; border-collapse:collapse; font-size:.76rem; }
+  table.plan th { text-align:left; font-weight:600; color:var(--text-secondary); padding:.45rem .6rem; border-bottom:1px solid var(--border); white-space:nowrap; }
+  table.plan td { padding:.45rem .6rem; border-bottom:1px solid var(--border); vertical-align:top; }
+  table.plan tr:last-child td { border-bottom:none; }
+  .dot { display:inline-block; width:.55rem; height:.55rem; border-radius:50%; margin-right:.3rem; vertical-align:middle; }
+  .ok { background:var(--success); } .wait { background:var(--text-tertiary); } .join { background:var(--warning); }
+  .place-own { font-weight:600; }
+  .muted { color:var(--text-secondary); }
+  .cmd { margin:.7rem .85rem .85rem; }
+  .cmd pre { margin:.35rem 0 0; padding:.55rem .7rem; border-radius:8px; background:#111; color:#e6e6e6; font-size:.74rem; overflow-x:auto; }
+  .cmd .hint { font-size:.75rem; color:var(--text-secondary); margin-top:.35rem; }
+  @media (max-width:760px) { .cols { grid-template-columns:1fr; } }
+</style>
+
+<h2>Revised journey: start from an IP range, let discovery do the rest</h2>
+<p class="subtitle">Your changes are tagged "Your feedback". Step 6 is expanded to answer how go-live works. Times are targets, not measurements.</p>
+
+<div class="jr-banner">
+  <div class="jr-stat"><div class="big">~30 min</div><div class="small">hands-on time to first data</div></div>
+  <div class="jr-stat"><div class="big">&le; 2 hrs</div><div class="small">discovery, running in the background</div></div>
+  <div class="jr-stat"><div class="big">~2 min</div><div class="small">per extra machine at go-live</div></div>
+  <div class="jr-stat"><div class="big">0</div><div class="small">YAML files, manual walks or container restarts</div></div>
+</div>
+
+<div class="jr-legend">Where each idea came from:
+  <span class="tag doc">Your doc</span>
+  <span class="tag fb">Your feedback</span>
+  <span class="tag ask">Your original ask</span>
+  <span class="tag nfl">NFL rollout</span>
+  <span class="tag mine">My addition</span>
+  <span class="tag open">Open question</span>
+</div>
+
+<div class="jr">
+
+  <div class="stage">
+    <div class="num">1</div>
+    <div class="stage-head"><h3>Install the first agent</h3><span class="time">~2 min</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Pick Docker, Linux or Kubernetes. Copy one command (account and registration token built in) and run it on a machine that can reach your network.</p></div>
+      <div><div class="label">Happens automatically</div><p>The agent connects in seconds and runs preflight checks: outbound access to New Relic, required ports open, enough CPU and memory, clock set to UTC (needed for flow).</p></div>
+    </div>
+    <div class="srcs"><span class="tag doc">Bootstrap, auto-registration</span><span class="tag mine">Preflight checks</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">2</div>
+    <div class="stage-head"><h3>Share your IP range</h3><span class="time">~2 min</span><span class="changed">Changed</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Paste one or more big ranges (even all of <code class="x">10.0.0.0/8</code>) and the SNMP credentials to try. Optionally list ranges that must never be scanned.</p></div>
+      <div><div class="label">Happens automatically</div><p>A live estimate of how long discovery will take. No sites to create and no per-subnet decisions up front.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> hand-editing <code class="x">snmp-base.yaml</code> and deciding up front what each subnet is.</div>
+    <div class="srcs"><span class="tag fb">Sharing an IP range is easiest</span><span class="tag mine">"Never scan" list, time estimate</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">3</div>
+    <div class="stage-head"><h3>Discover</h3><span class="time">minutes to ~2 hrs, in the background</span><span class="changed">Changed</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Walk away. You're notified when it's done.</p></div>
+      <div><div class="label">Happens automatically</div><p>The scan is split across workers, so a /16 takes 1&ndash;2 hours instead of ~14. Each device is identified and matched to a profile. LLDP neighbor tables (and CDP on Cisco gear) show which devices connect to each other, which is how <b>sites are formed</b>, with names suggested from hostnames. Polling latency to each site is measured for the go-live plan.</p></div>
+    </div>
+    <div class="srcs"><span class="tag doc">Split discovery to stay within 1&ndash;2 hrs</span><span class="tag fb">Sites via LLDP, not added by hand</span><span class="tag mine">CDP, suggested site names, latency check</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">4</div>
+    <div class="stage-head"><h3>Review and customize</h3><span class="time">~15 min</span><span class="changed">Changed</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Confirm the detected sites (rename, merge, split). Then customize: add or remove metrics on a device or model, regex tagging with a live preview on your real hostnames (<code class="x">TX-DAL-STR405-SW1</code> &rarr; State, City, Site, Type), custom tags on devices and on metrics, and exclusions by range, MAC vendor or hostname pattern. Also move devices between Ping and SNMP, set polling frequency, and ignore in one click.</p></div>
+      <div><div class="label">Happens automatically</div><p>Rules also apply to future discoveries. Profile edits are saved privately in your account and pushed to your collectors; they never go to the public repo. Ranges the first agent couldn't reach are flagged as a separate network that needs its own agent.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> editing YAML and mounting forked profile folders.</div>
+    <div class="srcs"><span class="tag fb">Customize flow in this step</span><span class="tag fb">Modified profiles stay in customer env or account</span><span class="tag doc">Regex tagging, custom tags, exclusions, upgrade/downgrade</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">5</div>
+    <div class="stage-head"><h3>Unrecognized devices</h3><span class="time">~2 min review per device model</span><span class="changed">Changed</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Glance at the draft profile and click "Submit".</p></div>
+      <div><div class="label">Happens automatically</div><p>The agent pulls an SNMP walk, the SNMP profile creation skill drafts a profile, and a PR is raised to the NR profile repo. Meanwhile the device is monitored right away with the draft (kept private) and switches to the official profile once the PR merges. Drafts use an existing device category (switch, firewall, access point&hellip;) so the device shows up in the UI immediately.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> manual walks, hand-written profiles, and waiting weeks for a merge before data flows.</div>
+    <div class="srcs"><span class="tag fb">Walk + profile skill + PR to grow the repo</span><span class="tag mine">Monitor with the draft while the PR is in review</span><span class="tag mine">Reuse a device category</span></div>
+  </div>
+
+  <div class="stage focus">
+    <div class="num">6</div>
+    <div class="stage-head"><h3>Go live</h3><span class="time">~2 min per machine</span><span class="changed">Your question</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Review the deployment plan, then run the <b>same one-line command</b> on one machine at each site that needs its own. That's the only thing you do on a machine.</p></div>
+      <div><div class="label">Happens automatically</div><p>New Relic builds the plan from discovery: which sites can be polled from an existing machine, which need their own (slow to reach, lots of devices, or sending flow and syslog), and which collectors each machine runs. Each new machine detects its site, joins, gets its collectors, and takes over that site's devices, with no config files or restarts. Add a second machine at a site for automatic failover.</p></div>
+    </div>
+
+    <div class="gl">
+      <div class="gl-head">
+        <div><div class="gl-title">Deployment plan</div><div class="gl-sub">14 sites found &middot; 9,870 devices &middot; 5 machines needed, 1 already running</div></div>
+        <div class="seg"><span class="on">Recommended</span><span>One machine per site</span></div>
+      </div>
+      <table class="plan">
+        <thead><tr><th>Site (from LLDP)</th><th>Devices</th><th>Latency</th><th>Flow / syslog</th><th>Placement</th><th>Collectors</th><th>Status</th></tr></thead>
+        <tbody>
+          <tr><td>NY-NYC-DC01 <span class="muted">(HQ)</span></td><td>1,420</td><td>2 ms</td><td>Yes</td><td class="place-own">First agent <span class="muted">nyc-netagent-01</span></td><td>SNMP &times;2 &middot; Flow &middot; Syslog</td><td><span class="dot ok"></span>Running</td></tr>
+          <tr><td>NJ-ERU-STR101</td><td>640</td><td>4 ms</td><td>No</td><td>Polled from HQ</td><td class="muted">shares HQ's SNMP</td><td><span class="dot ok"></span>Running</td></tr>
+          <tr><td>TX-DAL-STR405</td><td>910</td><td>46 ms</td><td>Yes</td><td class="place-own">Own machine <span class="muted">2 vCPU / 4 GB</span></td><td>SNMP &middot; Flow &middot; Syslog</td><td><span class="dot join"></span>Joining&hellip;</td></tr>
+          <tr><td>FL-MIA-STR207</td><td>780</td><td>38 ms</td><td>Yes</td><td class="place-own">Own machine <span class="muted">2 vCPU / 4 GB</span></td><td>SNMP &middot; Flow &middot; Syslog</td><td><span class="dot wait"></span>Waiting for machine</td></tr>
+          <tr><td>CO-DEN-STR330</td><td>560</td><td>31 ms</td><td>No</td><td class="place-own">Own machine <span class="muted">1 vCPU / 2 GB</span></td><td>SNMP</td><td><span class="dot wait"></span>Waiting for machine</td></tr>
+          <tr><td class="muted" colspan="7">&hellip; 9 more sites</td></tr>
+        </tbody>
+      </table>
+      <div class="cmd">
+        <div class="label">Run on one machine at each "Own machine" site</div>
+        <pre>curl -fsSL https://download.newrelic.com/network-agent/install.sh | sudo NR_JOIN_TOKEN=nrjt-&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull; bash</pre>
+        <div class="hint">Same command everywhere: the machine works out which site it's in. On Kubernetes, one install covers it and collectors are spread across nodes automatically.</div>
+      </div>
+    </div>
+
+    <div class="srcs"><span class="tag doc">Auto-sharding, auto-deploy, HA</span><span class="tag nfl">"One machine per site" option</span><span class="tag mine">Latency-based placement</span><span class="tag mine">Same command everywhere</span><span class="tag mine">First agent doubles as a collector</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">7</div>
+    <div class="stage-head"><h3>Turn on flow and syslog</h3><span class="time">~5 min in NR, plus device changes on your side</span><span class="changed">Changed</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>Point each device's flow and syslog exports at its site's listening address, shown in the plan with copy-paste snippets for common vendors.</p></div>
+      <div><div class="label">Happens automatically</div><p>Incoming senders are matched to discovered devices. You choose which devices or interfaces' flows to keep; the rest is dropped at the edge before it costs ingest.</p></div>
+    </div>
+    <div class="srcs"><span class="tag fb">Flow and syslog are pushed, no IP ranges</span><span class="tag doc">Flow dropping at the edge</span><span class="tag mine">Vendor config snippets</span></div>
+  </div>
+
+  <div class="stage bg">
+    <div class="num">8</div>
+    <div class="stage-head"><h3>Run it day to day</h3><span class="time">ongoing</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>One fleet view of sites, machines and collectors, with health, poll success and versions. One-click upgrades. Approve newly found devices.</p></div>
+      <div><div class="label">Happens automatically</div><p>Scheduled re-discovery, capacity alerts, rebalancing, and a prompt to add a machine when a site outgrows the one it has.</p></div>
+    </div>
+    <div class="srcs"><span class="tag doc">Unified dashboard, OTA upgrades, elastic scaling</span></div>
+  </div>
+
+  <div class="stage">
+    <div class="num">9</div>
+    <div class="stage-head"><h3>Recover from a failure</h3><span class="time">~5 min</span></div>
+    <div class="cols">
+      <div><div class="label">You</div><p>When a machine dies, click "Replace machine" and run the same command on a new one. With two machines at a site, failover happens on its own.</p></div>
+      <div><div class="label">Happens automatically</div><p>New Relic keeps the full setup: ranges, sites, rules, device list, private profiles, the deployment plan, and a version history. The new machine pulls it down, skips re-discovery, and data continues on the same entities. NR Support can see the same setup to help.</p></div>
+    </div>
+    <div class="removes"><b>Removes:</b> rebuilding from whatever YAML the customer kept.</div>
+    <div class="srcs"><span class="tag ask">Copy of the setup on NR's side</span><span class="tag doc">HA failover</span><span class="tag mine">Version history, support view</span><span class="tag open">Are device credentials part of that copy?</span></div>
+  </div>
+
+</div>
+
+<div class="note"><b>Where it lives (my call):</b> its own Network Agent area in the left nav. The SNMP, NetFlow and Syslog tiles in the catalog link into it.</div>
+<div class="note"><b>Not in this pass (my call, easy to change):</b> edge buffering / store-and-forward (your "last priority"), deeper Kubernetes and VM-clustering mechanics, and real deployments (simulated data only).</div>

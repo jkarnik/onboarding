@@ -1,0 +1,48 @@
+<h2>Flow and syslog: expected volume, one endpoint, sized from NR's figures</h2>
+<p class="subtitle">Top: step 2, What to monitor. Bottom: the deployment plan. Numbers are the Acme sample.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 2 · What to monitor · Flow and syslog</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span>Collect flow from your devices?</span><span><button class="mock-button">Yes</button> <button class="mock-button" style="background:#fff;color:#333;border:1px solid #999">No</button></span>
+      </div>
+      <div style="padding-left:16px;margin-bottom:14px">Expected flow records per second <input class="mock-input" value="12,000" style="width:90px"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span>Collect syslog from your devices?</span><span><button class="mock-button">Yes</button> <button class="mock-button" style="background:#fff;color:#333;border:1px solid #999">No</button></span>
+      </div>
+      <div style="padding-left:16px;margin-bottom:14px">Expected syslog messages per second <input class="mock-input" value="3,000" style="width:90px"></div>
+      <div style="border:1px solid #ccc;border-radius:6px;padding:10px 12px;background:#f7f7f7">
+        <div style="font-weight:600">Send all flow and syslog to one address</div>
+        <div style="font-family:monospace;font-size:13px;margin-top:4px">netagent-ingest.acme.internal (10.20.0.15)<br>Flow: UDP 9995 · Syslog: UDP 514</div>
+        <div style="color:#666;font-size:12px;margin-top:4px">Any flow type: NetFlow, IPFIX, sFlow, Cisco ASA, NBAR, Palo Alto.</div>
+      </div>
+    </div>
+    <div style="flex:2;min-width:0;background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+      <div><b>What happens:</b> one address for every device, whatever it sends. No per-type question.</div>
+      <div style="margin-top:4px"><b>Backend:</b> the orchestrator's endpoint receives everything, tells the flow types apart and hands each to a processor of that type. It adds processors as volume grows.</div>
+      <div style="margin-top:4px;color:#8a5a00"><b>Open question:</b> if the endpoint's machine fails, does a virtual IP move to a surviving machine?</div>
+    </div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:16px">
+  <div class="mockup-header">Deployment plan · What to provision</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <table style="width:100%;border-collapse:collapse;font-size:13px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Work</th><th>Load</th><th>Containers</th><th>vCPU</th></tr>
+        <tr><td>SNMP polling</td><td>9,870 devices</td><td>12 collectors</td><td>~9</td></tr>
+        <tr><td>Flow</td><td>12,000 records/s</td><td>6 processors</td><td>6</td></tr>
+        <tr><td>Syslog</td><td>3,000 messages/s</td><td>2 processors</td><td>2</td></tr>
+        <tr style="border-top:1px solid #ccc;font-weight:600"><td>Total</td><td></td><td>20</td><td>~17</td></tr>
+      </table>
+      <div style="margin-top:10px;font-weight:600">Provision 5 machines of 4 vCPU / 8 GB, plus 1 for failover</div>
+    </div>
+    <div style="flex:2;min-width:0;background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+      <div><b>What happens:</b> the plan says what machines to have ready. Containers start and stop on their own.</div>
+      <div style="margin-top:4px"><b>Backend:</b> NR's figures: 1 core per ~2,000 flows/s, per ~2,000 syslog messages/s, per ~1,000 SNMP devices. The leader places containers on the machines with room.</div>
+    </div>
+  </div>
+</div>
