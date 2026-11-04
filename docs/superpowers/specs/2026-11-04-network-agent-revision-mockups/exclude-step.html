@@ -1,0 +1,50 @@
+<h2>A step after discovery for dropping devices</h2>
+<p class="subtitle">Steps: Install · What to monitor · Discover · <b>Exclude devices</b> · Review and customize · Go live. Acme sample.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 4 of 6 · Exclude devices</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <div style="font-weight:600">Discovery found 10,214 devices · 9,870 to monitor · 344 excluded</div>
+      <div style="color:#666;font-size:13px">Exclude what you don't want monitored. Excluded devices stay excluded in later discoveries.</div>
+
+      <div style="border:1px solid #ccc;border-radius:6px;padding:10px 12px;margin-top:10px;font-size:13px">
+        <div style="font-weight:600;margin-bottom:4px">Exclusion rules</div>
+        <div>Hostname contains <code>printer</code> · 38 devices <span style="color:#666">(from step 2)</span></div>
+        <div>MAC vendor is Axis Communications · 120 devices</div>
+        <div>IP range <code>10.10.30.0/24</code> · 64 devices</div>
+        <div style="margin-top:4px"><a>+ Add rule</a></div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:center;font-size:13px">
+        <input class="mock-input" placeholder="Search hostname, IP, vendor" style="flex:1">
+        <span>Show: All ▾</span>
+        <button class="mock-button">Exclude 2 selected</button>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:6px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th></th><th>Hostname</th><th>IP</th><th>Vendor and model</th><th>Status</th></tr>
+        <tr><td>☑</td><td>lab-switch-old</td><td>10.10.27.9</td><td>Cisco Catalyst 2960</td><td>Monitored</td></tr>
+        <tr><td>☑</td><td>TX-DAL-STR405-KIOSK</td><td>10.64.0.31</td><td>Unknown</td><td>Monitored</td></tr>
+        <tr style="color:#999"><td>☐</td><td>printer-3f-east</td><td>10.10.26.40</td><td>HP LaserJet</td><td>Excluded by rule · <a>Include</a></td></tr>
+        <tr><td>☐</td><td>NY-NYC-HQ01-RTR1</td><td>10.10.24.1</td><td>Juniper MX204</td><td>Monitored</td></tr>
+      </table>
+
+      <div style="margin-top:12px;display:flex;justify-content:space-between">
+        <button class="mock-button" style="background:#fff;color:#333;border:1px solid #999">← Back</button>
+        <button class="mock-button">Continue →</button>
+      </div>
+    </div>
+
+    <div style="flex:2;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Exclude devices</div>
+        <div><b>What happens:</b> catches what step 2's rules missed. Excluded devices drop out of profiles and the plan at once, and can be included again.</div>
+        <div style="margin-top:4px"><b>Backend:</b> rules and single exclusions are saved with the setup. Scheduled discovery applies them to devices it finds later. An excluded device isn't polled and isn't counted when sizing.</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">After go live</div>
+        <div><b>What happens:</b> the setup summary's Edit opens this same step.</div>
+      </div>
+    </div>
+  </div>
+</div>

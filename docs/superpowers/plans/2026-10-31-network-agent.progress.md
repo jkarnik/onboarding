@@ -162,3 +162,22 @@ errors (setup → go live → new devices → rolling upgrade → fail and repla
 Edit → setup summary → live edits → history). Known limits are listed in the PR description. Waiting
 for the user's review before pushing and opening the PR (not to be merged: merging updates the live
 mocks).
+
+**2026-11-04 — revision 2 (review feedback), paused at the user's request.** The user reviewed the
+mocks and asked for changes; the PR is on hold until they're built and reviewed. Brainstorming is
+done and every part was agreed in chat. The design is drafted (not yet committed or approved) at
+`docs/superpowers/specs/2026-11-04-network-agent-revision-design.md`; the agreed mockups are in
+`.superpowers/brainstorm/81347-1793793510/content/`. In progress: the builder check (a fresh reviewer
+reads the design as the builder would). It was stopped when the user paused. **Next:** re-run the
+builder check (brainstorming skill's `builder-check-prompt.md`). Settle the minor questions in the
+doc, and bring any questions only the user can answer in one message. Then hand the doc over for
+approval with the list of my calls. After approval: superpowers:writing-plans for the phases, then build.
+**2026-11-04 — revision 2: builder check done** ("nothing important left"; its three small points
+settled in the doc as my calls). The design doc is with the user for approval. **Next:** on approval,
+commit the doc, then superpowers:writing-plans for the phases, then build.
+**2026-11-04 — revision 2 design approved by the user.** Spec:
+`docs/superpowers/specs/2026-11-04-network-agent-revision-design.md`, with its mockups in
+`docs/superpowers/specs/2026-11-04-network-agent-revision-mockups/`. A new session plans and builds
+it from `docs/superpowers/plans/2026-11-04-network-agent-r2-prompt.md`, tracking progress in
+`docs/superpowers/plans/2026-11-04-network-agent-r2.progress.md`. The round-1 PR stays on hold until
+revision 2 is built and the user has reviewed it.

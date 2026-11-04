@@ -1,0 +1,44 @@
+<h2>Step 4 · Review and customize: defaults for everything, overrides per profile</h2>
+<p class="subtitle">No Devices tab and no Unrecognized section. Acme sample.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 4 of 5 · Review and customize</div>
+  <div class="mockup-body" style="display:flex;gap:20px;align-items:flex-start">
+    <div style="flex:3;min-width:0;font-size:14px">
+      <div style="border:1px solid #ccc;border-radius:6px;padding:10px 12px">
+        <div style="font-weight:600;margin-bottom:6px">How every device is monitored, unless its profile says otherwise</div>
+        <div style="display:flex;gap:24px;flex-wrap:wrap">
+          <span>☑ <b>Ping</b> every <input class="mock-input" value="1 min" style="width:60px"></span>
+          <span>☑ <b>SNMP</b> every <input class="mock-input" value="5 min" style="width:60px"></span>
+        </div>
+      </div>
+
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:14px">
+        <tr style="text-align:left;border-bottom:1px solid #ccc"><th>Profile</th><th>Type</th><th>Devices</th><th>Ping</th><th>SNMP</th><th></th></tr>
+        <tr><td>Cisco Catalyst 9300 switches</td><td>Standard</td><td>1,240</td><td style="color:#666">Default</td><td style="color:#666">Default</td><td><a>Customize</a></td></tr>
+        <tr style="background:#f3f8f3"><td>Juniper MX routers (Acme)<br><span style="color:#666;font-size:12px">extends Juniper MX routers · +4 metrics</span></td><td>Local</td><td>86</td><td>Every 30 s</td><td>Every 1 min</td><td><a>Edit</a></td></tr>
+        <tr><td style="color:#999">Juniper MX routers<br><span style="font-size:12px">customized as Juniper MX routers (Acme)</span></td><td style="color:#999">Standard</td><td style="color:#999">0</td><td></td><td></td><td></td></tr>
+        <tr><td>Polycom VVX phones</td><td>Standard</td><td>2,310</td><td style="color:#666">Default</td><td>Off · Ping only</td><td><a>Customize</a></td></tr>
+        <tr style="background:#f3f8f3"><td>Linkwave LW-2400 UPS<br><span style="color:#666;font-size:12px">drafted for you from an SNMP walk · sent to New Relic's library</span></td><td>Local</td><td>14</td><td style="color:#666">Default</td><td style="color:#666">Default</td><td><a>Edit</a></td></tr>
+      </table>
+    </div>
+
+    <div style="flex:2;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Defaults and overrides</div>
+        <div><b>What happens:</b> a profile shows Default until it is given its own interval, or has Ping or SNMP turned off. SNMP off makes its devices ping only.</div>
+        <div style="margin-top:4px"><b>Backend:</b> each device's polling comes from its profile's override, else the defaults. A change reaches the collectors with no restart, and the plan re-sizes: polling twice as often doubles the load.</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Customize a standard profile</div>
+        <div><b>What happens:</b> Customize makes a local profile that extends the standard one with the metrics you add. Its devices move to it.</div>
+        <div style="margin-top:4px"><b>Backend:</b> the local profile stores only what it adds and names its base, so updates to the standard profile still reach it.</div>
+      </div>
+      <div style="background:#fff8d6;border-left:4px solid #c9a227;padding:10px 12px;font-size:13px;line-height:1.45">
+        <div style="font-weight:700;margin-bottom:4px">Devices no profile matches</div>
+        <div><b>What happens:</b> a profile is drafted for them and listed as Local, with no separate step or section.</div>
+        <div style="margin-top:4px"><b>Backend:</b> an SNMP walk of one device feeds the profile creator. The draft lives in the account and is proposed to the public library. Once it's accepted there, the row turns Standard.</div>
+      </div>
+    </div>
+  </div>
+</div>
