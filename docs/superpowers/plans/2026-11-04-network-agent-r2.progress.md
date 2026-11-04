@@ -14,19 +14,28 @@ Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 tes
 |---|---|---|---|---|
 | 00 index | 1d8aefc | — | — | 14 phases; cross-phase decisions |
 | 01 groundwork | 1d8aefc | in progress | | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
-| 02 notes | f5c3051 | in progress | | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
+| 02 notes | f5c3051 | in progress | T1 d1f47f7 | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
+| 03 navigation | c86d329 | — | | plan written |
+| 04 steps 2–3 | (uncommitted) | — | | plan written |
+| 10 Network management | 41aa156 | — | | plan written; runs in worktree `/Users/jkarnik/Code/onboarding-r2-nm` after 02 merges |
 
 ## In progress
 
-- Phase 01 (groundwork) and phase 02 (notes) building in parallel, Task 1 of each dispatched.
-- Writing the phase 03 plan (setup navigation) while they build.
+- Phase 01 (groundwork): Task 1 built (b929253), in review. Each SDD ledger says where each task is.
+- Phase 02 (notes): Task 1 complete (d1f47f7), Task 2 dispatched.
+- Plans for 03, 04 and 10 are written ahead (04 not committed yet). Later plans (05+) are written
+  once the code they build on exists.
 
 ## Next
 
 - Merge 02 into the main branch after both finish; then 03 in the main tree and 10 (Network
   management) in a new worktree `/Users/jkarnik/Code/onboarding-r2-nm`.
-- Tools: `/tmp/na-r2/make-brief.sh PLAN N` builds a brief with the plan's constraints and the
-  rules appended; `/tmp/na-r2/driver.mjs` drives headless Chrome (copied from round 1).
+- Tools: `/tmp/na-r2/make-brief.sh PLAN N` (run from the tree's root) builds a brief with the
+  plan's constraints and the rules appended; `/tmp/na-r2/task-reviewer.md` holds the reviewer's
+  instructions (dispatch gives BRIEF, REPORT, BASE, HEAD, DIFF); `/tmp/na-r2/driver.mjs` drives
+  headless Chrome (copied from round 1). If /tmp was wiped, rebuild them from the skill's
+  templates.
+- Don't commit in a tree while its implementer is running (the commit lands in its review range).
 
 ## Log
 
