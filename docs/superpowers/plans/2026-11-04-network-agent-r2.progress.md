@@ -17,14 +17,18 @@ Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 tes
 | 02 notes | f5c3051 | in progress | T1 d1f47f7 | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
 | 03 navigation | c86d329 | — | | plan written |
 | 04 steps 2–3 | (uncommitted) | — | | plan written |
-| 10 Network management | 41aa156 | — | | plan written; runs in worktree `/Users/jkarnik/Code/onboarding-r2-nm` after 02 merges |
+| 10 Network management | 41aa156 | in progress | | worktree `/Users/jkarnik/Code/onboarding-r2-nm` (branch `network-agent-r2-nm`, from 11a6fa9); Tasks 1–3 now, merge `network-agent-r2-notes` in before Task 4 |
+| 07a orchestration | (uncommitted) | — | | plan written; will run in a worktree beside 05–06 once 04 is merged |
 
 ## In progress
 
 - Phase 01 (groundwork): Task 1 built (b929253), in review. Each SDD ledger says where each task is.
 - Phase 02 (notes): Task 1 complete (d1f47f7), Task 2 dispatched.
-- Plans for 03, 04 and 10 are written ahead (04 not committed yet). Later plans (05+) are written
-  once the code they build on exists.
+- Phase 10 (Network management) started early in its own worktree (user asked about more
+  parallelism, 2026-11-05): Task 1 dispatched.
+- Plans for 03, 04, 07a and 10 are written ahead (07a not committed yet). Later plans (05, 06,
+  07b, 08a–c, 09, 11) are written once the code they build on exists.
+- Estimate given to the user: ~75 tasks; ~11–13 hours with three lanes plus ~1 hour at the end.
 
 ## Next
 
