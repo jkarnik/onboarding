@@ -12,17 +12,23 @@ Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 tes
 
 | Phase | Plan | Built | Commit(s) | Notes |
 |---|---|---|---|---|
-| (index not written yet) | | | | |
+| 00 index | 1d8aefc | — | — | 14 phases; cross-phase decisions |
+| 01 groundwork | 1d8aefc | in progress | | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
+| 02 notes | f5c3051 | in progress | | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
 
 ## In progress
 
-- Step 2: reading the revision design and writing the index plan.
+- Phase 01 (groundwork) and phase 02 (notes) building in parallel, Task 1 of each dispatched.
+- Writing the phase 03 plan (setup navigation) while they build.
 
 ## Next
 
-- Write the per-phase plans (superpowers:writing-plans), then build each phase
-  (superpowers:subagent-driven-development).
+- Merge 02 into the main branch after both finish; then 03 in the main tree and 10 (Network
+  management) in a new worktree `/Users/jkarnik/Code/onboarding-r2-nm`.
+- Tools: `/tmp/na-r2/make-brief.sh PLAN N` builds a brief with the plan's constraints and the
+  rules appended; `/tmp/na-r2/driver.mjs` drives headless Chrome (copied from round 1).
 
 ## Log
 
-**2026-11-04** — session started; progress file created.
+**2026-11-04** — session started; progress file created. Index plan and plans 01–02 written
+(1d8aefc, f5c3051). Notes worktree created from f5c3051 with its own npm install.
