@@ -307,7 +307,12 @@ export interface HistoryState {
   versions: SavedVersion[]
 }
 
+// One Network Agent setup, and everything the customer has done in it. A customer can have several,
+// to split their devices by use case. `id` tells them apart (`setup-N`, see logic/setupNames.ts), and
+// `name` is what the customer calls the setup, kept as typed.
 export interface NetworkAgentState {
+  id: string
+  name: string
   status: AgentStatus
   currentStep: SetupStepKey
   machines: Machine[]

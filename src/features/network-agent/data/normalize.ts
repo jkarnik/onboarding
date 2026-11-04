@@ -1,4 +1,5 @@
 import { isSetupStepKey, stepIndex } from '../logic/setup'
+import { setupIdNumber } from '../logic/setupNames'
 import type { AgentStatus, NetworkAgentState } from '../types'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
@@ -87,6 +88,18 @@ function stopUpgradeBeforeStart(state: NetworkAgentState): NetworkAgentState {
   return { ...state, upgrade: { ...state.upgrade, queue: [], current: null, ticks: 0 } }
 }
 
+// A setup's id is kept when it reads as `setup-N`, and its name when it is text with something in it
+// besides spaces. Anything else comes out at the default. The name is kept as it was typed, spaces
+// and all, because what is valid has to come back unchanged. This looks at one setup alone: whether
+// another setup has the same id or name is for the account to check.
+function setupIdOr(saved: unknown, fallback: string): string {
+  return typeof saved === 'string' && setupIdNumber(saved) !== null ? saved : fallback
+}
+
+function setupNameOr(saved: unknown, fallback: string): string {
+  return typeof saved === 'string' && saved.trim() !== '' ? saved : fallback
+}
+
 // The normalizer the store runs on a saved object. `initial` is initialState(), so a field that is
 // missing or not valid comes out at its default. A top-level key that is not part of the state is
 // not kept.
@@ -95,6 +108,8 @@ export function normalizeNetworkAgent(
   initial: NetworkAgentState,
 ): NetworkAgentState {
   const repaired: NetworkAgentState = {
+    id: setupIdOr(saved.id, initial.id),
+    name: setupNameOr(saved.name, initial.name),
     status: isOneOf(AGENT_STATUSES, saved.status) ? saved.status : initial.status,
     currentStep:
       typeof saved.currentStep === 'string' && isSetupStepKey(saved.currentStep)

@@ -1,0 +1,31 @@
+// How a setup is told apart and what it is called before the customer names it. A customer can have
+// several setups, to split their devices by use case. Each has an id, `setup-1`, `setup-2` and so
+// on, and a name. This file imports nothing, so the initial state (data/initialState.ts) and the
+// logic that adds and removes setups (logic/setups.ts) can both use it without a loop of imports.
+// Every function here is pure.
+
+// The N of a setup id: a whole number from 1, with no leading zero and 1 to 15 digits. A longer
+// number is not counted, because it could not be added to without losing its last digits (the same
+// limit as the other ids that come from a counter, in logic/ids.ts).
+const SETUP_ID = /^setup-([1-9]\d{0,14})$/
+
+// The id of the setup with this number.
+export function setupId(seq: number): string {
+  return `setup-${seq}`
+}
+
+// The N of a `setup-N` id, or null for anything else. It takes `unknown`, because a saved id can be
+// anything.
+export function setupIdNumber(id: unknown): number | null {
+  if (typeof id !== 'string') return null
+  const match = SETUP_ID.exec(id)
+  return match === null ? null : Number(match[1])
+}
+
+// The name a setup is given until the customer types another: the first is the production one, the
+// second the lab, and the rest are numbered. The dash is an en dash with a space either side.
+export function defaultSetupName(seq: number): string {
+  if (seq === 1) return 'Acme Retail – Production'
+  if (seq === 2) return 'Acme Retail – Lab'
+  return `Acme Retail – Setup ${seq}`
+}

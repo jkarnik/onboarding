@@ -1,0 +1,69 @@
+import { defaultSetupName, setupId } from '../logic/setupNames'
+import type { DraftProgress, NetworkAgentState } from '../types'
+
+// A model whose pipeline has not started. A fresh object each time, so no state shares one.
+const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
+
+// One setup before the customer has done anything: what the store starts from, and what a saved
+// field that is not valid falls back to (normalize.ts). It has a file of its own so the logic that
+// adds a setup can build a fresh one without importing the store. networkAgentStore.ts exports it
+// too, so the code and the tests that take it from the store keep working.
+export function initialState(): NetworkAgentState {
+  return {
+    // The first setup, which is the one a customer starts with.
+    id: setupId(1),
+    name: defaultSetupName(1),
+    status: 'empty',
+    currentStep: 'install',
+    machines: [],
+    install: {
+      waitTicks: 0,
+      preflight: {
+        docker: 'pending',
+        permissions: 'pending',
+        outbound: 'pending',
+        ports: 'pending',
+        resources: 'pending',
+        clock: 'pending',
+      },
+      clockRechecked: false,
+    },
+    monitor: {
+      targetsText: '',
+      neverScanText: '',
+      credentials: [],
+      nextCredentialSeq: 1,
+      flow: false,
+      syslog: false,
+      extraFlowListener: false,
+    },
+    discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
+    // No device has a choice of its own yet, so every one is monitored with SNMP, and no rule
+    // takes any out. The first rule is `rule-1`. No flow interface is dropped yet.
+    review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
+    // Every model with no profile waits for discovery to find it: the first three for the first
+    // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
+    // the type, means a model added to DraftModelId must be added here too.
+    drafts: {
+      'ruckus-icx-8200-48pf': waiting(),
+      'northlink-lte-200': waiting(),
+      'voltrix-pdu-24': waiting(),
+      'linkwave-ax3000': waiting(),
+    },
+    // Every profile is as it ships until the customer saves a change to it in the profile editor,
+    // and polls every 60 seconds until they set another interval in the Profiles table.
+    profiles: { customized: {}, polling: {} },
+    // Monitoring has not been started, so no collector has either, and there is no baseline.
+    golive: { started: false, collectors: {}, baseline: null },
+    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
+    // has not happened yet, so it has found no devices and there is nothing to decide.
+    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    // No machine has failed, so none is being replaced, none has been replaced and no setup has been
+    // restored. New Relic Support cannot read the saved setup until the customer turns sharing on.
+    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
+    // No change has been saved yet, so the setup history has no versions.
+    history: { versions: [] },
+  }
+}

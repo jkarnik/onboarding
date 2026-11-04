@@ -47,6 +47,8 @@ test('starts empty', () => {
 
 test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, and no versions in the setup history', () => {
   expect(initialState()).toEqual({
+    id: 'setup-1',
+    name: 'Acme Retail – Production',
     status: 'empty',
     currentStep: 'install',
     machines: [],
@@ -82,6 +84,12 @@ test('initialState is empty, on the install step, with every check pending, noth
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
     history: { versions: [] },
   })
+})
+
+// A setup is told apart by its id, `setup-N`, and by the name the customer gave it. The first one a
+// customer has is the production one.
+test('initialState is setup-1, named Acme Retail – Production', () => {
+  expect(initialState()).toMatchObject({ id: 'setup-1', name: 'Acme Retail – Production' })
 })
 
 test('updateState persists and notifies once; returning the same state is a no-op', () => {
@@ -171,6 +179,8 @@ test('repairs a bad field without touching the good ones around it', () => {
   }))
 
   expect(state).toEqual({
+    id: initialState().id, // this save has no id or name, so the defaults
+    name: initialState().name,
     status: 'empty',
     currentStep: 'monitor',
     machines: [FIRST_MACHINE],
@@ -190,6 +200,38 @@ test('repairs a bad field without touching the good ones around it', () => {
     recovery: initialState().recovery,
     history: initialState().history,
   })
+})
+
+// A setup's id and name are kept as saved, and the name as typed, with any spaces around it: the
+// next load runs what the store saved back through the normalizer, which must not change it.
+test("keeps a saved setup's id and name", () => {
+  expect(loadSaved('{"id":"setup-3","name":"Acme Retail – Lab"}')).toMatchObject({
+    id: 'setup-3', name: 'Acme Retail – Lab',
+  })
+
+  updateState((s) => ({ ...s, id: 'setup-12', name: ' Plant 7 ' }))
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // The store keeps the state it saved in memory, so loading an empty store first makes the next
+  // load a real reload.
+  resetNetworkAgent()
+  getState()
+  expect(loadSaved(raw)).toMatchObject({ id: 'setup-12', name: ' Plant 7 ' })
+})
+
+// Only an id or a name that is no good is replaced, by the first setup's id or name. The rest of the
+// save is kept.
+test('repairs a bad id or a blank name', () => {
+  const production = 'Acme Retail – Production'
+
+  for (const badId of ['x', 'setup-0', 'setup-01', 'setup-', 'Setup-2', '', 7, null, {}]) {
+    const saved = JSON.stringify({ id: badId, name: 'Lab', status: 'setup' })
+    expect(loadSaved(saved)).toMatchObject({ id: 'setup-1', name: 'Lab', status: 'setup' })
+  }
+  for (const blankName of ['  ', '', '\t\n', 7, null, ['Lab'], {}]) {
+    const saved = JSON.stringify({ id: 'setup-2', name: blankName, status: 'setup' })
+    expect(loadSaved(saved)).toMatchObject({ id: 'setup-2', name: production, status: 'setup' })
+  }
+  expect(loadSaved('{"status":"setup"}')).toMatchObject({ id: 'setup-1', name: production })
 })
 
 test.each<[string, string]>([
@@ -289,9 +331,12 @@ const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
 // empty and filled in, discovery idle, part of the way through and finished, the drafts all
 // waiting, part of the way through and all monitoring, monitoring not started and started, an
 // upgrade not offered and one part of the way through, a recovery with a machine replaced twice, and
-// a setup history that is empty and one with versions, a repeat among them.
+// a setup history that is empty and one with versions, a repeat among them. They are the first
+// setup and the second, each with its own id and name.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
+    id: 'setup-1',
+    name: 'Acme Retail – Production',
     status: 'setup',
     currentStep: 'install',
     machines: [FIRST_MACHINE],
@@ -315,6 +360,8 @@ test('keeps valid saved state as it is', () => {
     history: initialState().history,
   }
   const clockWarning: NetworkAgentState = {
+    id: 'setup-2',
+    name: 'Acme Retail – Lab',
     status: 'setup',
     currentStep: 'monitor',
     machines: [FIRST_MACHINE, SECOND_MACHINE],
