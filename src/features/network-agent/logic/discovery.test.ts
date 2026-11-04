@@ -169,6 +169,28 @@ test('starting again with the same step 2 leaves a discovery that is under way a
   expect(startDiscovery(done)).toBe(done)
 })
 
+// Step 2 holds its ranges and its never-scan list as sets of lines, so the same lines in another order,
+// with a blank line at the end or with spaces round them are the same scan: pressing Start discovery
+// after only that leaves the discovery that is under way or done as it is, and does not start over.
+test.each([
+  ['the ranges are put in another order', (s: NetworkAgentState) =>
+    setTargetsText(s, '10.200.0.0/16\n10.10.0.0/16\n10.64.0.0/16')],
+  ['a blank line is left at the end of the ranges', (s: NetworkAgentState) =>
+    setTargetsText(s, `${SAMPLE_TARGETS_TEXT}\n`)],
+  ['there are spaces in the never-scan box', (s: NetworkAgentState) => setNeverScanText(s, '  ')],
+])('starting again after only %s leaves the discovery alone', (_what, edit) => {
+  const running = tick(started(), 12)
+
+  for (const before of [running, skipDiscovery(running), savedAt(skipDiscovery(running), 'review')]) {
+    const edited = edit(before)
+    const again = startDiscovery(edited)
+
+    expect(again).toBe(edited)
+    expect(again.discovery).toBe(before.discovery)
+    expect(again.currentStep).toBe(before.currentStep)
+  }
+})
+
 test('starting again after step 2 has changed takes a new snapshot and starts over', () => {
   const running = tick(started(), 12)
   const edited = setTargetsText(running, '10.64.0.0/16')

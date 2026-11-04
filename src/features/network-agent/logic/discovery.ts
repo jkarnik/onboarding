@@ -186,12 +186,14 @@ export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Read
 }
 
 // Whether two snapshots scan the same network the same way: the same ranges, the same never-scan
-// list and the same credentials in the same order. The flow and syslog answers are left out,
+// list and the same credentials in the same order. The ranges and the never-scan list are compared as
+// the lines step 2 reads (sameLines), as live step 2 compares them: in another order, with a line typed
+// twice, or with blank lines or spaces, they are the same. The flow and syslog answers are left out,
 // because listeners take in what devices send and scan nothing.
 function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
-    a.targetsText === b.targetsText &&
-    a.neverScanText === b.neverScanText &&
+    sameLines(a.targetsText, b.targetsText) &&
+    sameLines(a.neverScanText, b.neverScanText) &&
     a.credentialIds.length === b.credentialIds.length &&
     a.credentialIds.every((id, i) => id === b.credentialIds[i])
   )
@@ -235,14 +237,15 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 // startDiscoveryProblem has something to say, so the snapshot always has a range to scan and a
 // complete credential. Only the complete credentials go in the snapshot, by id and in list order,
 // the order they are tried in. Pressing it again is the customer coming back to the step. If step 2
-// is as it was, a discovery that is under way or done is left alone. If only the flow or syslog
-// answer changed, or the extra flow listener, or a credential was edited in place, the discovery goes
-// on as it was and the snapshot takes the new answers, because listeners scan nothing and the same
-// credentials are tried. If the ranges, the never-scan list or the credentials listed changed, a new
-// discovery starts from the new snapshot, and a setup that had moved past Discover goes back to it,
-// so that what follows reviews this discovery's results. The drafts are not touched: profiles
-// already built stay built. Once monitoring has started step 2 is saved with applyLiveMonitor, which
-// never starts a new discovery, so what was found stays found.
+// is as it was (the same lines in another order, or with blank lines or spaces, are as it was), a
+// discovery that is under way or done is left alone. If only the flow or syslog answer changed, or the
+// extra flow listener, or a credential was edited in place, the discovery goes on as it was and the
+// snapshot takes the new answers, because listeners scan nothing and the same credentials are tried.
+// If the ranges, the never-scan list or the credentials listed changed, a new discovery starts from
+// the new snapshot, and a setup that had moved past Discover goes back to it, so that what follows
+// reviews this discovery's results. The drafts are not touched: profiles already built stay built.
+// Once monitoring has started step 2 is saved with applyLiveMonitor, which never starts a new
+// discovery, so what was found stays found.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (startDiscoveryProblem(s) !== null) return s
   const snapshot = snapshotOfStep2(s)
@@ -665,7 +668,7 @@ const sameOrUnknown = <T>(kept: T | undefined, now: T | undefined): boolean =>
 
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
 // turning a listener off is a change to save, and so do the extra flow listener and a credential
-// edited in place; and the lines are compared as read.
+// edited in place.
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&

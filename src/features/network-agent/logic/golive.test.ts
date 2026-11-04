@@ -603,3 +603,23 @@ test.each([
   expect(live.golive.baseline).toMatchObject({ flow: true, syslog: true })
   expect(liveMonitorAction(live)).not.toBe('none')
 })
+
+// The same lines in another form are the same scan. Step 2 holds its ranges and its never-scan list as
+// sets of lines (live step 2 compares them so), so the ranges in another order, a blank line at the end
+// and spaces in a box are no difference, and the listener answers are taken all the same.
+test.each([
+  ['the ranges are in another order', (s: NetworkAgentState) =>
+    setTargetsText(s, '10.200.0.0/16\n10.10.0.0/16\n10.64.0.0/16')],
+  ['a blank line is left at the end of the ranges', (s: NetworkAgentState) =>
+    setTargetsText(s, `${SAMPLE_TARGETS_TEXT}\n`)],
+  ['there are spaces in the never-scan box', (s: NetworkAgentState) => setNeverScanText(s, '  ')],
+])('starting monitoring takes the listener answers of a step 2 where %s', (_what, edit) => {
+  const ready = atStepSix()
+  const live = startMonitoring(setSyslog(edit(ready), false))
+
+  expect(live.status).toBe('live')
+  // Only the answer that scans nothing is taken: the discovery's ranges stay as it had them.
+  expect(live.golive.baseline).toEqual({ ...ready.discovery.snapshot, syslog: false })
+  expect(live.discovery.snapshot).toEqual(live.golive.baseline)
+  expect(liveMonitorAction(live)).toBe('none')
+})

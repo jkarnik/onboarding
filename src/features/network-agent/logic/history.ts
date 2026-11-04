@@ -418,8 +418,8 @@ const NAMED_CHANGES = 3
 // that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
 // ones the button reads "Discover it now" for, is "Scans <range>"; one that brings none, such as an
 // address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
-// named, then "and N more". A change that has no words in the history, such as the ranges in another
-// order, is saved all the same, and the line then says only that it applies at once.
+// named, then "and N more". Every change that is saved has words in the history (the ranges in another
+// order are no change to step 2, so nothing is saved for them), so the line always names at least one.
 export function liveSaveLine(s: NetworkAgentState): string | null {
   const saved = s.discovery.snapshot
   if (saved === null || liveMonitorAction(s) === 'none') return null
@@ -433,7 +433,6 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
   const named = changes.slice(0, NAMED_CHANGES)
   const rest = changes.length - named.length
   const parts = rest > 0 ? [...named, `and ${rest} more`] : named
-  if (parts.length === 0) return APPLIES_AT_ONCE
   // Only the first change starts a sentence, so the others begin with a small letter.
   const list = parts.map((part, i) => (i === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1)))
   return `${APPLIES_AT_ONCE} ${list.join('; ')}.`

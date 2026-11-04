@@ -43,6 +43,21 @@ test('with nothing to drop it gives the same state back', () => {
   expect(discardLiveMonitor(blank)).toBe(blank)
 })
 
+// Step 2 reads its ranges and its never-scan list as sets of lines, so the same lines in another order
+// are no change: nothing is offered to save, and the same state comes back from a discard, which is what
+// keeps the "Discard changes" button off the page (it shows when dropping the edit gives another state).
+test('the same lines in another order are no change, so Discard changes stays hidden', () => {
+  const before = liveOver(SAMPLE_TARGETS_TEXT, '10.64.60.0/24\n10.10.5.0/24')
+  const reordered = setTargetsText(before, '10.200.0.0/16\n10.10.0.0/16\n10.64.0.0/16')
+  const neverReordered = setNeverScanText(before, '10.10.5.0/24\n10.64.60.0/24')
+
+  for (const edited of [reordered, neverReordered]) {
+    expect(edited.monitor).not.toEqual(before.monitor)
+    expect(liveMonitorAction(edited)).toBe('none')
+    expect(discardLiveMonitor(edited)).toBe(edited)
+  }
+})
+
 test('before monitoring starts, and with no snapshot, there is nothing to drop', () => {
   const ready = fillSampleMonitor(startSetup(initialState()))
   expect(ready.discovery.snapshot).toBeNull()
@@ -63,8 +78,6 @@ test.each([
   ['a range is added', (s: NetworkAgentState) => withRange(s, '10.20.0.0/16')],
   ['an address is added', (s: NetworkAgentState) => withRange(s, '192.168.50.9')],
   ['a range is taken out', (s: NetworkAgentState) => setTargetsText(s, '10.10.0.0/16\n10.64.0.0/16')],
-  ['a range is taken out', (s: NetworkAgentState) =>
-    setTargetsText(s, '10.10.0.0/16\n10.64.0.0/16')],
   ['an address is never scanned', (s: NetworkAgentState) => setNeverScanText(s, '10.10.5.0/24')],
   ['flow is turned off', (s: NetworkAgentState) => setFlow(s, false)],
   ['syslog is turned off', (s: NetworkAgentState) => setSyslog(s, false)],
