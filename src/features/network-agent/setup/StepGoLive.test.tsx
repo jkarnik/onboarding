@@ -10,8 +10,10 @@ import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { planHeader, sizingNotes, startLabel } from '../logic/planText'
+import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
+import { running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -271,6 +273,24 @@ test('copies the install command', async () => {
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// Once a replacement has been asked for, the token of the first install no longer works, so the command
+// that adds machines has the replacement's. The demo is live on its three machines and on its last step.
+test('copies the install command with the replacement\'s token once a replacement has been asked for', async () => {
+  const user = userEvent.setup()
+  const TWO = 'nyc-netagent-02'
+  updateState(() => ({
+    ...startReplacement(advance(failMachine(running(), TWO)), TWO), currentStep: 'go-live' as const,
+  }))
+  const { container } = renderStep6()
+
+  await user.click(screen.getByRole('button', { name: COPY }))
+
+  const copied = await navigator.clipboard.readText()
+  expect(copied).toBe(installCommand(REPLACEMENT_TOKEN))
+  expect(copied).not.toContain(JOIN_TOKEN)
+  expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
 test('the way to re-size the plan is the Profiles tab of step 4', async () => {

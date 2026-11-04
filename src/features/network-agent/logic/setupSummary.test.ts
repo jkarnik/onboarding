@@ -64,7 +64,8 @@ test('the sample, live on three machines: the four sections, their lines and the
         '2 credentials',
         'Flow and syslog listeners on',
       ],
-      links: [{ label: 'Edit', to: '/network-agent/setup/monitor' }],
+      notes: [],
+      links: [{ label: 'Edit', to: '/network-agent/setup/monitor', name: 'Edit what to monitor' }],
     },
     {
       id: 'devices',
@@ -73,8 +74,9 @@ test('the sample, live on three machines: the four sections, their lines and the
         '9,870 devices monitored · 0 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
       ],
       links: [
-        { label: 'Edit devices', to: '/network-agent/setup/review?tab=devices' },
-        { label: 'Edit profiles', to: '/network-agent/setup/review?tab=profiles' },
+        { label: 'Edit devices', to: '/network-agent/devices' },
+        { label: 'Edit profiles', to: '/network-agent/profiles' },
+        { label: 'Edit flow', to: '/network-agent/setup/review?tab=flow' },
         { label: 'Unrecognized devices', to: '/network-agent/setup/unrecognized' },
       ],
     },
@@ -84,6 +86,61 @@ test('the sample, live on three machines: the four sections, their lines and the
       lines: ['9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines'],
       links: [{ label: 'View plan', to: '/network-agent/setup/go-live' }],
     },
+  ])
+})
+
+// The links of one section as the words and the address.
+const linksOf = (s: NetworkAgentState, id: SummarySection['id']) =>
+  section(s, id).links.map(({ label, to }) => [label, to])
+
+// The links keep a customer out of the setup wizard where there is a page of its own: once live, Edit
+// devices and Edit profiles open the live Devices and Profiles pages. The wizard's steps stay for the
+// parts that have no other page, and each has a way back to the summary (the setup frame).
+test('live: Edit devices and Edit profiles open the live pages, the other links keep their steps', () => {
+  expect(linksOf(running(), 'devices')).toEqual([
+    ['Edit devices', '/network-agent/devices'],
+    ['Edit profiles', '/network-agent/profiles'],
+    ['Edit flow', '/network-agent/setup/review?tab=flow'],
+    ['Unrecognized devices', '/network-agent/setup/unrecognized'],
+  ])
+  expect(linksOf(running(), 'plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
+})
+
+// The link into What to monitor says only "Edit", and a list of the page's links would not say of what.
+test('the link into What to monitor is named for what it edits, and shows only Edit', () => {
+  const [edit] = section(running(), 'monitor').links
+  expect(edit).toEqual({ label: 'Edit', to: '/network-agent/setup/monitor', name: 'Edit what to monitor' })
+  // The other links say what they edit in their own words.
+  for (const { name } of [...section(running(), 'devices').links, ...section(running(), 'plan').links]) {
+    expect(name).toBeUndefined()
+  }
+})
+
+// Step 4's Flow tab is there while flow is turned on, so the link is too: by what is saved, which is
+// what the agents run on, and not by an edit of step 2 that is not saved yet.
+test('Edit flow is offered while flow is saved on, and goes with the save that turns flow off', () => {
+  const labels = (s: NetworkAgentState) => linksOf(s, 'devices').map(([label]) => label)
+  expect(labels(running())).toEqual(['Edit devices', 'Edit profiles', 'Edit flow', 'Unrecognized devices'])
+  expect(labels(saved({ syslog: false }))).toContain('Edit flow')
+  expect(labels(saved({ flow: false }))).toEqual(['Edit devices', 'Edit profiles', 'Unrecognized devices'])
+})
+
+test('Edit flow follows what is saved, not an edit of step 2 that is not saved', () => {
+  const labels = (s: NetworkAgentState) => linksOf(s, 'devices').map(([label]) => label)
+  expect(labels(setFlow(running(), false))).toContain('Edit flow')
+  expect(labels(setFlow(saved({ flow: false }), true))).not.toContain('Edit flow')
+})
+
+// Before monitoring starts there are no live pages to open (they are empty until discovery is done),
+// so the links are step 4's tabs. The page is not reached then; the lines of the section are worked out
+// for any state, and so are its links.
+test('before monitoring has started, the links open the tabs of step 4', () => {
+  const filled = fillSampleMonitor(startSetup(initialState()))
+  expect(linksOf(filled, 'devices')).toEqual([
+    ['Edit devices', '/network-agent/setup/review?tab=devices'],
+    ['Edit profiles', '/network-agent/setup/review?tab=profiles'],
+    ['Edit flow', '/network-agent/setup/review?tab=flow'],
+    ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
 })
 
@@ -206,12 +263,18 @@ test.each([
 
 const UNSAVED = "Step 2 has changes that aren't saved."
 
+// The notes of What to monitor: the lines that can change while the page is open (the scan of added
+// ranges, and the note about changes that are not saved). The page keeps them in a live region of their
+// own, so they are no part of `lines`. The section has the field even when it holds nothing.
+const notesOf = (s: NetworkAgentState): string[] | undefined => section(s, 'monitor').notes
+
 // While live, the lines are what is saved, the answers that are in effect, as the devices and the plan
 // are. Step 2 holds the edit, and the last line says so, until the edit is saved.
-test('step 2 edited and not saved: the lines show what is saved, and say there are changes', () => {
+test('step 2 edited and not saved: the lines show what is saved, and a note says there are changes', () => {
   // The 10.64 range, which holds 6,950 of the devices, is taken out of step 2's box and nothing more.
   const edited = setTargetsText(running(), '10.10.0.0/16\n10.200.0.0/16')
-  expect(section(edited, 'monitor').lines).toEqual([...SAMPLE_MONITOR_LINES, UNSAVED])
+  expect(section(edited, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
+  expect(notesOf(edited)).toEqual([UNSAVED])
   expect(devicesLine(edited)).toMatch(/^9,870 devices monitored · /)
 
   const done = applyLiveMonitor(edited)
@@ -221,6 +284,7 @@ test('step 2 edited and not saved: the lines show what is saved, and say there a
     '2 credentials',
     'Flow and syslog listeners on',
   ])
+  expect(notesOf(done)).toEqual([])
   expect(devicesLine(done)).toMatch(/^2,920 devices monitored · /)
 })
 
@@ -233,8 +297,9 @@ const UNSAVED_EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]
   ['syslog turned off', (s) => setSyslog(s, false)],
 ]
 
-test.each(UNSAVED_EDITS)('%s, not saved: the lines stay as saved and say so', (_name, edit) => {
-  expect(section(edit(running()), 'monitor').lines).toEqual([...SAMPLE_MONITOR_LINES, UNSAVED])
+test.each(UNSAVED_EDITS)('%s, not saved: the lines stay as saved and a note says so', (_name, edit) => {
+  expect(section(edit(running()), 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
+  expect(notesOf(edit(running()))).toEqual([UNSAVED])
 })
 
 // Before go live nothing is saved yet, so What to monitor is step 2 as it holds it, even once a
@@ -310,48 +375,45 @@ function scanned(base: NetworkAgentState, added: string, ticks: number): Network
   return s
 }
 
-// The last line of What to monitor, which is the scan's when there is one.
-const lastLine = (s: NetworkAgentState): string => {
-  const { lines } = section(s, 'monitor')
-  return lines[lines.length - 1]
-}
+// The scan's line, the first note of What to monitor when there is a scan.
+const scanNote = (s: NetworkAgentState): string | undefined => notesOf(s)?.[0]
 
 const WHILE_RUNNING = [0, 3, EXTRA_SCAN_TICKS - 1]
 
-test.each(WHILE_RUNNING)('the scan of an added range is last, after %s ticks', (ticks) => {
-  expect(section(scanned(running(), '10.20.0.0/16', ticks), 'monitor').lines).toEqual([
+// The scan is a note under the answers, which the page keeps in a live region. The answers are the
+// four lines, with the added range among the ranges.
+test.each(WHILE_RUNNING)('the scan of an added range is a note after the answers, after %s ticks', (ticks) => {
+  const s = scanned(running(), '10.20.0.0/16', ticks)
+  expect(section(s, 'monitor').lines).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
     'Never scan: none',
     '2 credentials',
     'Flow and syslog listeners on',
-    'Discovering new devices in 10.20.0.0/16…',
   ])
+  expect(notesOf(s)).toEqual(['Discovering new devices in 10.20.0.0/16…'])
 })
 
 test('a scan that ends with nothing found says no new devices', () => {
   const ended = scanned(running(), '10.20.0.0/16', EXTRA_SCAN_TICKS)
-  expect(section(ended, 'monitor').lines.slice(3)).toEqual([
-    'Flow and syslog listeners on',
-    'No new devices in 10.20.0.0/16.',
-  ])
+  expect(notesOf(ended)).toEqual(['No new devices in 10.20.0.0/16.'])
 })
 
 test('a scan lists its ranges together, and its devices count in the devices line once it ends', () => {
   // This demo scans 10.10.0.0/16 only (2,920 devices). 10.64.0.0/16 holds 6,950 more, 10.30.0.0/16 none.
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const during = scanned(base, '10.64.0.0/16\n10.30.0.0/16', EXTRA_SCAN_TICKS - 1)
-  expect(lastLine(during)).toBe('Discovering new devices in 10.64.0.0/16, 10.30.0.0/16…')
+  expect(scanNote(during)).toBe('Discovering new devices in 10.64.0.0/16, 10.30.0.0/16…')
   expect(devicesLine(during)).toMatch(/^2,920 devices monitored · /)
 
   const ended = advanceExtraScan(during)
-  expect(lastLine(ended)).toBe('Found 6,950 new devices in 10.64.0.0/16, 10.30.0.0/16.')
+  expect(scanNote(ended)).toBe('Found 6,950 new devices in 10.64.0.0/16, 10.30.0.0/16.')
   expect(devicesLine(ended)).toMatch(/^9,870 devices monitored · /)
 })
 
 test('one device found is "1 new device"', () => {
   const [device] = foundDevices(liveOver()).filter(({ ip }) => ip.startsWith('10.64.'))
   const ended = scanned(liveOver('10.10.0.0/16\n10.200.0.0/16'), device.ip, EXTRA_SCAN_TICKS)
-  expect(lastLine(ended)).toBe(`Found 1 new device in ${device.ip}.`)
+  expect(scanNote(ended)).toBe(`Found 1 new device in ${device.ip}.`)
 })
 
 test('a save that adds nothing to scan leaves no scan line', () => {
@@ -362,16 +424,24 @@ test('a save that adds nothing to scan leaves no scan line', () => {
     '2 credentials',
     'Flow listener on',
   ])
+  expect(notesOf(syslogOff)).toEqual([])
 })
 
-// The scan of an added range is saved, so it is in the lines, and the note about changes that are not
-// saved stays the last line.
+// The scan of an added range is saved, so it is among the notes, and the note about changes that are not
+// saved comes after it.
 test('the note about unsaved changes comes after the line about a scan', () => {
   const scanning = scanned(running(), '10.20.0.0/16', 2)
-  expect(section(setSyslog(scanning, false), 'monitor').lines.slice(-2)).toEqual([
+  expect(notesOf(setSyslog(scanning, false))).toEqual([
     'Discovering new devices in 10.20.0.0/16…',
     UNSAVED,
   ])
+})
+
+// Only What to monitor has lines that change under the open page, so only it has notes.
+test('the other sections have no notes', () => {
+  for (const { id, notes } of setupSummary(scanned(running(), '10.20.0.0/16', 2))) {
+    if (id !== 'monitor') expect(notes).toBeUndefined()
+  }
 })
 
 test('flow dropped on a device that is not found yet counts once it is, as on the Flow tab', () => {

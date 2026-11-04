@@ -1,11 +1,11 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor } from '../logic/discovery'
-import { setTargetsText } from '../logic/monitor'
+import { setSyslog, setTargetsText } from '../logic/monitor'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
 } from '../logic/recovery'
@@ -25,10 +25,11 @@ function Elsewhere() {
 }
 const elsewhere = () => screen.getByTestId('elsewhere')
 
-// The page at its address, with every other address showing where it is.
-function renderPage() {
+// The page at its address, with every other address showing where it is. `arrival` is the router state
+// the visit comes with: step 2 passes { focus: 'monitor' } when its button opens the summary.
+function renderPage(arrival?: unknown) {
   return render(
-    <MemoryRouter initialEntries={[SETUP_SUMMARY_PATH]}>
+    <MemoryRouter initialEntries={[{ pathname: SETUP_SUMMARY_PATH, state: arrival }]}>
       <Routes>
         <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
         <Route path="*" element={<Elsewhere />} />
@@ -86,18 +87,24 @@ test('the links of each section are the ones into its step', () => {
 
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
+  // Devices and profiles open their live pages, and flow, the unrecognized devices and the plan open the
+  // steps that have no page of their own.
   expect(linksOf('Devices, profiles and flow')).toEqual([
-    ['Edit devices', '/network-agent/setup/review?tab=devices'],
-    ['Edit profiles', '/network-agent/setup/review?tab=profiles'],
+    ['Edit devices', '/network-agent/devices'],
+    ['Edit profiles', '/network-agent/profiles'],
+    ['Edit flow', '/network-agent/setup/review?tab=flow'],
     ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
   expect(linksOf('Deployment plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
 })
 
+// The name of the link into What to monitor is longer than its word, so a list of the page's links says
+// what it edits.
 test.each([
-  ['What to monitor', 'Edit', '/network-agent/setup/monitor'],
-  ['Devices, profiles and flow', 'Edit devices', '/network-agent/setup/review?tab=devices'],
-  ['Devices, profiles and flow', 'Edit profiles', '/network-agent/setup/review?tab=profiles'],
+  ['What to monitor', 'Edit what to monitor', '/network-agent/setup/monitor'],
+  ['Devices, profiles and flow', 'Edit devices', '/network-agent/devices'],
+  ['Devices, profiles and flow', 'Edit profiles', '/network-agent/profiles'],
+  ['Devices, profiles and flow', 'Edit flow', '/network-agent/setup/review?tab=flow'],
   ['Devices, profiles and flow', 'Unrecognized devices', '/network-agent/setup/unrecognized'],
   ['Deployment plan', 'View plan', '/network-agent/setup/go-live'],
 ])('%s: the link %s opens %s', async (title, label, address) => {
@@ -129,6 +136,21 @@ test('Copy install command, under the machines, copies the command that adds a m
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+const ADD_A_MACHINE = 'To add a machine, run this command on it.'
+
+// A line above the command says what it is for. The spec words it "add one (same command)", and the
+// command alone does not say that it adds a machine.
+test('a line above the command says that it adds a machine', () => {
+  updateState(() => running())
+  const { container } = renderPage()
+  const machines = within(sectionOf('Machines'))
+  const leadIn = machines.getByText(ADD_A_MACHINE)
+
+  expect(follows(machines.getAllByRole('listitem')[2], leadIn)).toBe(true)
+  expect(follows(leadIn, container.querySelector('pre') as HTMLElement)).toBe(true)
+  expect(follows(leadIn, machines.getByRole('button', { name: 'Copy install command' }))).toBe(true)
 })
 
 // The presenter's sample on three machines with the second stopped responding, one tick later: the tick
@@ -197,17 +219,41 @@ test('the failure of a machine whose collectors found room is told at the top, a
 })
 
 // The command for the new machine has a token of its own and its own Copy, in the box at the top. The
-// page's Copy install command stays the one that adds a machine: the first install's.
-test('with a replacement on its way, Copy install command still copies the command that adds a machine', async () => {
+// first install's token no longer works, so the page does not offer a second command beside it: the
+// box above has the one that does.
+test('with a replacement on its way, the command that adds a machine is hidden: the box above has it', async () => {
   const user = userEvent.setup()
   updateState(() => startReplacement(failedTwo(), TWO))
-  renderPage()
+  const { container } = renderPage()
 
+  expect(container.querySelectorAll('pre')).toHaveLength(1)
+  expect(screen.queryByRole('button', { name: 'Copy install command' })).not.toBeInTheDocument()
+  expect(screen.queryByText(ADD_A_MACHINE)).not.toBeInTheDocument()
+  // The one command is the box's, which is above the Machines section.
+  expect(follows(container.querySelector('pre') as HTMLElement, sectionOf('Machines'))).toBe(true)
   await user.click(screen.getByRole('button', { name: 'Copy' }))
   expect(await navigator.clipboard.readText()).toBe(installCommand(REPLACEMENT_TOKEN))
+})
 
-  await user.click(screen.getByRole('button', { name: 'Copy install command' }))
-  expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
+// Once the new machine has joined the command is back, with the replacement's token: a machine added now
+// joins with the token that works, and the old one does not.
+test('once the replacement has joined, Copy install command has the replacement\'s token', async () => {
+  const user = userEvent.setup()
+  updateState(() => startReplacement(failedTwo(), TWO))
+  const { container } = renderPage()
+  tick(REPLACE_WAIT_TICKS)
+
+  const machines = within(sectionOf('Machines'))
+  expect(machines.getByText(ADD_A_MACHINE)).toBeInTheDocument()
+  expect(container.querySelectorAll('pre')).toHaveLength(1)
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+
+  await user.click(machines.getByRole('button', { name: 'Copy install command' }))
+
+  const copied = await navigator.clipboard.readText()
+  expect(copied).toBe(installCommand(REPLACEMENT_TOKEN))
+  expect(copied).not.toContain(JOIN_TOKEN)
+  expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
 test('with a replacement on its way, the Replace machine of another machine that is down waits for it', async () => {
@@ -233,27 +279,31 @@ function scanning(base: NetworkAgentState, added: string): NetworkAgentState {
 }
 
 const SCANNING = 'Discovering new devices in 10.20.0.0/16…'
+const UNSAVED = "Step 2 has changes that aren't saved."
+
+// The live region of a section, and the notes in it, a paragraph each. They are no part of its list.
+const regionOf = (title: string) => within(sectionOf(title)).getByRole('status')
+const notesOf = (title: string) => Array.from(regionOf(title).children).map(({ textContent }) => textContent)
 
 test('the scan of an added range shows while it runs, and says nothing was found when it ends', () => {
   updateState(() => scanning(running(), '10.20.0.0/16'))
   renderPage()
 
-  // The scan is the last line of What to monitor, after the answers.
+  // The answers are the four lines of the list. The scan comes after them, in the section's live region.
   expect(linesOf('What to monitor')).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
     'Never scan: none',
     '2 credentials',
     'Flow and syslog listeners on',
-    SCANNING,
   ])
+  expect(notesOf('What to monitor')).toEqual([SCANNING])
+  expect(follows(itemsOf('What to monitor')[3], regionOf('What to monitor'))).toBe(true)
   tick(EXTRA_SCAN_TICKS - 1)
-  expect(linesOf('What to monitor').slice(-1)).toEqual([SCANNING])
+  expect(notesOf('What to monitor')).toEqual([SCANNING])
 
   tick(1)
 
-  expect(linesOf('What to monitor').slice(-2)).toEqual([
-    'Flow and syslog listeners on', 'No new devices in 10.20.0.0/16.',
-  ])
+  expect(notesOf('What to monitor')).toEqual(['No new devices in 10.20.0.0/16.'])
   expect(screen.queryByText(SCANNING)).not.toBeInTheDocument()
 })
 
@@ -267,8 +317,158 @@ test('the devices a scan finds are counted when it ends, and the scan says how m
 
   tick(EXTRA_SCAN_TICKS)
 
-  expect(linesOf('What to monitor').slice(-1)).toEqual(['Found 6,950 new devices in 10.64.0.0/16.'])
+  expect(notesOf('What to monitor')).toEqual(['Found 6,950 new devices in 10.64.0.0/16.'])
   expect(devices()).toMatch(/^9,870 devices monitored · /)
+})
+
+// The scan and the note about unsaved changes change under the open page, and a screen reader says what
+// changes in a live region only if the region itself stays. So both sit in one region of the section,
+// kept by the section and not by the words of a line, which would make a new element of each change.
+test('the scan and the note about unsaved changes sit in one live region, which stays as their words change', () => {
+  updateState(() => setSyslog(scanning(running(), '10.20.0.0/16'), false))
+  renderPage()
+  const region = regionOf('What to monitor')
+
+  expect(notesOf('What to monitor')).toEqual([SCANNING, UNSAVED])
+  expect(within(sectionOf('What to monitor')).getAllByRole('status')).toEqual([region])
+
+  tick(EXTRA_SCAN_TICKS)
+
+  expect(regionOf('What to monitor')).toBe(region)
+  expect(notesOf('What to monitor')).toEqual(['No new devices in 10.20.0.0/16.', UNSAVED])
+})
+
+// A screen reader says the words written into a region and not a region that arrives filled, so the
+// region is on the page with nothing in it, ready for the first note.
+test('the live region is on the page before it has anything to say, and keeps its place when a note comes', () => {
+  updateState(() => running())
+  renderPage()
+  const region = regionOf('What to monitor')
+  expect(region).toBeEmptyDOMElement()
+
+  act(() => updateState((s) => setSyslog(s, false))) // an edit of step 2, not saved
+
+  expect(regionOf('What to monitor')).toBe(region)
+  expect(notesOf('What to monitor')).toEqual([UNSAVED])
+})
+
+test('the other sections have no live region of their own', () => {
+  updateState(() => scanning(running(), '10.20.0.0/16'))
+  renderPage()
+
+  for (const title of ['Machines', 'Devices, profiles and flow', 'Deployment plan']) {
+    expect(within(sectionOf(title)).queryByRole('status')).not.toBeInTheDocument()
+  }
+})
+
+// Step 2's button leaves the page with the focus and opens the summary on the saved change, so the
+// focus goes to the heading of What to monitor, where the change shows. Step 2 asks for it with router
+// state, and a visit without it (the Overview's Edit setup, the row's Edit, a bookmark) leaves the focus
+// where the browser puts it.
+const monitorHeading = () => screen.getByRole('heading', { level: 2, name: 'What to monitor' })
+
+test('a visit from step 2\'s button moves the focus to the heading of What to monitor', () => {
+  updateState(() => scanning(running(), '10.20.0.0/16'))
+  renderPage({ focus: 'monitor' })
+
+  expect(monitorHeading()).toHaveFocus()
+  // The heading takes the focus from the script and is no stop on the Tab key.
+  expect(monitorHeading()).toHaveAttribute('tabindex', '-1')
+})
+
+test.each<[string, unknown]>([
+  ['no state', undefined],
+  ['null', null],
+  ['an empty object', {}],
+  ['another focus', { focus: 'plan' }],
+  ['a string', 'monitor'],
+])('a visit with %s leaves the focus where it is', (_case, arrival) => {
+  updateState(() => running())
+  renderPage(arrival)
+
+  expect(document.body).toHaveFocus()
+  expect(monitorHeading()).toHaveAttribute('tabindex', '-1')
+})
+
+test('the focus is moved once, on arrival: the ticks of the scan do not take it back', () => {
+  updateState(() => scanning(running(), '10.20.0.0/16'))
+  renderPage({ focus: 'monitor' })
+  const edit = screen.getByRole('link', { name: 'Edit what to monitor' })
+  edit.focus()
+
+  tick(EXTRA_SCAN_TICKS)
+
+  expect(notesOf('What to monitor')).toEqual(['No new devices in 10.20.0.0/16.'])
+  expect(edit).toHaveFocus()
+})
+
+// The visit as the app makes it: a button of another page navigates here with the state, as step 2's
+// does once it has saved. The page is mounted by that navigation, and the focus lands on its heading.
+function StepTwo() {
+  const navigate = useNavigate()
+  return (
+    <button onClick={() => navigate(SETUP_SUMMARY_PATH, { state: { focus: 'monitor' } })}>
+      Save changes
+    </button>
+  )
+}
+
+test('a visit made by navigating here with the state, as step 2 does, moves the focus', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  render(
+    <MemoryRouter initialEntries={['/network-agent/setup/monitor']}>
+      <Routes>
+        <Route path={SETUP_SUMMARY_PATH} element={<SetupSummaryPage />} />
+        <Route path="*" element={<StepTwo />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+  expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
+  expect(monitorHeading()).toHaveFocus()
+})
+
+test('a visit before go live that asks for the focus goes to the Overview all the same', () => {
+  updateState(() => initialState())
+  renderPage({ focus: 'monitor' })
+
+  expect(elsewhere().textContent).toBe('/network-agent')
+  expect(screen.queryByRole('heading', { name: 'What to monitor' })).not.toBeInTheDocument()
+})
+
+// Under the heading, as on the page of new devices, a ghost link goes back to the Overview. The Overview
+// links here (Edit setup) and the plan's wrap-up ends there, but the page had no way back but the nav.
+test('a ghost link under the heading goes back to the Overview', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  const back = screen.getByRole('link', { name: 'Back to overview' })
+
+  expect(back).toHaveAttribute('href', '/network-agent')
+  expect(follows(screen.getByRole('heading', { level: 1 }), back)).toBe(true)
+  expect(follows(back, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+  // The look of the other ghost links of the page.
+  expect(back.getAttribute('style')).toBe(
+    screen.getByRole('link', { name: 'Edit what to monitor' }).getAttribute('style'),
+  )
+
+  await user.click(back)
+
+  expect(elsewhere().textContent).toBe('/network-agent')
+  expect(elsewhere()).toHaveAttribute('data-how', 'PUSH')
+})
+
+test('the link into What to monitor shows the word Edit and is named for what it edits', () => {
+  updateState(() => running())
+  renderPage()
+
+  const edit = within(sectionOf('What to monitor')).getByRole('link', { name: 'Edit what to monitor' })
+  expect(edit).toHaveTextContent(/^Edit$/)
+  expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument()
 })
 
 // A visit before monitoring has started, from a bookmark or an address typed in, goes to the Overview,

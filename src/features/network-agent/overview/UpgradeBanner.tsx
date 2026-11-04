@@ -62,7 +62,10 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // leave the focus alone, and so does a machine that stops responding: it is no press, so it stays in
 // that count, though it does not keep the banner up. As in StepGoLive's actions, a layout effect moves
 // the focus as soon as the button is gone, before the browser can drop it, and a ref holds the count
-// from before.
+// from before. The focus moves only when it has been dropped, that is when it is on the page's body: a
+// button that left the page took it there. A focus anywhere else is left alone. A replacement that joins
+// with the banner up is on the new version, so one machine fewer can be upgraded, but that is no press;
+// the panel above has put the focus on its "Restored from…" line, and the banner leaves it there.
 //
 // The banner goes when the roll ends with no machine left to upgrade, and the focus the press left on its
 // text would fall to the page. So when the banner goes while its text holds the focus, the focus moves to
@@ -82,7 +85,7 @@ export function UpgradeBanner({ focusGoesTo }: { focusGoesTo?: RefObject<HTMLEle
   const wasAvailable = useRef(available)
 
   useLayoutEffect(() => {
-    if (available < wasAvailable.current) text.current?.focus()
+    if (available < wasAvailable.current && document.activeElement === document.body) text.current?.focus()
     wasAvailable.current = available
   }, [available])
 

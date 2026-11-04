@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
-import { skipDiscovery, startDiscovery } from './logic/discovery'
+import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor } from './logic/monitor'
 import { startSetup } from './logic/setup'
+import { advance } from './logic/simulation'
 import { eventFound, running } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -197,4 +199,88 @@ test('/network-agent/profiles/:profileId/edit shows the profile editor in a fram
   expect(screen.getByRole('heading', { level: 1, name: 'Ruckus ICX switches' })).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
   expect(screen.getByTitle('SNMP profile editor')).toHaveAttribute('src', '/profile-editor/editor.html')
+})
+
+// The journey of an edit through the real routes, which the page tests walk a hop at a time against
+// stand-ins: the summary's Edit, step 2 in the setup frame while live, a range added, Discover it now,
+// and the summary again with the scan, which ends on the ticks. A real setup ends on step 6, and the
+// setup page admits only the steps up to the one the setup is on, so the demo is on its last step.
+const live = () => ({ ...running(), currentStep: 'go-live' as const })
+const summarySection = (title: string) => within(screen.getByRole('region', { name: title }))
+
+test('the journey of an edit: the summary, Edit, a range added, Discover it now, the scan, its result', async () => {
+  const user = userEvent.setup()
+  updateState(live)
+  renderAt('/network-agent/setup-summary')
+
+  await user.click(screen.getByRole('link', { name: 'Edit what to monitor' }))
+
+  // Step 2 opens in the setup frame, with the saved answers in its boxes and nothing yet to save.
+  expect(screen.getByText('Step 2 of 6 · About 3 min')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+  const ranges = screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })
+  await user.clear(ranges)
+  await user.click(ranges)
+  await user.paste(`${running().monitor.targetsText}\n10.20.0.0/16`)
+  await user.click(screen.getByRole('button', { name: 'Discover it now' }))
+
+  // The summary opens on the saved change: the added range is among the ranges and its scan is running.
+  expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
+  expect(summarySection('What to monitor').getAllByRole('listitem')[0]).toHaveTextContent(
+    '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
+  )
+  expect(summarySection('What to monitor').getByRole('status')).toHaveTextContent(
+    'Discovering new devices in 10.20.0.0/16…',
+  )
+
+  for (let i = 0; i < EXTRA_SCAN_TICKS; i++) act(() => updateState(advance))
+
+  expect(summarySection('What to monitor').getByRole('status')).toHaveTextContent(
+    'No new devices in 10.20.0.0/16.',
+  )
+  expect(screen.queryByText('Discovering new devices in 10.20.0.0/16…')).not.toBeInTheDocument()
+})
+
+// Pending until step 2's button passes the router state { focus: 'monitor' } when it opens the summary
+// (StepMonitor.tsx, fix 1): the journey above then ends with the focus on the heading of What to monitor.
+// The page's side of that, reading the state and moving the focus, is tested in SetupSummaryPage.test.tsx.
+test.todo('the journey of an edit ends on the summary with the focus on the heading of What to monitor')
+
+// The summary's other links, through the real routes. Devices and profiles are edited on their live pages,
+// with no setup frame around them; flow has no page of its own, so Edit flow opens step 4 on its Flow tab;
+// and the way back under the heading lands on the live Overview, which links to the summary again.
+test.each([
+  ['Edit devices', 'Devices'],
+  ['Edit profiles', 'Profiles'],
+])('the summary, %s: the live %s page opens, with no setup frame around it', async (link, title) => {
+  const user = userEvent.setup()
+  updateState(live)
+  renderAt('/network-agent/setup-summary')
+
+  await user.click(screen.getByRole('link', { name: link }))
+
+  expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
+  expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
+})
+
+test('the summary, Edit flow: step 4 opens on its Flow tab', async () => {
+  const user = userEvent.setup()
+  updateState(live)
+  renderAt('/network-agent/setup-summary')
+
+  await user.click(screen.getByRole('link', { name: 'Edit flow' }))
+
+  expect(screen.getByText('Step 4 of 6 · About 20 min')).toBeInTheDocument()
+  expect(screen.getByRole('tab', { name: 'Flow', selected: true })).toBeInTheDocument()
+})
+
+test('the summary, Back to overview: the live Overview opens, and Edit setup leads to the summary again', async () => {
+  const user = userEvent.setup()
+  updateState(live)
+  renderAt('/network-agent/setup-summary')
+
+  await user.click(screen.getByRole('link', { name: 'Back to overview' }))
+
+  expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Edit setup' })).toHaveAttribute('href', '/network-agent/setup-summary')
 })

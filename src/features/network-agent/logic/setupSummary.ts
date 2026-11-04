@@ -12,19 +12,27 @@ import { countOf, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // The setup summary: what the page behind Edit says once the agent is live. It has a section for each
-// part of the setup, a few lines of plain words and the links into the step that changes that part.
+// part of the setup, a few lines of plain words and the links to the page that changes that part, which
+// are the live pages where there is one (Devices, Profiles) and the setup's steps where there is not.
 // Nothing here is saved. Every line is worked out from the state each time, and a number is the one
 // the screen of that step shows for the same state, taken from a function that screen calls and not
 // counted again here. What to monitor says the answers of step 2 that are saved (answersOf), which are
 // the ones in effect, as the devices and the plan are. Every function here is pure.
 
-// One section of the page. `links` are the ways into the steps that change it, each with the words
-// it is shown with and the address it opens. Machines has none: its buttons are the page's own.
+// One section of the page. `links` are the ways to the pages that change it, each with the words it is
+// shown with and the address it opens. `name` is what a screen reader calls the link when its words
+// alone would not say what it edits ("Edit"). Machines has no links: its buttons are the page's own.
+// `notes` are the lines that change while the page is open, or tell of something not saved yet, which
+// the page keeps in one live region of its own so that a screen reader says them when their words
+// change. Only What to monitor has them (the scan of added ranges, and the note about changes in step 2
+// that are not saved). It has the field even when it holds nothing, so that the region is on the page
+// before a note comes to it; the other sections have none.
 export interface SummarySection {
   id: 'machines' | 'monitor' | 'devices' | 'plan'
   title: string
   lines: string[]
-  links: Array<{ label: string; to: string }>
+  notes?: string[]
+  links: Array<{ label: string; to: string; name?: string }>
 }
 
 // A line of the summary's lists, a range or an address, as step 2 holds it.
@@ -114,18 +122,22 @@ function scanLine(s: NetworkAgentState): string | null {
 
 const UNSAVED = "Step 2 has changes that aren't saved."
 
-// The lines of What to monitor: the saved answers, then the scan of added ranges if there is one, and
-// last a note while step 2 holds a change that saving would apply (liveMonitorAction has something to
-// do, which it has only once live), so that the lines are not taken for what step 2 shows.
+// The lines of What to monitor: the saved answers.
 function monitorLines(s: NetworkAgentState): string[] {
   const answers = answersOf(s)
-  const lines = [
-    rangesLine(answers), neverScanLine(answers), credentialsLine(answers), listenersLine(answers),
-  ]
+  return [rangesLine(answers), neverScanLine(answers), credentialsLine(answers), listenersLine(answers)]
+}
+
+// The notes of What to monitor, which go after the answers: the scan of added ranges if there is one,
+// and last a note while step 2 holds a change that saving would apply (liveMonitorAction has something
+// to do, which it has only once live), so that the lines are not taken for what step 2 shows. They
+// change under the open page, so the page keeps them in a live region (SummarySection).
+function monitorNotes(s: NetworkAgentState): string[] {
+  const notes: string[] = []
   const scan = scanLine(s)
-  if (scan !== null) lines.push(scan)
-  if (liveMonitorAction(s) !== 'none') lines.push(UNSAVED)
-  return lines
+  if (scan !== null) notes.push(scan)
+  if (liveMonitorAction(s) !== 'none') notes.push(UNSAVED)
+  return notes
 }
 
 // How many flow interfaces are dropped, among those of the flow senders the Flow tab lists. A choice
@@ -151,8 +163,28 @@ function devicesLine(s: NetworkAgentState): string {
   ].join(' · ')
 }
 
-const DEVICES_PATH = `${setupPath('review')}?tab=devices`
-const PROFILES_PATH = `${setupPath('review')}?tab=profiles`
+// The live Devices and Profiles pages, which the Network Agent's nav also lists. Once live they are where
+// devices and profiles are edited, with no wizard around them.
+const LIVE_DEVICES_PATH = '/network-agent/devices'
+const LIVE_PROFILES_PATH = '/network-agent/profiles'
+
+// A tab of step 4, Review and customize, which `?tab=` opens.
+const reviewTab = (tab: 'devices' | 'profiles' | 'flow'): string => `${setupPath('review')}?tab=${tab}`
+
+// The links of Devices, profiles and flow. Once live, Edit devices and Edit profiles open the live pages,
+// so the customer is not taken into the setup's steps, whose buttons lead on through them. Edit flow
+// opens step 4's Flow tab, which is there while flow is saved on (the saved answer, as in the lines above
+// it, and not an edit of step 2 that is not saved). Before monitoring has started there are no live pages
+// to open, so the first two open the tabs of step 4 too. The unrecognized devices keep their step.
+function deviceLinks(s: NetworkAgentState): SummarySection['links'] {
+  const live = s.golive.started
+  return [
+    { label: 'Edit devices', to: live ? LIVE_DEVICES_PATH : reviewTab('devices') },
+    { label: 'Edit profiles', to: live ? LIVE_PROFILES_PATH : reviewTab('profiles') },
+    ...(answersOf(s).flow ? [{ label: 'Edit flow', to: reviewTab('flow') }] : []),
+    { label: 'Unrecognized devices', to: setupPath('unrecognized') },
+  ]
+}
 
 // The summary, a section for each part of the setup, in the order the page shows them. The plan's
 // line is the one over the plan in step 6.
@@ -163,17 +195,14 @@ export function setupSummary(s: NetworkAgentState): SummarySection[] {
       id: 'monitor',
       title: 'What to monitor',
       lines: monitorLines(s),
-      links: [{ label: 'Edit', to: setupPath('monitor') }],
+      notes: monitorNotes(s),
+      links: [{ label: 'Edit', to: setupPath('monitor'), name: 'Edit what to monitor' }],
     },
     {
       id: 'devices',
       title: 'Devices, profiles and flow',
       lines: [devicesLine(s)],
-      links: [
-        { label: 'Edit devices', to: DEVICES_PATH },
-        { label: 'Edit profiles', to: PROFILES_PATH },
-        { label: 'Unrecognized devices', to: setupPath('unrecognized') },
-      ],
+      links: deviceLinks(s),
     },
     {
       id: 'plan',

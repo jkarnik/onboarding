@@ -1,4 +1,4 @@
-import { LISTENER_IP } from '../data/sampleData'
+import { JOIN_TOKEN, LISTENER_IP } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { setupHistory } from './history'
 import { isMachineFailed, movedFrom, uncoveredFailures, upgradeOnJoin } from './machines'
@@ -12,8 +12,9 @@ import { countOf } from './targets'
 // worked out from that: which machine shows Offline, where its collectors went (the placement in
 // machines.ts, which treats a failed machine as one that can't run collectors) and what the screen
 // says about it. This file holds a machine failing and the sentences about it, the replacement that
-// takes its place and what the screen says once it has joined, the constants of the replacement and
-// the Support switch. It must not import the store or the normalizers: the normalizer of the
+// takes its place and what the screen says once it has joined, the constants of the replacement, the
+// token that the install command for another machine carries (joinToken) and the Support switch. It
+// must not import the store or the normalizers: the normalizer of the
 // recovery state imports REPLACE_WAIT_TICKS and REPLACEMENT_TOKEN from here.
 
 // How many ticks the new machine takes to join once the customer has asked to replace a failed one.
@@ -28,6 +29,16 @@ export const REPLACE_WAIT_TICKS = 6
 // replacement (`replacing.token`), and the box hands that token to InstallCommand, which builds both
 // the command it shows, masked, and the command it copies from it.
 export const REPLACEMENT_TOKEN = 'nrjt-acme-2b6d90e4c1f7'
+
+// The token in the install command that adds a machine, wherever the screens show that command: the
+// summary's Machines section, the capacity alert and step 6. It is the first install's (JOIN_TOKEN)
+// until a replacement is asked for. From then on it is the replacement's, while the new machine is on
+// its way (`replacing`) and after it has joined (`replaced` lists it), because the old token no longer
+// works. The box for the replacement itself takes the token the replacement holds (RecoveryPanel).
+export function joinToken(s: NetworkAgentState): string {
+  const { replacing, replaced } = s.recovery
+  return replacing !== null || replaced.length > 0 ? REPLACEMENT_TOKEN : JOIN_TOKEN
+}
 
 // The Demo's "Fail a machine": a machine stops responding. It works once monitoring has started, on
 // a machine that is connected and has not failed already, and its name goes to the end of `failed`,
