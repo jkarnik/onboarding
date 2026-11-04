@@ -42,8 +42,12 @@ const NOTE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 // link is how the profile editor, opened from a row of the Profiles table, comes back to the tab the
 // customer left. Flow is there only while flow is turned on, which is step 2's answer to "Collect
 // flow?": with flow off there is nothing to keep or drop. The footer stays in view at the bottom.
+// "Do this later", and the note that goes with it, are for a setup in progress: once monitoring has
+// started this step is opened from the setup summary, there is nothing to put off, and the setup
+// frame's link back to the summary stands where the way out was.
 export function StepReview({ onContinue }: StepProps) {
-  const flowOn = useNetworkAgent().monitor.flow
+  const { monitor, golive } = useNetworkAgent()
+  const flowOn = monitor.flow
 
   const leave = (deferred: boolean) => {
     updateState((s) => setReviewDeferred(s, deferred))
@@ -70,10 +74,14 @@ export function StepReview({ onContinue }: StepProps) {
       />
       <div style={FOOTER}>
         <Button onClick={() => leave(false)}>Continue</Button>
-        <Button variant="ghost" aria-describedby={NOTE_ID} onClick={() => leave(true)}>
-          Do this later
-        </Button>
-        <span id={NOTE_ID} style={NOTE}>{LATER_NOTE}</span>
+        {!golive.started && (
+          <>
+            <Button variant="ghost" aria-describedby={NOTE_ID} onClick={() => leave(true)}>
+              Do this later
+            </Button>
+            <span id={NOTE_ID} style={NOTE}>{LATER_NOTE}</span>
+          </>
+        )}
       </div>
     </section>
   )

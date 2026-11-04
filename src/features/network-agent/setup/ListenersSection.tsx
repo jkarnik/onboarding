@@ -4,8 +4,9 @@ import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { savedMonitor } from '../logic/discovery'
 import {
-  listeners, setExtraFlowListener, setFlow, setSyslog, type Listener,
+  listeners, setExtraFlowListener, setFlow, setSyslog, type Listener, type ListenerId,
 } from '../logic/monitor'
 
 const PANEL: CSSProperties = {
@@ -37,6 +38,11 @@ const DOT: CSSProperties = {
   width: 8, height: 8, borderRadius: '50%', background: 'var(--green)',
   flexShrink: 0, alignSelf: 'flex-start', marginTop: 6,
 }
+
+// A listener that is not running yet, or is about to stop, has no green dot: its answer is not saved.
+const PENDING_DOT: CSSProperties = { ...DOT, background: 'var(--muted)' }
+
+const PENDING_LINE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
 // Addresses are easier to read, and to read out, in a fixed-width face.
 const SEND_TO: CSSProperties = {
@@ -89,17 +95,40 @@ function YesNo({ question, yes, onAnswer }: {
   )
 }
 
+// What an answer that is not saved yet will do when it is: the listener `starts`, or `stops`.
+type Pending = 'starts' | 'stops' | null
+
+const PENDING_WORDS = { starts: 'Starts when you save', stops: 'Stops when you save' } as const
+
+// A card to show: the listener, and what its answer will do when it is saved, if it differs.
+interface Card {
+  listener: Listener
+  pending: Pending
+}
+
 // One running listener: a green dot and what is running where, the address devices send to, and a
 // button that copies the address. The Send to line is in one face, with the address in a span of
-// its own.
-function ListenerCard({ listener, machine }: { listener: Listener; machine: string }) {
+// its own. A listener whose answer is not saved yet has the running line replaced by what it will do
+// when it is saved, under its name, and a dot that is not green.
+function ListenerCard({ listener, machine, pending }: {
+  listener: Listener
+  machine: string
+  pending: Pending
+}) {
   const { label, address } = listener
 
   return (
     <li style={CARD}>
-      <span aria-hidden="true" style={DOT} />
+      <span aria-hidden="true" style={pending === null ? DOT : PENDING_DOT} />
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 600 }}>{`${label} listener running on ${machine}`}</div>
+        {pending === null ? (
+          <div style={{ fontWeight: 600 }}>{`${label} listener running on ${machine}`}</div>
+        ) : (
+          <>
+            <div style={{ fontWeight: 600 }}>{`${label} listener`}</div>
+            <div style={PENDING_LINE}>{PENDING_WORDS[pending]}</div>
+          </>
+        )}
         <div style={SEND_TO}>
           {'Send to '}
           <span>{address}</span>
@@ -110,13 +139,35 @@ function ListenerCard({ listener, machine }: { listener: Listener; machine: stri
   )
 }
 
+// The order the listeners are shown in.
+const LISTENER_ORDER: readonly ListenerId[] = ['flow', 'flow-extra', 'syslog']
+
+// The cards to show: the listeners the answers start and, once monitoring has started, the ones
+// that are saved running. A listener in both runs. One only in the answers starts when they are
+// saved, and one only in what is saved stops then, so its card stays until it is.
+function cardsFor(answered: readonly Listener[], saved: readonly Listener[] | null): Card[] {
+  if (saved === null) return answered.map((listener) => ({ listener, pending: null }))
+  return LISTENER_ORDER.flatMap<Card>((id) => {
+    const answer = answered.find((listener) => listener.id === id)
+    const kept = saved.find((listener) => listener.id === id)
+    if (answer !== undefined && kept !== undefined) return [{ listener: answer, pending: null }]
+    if (answer !== undefined) return [{ listener: answer, pending: 'starts' }]
+    return kept === undefined ? [] : [{ listener: kept, pending: 'stops' }]
+  })
+}
+
 // What step 2 asks about flow and syslog. Devices send both to the agent, so there is nothing to
 // set up beyond yes or no, and each yes shows at once that its listener is running on the first
-// machine and the address to send to. Every answer is saved as it is given.
+// machine and the address to send to. Every answer is saved as it is given. Once monitoring has
+// started the listeners run as step 2 was last saved (savedMonitor), and an answer that differs is
+// shown as pending until it is saved: "Starts when you save" for a listener turned on, and for one
+// turned off "Stops when you save" in place of the running line, on a card that stays until then.
 export function ListenersSection() {
   const state = useNetworkAgent()
   const { flow, syslog, extraFlowListener } = state.monitor
-  const running = listeners(state)
+  const saved = state.golive.started ? savedMonitor(state) : null
+  const savedListeners = saved === null ? null : listeners({ ...state, monitor: saved })
+  const running = cardsFor(listeners(state), savedListeners)
   // The first machine runs the listeners. A save with no machine, or one with a blank name, still
   // shows them.
   const machine = state.machines[0]?.name.trim() || FIRST_MACHINE_FALLBACK
@@ -152,8 +203,8 @@ export function ListenersSection() {
         {running.length > 0 && (
           <>
             <ul aria-label="Running listeners" style={CARDS}>
-              {running.map((listener) => (
-                <ListenerCard key={listener.id} listener={listener} machine={machine} />
+              {running.map(({ listener, pending }) => (
+                <ListenerCard key={listener.id} listener={listener} machine={machine} pending={pending} />
               ))}
             </ul>
             <p style={TIP}>{DNS_TIP}</p>

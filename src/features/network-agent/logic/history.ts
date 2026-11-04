@@ -2,7 +2,10 @@ import { DRAFT_MODELS } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
 import type { DiscoverySnapshot, ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
-import { discoveryView, isMerged, snapshotDevices, standardNameOf } from './discovery'
+import {
+  discoveryView, isMerged, liveMonitorAction, scannedBySave, snapshotDevices, snapshotOfStep2,
+  standardNameOf,
+} from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
 import { sameValue } from './profileEditor'
@@ -31,7 +34,9 @@ import { UPGRADE_VERSION } from './upgrade'
 // Step 2 is frozen once live, and a change made to it then is the step `liveEdits`. Its items are not
 // facts of their own but a difference: what step 2 is saved with now against what monitoring started
 // with. The log only grows, so a change undone does not take its version away. The item goes, and its
-// undo is appended ("Started the syslog listener" after "Stopped the syslog listener").
+// undo is appended ("Started the syslog listener" after "Stopped the syslog listener"). The same
+// difference, taken between step 2 as it stands and what it is saved with, is what the line under step
+// 2's button names before it saves (`liveSaveLine`), so that line and the versions use the same words.
 
 // One saved version of the setup: its number, counting from 1 with the oldest, what changed, and
 // when, as text such as "2 days ago".
@@ -358,30 +363,72 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
   return !sameIds || (x !== undefined && y !== undefined && x !== y)
 }
 
-// What step 2 has been saved with since monitoring started (phase 10b): the difference between the
-// answers it started with (`golive.baseline`) and the ones in force now (the discovery's snapshot,
-// which saving step 2 takes), one item for each change, in this order: the ranges and addresses, the
-// flow listener, the extra flow listener and the syslog one, the credentials, and the never-scan list.
-// The credentials are one item, "Changed the SNMP credentials", whatever changed in them. A change
-// that is undone leaves no difference, and the item's undo records that. The credentials' undo says
-// the same words, because changing them back is a change like any other (as the device choices'
-// does). A save made before monitoring kept a baseline has nothing to compare with, and so has no
-// items.
-function liveEdits(s: NetworkAgentState): Item[] {
-  const { baseline } = s.golive
-  const { snapshot } = s.discovery
-  if (baseline === null || snapshot === null) return []
-  const credentials = credentialsDiffer(baseline, snapshot)
+// How one snapshot of step 2's answers differs from another, one item for each change, in this order:
+// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the
+// credentials, and the never-scan list. The credentials are one item, "Changed the SNMP credentials",
+// whatever changed in them. A change that is undone leaves no difference, and the item's undo records
+// that. The credentials' undo says the same words, because changing them back is a change like any
+// other (as the device choices' does). It is the difference the history keeps (liveEdits) and the one
+// that step 2's button names before it saves (liveSaveLine), so the two use the same words.
+function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
+  const credentials = credentialsDiffer(before, after)
     ? [{ key: 'credentials', what: CREDENTIALS_CHANGED, undo: CREDENTIALS_CHANGED }]
     : []
   return [
-    ...listEdits(baseline.targetsText, snapshot.targetsText, 'range', RANGES),
-    ...listenerEdit('flow', 'flow', baseline.flow, snapshot.flow),
-    ...listenerEdit('flow-extra', EXTRA_FLOW, baseline.extraFlowListener, snapshot.extraFlowListener),
-    ...listenerEdit('syslog', 'syslog', baseline.syslog, snapshot.syslog),
+    ...listEdits(before.targetsText, after.targetsText, 'range', RANGES),
+    ...listenerEdit('flow', 'flow', before.flow, after.flow),
+    ...listenerEdit('flow-extra', EXTRA_FLOW, before.extraFlowListener, after.extraFlowListener),
+    ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
     ...credentials,
-    ...listEdits(baseline.neverScanText, snapshot.neverScanText, 'never', NEVER_SCAN),
+    ...listEdits(before.neverScanText, after.neverScanText, 'never', NEVER_SCAN),
   ]
+}
+
+// What step 2 has been saved with since monitoring started (phase 10b): the difference between the
+// answers it started with (`golive.baseline`) and the ones in force now (the discovery's snapshot,
+// which saving step 2 takes), as snapshotEdits gives it. A save made before monitoring kept a baseline
+// has nothing to compare with, and so has no items.
+function liveEdits(s: NetworkAgentState): Item[] {
+  const { baseline } = s.golive
+  const { snapshot } = s.discovery
+  return baseline === null || snapshot === null ? [] : snapshotEdits(baseline, snapshot)
+}
+
+// The verbs the items of snapshotEdits begin with, in the present tense.
+const PRESENT_TENSE: Readonly<Record<string, string>> = {
+  Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes',
+}
+
+const APPLIES_AT_ONCE = 'Applies at once, with no restarts.'
+
+// How many changes the line names before it counts the rest.
+const NAMED_CHANGES = 3
+
+// What pressing step 2's button would do once monitoring has started (phase 10b), as one quiet line, or
+// null when it would do nothing. It says the change applies at once, and then what changes, joined with
+// "; ": the difference between step 2 and what is saved (snapshotEdits), in the words of the versions
+// that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
+// ones the button reads "Discover it now" for, is "Scans <range>"; one that brings none, such as an
+// address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
+// named, then "and N more". A change that has no words in the history, such as the ranges in another
+// order, is saved all the same, and the line then says only that it applies at once.
+export function liveSaveLine(s: NetworkAgentState): string | null {
+  const saved = s.discovery.snapshot
+  if (saved === null || liveMonitorAction(s) === 'none') return null
+  const draft = snapshotOfStep2(s)
+  const scanned = scannedBySave(saved, draft)
+  const changes = snapshotEdits(saved, draft).map(({ key, what }) => {
+    const range = key.startsWith('range:') ? key.slice('range:'.length) : null
+    if (range !== null && what === RANGES.put(range) && scanned(range)) return `Scans ${range}`
+    return what.replace(/^\w+/, (verb) => PRESENT_TENSE[verb] ?? verb)
+  })
+  const named = changes.slice(0, NAMED_CHANGES)
+  const rest = changes.length - named.length
+  const parts = rest > 0 ? [...named, `and ${rest} more`] : named
+  if (parts.length === 0) return APPLIES_AT_ONCE
+  // Only the first change starts a sentence, so the others begin with a small letter.
+  const list = parts.map((part, i) => (i === 0 ? part : part.charAt(0).toLowerCase() + part.slice(1)))
+  return `${APPLIES_AT_ONCE} ${list.join('; ')}.`
 }
 
 // The steps of the journey, in the order they go. Each gives the items its facts show have happened,

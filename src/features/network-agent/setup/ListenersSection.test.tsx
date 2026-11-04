@@ -1,11 +1,13 @@
 import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { setFlow, setSyslog } from '../logic/monitor'
+import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { joined, liveOver } from '../logic/testStates'
 import { ListenersSection } from './ListenersSection'
 
 beforeEach(() => {
@@ -217,4 +219,134 @@ test('renders without a machine', () => {
   updateState((s) => ({ ...s, machines: [{ ...FIRST_MACHINE, name: ' ' }] }))
   render(<ListenersSection />)
   expect(titles()[0]).toBe('Flow listener running on the first machine')
+})
+
+// Once monitoring has started the listeners that run are the ones step 2 was saved with, and an answer
+// that differs from them is pending until step 2 is saved: a listener turned on says it starts when
+// the customer saves, and one turned off stays, saying it stops then. The sample is saved with flow and
+// syslog on.
+const PENDING_START = 'Starts when you save'
+const PENDING_STOP = 'Stops when you save'
+const startLive = () => updateState(() => joined(liveOver(), 1))
+
+// What the card of each listener says it is doing: its title, and the pending line if it has one.
+const cardTitles = () =>
+  cards().map((card) => (card.querySelector('div > div') as HTMLElement).textContent)
+const pendingOf = (card: HTMLElement) =>
+  within(card).queryByText(PENDING_START) ?? within(card).queryByText(PENDING_STOP)
+
+test('once live, listeners that are saved read as running, and nothing is pending', () => {
+  startLive()
+  render(<ListenersSection />)
+
+  expect(titles()).toEqual([
+    'Flow listener running on nyc-netagent-01',
+    'Syslog listener running on nyc-netagent-01',
+  ])
+  expect(screen.queryByText(PENDING_START)).not.toBeInTheDocument()
+  expect(screen.queryByText(PENDING_STOP)).not.toBeInTheDocument()
+})
+
+test('once live, a listener turned off stays until it is saved and says it stops then', async () => {
+  const user = userEvent.setup()
+  startLive()
+  render(<ListenersSection />)
+
+  await user.click(answer('Collect syslog?', 'No'))
+
+  // The answer is No, but the listener still runs: its card stays with the running line replaced.
+  expect(answer('Collect syslog?', 'No')).toHaveAttribute('aria-pressed', 'true')
+  expect(cardTitles()).toEqual(['Flow listener running on nyc-netagent-01', 'Syslog listener'])
+  const [flow, syslog] = cards()
+  expect(pendingOf(flow)).toBeNull()
+  expect(within(syslog).getByText(PENDING_STOP)).toHaveStyle({ color: 'var(--muted)' })
+  expect(within(syslog).queryByText(/running on/)).not.toBeInTheDocument()
+  // It is still the address that devices send to, with its Copy, and the dot is no longer the green of
+  // a listener that runs. The tip stays while a card does.
+  expect(within(syslog).getByText('10.20.0.15 UDP 514')).toBeInTheDocument()
+  expect(within(syslog).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(syslog.querySelector('[aria-hidden="true"]')).not.toHaveStyle({ background: 'var(--green)' })
+  expect(screen.getByText(DNS_TIP)).toBeInTheDocument()
+
+  // Saving takes the card away, as the Overview takes the listener.
+  act(() => updateState(applyLiveMonitor))
+  expect(cardTitles()).toEqual(['Flow listener running on nyc-netagent-01'])
+  expect(screen.queryByText(PENDING_STOP)).not.toBeInTheDocument()
+})
+
+test('once live, a listener turned on says it starts when saved, and then runs', async () => {
+  const user = userEvent.setup()
+  updateState(() => joined(applyLiveMonitor(setSyslog(liveOver(), false)), 1))
+  render(<ListenersSection />)
+  expect(cardTitles()).toEqual(['Flow listener running on nyc-netagent-01'])
+
+  await user.click(answer('Collect syslog?', 'Yes'))
+
+  expect(cardTitles()).toEqual(['Flow listener running on nyc-netagent-01', 'Syslog listener'])
+  const syslog = cards()[1]
+  expect(within(syslog).getByText(PENDING_START)).toBeInTheDocument()
+  expect(within(syslog).queryByText(/running on/)).not.toBeInTheDocument()
+  expect(within(syslog).getByText('10.20.0.15 UDP 514')).toBeInTheDocument()
+  // The cards are in the page's polite region, so a screen reader hears the pending words.
+  expect(listenerList()?.closest('[aria-live]')).toHaveAttribute('aria-live', 'polite')
+
+  act(() => updateState(applyLiveMonitor))
+  expect(titles()).toEqual([
+    'Flow listener running on nyc-netagent-01',
+    'Syslog listener running on nyc-netagent-01',
+  ])
+  expect(screen.queryByText(PENDING_START)).not.toBeInTheDocument()
+})
+
+test('once live, the extra flow listener is pending on its own, and turning flow off stops both', async () => {
+  const user = userEvent.setup()
+  startLive()
+  render(<ListenersSection />)
+
+  await user.click(screen.getByRole('checkbox', { name: EXTRA_LABEL }))
+  expect(cardTitles()).toEqual([
+    'Flow listener running on nyc-netagent-01',
+    'Cisco ASA, NBAR and Palo Alto flow listener',
+    'Syslog listener running on nyc-netagent-01',
+  ])
+  expect(pendingOf(cards()[1])).toHaveTextContent(PENDING_START)
+
+  // Saved on, flow turned off: both flow listeners stop together, and syslog is left alone.
+  act(() => updateState(applyLiveMonitor))
+  expect(titles()).toHaveLength(3)
+  await user.click(answer('Collect flow?', 'No'))
+  expect(cardTitles()).toEqual([
+    'Flow listener', 'Cisco ASA, NBAR and Palo Alto flow listener',
+    'Syslog listener running on nyc-netagent-01',
+  ])
+  expect(pendingOf(cards()[0])).toHaveTextContent(PENDING_STOP)
+  expect(pendingOf(cards()[1])).toHaveTextContent(PENDING_STOP)
+  expect(pendingOf(cards()[2])).toBeNull()
+
+  // Changing its mind about flow brings the flow listener back, but the extra one comes back unticked
+  // (turning flow off cleared it), so it still stops when saved until it is ticked again.
+  await user.click(answer('Collect flow?', 'Yes'))
+  expect(pendingOf(cards()[0])).toBeNull()
+  expect(pendingOf(cards()[1])).toHaveTextContent(PENDING_STOP)
+  await user.click(screen.getByRole('checkbox', { name: EXTRA_LABEL }))
+  expect(screen.queryByText(PENDING_STOP)).not.toBeInTheDocument()
+  expect(titles()).toHaveLength(3)
+})
+
+test('during setup an answer is running at once, whatever a discovery has kept', async () => {
+  const user = userEvent.setup()
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  render(<ListenersSection />)
+  expect(getState().status).toBe('setup')
+
+  await user.click(answer('Collect syslog?', 'No'))
+  expect(titles()).toEqual(['Flow listener running on nyc-netagent-01'])
+  await user.click(answer('Collect syslog?', 'Yes'))
+  await user.click(screen.getByRole('checkbox', { name: EXTRA_LABEL }))
+
+  expect(titles()).toHaveLength(3)
+  expect(screen.queryByText(PENDING_START)).not.toBeInTheDocument()
+  expect(screen.queryByText(PENDING_STOP)).not.toBeInTheDocument()
 })

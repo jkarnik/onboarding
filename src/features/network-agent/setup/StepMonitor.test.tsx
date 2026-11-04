@@ -260,16 +260,25 @@ const SUMMARY = '/network-agent/setup-summary'
 const NO_CHANGES = 'No changes to save.'
 const NEW_RANGE = '192.168.50.0/24'
 
-// Says where the router is, so a test can read where the button took it.
+// Says where the router is, and the state the button handed to the page it opened, so a test can read
+// where the button took it.
 function Where() {
-  const { pathname } = useLocation()
-  return <p data-testid="where">{pathname}</p>
+  const { pathname, state } = useLocation()
+  return (
+    <>
+      <p data-testid="where">{pathname}</p>
+      <p data-testid="router-state">{JSON.stringify(state)}</p>
+    </>
+  )
 }
 
 const where = () => screen.getByTestId('where').textContent
+const routerState = () => screen.getByTestId('router-state').textContent
 const newestVersion = () => getState().history.versions[getState().history.versions.length - 1]
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
 const discoverButton = () => screen.getByRole('button', { name: 'Discover it now' })
+const discardButton = () => screen.getByRole('button', { name: 'Discard changes' })
+const noDiscard = () => expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument()
 
 // Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
@@ -292,16 +301,22 @@ async function typeTargets(user: User, text: string) {
   await enter(user, targetsBox(), text)
 }
 
+// The button is off with aria-disabled and not the disabled attribute, because an off button that is
+// disabled cannot hold the focus, and Discard changes hands the focus to this one when it goes. It is
+// dimmed as a disabled Button is, by the box it stands in.
+const isOff = (button: HTMLElement) => button.getAttribute('aria-disabled') === 'true'
+
 test('after go live with nothing changed, Save changes is off and says why', () => {
   renderLive()
 
-  expect(saveButton()).toBeDisabled()
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().parentElement).toHaveStyle({ opacity: '0.5' })
   expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
   // The reason is in the same quiet words as beside Start discovery, right after the button, and the
   // button points to it for a screen reader.
   expect(screen.getByText(NO_CHANGES)).toHaveStyle({ color: 'var(--muted)' })
-  expect(saveButton().nextElementSibling).toBe(screen.getByText(NO_CHANGES))
+  expect(saveButton().parentElement?.nextElementSibling).toBe(screen.getByText(NO_CHANGES))
   expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES)
 })
 
@@ -311,7 +326,7 @@ test('Save changes with nothing to save changes nothing and goes nowhere', async
   renderLive(onContinue)
   const before = getState()
 
-  await user.click(saveButton()) // disabled, so nothing happens
+  await user.click(saveButton()) // off, so nothing happens
 
   expect(getState()).toBe(before)
   expect(where()).toBe(STEP_2)
@@ -325,6 +340,10 @@ const REMOVE_RANGE = (user: User) => typeTargets(user, '10.10.0.0/16\n10.64.0.0/
 const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '10.10.5.0/24')
 const FLOW_OFF = (user: User) =>
   user.click(within(screen.getByRole('group', { name: 'Collect flow?' })).getByRole('button', { name: 'No' }))
+const SYSLOG_OFF = (user: User) =>
+  user.click(within(screen.getByRole('group', { name: 'Collect syslog?' })).getByRole('button', { name: 'No' }))
+const SYSLOG_ON = (user: User) =>
+  user.click(within(screen.getByRole('group', { name: 'Collect syslog?' })).getByRole('button', { name: 'Yes' }))
 
 test.each([
   ['a range is added', ADD_RANGE],
@@ -373,7 +392,7 @@ test('after go live, blank lines and spaces are not a change', async () => {
 
   await typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n\n   \n`)
 
-  expect(saveButton()).toBeDisabled()
+  expect(isOff(saveButton())).toBe(true)
   expect(screen.getByText(NO_CHANGES)).toBeInTheDocument()
 })
 
@@ -385,7 +404,7 @@ test('after go live, the button follows the ranges as they are typed and taken o
   expect(discoverButton()).toBeEnabled()
 
   await typeTargets(user, SAMPLE_TARGETS_TEXT)
-  expect(saveButton()).toBeDisabled()
+  expect(isOff(saveButton())).toBe(true)
   expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES)
 })
 
@@ -395,7 +414,7 @@ test('after go live, a step 2 that cannot be saved says what is wrong, not that 
 
   await user.clear(targetsBox())
 
-  expect(saveButton()).toBeDisabled()
+  expect(isOff(saveButton())).toBe(true)
   expect(screen.getByText(NEED_TARGET)).toHaveStyle({ color: 'var(--muted)' })
   expect(screen.queryByText(NO_CHANGES)).not.toBeInTheDocument()
   expect(saveButton()).toHaveAccessibleDescription(NEED_TARGET)
@@ -422,6 +441,8 @@ test('Discover it now saves step 2, scans only what was added and opens the setu
   })
   expect(getState()).not.toEqual(before)
   expect(where()).toBe(SUMMARY)
+  // The summary is told the save came from What to monitor, so it can move the focus to that section.
+  expect(routerState()).toBe('{"focus":"monitor"}')
   // The setup page's own Continue would go to step 3, which is not where this goes.
   expect(onContinue).not.toHaveBeenCalled()
 })
@@ -445,6 +466,7 @@ test('Save changes applies the change at once and opens the setup summary', asyn
   })
   expect(getState()).not.toEqual(before)
   expect(where()).toBe(SUMMARY)
+  expect(routerState()).toBe('{"focus":"monitor"}')
   expect(onContinue).not.toHaveBeenCalled()
 })
 
@@ -461,7 +483,7 @@ test('after go live, turning flow off is saved without a scan', async () => {
   expect(where()).toBe(SUMMARY)
 })
 
-test('after go live the button keeps its place and look: the one solid blue button, last in the step', async () => {
+test('after go live the button keeps its place and look: the one solid blue button, in the last row', async () => {
   const user = userEvent.setup()
   renderLive()
   const solidButtons = () =>
@@ -474,7 +496,149 @@ test('after go live the button keeps its place and look: the one solid blue butt
   expect(solidButtons()).toEqual([saveButton()])
   expect(lastButton()).toBe(saveButton())
 
+  // With a change, Discard changes stands beside it, after it and in the ghost look, so this is still
+  // the only solid button, and the two are the last in the step.
   await ADD_RANGE(user)
   expect(solidButtons()).toEqual([discoverButton()])
-  expect(lastButton()).toBe(discoverButton())
+  expect(screen.getAllByRole('button').slice(-2)).toEqual([discoverButton(), discardButton()])
+})
+
+// Dropping an edit: while live, Discard changes stands beside the button whenever step 2 has a change to
+// drop, and puts step 2's answers back to the ones saved last. It saves nothing.
+test('Discard changes shows with a change to drop and not without one', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  noDiscard()
+
+  await ADD_RANGE(user)
+  // Beside the main button, after it, in the ghost look, so the main button stays the one solid blue.
+  expect(discardButton()).toBeEnabled()
+  expect(discoverButton().compareDocumentPosition(discardButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(discardButton().parentElement).toBe(discoverButton().parentElement?.parentElement)
+  expect(discardButton().style.background).toBe('transparent')
+
+  // Taking the change back by hand takes the button away too.
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  noDiscard()
+})
+
+test('Discard changes puts the saved ranges and listeners back, goes, and the focus lands on the main button', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const saved = getState()
+  await ADD_RANGE(user)
+  await NEVER_SCAN(user)
+  await FLOW_OFF(user)
+  await SYSLOG_OFF(user)
+  expect(targetsBox()).toHaveValue(`${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
+
+  await user.click(discardButton())
+
+  expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
+  expect(neverScanBox()).toHaveValue('')
+  for (const question of ['Collect flow?', 'Collect syslog?']) {
+    const yes = within(screen.getByRole('group', { name: question })).getByRole('button', { name: 'Yes' })
+    expect(yes).toHaveAttribute('aria-pressed', 'true')
+  }
+  // Nothing was saved or recorded: the state is the one the step opened with.
+  expect(getState()).toEqual(saved)
+  expect(where()).toBe(STEP_2)
+  // Nothing is left to drop or to save, and the button says so. It holds the focus the dropped button
+  // had, which a button that is off with the disabled attribute could not.
+  noDiscard()
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES)
+  expect(saveButton()).toHaveFocus()
+})
+
+test('the focus lands on the main button when Discard changes is pressed from the keyboard', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await ADD_RANGE(user)
+  discardButton().focus()
+
+  await user.keyboard('{Enter}')
+
+  expect(saveButton()).toHaveFocus()
+  expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
+})
+
+test('a step 2 that cannot be saved can still be dropped, and the reason stays beside the button', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  await user.clear(targetsBox())
+
+  expect(isOff(saveButton())).toBe(true)
+  expect(saveButton().parentElement?.nextElementSibling).toBe(screen.getByText(NEED_TARGET))
+  await user.click(discardButton())
+
+  expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
+  expect(screen.getByText(NO_CHANGES)).toBeInTheDocument()
+  expect(saveButton()).toHaveFocus()
+  noDiscard()
+})
+
+test('an off button is pressed with no effect, from the mouse or the keyboard', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const before = getState()
+  saveButton().focus()
+
+  await user.keyboard('{Enter}')
+  await user.click(saveButton())
+
+  expect(getState()).toBe(before)
+  expect(where()).toBe(STEP_2)
+})
+
+test('during setup there is no Discard changes and no line about what pressing does', async () => {
+  const user = userEvent.setup()
+  updateState(fillSampleMonitor)
+  renderStep()
+  await user.clear(targetsBox())
+  await enter(user, targetsBox(), '10.99.0.0/16')
+
+  noDiscard()
+  expect(screen.queryByText(/Applies at once/)).not.toBeInTheDocument()
+})
+
+// What pressing does: while the button is on, the reason slot under it carries one quiet line.
+const APPLIES = 'Applies at once, with no restarts.'
+const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Discover it now)$/ })
+
+test.each([
+  ['a range is added', ADD_RANGE, `Scans ${NEW_RANGE}.`],
+  ['a range is taken out', REMOVE_RANGE, 'Stops monitoring 10.200.0.0/16.'],
+  ['syslog is turned off', SYSLOG_OFF, 'Stops the syslog listener.'],
+])('when %s, the line under the button says what pressing does', async (_change, change, words) => {
+  const user = userEvent.setup()
+  renderLive()
+  await change(user)
+
+  const line = screen.getByText(`${APPLIES} ${words}`)
+  // Quiet, on a row of its own under the two buttons, and the button points to it.
+  expect(line).toHaveStyle({ color: 'var(--muted)', fontSize: '13px' })
+  expect(line.style.flexBasis).toBe('100%')
+  expect(mainButton().parentElement?.parentElement).toBe(line.parentElement)
+  expect(mainButton()).toHaveAccessibleDescription(`${APPLIES} ${words}`)
+  // It takes the place of "No changes to save.", which only an off button gives.
+  expect(screen.queryByText(NO_CHANGES)).not.toBeInTheDocument()
+})
+
+test('the line follows the changes as they are made, and goes when the last is taken back', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await ADD_RANGE(user)
+  expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}.`)).toBeInTheDocument()
+  await SYSLOG_OFF(user)
+  expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}; stops the syslog listener.`)).toBeInTheDocument()
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  expect(screen.getByText(`${APPLIES} Stops the syslog listener.`)).toBeInTheDocument()
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Stops the syslog listener.`)
+
+  await SYSLOG_ON(user)
+  expect(screen.queryByText(/Applies at once/)).not.toBeInTheDocument()
+  expect(screen.getByText(NO_CHANGES)).toBeInTheDocument()
+  expect(saveButton()).toHaveAccessibleDescription(NO_CHANGES)
 })

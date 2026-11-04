@@ -6,7 +6,9 @@ import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
+import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
+import { liveOver } from '../logic/testStates'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
 
@@ -28,6 +30,7 @@ function renderAt(step: string) {
       <Routes>
         <Route path="/network-agent" element={<div>overview</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+        <Route path={SETUP_SUMMARY_PATH} element={<div>setup summary</div>} />
       </Routes>
       <Where />
     </MemoryRouter>,
@@ -208,4 +211,43 @@ test('treats a saved step that is not a step as the first step', async () => {
 
   expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
   expect(getState().currentStep).toBe('monitor')
+})
+
+// A demo whose monitoring has started, as the customer left it at the last step: the saved step is Go
+// live, so every step opens, as it does from the setup summary's links.
+function startLive() {
+  updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
+}
+
+const BACK = 'Back to setup summary'
+const BACK_STEPS = ['install', 'monitor', 'discover', 'review', 'unrecognized', 'go-live'] as const
+
+test.each(BACK_STEPS)('once live, step %s has a way back to the setup summary above its content', async (step) => {
+  const user = userEvent.setup()
+  startLive()
+  renderAt(step)
+
+  const link = screen.getByRole('link', { name: BACK })
+  expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
+  // It is a ghost button's look: an outline on the page, in the text colour. The style the link was
+  // given is read, because jsdom works out no border for a link.
+  expect({ background: link.style.background, color: link.style.color, border: link.style.border }).toEqual({
+    background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)',
+  })
+  // It comes before the step's own content, whatever the step is.
+  const firstHeading = screen.getAllByRole('heading', { level: 2 })[0]
+  expect(link.compareDocumentPosition(firstHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getAllByRole('link', { name: BACK })).toHaveLength(1)
+
+  await user.click(link)
+  expect(screen.getByText('setup summary')).toBeInTheDocument()
+  expect(where()).toBe(`PUSH ${SETUP_SUMMARY_PATH}`)
+})
+
+test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summary', (step) => {
+  startAt(step)
+  renderAt(step)
+
+  expect(screen.getByText(/^Step \d of 6/)).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
 })

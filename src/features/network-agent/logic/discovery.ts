@@ -2,7 +2,9 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
-import type { DiscoverySnapshot, DraftProgress, ExtraScan, NetworkAgentState } from '../types'
+import type {
+  DiscoverySnapshot, DraftProgress, ExtraScan, MonitorState, NetworkAgentState,
+} from '../types'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
 import { buildInventory, ipFromNumber } from './inventory'
@@ -213,8 +215,9 @@ function credentialParts(c: SnmpCredential): string[] {
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, and whether the extra flow listener
 // is on. It is what a discovery runs over (startDiscovery), and what saving step 2 after go live takes
-// as the one in force (applyLiveMonitor).
-function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
+// as the one in force (applyLiveMonitor). Once live, the difference between it and the snapshot in
+// force is what step 2's button would save (liveSaveLine in history.ts words it).
+export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
   const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
@@ -607,6 +610,17 @@ function addedRanges(before: DiscoverySnapshot, after: DiscoverySnapshot): strin
   return lines
 }
 
+// Whether saving would scan any address of a line of step 2 (a range or address as typed): the line
+// holds one that the new snapshot scans and the old one did not. A line put in can, and so can a range
+// made wider; an address inside a range that is scanned already cannot.
+export function scannedBySave(
+  before: DiscoverySnapshot,
+  after: DiscoverySnapshot,
+): (line: string) => boolean {
+  const added = minusRuns(scopeRuns(after), scopeRuns(before))
+  return (line) => intersectRuns(runsOf(parseTargets(line).entries), added).length > 0
+}
+
 // Whether two texts hold the same lines as step 2 reads them, in the same order. Blank lines and
 // spaces round a line are not a difference.
 function sameLines(a: string, b: string): boolean {
@@ -695,6 +709,46 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
   const extraScan = scanAfterSave(s.discovery.extraScan, snapshot, added)
   const ticks = s.discovery.status === 'done' ? snapshotTicks(snapshot) : s.discovery.ticks
   return { ...s, discovery: { ...s.discovery, snapshot, ticks, extraScan } }
+}
+
+// Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
+// never-scan list as typed, flow, syslog and the extra flow listener (which is only on with flow), and
+// the credentials the snapshot lists, in its order. A snapshot keeps a credential as an id and a
+// fingerprint, so a credential added since is not among them, but one edited in place stays as edited
+// and one removed is not brought back. The id counter is not moved back, and a snapshot made before the
+// extra flow listener was kept leaves that answer as step 2 has it. Null before monitoring has started
+// or with no snapshot.
+export function savedMonitor(s: NetworkAgentState): MonitorState | null {
+  const saved = s.discovery.snapshot
+  if (s.status !== 'live' || saved === null) return null
+  const { credentials, extraFlowListener } = s.monitor
+  return {
+    ...s.monitor,
+    targetsText: saved.targetsText,
+    neverScanText: saved.neverScanText,
+    credentials: saved.credentialIds.flatMap((id) => credentials.filter((c) => c.id === id)),
+    flow: saved.flow,
+    syslog: saved.syslog,
+    extraFlowListener: saved.flow && (saved.extraFlowListener ?? extraFlowListener),
+  }
+}
+
+// Drops an edit of step 2 once monitoring has started: step 2 goes back to savedMonitor, and the discovery,
+// its scan and the rest of the state stay as they are. With nothing to drop the same state comes back:
+// step 2 reads as the snapshot does (a blank line or an unfinished credential is no difference), or all
+// that differs is a credential that can't be put back. Unlike saving, it doesn't ask that step 2 can be
+// saved, so a step 2 that was emptied, or that has a line that can't be read (which the snapshot never
+// has), can be dropped too.
+export function discardLiveMonitor(s: NetworkAgentState): NetworkAgentState {
+  const monitor = savedMonitor(s)
+  const current = s.discovery.snapshot
+  if (monitor === null || current === null) return s
+  const { targetsText, neverScanText } = s.monitor
+  const readsAsSaved =
+    sameAnswers(current, snapshotOfStep2(s)) &&
+    parseTargets(targetsText).problems.length === 0 &&
+    parseTargets(neverScanText).problems.length === 0
+  return readsAsSaved || JSON.stringify(monitor) === JSON.stringify(s.monitor) ? s : { ...s, monitor }
 }
 
 // Whether a device is inside one of these ranges or addresses, which are lines as step 2 reads them.

@@ -1,9 +1,11 @@
 import type { ComponentType } from 'react'
-import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { buttonLinkStyle } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  SETUP_STEPS, completeStep, isSetupStepKey, isStepReachable, setupPath, stepIndex,
+  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, setupPath,
+  stepIndex,
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
@@ -31,7 +33,9 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
 
 // The page at /network-agent/setup/:step: the progress indicator, then the view for that step.
 // A saved step is repaired when it loads and every updater writes a real step, so the redirects
-// below always lead to a real step and can't loop.
+// below always lead to a real step and can't loop. Once monitoring has started, the setup summary
+// links into these steps and no step leads back to it, so every step has a ghost "Back to setup
+// summary" link above its content, in the look of the other ghost links (BackToSetupLink).
 export function SetupPage() {
   const { step } = useParams()
   const navigate = useNavigate()
@@ -79,6 +83,11 @@ export function SetupPage() {
         Setup saves as you go. You can leave and come back to this step.
       </p>
       <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
+        {saved.golive.started && (
+          <div style={{ margin: '0 0 16px' }}>
+            <Link to={SETUP_SUMMARY_PATH} style={buttonLinkStyle('ghost')}>Back to setup summary</Link>
+          </div>
+        )}
         <View onContinue={onContinue} />
       </div>
     </div>

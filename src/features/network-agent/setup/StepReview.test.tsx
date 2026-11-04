@@ -9,6 +9,7 @@ import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setFlow } from '../logic/monitor'
 import { completeStep, startSetup } from '../logic/setup'
+import { liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -159,6 +160,34 @@ test('ties the note to Do this later, and only to that button', () => {
 
   expect(screen.getByRole('button', { name: 'Do this later' })).toHaveAccessibleDescription(LATER_NOTE)
   expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
+})
+
+// "Do this later" is for a setup in progress. Once monitoring has started the customer got here from the
+// setup summary and has nothing to put off, so the step offers Continue alone, and the link back to
+// the summary (the setup frame's) takes the place of the way out. Its note goes with the button it
+// describes, and the saved "left for later" is not written by a button that is not there.
+test('once live, step 4 has no Do this later and no note for it, and a way back instead', () => {
+  updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
+  renderStep()
+
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Do this later' })).not.toBeInTheDocument()
+  expect(screen.queryByText(LATER_NOTE)).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back to setup summary' })).toHaveAttribute('href', '/network-agent/setup-summary')
+  expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
+  // The footer is the same bar, with Continue alone in it.
+  const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
+  expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  expect(within(footer).getAllByRole('button')).toHaveLength(1)
+})
+
+test('during setup, step 4 still has Do this later and its note', () => {
+  atReview()
+  renderStep()
+
+  expect(screen.getByRole('button', { name: 'Do this later' })).toBeInTheDocument()
+  expect(screen.getByText(LATER_NOTE)).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Back to setup summary' })).not.toBeInTheDocument()
 })
 
 test('opens on the tab the address names', () => {
