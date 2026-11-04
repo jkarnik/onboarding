@@ -4,12 +4,13 @@ import { Link } from 'react-router-dom'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { installCommand } from '../data/sampleData'
 import { CollectorTable } from '../golive/CollectorTable'
 import { MachineCards } from '../golive/MachineCards'
 import { canStartMonitoring, startMonitoring } from '../logic/golive'
 import { collectorPlan } from '../logic/plan'
 import { planHeader, sizingNotes, startLabel } from '../logic/planText'
+import { joinToken } from '../logic/recovery'
 import { setupPath } from '../logic/setup'
 import type { NetworkAgentState } from '../types'
 import type { StepProps } from './SetupPage'
@@ -103,12 +104,14 @@ function StartAction() {
 // status region that is on the page from the start, because a screen reader announces what is
 // written into a region and not a region that arrives already filled. Copying the install command,
 // to add machines, is there both before and after: it is the same command as in step 1, with the
-// real token, and the token is never written on the screen. Start takes itself off the page when it
-// is used, and the focus with it, so when monitoring starts with the page open the focus moves to the
-// link that takes its place, and a keyboard user keeps their place on the page. A page opened after
-// the start leaves the focus alone.
+// real token, and the token is never written on the screen. The token is the one that works now
+// (joinToken): the first install's, or the replacement's once a replacement has been asked for, because
+// the old one no longer works. Start takes itself off the page when it is used, and the focus with it,
+// so when monitoring starts with the page open the focus moves to the link that takes its place, and a
+// keyboard user keeps their place on the page. A page opened after the start leaves the focus alone.
 function Actions() {
-  const { golive } = useNetworkAgent()
+  const state = useNetworkAgent()
+  const { golive } = state
   const dashboardLink = useRef<HTMLAnchorElement>(null)
   const wasStarted = useRef(golive.started)
 
@@ -131,7 +134,7 @@ function Actions() {
         ) : (
           <StartAction />
         )}
-        <CopyButton text={installCommand(JOIN_TOKEN)} label={COPY_LABEL} />
+        <CopyButton text={installCommand(joinToken(state))} label={COPY_LABEL} />
       </div>
     </div>
   )

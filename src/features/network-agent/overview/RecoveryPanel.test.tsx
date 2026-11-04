@@ -119,6 +119,21 @@ test('offline: a replacement that is asked for shows its command, the wait and w
   expect(screen.queryByText(/Restored from/)).not.toBeInTheDocument()
 })
 
+// A collector that found room on another machine stays there, so the new machine takes over only the
+// collectors that are waiting for it. "The same collectors" promised all of them back.
+test('the box says the new machine takes over the collectors that are waiting for it', () => {
+  updateState(() => replacing(3, TWO))
+  render(<RecoveryPanel />)
+
+  expect(
+    screen.getByText(
+      'Replacing nyc-netagent-02. Run this command on the new machine: ' +
+        'it takes over the collectors that are waiting for it.',
+    ),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/same collectors/)).not.toBeInTheDocument()
+})
+
 test('the command is masked as step 1 masks its own, and Copy puts the real one on the clipboard', async () => {
   const user = userEvent.setup()
   updateState(() => replacing(3, TWO))

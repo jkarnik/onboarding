@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { installCommand } from '../data/sampleData'
 import { capacityAlerts } from '../logic/fleetAlerts'
 import type { CapacityAlert } from '../logic/fleetAlerts'
+import { joinToken } from '../logic/recovery'
 import { AlertRow } from './AlertRow'
 
 // The Overview's capacity alerts (step 7): a machine that is nearly full, each as an alert row
@@ -34,11 +35,13 @@ const EFFECT: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSi
 const POLL_LINK: CSSProperties = buttonLinkStyle('ghost')
 
 // One machine that is nearly full: its two lines, and the two ways out beside them. The install
-// command is the one step 1 shows, the real token included, which stays off the screen.
-function CapacityAlertRow({ alert }: { alert: CapacityAlert }) {
+// command is the one step 1 shows, the real token included, which stays off the screen. Its token is
+// the one that works now (joinToken): the first install's until a replacement has been asked for, and
+// the replacement's from then on, because the old one no longer works.
+function CapacityAlertRow({ alert, token }: { alert: CapacityAlert; token: string }) {
   const options = (
     <>
-      <CopyButton text={installCommand(JOIN_TOKEN)} label={COPY_LABEL} />
+      <CopyButton text={installCommand(token)} label={COPY_LABEL} />
       <Link to={PROFILES_PATH} style={POLL_LINK}>{POLL_LABEL}</Link>
     </>
   )
@@ -54,10 +57,12 @@ function CapacityAlertRow({ alert }: { alert: CapacityAlert }) {
 // alerts. A fragment, not a box of its own, so that its rows keep the same gap between them as the
 // others do.
 export function CapacityAlerts() {
+  const state = useNetworkAgent()
+  const token = joinToken(state)
   return (
     <>
-      {capacityAlerts(useNetworkAgent()).map((alert) => (
-        <CapacityAlertRow key={alert.machine} alert={alert} />
+      {capacityAlerts(state).map((alert) => (
+        <CapacityAlertRow key={alert.machine} alert={alert} token={token} />
       ))}
     </>
   )

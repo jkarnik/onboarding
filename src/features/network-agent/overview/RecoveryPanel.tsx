@@ -22,8 +22,11 @@ import { AlertRow } from './AlertRow'
 // joined and the box goes. A panel that opens with the box or the line already there, as a reloaded
 // page does, leaves the focus alone.
 
-// The line that says the new machine has not joined yet, the one that says its command has a token of
-// its own, and the one that says where its credentials come from: the customer does not type them again.
+// The end of the lead-in over the command, which starts with the name of the machine that is being
+// replaced; the line that says the new machine has not joined yet, the one that says its command has a
+// token of its own, and the one that says where its credentials come from: the customer does not type
+// them again.
+const TAKES_OVER = 'it takes over the collectors that are waiting for it.'
 const WAITING = 'Waiting for the new machine…'
 const NEW_TOKEN = 'The command has a new token; the old one no longer works.'
 const CREDENTIALS =
@@ -43,17 +46,18 @@ const RESTORED_LINE: CSSProperties = { margin: 0 }
 // The box for a replacement that has been asked for: the command to run on the new machine, which is
 // the first install's with the replacement's own token, masked on the screen and whole on the
 // clipboard (Copy), a line saying the token is new, the wait, and the line about the credentials. The
-// new machine joins under the old one's name and takes over its collectors, so the lead-in names the
-// machine that is being replaced. The lead-in can take the focus, from the script and not from the Tab
-// key (`tabIndex` -1), and the panel gives it the ref (`leadIn`) to do so. The wait is a status, so a
-// screen reader reads it as it is written.
+// new machine joins under the old one's name and takes over the collectors that are waiting for it, so
+// the lead-in names the machine that is being replaced. A collector that found room on another machine
+// stays there. The lead-in can take the focus, from the script and not from the Tab key (`tabIndex` -1),
+// and the panel gives it the ref (`leadIn`) to do so. The wait is a status, so a screen reader reads it
+// as it is written.
 function ReplacementBox({ name, token, leadIn }: {
   name: string; token: string; leadIn: Ref<HTMLParagraphElement>
 }) {
   return (
     <AlertRow>
       <p ref={leadIn} tabIndex={-1} style={LEAD}>
-        {`Replacing ${name}. Run this command on the new machine: it takes over the same collectors.`}
+        {`Replacing ${name}. Run this command on the new machine: ${TAKES_OVER}`}
       </p>
       <InstallCommand token={token} />
       <p style={TOKEN_HINT}>{NEW_TOKEN}</p>

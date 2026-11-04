@@ -13,7 +13,7 @@ import {
 import { resetProfile } from './profiles'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, failMachine, failureBanner,
-  joinReplacement, listenerNote, restoredText, setShareWithSupport, startReplacement,
+  joinReplacement, joinToken, listenerNote, restoredText, setShareWithSupport, startReplacement,
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
@@ -868,4 +868,28 @@ test('a replacement holds a token of its own, which is not the one the first mac
   expect(token).toBe(REPLACEMENT_TOKEN)
   expect(token).toBe('nrjt-acme-2b6d90e4c1f7')
   expect(token).not.toBe(JOIN_TOKEN)
+})
+
+// The token of the command that adds a machine. Until a replacement is asked for it is the first
+// install's. From then on the old token no longer works, so every install command shown has the
+// replacement's: while the new machine is on its way and after it has joined.
+test('the token that adds a machine is the first install\'s until a replacement is asked for', () => {
+  expect(joinToken(initialState())).toBe(JOIN_TOKEN)
+  expect(joinToken(threeMachines())).toBe(JOIN_TOKEN)
+  // A machine that stopped responding changes nothing: nobody has asked for a new token yet.
+  expect(joinToken(failedTwo())).toBe(JOIN_TOKEN)
+})
+
+test('the token that adds a machine is the replacement\'s while one is on its way', () => {
+  expect(replacingTwo().recovery.replacing).not.toBeNull()
+  expect(joinToken(replacingTwo())).toBe(REPLACEMENT_TOKEN)
+  expect(joinToken(tick(replacingTwo(), REPLACE_WAIT_TICKS - 1))).toBe(REPLACEMENT_TOKEN)
+})
+
+test('the token that adds a machine stays the replacement\'s once the new machine has joined', () => {
+  expect(backTwo().recovery.replacing).toBeNull()
+  expect(backTwo().recovery.replaced).toEqual([TWO])
+  expect(joinToken(backTwo())).toBe(REPLACEMENT_TOKEN)
+  // A machine added after that joins with the same token.
+  expect(joinToken(addMachine(backTwo()))).toBe(REPLACEMENT_TOKEN)
 })

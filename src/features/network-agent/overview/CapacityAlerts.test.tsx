@@ -6,7 +6,10 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { capacityAlerts } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
+import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
+import type { NetworkAgentState } from '../types'
 import { CapacityAlerts } from './CapacityAlerts'
 
 beforeEach(() => localStorage.clear())
@@ -78,6 +81,34 @@ test('Copy install command puts step 1\'s command on the clipboard, and the toke
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// The second machine stopped responding and its replacement was asked for (the third is nearly full
+// then), and the same once the new machine has joined. The first install's token no longer works from
+// the moment a replacement is asked for, so the command that adds a machine has the replacement's.
+const replacing = (): NetworkAgentState =>
+  startReplacement(advance(failMachine(running(), TWO)), TWO)
+function replaced(): NetworkAgentState {
+  let s = replacing()
+  for (let i = 0; i < REPLACE_WAIT_TICKS; i++) s = advance(s)
+  return s
+}
+
+test.each([
+  ['is on its way', replacing],
+  ['has joined', replaced],
+])('Copy install command has the replacement\'s token once the replacement %s', async (_when, build) => {
+  const user = userEvent.setup()
+  updateState(build)
+  const { container } = renderAlerts()
+  expect(capacityAlerts(getState())).toHaveLength(1)
+
+  await user.click(screen.getByRole('button', { name: 'Copy install command' }))
+
+  const copied = await navigator.clipboard.readText()
+  expect(copied).toBe(installCommand(REPLACEMENT_TOKEN))
+  expect(copied).not.toContain(JOIN_TOKEN)
+  expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
 test('Poll less often leads to the Profiles page, where the polling interval is set', async () => {

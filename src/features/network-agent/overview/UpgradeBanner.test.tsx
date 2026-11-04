@@ -3,11 +3,12 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { addMachine } from '../logic/machines'
-import { failMachine } from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { liveOver, running } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from '../logic/upgrade'
 import { MachinesTable } from './MachinesTable'
+import { RecoveryPanel } from './RecoveryPanel'
 import { UpgradeBanner } from './UpgradeBanner'
 
 beforeEach(() => localStorage.clear())
@@ -261,4 +262,21 @@ test('a machine that stops responding while the offer stands leaves the focus wh
   expect(bannerText().textContent).toBe(BANNER)
   expect(upgradeAllButton()).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
+})
+
+// The Overview lays the replacement's panel out above the banner. When the new machine joins it is on the
+// new version already, so one machine fewer can be upgraded and the banner's count falls. That is no
+// press, and the panel has just put the focus on its "Restored from…" line, so the banner leaves it there.
+// Only a press takes its button off the page and leaves the focus on the body, and then the banner takes it.
+test('a replacement that joins while the offer stands leaves the focus on the restored line', () => {
+  updateState(() => startReplacement(advance(failMachine(offered(), TWO)), TWO))
+  render(<><RecoveryPanel /><UpgradeBanner /></>)
+  expect(screen.getByText(BANNER)).toBeInTheDocument()
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(/^Restored from your saved setup/)).toHaveFocus()
+  // The other two machines are still on the old version, so the offer stands, with nothing taken from it.
+  expect(screen.getByText(BANNER)).not.toHaveFocus()
+  expect(upgradeAllButton()).toBeInTheDocument()
 })
