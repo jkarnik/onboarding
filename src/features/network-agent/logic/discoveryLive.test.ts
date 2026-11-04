@@ -170,6 +170,35 @@ test('blank lines and spaces round a line are not a change', () => {
   expect(applyLiveMonitor(retyped)).toBe(retyped)
 })
 
+// Step 2 holds a set of lines, not a sequence: the same entries in another order, or one typed twice, are
+// what is in force already, so there is nothing to save (and no version for the history to make).
+test('the same ranges in another order, or a range typed twice, are not a change', () => {
+  const before = live()
+  const reordered = setTargetsText(before, '10.200.0.0/16\n10.10.0.0/16\n10.64.0.0/16')
+  const twice = setTargetsText(before, `${SAMPLE_TARGETS_TEXT}\n  10.64.0.0/16`)
+
+  for (const edited of [reordered, twice]) {
+    expect(liveMonitorAction(edited)).toBe('none')
+    expect(applyLiveMonitor(edited)).toBe(edited)
+  }
+  // A range that is not among them still is one.
+  expect(liveMonitorAction(setTargetsText(before, '10.200.0.0/16\n10.10.0.0/16'))).toBe('save')
+})
+
+test('the same never-scan entries in another order, or one typed twice, are not a change', () => {
+  const before = liveOver(SAMPLE_TARGETS_TEXT, '10.64.60.0/24\n10.10.5.0/24')
+  const reordered = setNeverScanText(before, '10.10.5.0/24\n10.64.60.0/24')
+  const twice = setNeverScanText(before, '10.64.60.0/24\n10.10.5.0/24\n10.64.60.0/24')
+
+  for (const edited of [reordered, twice]) {
+    expect(liveMonitorAction(edited)).toBe('none')
+    expect(applyLiveMonitor(edited)).toBe(edited)
+  }
+  // An entry more is a change: it takes more away.
+  expect(liveMonitorAction(setNeverScanText(before, `${before.monitor.neverScanText}\n10.20.0.0/24`)))
+    .toBe('save')
+})
+
 test('a credential that is not finished is not a change', () => {
   const before = live()
   const blank = addCredential(before, 'v2c') // no community string yet, so it is not tried

@@ -222,7 +222,18 @@ const DEFERRED_REMINDER =
 
 // The reminder that the customer chose "Do this later" in step 4, so their devices are monitored
 // with the defaults. It is for as long as the choice stands once monitoring has started, and there
-// is none otherwise.
+// is none otherwise. It says the devices are on the defaults, so it is there only while that is true:
+// nothing the customer can save in steps 4 and 5 has been changed, in setup or since monitoring
+// started. That is an exclusion rule, a choice for a device, a flow interface dropped, a profile saved
+// in the editor and an interval set for a profile (the Profiles table calls both of those profiles
+// Customized, and so does the setup summary).
 export function deferredReminder(s: NetworkAgentState): string | null {
-  return s.review.deferred && s.golive.started ? DEFERRED_REMINDER : null
+  if (!s.review.deferred || !s.golive.started) return null
+  const { rules, settings, droppedInterfaces } = s.review
+  const { customized, polling } = s.profiles
+  const changed =
+    rules.length > 0 ||
+    droppedInterfaces.length > 0 ||
+    [settings, customized, polling].some((kept) => Object.keys(kept).length > 0)
+  return changed ? null : DEFERRED_REMINDER
 }

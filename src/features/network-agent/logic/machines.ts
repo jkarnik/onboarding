@@ -12,12 +12,12 @@ import type { PlannedCollector } from './plan'
 // the listeners that step 2 turned on, so changing a polling interval or the metrics of a profile
 // in step 4 re-sizes it. Once monitoring has started, a re-size leaves a collector that is running
 // on the machine it runs on, as long as its ranges are still in the plan and every machine stays
-// within one of the number it is meant to take (shareOut): the keys that are saved for the started
-// collectors (collectorKeys.ts) say where each one runs. A machine that can't run collectors right
-// now (one being upgraded, or one that has stopped responding) sends its collectors to the other
-// machines that have room, the ones that already run on one of them first, and the ones that find
-// none wait. Every function here is pure. The placement of a state is worked out in one pass and
-// kept for as long as the state lives.
+// within one of the number it is meant to take, and none meant to take any runs none (shareOut): the
+// keys that are saved for the started collectors (collectorKeys.ts) say where each one runs. A
+// machine that can't run collectors right now (one being upgraded, or one that has stopped
+// responding) sends its collectors to the other machines that have room, the ones that already run
+// on one of them first, and the ones that find none wait. Every function here is pure. The placement
+// of a state is worked out in one pass and kept for as long as the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -242,7 +242,10 @@ function steadySharing(
     if (at === -1) return null
     takes[at] += 1
   }
-  const fair = s.machines.every((_machine, i) => Math.abs(counts[i] - kept[i] - takes[i]) <= 1)
+  const fair = s.machines.every((_machine, i) => {
+    const runs = kept[i] + takes[i]
+    return Math.abs(counts[i] - runs) <= 1 && (counts[i] < 1 || runs >= 1)
+  })
   if (!fair) return null
   handOut(machineAt, takes)
   return machineAt
@@ -269,15 +272,17 @@ function steadySharing(
 //      machine, and when none is below its count, to the first one with room left. The ones that
 //      fall to a machine are the next in the order of the plan, machine by machine.
 //   3. It is kept only if it is fair: every machine that has joined ends up within one collector
-//      of its count, neither more than one below it nor more than one above.
+//      of its count, neither more than one below it nor more than one above, and a machine whose
+//      count is 1 or more runs at least one. A machine with work runs some: running none is within
+//      one of a count of one, and a machine that joined would stay empty beside machines that run two.
 // If it is not fair, today's sharing is used (evenSharing): a machine keeps what it runs only up to
 // its count, and the rest take the places that are left. So a machine that joins after the start
-// (it runs nothing and is meant to take several), a replacement for a failed machine, and a saved
+// (it runs nothing and is meant to take some), a replacement for a failed machine, and a saved
 // state that is far from the counts all get the full share, while a small shift moves nothing. A
 // collector that was lent to another machine while its own upgraded is a collector like any
-// other: when that machine is back within one of its count the lent collector stays where it was
-// lent, so it starts no more than once. The steady sharing leaves the collectors that run exactly
-// as it places them, so the next tick shares them the same way.
+// other: when that machine is back within one of its count, and runs one if its count is 1 or more,
+// the lent collector stays where it was lent, so it starts no more than once. The steady sharing
+// leaves the collectors that run exactly as it places them, so the next tick shares them the same way.
 function shareOut(
   s: NetworkAgentState,
   collectors: ReadonlyArray<PlannedCollector>,

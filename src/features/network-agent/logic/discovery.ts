@@ -607,12 +607,17 @@ function addedRanges(before: DiscoverySnapshot, after: DiscoverySnapshot): strin
   return lines
 }
 
-// Whether two texts hold the same lines as step 2 reads them, in the same order. Blank lines and
-// spaces round a line are not a difference.
+// The lines of a text as step 2 reads them, each once: trimmed, a blank one left out, and one typed
+// twice counted once.
+const linesIn = (text: string): Set<string> =>
+  new Set(parseTargets(text).entries.map((entry) => entry.text))
+
+// Whether two texts hold the same lines as step 2 reads them: the same entries, whatever their order. The
+// ranges and the never-scan list are read as a whole, for the addresses they hold, so putting them in
+// another order, a line typed twice and blank lines or spaces round a line are not a difference.
 function sameLines(a: string, b: string): boolean {
-  const first = parseTargets(a).entries
-  const second = parseTargets(b).entries
-  return first.length === second.length && first.every((entry, i) => entry.text === second[i].text)
+  const [first, second] = [linesIn(a), linesIn(b)]
+  return first.size === second.size && [...first].every((line) => second.has(line))
 }
 
 // Whether an answer the snapshot kept is still the answer. A snapshot made before the answer was kept
