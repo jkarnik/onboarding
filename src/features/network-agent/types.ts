@@ -307,6 +307,23 @@ export interface HistoryState {
   versions: SavedVersion[]
 }
 
+// The one kind of work a machine does: SNMP polling, flow, syslog or failover. The roles are given
+// out in that order (MACHINE_ROLES in logic/roles.ts).
+export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
+
+// Which machine holds which role, and the two Demo choices that go with it. `roles` lists the names
+// of the machines that hold each role, named as in `machines`, in slot order: the order the
+// machines took the role in. A name is in one list only, and every name is a saved machine.
+// `joining` is how many machines "Add every machine the plan needs" has still to join, a whole
+// number from 0 up. `flowRaised` is whether the Demo's "Raise flow volume" is on. Nothing is held,
+// joining or raised before the customer or the Demo does it, so a new setup has empty lists, 0 and
+// false.
+export interface FleetState {
+  roles: Record<MachineRole, string[]>
+  joining: number
+  flowRaised: boolean
+}
+
 // One Network Agent setup, and everything the customer has done in it. A customer can have several,
 // to split their devices by use case. `id` tells them apart (`setup-N`, see logic/setupNames.ts), and
 // `name` is what the customer calls the setup, kept as typed.
@@ -327,4 +344,5 @@ export interface NetworkAgentState {
   scheduled: ScheduledState
   recovery: RecoveryState
   history: HistoryState
+  fleet: FleetState
 }

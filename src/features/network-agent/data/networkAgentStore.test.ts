@@ -29,9 +29,9 @@ import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
-  CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, HistoryState,
-  MonitorState, NetworkAgentState, RecoveryState, ReviewState, SavedSelection, SavedVersion,
-  ScheduledState,
+  CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
+  HistoryState, MonitorState, NetworkAgentState, RecoveryState, ReviewState, SavedSelection,
+  SavedVersion, ScheduledState,
 } from '../types'
 import {
   AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
@@ -45,7 +45,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, and no versions in the setup history', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
@@ -83,6 +83,11 @@ test('initialState is empty, on the install step, with every check pending, noth
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
     history: { versions: [] },
+    fleet: {
+      roles: { snmp: [], flow: [], syslog: [], failover: [] },
+      joining: 0,
+      flowRaised: false,
+    },
   })
 })
 
@@ -199,6 +204,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     scheduled: initialState().scheduled,
     recovery: initialState().recovery,
     history: initialState().history,
+    fleet: initialState().fleet,
   })
 })
 
@@ -358,6 +364,7 @@ test('keeps valid saved state as it is', () => {
     scheduled: initialState().scheduled,
     recovery: initialState().recovery,
     history: initialState().history,
+    fleet: initialState().fleet,
   }
   const clockWarning: NetworkAgentState = {
     id: 'setup-2',
@@ -383,6 +390,7 @@ test('keeps valid saved state as it is', () => {
     scheduled: initialState().scheduled,
     recovery: initialState().recovery,
     history: initialState().history,
+    fleet: initialState().fleet,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -2928,6 +2936,217 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
   })
 })
 
+// The fleet: which machine holds which role (SNMP polling, flow, syslog or failover), how many
+// machines "Add every machine the plan needs" has still to join, and whether the Demo's "Raise
+// flow volume" is on. `roles` lists machine names in slot order, and a name is in one list only.
+// The three fields are repaired on their own, and so is each name. That every name is a saved
+// machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
+// below).
+const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
+const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
+const NO_FLEET: FleetState = {
+  roles: { snmp: [], flow: [], syslog: [], failover: [] }, joining: 0, flowRaised: false,
+}
+// These save the three machines beside the fleet, so that every name in it is a saved machine.
+const fleetOf = (fleet: unknown) =>
+  loadSaved(JSON.stringify({ machines: THREE_MACHINES, fleet })).fleet
+const rolesOf = (roles: unknown) => fleetOf({ roles }).roles
+
+test('a save from before the fleet loads with an empty fleet', () => {
+  const state = loadSaved(JSON.stringify({
+    status: 'setup', currentStep: 'monitor', machines: THREE_MACHINES, monitor: FILLED_MONITOR,
+  }))
+
+  expect(state.fleet).toEqual(NO_FLEET)
+  // The rest of the save is kept.
+  expect(state).toMatchObject({ status: 'setup', currentStep: 'monitor', machines: THREE_MACHINES })
+  expect(state.monitor).toEqual(FILLED_MONITOR)
+})
+
+test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('a fleet saved as %s loads empty', (value) => {
+  const state = loadSaved(`{"status":"setup","fleet":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.fleet).toEqual(NO_FLEET)
+})
+
+test('keeps a valid fleet as it is', () => {
+  const fleet: FleetState = {
+    roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [NYC_03] },
+    joining: 4,
+    flowRaised: true,
+  }
+
+  expect(fleetOf(fleet)).toEqual(fleet)
+})
+
+// The names of a role are in slot order, which is the order they were given. They are not sorted,
+// and a role can have several machines.
+test('keeps the names of a role in the order saved', () => {
+  const roles = { snmp: [NYC_03, NYC_01], flow: [NYC_02], syslog: [], failover: [] }
+
+  expect(rolesOf(roles)).toEqual(roles)
+})
+
+// A save with the defects a hand edit can leave, all at once. A role that is not a list, or is
+// missing, has nobody. In a list, an entry that is not a name is dropped, and so is a name that is
+// repeated, or that an earlier role has already: a machine is kept in the first role it is in, the
+// roles ranking in the order they are given. Each of the three fields is repaired on its own.
+test('repairs a hand-edited fleet', () => {
+  const state = loadSaved(JSON.stringify({
+    machines: THREE_MACHINES,
+    fleet: {
+      roles: {
+        snmp: [NYC_01, '', 7, null, NYC_01, NYC_02], // an empty name, a number, null, a repeat
+        flow: [NYC_02, NYC_03], // NYC_02 is in snmp already, so only NYC_03 stays
+        syslog: NYC_03, // not a list
+        // no failover
+      },
+      joining: -1,
+      flowRaised: 'yes',
+    },
+  }))
+
+  expect(state.fleet).toEqual({
+    roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
+    joining: 0,
+    flowRaised: false,
+  })
+})
+
+test.each(['x', 5, true, null, {}])(
+  'a role saved as %j has no machine, and the others are kept',
+  (list) => {
+    const roles = { snmp: [NYC_01], flow: list, syslog: [NYC_02], failover: [NYC_03] }
+
+    expect(rolesOf(roles)).toEqual({
+      snmp: [NYC_01], flow: [], syslog: [NYC_02], failover: [NYC_03],
+    })
+  },
+)
+
+test.each(['x', 5, true, null, []])(
+  'roles saved as %j are empty, and joining and flowRaised are kept',
+  (roles) => {
+    expect(fleetOf({ roles, joining: 3, flowRaised: true })).toEqual({
+      ...NO_FLEET, joining: 3, flowRaised: true,
+    })
+  },
+)
+
+// A name is text that is not empty. An entry that is not one is dropped, and the names beside it
+// stay in their order.
+test.each<[string, unknown]>([
+  ['an empty name', ''],
+  ['a number', 7],
+  ['true', true],
+  ['null', null],
+  ['a list', [NYC_01]],
+  ['an object', { name: NYC_01 }],
+])('drops %s from a role and keeps the names beside it', (_what, bad) => {
+  expect(rolesOf({ snmp: [NYC_03, bad, NYC_01] }).snmp).toEqual([NYC_03, NYC_01])
+})
+
+test('keeps a name that is repeated in its list once, where it first is', () => {
+  expect(rolesOf({ snmp: [NYC_02, NYC_01, NYC_02] }).snmp).toEqual([NYC_02, NYC_01])
+})
+
+// The saved order of the keys does not matter: the roles rank as they are given, snmp, flow,
+// syslog, failover, so a machine in several keeps its place in the first of them.
+test('a machine in several roles is kept in the first one given, not the first saved', () => {
+  const roles = rolesOf({
+    failover: [NYC_01, NYC_02, NYC_03],
+    syslog: [NYC_02, NYC_03],
+    flow: [NYC_03],
+  })
+
+  expect(roles).toEqual({ snmp: [], flow: [NYC_03], syslog: [NYC_02], failover: [NYC_01] })
+})
+
+// How many machines still have to join is a whole number from 0 up that can be counted on.
+test.each([0, 1, 4, 99, Number.MAX_SAFE_INTEGER])('keeps joining saved as %i', (joining) => {
+  expect(fleetOf({ joining }).joining).toBe(joining)
+})
+
+test.each<[string, string]>([
+  ['below zero', '-1'],
+  ['a fraction', '2.5'],
+  ['text', '"3"'],
+  ['null', 'null'],
+  ['true', 'true'],
+  ['a list', '[3]'],
+  ['an object', '{}'],
+  ['too big to count on', '9007199254740992'],
+  ['too big to be a number, which saves as null', '1e999'],
+])('joining saved as %s is 0', (_what, joining) => {
+  expect(loadSaved(`{"fleet":{"joining":${joining}}}`).fleet.joining).toBe(0)
+})
+
+test('joining saved as negative zero is 0, and not -0, which prints as "-0"', () => {
+  const { joining } = loadSaved('{"fleet":{"joining":-0}}').fleet // JSON.parse keeps the sign
+
+  expect(Object.is(joining, 0)).toBe(true)
+})
+
+test.each([true, false])('keeps flowRaised saved as %j', (flowRaised) => {
+  expect(fleetOf({ flowRaised }).flowRaised).toBe(flowRaised)
+})
+
+test.each(['yes', 'true', 1, 0, null, [], {}])('flowRaised saved as %j is off', (flowRaised) => {
+  expect(fleetOf({ flowRaised }).flowRaised).toBe(false)
+})
+
+test('a field that is missing takes its default, and the others are kept', () => {
+  expect(fleetOf({ joining: 3 })).toEqual({ ...NO_FLEET, joining: 3 })
+  expect(fleetOf({ flowRaised: true })).toEqual({ ...NO_FLEET, flowRaised: true })
+  expect(fleetOf({ roles: { flow: [NYC_02] } })).toEqual({
+    ...NO_FLEET, roles: { ...NO_FLEET.roles, flow: [NYC_02] },
+  })
+})
+
+test('keeps only the fields and the roles that are known, and __proto__ is just a key', () => {
+  const saved =
+    `{"machines":${JSON.stringify(THREE_MACHINES)},"fleet":{"roles":{"snmp":["${NYC_01}"],` +
+    `"cashier":["${NYC_02}"],"__proto__":["${NYC_03}"]},"joining":1,"flowRaised":true,"extra":1}}`
+
+  expect(loadSaved(saved).fleet).toEqual({
+    roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true,
+  })
+})
+
+test('keeps the fleet through a reload', () => {
+  const fleet: FleetState = {
+    roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
+    joining: 2,
+    flowRaised: true,
+  }
+  updateState((s) => ({ ...s, machines: THREE_MACHINES, fleet }))
+  const saved = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  // Loading an empty store first makes the next load read the string, as the tests above do.
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(saved)
+  expect(reloaded.fleet).toEqual(fleet)
+  expect(reloaded).toEqual(saved)
+})
+
+test('Reset empties it: no role is held, none is joining and flow volume is not raised', () => {
+  updateState((s) => ({
+    ...s,
+    machines: THREE_MACHINES,
+    fleet: { roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 2, flowRaised: true },
+  }))
+  expect(getState().fleet.roles.snmp).toEqual([NYC_01])
+
+  resetNetworkAgent()
+
+  expect(getState().fleet).toEqual(NO_FLEET)
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
 // An upgrade can't be under way before monitoring has started, because the Demo offers it only
 // after "Start monitoring". Neither slice sees the other, so the normalizer decides it after both
 // are repaired: a save whose go-live part says monitoring has not started, or says it in a way that
@@ -3036,6 +3255,54 @@ test.each(STEP_AND_DISCOVERY)(
     expect(state.discovery).toEqual(discovery)
   },
 )
+
+// A role is held by a machine, so every name in a role has to be a machine of the save. The fleet
+// slice can't see the machines, so the normalizer decides it after both are repaired: a name that
+// no machine has is dropped from its role, and the names beside it stay in their order. Joining
+// and the flow volume are not about machines, so they are kept.
+test('drops role names that are not saved machines', () => {
+  const state = loadSaved(JSON.stringify({
+    machines: [machineNamed(NYC_01), machineNamed(NYC_02)],
+    fleet: {
+      roles: { snmp: [NYC_01, 'ghost'], flow: [NYC_03, NYC_02], syslog: [NYC_04], failover: [] },
+      joining: 2,
+      flowRaised: true,
+    },
+  }))
+
+  expect(state.fleet).toEqual({
+    roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] },
+    joining: 2,
+    flowRaised: true,
+  })
+})
+
+test('a save with no machines has nobody in a role, and keeps joining and the flow volume', () => {
+  const roles = { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [NYC_03] }
+  const state = loadSaved(JSON.stringify({ fleet: { roles, joining: 3, flowRaised: true } }))
+
+  expect(state.machines).toEqual([])
+  expect(state.fleet).toEqual({ roles: NO_FLEET.roles, joining: 3, flowRaised: true })
+})
+
+// A machine that is dropped for being damaged is not a saved machine, so its role goes with it.
+test('a machine dropped for being damaged loses its role', () => {
+  const damaged = { ...machineNamed(NYC_02), vcpu: '4' }
+  const roles = { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] }
+  const state = loadSaved(JSON.stringify({ machines: [FIRST_MACHINE, damaged], fleet: { roles } }))
+
+  expect(state.machines).toEqual([FIRST_MACHINE])
+  expect(state.fleet.roles).toEqual({ snmp: [NYC_01], flow: [], syslog: [], failover: [] })
+})
+
+test('the fleet a save is repaired to is valid, so loading it again changes nothing', () => {
+  const roles = { snmp: [NYC_01, 'ghost'], flow: [NYC_01, NYC_02], syslog: 'x', failover: [NYC_04] }
+  const saved = JSON.stringify({ machines: THREE_MACHINES, fleet: { roles, joining: 2 } })
+  const repaired = loadSaved(saved)
+
+  expect(repaired.fleet.roles).toEqual({ snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] })
+  expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
+})
 
 test('getState returns the same object until the saved state changes', () => {
   const first = getState()

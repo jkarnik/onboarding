@@ -1,8 +1,10 @@
+import { MACHINE_ROLES } from '../logic/roles'
 import { isSetupStepKey, stepIndex } from '../logic/setup'
 import { setupIdNumber } from '../logic/setupNames'
 import type { AgentStatus, NetworkAgentState } from '../types'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
+import { normalizeFleet } from './normalizeFleet'
 import { normalizeGoLive } from './normalizeGoLive'
 import { isOneOf } from './normalizeHelpers'
 import { normalizeHistory } from './normalizeHistory'
@@ -30,8 +32,9 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // started, normalizeUpgrade.ts for step 7, how far a rolling upgrade has come, and
 // normalizeScheduled.ts for the schedule of scheduled discovery and the devices it found,
 // normalizeRecovery.ts for the machines that have failed and the one being replaced, and
-// normalizeHistory.ts for the log of the versions of the saved setup. A later slice adds its own
-// file the same way, and the checks the slices share are in normalizeHelpers.ts.
+// normalizeHistory.ts for the log of the versions of the saved setup, and normalizeFleet.ts for
+// which machine holds which role. A later slice adds its own file the same way, and the checks the
+// slices share are in normalizeHelpers.ts.
 // A slice whose shape changes updates its normalizer in the same commit, so a save from before the
 // change still loads, with defaults where it needs them.
 //
@@ -88,6 +91,22 @@ function stopUpgradeBeforeStart(state: NetworkAgentState): NetworkAgentState {
   return { ...state, upgrade: { ...state.upgrade, queue: [], current: null, ticks: 0 } }
 }
 
+// A machine holds a role, so every name in a role has to be a machine of the save. The fleet slice
+// can't check that, because it doesn't see the machines, so it is decided here once both are
+// repaired: a machine that was dropped for being damaged is not a saved machine, so its role goes
+// with it. A name that no machine has is taken out of its role, and the names beside it keep their
+// order. Joining and the flow volume are not about machines, so they are kept. A save whose names
+// are all machines comes back as it is.
+function dropRoleNamesOfUnsavedMachines(state: NetworkAgentState): NetworkAgentState {
+  const machineNames = new Set(state.machines.map(({ name }) => name))
+  const isMachine = (name: string) => machineNames.has(name)
+  const { roles } = state.fleet
+  if (MACHINE_ROLES.every((role) => roles[role].every(isMachine))) return state
+  const kept = { ...roles }
+  for (const role of MACHINE_ROLES) kept[role] = roles[role].filter(isMachine)
+  return { ...state, fleet: { ...state.fleet, roles: kept } }
+}
+
 // A setup's id is kept when it reads as `setup-N`, and its name when it is text with something in it
 // besides spaces. Anything else comes out at the default. The name is kept as it was typed, spaces
 // and all, because what is valid has to come back unchanged. This looks at one setup alone: whether
@@ -127,6 +146,9 @@ export function normalizeNetworkAgent(
     scheduled: normalizeScheduled(saved.scheduled, initial.scheduled),
     recovery: normalizeRecovery(saved.recovery, initial.recovery),
     history: normalizeHistory(saved.history, initial.history),
+    fleet: normalizeFleet(saved.fleet, initial.fleet),
   }
-  return stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))
+  return dropRoleNamesOfUnsavedMachines(
+    stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired)),
+  )
 }
