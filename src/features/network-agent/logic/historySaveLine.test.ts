@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
-import { applyLiveMonitor } from './discovery'
+import { applyLiveMonitor, liveMonitorAction } from './discovery'
 import { startMonitoring } from './golive'
 import { liveSaveLine, setupHistory } from './history'
 import {
@@ -118,11 +118,11 @@ test('it says what pressing saves against what is saved, and not against what mo
   expect(liveSaveLine(setSyslog(syslogOff, true))).toBe(`${APPLIES} Starts the syslog listener.`)
 })
 
-test('a change the history would not name leaves the line with only what is always true', () => {
-  // The ranges in another order: it is a change to save, but no range is added or taken out.
+test('the ranges in another order are no change, so there is nothing to save', () => {
+  // Step 2 reads the ranges as a whole, for the addresses they hold, so their order is no change.
   const reordered = setTargetsText(live(), '10.200.0.0/16\n10.10.0.0/16\n10.64.0.0/16')
 
-  expect(liveSaveLine(reordered)).toBe(APPLIES)
+  expect(liveMonitorAction(reordered)).toBe('none')
 })
 
 // The versions saving adds, in the words the history gives them.

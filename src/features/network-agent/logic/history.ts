@@ -1,6 +1,6 @@
 import { DRAFT_MODELS } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
-import { eventDevices } from '../data/scheduled'
+import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { DiscoverySnapshot, ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
 import {
   discoveryView, isMerged, liveMonitorAction, scannedBySave, snapshotDevices, snapshotOfStep2,
@@ -273,12 +273,20 @@ function joined(s: NetworkAgentState): Item[] {
 // device saves nothing, and all the devices added are one version, so a version is not made for
 // each press of Add. It is made once every device the scheduled discovery found has a decision and at
 // least one was added, so the event is one version however the customer went through the devices.
+//
+// The count is of the decisions over all the event's devices, whatever step 2 reaches now. Saving step 2
+// after go live moves what it reaches, and the devices of a range that is taken out are out of the
+// review list until it is put back, so counting the devices in scope would take the version away and
+// make it again. The devices still to decide about are those in the review list, which are the ones in
+// scope; when the ranges reach none of them the review list is empty but not finished, so all 14 are.
 function addedLater(s: NetworkAgentState): Item[] {
-  const { decisions } = s.scheduled
-  const found = eventDevices(s)
-  if (found.length === 0 || found.some(({ id }) => decisions[id] === undefined)) return []
-  const added = found.filter(({ id }) => decisions[id] === 'added').length
-  return added === 0 ? [] : [{ key: 'addedLater', what: `Added ${countOf(added, 'device')}` }]
+  const { found, decisions } = s.scheduled
+  const added = SCHEDULED_DEVICE_IDS.filter((id) => decisions[id] === 'added').length
+  if (!found || added === 0) return []
+  const inScope = eventDevices(s).map(({ id }) => id)
+  const toDecide: readonly string[] = inScope.length > 0 ? inScope : SCHEDULED_DEVICE_IDS
+  if (toDecide.some((id) => decisions[id] === undefined)) return []
+  return [{ key: 'addedLater', what: `Added ${countOf(added, 'device')}` }]
 }
 
 // "Upgraded to 2.4.1": every machine that has joined runs the new version. A machine in the upgrade's
@@ -503,7 +511,9 @@ export function seedVersions(s: NetworkAgentState): SavedVersion[] {
 // (`revised`: the device choices with another value, a profile saved again with a change), with the
 // text the step gives; the other steps keep the text they were saved with, whatever the item reads now.
 // A version is saved today when it is a replacement or an edit, or when the version before it is: a
-// dated version never follows a today one.
+// dated version never follows a today one. One change dates all its versions alike: when any of them is
+// today, all of them are. A replacement that joins ends the rolling upgrade it was passed over in, so
+// the change saves "Upgraded to 2.4.1" and "Replaced ..." together, and the upgrade is no older.
 function appendedBy(
   prev: NetworkAgentState,
   next: NetworkAgentState,
@@ -531,7 +541,9 @@ function appendedBy(
       }
     }
   })
-  return added
+  return added.some((version) => version.today)
+    ? added.map((version) => ({ ...version, today: true }))
+    : added
 }
 
 // The state to keep after a change, with the versions the change made added to its log: `prev` is the

@@ -7,7 +7,8 @@ import {
   addCredential, moveCredential, removeCredential, replaceCredential, setExtraFlowListener, setFlow,
   setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
-import { fullJourney, liveOver, readyToStart, recorded, settleRecorded } from './testStates'
+import { addScheduled, triggerScheduledDiscovery } from './scheduled'
+import { ALL_DEVICES, fullJourney, liveOver, readyToStart, recorded, settleRecorded } from './testStates'
 import type { Change } from './testStates'
 
 // Step 2 edited after monitoring has started: each change that is saved is a version of its own, saved
@@ -347,6 +348,51 @@ test('after the full journey the edits are versions 15 and on, today, and versio
     { version: 16, what: 'Stopped the syslog listener', when: 'today' },
   ])
   expect(setupHistory(edited).slice(0, 14)).toEqual(setupHistory(full))
+})
+
+// What the customer decided about the scheduled discovery's 14 devices is one version for good. What
+// step 2 reaches is another matter: it moves with every save, and the devices of a range that is out
+// of step 2 are out of the review list while it is. The count is of the decisions, not of the devices
+// in scope, so a range that goes and comes back does not take the version away and make it again.
+test('after the event was decided, a range taken out and put back saves no second "Added 14 devices"', () => {
+  const full = fullJourney()
+  const out = recorded(full, save(dropRange('10.10.0.0/16')))
+  const back = recorded(out, save(addRange('10.10.0.0/16')))
+
+  expect(whats(full)).toContain('Added 14 devices')
+  expect(whats(out).slice(14)).toEqual(['Stopped monitoring 10.10.0.0/16'])
+  expect(whats(back).slice(14)).toEqual([
+    'Stopped monitoring 10.10.0.0/16', "Added 10.10.0.0/16 to what's monitored",
+  ])
+})
+
+// Data center 2's range holds nine of the 14, so while it is the only one back, nine are in scope.
+test('and so is putting back only the range of data center 2, and then the whole range', () => {
+  const out = recorded(fullJourney(), save(dropRange('10.10.0.0/16')))
+  const some = recorded(out, save(addRange('10.10.16.0/21')))
+  const all = recorded(some, save(addRange('10.10.0.0/16')))
+
+  expect(whats(some).slice(14)).toEqual([
+    'Stopped monitoring 10.10.0.0/16', "Added 10.10.16.0/21 to what's monitored",
+  ])
+  expect(whats(all).slice(14, 16)).toEqual(whats(some).slice(14))
+  expect(whats(all).filter((what) => /^Added \d+ devices?$/.test(what))).toEqual(['Added 14 devices'])
+})
+
+// The version is made when the last device is decided, and a range that goes while some are still
+// waiting does not make it early: with the range out nothing is in the review list, yet 13 of the 14
+// are all that was decided.
+test('the event is saved when its last device is decided, not when a range takes the rest out of scope', () => {
+  const waiting = recorded(
+    started(), triggerScheduledDiscovery, (s) => addScheduled(s, ALL_DEVICES.slice(0, 13)),
+  )
+  const out = recorded(waiting, save(dropRange('10.10.0.0/16')))
+  const back = recorded(out, save(addRange('10.10.0.0/16')))
+  const decided = recorded(back, (s) => addScheduled(s, ALL_DEVICES.slice(13)))
+
+  expect(afterStart(out)).toEqual(['Stopped monitoring 10.10.0.0/16'])
+  expect(afterStart(back)).toEqual(['Stopped monitoring 10.10.0.0/16', "Added 10.10.0.0/16 to what's monitored"])
+  expect(afterStart(decided)).toEqual([...afterStart(back), 'Added 14 devices'])
 })
 
 test('the ticks after a save, and the scan of the added range ending, add no version', () => {

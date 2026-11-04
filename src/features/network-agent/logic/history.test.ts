@@ -15,7 +15,7 @@ import {
 } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
 import { resetProfile, setProfilePolling } from './profiles'
-import { failMachine, startReplacement } from './recovery'
+import { failMachine, restoredText, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import {
@@ -947,6 +947,29 @@ test('a machine that fails in the roll: the upgrade is saved when its replacemen
 
   const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))
   expect(whats(mended).slice(-2)).toEqual(['Upgraded to 2.4.1', 'Replaced nyc-netagent-01'])
+})
+
+// One saved change dates all its versions alike. The join of the replacement ends the upgrade and is a
+// replacement, so it saves both, and both say today, though an upgrade alone is dated. The sentence on
+// the Overview ("Restored from your saved setup (version 10, ...)") cites the newest version before
+// them, which keeps its day: the upgrade is not a dated version that comes after it and pushes it a
+// day further back, to "3 days ago".
+test('the join that ends a roll saves the upgrade and the replacement both today', () => {
+  const rolling = recorded(recordedJourney(), settle, (s) => upgradeAll(offerUpgrade(s)))
+  const rolled = settleRecorded(recorded(rolling, (s) => failMachine(s, 'nyc-netagent-01')))
+  expect(setupHistory(rolled)).toHaveLength(10)
+  const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))
+
+  expect(setupHistory(mended).slice(-3)).toEqual([
+    { version: 10, what: 'Added 14 devices', when: '2 days ago' },
+    { version: 11, what: 'Upgraded to 2.4.1', when: 'today' },
+    { version: 12, what: 'Replaced nyc-netagent-01', when: 'today' },
+  ])
+  expect(mended.history.versions.slice(-2).map(({ today }) => today)).toEqual([true, true])
+  expect(mended.recovery.restored).toEqual({ version: 10, machine: 'nyc-netagent-01' })
+  expect(restoredText(mended)).toBe(
+    'Restored from your saved setup (version 10, saved 2 days ago). No re-discovery needed.',
+  )
 })
 
 // A single IP is counted apart from the ranges ("3 ranges, 1 IP"), and a count of none is left out.

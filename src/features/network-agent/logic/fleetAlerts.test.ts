@@ -2,12 +2,16 @@ import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { setMonitorMode } from './devices'
 import { foundDevices } from './discovery'
+import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { listenerRows } from './fleet'
 import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
+import { flowDevices, setInterfaceKept } from './flowSources'
 import { collectorPlan } from './plan'
+import { saveCustomizedProfile } from './profileEditor'
+import { setProfilePolling } from './profiles'
 import { failMachine } from './recovery'
 import { advance } from './simulation'
-import { joined, liveOver, running, settle, upgrading } from './testStates'
+import { customizedOf, idsOf, joined, liveOver, running, settle, upgrading } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
 // The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
@@ -614,6 +618,38 @@ test('the reminder: none when the review was not left for later', () => {
 test('the reminder: none before monitoring has started', () => {
   expect(deferredReminder(notStarted(left(running(), true)))).toBeNull()
   expect(deferredReminder(notStarted(left(running(), false)))).toBeNull()
+})
+
+// The reminder says the devices are monitored with the defaults. It is true only while the customer
+// has changed nothing that steps 4 and 5 save: an exclusion rule, a choice for a device, a flow
+// interface dropped, a profile saved in the editor, an interval set for a profile. Once any is made,
+// in setup or while live, the devices are not on the defaults and the reminder goes.
+test.each([
+  ['an exclusion rule', (s: NetworkAgentState) => addExclusionRule(s, 'mac-vendor', 'Polycom')],
+  ['a choice for a device', (s: NetworkAgentState) =>
+    setMonitorMode(s, idsOf(foundDevices(s)).slice(0, 2), 'ignored')],
+  ['a flow interface dropped', (s: NetworkAgentState) =>
+    setInterfaceKept(s, flowDevices(s)[0].interfaces[0].id, false)],
+  ['a customized profile', (s: NetworkAgentState) =>
+    saveCustomizedProfile(s, 'ruckus-icx', customizedOf(113, 3))],
+  ['an interval set for a profile', (s: NetworkAgentState) => setProfilePolling(s, 'ruckus-icx', 30)],
+])('the reminder: none once %s has been made', (_what, customize) => {
+  const later = left(running(), true)
+  expect(deferredReminder(later)).toBe(REMINDER)
+
+  const customized = customize(later)
+  expect(customized).not.toBe(later)
+  expect(deferredReminder(customized)).toBeNull()
+})
+
+// Nothing customized is what the reminder needs, so it comes back when the change is taken back.
+test('the reminder: it returns when the only change made is undone', () => {
+  const later = left(running(), true)
+  const ruled = addExclusionRule(later, 'mac-vendor', 'Polycom')
+  const [rule] = ruled.review.rules
+
+  expect(deferredReminder(ruled)).toBeNull()
+  expect(deferredReminder(removeExclusionRule(ruled, rule.id))).toBe(REMINDER)
 })
 
 // The problems and the alerts of a state are worked out once and kept, as the rows of fleet.ts are,
