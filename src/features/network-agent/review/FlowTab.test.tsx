@@ -5,13 +5,14 @@ import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
 import { setMonitorMode, settingOf } from '../logic/devices'
-import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, rulePreviews } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import {
   fillSampleMonitor, listeners, setFlow, setSyslog, setTargetsText,
 } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { liveOver } from '../logic/testStates'
 import { FlowTab } from './FlowTab'
 
 beforeEach(() => localStorage.clear())
@@ -363,16 +364,30 @@ test('leaves out where flow arrives when no flow listener runs', () => {
   render(<FlowTab />)
 
   // Syslog still listens, and its address is not where flow arrives.
-  expect(listeners(getState()).map(({ id }) => id)).toEqual(['syslog'])
+  expect(listeners(getState().monitor).map(({ id }) => id)).toEqual(['syslog'])
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
 
   // With no listener at all it reads the same.
   act(() => updateState((s) => setSyslog(s, false)))
-  expect(listeners(getState())).toEqual([])
+  expect(listeners(getState().monitor)).toEqual([])
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getAllByRole('group')).toHaveLength(37)
+})
+
+// Where flow arrives is where the flow listener runs: once live that is the saved answer, and turning
+// flow off in step 2 does not take the address away until it is saved.
+test('once live, says where flow arrives while flow is saved on, whatever step 2 holds', () => {
+  updateState(() => liveOver())
+  updateState((s) => setFlow(s, false))
+  render(<FlowTab />)
+
+  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+
+  act(() => updateState(applyLiveMonitor))
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
 })
 
 test('keeps listing a router that an exclusion rule removed or Ignore turned off', () => {

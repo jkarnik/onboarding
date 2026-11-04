@@ -6,20 +6,28 @@ import type { NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
 import { setMonitorMode } from './devices'
 import {
-  advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+  advanceDiscovery, applyLiveMonitor, foundDevices, liveMonitorAction, skipDiscovery, snapshotOfStep2,
+  startDiscovery,
 } from './discovery'
+import { listenerRows } from './fleet'
 import {
   STARTING_TICKS, advanceGoLive, canStartMonitoring, collectorStatuses, startMonitoring,
 } from './golive'
 import type { CollectorStatus } from './golive'
+import { setupHistory } from './history'
 import { connectAgentNow } from './install'
 import { addMachine, placement } from './machines'
-import { fillSampleMonitor, setSyslog, setTargetsText } from './monitor'
+import {
+  addCredential, fillSampleMonitor, replaceCredential, setExtraFlowListener, setNeverScanText,
+  setSyslog, setTargetsText,
+} from './monitor'
 import { collectorPlan } from './plan'
+import { planHeader } from './planText'
 import { profileRows, setProfilePolling } from './profiles'
 import { startSetup } from './setup'
+import { setupSummary } from './setupSummary'
 import { TICK_MS, advance } from './simulation'
-import { settle, withMachines } from './testStates'
+import { readyToStart, recorded, settle, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -515,4 +523,83 @@ test('a narrower scan has one collector to start, and it needs no more machines'
   const spare = tick(addMachine(up), 1)
   expect(statusList(spare)).toEqual(['running'])
   expect(spare.golive.collectors).toEqual({ '10.64.0.0/22@nyc-netagent-01': STARTING_TICKS })
+})
+
+// Step 2 can change after Start discovery without pressing it again: the stepper reaches step 6 from a
+// step 2 that was edited, and an answer that scans nothing (flow, syslog, the extra flow listener, a
+// credential edited in place) needs no new discovery. So Start monitoring takes those answers into the
+// snapshot first, as Start discovery would have, and keeps that as the baseline. Otherwise it would go
+// live with the answers the customer had taken back, and step 2 would offer to save at once.
+
+// The sample journey with two more machines, ready to start, and step 6 the step it has reached.
+const atStepSix = (): NetworkAgentState => ({ ...withMachines(readyToStart(), 2), currentStep: 'go-live' })
+
+const whats = (s: NetworkAgentState): string[] => setupHistory(s).map(({ what }) => what)
+
+test('starting monitoring takes a listener answer changed in setup, so nothing is left to save', () => {
+  const edited = setSyslog(atStepSix(), false)
+  expect(edited.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
+  const live = recorded(edited, startMonitoring)
+
+  expect(live.status).toBe('live')
+  expect(live.golive.baseline).toMatchObject({ flow: true, syslog: false })
+  expect(live.discovery.snapshot).toEqual(live.golive.baseline)
+  expect(liveMonitorAction(live)).toBe('none')
+  // The syslog listener was never on while monitoring, so there is no version to say it stopped.
+  expect(whats(live).filter((what) => /listener/.test(what))).toEqual([])
+  // The collectors that started are the ones placed on the answers now in force: the next tick keeps
+  // every one of them, and starts no other.
+  expect(Object.keys(advance(live).golive.collectors)).toEqual(Object.keys(live.golive.collectors))
+
+  // What runs, and what is said about it, is flow alone.
+  const up = settle(live)
+  expect(listenerRows(up).map(({ kind }) => kind)).toEqual(['flow'])
+  expect(planHeader(up)).toContain('SNMP collectors + flow ·')
+  const monitor = setupSummary(up).find(({ id }) => id === 'monitor')
+  expect(monitor?.lines).toContain('Flow listener on')
+  expect(monitor?.notes).toEqual([])
+})
+
+test('starting monitoring takes every answer that scans nothing: the listeners and the credentials', () => {
+  const edited = replaceCredential(setExtraFlowListener(atStepSix(), true), {
+    id: 'cred-1', version: 'v2c', community: 'a-new-community',
+  })
+  const before = edited.discovery.snapshot
+  const live = startMonitoring(edited)
+
+  const expected = snapshotOfStep2(edited)
+  expect(expected.credentialsFingerprint).not.toBe(before?.credentialsFingerprint)
+  expect(live.golive.baseline).toEqual(expected)
+  expect(live.golive.baseline).toMatchObject({ flow: true, syslog: true, extraFlowListener: true })
+  expect(live.discovery.snapshot).toEqual(expected)
+  expect(liveMonitorAction(live)).toBe('none')
+  // The discovery that ran is as it was.
+  expect(live.discovery).toEqual({ ...edited.discovery, snapshot: expected })
+})
+
+test('starting monitoring with step 2 as the snapshot has it changes nothing in the snapshot', () => {
+  const ready = atStepSix()
+  const live = startMonitoring(ready)
+  expect(live.discovery.snapshot).toBe(ready.discovery.snapshot)
+  expect(live.golive.baseline).toBe(ready.discovery.snapshot)
+})
+
+// A step 2 that scans something else is not this discovery's. It does not belong to the snapshot, which
+// is what the collectors were sized from, so nothing is taken (the setup's stepper keeps a customer
+// from going live on it).
+test.each([
+  ['a range is added', (s: NetworkAgentState) => setTargetsText(s, `${s.monitor.targetsText}\n10.20.0.0/16`)],
+  ['an address is never scanned', (s: NetworkAgentState) => setNeverScanText(s, '10.10.5.0/24')],
+  ['a credential is added', (s: NetworkAgentState) => replaceCredential(addCredential(s, 'v2c'), {
+    id: `cred-${s.monitor.nextCredentialSeq}`, version: 'v2c', community: 'a-third-community',
+  })],
+])('starting monitoring takes nothing from a step 2 where %s', (_what, edit) => {
+  const ready = atStepSix()
+  const live = startMonitoring(setSyslog(edit(ready), false))
+
+  expect(live.status).toBe('live')
+  expect(live.discovery.snapshot).toBe(ready.discovery.snapshot)
+  expect(live.golive.baseline).toBe(ready.discovery.snapshot)
+  expect(live.golive.baseline).toMatchObject({ flow: true, syslog: true })
+  expect(liveMonitorAction(live)).not.toBe('none')
 })

@@ -38,6 +38,11 @@ export interface MonitorState {
   extraFlowListener: boolean
 }
 
+// The three answers of step 2 about the listeners. Once live, the rest of the app reads the ones in
+// force (listenersInForce, logic/discovery.ts) and not step 2's own, which may hold an edit that is
+// not saved yet.
+export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
+
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two

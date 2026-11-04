@@ -1,6 +1,8 @@
 import type { CSSProperties } from 'react'
 import { CopyButton } from '../../../components/ui/CopyButton'
-import { JOIN_TOKEN, installCommand, maskedToken } from '../data/sampleData'
+import { useNetworkAgent } from '../data/networkAgentStore'
+import { installCommand, maskedToken } from '../data/sampleData'
+import { joinToken } from '../logic/recovery'
 
 const COMMAND: CSSProperties = {
   margin: '0 0 12px', padding: '12px 16px', overflowX: 'auto', fontSize: 13,
@@ -12,15 +14,18 @@ const COMMAND: CSSProperties = {
 // callout offers the same one, so both come from here and cannot drift apart. It is a box and a
 // button with no wrapper, so the parent lays them out as it did when each kept its own copy. Both are
 // built from one `token`: the box shows the command with the token masked and the button copies it
-// with the token whole, so what is shown is always the command that is copied. The token is the first
-// machine's unless a machine that replaces a failed one gives its own (step 8), a new one. The button
-// says "Copy" unless the page gives it other words (`label`), as the setup summary does for the command
-// that adds a machine; the label is all that changes.
-export function InstallCommand({ token = JOIN_TOKEN, label }: { token?: string; label?: string }) {
+// with the token whole, so what is shown is always the command that is copied. The token is the one
+// that works now (joinToken): the first machine's, until a machine that replaces a failed one is asked
+// for (step 8), and that replacement's from then on. The box for the replacement gives its own. The
+// button says "Copy" unless the page gives it other words (`label`), as the setup summary does for the
+// command that adds a machine; the label is all that changes.
+export function InstallCommand({ token, label }: { token?: string; label?: string }) {
+  const state = useNetworkAgent()
+  const shown = token ?? joinToken(state)
   return (
     <>
-      <pre style={COMMAND}>{installCommand(maskedToken(token))}</pre>
-      <CopyButton text={installCommand(token)} label={label} />
+      <pre style={COMMAND}>{installCommand(maskedToken(shown))}</pre>
+      <CopyButton text={installCommand(shown)} label={label} />
     </>
   )
 }

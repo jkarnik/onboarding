@@ -1,4 +1,5 @@
 import type { MonitorState, NetworkAgentState } from '../types'
+import { listenersInForce } from './discovery'
 import { PROBLEM_RANGE, collectorRows, machineRows, pausesListeners } from './fleet'
 import {
   isMachineFailed, movedFrom, placement, plannedLoadsWith, uncoveredFailures,
@@ -75,9 +76,9 @@ function upgradingText(name: string, total: number, onOthers: number): string {
   return `${upgrading}; ${onOthers} of its ${total} collectors ${runs}, the rest wait.`
 }
 
-// The listeners that step 2 turned on as the subject of a sentence, with the verb that goes with
-// them: "Flow and syslog pause", "Flow pauses" or "Syslog pauses" for ('pause', 'pauses'), and null
-// when neither is on. The extra flow listener runs beside the flow one, so it is part of "Flow".
+// The listeners that are on as the subject of a sentence, with the verb that goes with them: "Flow
+// and syslog pause", "Flow pauses" or "Syslog pauses" for ('pause', 'pauses'), and null when neither
+// is on. The extra flow listener runs beside the flow one, so it is part of "Flow".
 function listenersDo(
   { flow, syslog }: Pick<MonitorState, 'flow' | 'syslog'>, plural: string, singular: string,
 ): string | null {
@@ -88,18 +89,19 @@ function listenersDo(
 }
 
 // The line about the listeners while the machine that runs them can't hear them: whichever of flow
-// and syslog step 2 turned on pauses until the machine is back from its upgrade ("Flow and syslog
-// pause while nyc-netagent-01 upgrades."), or stops while it is offline ("Flow and syslog stop
-// while nyc-netagent-01 is offline."). A machine that fails while it upgrades is offline, so it has
-// the second line only. Whether the machine `name` pauses them is the fleet view's rule
+// and syslog is in force pauses until the machine is back from its upgrade ("Flow and syslog pause
+// while nyc-netagent-01 upgrades."), or stops while it is offline ("Flow and syslog stop while
+// nyc-netagent-01 is offline."). A machine that fails while it upgrades is offline, so it has the
+// second line only. Whether the machine `name` pauses them is the fleet view's rule
 // (pausesListeners, fleet.ts), so a machine that runs no listeners, which is any but the first, has
 // no such line, and neither has the first while both are off.
 function listenerProblems(s: NetworkAgentState, name: string): Problem[] {
   if (!pausesListeners(s, name)) return []
   const offline = isMachineFailed(s, name)
+  const inForce = listenersInForce(s)
   const listeners = offline
-    ? listenersDo(s.monitor, 'stop', 'stops')
-    : listenersDo(s.monitor, 'pause', 'pauses')
+    ? listenersDo(inForce, 'stop', 'stops')
+    : listenersDo(inForce, 'pause', 'pauses')
   if (listeners === null) return []
   return [agentProblem(`${listeners} while ${name} ${offline ? 'is offline' : 'upgrades'}.`)]
 }

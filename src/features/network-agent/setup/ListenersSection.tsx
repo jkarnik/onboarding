@@ -166,8 +166,8 @@ export function ListenersSection() {
   const state = useNetworkAgent()
   const { flow, syslog, extraFlowListener } = state.monitor
   const saved = state.golive.started ? savedMonitor(state) : null
-  const savedListeners = saved === null ? null : listeners({ ...state, monitor: saved })
-  const running = cardsFor(listeners(state), savedListeners)
+  const savedListeners = saved === null ? null : listeners(saved)
+  const running = cardsFor(listeners(state.monitor), savedListeners)
   // The first machine runs the listeners. A save with no machine, or one with a blank name, still
   // shows them.
   const machine = state.machines[0]?.name.trim() || FIRST_MACHINE_FALLBACK

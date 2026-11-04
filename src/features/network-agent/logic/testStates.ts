@@ -10,7 +10,7 @@ import { startMonitoring } from './golive'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
 import { addMachine } from './machines'
-import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
@@ -113,12 +113,32 @@ export function joined(live: NetworkAgentState, machines: number): NetworkAgentS
   return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
 }
 
+// The live demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and the
+// baseline monitoring started with hold the same listener answers, as if step 2 had said so before
+// monitoring started. Outside step 2 the listeners run as the snapshot has them (listenersInForce),
+// so a draft of step 2 alone would change nothing there.
+export function savedAs(
+  live: NetworkAgentState,
+  monitor: Partial<MonitorState>,
+): NetworkAgentState {
+  const step2 = { ...live.monitor, ...monitor }
+  const { snapshot } = live.discovery
+  if (snapshot === null) throw new Error('a live demo has a snapshot')
+  const { flow, syslog } = step2
+  const kept = { ...snapshot, flow, syslog, extraFlowListener: extraFlowListenerOn(step2) }
+  return {
+    ...live,
+    monitor: step2,
+    discovery: { ...live.discovery, snapshot: kept },
+    golive: { ...live.golive, baseline: kept },
+  }
+}
+
 // The presenter's sample, live, on `machines` machines and ticked until every collector that has a
 // machine is running. Three machines share its 12 collectors 3 / 5 / 4, because the first one also
-// runs the listeners and so holds fewer. `monitor` changes what step 2 said.
+// runs the listeners and so holds fewer. `monitor` changes what step 2 said, and it is saved.
 export function running(machines = 3, monitor: Partial<MonitorState> = {}): NetworkAgentState {
-  const live = liveOver()
-  return settle(joined({ ...live, monitor: { ...live.monitor, ...monitor } }, machines))
+  return settle(joined(savedAs(liveOver(), monitor), machines))
 }
 
 // The journey of the presenter's sample, built a change at a time as the screens build it. Until the

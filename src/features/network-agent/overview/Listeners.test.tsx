@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
+import { applyLiveMonitor } from '../logic/discovery'
+import { setFlow } from '../logic/monitor'
 import { failMachine, joinReplacement, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
 import { Listeners } from './Listeners'
@@ -54,13 +56,17 @@ test('the extra flow listener adds no figure', () => {
   expect(figures()).toEqual([FLOW, SYSLOG])
 })
 
-test('follows step 2: a listener that is turned off goes from the page', () => {
+// The listeners run as step 2 was last saved. Flow turned off in step 2 is still running, and is on the
+// page, until the change is saved.
+test('follows what is saved: a listener that is turned off goes from the page with the save', () => {
   updateState(() => running())
   render(<Listeners />)
   expect(figures()).toEqual([FLOW, SYSLOG])
 
-  act(() => updateState((s) => ({ ...s, monitor: { ...s.monitor, flow: false } })))
+  act(() => updateState((s) => setFlow(s, false)))
+  expect(figures()).toEqual([FLOW, SYSLOG])
 
+  act(() => updateState(applyLiveMonitor))
   expect(figures()).toEqual([SYSLOG])
 })
 

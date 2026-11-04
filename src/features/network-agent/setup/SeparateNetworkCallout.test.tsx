@@ -7,7 +7,9 @@ import { discoveryView, skipDiscovery, startDiscovery } from '../logic/discovery
 import type { SeparateNetwork } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
+import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { startSetup } from '../logic/setup'
+import { running } from '../logic/testStates'
 import { SeparateNetworkCallout } from './SeparateNetworkCallout'
 
 beforeEach(() => localStorage.clear())
@@ -48,6 +50,16 @@ test('offers the same install command', async () => {
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   // The full token goes to the clipboard and stays off the screen.
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+test('offers the replacement\'s token once a replacement for a failed machine has started', async () => {
+  const user = userEvent.setup()
+  updateState(() => startReplacement(failMachine(running(), 'nyc-netagent-02'), 'nyc-netagent-02'))
+  render(<SeparateNetworkCallout network={{ text: '10.200.0.0/16', message: MESSAGE }} />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(REPLACEMENT_TOKEN))
 })
 
 test('shows the message of the entry it is given', () => {

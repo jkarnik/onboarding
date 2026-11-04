@@ -1,4 +1,5 @@
 import type { MonitorState, NetworkAgentState } from '../types'
+import { listenersInForce } from './discovery'
 import type { CollectorStatus } from './golive'
 import { COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, monitoredLoads } from './load'
 import { placement } from './machines'
@@ -9,9 +10,10 @@ import { listenerNames, listenersPart } from './summary'
 import { countOf, formatCount } from './targets'
 
 // Step 6, "Go live": the collector plan in the words the screen uses for it. Every number in these
-// words comes from the plan (collectorPlan), from where its collectors run (placement) or from what
-// step 2 turned on, and nothing here is saved, so changing a polling interval or the metrics of a
-// profile in step 4 changes the words with the plan. Every function here is pure.
+// words comes from the plan (collectorPlan), from where its collectors run (placement) or from the
+// listeners in force (listenersInForce), and nothing here is saved, so changing a polling interval
+// or the metrics of a profile in step 4 changes the words with the plan. Every function here is
+// pure.
 
 // Names in a sentence: "A", "A and B", "A, B and C". The sentences about a failed machine
 // (recovery.ts) say their names the same way.
@@ -22,13 +24,13 @@ export function listOf(names: ReadonlyArray<string>): string {
 
 // The line over the plan: how many devices it covers, the collectors and listeners they need, and
 // the machines to run them on, as in "9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12
-// vCPU on 3 machines". The listeners are the ones step 2 has on, said as the Integrations row says
+// vCPU on 3 machines". The listeners are the ones in force, said as the Integrations row says
 // them (listenersPart), and none is added when both are off. The machines are the ones the plan
 // needs, so the extra one for failover is not counted.
 export function planHeader(s: NetworkAgentState): string {
   const { devices, collectors } = collectorPlan(s)
   const { needed, neededVcpu } = placement(s)
-  const listeners = listenersPart(s.monitor)
+  const listeners = listenersPart(listenersInForce(s))
   return [
     countOf(devices, 'device'),
     `${countOf(collectors.length, 'SNMP collector')}${listeners === null ? '' : ` + ${listeners}`}`,
@@ -162,12 +164,12 @@ export function machineTitle(m: MachinePlan): string {
   return m.joined ? m.name : `${m.name} · needs ${machineSizeText(m)}`
 }
 
-// The listeners a card is taken to run when it is not given step 2's answers: both, which is what
-// every card said before it could be given them.
+// The listeners a card is taken to run when it is not given the answers: both, which is what every
+// card said before it could be given them.
 const BOTH_LISTENERS: Pick<MonitorState, 'flow' | 'syslog'> = { flow: true, syslog: true }
 
-// The listeners a machine runs, named as step 2 has them on: "flow and syslog listeners", "flow
-// listener" or "syslog listener". Null for a machine that runs none, or when step 2 has none on.
+// The listeners a machine runs, named as the answers have them on: "flow and syslog listeners",
+// "flow listener" or "syslog listener". Null for a machine that runs none, or when none is on.
 function listenersOn(
   m: MachinePlan,
   monitor: Pick<MonitorState, 'flow' | 'syslog'>,
@@ -178,10 +180,10 @@ function listenersOn(
 }
 
 // What a machine runs: its collectors, and beside them the listeners on the machine that runs them,
-// as step 2 has them (`monitor`): "3 collectors + flow and syslog listeners", "4 collectors + flow
-// listener", "4 collectors + syslog listener", or "5 collectors". A machine that runs listeners and
-// no collector says only those, "Flow and syslog listeners". A machine that runs nothing says "No
-// collectors yet". Left out, `monitor` has both listeners on.
+// as the answers in force have them (`monitor`): "3 collectors + flow and syslog listeners", "4
+// collectors + flow listener", "4 collectors + syslog listener", or "5 collectors". A machine that
+// runs listeners and no collector says only those, "Flow and syslog listeners". A machine that runs
+// nothing says "No collectors yet". Left out, `monitor` has both listeners on.
 export function machineLoadText(
   m: MachinePlan,
   monitor: Pick<MonitorState, 'flow' | 'syslog'> = BOTH_LISTENERS,

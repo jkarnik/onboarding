@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { NETWORK_AGENT_KEY, updateState } from '../data/networkAgentStore'
 import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { startSetup } from '../logic/setup'
+import { running } from '../logic/testStates'
 import { StepInstall } from './StepInstall'
 
 beforeEach(() => localStorage.clear())
@@ -103,6 +105,18 @@ test('copy puts the full command on the clipboard', async () => {
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   // The full token goes to the clipboard and stays off the screen.
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// Once a replacement for a failed machine has been asked for the first token no longer works, so the
+// command offered here is the replacement's (joinToken), as everywhere else the command is shown.
+test('copy puts the replacement\'s token in the command once a replacement has started', async () => {
+  const user = userEvent.setup()
+  updateState(() => startReplacement(failMachine(running(), 'nyc-netagent-02'), 'nyc-netagent-02'))
+  renderStep()
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(REPLACEMENT_TOKEN))
 })
 
 test('lists the preflight checks under the machine card once the agent has connected', () => {

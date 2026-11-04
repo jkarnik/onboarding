@@ -1,7 +1,10 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
+import { running } from '../logic/testStates'
 import { InstallCommand } from './InstallCommand'
 
 beforeEach(() => localStorage.clear())
@@ -91,4 +94,28 @@ test('a label that is given is the words on the button, which still copies the w
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// The token that works is the first install's until a replacement is asked for, and the replacement's
+// from then on (joinToken). Step 1 and step 3's callout give the command with no token of their own,
+// so they follow it; a token that is given (the replacement's box has its own) is still the one used.
+test('with no token given, the command carries the token that works now', async () => {
+  const user = userEvent.setup()
+  updateState(() => startReplacement(failMachine(running(), 'nyc-netagent-02'), 'nyc-netagent-02'))
+  const { container } = render(<InstallCommand />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(REPLACEMENT_TOKEN))
+  expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN.slice('nrjt-'.length))
+})
+
+test('a token that is given is used even while a replacement is on its way', async () => {
+  const user = userEvent.setup()
+  updateState(() => startReplacement(failMachine(running(), 'nyc-netagent-02'), 'nyc-netagent-02'))
+  render(<InstallCommand token={OTHER_TOKEN} />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(OTHER_TOKEN))
 })

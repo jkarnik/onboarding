@@ -1,4 +1,5 @@
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { listenersInForce } from '../logic/discovery'
 import { AreaEmptyState } from '../overview/AreaEmptyState'
 import { BackToSetupLink } from './BackToSetupLink'
 import { DevicesTab } from './DevicesTab'
@@ -14,7 +15,8 @@ const EMPTY_MESSAGE = 'Devices appear here after discovery.'
 // BackToSetupLink under the h1 leads back to the step setup is saved on, as the page has no other
 // way back to it. The tabs are ReviewTabs, so they share its rules: the open tab is in the address
 // (`?tab=`) and a visit with none opens Devices. Flow is there only while flow is turned on, which
-// is step 2's answer to "Collect flow?": with flow off there is nothing to keep or drop.
+// is step 2's answer to "Collect flow?" (the saved one once live, listenersInForce): with flow off
+// there is nothing to keep or drop.
 export function DevicesPage() {
   const state = useNetworkAgent()
   if (state.discovery.status !== 'done') {
@@ -30,7 +32,7 @@ export function DevicesPage() {
         label="Devices"
         tabs={[
           { id: 'devices', label: 'Devices' },
-          { id: 'flow', label: 'Flow', show: state.monitor.flow },
+          { id: 'flow', label: 'Flow', show: listenersInForce(state).flow },
         ]}
         panels={{ devices: <DevicesTab />, flow: <FlowTab /> }}
       />

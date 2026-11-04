@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { listenersInForce } from '../logic/discovery'
 import { placement } from '../logic/machines'
 import type { MachinePlan } from '../logic/machines'
 import {
@@ -121,11 +122,12 @@ function FailoverCard() {
 export function MachineCards() {
   const state = useNetworkAgent()
   const { machines, recommendFailover } = placement(state)
+  const inForce = listenersInForce(state)
 
   return (
     <div style={ROW}>
       {machines.map((machine) => (
-        <MachineCard key={machine.name} machine={machine} runs={machineLoadText(machine, state.monitor)} />
+        <MachineCard key={machine.name} machine={machine} runs={machineLoadText(machine, inForce)} />
       ))}
       {recommendFailover && <FailoverCard />}
     </div>

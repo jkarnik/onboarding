@@ -1,6 +1,7 @@
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, MonitorState, NetworkAgentState, UpgradeState } from '../types'
 import { collectorKey } from './collectorKeys'
+import { listenersInForce } from './discovery'
 import { oncePerState } from './memo'
 import { extraFlowListenerOn } from './monitor'
 import { collectorPlan } from './plan'
@@ -9,15 +10,15 @@ import type { PlannedCollector } from './plan'
 // Step 6, "Go live": the machines the plan of collectors needs, and the machine each collector runs
 // on. Only the machines that have joined are saved (NetworkAgentState.machines). What the plan
 // needs and where each collector runs is worked out each time from the plan, those machines and
-// the listeners that step 2 turned on, so changing a polling interval or the metrics of a profile
-// in step 4 re-sizes it. Once monitoring has started, a re-size leaves a collector that is running
-// on the machine it runs on, as long as its ranges are still in the plan and every machine stays
-// within one of the number it is meant to take (shareOut): the keys that are saved for the started
-// collectors (collectorKeys.ts) say where each one runs. A machine that can't run collectors right
-// now (one being upgraded, or one that has stopped responding) sends its collectors to the other
-// machines that have room, the ones that already run on one of them first, and the ones that find
-// none wait. Every function here is pure. The placement of a state is worked out in one pass and
-// kept for as long as the state lives.
+// the listeners in force (listenersInForce), so changing a polling interval or the metrics of a
+// profile in step 4 re-sizes it. Once monitoring has started, a re-size leaves a collector that is
+// running on the machine it runs on, as long as its ranges are still in the plan and every machine
+// stays within one of the number it is meant to take (shareOut): the keys that are saved for the
+// started collectors (collectorKeys.ts) say where each one runs. A machine that can't run
+// collectors right now (one being upgraded, or one that has stopped responding) sends its
+// collectors to the other machines that have room, the ones that already run on one of them first,
+// and the ones that find none wait. Every function here is pure. The placement of a state is worked
+// out in one pass and kept for as long as the state lives.
 
 // An amount of CPU and memory: what a collector or a listener takes of a machine, or what a
 // machine has.
@@ -56,9 +57,9 @@ function together(sizes: ReadonlyArray<Size>): Size {
   }
 }
 
-// What the listeners that step 2 turned on take together, all of them on the first machine. Nothing
-// is taken while flow and syslog are both off. The extra flow listener counts only when it runs
-// (extraFlowListenerOn), which is never without flow.
+// What the listeners in force take together (listenersInForce), all of them on the first machine.
+// Nothing is taken while flow and syslog are both off. The extra flow listener counts only when it
+// runs (extraFlowListenerOn), which is never without flow.
 export function listenerSize(
   monitor: Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>,
 ): Size {
@@ -111,8 +112,8 @@ export interface MachinePlan {
   // that already run on it, so they may not. They run on it unless it can't run collectors right
   // now (see Placement.moved).
   readonly collectorIds: ReadonlyArray<string>
-  // Whether it runs the listeners that step 2 turned on. Only the first machine does, and only
-  // while there is a listener on.
+  // Whether it runs the listeners in force. Only the first machine does, and only while there is a
+  // listener on.
   readonly listeners: boolean
   // How full it will be, as a whole percent: the larger of the share of its CPU and the share of
   // its memory that its collectors and listeners take.
@@ -334,7 +335,7 @@ function shareCounts(
   s: NetworkAgentState,
   collectorCount: number,
 ): { needed: number; counts: number[]; holds: number[] } {
-  const listeners = listenerSize(s.monitor)
+  const listeners = listenerSize(listenersInForce(s))
   const joinedMachines = s.machines
 
   // The machines the plan needs: the first, and then one more at a time until they hold every
@@ -374,7 +375,7 @@ function shareCounts(
 // take (shareCounts), so once monitoring has started a machine that runs one more or one fewer
 // (shareOut) has a card that differs from this by that collector.
 export function plannedLoadsWith(s: NetworkAgentState, collectorCount: number): number[] {
-  const listeners = listenerSize(s.monitor)
+  const listeners = listenerSize(listenersInForce(s))
   const { counts } = shareCounts(s, collectorCount)
   return s.machines.map((machine, i) =>
     loadPercentOf(machine, counts[i], listenersAt(i, listeners)),
@@ -387,7 +388,7 @@ export function plannedLoadsWith(s: NetworkAgentState, collectorCount: number): 
 // it, and the machines the plan still needs come after them.
 function buildPlacement(s: NetworkAgentState): Placement {
   const { collectors } = collectorPlan(s)
-  const listeners = listenerSize(s.monitor)
+  const listeners = listenerSize(listenersInForce(s))
   const joinedMachines = s.machines
   const { needed, counts, holds } = shareCounts(s, collectors.length)
 
@@ -467,7 +468,7 @@ function moveFromUnavailable(s: NetworkAgentState, base: Placement): Placement {
 
   // The room that each available machine has left, in the order they joined: what it holds (heldAt,
   // which is less for the first machine, as it runs the listeners) less what the plan gives it.
-  const listeners = listenerSize(s.monitor)
+  const listeners = listenerSize(listenersInForce(s))
   const room: Array<{ name: string; left: number }> = []
   s.machines.forEach((machine, i) => {
     if (unavailable.has(machine.name)) return

@@ -164,24 +164,27 @@ function devicesLine(s: NetworkAgentState): string {
 }
 
 // The live Devices and Profiles pages, which the Network Agent's nav also lists. Once live they are where
-// devices and profiles are edited, with no wizard around them.
+// devices, profiles and flow are edited, with no wizard around them: flow is the Flow tab of Devices.
 const LIVE_DEVICES_PATH = '/network-agent/devices'
 const LIVE_PROFILES_PATH = '/network-agent/profiles'
+const LIVE_FLOW_PATH = `${LIVE_DEVICES_PATH}?tab=flow`
 
 // A tab of step 4, Review and customize, which `?tab=` opens.
 const reviewTab = (tab: 'devices' | 'profiles' | 'flow'): string => `${setupPath('review')}?tab=${tab}`
 
-// The links of Devices, profiles and flow. Once live, Edit devices and Edit profiles open the live pages,
-// so the customer is not taken into the setup's steps, whose buttons lead on through them. Edit flow
-// opens step 4's Flow tab, which is there while flow is saved on (the saved answer, as in the lines above
-// it, and not an edit of step 2 that is not saved). Before monitoring has started there are no live pages
-// to open, so the first two open the tabs of step 4 too. The unrecognized devices keep their step.
+// The links of Devices, profiles and flow. Once live, Edit devices, Edit profiles and Edit flow open the
+// live pages, so the customer is not taken into the setup's steps, whose buttons lead on through them.
+// Edit flow opens the Flow tab of Devices, which is there while flow is saved on (the saved answer, as in
+// the lines above it, and not an edit of step 2 that is not saved). Before monitoring has started there
+// are no live pages to open, so all three open the tabs of step 4. The unrecognized devices keep
+// their step.
 function deviceLinks(s: NetworkAgentState): SummarySection['links'] {
   const live = s.golive.started
+  const flow = { label: 'Edit flow', to: live ? LIVE_FLOW_PATH : reviewTab('flow') }
   return [
     { label: 'Edit devices', to: live ? LIVE_DEVICES_PATH : reviewTab('devices') },
     { label: 'Edit profiles', to: live ? LIVE_PROFILES_PATH : reviewTab('profiles') },
-    ...(answersOf(s).flow ? [{ label: 'Edit flow', to: reviewTab('flow') }] : []),
+    ...(answersOf(s).flow ? [flow] : []),
     { label: 'Unrecognized devices', to: setupPath('unrecognized') },
   ]
 }

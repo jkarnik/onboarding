@@ -3,7 +3,7 @@ import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
 import type {
-  DiscoverySnapshot, DraftProgress, ExtraScan, MonitorState, NetworkAgentState,
+  DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState, NetworkAgentState,
 } from '../types'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
@@ -246,25 +246,49 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (startDiscoveryProblem(s) !== null) return s
   const snapshot = snapshotOfStep2(s)
-  const { flow, syslog, credentialsFingerprint, extraFlowListener } = snapshot
   const current = s.discovery.snapshot
   const fresh: NetworkAgentState = {
     ...s,
     discovery: { status: 'running', ticks: 0, snapshot, extraScan: null },
   }
   if (s.discovery.status === 'idle' || current === null) return fresh
-  if (sameScan(current, snapshot)) {
-    const same =
-      current.flow === flow &&
-      current.syslog === syslog &&
-      current.credentialsFingerprint === credentialsFingerprint &&
-      current.extraFlowListener === extraFlowListener
-    if (same) return s
-    const taken = { ...current, flow, syslog, credentialsFingerprint, extraFlowListener }
-    return { ...s, discovery: { ...s.discovery, snapshot: taken } }
-  }
+  if (sameScan(current, snapshot)) return takeUnscanned(s, current, snapshot)
   const pastDiscover = s.status === 'setup' && stepIndex(s.currentStep) > stepIndex('discover')
   return pastDiscover ? { ...fresh, currentStep: 'discover' } : fresh
+}
+
+// The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
+// `current`, the snapshot in force: the flow and syslog answers, the extra flow listener and the
+// fingerprint of the credentials. `snapshot` scans what `current` does (sameScan). If `current` has
+// them already, the same state comes back.
+function takeUnscanned(
+  s: NetworkAgentState,
+  current: DiscoverySnapshot,
+  snapshot: DiscoverySnapshot,
+): NetworkAgentState {
+  const { flow, syslog, credentialsFingerprint, extraFlowListener } = snapshot
+  const same =
+    current.flow === flow &&
+    current.syslog === syslog &&
+    current.credentialsFingerprint === credentialsFingerprint &&
+    current.extraFlowListener === extraFlowListener
+  if (same) return s
+  const taken = { ...current, flow, syslog, credentialsFingerprint, extraFlowListener }
+  return { ...s, discovery: { ...s.discovery, snapshot: taken } }
+}
+
+// What pressing Start discovery again would do for a step 2 that scans what the snapshot does, and
+// nothing else: the snapshot takes step 2's flow and syslog answers, extra flow listener and credentials
+// fingerprint (takeUnscanned). Start monitoring does it first (golive.ts). A customer who turns a
+// listener on or off has no reason to press a button called Start discovery, and the setup's stepper
+// reaches step 6 without it, so without this the collectors would start on the answers the customer had
+// taken back, with the new ones waiting to be saved. The same state comes back with no snapshot, for a
+// step 2 that can't start a discovery, and for one that scans something else.
+export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
+  const current = s.discovery.snapshot
+  if (current === null || startDiscoveryProblem(s) !== null) return s
+  const snapshot = snapshotOfStep2(s)
+  return sameScan(current, snapshot) ? takeUnscanned(s, current, snapshot) : s
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.
@@ -736,6 +760,20 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
     syslog: saved.syslog,
     extraFlowListener: saved.flow && (saved.extraFlowListener ?? extraFlowListener),
   }
+}
+
+// The listener answers in force: the ones the listeners run on. Once live that is the saved ones (the
+// snapshot's, by savedMonitor), because a toggle of step 2 that is not saved yet starts and stops
+// nothing; before go live, and with no snapshot, it is step 2's own. Outside step 2 everything reads
+// the answers from here and never from `s.monitor`, so the plan, the machines' loads, the fleet's
+// rows, the Integrations row, the listener note and the Flow tab all agree with what is running.
+// Step 2's own screens read the draft. The ranges, the never-scan list and the credentials need no
+// such helper: nothing outside step 2 reads them before they are saved, except liveMonitorAction,
+// which compares them with the snapshot on purpose (it is the summary's note that step 2 has changes
+// that are not saved).
+export function listenersInForce(s: NetworkAgentState): ListenerAnswers {
+  const { flow, syslog, extraFlowListener } = savedMonitor(s) ?? s.monitor
+  return { flow, syslog, extraFlowListener }
 }
 
 // Drops an edit of step 2 once monitoring has started: step 2 goes back to savedMonitor, and the discovery,

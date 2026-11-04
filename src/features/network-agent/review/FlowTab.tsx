@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { listenersInForce } from '../logic/discovery'
 import {
   deviceFlowState, flowDevices, flowIngest, flowSavingLine, formatIngest, interfaceKept,
   setDeviceKept, setInterfaceKept,
@@ -200,7 +201,7 @@ export function FlowTab() {
   const devices = flowDevices(state)
   if (devices.length === 0) return <p style={EMPTY}>{NOTHING}</p>
 
-  const address = listeners(state).find(({ id }) => id === 'flow')?.address
+  const address = listeners(listenersInForce(state)).find(({ id }) => id === 'flow')?.address
   return (
     <div>
       <p style={ARRIVES}>{arrivesLine(devices.length, address)}</p>

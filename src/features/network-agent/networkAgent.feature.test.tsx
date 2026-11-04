@@ -226,7 +226,10 @@ test('the journey of an edit: the summary, Edit, a range added, Discover it now,
   await user.click(screen.getByRole('button', { name: 'Discover it now' }))
 
   // The summary opens on the saved change: the added range is among the ranges and its scan is running.
+  // Step 2's button passes { focus: 'monitor' } with the router, so the focus is on the heading of the
+  // section that was edited. (The page's side of that is tested in SetupSummaryPage.test.tsx.)
   expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'What to monitor' })).toHaveFocus()
   expect(summarySection('What to monitor').getAllByRole('listitem')[0]).toHaveTextContent(
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
   )
@@ -242,14 +245,9 @@ test('the journey of an edit: the summary, Edit, a range added, Discover it now,
   expect(screen.queryByText('Discovering new devices in 10.20.0.0/16…')).not.toBeInTheDocument()
 })
 
-// Pending until step 2's button passes the router state { focus: 'monitor' } when it opens the summary
-// (StepMonitor.tsx, fix 1): the journey above then ends with the focus on the heading of What to monitor.
-// The page's side of that, reading the state and moving the focus, is tested in SetupSummaryPage.test.tsx.
-test.todo('the journey of an edit ends on the summary with the focus on the heading of What to monitor')
-
-// The summary's other links, through the real routes. Devices and profiles are edited on their live pages,
-// with no setup frame around them; flow has no page of its own, so Edit flow opens step 4 on its Flow tab;
-// and the way back under the heading lands on the live Overview, which links to the summary again.
+// The summary's other links, through the real routes. Devices, profiles and flow are edited on their live
+// pages, with no setup frame around them (Edit flow opens the Devices page on its Flow tab); and the way
+// back under the heading lands on the live Overview, which links to the summary again.
 test.each([
   ['Edit devices', 'Devices'],
   ['Edit profiles', 'Profiles'],
@@ -264,15 +262,16 @@ test.each([
   expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
 })
 
-test('the summary, Edit flow: step 4 opens on its Flow tab', async () => {
+test('the summary, Edit flow: the live Devices page opens on its Flow tab, with no setup frame', async () => {
   const user = userEvent.setup()
   updateState(live)
   renderAt('/network-agent/setup-summary')
 
   await user.click(screen.getByRole('link', { name: 'Edit flow' }))
 
-  expect(screen.getByText('Step 4 of 6 · About 20 min')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
   expect(screen.getByRole('tab', { name: 'Flow', selected: true })).toBeInTheDocument()
+  expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
 })
 
 test('the summary, Back to overview: the live Overview opens, and Edit setup leads to the summary again', async () => {

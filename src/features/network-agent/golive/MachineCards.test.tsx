@@ -2,12 +2,13 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { setPolling } from '../logic/devices'
-import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { addMachine } from '../logic/machines'
-import { fillSampleMonitor } from '../logic/monitor'
+import { fillSampleMonitor, setSyslog } from '../logic/monitor'
 import { FAILOVER_TEXT } from '../logic/planText'
 import { startSetup } from '../logic/setup'
+import { running } from '../logic/testStates'
 import { MachineCards } from './MachineCards'
 
 beforeEach(() => localStorage.clear())
@@ -175,4 +176,21 @@ test('shows the machine that runs the listeners while there is nothing to poll',
   const first = card('nyc-netagent-01')
   expect(within(first).getByText('Flow and syslog listeners')).toBeInTheDocument()
   expect(within(first).getByRole('meter', { name: 'Planned load' })).toBeInTheDocument()
+})
+
+// Once monitoring has started the cards say what runs: the listeners that are saved. An answer of
+// step 2 that is not saved yet starts and stops nothing, so it changes nothing here.
+test('once live, a card names the listeners that are saved, not an unsaved edit of step 2', () => {
+  updateState(() => running())
+  updateState((s) => setSyslog(s, false))
+  render(<MachineCards />)
+
+  const first = card('nyc-netagent-01')
+  expect(within(first).getByText('3 collectors + flow and syslog listeners')).toBeInTheDocument()
+  expect(within(first).getByRole('meter', { name: 'Planned load' })).toHaveAttribute('aria-valuenow', '88')
+
+  act(() => updateState(applyLiveMonitor))
+
+  expect(within(first).getByText('3 collectors + flow listener')).toBeInTheDocument()
+  expect(within(first).getByRole('meter', { name: 'Planned load' })).toHaveAttribute('aria-valuenow', '75')
 })

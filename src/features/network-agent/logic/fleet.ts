@@ -1,4 +1,5 @@
 import type { MonitorState, NetworkAgentState } from '../types'
+import { listenersInForce } from './discovery'
 import { collectorStatuses } from './golive'
 import type { CollectorStatus } from './golive'
 import {
@@ -15,11 +16,11 @@ import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion } from './upgrade
 // Step 7, "Fleet view": the rows the Overview shows for the machines, the collectors and the
 // listeners. Nothing here is saved. Every number is worked out from the state each time: the plan
 // of collectors, where each collector runs (machines.ts), how far it has come (golive.ts), how far
-// the upgrade has come (upgrade.ts) and which listeners step 2 turned on. The figures are the
-// demo's own, from fixed rules with no randomness and no dates, so the same state always gives the
-// same numbers. There is nothing to show before monitoring has started, and until then every list
-// here is empty. Every function is pure. The rows of a state are worked out once and kept for as
-// long as the state lives.
+// the upgrade has come (upgrade.ts) and which listeners are in force (listenersInForce). The
+// figures are the demo's own, from fixed rules with no randomness and no dates, so the same state
+// always gives the same numbers. There is nothing to show before monitoring has started, and until
+// then every list here is empty. Every function is pure. The rows of a state are worked out once
+// and kept for as long as the state lives.
 
 // What a machine's row says it is doing: running, taking the new version of the Network Agent, or
 // not responding.
@@ -60,7 +61,7 @@ export interface CollectorRow {
   readonly lastPoll: string | null
 }
 
-// One listener that step 2 turned on, and how much arrives at it: "4,440 flows/s" for flow and
+// One listener that is on, and how much arrives at it: "4,440 flows/s" for flow and
 // "240 messages/s" for syslog, or "paused" while the machine that runs the listeners is being
 // upgraded or has stopped responding, when nothing arrives. The extra flow listener has no row of
 // its own: the flow it hears is counted in the flow row.
@@ -123,18 +124,19 @@ export function pausesListeners(s: NetworkAgentState, name: string): boolean {
 const listenersPaused = (s: NetworkAgentState): boolean =>
   s.machines.some(({ name }) => pausesListeners(s, name))
 
-// The rows of the listeners: flow, then syslog, each only if step 2 turned it on. While the
-// listeners are paused each says so, and not how much arrives.
+// The rows of the listeners: flow, then syslog, each only if it is in force. While the listeners are
+// paused each says so, and not how much arrives.
 function buildListenerRows(s: NetworkAgentState): ReadonlyArray<Readonly<ListenerRow>> {
   if (!s.golive.started) return []
-  const { flows, messages } = listenerRates(s.monitor)
+  const inForce = listenersInForce(s)
+  const { flows, messages } = listenerRates(inForce)
   const paused = listenersPaused(s)
   const rateOf = (arriving: string): string => (paused ? PAUSED : arriving)
   const rows: ListenerRow[] = []
-  if (s.monitor.flow) {
+  if (inForce.flow) {
     rows.push({ kind: 'flow', label: 'Flow', rate: rateOf(`${formatCount(flows)} flows/s`) })
   }
-  if (s.monitor.syslog) {
+  if (inForce.syslog) {
     const rate = rateOf(`${formatCount(messages)} messages/s`)
     rows.push({ kind: 'syslog', label: 'Syslog', rate })
   }
@@ -208,8 +210,9 @@ function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineR
   if (!s.golive.started) return []
   const { machines, machineOf } = placement(s)
   const { collectors } = collectorPlan(s)
-  const listeners = listenerSize(s.monitor)
-  const { flows, messages } = listenerRates(s.monitor)
+  const inForce = listenersInForce(s)
+  const listeners = listenerSize(inForce)
+  const { flows, messages } = listenerRates(inForce)
   const paused = listenersPaused(s)
   return machines.filter(({ joined }) => joined).map((machine): MachineRow => {
     if (isMachineFailed(s, machine.name)) return offlineRow(s, machine.name)

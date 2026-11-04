@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { setReviewDeferred } from '../logic/devices'
+import { listenersInForce } from '../logic/discovery'
 import { DevicesTab } from '../review/DevicesTab'
 import { FlowTab } from '../review/FlowTab'
 import { ProfilesTab } from '../review/ProfilesTab'
@@ -41,13 +42,15 @@ const NOTE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 // in storage, so a visit with none opens Devices and a link with `?tab=profiles` opens Profiles. That
 // link is how the profile editor, opened from a row of the Profiles table, comes back to the tab the
 // customer left. Flow is there only while flow is turned on, which is step 2's answer to "Collect
-// flow?": with flow off there is nothing to keep or drop. The footer stays in view at the bottom.
+// flow?" (the saved one once live, listenersInForce): with flow off there is nothing to keep or
+// drop. The footer stays in view at the bottom.
 // "Do this later", and the note that goes with it, are for a setup in progress: once monitoring has
 // started this step is opened from the setup summary, there is nothing to put off, and the setup
 // frame's link back to the summary stands where the way out was.
 export function StepReview({ onContinue }: StepProps) {
-  const { monitor, golive } = useNetworkAgent()
-  const flowOn = monitor.flow
+  const state = useNetworkAgent()
+  const flowOn = listenersInForce(state).flow
+  const { golive } = state
 
   const leave = (deferred: boolean) => {
     updateState((s) => setReviewDeferred(s, deferred))

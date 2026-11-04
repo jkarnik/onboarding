@@ -76,7 +76,7 @@ test('the sample, live on three machines: the four sections, their lines and the
       links: [
         { label: 'Edit devices', to: '/network-agent/devices' },
         { label: 'Edit profiles', to: '/network-agent/profiles' },
-        { label: 'Edit flow', to: '/network-agent/setup/review?tab=flow' },
+        { label: 'Edit flow', to: '/network-agent/devices?tab=flow' },
         { label: 'Unrecognized devices', to: '/network-agent/setup/unrecognized' },
       ],
     },
@@ -95,12 +95,13 @@ const linksOf = (s: NetworkAgentState, id: SummarySection['id']) =>
 
 // The links keep a customer out of the setup wizard where there is a page of its own: once live, Edit
 // devices and Edit profiles open the live Devices and Profiles pages. The wizard's steps stay for the
-// parts that have no other page, and each has a way back to the summary (the setup frame).
-test('live: Edit devices and Edit profiles open the live pages, the other links keep their steps', () => {
+// parts that have no other page, and each has a way back to the summary (the setup frame). Flow has the
+// Flow tab of the live Devices page.
+test('live: Edit devices, Edit profiles and Edit flow open the live pages, the other links keep their steps', () => {
   expect(linksOf(running(), 'devices')).toEqual([
     ['Edit devices', '/network-agent/devices'],
     ['Edit profiles', '/network-agent/profiles'],
-    ['Edit flow', '/network-agent/setup/review?tab=flow'],
+    ['Edit flow', '/network-agent/devices?tab=flow'],
     ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
   expect(linksOf(running(), 'plan')).toEqual([['View plan', '/network-agent/setup/go-live']])

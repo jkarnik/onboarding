@@ -1,5 +1,6 @@
 import type { MonitorState, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
+import { listenersInForce } from './discovery'
 import { isMachineFailed, uncoveredFailures } from './machines'
 import { SETUP_STEPS, stepIndex } from './setup'
 import { countOf } from './targets'
@@ -79,7 +80,7 @@ function statusLabelOf(s: NetworkAgentState, status: AgentIntegrationStatus): st
   }
 }
 
-// The listeners step 2 has on, by name, in the order the screens say them: ["flow", "syslog"],
+// The listeners that are on, by name, in the order the screens say them: ["flow", "syslog"],
 // ["flow"], ["syslog"], or none when both are off. Every screen that says which listeners are on
 // takes the names from here, so a listener added later is added in one place.
 export function listenerNames(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string[] {
@@ -89,17 +90,18 @@ export function listenerNames(monitor: Pick<MonitorState, 'flow' | 'syslog'>): s
   return names
 }
 
-// The listeners that are down, by name, in the order of listenerNames: the ones step 2 turned on,
-// while the machine that runs them, the first to join, has stopped responding. Devices keep sending
-// flow and syslog to its address and the listeners can't move to another machine, so they stay down
-// until the customer gives the new machine that IP or points their DNS name at it (listenerNote,
-// recovery.ts). None while that machine responds, and none while neither listener is on.
+// The listeners that are down, by name, in the order of listenerNames: the ones in force
+// (listenersInForce), while the machine that runs them, the first to join, has stopped responding.
+// Devices keep sending flow and syslog to its address and the listeners can't move to another
+// machine, so they stay down until the customer gives the new machine that IP or points their DNS
+// name at it (listenerNote, recovery.ts). None while that machine responds, and none while neither
+// listener is on.
 export function listenersDown(s: NetworkAgentState): string[] {
   const firstIsDown = s.machines.length > 0 && isMachineFailed(s, s.machines[0].name)
-  return firstIsDown ? listenerNames(s.monitor) : []
+  return firstIsDown ? listenerNames(listenersInForce(s)) : []
 }
 
-// Step 2's yes answers: "flow + syslog", "flow", "syslog", or null when both are off.
+// The yes answers about the listeners: "flow + syslog", "flow", "syslog", or null when both are off.
 export function listenersPart(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string | null {
   const names = listenerNames(monitor)
   return names.length === 0 ? null : names.join(' + ')
@@ -112,7 +114,7 @@ function summaryOf(s: NetworkAgentState, devices: number, machines: number): str
   const parts = [
     devices > 0 ? countOf(devices, 'device') : null,
     machines > 0 ? countOf(machines, 'machine') : null,
-    listenersPart(s.monitor),
+    listenersPart(listenersInForce(s)),
   ]
   return parts.filter((part) => part !== null).join(' · ')
 }

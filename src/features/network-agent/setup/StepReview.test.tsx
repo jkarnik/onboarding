@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { setReviewDeferred } from '../logic/devices'
-import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setFlow } from '../logic/monitor'
 import { completeStep, startSetup } from '../logic/setup'
@@ -179,6 +179,18 @@ test('once live, step 4 has no Do this later and no note for it, and a way back 
   const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
   expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
   expect(within(footer).getAllByRole('button')).toHaveLength(1)
+})
+
+// Whether the Flow tab is there goes by the flow listener that runs: the saved answer once live, and not an
+// edit of step 2 that waits for its save.
+test('once live, the Flow tab follows the flow that is saved, not an unsaved edit of step 2', () => {
+  updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
+  updateState((s) => setFlow(s, false))
+  renderStep()
+
+  expect(tabNames()).toEqual(['Devices', 'Profiles', 'Flow'])
+  act(() => updateState(applyLiveMonitor))
+  expect(tabNames()).toEqual(['Devices', 'Profiles'])
 })
 
 test('during setup, step 4 still has Do this later and its note', () => {

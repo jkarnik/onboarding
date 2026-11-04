@@ -11,7 +11,9 @@ import { saveCustomizedProfile } from './profileEditor'
 import { setProfilePolling } from './profiles'
 import { failMachine } from './recovery'
 import { advance } from './simulation'
-import { customizedOf, idsOf, joined, liveOver, running, settle, upgrading } from './testStates'
+import {
+  customizedOf, idsOf, joined, liveOver, running, savedAs, settle, upgrading,
+} from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
 // The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
@@ -425,11 +427,10 @@ test('problems: the store has as many devices as the collector shows timing out'
   expect(problems(one)).toEqual([device("1 device in 10.64.21.0/26 isn't answering polls.")])
 })
 
-// The sample, or the scan given, live on one machine of this size with both listeners off, so that
-// nothing is set aside and the machine holds as many collectors as it has room for.
+// The sample, or the scan given, live on one machine of this size with both listeners off (saved off),
+// so that nothing is set aside and the machine holds as many collectors as it has room for.
 function onlyMachine(vcpu: number, memoryGb: number, targets?: string): NetworkAgentState {
-  const live = liveOver(targets)
-  const s = joined({ ...live, monitor: { ...live.monitor, flow: false, syslog: false } }, 1)
+  const s = joined(savedAs(liveOver(targets), { flow: false, syslog: false }), 1)
   return { ...s, machines: [{ ...s.machines[0], vcpu, memoryGb }] }
 }
 

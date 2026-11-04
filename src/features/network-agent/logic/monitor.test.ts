@@ -240,24 +240,24 @@ test('reports how many of the target IPs the never-scan list skips', () => {
 })
 
 test('lists a listener for each yes: flow, then the extra flow listener, then syslog', () => {
-  expect(listeners(empty)).toEqual([])
+  expect(listeners(empty.monitor)).toEqual([])
 
   const all = setSyslog(setExtraFlowListener(setFlow(started, true), true), true)
-  expect(listeners(all)).toEqual([
+  expect(listeners(all.monitor)).toEqual([
     { id: 'flow', label: 'Flow', address: '10.20.0.15 UDP 9995' },
     { id: 'flow-extra', label: 'Cisco ASA, NBAR and Palo Alto flow', address: '10.20.0.15 UDP 9996' },
     { id: 'syslog', label: 'Syslog', address: '10.20.0.15 UDP 514' },
   ])
 
-  expect(listeners(setFlow(started, true)).map((l) => l.id)).toEqual(['flow'])
-  expect(listeners(setSyslog(started, true)).map((l) => l.id)).toEqual(['syslog'])
-  expect(listeners(fillSampleMonitor(started)).map((l) => l.id)).toEqual(['flow', 'syslog'])
+  expect(listeners(setFlow(started, true).monitor).map((l) => l.id)).toEqual(['flow'])
+  expect(listeners(setSyslog(started, true).monitor).map((l) => l.id)).toEqual(['syslog'])
+  expect(listeners(fillSampleMonitor(started).monitor).map((l) => l.id)).toEqual(['flow', 'syslog'])
 })
 
 test('the extra flow listener is only listed while flow is on', () => {
   // A state like this is repaired when it loads, but the list should not depend on that.
   const odd: NetworkAgentState = { ...started, monitor: { ...started.monitor, extraFlowListener: true } }
-  expect(listeners(odd)).toEqual([])
+  expect(listeners(odd.monitor)).toEqual([])
 })
 
 // The rule the list above and the room the listeners take (listenerSize) both go by.

@@ -1,7 +1,7 @@
 import {
   EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
 } from '../data/sampleData'
-import type { MonitorState, NetworkAgentState } from '../types'
+import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
 import {
@@ -196,12 +196,14 @@ export function extraFlowListenerOn(
 }
 
 // The listeners the customer's yes answers have started, in the order they are shown: flow, then
-// the extra flow listener, then syslog. Each one starts at once, before discovery finishes.
-export function listeners(s: NetworkAgentState): Listener[] {
-  const { flow, syslog } = s.monitor
+// the extra flow listener, then syslog. Each one starts at once, before discovery finishes. It is
+// given the answers, step 2's own (`s.monitor`) for step 2's screens and the answers in force
+// (listenersInForce, discovery.ts) for anything else, so which is meant is said where it is called.
+export function listeners(answers: ListenerAnswers): Listener[] {
+  const { flow, syslog } = answers
   const list: Listener[] = []
   if (flow) list.push(listener('flow', 'Flow', FLOW_PORT))
-  if (extraFlowListenerOn(s.monitor)) {
+  if (extraFlowListenerOn(answers)) {
     list.push(listener('flow-extra', 'Cisco ASA, NBAR and Palo Alto flow', EXTRA_FLOW_PORT))
   }
   if (syslog) list.push(listener('syslog', 'Syslog', SYSLOG_PORT))

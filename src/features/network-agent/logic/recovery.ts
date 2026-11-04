@@ -80,9 +80,9 @@ export function failureBanner(s: NetworkAgentState): string | null {
 // "Your devices send flow and syslog to 10.20.0.15. Give the new machine this IP or point your DNS
 // name at it." Devices that send flow or syslog there keep sending to that address, so the new
 // machine needs it, or their DNS name has to point at the new machine. The first machine to join
-// holds the listeners, and the note names the ones step 2 turned on. There is no note while that
-// machine responds, while neither listener is on, or before monitoring has started. The listeners
-// that are down are the row's reason to need attention too (listenersDown, summary.ts).
+// holds the listeners, and the note names the ones in force. There is no note while that machine
+// responds, while neither listener is on, or before monitoring has started. The listeners that are
+// down are the row's reason to need attention too (listenersDown, summary.ts).
 export function listenerNote(s: NetworkAgentState): string | null {
   const names = listenersDown(s)
   if (!s.golive.started || names.length === 0) return null

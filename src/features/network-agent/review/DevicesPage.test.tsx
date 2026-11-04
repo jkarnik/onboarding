@@ -3,10 +3,11 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { updateState } from '../data/networkAgentStore'
-import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setFlow } from '../logic/monitor'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
+import { liveOver } from '../logic/testStates'
 import { SetupPage } from '../setup/SetupPage'
 import { DevicesPage } from './DevicesPage'
 
@@ -192,6 +193,16 @@ test('hides Flow when flow is off', () => {
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
   expect(screen.getByRole('tabpanel', { name: 'Devices' })).toHaveAttribute('id', 'panel-devices-devices')
   expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument()
+})
+
+test('once live, Flow follows the flow that is saved, not an unsaved edit of step 2', () => {
+  updateState(() => liveOver())
+  updateState((s) => setFlow(s, false))
+  renderAt('/network-agent/devices')
+
+  expect(tabNames()).toEqual(['Devices', 'Flow'])
+  act(() => updateState(applyLiveMonitor))
+  expect(tabNames()).toEqual(['Devices'])
 })
 
 test('a choice made here shows in step 4', async () => {

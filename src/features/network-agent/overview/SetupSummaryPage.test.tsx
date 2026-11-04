@@ -87,12 +87,12 @@ test('the links of each section are the ones into its step', () => {
 
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
-  // Devices and profiles open their live pages, and flow, the unrecognized devices and the plan open the
-  // steps that have no page of their own.
+  // Devices, profiles and flow open their live pages (flow is the Flow tab of Devices), and the
+  // unrecognized devices and the plan open the steps that have no page of their own.
   expect(linksOf('Devices, profiles and flow')).toEqual([
     ['Edit devices', '/network-agent/devices'],
     ['Edit profiles', '/network-agent/profiles'],
-    ['Edit flow', '/network-agent/setup/review?tab=flow'],
+    ['Edit flow', '/network-agent/devices?tab=flow'],
     ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
   expect(linksOf('Deployment plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
@@ -104,7 +104,7 @@ test.each([
   ['What to monitor', 'Edit what to monitor', '/network-agent/setup/monitor'],
   ['Devices, profiles and flow', 'Edit devices', '/network-agent/devices'],
   ['Devices, profiles and flow', 'Edit profiles', '/network-agent/profiles'],
-  ['Devices, profiles and flow', 'Edit flow', '/network-agent/setup/review?tab=flow'],
+  ['Devices, profiles and flow', 'Edit flow', '/network-agent/devices?tab=flow'],
   ['Devices, profiles and flow', 'Unrecognized devices', '/network-agent/setup/unrecognized'],
   ['Deployment plan', 'View plan', '/network-agent/setup/go-live'],
 ])('%s: the link %s opens %s', async (title, label, address) => {
