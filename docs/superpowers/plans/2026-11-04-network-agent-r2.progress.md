@@ -13,11 +13,11 @@ Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 tes
 | Phase | Plan | Built | Commit(s) | Notes |
 |---|---|---|---|---|
 | 00 index | 1d8aefc | — | — | 14 phases; cross-phase decisions |
-| 01 groundwork | 1d8aefc | in progress | | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
-| 02 notes | f5c3051 | in progress | T1 d1f47f7 | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
+| 01 groundwork | 1d8aefc | paused (T1–T2 done) | T1 b929253, T2 77bfcf0 | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
+| 02 notes | f5c3051 | paused (T1–T2 done) | T1 d1f47f7, T2 50eef2c–5f2ddd8 | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
 | 03 navigation | c86d329 | — | | plan written |
 | 04 steps 2–3 | (uncommitted) | — | | plan written |
-| 10 Network management | 41aa156 | in progress | | worktree `/Users/jkarnik/Code/onboarding-r2-nm` (branch `network-agent-r2-nm`, from 11a6fa9); Tasks 1–3 now, merge `network-agent-r2-notes` in before Task 4 |
+| 10 Network management | 41aa156 | paused (T1 done) | T1 b420dc5 | worktree `/Users/jkarnik/Code/onboarding-r2-nm` (branch `network-agent-r2-nm`, from 11a6fa9); Tasks 1–3 now, merge `network-agent-r2-notes` in before Task 4 |
 | 07a orchestration | (uncommitted) | — | | plan written; will run in a worktree beside 05–06 once 04 is merged |
 
 ## In progress
@@ -45,3 +45,12 @@ Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 tes
 
 **2026-11-04** — session started; progress file created. Index plan and plans 01–02 written
 (1d8aefc, f5c3051). Notes worktree created from f5c3051 with its own npm install.
+
+**Paused 2026-11-05 at the user's request.** Three implementers were stopped before writing
+anything; all three trees are clean:
+- 01 groundwork Task 3 (the account and its normalizer), main tree at 7a2d0fc.
+- 02 notes Task 3 (the layout and the pinned element), notes worktree at d6af948.
+- 10 Network management Task 2 (naming sites from their tags), NM worktree at b420dc5.
+To resume: re-dispatch each of those three tasks fresh from its brief (each ledger says so, with
+its BASE and carry-overs), then carry on task by task. Done so far: 01 T1–T2, 02 T1–T2, 10 T1, all
+reviewed clean. Estimate given: ~75 tasks; ~11–13 hours with three to four lanes.
