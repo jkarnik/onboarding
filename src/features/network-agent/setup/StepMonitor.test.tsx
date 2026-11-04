@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { applyLiveMonitor } from '../logic/discovery'
+import { recordVersions } from '../logic/history'
 import { connectAgentNow } from '../logic/install'
 import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
@@ -266,6 +267,7 @@ function Where() {
 }
 
 const where = () => screen.getByTestId('where').textContent
+const newestVersion = () => getState().history.versions[getState().history.versions.length - 1]
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
 const discoverButton = () => screen.getByRole('button', { name: 'Discover it now' })
 
@@ -413,7 +415,11 @@ test('Discover it now saves step 2, scans only what was added and opens the setu
   expect(discovery.status).toBe('done')
   expect(discovery.extraScan).toEqual({ ranges: [NEW_RANGE], ticks: 0 })
   expect(discovery.snapshot?.targetsText).toBe(`${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
-  expect(getState()).toEqual(applyLiveMonitor(before))
+  // The store records the save too: it is a version of the setup history, saved today.
+  expect(getState()).toEqual(recordVersions(before, applyLiveMonitor(before)))
+  expect(newestVersion()).toEqual({
+    step: 'liveEdits', key: `range:${NEW_RANGE}`, what: `Added ${NEW_RANGE} to what's monitored`, today: true,
+  })
   expect(getState()).not.toEqual(before)
   expect(where()).toBe(SUMMARY)
   // The setup page's own Continue would go to step 3, which is not where this goes.
@@ -433,7 +439,10 @@ test('Save changes applies the change at once and opens the setup summary', asyn
   expect(discovery.status).toBe('done')
   expect(discovery.extraScan).toBeNull()
   expect(discovery.snapshot?.targetsText).toBe('10.10.0.0/16\n10.64.0.0/16')
-  expect(getState()).toEqual(applyLiveMonitor(before))
+  expect(getState()).toEqual(recordVersions(before, applyLiveMonitor(before)))
+  expect(newestVersion()).toEqual({
+    step: 'liveEdits', key: 'range:10.200.0.0/16', what: 'Stopped monitoring 10.200.0.0/16', today: true,
+  })
   expect(getState()).not.toEqual(before)
   expect(where()).toBe(SUMMARY)
   expect(onContinue).not.toHaveBeenCalled()

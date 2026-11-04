@@ -673,15 +673,20 @@ test('a PR that merges while live is appended after "Started monitoring"', () =>
   expect(afterDiscovery({ ...merged, history: { versions: [] } })).toEqual([prText, 'Started monitoring'])
 })
 
-// Step 2 and the first discovery are frozen once live. Changing step 2 then is a live change of its
-// own (phase 10b), with versions of its own.
-test('step 2 and discovery are frozen once live: running them again records nothing', () => {
+// Step 2 and the first discovery are frozen once live: they save no new "Chose what to monitor" or
+// "Discovered ...". Changing step 2 then is a live change of its own (phase 10b, see historyLive.test.ts),
+// with versions of its own: here, the two ranges that step 2 no longer holds.
+test('step 2 and discovery are frozen once live: running them again adds only the live edits', () => {
   const live = recordedJourney()
   const again = recorded(live, (s) => setTargetsText(s, '10.10.0.0/16'), startDiscovery, skipDiscovery)
+  const kept = live.history.versions.length
 
   expect(again.discovery.snapshot?.targetsText).toBe('10.10.0.0/16')
-  expect(again.history.versions).toEqual(live.history.versions)
-  expect(whats(again)).toEqual(whats(live))
+  expect(again.history.versions.slice(0, kept)).toEqual(live.history.versions)
+  expect(again.history.versions.slice(kept).map(({ step, what }) => [step, what])).toEqual([
+    ['liveEdits', 'Stopped monitoring 10.64.0.0/16'],
+    ['liveEdits', 'Stopped monitoring 10.200.0.0/16'],
+  ])
   // Worked out from the state, step 2 and the discovery would say what they ran on now.
   expect(whats({ ...again, history: { versions: [] } })).not.toEqual(whats(live))
 })
