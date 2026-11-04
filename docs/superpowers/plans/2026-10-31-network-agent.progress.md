@@ -25,7 +25,7 @@ Baseline before work: 26 test files / 73 tests passing, build OK.
 | 08c | Step 7 screens: the live Overview, new-devices page, Demo buttons | `2026-10-31-network-agent-08c-overview-screens.md` | done: 6 tasks + a 3-fix wave (new-devices rows stay, the banner stays during the roll, chip contrast, shared table header), re-review clean, screen-checked; merged into main at 70b3182 | 70b3182 |
 | 09 | Step 8 Recover: failed machines, replacement, history, Support | `2026-10-31-network-agent-09-recover.md` | done: 7 tasks + a 7-fix wave (the history only grows once live; the fleet while a machine is down; the upgrade passes over failed machines; Replace machine focus and token; Fail once, Action column), both fix-wave re-reviews clean; merged into main at dda2d51 | dda2d51 |
 | 10a | Integrations row + single catalog tile | `2026-10-31-network-agent-10a-integrations-row.md` | done, merged (4b1bc2c) | 7e6d553 |
-| 10b | Editing the setup later: summary, live step 2, versions | `2026-10-31-network-agent-10b-edit-setup.md` | building: T1–T3 done (live step-2 edits with no restarts, the live button, the summary contents); T4 (summary page) on main and T5 (live-edit versions) in the golive worktree running | 47c396e |
+| 10b | Editing the setup later: summary, live step 2, versions | `2026-10-31-network-agent-10b-edit-setup.md` | done: 5 tasks (live step-2 edits with no restarts, the live button, the setup summary, its page behind Edit, a version per live edit) + a 5-fix pass after two final reviews (a way back and Discard on live step 2, the summary announces saves and links out of the wizard, the listener answers in force outside step 2, small history/placement fixes), re-review clean | c0dacf1 |
 | 11a | Network management: module + Tagging rules | `2026-10-31-network-agent-11a-network-management-tagging.md` | done, merged (6bc10fe) | e8562b5 |
 | 11b | Network management: Sites & topology | `2026-10-31-network-agent-11b-sites-topology.md` | done, merged (e849646) | e9841d6 |
 | 11c | Wizard change + Network management polish + saved-state checks | `2026-10-31-network-agent-11c-wizard-and-polish.md` | done, merged (7e14c15) | 060a0e4 |
@@ -155,3 +155,10 @@ To resume: pop the stash, finish the recover merge, and re-run the 08c re-review
 mid-way. Both are read-only, so the trees are clean. On resume: finish the two reviews, merge
 `network-agent-history-live` into main, then run 10b's phase-end review, one fix pass (the
 deferred list's "final fix pass" items), the full click-through and the PR.
+
+**2026-11-04 — all phases built.** main line `network-agent-deployment` at c0dacf1: 150 test files /
+3,513 tests, type check and build clean. The full journey was clicked through in Chrome with no console
+errors (setup → go live → new devices → rolling upgrade → fail and replace a machine → Integrations →
+Edit → setup summary → live edits → history). Known limits are listed in the PR description. Waiting
+for the user's review before pushing and opening the PR (not to be merged: merging updates the live
+mocks).
