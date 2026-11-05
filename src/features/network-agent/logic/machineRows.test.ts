@@ -56,6 +56,12 @@ function tickUpgrade(s: NetworkAgentState, count: number): NetworkAgentState {
   return now
 }
 
+// The names of the machines whose rows show devices that don't answer their polls.
+const timingOut = (s: NetworkAgentState): string[] =>
+  fleetMachineRows(s)
+    .filter(({ timeouts }) => timeouts !== null && timeouts > 0)
+    .map(({ name }) => name)
+
 // The figures of a row that has none: a machine that has stopped responding reports nothing.
 const NO_FIGURES = {
   load: null, cpu: null, memory: null, disk: null, networkIn: null, networkOut: null,
@@ -74,6 +80,7 @@ test('rows in join order', () => {
   // Every machine responds, on the version it came with.
   expect(rows.map(({ status }) => status)).toEqual(Array(23).fill('Online'))
   expect(rows.map(({ version }) => version)).toEqual(Array(23).fill('2.4.0'))
+  expect(rows.map(({ paused }) => paused)).toEqual(Array(23).fill(false))
   // An SNMP machine's share is its devices and the ranges they sit in, in address order; the loads
   // are the devices over the 1,030 one core takes.
   const snmp = rows.slice(0, 12)
@@ -88,7 +95,7 @@ test('the flow address holder', () => {
   // its network in is 0.1 kB/s for each record a second, and out is 15% of in.
   expect(rows[THIRTEEN]).toEqual({
     name: THIRTEEN, role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Online', version: '2.4.0',
-    share: '1,500 records a second', load: 75,
+    share: '1,500 records a second', paused: false, load: 75,
     cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', networkOut: '0.0 MB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
@@ -108,7 +115,7 @@ test('the failover row', () => {
   // load to be full, and its host is idle: only the system and the agent are on it.
   expect(byName(up())[FAILOVER]).toEqual({
     name: FAILOVER, role: 'Failover', status: 'Online', version: '2.4.0',
-    share: 'none; stands in for any machine', load: null,
+    share: 'none; stands in for any machine', paused: false, load: null,
     cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
@@ -120,7 +127,7 @@ test('an SNMP row has poll figures, a data row has none', () => {
   // memory, with 0.8 kB/s of network in for each device.
   expect(rows[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Online', version: '2.4.0',
-    share: '710 devices · 10.10.0.0/21', load: 69,
+    share: '710 devices · 10.10.0.0/21', paused: false, load: 69,
     cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '0.1 MB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
@@ -135,11 +142,7 @@ test('an SNMP row has poll figures, a data row has none', () => {
 test("the store that doesn't answer shows on the machine that polls it", () => {
   // -10 takes the 830 devices of 10.64.20.0/22, which hold the store 10.64.21.0/26. 6 of them don't
   // answer, so (830 - 6) / 830 is 99.3%, and the polls take 41 ms.
-  const failing = (s: NetworkAgentState): string[] =>
-    fleetMachineRows(s)
-      .filter(({ timeouts }) => timeouts !== null && timeouts > 0)
-      .map(({ name }) => name)
-  expect(failing(up())).toEqual([TEN])
+  expect(timingOut(up())).toEqual([TEN])
   expect(byName(up())[TEN]).toMatchObject({
     share: '830 devices · 10.64.20.0/22', successRate: '99.3%', timeouts: 6, responseMs: 41,
   })
@@ -169,7 +172,7 @@ test("a failed machine reads Offline with no figures, and the failover machine's
   const rows = byName(taken)
   expect(rows[TWO]).toEqual({
     name: TWO, role: 'Failover', status: 'Offline', version: '2.4.0',
-    share: 'none; stands in for any machine', ...NO_FIGURES,
+    share: 'none; stands in for any machine', paused: false, ...NO_FIGURES,
   })
   // -23 holds the slot now, with its share. Its container starts as the slot's, so it has no poll
   // figures until it is running.
@@ -195,7 +198,7 @@ test('a failed machine with no failover machine keeps its role, and its work wai
   const waiting = byName(failMachine(withoutFailover(), nameOf(5)))
   expect(waiting[nameOf(5)]).toEqual({
     name: nameOf(5), role: 'SNMP polling', status: 'Offline', version: '2.4.0',
-    share: '868 devices · 10.64.0.0/22', ...NO_FIGURES,
+    share: '868 devices · 10.64.0.0/22', paused: false, ...NO_FIGURES,
   })
   // Nobody else takes it up: the other machines keep their shares and loads.
   expect(waiting[nameOf(6)]).toMatchObject({ share: '852 devices · 10.64.4.0/22', load: 83 })
@@ -206,32 +209,60 @@ test('upgrading and standing in', () => {
   const all = upgradeAll(offerUpgrade(up()))
   expect(byName(all)[FAILOVER]).toMatchObject({
     status: 'Upgrading to 2.4.1', share: 'none; stands in for any machine', load: null,
+    paused: false,
   })
 
-  // Then -23, on the new version, stands in for -01 while it upgrades. -01's share keeps running:
-  // it still has its share, its load and its polls, and the other machines read Online.
+  // Then -23, on the new version, stands in for -01 while it upgrades, and the figures follow the
+  // work. -01's row shows its upgrade with nothing on its core: load 0, an idle host and no polls.
+  // Its work is not paused, though: -23 does it.
   const turn = byName(tickUpgrade(all, UPGRADE_TICKS))
-  expect(turn[ONE]).toMatchObject({
-    status: 'Upgrading to 2.4.1', version: '2.4.0', share: '710 devices · 10.10.0.0/21', load: 69,
-    successRate: '100.0%', timeouts: 0, responseMs: 18,
+  expect(turn[ONE]).toEqual({
+    name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
+    share: '710 devices · 10.10.0.0/21', paused: false, load: 0,
+    cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
+    successRate: null, timeouts: null, responseMs: null,
   })
-  expect(turn[FAILOVER]).toMatchObject({
-    role: 'Failover', status: `Standing in for ${ONE}`, version: '2.4.1',
+  // -23's row carries -01's share, load, host figures and polls, as -01's row did, and its share
+  // says whom it stands in for.
+  expect(turn[FAILOVER]).toEqual({
+    name: FAILOVER, role: 'Failover', status: `Standing in for ${ONE}`, version: '2.4.1',
+    share: `710 devices · 10.10.0.0/21; stands in for ${ONE}`, paused: false, load: 69,
+    cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '0.1 MB/s',
+    successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
   expect(turn[TWO].status).toBe('Online')
 
-  // It stands in for a machine of any role: -13 holds the flow address.
+  // The store's timeouts move with the work: -10 polls 10.64.21.0/26, and while -23 stands in for
+  // it the devices that don't answer are on -23's row, and on no other.
+  const store = byName(tickUpgrade(all, 10 * UPGRADE_TICKS))
+  expect(store[TEN]).toMatchObject({
+    status: 'Upgrading to 2.4.1', share: '830 devices · 10.64.20.0/22', load: 0,
+    successRate: null, timeouts: null, responseMs: null,
+  })
+  expect(store[FAILOVER]).toMatchObject({
+    share: `830 devices · 10.64.20.0/22; stands in for ${TEN}`, load: 81,
+    successRate: '99.3%', timeouts: 6, responseMs: 41,
+  })
+  expect(timingOut(tickUpgrade(all, 10 * UPGRADE_TICKS))).toEqual([FAILOVER])
+
+  // It stands in for a machine of any role: -13 holds the flow address, and -23 takes its records,
+  // with no polls, because flow has none.
   const flow = byName(tickUpgrade(all, 13 * UPGRADE_TICKS))
   expect(flow[THIRTEEN]).toMatchObject({
     role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Upgrading to 2.4.1',
-    share: '1,500 records a second', load: 75,
+    share: '1,500 records a second', paused: false, load: 0, cpu: 0, disk: 18,
   })
-  expect(flow[FAILOVER].status).toBe(`Standing in for ${THIRTEEN}`)
+  expect(flow[FAILOVER]).toMatchObject({
+    status: `Standing in for ${THIRTEEN}`, paused: false,
+    share: `1,500 records a second; stands in for ${THIRTEEN}`, load: 75,
+    cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', successRate: null, timeouts: null,
+  })
 
-  // When the roll is over every machine is online on the new version.
+  // When the roll is over every machine is online on the new version, and -23 is idle again.
   const end = fleetMachineRows(tickUpgrade(all, 23 * UPGRADE_TICKS))
   expect(end.map(({ status }) => status)).toEqual(Array(23).fill('Online'))
   expect(end.map(({ version }) => version)).toEqual(Array(23).fill('2.4.1'))
+  expect(end[22]).toMatchObject({ share: 'none; stands in for any machine', load: null, cpu: 0 })
 })
 
 test("without a failover machine the upgrading machine's work pauses", () => {
@@ -242,17 +273,19 @@ test("without a failover machine the upgrading machine's work pauses", () => {
   expect(all.upgrade.current).toBe(ONE)
   expect(byName(all)[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
-    share: PAUSED_FOR_UPGRADE, load: 0,
+    share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
     cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
-  expect(byName(all)[TWO]).toMatchObject({ status: 'Online', share: '710 devices · 10.10.8.0/21' })
+  expect(byName(all)[TWO]).toMatchObject({
+    status: 'Online', share: '710 devices · 10.10.8.0/21', paused: false,
+  })
 
   // A machine that holds the flow address pauses too, and keeps the address while it does.
   const flow = byName(tickUpgrade(all, 12 * UPGRADE_TICKS))[THIRTEEN]
   expect(flow).toMatchObject({
     role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Upgrading to 2.4.1',
-    share: PAUSED_FOR_UPGRADE, load: 0,
+    share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
   })
 })
 
@@ -316,8 +349,7 @@ test('the problem goes with the store, not with the number of the machine', () =
     share: '830 devices · 10.64.20.0/22', successRate: '99.3%', timeouts: 6, responseMs: 41,
   })
   expect(rows[TEN]).toMatchObject({ successRate: '100.0%', timeouts: 0, responseMs: 18 })
-  const failing = fleetMachineRows(fleet).filter(({ timeouts }) => (timeouts ?? 0) > 0)
-  expect(failing.map(({ name }) => name)).toEqual([nameOf(9)])
+  expect(timingOut(fleet)).toEqual([nameOf(9)])
 })
 
 test('either sign of a machine that has stopped responding is enough', () => {
@@ -329,7 +361,7 @@ test('either sign of a machine that has stopped responding is enough', () => {
   for (const state of [status, listed]) {
     expect(byName(state)[nameOf(5)]).toEqual({
       name: nameOf(5), role: 'SNMP polling', status: 'Offline', version: '2.4.0',
-      share: '868 devices · 10.64.0.0/22', ...NO_FIGURES,
+      share: '868 devices · 10.64.0.0/22', paused: false, ...NO_FIGURES,
     })
   }
 })
