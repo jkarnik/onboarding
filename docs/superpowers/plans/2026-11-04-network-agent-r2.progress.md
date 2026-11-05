@@ -128,3 +128,21 @@ merged disc worktree carries 08b Task 3. Plan 08a written and committed (6279376
 into main ahead of its phase-review fixes (ruled: step 6 and the Overview wait on it; no screen read
 it yet). Estimate given to the user: about 9–10 more hours (critical path: 08a's Overview tasks on
 main, then 08c, 09, 11 and the end steps).
+
+**Paused 2026-11-05 ~15:45 at the user's request.** Eight agents were stopped. To resume, send each
+stopped implementer "continue where you stopped" by its id (SendMessage keeps its context and its
+partial work in the tree); re-dispatch the two stopped reviewers fresh from their dispatch text in
+the ledgers. Trees with partial, uncommitted work:
+| Lane (worktree) | Task | Agent | Partial work |
+|---|---|---|---|
+| `onboarding-r2-poll` | 06a T2 polling defaults | a87a4149ad7f8f343 | 8 modified, 4 new |
+| `onboarding-r2-orch` | 07a T7 live figures | aa6fe205d41f4102f | 9 modified |
+| `onboarding-r2-golive` | 07b T4 step 6 rebuilt | a76e959ecc8366467 | 5 modified |
+| `onboarding-r2-nm` (`-fleet`) | 08a T1 fix round (version on takeover, joiner takes waiting work) | a7eaf1093848af9b2 | 2 modified |
+| `onboarding-r2-notes` (`-setups`) | 09 T3 machine names and tokens (about to run the suite and commit) | a152c97d069222809 | 9 modified |
+| `onboarding-r2-steps23` | 04 T5b 07a's tests apply step 2 edits | a67d985876f49bddc | none yet (also fix the `complementary` card lookups the merge broke) |
+Stopped reviews (re-dispatch): 04 T5 (review-659570c..baff658.diff), 05 T4 (review-f73c49a..82d3065.diff).
+Done just before the pause: 03 T8 merged (main fcc3bf4: 170 files / 4,100 tests); 08b T3 complete
+(754b1e8); 09 T4 complete (be33cfa); 08a T3 complete (d5e0423); 06a T1 reviewed ✅ (carries below).
+Merges waiting: `-fleet-t3` → `-fleet` (after 08a T1's fix), `-setups-t4` → `-setups` (after 09 T3),
+`-disc2` → main (after the exclude lane merges, since it carries 05 T1–T2).
