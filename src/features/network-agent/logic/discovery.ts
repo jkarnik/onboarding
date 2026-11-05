@@ -180,7 +180,7 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
 // The devices the discovery over this snapshot finds once it is done, in the order it finds them: the
 // inventory devices inside its ranges and outside its never-scan list. They are fixed from the moment
 // the discovery starts, where foundDevices lists only the first so many of them as it goes, and they
-// hold none of the devices of a scheduled discovery that the customer decided about.
+// hold none of the devices of a scheduled discovery that the customer added.
 export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Readonly<Device>> {
   return scopeOf(snapshot).devices
 }

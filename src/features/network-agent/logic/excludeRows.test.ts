@@ -342,7 +342,7 @@ test('ignoring a new device excludes it: step 4 lists it as Excluded by you', ()
   expect(excludeCounts(s)).toEqual({ found: 10216, monitored: 9870, excluded: 346 })
 })
 
-test('an ignored device included in step 4 is monitored and stays out of the review list', () => {
+test("an ignored device included in step 4 is monitored and stays out of the review list: step 4's row says Monitored", () => {
   const ignored = ignoreScheduled(eventFound(), LINKWAVE_IDS)
   const s = includeDevice(ignored, LINKWAVE_A)
 

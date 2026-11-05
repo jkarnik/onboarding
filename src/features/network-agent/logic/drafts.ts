@@ -54,7 +54,8 @@ function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
 // ignored in the review list and has not included again. An ignored device is found, excluded by the
 // customer, and while that stands it gives its model no card on step 5 and no pull request for the Demo
 // to merge. Included again in step 4 it counts like any device found. A device a rule excludes, or the
-// customer excluded in step 4 without ignoring it, still counts.
+// customer excluded in step 4 without ignoring it, still counts. An ignore, then Include in step 4, then
+// an exclusion by hand reads as a standing ignore, because the state cannot tell them apart.
 export function foundForTypes(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const { decisions } = s.scheduled
   return foundDevices(s).filter(
