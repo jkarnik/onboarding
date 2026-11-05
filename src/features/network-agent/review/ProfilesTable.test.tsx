@@ -1,0 +1,601 @@
+import { beforeEach, expect, test } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation } from 'react-router-dom'
+import type { Location } from 'react-router-dom'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import { getState, updateState } from '../data/networkAgentStore'
+import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { connectAgentNow } from '../logic/install'
+import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { collectorPlan } from '../logic/plan'
+import { setDefault, setOverride } from '../logic/polling'
+import { saveCustomizedProfile } from '../logic/profileEditor'
+import { profileRows } from '../logic/profiles'
+import { startSetup } from '../logic/setup'
+import { advance } from '../logic/simulation'
+import { customizedOf } from '../logic/testStates'
+import { PollingDefaults } from './PollingDefaults'
+import { ProfilesTable } from './ProfilesTable'
+
+beforeEach(() => localStorage.clear())
+
+const RUCKUS = 'ruckus-icx'
+const POLY = 'poly-vvx'
+const RUCKUS_NAME = 'Ruckus ICX switches'
+const RUCKUS_LOCAL = 'Ruckus ICX switches (Acme)'
+const POLY_NAME = 'Poly VVX phones'
+const LTE_NAME = 'Northlink LTE-200'
+const REVIEW = '/network-agent/setup/review'
+const PROFILES = '/network-agent/profiles'
+
+// The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
+// this many, every model discovery found is monitoring with its draft, and the draft's pull request
+// is open.
+const ALL_MONITORING = 9
+
+// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
+// are found, and with them the 31 profiles in use (the cameras' is not one: the sample's rules exclude
+// every camera). Then `ticks` ticks of the ticker. With none, the three drafts have not started, and
+// their rows say they are being drafted. After ALL_MONITORING each row says it is proposed to the
+// library and has Edit.
+function discovered(ticks = 0) {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  for (let i = 0; i < ticks; i++) updateState(advance)
+}
+
+// A new scan of only these targets, run to the end, in place of the one before.
+function scanOnly(targets: string) {
+  updateState((s) => setTargetsText(s, targets))
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+}
+
+// Where the router has taken the customer: the address with its query.
+function Where() {
+  const { pathname, search } = useLocation()
+  return <p data-testid="where">{`${pathname}${search}`}</p>
+}
+
+// What the router keeps with the address: the state of the history entry the customer is on, as text.
+function Carried() {
+  const { state } = useLocation()
+  return <p data-testid="carried">{JSON.stringify(state)}</p>
+}
+
+const where = () => screen.getByTestId('where').textContent
+const carried = () => screen.getByTestId('carried').textContent
+// Where the editor was asked to send the customer back to, as the address says it.
+const backOf = () => new URLSearchParams(where()?.split('?')[1]).get('back')
+
+// The table, as a page that sends the editor back to `backTo` shows it. The notes are off: the tests
+// that are not about them would otherwise find their cards, which are long text that a query could
+// match.
+function renderTable(backTo = REVIEW, entry: string | Partial<Location> = REVIEW) {
+  setNotesOn(false)
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <ProfilesTable backTo={backTo} />
+      <Where />
+      <Carried />
+    </MemoryRouter>,
+  )
+}
+
+const profilesTable = () => screen.getByRole('table', { name: 'Profiles' })
+
+// The rows of the table's body: its first row group holds the header.
+function bodyRows() {
+  const [, body] = within(profilesTable()).getAllByRole('rowgroup')
+  return within(body).getAllByRole('row')
+}
+
+// The cells of a row: Profile, Type, Devices, Metrics, Ping, SNMP and the actions.
+const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell')
+
+// The name a row gives its profile, which is the first line of its first cell.
+const nameOf = (row: HTMLElement) => cellsOf(row)[0].firstElementChild?.textContent
+
+// The row of one profile, found by its name.
+function rowOf(name: string): HTMLElement {
+  const row = bodyRows().find((r) => nameOf(r) === name)
+  if (row === undefined) throw new Error(`The table has no row for ${name}`)
+  return row
+}
+
+// A row's lists, named for its profile so that they stay apart from the defaults' own.
+const pingOf = (name: string) => within(rowOf(name)).getByRole('combobox', { name: `Ping for ${name}` })
+const snmpOf = (name: string) => within(rowOf(name)).getByRole('combobox', { name: `SNMP for ${name}` })
+
+// The words on the options of a list, top to bottom.
+const wordsOf = (list: HTMLElement) =>
+  within(list).getAllByRole('option').map((option) => option.textContent)
+
+// The buttons of a row, as the words on them.
+const actionsOf = (name: string) =>
+  within(cellsOf(rowOf(name))[6]).queryAllByRole('button').map((button) => button.textContent)
+
+// The lists of a row say what the logic says the row's Ping and SNMP cells say (profiles.ts): the same
+// words, so what the table shows and what the logic reports can't drift apart.
+function expectListsToSayWhatTheRowSays(name: string, profileId: string) {
+  const row = profileRows(getState()).find((r) => r.id === profileId)
+  expect(row).toBeDefined()
+  expect(pingOf(name)).toHaveDisplayValue(row!.ping)
+  expect(snmpOf(name)).toHaveDisplayValue(row!.snmp)
+}
+
+test('lists the profiles in use with type, devices and metrics', () => {
+  discovered()
+  renderTable()
+
+  // A column for each thing the table says about a profile, and a last one for what can be done.
+  const headers = within(profilesTable()).getAllByRole('columnheader')
+  expect(headers.map((header) => header.textContent)).toEqual([
+    'Profile', 'Type', 'Devices', 'Metrics', 'Ping', 'SNMP', '',
+  ])
+  expect(headers[6]).toHaveAccessibleName('Actions')
+
+  // The three drafts are Local profiles, so they come first. The Standard profiles follow, the one used
+  // by the most devices first.
+  const rows = bodyRows()
+  expect(rows).toHaveLength(31)
+  expect(rows.slice(0, 5).map(nameOf)).toEqual([
+    'RUCKUS ICX 8200-48PF', LTE_NAME, 'Voltrix PDU-24', POLY_NAME, 'Ruckus R-series access points',
+  ])
+  expect(rows.slice(0, 5).map((row) => cellsOf(row)[1].textContent)).toEqual([
+    'Local', 'Local', 'Local', 'Standard', 'Standard',
+  ])
+  expect(cellsOf(rows[3])[2]).toHaveTextContent(/^5,030 devices$/)
+
+  // A Standard row: the name with nothing under it, the type in a pill, the devices and the metrics it
+  // ships with, Default for Ping and SNMP, and Customize to open it in the editor.
+  const [profile, type, devices, metrics, ping, snmp, actions] = cellsOf(rowOf(RUCKUS_NAME))
+  expect(profile).toHaveTextContent(/^Ruckus ICX switches$/)
+  expect(type).toHaveTextContent(/^Standard$/)
+  expect(within(type).getByText('Standard').style.borderRadius).toBe('999px')
+  expect(devices).toHaveTextContent(/^192 devices$/)
+  expect(metrics).toHaveTextContent(/^110$/)
+  expect(within(ping).getByRole('combobox')).toHaveDisplayValue('Default')
+  expect(within(snmp).getByRole('combobox')).toHaveDisplayValue('Default')
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Customize'])
+})
+
+test('a Standard profile used by one device says "1 device"', () => {
+  // No profile has a single device in the full scan, so the scan is of one address: the Ruckus ICX
+  // switch at 10.64.0.10.
+  discovered()
+  scanOnly('10.64.0.10')
+  renderTable()
+
+  expect(bodyRows()).toHaveLength(1)
+  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^1 device$/)
+})
+
+test('a draft still being drafted is a Local row with its devices and lists, and nothing to open', () => {
+  discovered()
+  renderTable()
+
+  // Being drafted, a draft already has the devices that will use it, and Ping and SNMP can be set for
+  // it. There is nothing to open yet.
+  const [profile, type, devices, , ping, snmp, actions] = cellsOf(rowOf(LTE_NAME))
+  expect(profile.textContent).toBe(`${LTE_NAME}being drafted from an SNMP walk`)
+  expect(within(profile).getByText('being drafted from an SNMP walk').style.color).toBe('var(--muted)')
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(devices).toHaveTextContent(/^30 devices$/)
+  expect(within(ping).getByRole('combobox')).toBeEnabled()
+  expect(within(snmp).getByRole('combobox')).toBeEnabled()
+  expect(within(actions).queryAllByRole('button')).toHaveLength(0)
+})
+
+test('a draft that is in use says it is proposed to the library, and has Edit', () => {
+  discovered(ALL_MONITORING)
+  renderTable()
+
+  expect(cellsOf(rowOf(LTE_NAME))[0].textContent)
+    .toBe(`${LTE_NAME}drafted for you from an SNMP walk · proposed to New Relic's library`)
+  expect(actionsOf(LTE_NAME)).toEqual(['Edit'])
+  // Only the profiles the editor opens have a button: the Ruckus ICX switches and the three drafts.
+  const buttons = bodyRows().flatMap((row) => within(row).queryAllByRole('button').map((b) => b.textContent))
+  expect(buttons.sort()).toEqual(['Customize', 'Edit', 'Edit', 'Edit'])
+})
+
+test('an override changes the row and re-sizes the plan', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const before = collectorPlan(getState())
+  renderTable()
+
+  // Poly VVX phones are the busiest profile, 5,030 devices, and polled every minute like the rest.
+  expect(snmpOf(POLY_NAME)).toHaveDisplayValue('Default')
+  const shipped = cellsOf(rowOf(POLY_NAME))[3].textContent
+  await user.selectOptions(snmpOf(POLY_NAME), 'Every 2 min')
+
+  // The cell says so, and what is saved is the profile's own override, in seconds.
+  expect(snmpOf(POLY_NAME)).toHaveDisplayValue('Every 2 min')
+  expect(getState().polling.overrides).toEqual({ [POLY]: { snmp: 120 } })
+  expectListsToSayWhatTheRowSays(POLY_NAME, POLY)
+
+  // The plan is sized again from it. The same devices, but half the load of 5,030 of them is gone, so a
+  // collector takes more of them.
+  const after = collectorPlan(getState())
+  expect(after).not.toBe(before)
+  expect(after.devices).toBe(before.devices)
+  expect(after.load).toBe(before.load - 5030 / 2)
+  expect(after.capacity).toBeGreaterThan(before.capacity)
+
+  // It is a setting of the row and not a change to the profile: Poly VVX phones are Standard still,
+  // with the metrics they ship with, and nothing else moved.
+  const [, type, , metrics, , , actions] = cellsOf(rowOf(POLY_NAME))
+  expect(type).toHaveTextContent(/^Standard$/)
+  expect(metrics.textContent).toBe(shipped)
+  expect(within(actions).queryAllByRole('button')).toHaveLength(0)
+  expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
+  expect(pingOf(POLY_NAME)).toHaveDisplayValue('Default')
+
+  // Back to Default: the override is taken out and the plan is what it was.
+  await user.selectOptions(snmpOf(POLY_NAME), 'Default')
+  expect(getState().polling.overrides).toEqual({})
+  expect(collectorPlan(getState()).load).toBe(before.load)
+})
+
+test("sets a row's Ping from the table, and Default gives it back", async () => {
+  const user = userEvent.setup()
+  discovered()
+  renderTable()
+
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Every 30 s')
+  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Every 30 s')
+  expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { ping: 30 } })
+
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Off')
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { ping: 'off' } })
+  expectListsToSayWhatTheRowSays(RUCKUS_NAME, RUCKUS)
+
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Default')
+  expect(getState().polling.overrides).toEqual({})
+})
+
+test('SNMP off reads Off · Ping only', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const before = collectorPlan(getState())
+  renderTable()
+
+  // The lists: Default, the intervals of the kind, and Off, which for SNMP says that the devices are
+  // only pinged. Ping goes down to every 10 s, which SNMP does not.
+  expect(wordsOf(snmpOf(RUCKUS_NAME))).toEqual([
+    'Default', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min', 'Off · Ping only',
+  ])
+  expect(wordsOf(pingOf(RUCKUS_NAME))).toEqual([
+    'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min', 'Off',
+  ])
+
+  await user.selectOptions(snmpOf(RUCKUS_NAME), 'Off · Ping only')
+
+  expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Off · Ping only')
+  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 'off' } })
+  expectListsToSayWhatTheRowSays(RUCKUS_NAME, RUCKUS)
+  // The profile's devices are pinged now and not polled, so they load the plan less.
+  expect(collectorPlan(getState()).load).toBeLessThan(before.load)
+})
+
+// The names Ping, SNMP, Ping interval and SNMP interval are the defaults' own. The lists on the rows
+// are named for their profiles, so a page with the defaults and the table has each of the four once.
+test("the rows' lists are named for their profiles, apart from the defaults' own", () => {
+  discovered()
+  setNotesOn(false)
+  render(
+    <MemoryRouter>
+      <PollingDefaults />
+      <ProfilesTable backTo={REVIEW} />
+    </MemoryRouter>,
+  )
+
+  expect(screen.getByLabelText('Ping')).toBe(screen.getByRole('checkbox', { name: 'Ping' }))
+  expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
+  expect(screen.getByLabelText('Ping interval')).toBe(screen.getByRole('combobox', { name: 'Ping interval' }))
+  expect(screen.getByLabelText('SNMP interval')).toBe(screen.getByRole('combobox', { name: 'SNMP interval' }))
+
+  // Each of the 31 rows has a list for each kind, with its profile's name.
+  expect(screen.getAllByRole('combobox', { name: /^Ping for / })).toHaveLength(31)
+  expect(screen.getAllByRole('combobox', { name: /^SNMP for / })).toHaveLength(31)
+  expect(pingOf(POLY_NAME)).toBe(screen.getByLabelText(`Ping for ${POLY_NAME}`))
+})
+
+test('a customized profile shows its Local row and the greyed base row', () => {
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderTable()
+
+  // The Local profile has the devices and the metrics the customer saved, the ones they added counted
+  // apart under the total, and it can be edited and reset.
+  const local = rowOf(RUCKUS_LOCAL)
+  const [profile, type, devices, metrics, ping, snmp] = cellsOf(local)
+  expect(profile.textContent).toBe(`${RUCKUS_LOCAL}extends ${RUCKUS_NAME} · +4 metrics`)
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(devices).toHaveTextContent(/^192 devices$/)
+  expect(metrics.textContent).toBe('114+4 added')
+  expect(within(metrics).getByText('+4 added').style.color).toBe('var(--muted)')
+  expect(within(ping).getByRole('combobox')).toBeEnabled()
+  expect(within(snmp).getByRole('combobox')).toBeEnabled()
+  expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
+
+  // The standard profile is the row under it, greyed: no devices, and nothing to set or press.
+  const greyed = rowOf(RUCKUS_NAME)
+  expect(local.nextElementSibling).toBe(greyed)
+  const [greyProfile, greyType, greyDevices, greyMetrics, greyPing, greySnmp, greyActions] = cellsOf(greyed)
+  expect(greyProfile.textContent).toBe(`${RUCKUS_NAME}customized as ${RUCKUS_LOCAL}`)
+  expect(greyType).toHaveTextContent(/^Standard$/)
+  expect(greyDevices).toHaveTextContent(/^0 devices$/)
+  expect(greyMetrics).toHaveTextContent(/^110$/)
+  expect(within(greyPing).queryByRole('combobox')).not.toBeInTheDocument()
+  expect(within(greySnmp).queryByRole('combobox')).not.toBeInTheDocument()
+  expect(within(greyActions).queryAllByRole('button')).toHaveLength(0)
+  expect(greyed.style.opacity).toBe('0.55')
+  expect(greyed.style.color).toBe('var(--muted)')
+  expect(local.style.opacity).toBe('')
+  expect(bodyRows()).toHaveLength(32)
+})
+
+// The Local row keeps the profile's id and the greyed row has one of its own, so what a row does it
+// does for its own profile: the buttons of the Local row are described by its name, and not by the
+// greyed row's, and the lists save to the profile the Local row stands for.
+test("each row's controls are its own, as the Local row and the greyed one are neighbours", async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderTable()
+
+  const edit = within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Edit' })
+  expect(edit).toHaveAccessibleDescription(RUCKUS_LOCAL)
+  expect(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+    .toHaveAccessibleDescription(RUCKUS_LOCAL)
+  expect(screen.queryByRole('combobox', { name: `SNMP for ${RUCKUS_NAME}` })).not.toBeInTheDocument()
+
+  await user.selectOptions(snmpOf(RUCKUS_LOCAL), 'Every 2 min')
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 120 } })
+  expect(snmpOf(RUCKUS_LOCAL)).toHaveDisplayValue('Every 2 min')
+})
+
+test('Reset to standard moves the devices back', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => setOverride(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120))
+  renderTable()
+
+  // The dialog asks first. Cancel leaves the profile as it was.
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches (Acme)?' })
+  expect(within(dialog).getByText('Your changes are removed from your account.')).toBeInTheDocument()
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(getState().profiles.customized[RUCKUS]).toBeDefined()
+  expect(bodyRows()).toHaveLength(32)
+
+  // Reset removes the copy from the account: the Local row and the greyed one go, and the Standard
+  // profile has its devices and the metrics it ships with again.
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(getState().profiles.customized).toEqual({})
+  expect(bodyRows()).toHaveLength(31)
+  expect(screen.queryByText(RUCKUS_LOCAL)).not.toBeInTheDocument()
+  const [profile, type, devices, metrics] = cellsOf(rowOf(RUCKUS_NAME))
+  expect(profile).toHaveTextContent(/^Ruckus ICX switches$/)
+  expect(type).toHaveTextContent(/^Standard$/)
+  expect(devices).toHaveTextContent(/^192 devices$/)
+  expect(metrics).toHaveTextContent(/^110$/)
+  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize'])
+
+  // The interval set for the profile is a setting of its row and not a part of the copy: it stays.
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 120 } })
+  expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Every 2 min')
+})
+
+test('an option that would leave a row with nothing on is not offered', async () => {
+  const user = userEvent.setup()
+  discovered()
+  renderTable()
+
+  // With Ping off for a profile, SNMP can't be turned off for it as well: that option is left out of
+  // its list, and only its list.
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Off')
+  expect(wordsOf(snmpOf(RUCKUS_NAME))).toEqual([
+    'Default', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
+  ])
+  expect(wordsOf(snmpOf(POLY_NAME))).toContain('Off · Ping only')
+  // Ping's own list still has the Off that is picked.
+  expect(wordsOf(pingOf(RUCKUS_NAME))).toContain('Off')
+  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Off')
+
+  // The other way round: with SNMP off for a profile, its Ping can't be turned off.
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Default')
+  await user.selectOptions(snmpOf(RUCKUS_NAME), 'Off · Ping only')
+  expect(wordsOf(pingOf(RUCKUS_NAME))).toEqual([
+    'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
+  ])
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 'off' } })
+})
+
+test('a choice a row has stays in its list, though a default has since made it one that could not be set', () => {
+  discovered()
+  // Ruckus has Ping off by its own override, and then the default SNMP goes off, which the defaults
+  // allow because the default Ping is on. The profile is pinged at the default interval so it is not
+  // left unmonitored, and its row still says what the customer set.
+  updateState((s) => setOverride(s, RUCKUS, 'ping', 'off'))
+  updateState((s) => setDefault(s, 'snmp', { on: false, seconds: 60 }))
+  renderTable()
+
+  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Off')
+  // The Off that is picked stays in its list, or the list would show another choice than the one set.
+  expect(wordsOf(pingOf(RUCKUS_NAME))).toEqual([
+    'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min', 'Off',
+  ])
+  // A profile that follows the defaults has SNMP off already, so its Ping can't be turned off as well.
+  // Its SNMP can be set to Off, which leaves its Ping on.
+  expect(wordsOf(pingOf(POLY_NAME))).not.toContain('Off')
+  expect(wordsOf(snmpOf(POLY_NAME))).toContain('Off · Ping only')
+})
+
+// The table inside the notes layout that numbers its pins, with the notes on. jsdom does no layout,
+// and the layout counts a width it cannot measure as wide, so the cards are listed in its rail. The
+// pins are found by their names ("Note 1") and the cards by their labels ("Note 1: Drafted profiles").
+function renderNoted() {
+  setNotesOn(true)
+  return render(
+    <MemoryRouter>
+      <NotesLayout><ProfilesTable backTo={REVIEW} /></NotesLayout>
+    </MemoryRouter>,
+  )
+}
+
+const pin = (n: number) => screen.getByRole('img', { name: `Note ${n}` })
+const cardNames = () =>
+  screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+
+// A note can't go inside a cell: on a narrow page its card would go under the pin, in the cell. So
+// the note on Customize and Edit is round the table and the one on drafts is on the line above it.
+test('pins the customize and drafts notes', () => {
+  discovered()
+  renderNoted()
+
+  // The line above the table comes first in the page, then the table.
+  expect(cardNames()).toEqual([
+    'Note 1: Drafted profiles',
+    'Note 2: Customize and Local profiles',
+  ])
+
+  // The drafts note is on the line above the table, with its pin right after the words.
+  const line = screen.getByText('Every profile in use').parentElement!
+  expect(line).toContainElement(pin(1))
+  expect(line).not.toContainElement(profilesTable())
+  expect(line.compareDocumentPosition(profilesTable()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  // The customize note is round the whole table, whose rows it describes.
+  const box = profilesTable().parentElement!.parentElement!
+  expect(box).toContainElement(pin(2))
+  expect(box).toContainElement(screen.getAllByRole('button', { name: 'Customize' })[0])
+  expect(box).not.toContainElement(pin(1))
+
+  // Neither pin is in a cell.
+  expect(pin(1).closest('td, th')).toBeNull()
+  expect(pin(2).closest('td, th')).toBeNull()
+})
+
+test('has no note on drafts when no profile in use is one', () => {
+  discovered()
+  scanOnly('10.64.0.10')
+  renderNoted()
+
+  expect(cardNames()).toEqual(['Note 1: Customize and Local profiles'])
+  expect(screen.queryByRole('img', { name: 'Note 2' })).not.toBeInTheDocument()
+})
+
+test('with the notes off the table has no pin and no card', () => {
+  discovered()
+  renderNoted()
+  expect(cardNames()).toHaveLength(2)
+
+  // Turned off, they go; the table is the same.
+  act(() => setNotesOn(false))
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(0)
+  expect(cardNames()).toEqual([])
+  expect(bodyRows()).toHaveLength(31)
+})
+
+// The two pages the table is on: step 5, and the Profiles page. The editor is told to lead back to
+// the page the table is on, as it was given.
+test.each([REVIEW, PROFILES])('Customize opens the editor, and Back leads to the page it was opened from: %s', async (page) => {
+  const user = userEvent.setup()
+  discovered()
+  renderTable(page, page)
+
+  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Customize' }))
+
+  expect(where()).toMatch(/^\/network-agent\/profiles\/ruckus-icx\/edit\?back=/)
+  expect(backOf()).toBe(page)
+})
+
+test('Edit on a draft opens it in the editor', async () => {
+  const user = userEvent.setup()
+  discovered(ALL_MONITORING)
+  renderTable()
+
+  await user.click(within(rowOf(LTE_NAME)).getByRole('button', { name: 'Edit' }))
+
+  expect(where()).toMatch(/^\/network-agent\/profiles\/northlink-lte-200\/edit\?back=/)
+  expect(backOf()).toBe(REVIEW)
+})
+
+test('Edit on a Local row opens the profile by its own id, not the greyed row\'s', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderTable()
+
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Edit' }))
+
+  expect(where()).toMatch(/^\/network-agent\/profiles\/ruckus-icx\/edit\?back=/)
+})
+
+const SAVED = { pathname: REVIEW, state: { notice: 'Saved to your account' } }
+
+test('shows the notice the editor sent back once, above the table', async () => {
+  const user = userEvent.setup()
+  discovered()
+  renderTable(REVIEW, SAVED)
+
+  // It shows over the table, and the history entry no longer holds it, so a reload, or Back to the
+  // entry, would not bring it back. The address is as it was.
+  const notice = screen.getByRole('status')
+  expect(notice).toHaveTextContent(/^Saved to your account$/)
+  expect(notice.style.color).toBe('var(--green)')
+  expect(notice.compareDocumentPosition(profilesTable()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(carried()).toBe('null')
+  expect(where()).toBe(REVIEW)
+
+  // Changing an interval is the customer moving on: the notice is gone.
+  await user.selectOptions(snmpOf(RUCKUS_NAME), 'Every 2 min')
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('the notice goes when a reset is confirmed, and stays when it is cancelled', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderTable(REVIEW, SAVED)
+
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('status')).toBeInTheDocument()
+
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('has no notice unless the router carries one as text', () => {
+  discovered()
+  const { unmount } = renderTable()
+  expect(profilesTable()).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  unmount()
+
+  renderTable(PROFILES, { pathname: PROFILES, state: { notice: 42 } })
+  expect(profilesTable()).toBeInTheDocument()
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+})
+
+test('says so when no profile is in use yet', () => {
+  renderTable()
+
+  expect(screen.getByText('No profiles in use yet.')).toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Profiles' })).not.toBeInTheDocument()
+})

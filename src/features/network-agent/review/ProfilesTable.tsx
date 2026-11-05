@@ -1,0 +1,355 @@
+import { useState } from 'react'
+import type { CSSProperties } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Noted } from '../../../components/notes/Noted'
+import { Button } from '../../../components/ui/Button'
+import { Modal } from '../../../components/ui/Modal'
+import { Select } from '../../../components/ui/Select'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import {
+  PING_CHOICES, SNMP_CHOICES, intervalWords, overrideOf, pollingProblem, setOverride,
+} from '../logic/polling'
+import { profileRows, resetProfile } from '../logic/profiles'
+import type { ProfileRow } from '../logic/profiles'
+import { countOf } from '../logic/targets'
+import { SETUP_NOTES } from '../notes/setupNotes'
+import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
+import type { NetworkAgentState, PollKind } from '../types'
+import { useRoutedNotice } from './useRoutedNotice'
+
+// The table of the profiles in use, on step 5 and on the Profiles page: for each profile whether it is
+// Standard or Local, the devices that use it, the metrics it collects (the ones the customer added
+// counted under the total), how it is pinged and how it is polled with SNMP, and what can be done with
+// it. Ping and SNMP each have a list on the row: Default, an interval, or Off, which for SNMP says that
+// the profile's devices are only pinged. What a list sets is an override of the setup's defaults, and
+// every device of the profile follows it. It is a setting of the row and does not make a profile Local.
+// A choice that would leave the profile with neither on is not in the list (pollingProblem), and
+// changing one re-sizes the plan in step 6. Customize (Edit for a Local profile) opens the profile in
+// the editor, a page of its own that leads back to `backTo`. A draft still being drafted has nothing to
+// open yet. A standard profile the customer customized stays in the table, greyed, below the Local
+// profile that has its devices now, with nothing to set or press. Reset to standard gives that Local
+// profile back to the standard one, after they confirm it in a dialog.
+// Which rows there are and what each says is worked out by the logic from the saved demo, and the
+// overrides and the reset are saved there too. Only the profile being asked about in the dialog
+// belongs to the screen. A row is known by its own id: a Local profile made by customizing has the id
+// of the profile, and the greyed row of the standard profile it extends has another.
+//
+// The editor sends the customer back here with a notice in the router's state ("Saved to your
+// account"). useRoutedNotice gives the notice to the table, and takes it out of the history entry at
+// once, so it shows once: a reload, or Back and Forward to the entry, do not bring it back. It shows
+// over the table until the customer changes a list or confirms a reset.
+//
+// Two notes are pinned here. A note can't go inside a cell: on a narrow page its card would go under
+// the pin, in the cell. So the one on Customize, Edit and Reset to standard is round the whole table,
+// and the one on drafted profiles is on the line above it, while the table has a draft.
+
+const NOTHING = 'No profiles in use yet.'
+
+// The line above the table, and what it says: the spec's own name for what the table lists.
+const CAPTION_WORDS = 'Every profile in use'
+
+// The widths are fixed, so the columns stay where they are however long the rows turn out to be, and
+// with the last column's they add up to 100%. A cell keeps 20px of its width for padding. In a table
+// 1,000px wide, Profile has about 220px for text, enough for the longest name of a profile, and Devices
+// about 100px, enough for "5,030 devices". What still does not fit ends in dots, and the line under a
+// name wraps. Ping and SNMP hold a list each, wide enough for "Every 30 s" and for "Off · Ping only".
+// The last column holds the buttons. It has room for any one of them, and a row that has two puts one
+// under the other.
+const COLUMNS = [
+  { name: 'Profile', width: '24%' },
+  { name: 'Type', width: '9%' },
+  { name: 'Devices', width: '12%' },
+  { name: 'Metrics', width: '8%' },
+  { name: 'Ping', width: '12%' },
+  { name: 'SNMP', width: '15%' },
+]
+const ACTIONS_WIDTH = '20%'
+
+// A table narrower than this scrolls sideways, rather than squeezing every cell into dots.
+const TABLE_MIN_WIDTH = 1000
+
+const TABLE = tableStyle(TABLE_MIN_WIDTH)
+
+// A line of text in a cell is one line. What does not fit ends in an ellipsis; the title of the line
+// has all of it.
+const LINE: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+
+// The line under a profile's name, which says where a Local profile comes from, and the metrics the
+// customer added under the total. It is quieter, and it wraps, as the longest of them is longer than
+// the column.
+const DETAIL: CSSProperties = { color: 'var(--muted)', fontSize: 12 }
+
+// A greyed row is a standard profile the customer customized: it is kept in the table, faded, with
+// nothing to set or press.
+const GREYED_ROW: CSSProperties = { opacity: 0.55, color: 'var(--muted)' }
+
+// The type of a profile, in a pill that stays quiet: an outline in the grey of a label.
+const PILL: CSSProperties = {
+  display: 'inline-block', padding: '1px 8px', borderRadius: 999, fontSize: 12,
+  color: 'var(--muted)', border: '1px solid var(--border)',
+}
+
+const BUTTONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 }
+
+const NOTICE: CSSProperties = { margin: '0 0 12px', color: 'var(--green)' }
+
+// The line above the table. The space under it is its own margin, outside the box a note puts round
+// the words, so the card of the note, when it shows under them, is close to the line.
+const CAPTION: CSSProperties = { margin: '0 0 8px', color: 'var(--muted)', fontSize: 13 }
+
+// The words on the button that opens a profile in the editor: Customize on a Standard profile, Edit on a
+// Local one. Built as a record keyed by the type, so a kind added to the type and left out here fails
+// to compile.
+const ACTION_LABELS: Record<NonNullable<ProfileRow['action']>, string> = {
+  customize: 'Customize',
+  edit: 'Edit',
+}
+
+// The words on the button that gives a Local profile made by customizing back to the standard one.
+const RESET_LABEL = 'Reset to standard'
+
+// The words of the Type column.
+const TYPE_LABELS: Record<ProfileRow['type'], string> = { standard: 'Standard', local: 'Local' }
+
+// What the lists of a row are made of, for each kind: the intervals to pick from, and the words of Off.
+// SNMP off is Ping only: the profile's devices are pinged and no longer polled. Records keyed by the
+// kind, so a kind added to the type and left out here fails to compile.
+const KIND_NAMES: Record<PollKind, string> = { ping: 'Ping', snmp: 'SNMP' }
+const INTERVALS: Record<PollKind, readonly number[]> = { ping: PING_CHOICES, snmp: SNMP_CHOICES }
+const OFF_WORDS: Record<PollKind, string> = { ping: 'Off', snmp: 'Off · Ping only' }
+
+// What a list can be set to: back to the default, off, or every so many seconds.
+type Choice = 'default' | 'off' | number
+
+// The options a kind's list can have, top to bottom: Default, the intervals of the kind, shortest first,
+// and Off. The value of an option is `default`, `off` or the number of seconds.
+function optionsFor(kind: PollKind): { value: string; label: string }[] {
+  return [
+    { value: 'default', label: 'Default' },
+    ...INTERVALS[kind].map((seconds) => ({
+      value: String(seconds), label: `Every ${intervalWords(seconds)}`,
+    })),
+    { value: 'off', label: OFF_WORDS[kind] },
+  ]
+}
+
+const OPTIONS: Record<PollKind, { value: string; label: string }[]> = {
+  ping: optionsFor('ping'),
+  snmp: optionsFor('snmp'),
+}
+
+// What the value of an option stands for, or null for a value that is none. Which seconds are choices
+// of a kind is for setOverride to say.
+function choiceOf(value: string): Choice | null {
+  if (value === 'default' || value === 'off') return value
+  return /^\d+$/.test(value) ? Number(value) : null
+}
+
+// The option a profile's list shows: the one for its override, or Default when it has none.
+const selectedValue = (set: 'off' | number | undefined): string => (set === undefined ? 'default' : String(set))
+
+// The options a row's list offers: all of them but the ones pollingProblem refuses, which would leave
+// the profile with neither Ping nor SNMP. The option the row has stays, whatever the defaults have
+// become since, or the list would show another choice than the one that is set.
+function offeredFor(s: NetworkAgentState, row: ProfileRow, kind: PollKind, current: string) {
+  return OPTIONS[kind].filter(({ value }) => {
+    const choice = choiceOf(value)
+    return value === current || (choice !== null && pollingProblem(s, row.id, kind, choice) === null)
+  })
+}
+
+// A draft is a Local profile that was not made by customizing a standard one. Those are the only Local
+// profiles with Reset to standard, so any other is a draft: while it is being drafted, once it is
+// proposed to the library, and after the customer has changed it.
+const isDraft = (row: ProfileRow) => row.type === 'local' && !row.resettable
+
+// The id of the line that names a profile, which the buttons of its row point to as their
+// description. Every row has the same words on its buttons, so this says whose they are.
+const nameId = (row: ProfileRow) => `profile-name-${row.id}`
+
+// The editor's address for a profile, and the page it leads back to: the one the table is on.
+const editorPath = (profileId: string, backTo: string) =>
+  `/network-agent/profiles/${encodeURIComponent(profileId)}/edit?back=${encodeURIComponent(backTo)}`
+
+// One line of text in a cell, with the whole of it in the title. `id` is for the line that names a
+// profile.
+function Line({ text, id }: { text: string; id?: string }) {
+  return <div id={id} title={text} style={LINE}>{text}</div>
+}
+
+// A row's list for Ping or SNMP, named for the profile ("Ping for Ruckus ICX switches") so that it stays
+// apart from the controls of the defaults, whose names are Ping, SNMP, Ping interval and SNMP interval.
+// The words of the column are above it, so its name is hidden. Its options come from the state the
+// table was drawn from; the change is worked out from the saved state when it is made.
+function PollCell({ state, row, kind, onPick }: {
+  state: NetworkAgentState
+  row: ProfileRow
+  kind: PollKind
+  onPick: (profileId: string, kind: PollKind, value: string) => void
+}) {
+  const current = selectedValue(overrideOf(state, row.id)?.[kind])
+  return (
+    <Select
+      label={`${KIND_NAMES[kind]} for ${row.name}`}
+      hideLabel
+      value={current}
+      options={offeredFor(state, row, kind, current)}
+      onChange={(value) => onPick(row.id, kind, value)}
+    />
+  )
+}
+
+// One profile: a cell for each column. Customize or Edit and the reset button, when the row has them,
+// point to the profile's name as their description. A greyed row has only its words.
+function BodyRow({ state, row, onOpen, onReset, onPick }: {
+  state: NetworkAgentState
+  row: ProfileRow
+  onOpen: (profileId: string) => void
+  onReset: (row: ProfileRow) => void
+  onPick: (profileId: string, kind: PollKind, value: string) => void
+}) {
+  return (
+    <tr style={row.greyed ? GREYED_ROW : undefined}>
+      <td style={CELL_MIDDLE}>
+        <Line id={nameId(row)} text={row.name} />
+        {row.detail !== null && <div style={DETAIL}>{row.detail}</div>}
+      </td>
+      <td style={CELL_MIDDLE}><span style={PILL}>{TYPE_LABELS[row.type]}</span></td>
+      <td style={CELL_MIDDLE}><Line text={countOf(row.devices, 'device')} /></td>
+      <td style={CELL_MIDDLE}>
+        <Line text={String(row.metrics)} />
+        {row.customMetrics > 0 && <div style={DETAIL}>{`+${row.customMetrics} added`}</div>}
+      </td>
+      {(['ping', 'snmp'] as const).map((kind) => (
+        <td key={kind} style={CELL_MIDDLE}>
+          {!row.greyed && <PollCell state={state} row={row} kind={kind} onPick={onPick} />}
+        </td>
+      ))}
+      <td style={CELL_MIDDLE}>
+        <div style={BUTTONS}>
+          {row.action !== null && (
+            <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onOpen(row.id)}>
+              {ACTION_LABELS[row.action]}
+            </Button>
+          )}
+          {row.resettable && (
+            <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onReset(row)}>
+              {RESET_LABEL}
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+// The header row. The last column has no heading to show, so it is named for a screen reader.
+function HeaderRow() {
+  return (
+    <tr>
+      {COLUMNS.map(({ name, width }) => (
+        <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
+      ))}
+      <th scope="col" aria-label="Actions" style={{ ...HEAD_CELL, width: ACTIONS_WIDTH }} />
+    </tr>
+  )
+}
+
+// The dialog that asks before a Local profile is given back to the standard one it extends: the metrics
+// the customer added are removed from their account, and that can't be undone. The overrides set for
+// the profile are settings of its row, and stay.
+function ResetDialog({
+  row, onConfirm, onCancel,
+}: { row: ProfileRow; onConfirm: () => void; onCancel: () => void }) {
+  return (
+    <Modal
+      open
+      title={`Reset ${row.name}?`}
+      onClose={onCancel}
+      width="min(480px, 92vw)"
+      footer={<>
+        <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
+        <Button type="button" variant="danger" onClick={onConfirm}>Reset</Button>
+      </>}
+    >
+      <p style={{ margin: 0 }}>Your changes are removed from your account.</p>
+    </Modal>
+  )
+}
+
+// The line above the table. The note on drafted profiles is pinned on it, with its pin right after the
+// words, while the table has a draft: a draft is a row like any other, and the note can't go in its
+// cell.
+function Caption({ drafts }: { drafts: boolean }) {
+  const words = <span>{CAPTION_WORDS}</span>
+  return (
+    <div style={CAPTION}>
+      {drafts ? <Noted note={SETUP_NOTES.reviewDrafts} inline>{words}</Noted> : words}
+    </div>
+  )
+}
+
+// The table of profiles, with the notice over it when the editor sent one, and the reset dialog while
+// the customer is asked. The dialog is for the one profile whose button was pressed, and stays until
+// the customer answers. With no profile in use, a line says so in place of the table.
+export function ProfilesTable({ backTo }: { backTo: string }) {
+  const state = useNetworkAgent()
+  const navigate = useNavigate()
+  const [asked, setAsked] = useState<ProfileRow | null>(null)
+  // The notice the editor sent the customer back with, if it did: kept in the table, and shown once.
+  const [notice, clearNotice] = useRoutedNotice()
+
+  const rows = profileRows(state)
+
+  // A choice picked in a row's list, for Ping or for SNMP. A value that stands for no choice is ignored,
+  // and so is one the profile can't have, which setOverride passes over.
+  const pick = (profileId: string, kind: PollKind, value: string) => {
+    const choice = choiceOf(value)
+    if (choice === null) return
+    updateState((s) => setOverride(s, profileId, kind, choice))
+    clearNotice()
+  }
+
+  const confirmReset = () => {
+    if (asked !== null) updateState((s) => resetProfile(s, asked.id))
+    setAsked(null)
+    clearNotice()
+  }
+
+  return (
+    <div>
+      {notice !== null && <p role="status" style={NOTICE}>{notice}</p>}
+      {rows.length === 0 ? (
+        <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
+      ) : (
+        <>
+          <Caption drafts={rows.some(isDraft)} />
+          <Noted note={SETUP_NOTES.reviewCustomize}>
+            <div style={TABLE_BOX}>
+              <table aria-label="Profiles" style={TABLE}>
+                <thead>
+                  <HeaderRow />
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <BodyRow
+                      key={row.id}
+                      state={state}
+                      row={row}
+                      onOpen={(profileId) => navigate(editorPath(profileId, backTo))}
+                      onReset={setAsked}
+                      onPick={pick}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Noted>
+        </>
+      )}
+      {asked !== null && (
+        <ResetDialog row={asked} onConfirm={confirmReset} onCancel={() => setAsked(null)} />
+      )}
+    </div>
+  )
+}
