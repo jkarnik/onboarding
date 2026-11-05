@@ -3,8 +3,8 @@ import { initialState } from '../data/networkAgentStore'
 import { normalizeFleet } from '../data/normalizeFleet'
 import type { FleetState, Machine, NetworkAgentState } from '../types'
 import {
-  CONTAINER_START_TICKS, advanceContainers, canStartRoles, containerKey, containerStatus, fitsNow,
-  machineShare, startRoles, startRolesLabel,
+  CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
+  containerStatus, fitsNow, machineShare, startRoles, startRolesLabel,
 } from './containers'
 import { setPolling } from './devices'
 import { foundDevices, startDiscovery } from './discovery'
@@ -214,6 +214,23 @@ test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', 
   // And a kind that is turned off has no address, so its machines are no reason to start.
   const off = kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false)
   expect(canStartRoles(off)).toBe(false)
+})
+
+test('the address holder is the first machine of a kind that is on', () => {
+  // Nothing holds flow's address until a flow machine joins, and -13 is the first.
+  expect(addressHolder(joined(12), 'flow')).toEqual({ name: null, connected: false })
+  expect(addressHolder(joined(13), 'flow')).toEqual({ name: nameOf(13), connected: true })
+  // The machines that join after it don't take the address. A holder that is down keeps it.
+  expect(addressHolder(joined(20), 'flow')).toEqual({ name: nameOf(13), connected: true })
+  const down = addressHolder(withStatus(joined(20), 13, 'offline'), 'flow')
+  expect(down).toEqual({ name: nameOf(13), connected: false })
+  // Syslog's address is on -21, the first syslog machine.
+  expect(addressHolder(joined(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
+  // A kind that is off has no address, and so no holder, whatever its roles still list.
+  const off = setFlow(joined(13), false)
+  expect(off.fleet.roles.flow).toEqual([nameOf(13)])
+  expect(addressHolder(off, 'flow')).toBeNull()
+  expect(addressHolder(off, 'syslog')).toEqual({ name: null, connected: false })
 })
 
 test('before the start a container is ready, waiting or on standby', () => {

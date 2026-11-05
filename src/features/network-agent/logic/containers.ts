@@ -141,14 +141,22 @@ export function startRolesLabel(s: NetworkAgentState): string {
   return `Start monitoring what fits now (${countOf(fitsNow(s), 'device')})`
 }
 
-// Whether the machine that holds the address of flow or of syslog, the first machine of the kind,
-// is connected. A kind that is off has no address, and so no holder, whatever its roles still list.
+// The machine that holds the address of flow or of syslog, which is the first machine of the kind,
+// and whether it is connected. `name` is null until a machine has joined the kind, and a holder
+// that is down keeps the address. A kind that is off has no address, and so no holder, whatever
+// its roles still list: that gives null. The start (canStartRoles) and the addresses the diagrams
+// show (routing.ts) both read the holder here, so they cannot disagree.
+export function addressHolder(
+  s: NetworkAgentState, kind: 'flow' | 'syslog',
+): { name: string | null; connected: boolean } | null {
+  if (roleNeeds(s)[kind] === 0) return null
+  const name = s.fleet.roles[kind][0] ?? null
+  return { name, connected: name !== null && isConnected(s, name) }
+}
+
+// Whether the machine that holds the address of flow or of syslog is connected.
 function addressHolderIn(s: NetworkAgentState): boolean {
-  const needs = roleNeeds(s)
-  return (['flow', 'syslog'] as const).some((kind) => {
-    const machines = s.fleet.roles[kind]
-    return needs[kind] > 0 && machines.length > 0 && isConnected(s, machines[0])
-  })
+  return (['flow', 'syslog'] as const).some((kind) => addressHolder(s, kind)?.connected === true)
 }
 
 // Whether the customer can start monitoring now: it has not started, discovery is done, and
