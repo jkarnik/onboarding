@@ -242,5 +242,5 @@ connection panel, as Copy does"). Index: cross-phase decisions (routes, step key
 
 `npm test` and `npm run build` (each `| tail -n 40`). In the running app: Start setup → step 1 (name
 prefilled, no panel) → Copy → waiting → connected and checks → Continue → step 2 → Back → step 1 →
-Back → the Overview with Resume setup → Resume → step 1; notes on and off; a reload on step 2 keeps
+Back → the Overview with Resume setup → Resume → step 2; notes on and off; a reload on step 2 keeps
 what was typed. Commit; update the progress file.
