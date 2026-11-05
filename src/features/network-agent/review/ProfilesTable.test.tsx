@@ -89,14 +89,16 @@ function renderTable(backTo = REVIEW, entry: string | Partial<Location> = REVIEW
 
 const profilesTable = () => screen.getByRole('table', { name: 'Profiles' })
 
-// The rows of the table's body: its first row group holds the header.
-function bodyRows() {
-  const [, body] = within(profilesTable()).getAllByRole('rowgroup')
-  return within(body).getAllByRole('row')
-}
+// The profiles of the table, in order. Each is a row group of its own, after the header's: a line with
+// what the table says about the profile and, under it, a line with its lists and its buttons.
+const bodyRows = () => within(profilesTable()).getAllByRole('rowgroup').slice(1)
 
-// The cells of a row: Profile, Type, Devices, Metrics, Ping, SNMP and the actions.
+// The cells of a profile: Profile, Type, Devices and Metrics on its first line, and on the second line,
+// which a greyed profile has not, the one cell that holds its lists and its buttons.
 const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell')
+
+// A profile's lines.
+const linesOf = (row: HTMLElement) => within(row).getAllByRole('row')
 
 // The name a row gives its profile, which is the first line of its first cell.
 const nameOf = (row: HTMLElement) => cellsOf(row)[0].firstElementChild?.textContent
@@ -118,7 +120,7 @@ const wordsOf = (list: HTMLElement) =>
 
 // The buttons of a row, as the words on them.
 const actionsOf = (name: string) =>
-  within(cellsOf(rowOf(name))[6]).queryAllByRole('button').map((button) => button.textContent)
+  within(rowOf(name)).queryAllByRole('button').map((button) => button.textContent)
 
 // The lists of a row say what the logic says the row's Ping and SNMP cells say (profiles.ts): the same
 // words, so what the table shows and what the logic reports can't drift apart.
@@ -133,12 +135,10 @@ test('lists the profiles in use with type, devices and metrics', () => {
   discovered()
   renderTable()
 
-  // A column for each thing the table says about a profile, and a last one for what can be done.
+  // A column for each thing the table says about a profile. What is set and done for it is on a line
+  // of its own, under them.
   const headers = within(profilesTable()).getAllByRole('columnheader')
-  expect(headers.map((header) => header.textContent)).toEqual([
-    'Profile', 'Type', 'Devices', 'Metrics', 'Ping', 'SNMP', '',
-  ])
-  expect(headers[6]).toHaveAccessibleName('Actions')
+  expect(headers.map((header) => header.textContent)).toEqual(['Profile', 'Type', 'Devices', 'Metrics'])
 
   // The three drafts are Local profiles, so they come first. The Standard profiles follow, the one used
   // by the most devices first.
@@ -154,15 +154,57 @@ test('lists the profiles in use with type, devices and metrics', () => {
 
   // A Standard row: the name with nothing under it, the type in a pill, the devices and the metrics it
   // ships with, Default for Ping and SNMP, and Customize to open it in the editor.
-  const [profile, type, devices, metrics, ping, snmp, actions] = cellsOf(rowOf(RUCKUS_NAME))
+  const [profile, type, devices, metrics, controls] = cellsOf(rowOf(RUCKUS_NAME))
   expect(profile).toHaveTextContent(/^Ruckus ICX switches$/)
   expect(type).toHaveTextContent(/^Standard$/)
   expect(within(type).getByText('Standard').style.borderRadius).toBe('999px')
   expect(devices).toHaveTextContent(/^192 devices$/)
   expect(metrics).toHaveTextContent(/^110$/)
-  expect(within(ping).getByRole('combobox')).toHaveDisplayValue('Default')
-  expect(within(snmp).getByRole('combobox')).toHaveDisplayValue('Default')
-  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Customize'])
+  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
+  expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
+  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize'])
+  // The lists say which they are in words before them, as the headings of their columns did, and the
+  // button comes after them.
+  const inOrder = [
+    within(controls).getByText('Ping'), pingOf(RUCKUS_NAME),
+    within(controls).getByText('SNMP'), snmpOf(RUCKUS_NAME),
+    within(controls).getByRole('button', { name: 'Customize' }),
+  ]
+  inOrder.slice(1).forEach((later, i) => {
+    expect(inOrder[i].compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
+
+// With the notes on, the column step 5 has is 583px wide at a 1280px window and 635px at 1366, and the
+// table's box takes 2px of it for its border. So what is set and done for a profile is on a second line
+// of its own, under the cells of the first, and the table scrolls sideways only below 520px: less than
+// the column the notes leave at any width that has their rail (528px, at a layout 900px wide).
+test('fits the column of step 5 with the notes on: the lists and the buttons have a line of their own', () => {
+  discovered(ALL_MONITORING)
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderTable()
+
+  expect(profilesTable().style.minWidth).toBe('520px')
+  const widths = within(profilesTable()).getAllByRole('columnheader').map((header) => header.style.width)
+  expect(widths).toEqual(['47%', '17%', '21%', '15%'])
+
+  // Every profile that can be set has two lines: its words, and a line of a single cell as wide as the
+  // table with its lists and its buttons. A greyed profile has its words alone.
+  for (const row of bodyRows()) {
+    const [first, second] = linesOf(row)
+    expect(within(first).getAllByRole('cell')).toHaveLength(4)
+    expect(within(first).queryAllByRole('combobox')).toHaveLength(0)
+    expect(within(first).queryAllByRole('button')).toHaveLength(0)
+    if (nameOf(row) === RUCKUS_NAME) {
+      expect(linesOf(row)).toHaveLength(1)
+      continue
+    }
+    expect(within(second).getAllByRole('cell')).toHaveLength(1)
+    expect(within(second).getByRole('cell')).toHaveAttribute('colspan', '4')
+    expect(within(second).getAllByRole('combobox')).toHaveLength(2)
+  }
+  expect(within(linesOf(rowOf(RUCKUS_LOCAL))[1]).getAllByRole('button').map((b) => b.textContent))
+    .toEqual(['Edit', 'Reset to standard'])
 })
 
 test('a Standard profile used by one device says "1 device"', () => {
@@ -182,14 +224,14 @@ test('a draft still being drafted is a Local row with its devices and lists, and
 
   // Being drafted, a draft already has the devices that will use it, and Ping and SNMP can be set for
   // it. There is nothing to open yet.
-  const [profile, type, devices, , ping, snmp, actions] = cellsOf(rowOf(LTE_NAME))
+  const [profile, type, devices] = cellsOf(rowOf(LTE_NAME))
   expect(profile.textContent).toBe(`${LTE_NAME}being drafted from an SNMP walk`)
   expect(within(profile).getByText('being drafted from an SNMP walk').style.color).toBe('var(--muted)')
   expect(type).toHaveTextContent(/^Local$/)
   expect(devices).toHaveTextContent(/^30 devices$/)
-  expect(within(ping).getByRole('combobox')).toBeEnabled()
-  expect(within(snmp).getByRole('combobox')).toBeEnabled()
-  expect(within(actions).queryAllByRole('button')).toHaveLength(0)
+  expect(pingOf(LTE_NAME)).toBeEnabled()
+  expect(snmpOf(LTE_NAME)).toBeEnabled()
+  expect(actionsOf(LTE_NAME)).toEqual([])
 })
 
 test('a draft that is in use says it is proposed to the library, and has Edit', () => {
@@ -230,10 +272,10 @@ test('an override changes the row and re-sizes the plan', async () => {
 
   // It is a setting of the row and not a change to the profile: Poly VVX phones are Standard still,
   // with the metrics they ship with, and nothing else moved.
-  const [, type, , metrics, , , actions] = cellsOf(rowOf(POLY_NAME))
+  const [, type, , metrics] = cellsOf(rowOf(POLY_NAME))
   expect(type).toHaveTextContent(/^Standard$/)
   expect(metrics.textContent).toBe(shipped)
-  expect(within(actions).queryAllByRole('button')).toHaveLength(0)
+  expect(actionsOf(POLY_NAME)).toEqual([])
   expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
   expect(pingOf(POLY_NAME)).toHaveDisplayValue('Default')
 
@@ -317,27 +359,29 @@ test('a customized profile shows its Local row and the greyed base row', () => {
   // The Local profile has the devices and the metrics the customer saved, the ones they added counted
   // apart under the total, and it can be edited and reset.
   const local = rowOf(RUCKUS_LOCAL)
-  const [profile, type, devices, metrics, ping, snmp] = cellsOf(local)
+  const [profile, type, devices, metrics] = cellsOf(local)
   expect(profile.textContent).toBe(`${RUCKUS_LOCAL}extends ${RUCKUS_NAME} · +4 metrics`)
   expect(type).toHaveTextContent(/^Local$/)
   expect(devices).toHaveTextContent(/^192 devices$/)
   expect(metrics.textContent).toBe('114+4 added')
   expect(within(metrics).getByText('+4 added').style.color).toBe('var(--muted)')
-  expect(within(ping).getByRole('combobox')).toBeEnabled()
-  expect(within(snmp).getByRole('combobox')).toBeEnabled()
+  expect(pingOf(RUCKUS_LOCAL)).toBeEnabled()
+  expect(snmpOf(RUCKUS_LOCAL)).toBeEnabled()
   expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
 
-  // The standard profile is the row under it, greyed: no devices, and nothing to set or press.
+  // The standard profile is the row under it, greyed: no devices, and nothing to set or press, so it
+  // is its line of words alone.
   const greyed = rowOf(RUCKUS_NAME)
   expect(local.nextElementSibling).toBe(greyed)
-  const [greyProfile, greyType, greyDevices, greyMetrics, greyPing, greySnmp, greyActions] = cellsOf(greyed)
+  expect(linesOf(greyed)).toHaveLength(1)
+  const [greyProfile, greyType, greyDevices, greyMetrics] = cellsOf(greyed)
+  expect(cellsOf(greyed)).toHaveLength(4)
   expect(greyProfile.textContent).toBe(`${RUCKUS_NAME}customized as ${RUCKUS_LOCAL}`)
   expect(greyType).toHaveTextContent(/^Standard$/)
   expect(greyDevices).toHaveTextContent(/^0 devices$/)
   expect(greyMetrics).toHaveTextContent(/^110$/)
-  expect(within(greyPing).queryByRole('combobox')).not.toBeInTheDocument()
-  expect(within(greySnmp).queryByRole('combobox')).not.toBeInTheDocument()
-  expect(within(greyActions).queryAllByRole('button')).toHaveLength(0)
+  expect(within(greyed).queryAllByRole('combobox')).toHaveLength(0)
+  expect(actionsOf(RUCKUS_NAME)).toEqual([])
   expect(greyed.style.opacity).toBe('0.55')
   expect(greyed.style.color).toBe('var(--muted)')
   expect(local.style.opacity).toBe('')

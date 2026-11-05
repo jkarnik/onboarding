@@ -13,16 +13,18 @@ import { profileRows, resetProfile } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
 import { countOf } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
-import { CELL_MIDDLE, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
+import { CELL, HEAD_CELL, MUTED, TABLE_BOX, tableStyle } from '../overview/tableStyles'
 import type { NetworkAgentState, PollKind } from '../types'
 import { useRoutedNotice } from './useRoutedNotice'
 
 // The table of the profiles in use, on step 5 and on the Profiles page: for each profile whether it is
 // Standard or Local, the devices that use it, the metrics it collects (the ones the customer added
 // counted under the total), how it is pinged and how it is polled with SNMP, and what can be done with
-// it. Ping and SNMP each have a list on the row: Default, an interval, or Off, which for SNMP says that
-// the profile's devices are only pinged. What a list sets is an override of the setup's defaults, and
-// every device of the profile follows it. It is a setting of the row and does not make a profile Local.
+// it. Each profile has two lines, so that the table fits beside the notes: its words in columns, and
+// under them its lists and its buttons. Ping and SNMP each have a list: Default, an interval, or Off,
+// which for SNMP says that the profile's devices are only pinged. What a list sets is an override of the
+// setup's defaults, and every device of the profile follows it. It is a setting of the row and does not
+// make a profile Local.
 // A choice that would leave the profile with neither on is not in the list (pollingProblem), and
 // changing one re-sizes the plan in step 6. Customize (Edit for a Local profile) opens the profile in
 // the editor, a page of its own that leads back to `backTo`. A draft still being drafted has nothing to
@@ -48,25 +50,23 @@ const NOTHING = 'No profiles in use yet.'
 // The line above the table, and what it says: the spec's own name for what the table lists.
 const CAPTION_WORDS = 'Every profile in use'
 
-// The widths are fixed, so the columns stay where they are however long the rows turn out to be, and
-// with the last column's they add up to 100%. A cell keeps 20px of its width for padding. In a table
-// 1,000px wide, Profile has about 220px for text, enough for the longest name of a profile, and Devices
-// about 100px, enough for "5,030 devices". What still does not fit ends in dots, and the line under a
-// name wraps. Ping and SNMP hold a list each, wide enough for "Every 30 s" and for "Off · Ping only".
-// The last column holds the buttons. It has room for any one of them, and a row that has two puts one
-// under the other.
+// The columns of a profile's first line. The widths are fixed, so the columns stay where they are
+// however long the rows turn out to be, and they add up to 100%. A cell keeps 20px of its width for
+// padding. In a table 520px wide, Profile has about 224px for text, more than the 191px of the longest
+// name of a profile, Type 68px for its pill (65px), Devices 89px for "5,030 devices" (86px) and Metrics
+// 58px for "+4 added". What still does not fit ends in dots, and the line under a name wraps.
 const COLUMNS = [
-  { name: 'Profile', width: '24%' },
-  { name: 'Type', width: '9%' },
-  { name: 'Devices', width: '12%' },
-  { name: 'Metrics', width: '8%' },
-  { name: 'Ping', width: '12%' },
-  { name: 'SNMP', width: '15%' },
+  { name: 'Profile', width: '47%' },
+  { name: 'Type', width: '17%' },
+  { name: 'Devices', width: '21%' },
+  { name: 'Metrics', width: '15%' },
 ]
-const ACTIONS_WIDTH = '20%'
 
-// A table narrower than this scrolls sideways, rather than squeezing every cell into dots.
-const TABLE_MIN_WIDTH = 1000
+// A table narrower than this scrolls sideways, rather than squeezing every cell into dots. With the
+// notes on, step 5's column is 583px wide at a 1280px window and 635px at 1366, and never under 528px
+// while the notes have their rail (it goes below a layout 900px wide). The table's box takes 2px for its
+// border. So what is set and done for a profile is on a line of its own, and the line of words fits.
+const TABLE_MIN_WIDTH = 520
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
@@ -89,7 +89,27 @@ const PILL: CSSProperties = {
   color: 'var(--muted)', border: '1px solid var(--border)',
 }
 
-const BUTTONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 }
+// A profile's second line: one cell as wide as the table, under the first line's cells and with no
+// line between them, so the two read as one profile. Its lists and its buttons are in a row that wraps
+// where the table is narrow, the buttons going under the lists.
+const CONTROLS_CELL: CSSProperties = { padding: '0 10px 10px', textAlign: 'left' }
+
+const CONTROLS: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px',
+}
+
+// A list and the word for it before it, Ping or SNMP, as the panel of the defaults has them.
+const FIELD: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6 }
+
+// The box of each kind's list, as wide as the list needs for its longest option ("Every 5 min" and
+// "Off · Ping only"), so the lists stand in line from one row to the next, whatever each offers.
+const LIST_BOX: Record<PollKind, CSSProperties> = {
+  ping: { flex: '0 0 124px' },
+  snmp: { flex: '0 0 142px' },
+}
+
+// The buttons go to the end of the line, so they stand in line from one row to the next too.
+const BUTTONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, marginLeft: 'auto' }
 
 const NOTICE: CSSProperties = { margin: '0 0 12px', color: 'var(--green)' }
 
@@ -177,11 +197,11 @@ function Line({ text, id }: { text: string; id?: string }) {
   return <div id={id} title={text} style={LINE}>{text}</div>
 }
 
-// A row's list for Ping or SNMP, named for the profile ("Ping for Ruckus ICX switches") so that it stays
-// apart from the controls of the defaults, whose names are Ping, SNMP, Ping interval and SNMP interval.
-// The words of the column are above it, so its name is hidden. Its options come from the state the
-// table was drawn from; the change is worked out from the saved state when it is made.
-function PollCell({ state, row, kind, onPick }: {
+// A row's list for Ping or SNMP, after the word for it. The list is named for the profile ("Ping for
+// Ruckus ICX switches") so that it stays apart from the controls of the defaults, whose names are Ping,
+// SNMP, Ping interval and SNMP interval, and its name holds the word shown beside it. Its options come
+// from the state the table was drawn from; the change is worked out from the saved state when it is made.
+function PollField({ state, row, kind, onPick }: {
   state: NetworkAgentState
   row: ProfileRow
   kind: PollKind
@@ -189,19 +209,25 @@ function PollCell({ state, row, kind, onPick }: {
 }) {
   const current = selectedValue(overrideOf(state, row.id)?.[kind])
   return (
-    <Select
-      label={`${KIND_NAMES[kind]} for ${row.name}`}
-      hideLabel
-      value={current}
-      options={offeredFor(state, row, kind, current)}
-      onChange={(value) => onPick(row.id, kind, value)}
-    />
+    <div style={FIELD}>
+      <span>{KIND_NAMES[kind]}</span>
+      <div style={LIST_BOX[kind]}>
+        <Select
+          label={`${KIND_NAMES[kind]} for ${row.name}`}
+          hideLabel
+          value={current}
+          options={offeredFor(state, row, kind, current)}
+          onChange={(value) => onPick(row.id, kind, value)}
+        />
+      </div>
+    </div>
   )
 }
 
-// One profile: a cell for each column. Customize or Edit and the reset button, when the row has them,
-// point to the profile's name as their description. A greyed row has only its words.
-function BodyRow({ state, row, onOpen, onReset, onPick }: {
+// One profile, as a row group of two lines: the first has a cell for each column, and the second its
+// lists and, when it has them, Customize or Edit and the reset button, which point to the profile's name
+// as their description. A greyed profile has nothing to set or press, so it is its first line alone.
+function ProfileRows({ state, row, onOpen, onReset, onPick }: {
   state: NetworkAgentState
   row: ProfileRow
   onOpen: (profileId: string) => void
@@ -209,48 +235,55 @@ function BodyRow({ state, row, onOpen, onReset, onPick }: {
   onPick: (profileId: string, kind: PollKind, value: string) => void
 }) {
   return (
-    <tr style={row.greyed ? GREYED_ROW : undefined}>
-      <td style={CELL_MIDDLE}>
-        <Line id={nameId(row)} text={row.name} />
-        {row.detail !== null && <div style={DETAIL}>{row.detail}</div>}
-      </td>
-      <td style={CELL_MIDDLE}><span style={PILL}>{TYPE_LABELS[row.type]}</span></td>
-      <td style={CELL_MIDDLE}><Line text={countOf(row.devices, 'device')} /></td>
-      <td style={CELL_MIDDLE}>
-        <Line text={String(row.metrics)} />
-        {row.customMetrics > 0 && <div style={DETAIL}>{`+${row.customMetrics} added`}</div>}
-      </td>
-      {(['ping', 'snmp'] as const).map((kind) => (
-        <td key={kind} style={CELL_MIDDLE}>
-          {!row.greyed && <PollCell state={state} row={row} kind={kind} onPick={onPick} />}
+    <tbody style={row.greyed ? GREYED_ROW : undefined}>
+      <tr>
+        <td style={CELL}>
+          <Line id={nameId(row)} text={row.name} />
+          {row.detail !== null && <div style={DETAIL}>{row.detail}</div>}
         </td>
-      ))}
-      <td style={CELL_MIDDLE}>
-        <div style={BUTTONS}>
-          {row.action !== null && (
-            <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onOpen(row.id)}>
-              {ACTION_LABELS[row.action]}
-            </Button>
-          )}
-          {row.resettable && (
-            <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onReset(row)}>
-              {RESET_LABEL}
-            </Button>
-          )}
-        </div>
-      </td>
-    </tr>
+        <td style={CELL}><span style={PILL}>{TYPE_LABELS[row.type]}</span></td>
+        <td style={CELL}><Line text={countOf(row.devices, 'device')} /></td>
+        <td style={CELL}>
+          <Line text={String(row.metrics)} />
+          {row.customMetrics > 0 && <div style={DETAIL}>{`+${row.customMetrics} added`}</div>}
+        </td>
+      </tr>
+      {!row.greyed && (
+        <tr>
+          <td colSpan={COLUMNS.length} style={CONTROLS_CELL}>
+            <div style={CONTROLS}>
+              {(['ping', 'snmp'] as const).map((kind) => (
+                <PollField key={kind} state={state} row={row} kind={kind} onPick={onPick} />
+              ))}
+              {(row.action !== null || row.resettable) && (
+                <div style={BUTTONS}>
+                  {row.action !== null && (
+                    <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onOpen(row.id)}>
+                      {ACTION_LABELS[row.action]}
+                    </Button>
+                  )}
+                  {row.resettable && (
+                    <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onReset(row)}>
+                      {RESET_LABEL}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          </td>
+        </tr>
+      )}
+    </tbody>
   )
 }
 
-// The header row. The last column has no heading to show, so it is named for a screen reader.
+// The header row, over the cells of each profile's first line.
 function HeaderRow() {
   return (
     <tr>
       {COLUMNS.map(({ name, width }) => (
         <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
       ))}
-      <th scope="col" aria-label="Actions" style={{ ...HEAD_CELL, width: ACTIONS_WIDTH }} />
     </tr>
   )
 }
@@ -330,18 +363,16 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
                 <thead>
                   <HeaderRow />
                 </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <BodyRow
-                      key={row.id}
-                      state={state}
-                      row={row}
-                      onOpen={(profileId) => navigate(editorPath(profileId, backTo))}
-                      onReset={setAsked}
-                      onPick={pick}
-                    />
-                  ))}
-                </tbody>
+                {rows.map((row) => (
+                  <ProfileRows
+                    key={row.id}
+                    state={state}
+                    row={row}
+                    onOpen={(profileId) => navigate(editorPath(profileId, backTo))}
+                    onReset={setAsked}
+                    onPick={pick}
+                  />
+                ))}
               </table>
             </div>
           </Noted>
