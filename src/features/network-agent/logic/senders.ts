@@ -9,12 +9,13 @@ import type { AcmeSite, SiteKind } from '../../../sample/acmeRetail'
 import type { DeviceCategory } from '../data/profiles'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
+import type { DataKind } from './sizing'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 
 export interface Sender {
   /** `flow-` or `syslog-` and the sender's place among the senders of its kind, counting from 1. */
   id: string
-  kind: 'flow' | 'syslog'
+  kind: DataKind
   ip: string
   /** The inventory device that sends. Null when no device in the inventory has the address. */
   deviceId: string | null
