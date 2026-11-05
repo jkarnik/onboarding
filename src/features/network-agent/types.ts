@@ -79,10 +79,10 @@ export interface DiscoverySnapshot {
   syslogRate?: string
 }
 
-// The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
-// to scan, each one range or address as step 2 reads it. `ticks` counts the ticks of the scan, from 0 up
-// to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices inside the ranges are found
-// when it gets there, and the result is kept until the next change is saved.
+// The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
+// `ranges` are the lines to scan, each one range or address as step 2 reads it. `ticks` counts the
+// ticks of the scan, from 0 up to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices
+// inside the ranges are found when it gets there, and the result is kept until the next change is saved.
 export interface ExtraScan {
   ranges: string[]
   ticks: number
@@ -93,10 +93,10 @@ export interface ExtraScan {
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
 //
-// Once monitoring has started the first discovery is not run again when step 2 is saved: it stays
-// `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what was added
-// (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been made, and
-// always null while the discovery is not done.
+// Once the first discovery is done, live or not, that discovery is not run again when step 2 is saved:
+// it stays `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what
+// was added (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been
+// made, and always null while the discovery is not done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number
