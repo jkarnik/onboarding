@@ -51,7 +51,8 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 //   centre on the box and not on the element.
 // - A block Noted round a flex or grid child makes its box the item, and not the child, so the
 //   child's flex or grid sizing (`flex: 1`, `grid-column`, `align-self`) stops applying while
-//   notes are on. Wrap the whole row, or note the control `inline`.
+//   notes are on. Wrap the whole row instead. Noting the child `inline` doesn't help: the inline
+//   box becomes the item just the same, so it suits only a control with no sizing of its own.
 // - Pass the note constant from the data file. A Noted registers anew whenever its `note` is a
 //   different object, so a note object built during render registers anew on every render.
 // - A Noted inside a Modal shows only its pin on a wide page, because its card goes to the page's
