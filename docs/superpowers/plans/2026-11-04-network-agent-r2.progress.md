@@ -54,3 +54,20 @@ anything; all three trees are clean:
 To resume: re-dispatch each of those three tasks fresh from its brief (each ledger says so, with
 its BASE and carry-overs), then carry on task by task. Done so far: 01 T1–T2, 02 T1–T2, 10 T1, all
 reviewed clean. Estimate given: ~75 tasks; ~11–13 hours with three to four lanes.
+
+**Resumed 2026-11-05** (user: run every conflict-free task in parallel; token use is no concern).
+Lanes, each a git worktree with its own SDD ledger under `.superpowers/sdd/<plan>/progress.md`:
+| Worktree | Branch | Work | Merges into |
+|---|---|---|---|
+| `onboarding` (main) | `network-agent-deployment` | 01 T3–T5 | — |
+| `onboarding-r2-notes` | `network-agent-r2-notes` | 02 T3, then phase end | main, after 01 |
+| `onboarding-r2-notes-t4` | `network-agent-r2-notes-t4` | 02 T4 (setup note text) | `network-agent-r2-notes` |
+| `onboarding-r2-notes-t5` | `network-agent-r2-notes-t5` | 02 T5 (live and NM note text) | `network-agent-r2-notes` |
+| `onboarding-r2-nm` | `network-agent-r2-nm` | 10 T2–T3; T4 after the notes branch is merged in | main |
+| `onboarding-r2-nav` | `network-agent-r2-nav` | 03 T1–T4 | main; 03 T5–T6 then run in main after 01 and 02 |
+| `onboarding-r2-steps23` | `network-agent-r2-steps23` | 04 T1, T3 (logic and data) | main; 04 T2, T4–T6 after 02 and 03 |
+| `onboarding-r2-disc` | `network-agent-r2-disc` | 08b T1 (runs after go live, logic) | main; 08b T2 after 08a, T3 after 05 |
+Notes T3 was split into 3a/3b/3c after an API timeout (ledger ruling). Plans written ahead and not
+yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/06b and 08c keeps
+only the summary and Integrations. Next lane to open: 07a (orchestration) in a worktree branched
+from `network-agent-r2-steps23` once 04 T1 is reviewed. Implementers read `/tmp/na-r2/implementer.md` (standing instructions).
