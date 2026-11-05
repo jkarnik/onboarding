@@ -110,8 +110,9 @@ export interface ProvisionRow {
   machines: string
 }
 
-// What the Load column says of a Yes whose volume can't be read yet.
-const NO_VOLUME = 'volume not entered'
+// What the Load column says of a Yes whose volume can't be read yet, and what the share of a
+// machine that is meant to take that volume says (machineShare, containers.ts).
+export const NO_VOLUME = 'volume not entered'
 
 // A load of flow or syslog as a row says it: "12,000 records a second", or NO_VOLUME.
 function volumeText(load: number | null, noun: string): string {
