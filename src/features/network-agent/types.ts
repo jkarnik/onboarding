@@ -33,11 +33,11 @@ export interface InstallState {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. The extra flow listener is for Cisco ASA, NBAR and Palo Alto flow and
-// can only be on while flow is. A "yes" also asks how much to expect: `flowRate` is the flow records
-// a second and `syslogRate` the syslog messages a second, each the text as typed (a whole number
-// above 0, commas allowed, so "12,000"), and '' until something is typed. The text is kept when its
-// answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// "yes" starts a listener. The extra flow listener was for Cisco ASA, NBAR and Palo Alto flow. Step 2
+// no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
+// the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
+// whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
+// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -143,6 +143,10 @@ export interface ExclusionRule {
 // than by indexing `settings`. `rules` are the exclusion rules in the order they were added,
 // and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind
 // their ids. It never moves back, so the id of a rule that was removed is not used again.
+// `excluded` are the devices the customer excluded one by one, and `included` the devices that a
+// rule excluded and the customer included, each of which is an exception to the rules: every rule
+// leaves it, one added later too. Both hold device ids, sorted as text, each id once, and no id is
+// in both. An id is kept whether or not its device is found, for a later discovery may find it.
 // `droppedInterfaces` are the flow interfaces the customer chose to drop at the edge, in the Flow
 // tab. Each is a device id and the place of the interface on the device, 1 to 6, as in `dev-1:2`.
 // They are sorted as text and each is there once, and every other interface is kept. `deferred` is
@@ -151,6 +155,8 @@ export interface ReviewState {
   settings: Partial<Record<string, DeviceSetting>>
   rules: ExclusionRule[]
   nextRuleSeq: number
+  excluded: string[]
+  included: string[]
   droppedInterfaces: string[]
   deferred: boolean
 }
