@@ -196,3 +196,11 @@ Done since the lane table: 04 T5b, 06a T2, 09 T5 and T8 (both merged into -setup
 Implementers now run the full suite with `--maxWorkers=3` (the machine reached load ~200 on 14 cores).
 If the agents can't be resumed (for example after a reload), re-dispatch each from its brief with
 `/tmp/na-r2/takeover.md`.
+
+**Resumed 21:57 (user: "Try again?").** The nine stopped agents were resumed by name; 08a T2 was sent back with the stall ruling; reviews of 05 T5 and 07a T8 dispatched.
+
+**22:13.** Merged into main: 07a Tasks 7–8 (b4338e2; phase 07a done) and 11 Task 5 (74825d9);
+main 170 files / 4112 tests, tsc clean. Reviewed clean since the resume: 05 T5 and T6 (merged in the
+exclude branch, 9114e66), 07a T8, 11 T5. In flight: 04 T5 re-review 2, 04 T6, 05 T7 (table width),
+06a T3 and T4, 06b T1 review, 07b T4 review (opus), 08a T2 fix (stalled roll), 08c T6 review.
+Next: main into the golive branch, then 07b T5 (brief written); 04 T7 (brief written) after 04 T5 closes.
