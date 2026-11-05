@@ -4,8 +4,8 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, previousStep,
-  setupPath, stepIndex,
+  OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable,
+  previousStep, setupPath, stepIndex,
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
@@ -21,9 +21,6 @@ export interface StepProps {
   onBack: () => void
   onContinue: () => void
 }
-
-// The Overview, where Back from the first step leads.
-const OVERVIEW_PATH = '/network-agent'
 
 // The view for each step. The last step, Go live, never calls onContinue, because there is nothing after
 // it to continue to: its Continue is the start, and once monitoring has started its footer is Back alone.

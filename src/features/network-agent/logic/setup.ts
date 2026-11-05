@@ -33,6 +33,12 @@ export function setupPath(key: SetupStepKey): string {
   return `/network-agent/setup/${key}`
 }
 
+// The address of the Overview, the front door of the area. Back from the first step, the redirect from a
+// page that has nothing to show yet (a step of an empty demo, the setup summary before go live) and the
+// button of the empty Devices and Profiles pages all lead here. They take the address from this one
+// constant, so they cannot drift apart.
+export const OVERVIEW_PATH = '/network-agent'
+
 // The address of the setup summary, the page behind Edit once the agent is live. It stands beside the
 // setup steps' addresses and not under them, because the route of a step reads whatever follows
 // /network-agent/setup/ as a step. The route, step 2's button once live, the Integrations row's Edit and

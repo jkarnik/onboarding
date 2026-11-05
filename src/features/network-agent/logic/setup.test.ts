@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
 import {
-  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, previousStep,
-  setupPath, startSetup, stepIndex,
+  OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable,
+  previousStep, setupPath, startSetup, stepIndex,
 } from './setup'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
@@ -116,6 +116,17 @@ test('the setup summary has an address of its own, outside the steps', () => {
   expect(SETUP_SUMMARY_PATH).toBe('/network-agent/setup-summary')
   expect(SETUP_STEPS.map(({ key }) => setupPath(key))).not.toContain(SETUP_SUMMARY_PATH)
   expect(SETUP_SUMMARY_PATH.startsWith('/network-agent/setup/')).toBe(false)
+})
+
+// The Overview: where Back from the first step leads, where a visit to the setup summary or to a step of
+// an empty demo is sent, and what Devices and Profiles lead to. The pages that go there take the address
+// from this one constant, so they cannot drift apart. The area is rooted at it, so the setup steps and the
+// summary stand under it.
+test('the Overview is the root of the area, and the setup pages stand under it', () => {
+  expect(OVERVIEW_PATH).toBe('/network-agent')
+  for (const path of [SETUP_SUMMARY_PATH, ...SETUP_STEPS.map(({ key }) => setupPath(key))]) {
+    expect(path.startsWith(`${OVERVIEW_PATH}/`)).toBe(true)
+  }
 })
 
 test('a key that is not a step is never reachable, never advances and has no step before it', () => {

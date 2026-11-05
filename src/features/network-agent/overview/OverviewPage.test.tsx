@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import {
-  MemoryRouter, Route, Routes, useLocation, useNavigationType, useParams,
+  MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams,
 } from 'react-router-dom'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
@@ -25,6 +25,12 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
+// The browser's Back button: one entry back in the history.
+function BrowserBack() {
+  const navigate = useNavigate()
+  return <button onClick={() => navigate(-1)}>Browser back</button>
+}
+
 // Stands in for the setup page, which has its own tests: here it only shows which step opened.
 function StepStub() {
   const { step } = useParams()
@@ -43,6 +49,7 @@ function renderAt(path: string) {
         />
       </Routes>
       <Where />
+      <BrowserBack />
     </MemoryRouter>,
   )
 }
@@ -56,14 +63,12 @@ const INTRO =
   'SNMP polling, NetFlow and syslog from one agent. Run one command on a machine with Docker, tell us what to monitor, and do everything else here.'
 const TIME_TO_DATA = 'Hands-on time to first data: about 30 minutes. Discovery runs in the background.'
 
-test('shows the empty state and starts setup', async () => {
-  const user = userEvent.setup()
-  renderAt('/network-agent')
-
+// The pitch: the heading, the intro, the six steps in order, each with its time target, and the time to
+// first data. A demo that has not started and one that has started both show it.
+function expectPitch() {
   expect(screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })).toBeInTheDocument()
   expect(screen.getByText(INTRO)).toBeInTheDocument()
   expect(screen.getByText(TIME_TO_DATA)).toBeInTheDocument()
-  // An ordered list of the six steps, in order, each with its time target.
   const list = screen.getByRole('list')
   expect(list.tagName).toBe('OL')
   const items = screen.getAllByRole('listitem')
@@ -72,6 +77,15 @@ test('shows the empty state and starts setup', async () => {
     expect(items[i]).toHaveTextContent(step.label)
     expect(items[i]).toHaveTextContent(step.target)
   })
+}
+
+test('shows the empty state and starts setup', async () => {
+  const user = userEvent.setup()
+  renderAt('/network-agent')
+
+  expectPitch()
+  // Nothing has started, so there is nothing to resume.
+  expect(screen.queryByRole('button', { name: 'Resume setup' })).not.toBeInTheDocument()
   expect(getState().status).toBe('empty')
 
   await user.click(screen.getByRole('button', { name: 'Start setup' }))
@@ -100,25 +114,60 @@ test('start setup opens the first step even when setup was already started elsew
   expect(where()).toBe('REPLACE /network-agent/setup/install')
 })
 
-test('resumes the current step during setup', () => {
+test('a started setup shows the empty state with Resume setup', async () => {
+  const user = userEvent.setup()
   startAt('discover')
   renderAt('/network-agent')
 
-  expect(screen.getByText('setup step: discover')).toBeInTheDocument()
-  expect(where()).toBe('REPLACE /network-agent/setup/discover')
-  // The empty state is gone: nothing to start, nothing to deploy.
-  expect(screen.queryByRole('heading', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
+  // The pitch and the six steps, as for an empty demo, and the page was not sent on to the step.
+  expectPitch()
+  expect(where()).toBe('POP /network-agent')
+  // Resume setup stands where Start setup did: the setup has started, so it is not started again.
+  expect(screen.getByRole('button', { name: 'Resume setup' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Resume setup' }))
+
+  expect(screen.getByText('setup step: discover')).toBeInTheDocument()
+  // A push and not a replace, so the browser's Back returns to the Overview.
+  expect(where()).toBe('PUSH /network-agent/setup/discover')
+  // Resuming only opens the step: the saved progress stays where it was.
+  expect(getState().status).toBe('setup')
+  expect(getState().currentStep).toBe('discover')
+
+  await user.click(screen.getByRole('button', { name: 'Browser back' }))
+
+  expect(where()).toBe('POP /network-agent')
+  expect(screen.getByRole('button', { name: 'Resume setup' })).toBeInTheDocument()
 })
 
-test('resumes at the first step when the saved step is not a step', () => {
+test('Resume opens the first step when the saved step is not a step', async () => {
+  const user = userEvent.setup()
   // Saved state can hold anything, and the store repairs it when it loads, so this goes into
   // storage as a customer's browser would hold it. updateState would skip the repair.
   localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ status: 'setup', currentStep: 'bogus' }))
   renderAt('/network-agent')
 
+  await user.click(screen.getByRole('button', { name: 'Resume setup' }))
+
   expect(screen.getByText('setup step: install')).toBeInTheDocument()
-  expect(where()).toBe('REPLACE /network-agent/setup/install')
+  expect(where()).toBe('PUSH /network-agent/setup/install')
+})
+
+test('the Overview follows the demo from not started to started and back', () => {
+  renderAt('/network-agent')
+  expect(screen.getByRole('button', { name: 'Start setup' })).toBeInTheDocument()
+
+  // Setup starts elsewhere, such as the Demo controls panel: the open page changes its button and
+  // stays where it is.
+  act(() => updateState(startSetup))
+  expect(screen.getByRole('button', { name: 'Resume setup' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
+  expect(where()).toBe('POP /network-agent')
+
+  act(() => resetNetworkAgent())
+  expect(screen.getByRole('button', { name: 'Start setup' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Resume setup' })).not.toBeInTheDocument()
 })
 
 test('a live demo shows the overview', () => {
@@ -128,9 +177,10 @@ test('a live demo shows the overview', () => {
   expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
   expect(screen.getByText('9,870 devices · 3 machines · flow + syslog')).toBeInTheDocument()
   expect(screen.getByRole('combobox', { name: 'Discovery schedule' })).toHaveDisplayValue('Every 6 hours')
-  // Nothing of the empty state is left, and the page was not sent on to a step.
+  // Nothing of the empty state is left, not even Resume setup, and the page was not sent on to a step.
   expect(screen.queryByRole('heading', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Resume setup' })).not.toBeInTheDocument()
   expect(where()).toBe('POP /network-agent')
 })
 
@@ -167,9 +217,15 @@ test('area empty state offers to resume setup', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Resume setup' }))
 
-  // The overview sends a demo in setup on to its current step.
+  // The button leads to the overview, which shows the pitch and has a Resume setup of its own.
+  expect(where()).toBe('PUSH /network-agent')
+  expect(screen.getByText(INTRO)).toBeInTheDocument()
+  expect(screen.queryByText('setup step: monitor')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Resume setup' }))
+
   expect(screen.getByText('setup step: monitor')).toBeInTheDocument()
-  expect(where()).toBe('REPLACE /network-agent/setup/monitor')
+  expect(where()).toBe('PUSH /network-agent/setup/monitor')
 })
 
 test('area empty state follows the demo as it changes', () => {
