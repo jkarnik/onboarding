@@ -45,7 +45,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
@@ -89,6 +89,7 @@ test('initialState is empty, on the install step, with every check pending, noth
       roles: { snmp: [], flow: [], syslog: [], failover: [] },
       joining: 0,
       flowRaised: false,
+      containers: {},
     },
   })
 })
@@ -3001,15 +3002,18 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
 })
 
 // The fleet: which machine holds which role (SNMP polling, flow, syslog or failover), how many
-// machines "Add every machine the plan needs" has still to join, and whether the Demo's "Raise
-// flow volume" is on. `roles` lists machine names in slot order, and a name is in one list only.
-// The three fields are repaired on their own, and so is each name. That every name is a saved
-// machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
-// below).
+// machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
+// volume" is on, and how far each machine's container has got since monitoring started. `roles`
+// lists machine names in slot order, and a name is in one list only. The four fields are repaired
+// on their own, and so is each name. That every name is a saved machine is for the normalizer to
+// decide after the slices (see the end of the cross-slice tests below).
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
 const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
 const NO_FLEET: FleetState = {
-  roles: { snmp: [], flow: [], syslog: [], failover: [] }, joining: 0, flowRaised: false,
+  roles: { snmp: [], flow: [], syslog: [], failover: [] },
+  joining: 0,
+  flowRaised: false,
+  containers: {},
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine.
 const fleetOf = (fleet: unknown) =>
@@ -3039,6 +3043,7 @@ test('keeps a valid fleet as it is', () => {
     roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [NYC_03] },
     joining: 4,
     flowRaised: true,
+    containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
@@ -3055,7 +3060,7 @@ test('keeps the names of a role in the order saved', () => {
 // A save with the defects a hand edit can leave, all at once. A role that is not a list, or is
 // missing, has nobody. In a list, an entry that is not a name is dropped, and so is a name that is
 // repeated, or that an earlier role has already: a machine is kept in the first role it is in, the
-// roles ranking in the order they are given. Each of the three fields is repaired on its own.
+// roles ranking in the order they are given. Each of the four fields is repaired on its own.
 test('repairs a hand-edited fleet', () => {
   const state = loadSaved(JSON.stringify({
     machines: THREE_MACHINES,
@@ -3068,6 +3073,7 @@ test('repairs a hand-edited fleet', () => {
       },
       joining: -1,
       flowRaised: 'yes',
+      containers: [3],
     },
   }))
 
@@ -3075,6 +3081,7 @@ test('repairs a hand-edited fleet', () => {
     roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
     joining: 0,
     flowRaised: false,
+    containers: {},
   })
 })
 
@@ -3160,11 +3167,82 @@ test.each(['yes', 'true', 1, 0, null, [], {}])('flowRaised saved as %j is off', 
   expect(fleetOf({ flowRaised }).flowRaised).toBe(false)
 })
 
+// The containers: once monitoring has started, each machine that holds a role runs a container, and
+// `containers` counts the ticks each has run, by the key `<role>-<slot>@<machine>`, as in
+// `snmp-0@nyc-netagent-01`. Each entry is repaired on its own, so one that is damaged is left out
+// and the others are kept: a key that is not shaped like that, or ticks that are not a whole number
+// from 0 up. Only the shape of a key is checked, not whether a machine holds that slot.
+const containersOf = (containers: unknown) => fleetOf({ containers }).containers
+const containerKey = (n: number) => `snmp-${n}@${NYC_01}`
+const SOME_CONTAINERS = {
+  [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 3, [`failover-0@${NYC_03}`]: 0,
+}
+
+test('keeps containers as they are saved', () => {
+  expect(containersOf(SOME_CONTAINERS)).toEqual(SOME_CONTAINERS)
+})
+
+test.each(['x', 5, true, null, []])(
+  'containers saved as %j are none, and the rest of the fleet is kept',
+  (containers) => {
+    expect(fleetOf({ joining: 3, containers })).toEqual({ ...NO_FLEET, joining: 3 })
+  },
+)
+
+test('repairs containers: ticks that are not a whole number from 0 up are dropped', () => {
+  expect(containersOf({
+    [containerKey(0)]: 3,
+    [containerKey(1)]: -1, // below zero
+    [containerKey(2)]: 2.5, // a fraction
+    [containerKey(3)]: '4', // text
+    [containerKey(4)]: null,
+    [containerKey(5)]: true,
+    [containerKey(6)]: [1],
+    [containerKey(7)]: {},
+    [containerKey(8)]: 9007199254740992, // too big to count on
+    [containerKey(9)]: 0,
+  })).toEqual({ [containerKey(0)]: 3, [containerKey(9)]: 0 })
+})
+
+test('a count saved as negative zero is 0 and one too big to be a number is dropped', () => {
+  // JSON.parse keeps the sign of -0, which prints as "-0", and 1e999 is Infinity.
+  const saved = `{"fleet":{"containers":{"${containerKey(0)}":-0,"${containerKey(1)}":1e999}}}`
+  const { containers } = loadSaved(saved).fleet
+
+  expect(Object.keys(containers)).toEqual([containerKey(0)])
+  expect(Object.is(containers[containerKey(0)], 0)).toBe(true)
+})
+
+test.each<[what: string, key: string]>([
+  ['no role', `0@${NYC_01}`],
+  ['a role that is not one', `cashier-0@${NYC_01}`],
+  ['no slot', `snmp@${NYC_01}`],
+  ['a slot that is not a number', `snmp-x@${NYC_01}`],
+  ['a slot below zero', `snmp--1@${NYC_01}`],
+  ['no machine', 'snmp-0@'],
+  ['no @', `snmp-0-${NYC_01}`],
+  ['no text', ''],
+  ['a name an object inherits', 'constructor'],
+])('a container keyed with %s is dropped, and the others are kept', (_what, key) => {
+  expect(containersOf({ [key]: 3, ...SOME_CONTAINERS })).toEqual(SOME_CONTAINERS)
+})
+
+test('a container keyed __proto__ is dropped, and the prototype is left alone', () => {
+  const saved = `{"fleet":{"containers":{"__proto__":3,"${containerKey(0)}":1}}}`
+  const { containers } = loadSaved(saved).fleet
+
+  expect(Object.keys(containers)).toEqual([containerKey(0)])
+  expect(Object.getPrototypeOf(containers)).toBe(Object.prototype)
+})
+
 test('a field that is missing takes its default, and the others are kept', () => {
   expect(fleetOf({ joining: 3 })).toEqual({ ...NO_FLEET, joining: 3 })
   expect(fleetOf({ flowRaised: true })).toEqual({ ...NO_FLEET, flowRaised: true })
   expect(fleetOf({ roles: { flow: [NYC_02] } })).toEqual({
     ...NO_FLEET, roles: { ...NO_FLEET.roles, flow: [NYC_02] },
+  })
+  expect(fleetOf({ containers: { [`snmp-0@${NYC_01}`]: 2 } })).toEqual({
+    ...NO_FLEET, containers: { [`snmp-0@${NYC_01}`]: 2 },
   })
 })
 
@@ -3174,7 +3252,7 @@ test('keeps only the fields and the roles that are known, and __proto__ is just 
     `"cashier":["${NYC_02}"],"__proto__":["${NYC_03}"]},"joining":1,"flowRaised":true,"extra":1}}`
 
   expect(loadSaved(saved).fleet).toEqual({
-    roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true,
+    roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true, containers: {},
   })
 })
 
@@ -3183,6 +3261,7 @@ test('keeps the fleet through a reload', () => {
     roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
     joining: 2,
     flowRaised: true,
+    containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
   }
   updateState((s) => ({ ...s, machines: THREE_MACHINES, fleet }))
   const saved = getState()
@@ -3197,11 +3276,16 @@ test('keeps the fleet through a reload', () => {
   expect(reloaded).toEqual(saved)
 })
 
-test('Reset empties it: no role is held, none is joining and flow volume is not raised', () => {
+test('Reset empties it: no role held, none joining, flow volume not raised, no container', () => {
   updateState((s) => ({
     ...s,
     machines: THREE_MACHINES,
-    fleet: { roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 2, flowRaised: true },
+    fleet: {
+      roles: { ...NO_FLEET.roles, snmp: [NYC_01] },
+      joining: 2,
+      flowRaised: true,
+      containers: { [`snmp-0@${NYC_01}`]: 4 },
+    },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
 
@@ -3338,6 +3422,7 @@ test('drops role names that are not saved machines', () => {
     roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] },
     joining: 2,
     flowRaised: true,
+    containers: {},
   })
 })
 
@@ -3346,7 +3431,9 @@ test('a save with no machines has nobody in a role, and keeps joining and the fl
   const state = loadSaved(JSON.stringify({ fleet: { roles, joining: 3, flowRaised: true } }))
 
   expect(state.machines).toEqual([])
-  expect(state.fleet).toEqual({ roles: NO_FLEET.roles, joining: 3, flowRaised: true })
+  expect(state.fleet).toEqual({
+    roles: NO_FLEET.roles, joining: 3, flowRaised: true, containers: {},
+  })
 })
 
 // A machine that is dropped for being damaged is not a saved machine, so its role goes with it.
@@ -3361,10 +3448,13 @@ test('a machine dropped for being damaged loses its role', () => {
 
 test('the fleet a save is repaired to is valid, so loading it again changes nothing', () => {
   const roles = { snmp: [NYC_01, 'ghost'], flow: [NYC_01, NYC_02], syslog: 'x', failover: [NYC_04] }
-  const saved = JSON.stringify({ machines: THREE_MACHINES, fleet: { roles, joining: 2 } })
+  const containers = { [`snmp-0@${NYC_01}`]: 2, [`flow-0@${NYC_02}`]: -1, junk: 3 }
+  const fleet = { roles, joining: 2, containers }
+  const saved = JSON.stringify({ machines: THREE_MACHINES, fleet })
   const repaired = loadSaved(saved)
 
   expect(repaired.fleet.roles).toEqual({ snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] })
+  expect(repaired.fleet.containers).toEqual({ [`snmp-0@${NYC_01}`]: 2 })
   expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
 })
 

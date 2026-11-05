@@ -319,17 +319,21 @@ export interface HistoryState {
 // out in that order (MACHINE_ROLES in logic/roles.ts).
 export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
 
-// Which machine holds which role, and the two Demo choices that go with it. `roles` lists the names
-// of the machines that hold each role, named as in `machines`, in slot order: the order the
-// machines took the role in. A name is in one list only, and every name is a saved machine.
-// `joining` is how many machines "Add every machine the plan needs" has still to join, a whole
-// number from 0 up. `flowRaised` is whether the Demo's "Raise flow volume" is on. Nothing is held,
-// joining or raised before the customer or the Demo does it, so a new setup has empty lists, 0 and
-// false.
+// Which machine holds which role, the two Demo choices that go with it, and how far the containers
+// on the machines have got. `roles` lists the names of the machines that hold each role, named as
+// in `machines`, in slot order: the order the machines took the role in. A name is in one list
+// only, and every name is a saved machine. `joining` is how many machines "Add every machine the
+// plan needs" has still to join, a whole number from 0 up. `flowRaised` is whether the Demo's
+// "Raise flow volume" is on. `containers` is the ticks each machine's container has run since
+// monitoring started, a whole number from 0 up, by the key `<role>-<slot>@<machine>` such as
+// `snmp-0@nyc-netagent-01`, so a machine that takes another slot starts a container again. There
+// is none before the start. Nothing is held, joining, raised or started before the customer or the
+// Demo does it, so a new setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
+  containers: Record<string, number>
 }
 
 // One Network Agent setup, and everything the customer has done in it. A customer can have several,
