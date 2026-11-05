@@ -12,8 +12,9 @@ import {
   monitoredLoads, totalLoad,
 } from './load'
 import { fillSampleMonitor } from './monitor'
+import { setOverride } from './polling'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
-import { profileIdOf, setProfilePolling } from './profiles'
+import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
 import { pollEvery } from './testStates'
 
@@ -102,9 +103,9 @@ test('polling scales the load', () => {
 
   // The profile of dev-1 at 30 s: its devices poll twice as often, so each loads 2, and no other
   // device does. At 120 s they poll half as often and load 0.5, at 300 s a fifth.
-  expect(loadsOf(setProfilePolling(base, profile, 30), mine)).toEqual({ inside: [2], outside: [1] })
-  expect(loadsOf(setProfilePolling(base, profile, 120), mine)).toEqual({ inside: [0.5], outside: [1] })
-  expect(loadsOf(setProfilePolling(base, profile, 300), mine)).toEqual({ inside: [0.2], outside: [1] })
+  expect(loadsOf(setOverride(base, profile, 'snmp', 30), mine)).toEqual({ inside: [2], outside: [1] })
+  expect(loadsOf(setOverride(base, profile, 'snmp', 120), mine)).toEqual({ inside: [0.5], outside: [1] })
+  expect(loadsOf(setOverride(base, profile, 'snmp', 300), mine)).toEqual({ inside: [0.2], outside: [1] })
 })
 
 test('metrics scale the load', () => {
@@ -120,8 +121,8 @@ test('metrics scale the load', () => {
   // Half the metrics, half the load. Both scalings combine with the polling interval.
   const halved = saveCustomizedProfile(base, profile, customizedOf(shipped / 2, 0))
   expect(loadsOf(halved, mine)).toEqual({ inside: [0.5], outside: [1] })
-  expect(loadsOf(setProfilePolling(doubled, profile, 30), mine)).toEqual({ inside: [4], outside: [1] })
-  expect(loadsOf(setProfilePolling(doubled, profile, 120), mine)).toEqual({ inside: [1], outside: [1] })
+  expect(loadsOf(setOverride(doubled, profile, 'snmp', 30), mine)).toEqual({ inside: [4], outside: [1] })
+  expect(loadsOf(setOverride(doubled, profile, 'snmp', 120), mine)).toEqual({ inside: [1], outside: [1] })
   // Customized with the metrics it ships with is no change.
   expect(loadsOf(saveCustomizedProfile(base, profile, customizedOf(shipped, 0)), mine)).toEqual({
     inside: [1], outside: [1],
@@ -155,7 +156,7 @@ test('each load says that its device is on SNMP', () => {
 
   // The mode is how the device is monitored, not how much it loads: a device whose profile polls
   // every 300 s loads 0.2 and is still on SNMP.
-  const slow = setProfilePolling(base, profileIdOf(deviceOf(base, 'dev-3')), 300)
+  const slow = setOverride(base, profileIdOf(deviceOf(base, 'dev-3')), 'snmp', 300)
   expect(modeOf(slow, 'dev-3')).toBe('snmp')
   expect(loadsById(slow).get('dev-3')).toBe(0.2)
 })
@@ -221,7 +222,7 @@ test('capacity at the settings', () => {
   expect(capacityAtSettings(pollEvery(base, 300))).toBe(5150)
   // It is the average that counts: one profile of a few devices polled more often changes it only a
   // little.
-  expect(capacityAtSettings(setProfilePolling(base, 'northlink-lte-200', 30))).toBe(1030)
+  expect(capacityAtSettings(setOverride(base, 'northlink-lte-200', 'snmp', 30))).toBe(1030)
 
   // Only the devices that are monitored are averaged, not every device found. With half of them
   // excluded, the other half still load 1 each, so 1,030 stays; polled every 30 s they load 2 each,
@@ -271,7 +272,7 @@ test('the loads of a state are worked out once, and each state has its own', () 
   expect(monitoredLoads(s)).toBe(monitoredLoads(s))
 
   // The next state is worked out on its own, and the first state's answer is as it was.
-  const next = setProfilePolling(s, profileIdOf(deviceOf(s, 'dev-1')), 30)
+  const next = setOverride(s, profileIdOf(deviceOf(s, 'dev-1')), 'snmp', 30)
   expect(monitoredLoads(next)).not.toBe(monitoredLoads(s))
   expect(loadsById(next).get('dev-1')).toBe(2)
   expect(loadsById(s).get('dev-1')).toBe(1)

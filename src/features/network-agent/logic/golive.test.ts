@@ -23,7 +23,8 @@ import {
 } from './monitor'
 import { collectorPlan } from './plan'
 import { planHeader } from './planText'
-import { profileRows, setProfilePolling } from './profiles'
+import { setOverride } from './polling'
+import { profileRows } from './profiles'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import { TICK_MS, advance } from './simulation'
@@ -327,7 +328,7 @@ test('a re-size in step 4 restarts the collectors whose ranges changed', () => {
 
   // The Poly VVX phones polled every 120 s load half as much. Collector 1 now takes the 4 stores'
   // range too, and collector 4 is the HQ's alone. The other ten have the ranges they had.
-  const resized = setProfilePolling(running, 'poly-vvx', 120)
+  const resized = setOverride(running, 'poly-vvx', 'snmp', 120)
   expect(collectorPlan(resized).collectors).toHaveLength(12)
   expect(statusList(resized)).toEqual(
     runs(['starting', 1], ['running', 2], ['starting', 1], ['running', 8]),
@@ -351,7 +352,7 @@ test('a re-size keeps untouched collectors where they run', () => {
   // The Arista switches polled every 30 s load twice as much. 10.10.0.0/21 splits in two and the
   // plan has 13 collectors. The first machine still takes 3: 10.10.8.0/21 and 10.10.16.0/21 are as
   // they were, so they stay and keep running, and the first of the new ones takes the third place.
-  const resized = setProfilePolling(running, 'arista-7050', 30)
+  const resized = setOverride(running, 'arista-7050', 'snmp', 30)
   expect(collectorPlan(resized).collectors).toHaveLength(13)
   expect(statusesByKey(resized)).toEqual({
     '10.10.0.0/24@nyc-netagent-01': 'starting',
@@ -386,7 +387,7 @@ test('nothing unchanged restarts', () => {
   // 13 collectors, which the machines take 3 / 5 / 5. The other eleven have the ranges they had, so
   // each stays on its machine and keeps running. The two halves take the places that are left, one
   // on the first machine and one on the third.
-  const resized = setProfilePolling(running, 'cisco-asa', 30)
+  const resized = setOverride(running, 'cisco-asa', 'snmp', 30)
   expect(collectorPlan(resized).collectors).toHaveLength(13)
   const untouched = untouchedKeys(running, resized)
   expect(untouched).toHaveLength(11)
@@ -411,7 +412,7 @@ test.each([1, 3])(
     expect(statusList(running)).not.toContain('starting')
     for (const seconds of [30, 120] as const) {
       for (const { id } of profileRows(running)) {
-        const resized = setProfilePolling(running, id, seconds)
+        const resized = setOverride(running, id, 'snmp', seconds)
         const now = statusesByKey(resized)
         const stopped = untouchedKeys(running, resized).filter((key) => now[key] !== 'running')
         expect(stopped, `${id} at ${seconds} s`).toEqual([])
@@ -424,7 +425,7 @@ test('a re-size to more collectors starts those with a machine and leaves the re
   const running = runningOnThree()
   // The phones polled every 30 s load twice as much: 21 collectors, 13 of which the three machines
   // hold. Three of those have the ranges they had, and the other ten are new.
-  const resized = setProfilePolling(running, 'poly-vvx', 30)
+  const resized = setOverride(running, 'poly-vvx', 'snmp', 30)
   const count = (status: CollectorStatus) => statusList(resized).filter((s) => s === status).length
   expect(statusList(resized)).toHaveLength(21)
   expect([count('running'), count('starting'), count('waiting')]).toEqual([3, 10, 8])
@@ -498,7 +499,7 @@ test('the keys that are saved load back unchanged', () => {
   const four = withMachines(settled(), 3)
   const started = startMonitoring(four)
   const up = tick(started, STARTING_TICKS)
-  const resized = setProfilePolling(up, 'poly-vvx', 30)
+  const resized = setOverride(up, 'poly-vvx', 'snmp', 30)
   // Fresh keys, keys partway, keys at the last tick, and the keys of a re-sized plan, which has
   // ranges of other sizes: each is saved as JSON and loaded again.
   const states = [started, tick(started, 1), up, advance(resized), tick(resized, STARTING_TICKS)]

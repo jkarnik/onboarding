@@ -1,6 +1,7 @@
-import type { NetworkAgentState, PollingSeconds } from '../types'
+import type { NetworkAgentState, SnmpSeconds } from '../types'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
+import { SNMP_CHOICES } from './polling'
 import { ipToNumber, parseTargets } from './targets'
 
 // What the screens need to know about the devices discovery found: the polling intervals to choose
@@ -9,20 +10,15 @@ import { ipToNumber, parseTargets } from './targets'
 // is monitored: its profile says, unless the customer excluded it (exclusions.ts). Every function
 // here is pure.
 
-// The polling intervals to choose from, shortest first. The list is built from a record keyed by
-// its type, so an interval added to the type and left out of the record fails to compile. A list
-// typed out by hand would still compile, and the picker and the check on saved intervals would
-// quietly miss the new interval.
-const POLLING_MEMBERS: Record<PollingSeconds, true> = { 30: true, 60: true, 120: true, 300: true }
-
-export const POLLING_CHOICES: readonly PollingSeconds[] =
-  Object.keys(POLLING_MEMBERS).map(Number) as PollingSeconds[]
+// The polling intervals to choose from, shortest first: the SNMP choices of polling.ts, which the
+// Profiles tab still takes from here.
+export const POLLING_CHOICES: readonly SnmpSeconds[] = SNMP_CHOICES
 
 // The interval that a value of a polling list stands for: "120" is 120 seconds. A list's values are
 // text, so this reads the choice made in it back. It is null for a value that stands for no
 // interval, such as the empty value of a "Profile default" choice. A list only gives back its own
 // options, so for a value that is no interval this is a check for the types, not a filter.
-export function pollingChoiceOf(value: string): PollingSeconds | null {
+export function pollingChoiceOf(value: string): SnmpSeconds | null {
   return POLLING_CHOICES.find((seconds) => String(seconds) === value) ?? null
 }
 

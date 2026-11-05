@@ -11,7 +11,7 @@ import {
   FAILOVER_TEXT, FAILOVER_TITLE, FIRST_DATA, STATUS_TEXT, machineLoadText, machineSizeText,
   machineTitle, planHeader, rangeText, sizingNotes, startLabel,
 } from './planText'
-import { setProfilePolling } from './profiles'
+import { setOverride } from './polling'
 import { startSetup } from './setup'
 import { pollEvery, withMachines } from './testStates'
 
@@ -222,7 +222,7 @@ test('the shared collector is the first one whose ranges are whole subnets', () 
   // Collector 2 is the first with several ranges, and it takes a part of that split range, which sits
   // oddly beside "stay together". So the example is Collector 5, the first with several whole ranges,
   // which comes after the HQ's collector.
-  const fast = setProfilePolling(discovered(), 'arista-7050', 30)
+  const fast = setOverride(discovered(), 'arista-7050', 'snmp', 30)
   expect(sizingNotes(fast)[2]).toBe(
     'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 5 polls 10.10.24.0/22 (HQ) and 10.64.60.0/24 (4 stores).',
   )
@@ -249,7 +249,7 @@ test('unequal parts list their counts', () => {
 test('several splits are a sentence each, in address order', () => {
   // The Poly phones polled every 30 s load twice as much, and nine ranges are too big for a
   // collector: the data center in two equal halves, and eight blocks of stores in unequal /23s.
-  const notes = sizingNotes(setProfilePolling(discovered(), 'poly-vvx', 30))
+  const notes = sizingNotes(setOverride(discovered(), 'poly-vvx', 'snmp', 30))
   const splits = [
     ['10.10.0.0/20 (data center, 1,420 devices)', '10.10.0.0/21 and 10.10.8.0/21, 710 each'],
     ['10.64.0.0/22 (15 stores, 868 devices)', '10.64.0.0/23 (464) and 10.64.2.0/23 (404)'],
@@ -273,7 +273,7 @@ test('a split block of stores is named by all its stores, and each part by its o
   // The Ruckus ICX switches polled every 30 s load twice as much, so 10.64.0.0/22 is cut in two
   // /23s. Collector 5 takes the first (eight of the block's 15 stores) and the 4 stores of
   // 10.64.60.0/24. A /23 holds at most eight stores, so it cannot be said to hold 15.
-  const notes = sizingNotes(setProfilePolling(discovered(), 'ruckus-icx', 30))
+  const notes = sizingNotes(setOverride(discovered(), 'ruckus-icx', 'snmp', 30))
   expect(notes[2]).toBe(
     'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 5 polls 10.64.0.0/23 (8 stores) and 10.64.60.0/24 (4 stores).',
   )
@@ -287,7 +287,7 @@ test('the polling interval of a profile re-sizes the words', () => {
   // The Poly phones polled every 30 s load twice as much: a collector takes fewer devices, and the
   // plan grows to 21 collectors on 5 machines. The phones load more than the other devices, so what
   // a collector can poll is an average now, and the fill gives no count of devices.
-  const fast = setProfilePolling(discovered(), 'poly-vvx', 30)
+  const fast = setOverride(discovered(), 'poly-vvx', 'snmp', 30)
   expect(planHeader(fast)).toBe(
     '9,870 devices · 21 SNMP collectors + flow + syslog · needs ~20 vCPU on 5 machines',
   )
@@ -305,7 +305,7 @@ test('when devices load a collector differently, what it can poll is an average'
   // The Poly phones polled every 300 s load a fifth of what the other devices do. One collector can
   // poll about 1,740 devices on average, but a collector of phones polls more than the 1,478 that
   // "up to about" would have promised, so the fill gives no count of devices.
-  const phones = setProfilePolling(discovered(), 'poly-vvx', 300)
+  const phones = setOverride(discovered(), 'poly-vvx', 'snmp', 300)
   const notes = sizingNotes(phones)
   expect(notes[0]).toBe('At your current settings, one collector can poll about 1,740 devices on average.')
   expect(notes[1]).toBe(

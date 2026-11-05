@@ -1,8 +1,7 @@
 import { initialState } from '../data/networkAgentStore'
-import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { CustomizedProfile, MonitorState, NetworkAgentState, PollingSeconds } from '../types'
+import type { CustomizedProfile, MonitorState, NetworkAgentState, SnmpSeconds } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
@@ -11,8 +10,8 @@ import { recordVersions } from './history'
 import { connectAgentNow } from './install'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
-import { setProfilePolling } from './profiles'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
@@ -184,13 +183,13 @@ export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
 }
 
-// The state with every profile polling every `seconds`. A device polls at the interval of its profile,
-// so this is every device polling every `seconds`, which is what the tests of the plan and the screens
-// that follow it need to make the load of the devices twice as big or half as big.
-export function pollEvery(s: NetworkAgentState, seconds: PollingSeconds): NetworkAgentState {
-  return [...STANDARD_PROFILES, ...DRAFT_MODELS].reduce(
-    (now, { id }) => setProfilePolling(now, id, seconds), s,
-  )
+// The state with every profile polling every `seconds`: the SNMP default moved to it. A device polls at
+// the interval of its profile, which is the default unless the profile has an override of its own, so
+// in a state with no overrides this is every device polling every `seconds`. That is what the tests of
+// the plan and the screens that follow it need to make the load of the devices twice as big or half as
+// big.
+export function pollEvery(s: NetworkAgentState, seconds: SnmpSeconds): NetworkAgentState {
+  return setDefault(s, 'snmp', { on: true, seconds })
 }
 
 // What the history says of the sample's three exclusion rules once the discovery has run, in the order

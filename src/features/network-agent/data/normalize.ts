@@ -10,6 +10,7 @@ import { isOneOf } from './normalizeHelpers'
 import { normalizeHistory } from './normalizeHistory'
 import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
+import { normalizePolling } from './normalizePolling'
 import { normalizeProfiles } from './normalizeProfiles'
 import { normalizeRecovery } from './normalizeRecovery'
 import { normalizeReview } from './normalizeReview'
@@ -29,6 +30,7 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for Review and
 // customize, normalizeDrafts.ts for the profiles drafted for the device models that had none,
 // normalizeProfiles.ts for the profiles the customer has changed in the profile editor,
+// normalizePolling.ts for the Ping and SNMP defaults and the polling overrides of single profiles,
 // normalizeGoLive.ts for step 6, whether monitoring has started, normalizeUpgrade.ts for step 7, how
 // far a rolling upgrade has come, and
 // normalizeScheduled.ts for the devices scheduled discovery found and the last discovery that ran,
@@ -162,6 +164,8 @@ export function normalizeNetworkAgent(
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),
+    // Round 1 kept its polling intervals in the profiles part, so that part is read for them too.
+    polling: normalizePolling(saved.polling, initial.polling, saved.profiles),
     golive: normalizeGoLive(saved.golive, initial.golive),
     upgrade: normalizeUpgrade(saved.upgrade, initial.upgrade),
     scheduled: normalizeScheduled(saved.scheduled, initial.scheduled),

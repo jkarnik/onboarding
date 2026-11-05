@@ -104,8 +104,13 @@ export interface DiscoveryState {
   extraScan: ExtraScan | null
 }
 
-// The seconds between polls a customer can choose for a profile (ProfilesState.polling).
-export type PollingSeconds = 30 | 60 | 120 | 300
+// The seconds between the pings and between the SNMP polls a customer can choose (PollingState). Ping
+// has the 10 seconds that SNMP does not, because a ping is far lighter than an SNMP poll.
+export type PingSeconds = 10 | 30 | 60 | 120 | 300
+export type SnmpSeconds = 30 | 60 | 120 | 300
+
+// The two ways a device is monitored, which step 5 sets the defaults of and a profile can override.
+export type PollKind = 'ping' | 'snmp'
 
 // What an exclusion rule looks at in step 4: the address of a device (`range`), the company that
 // owns the MAC address block (OUI) of its vendor (`mac-vendor`) or a part of its hostname
@@ -194,16 +199,39 @@ export interface CustomizedProfile {
   customMetrics: number
 }
 
-// What the customer has changed about the profiles, each part keyed by profile id (`ruckus-icx`, or
-// the id of a draft model such as `northlink-lte-200`). A profile with no entry is as it ships.
-// `customized` holds the profiles they changed in the editor. A draft that is changed is copied
-// under its own id, and the draft and its pull request stay as they were. `polling` holds the
-// interval they set for a profile in the Profiles table, which every device of the profile polls at.
-// A profile with no entry polls every 60 seconds, and 60 seconds is never kept: setting it takes the
-// entry out, so the save holds only the intervals that differ.
+// What the customer has changed about the profiles, keyed by profile id (`ruckus-icx`, or the id of a
+// draft model such as `northlink-lte-200`). A profile with no entry is as it ships. `customized`
+// holds the profiles they changed in the editor. A draft that is changed is copied under its own id,
+// and the draft and its pull request stay as they were. How a profile polls is not here: that is the
+// setup's `polling`, and a polling override is not a change to the profile.
 export interface ProfilesState {
   customized: Record<string, CustomizedProfile>
-  polling: Partial<Record<string, PollingSeconds>>
+}
+
+// One of the two defaults, Ping or SNMP: whether it is on, and how often it runs. `seconds` is kept
+// while `on` is false, so turning it on again brings back the interval it had. It is a plain number
+// here, and PING_CHOICES and SNMP_CHOICES (logic/polling.ts) say which numbers a kind accepts.
+export interface PollSetting {
+  on: boolean
+  seconds: number
+}
+
+// What one profile does differently from the defaults. `ping` and `snmp` are each `off` or the seconds
+// that profile uses, and a kind that is missing follows the default. An override with neither is not
+// kept.
+export interface ProfileOverride {
+  ping?: 'off' | PingSeconds
+  snmp?: 'off' | SnmpSeconds
+}
+
+// How a setup polls (spec §6, step 5), and all of it that is saved. `defaults` say how every device is
+// monitored: Ping beside SNMP, each on or off and every so many seconds, and at least one of the two
+// is on. `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
+// follows the defaults. An override is a setting on a profile's row and not a change to the profile,
+// so it does not make the profile Local.
+export interface PollingState {
+  defaults: { ping: PollSetting; snmp: PollSetting }
+  overrides: Record<string, ProfileOverride>
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
@@ -356,6 +384,7 @@ export interface NetworkAgentState {
   review: ReviewState
   drafts: Record<DraftModelId, DraftProgress>
   profiles: ProfilesState
+  polling: PollingState
   golive: GoLiveState
   upgrade: UpgradeState
   scheduled: ScheduledState
@@ -371,7 +400,7 @@ export interface NetworkAgentState {
 // holds the profiles the customer has changed in the profile editor, keyed by profile id as
 // ProfilesState.customized is. They belong to the account, so a profile made in one setup can be used
 // in the others, and each setup keeps its own `profiles.customized` empty. Each setup still sets its
-// own intervals (`profiles.polling`).
+// own `polling`.
 export interface NetworkAgentAccount {
   setups: NetworkAgentState[]
   pickedId: string

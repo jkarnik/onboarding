@@ -12,8 +12,9 @@ import { addMachine } from './machines'
 import {
   addCredential, removeCredential, setFlow, setSyslog, setTargetsText,
 } from './monitor'
+import { setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
-import { resetProfile, setProfilePolling } from './profiles'
+import { resetProfile } from './profiles'
 import { failMachine, restoredText, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
@@ -423,7 +424,7 @@ test('each customized profile is a version, in the order they were saved, and an
     'Customized the Ruckus ICX profile',
     'Customized the Northlink LTE-200 (draft) profile',
   ])
-  expect(whats(setProfilePolling(base, 'ruckus-icx', 120))).toEqual(whats(base))
+  expect(whats(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual(whats(base))
 })
 
 test('each merged pull request is a version, in the order of the models, merged or not', () => {
@@ -727,7 +728,7 @@ test('a profile saved again with a change is a version again, and saved as it wa
   expect(copy.profiles.customized['cisco-asa']).not.toBe(again.profiles.customized['cisco-asa'])
   expect(copy.history).toBe(again.history)
   // A polling interval set in the Profiles table does not save the profile.
-  expect(recorded(again, (s) => setProfilePolling(s, 'cisco-asa', 120)).history).toBe(again.history)
+  expect(recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120)).history).toBe(again.history)
 })
 
 test('a profile customized before go live and saved again while live adds its version again', () => {

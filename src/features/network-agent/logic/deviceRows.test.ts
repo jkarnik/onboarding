@@ -12,7 +12,8 @@ import {
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor } from './monitor'
-import { profileIdOf, setProfilePolling } from './profiles'
+import { setDefault, setOverride } from './polling'
+import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
@@ -98,7 +99,7 @@ test('shows how each device is monitored and polled', () => {
     monitoring: 'SNMP', polling: '60 s', status: 'Ready', excludedBy: null,
   })
   const [ruckus] = foundDevices(base).filter((device) => device.profileId === 'ruckus-icx')
-  const slow = setProfilePolling(base, 'ruckus-icx', 120)
+  const slow = setOverride(base, 'ruckus-icx', 'snmp', 120)
   expect(rowOf(slow, ruckus.id)).toMatchObject({ monitoring: 'SNMP', polling: '120 s' })
   expect(rowOf(slow, 'dev-1')).toMatchObject({ polling: '60 s' }) // a device of another profile
 
@@ -126,7 +127,7 @@ test("says how a device is monitored once its profile's polling and the rules ar
   const profile = profileIdOf(deviceOf(base, 'dev-1'))
   const other = foundDevices(base).find((device) => profileIdOf(device) !== profile)
   if (other === undefined) throw new Error('Every device found has the same profile')
-  const slow = setProfilePolling(base, profile, 300)
+  const slow = setOverride(base, profile, 'snmp', 300)
   expect(how(slow, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 300 })
   expect(how(slow, other.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
 
@@ -137,6 +138,32 @@ test("says how a device is monitored once its profile's polling and the rules ar
   expect(how(ruled, member)).toEqual(NOT_MONITORED)
   expect(how(ruled, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 300 })
   expect(how(removeExclusionRule(ruled, 'rule-4'), member)).toEqual(before)
+})
+
+test('the SNMP default moves profiles with no override, and SNMP off leaves a profile pinged only', () => {
+  const base = discovered()
+  const how = (s: NetworkAgentState, id: string) => effectiveMonitoring(s, deviceOf(s, id))
+  const profile = profileIdOf(deviceOf(base, 'dev-1'))
+  const other = foundDevices(base).find((device) => profileIdOf(device) !== profile)
+  if (other === undefined) throw new Error('Every device found has the same profile')
+
+  // The default SNMP interval is the interval of every profile that has not set its own.
+  const slower = setDefault(base, 'snmp', { on: true, seconds: 120 })
+  expect(how(slower, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 120 })
+  expect(rowOf(slower, 'dev-1')).toMatchObject({ monitoring: 'SNMP', polling: '120 s' })
+  expect(how(setOverride(slower, profile, 'snmp', 30), 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 30 })
+
+  // SNMP off for one profile makes its devices ping only, at its Ping interval, and no other device.
+  const pingOnly = setOverride(setOverride(base, profile, 'snmp', 'off'), profile, 'ping', 10)
+  expect(how(pingOnly, 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 10 })
+  expect(rowOf(pingOnly, 'dev-1')).toMatchObject({
+    monitoring: 'Ping only', polling: '10 s', status: 'Ready',
+  })
+  expect(how(pingOnly, other.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(deviceCounts(pingOnly).ping).toBeGreaterThan(0)
+
+  // A rule or the customer excluding the device still wins over how the profile polls.
+  expect(how(excludeDevices(pingOnly, ['dev-1']), 'dev-1')).toEqual({ mode: 'none', pollingSeconds: null })
 })
 
 test('a device the customer excluded is not monitored, and an exception to a rule is', () => {
@@ -176,7 +203,7 @@ test("a device polls at its profile's interval, if it is monitored at all", () =
   const [other] = foundDevices(base).filter((device) => device.profileId === 'cisco-asa')
   // Ruckus ICX switches poll every 120 s. Of four of them, `c` is excluded by the customer and `d`
   // is taken out by a rule on its address.
-  let s = setProfilePolling(base, 'ruckus-icx', 120)
+  let s = setOverride(base, 'ruckus-icx', 'snmp', 120)
   s = excludeDevices(s, [c.id])
   s = addExclusionRule(s, 'range', d.ip)
   const how = (id: string) => effectiveMonitoring(s, deviceOf(s, id))
@@ -197,7 +224,7 @@ test('every row reads its monitoring and polling from how the device is monitore
   const base = discovered()
   // Two profiles at their own intervals, two devices excluded by hand, and a range that removes the
   // devices of a store.
-  let s = setProfilePolling(setProfilePolling(base, 'ruckus-icx', 120), 'cisco-asa', 300)
+  let s = setOverride(setOverride(base, 'ruckus-icx', 'snmp', 120), 'cisco-asa', 'snmp', 300)
   s = excludeDevices(s, ['dev-4', 'dev-5'])
   s = addExclusionRule(s, 'range', RANGE)
 

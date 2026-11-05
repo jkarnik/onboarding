@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
-import type { CustomizedProfile, DraftStage, NetworkAgentState, PollingSeconds } from '../types'
+import type { CustomizedProfile, DraftStage, NetworkAgentState } from '../types'
 import { deviceRows } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -10,12 +10,13 @@ import { addExclusionRule, excludeDevices, excludingRule, removeExclusionRule } 
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor, setTargetsText } from './monitor'
+import { profilePolling, setOverride } from './polling'
 import type { OidData } from './profileEditor'
 import {
   editorTargetFor, resetToStandard, saveCustomizedProfile, selectionCounts, startSelectionOf,
 } from './profileEditor'
 import type { ProfileRow } from './profiles'
-import { profileIdOf, profilePolling, profileRows, resetProfile, setProfilePolling } from './profiles'
+import { profileIdOf, profileRows, resetProfile } from './profiles'
 import { startSetup } from './setup'
 
 // The repo has no type definitions for Node, so its modules are loaded without types.
@@ -65,21 +66,22 @@ function textsOf(s: NetworkAgentState, isIn: (device: Readonly<Device>) => boole
 test("sets a profile's interval", () => {
   const base = discovered()
   expect(foundDevices(base).filter(usesRuckus).length).toBeGreaterThan(0)
-  // Nothing is set yet, so every device polls once a minute.
-  expect(base.profiles.polling).toEqual({})
+  // Nothing is overridden yet, so every device polls once a minute.
+  expect(base.polling.overrides).toEqual({})
   expect(textsOf(base, usesRuckus)).toEqual({ inside: ['60 s'], outside: ['60 s'] })
 
   // Ruckus ICX switches to 120 s: its devices follow, and no other device does.
-  const slower = setProfilePolling(base, RUCKUS, 120)
-  expect(slower.profiles.polling).toEqual({ 'ruckus-icx': 120 })
-  expect(profilePolling(slower, RUCKUS)).toBe(120)
-  expect(profilePolling(slower, 'cisco-asa')).toBe(60)
+  const slower = setOverride(base, RUCKUS, 'snmp', 120)
+  expect(slower.polling.overrides).toEqual({ 'ruckus-icx': { snmp: 120 } })
+  expect(profilePolling(slower, RUCKUS)).toEqual({ ping: 60, snmp: 120 })
+  expect(profilePolling(slower, 'cisco-asa')).toEqual({ ping: 60, snmp: 60 })
   expect(textsOf(slower, usesRuckus)).toEqual({ inside: ['120 s'], outside: ['60 s'] })
-  expect(base.profiles.polling).toEqual({}) // the state it was given is not changed
+  expect(base.polling.overrides).toEqual({}) // the state it was given is not changed
 
-  // Back to 60 s takes the entry out, so nothing is saved for the profile, and the table is as it was.
-  const back = setProfilePolling(slower, RUCKUS, 60)
-  expect(back.profiles.polling).toEqual({})
+  // Back to the default takes the override out, so nothing is saved for the profile, and the table is
+  // as it was.
+  const back = setOverride(slower, RUCKUS, 'snmp', 'default')
+  expect(back.polling.overrides).toEqual({})
   expect(textsOf(back, usesRuckus)).toEqual({ inside: ['60 s'], outside: ['60 s'] })
 })
 
@@ -87,12 +89,14 @@ test("a draft's interval", () => {
   const base = discovered()
   expect(foundDevices(base).filter(isLte).length).toBeGreaterThan(0)
   // A device of a model with no profile has no profile id, and its draft model's id stands for it.
-  const s = setProfilePolling(base, LTE, 300)
+  const s = setOverride(base, LTE, 'snmp', 300)
 
-  expect(s.profiles.polling).toEqual({ 'northlink-lte-200': 300 })
-  expect(profilePolling(s, LTE)).toBe(300)
+  expect(s.polling.overrides).toEqual({ 'northlink-lte-200': { snmp: 300 } })
+  expect(profilePolling(s, LTE)).toEqual({ ping: 60, snmp: 300 })
   expect(textsOf(s, isLte)).toEqual({ inside: ['300 s'], outside: ['60 s'] })
-  expect(textsOf(setProfilePolling(s, LTE, null), isLte)).toEqual({ inside: ['60 s'], outside: ['60 s'] })
+  expect(textsOf(setOverride(s, LTE, 'snmp', 'default'), isLte)).toEqual({
+    inside: ['60 s'], outside: ['60 s'],
+  })
 })
 
 test('names the profile of a device: its profile, else its draft model', () => {
@@ -108,47 +112,7 @@ test('names the profile of a device: its profile, else its draft model', () => {
   expect(new Set(found.map(profileIdOf)).size).toBe(32)
 })
 
-test('a profile with no interval, or an id that is no profile, polls at 60 s', () => {
-  const s = setProfilePolling(discovered(), RUCKUS, 120)
-
-  expect(profilePolling(s, 'cisco-asa')).toBe(60)
-  // An object answers to names of its own, which are no profile and must not be read as one.
-  for (const id of ['nope', '', 'constructor', '__proto__', 'toString']) {
-    expect(profilePolling(s, id)).toBe(60)
-  }
-})
-
-test('60 s or null takes the interval out, and the others are kept', () => {
-  const base = discovered()
-  const two = setProfilePolling(setProfilePolling(base, RUCKUS, 120), 'cisco-asa', 300)
-  expect(two.profiles.polling).toEqual({ 'ruckus-icx': 120, 'cisco-asa': 300 })
-
-  expect(setProfilePolling(two, RUCKUS, 60).profiles.polling).toEqual({ 'cisco-asa': 300 })
-  expect(setProfilePolling(two, RUCKUS, null).profiles.polling).toEqual({ 'cisco-asa': 300 })
-  // Another interval replaces it. Nothing else in the state is touched.
-  const faster = setProfilePolling(two, RUCKUS, 30)
-  expect(faster.profiles.polling).toEqual({ 'ruckus-icx': 30, 'cisco-asa': 300 })
-  expect(faster).toEqual({ ...two, profiles: { ...two.profiles, polling: faster.profiles.polling } })
-  expect(faster.profiles.customized).toBe(two.profiles.customized)
-})
-
-test('gives back the same state when nothing changes', () => {
-  const base = discovered()
-  const slower = setProfilePolling(base, RUCKUS, 120)
-
-  expect(setProfilePolling(base, RUCKUS, 60)).toBe(base)
-  expect(setProfilePolling(base, RUCKUS, null)).toBe(base)
-  expect(setProfilePolling(slower, RUCKUS, 120)).toBe(slower)
-  // An id that is no profile could not be kept, and an interval that is no choice could not be
-  // read back, so neither changes anything.
-  for (const id of ['nope', '', 'constructor', '__proto__']) {
-    expect(setProfilePolling(slower, id, 300)).toBe(slower)
-  }
-  expect(setProfilePolling(slower, RUCKUS, 45 as unknown as PollingSeconds)).toBe(slower)
-  expect(setProfilePolling(slower, RUCKUS, Number.NaN as unknown as PollingSeconds)).toBe(slower)
-})
-
-test("saving a Customized profile or resetting it leaves the profile's interval alone", () => {
+test("saving a Customized profile or resetting it leaves the profile's override alone", () => {
   const customized: CustomizedProfile = {
     selection: {
       version: 1, device: 'RUCKUS ICX 7150-48P', sys_object_id: '', selected_oids: [], extends: [],
@@ -157,15 +121,18 @@ test("saving a Customized profile or resetting it leaves the profile's interval 
     metrics: 114,
     customMetrics: 4,
   }
-  const slower = setProfilePolling(discovered(), RUCKUS, 120)
+  const slower = setOverride(discovered(), RUCKUS, 'snmp', 120)
 
   const saved = saveCustomizedProfile(slower, RUCKUS, customized)
-  expect(saved.profiles).toEqual({ customized: { 'ruckus-icx': customized }, polling: { 'ruckus-icx': 120 } })
-  expect(resetToStandard(saved, RUCKUS).profiles).toEqual({ customized: {}, polling: { 'ruckus-icx': 120 } })
-  // And the other way round: setting the interval keeps the Customized profile.
-  expect(setProfilePolling(saved, RUCKUS, null).profiles).toEqual({
-    customized: { 'ruckus-icx': customized }, polling: {},
-  })
+  expect(saved.profiles).toEqual({ customized: { 'ruckus-icx': customized } })
+  expect(saved.polling).toEqual(slower.polling)
+  const reset = resetToStandard(saved, RUCKUS)
+  expect(reset.profiles).toEqual({ customized: {} })
+  expect(reset.polling).toEqual(slower.polling)
+  // And the other way round: giving the profile back to the default keeps the Customized profile.
+  const back = setOverride(saved, RUCKUS, 'snmp', 'default')
+  expect(back.profiles).toEqual({ customized: { 'ruckus-icx': customized } })
+  expect(back.polling.overrides).toEqual({})
 })
 
 // The profiles table. The row of one profile, which a test needs to be in the table.
@@ -254,7 +221,7 @@ test('used by counts the devices monitored', () => {
   // With all 192 excluded the profile is used by none. With no interval set it drops out of the table.
   expect(ids(excludeDevices(base, ruckus))).not.toContain(RUCKUS)
   // With an interval of 120 s it is the customer's own, and its row stays, with 0 and last of the table.
-  const slowAndExcluded = excludeDevices(setProfilePolling(base, RUCKUS, 120), ruckus)
+  const slowAndExcluded = excludeDevices(setOverride(base, RUCKUS, 'snmp', 120), ruckus)
   expect(rowOf(slowAndExcluded, RUCKUS)).toEqual({
     ...rowOf(base, RUCKUS), devices: 0, polling: 120, source: 'customized',
     sourceText: 'Customized · your account', reset: 'standard',
@@ -300,16 +267,16 @@ test('the Ruckus ICX switches row', () => {
   expect(rowOf(base, RUCKUS)).toEqual(standard)
 
   // An interval of 120 s makes it the customer's: its metrics are the standard profile's, none added.
-  const slower = setProfilePolling(base, RUCKUS, 120)
+  const slower = setOverride(base, RUCKUS, 'snmp', 120)
   expect(rowOf(slower, RUCKUS)).toEqual({
     ...standard, polling: 120, source: 'customized', sourceText: 'Customized · your account',
     reset: 'standard',
   })
   expect(rowOf(slower, 'cisco-asa')).toMatchObject({ polling: 60, source: 'standard', reset: null })
 
-  // Reset removes the interval, and the row is the standard one again.
+  // Reset removes the override, and the row is the standard one again.
   const back = resetProfile(slower, RUCKUS)
-  expect(back.profiles.polling).toEqual({})
+  expect(back.polling.overrides).toEqual({})
   expect(rowOf(back, RUCKUS)).toEqual(standard)
 })
 
@@ -367,7 +334,7 @@ test('a Customized draft before its draft is built names no pull request', () =>
     sourceText: 'Customized · your account', draftNote: null, action: null, reset: 'draft',
   })
   // An interval alone makes it the customer's own, and it names no pull request either.
-  expect(rowOf(setProfilePolling(atStage(base, 'walk', lte.id), lte.id, 300), lte.id)).toMatchObject({
+  expect(rowOf(setOverride(atStage(base, 'walk', lte.id), lte.id, 'snmp', 300), lte.id)).toMatchObject({
     source: 'customized', draftPr: null, draftNote: null, action: null, reset: 'draft',
   })
   // Once the model is monitoring the note and the button are there.
@@ -391,7 +358,7 @@ test("rows that can't open in the editor have no action", () => {
     ['voltrix-pdu-24', 'view-draft'], ['ruckus-icx', 'customize'],
   ])
   // A profile of the others that the customer has changed has none either.
-  expect(rowOf(setProfilePolling(s, 'cisco-asa', 300), 'cisco-asa')).toMatchObject({
+  expect(rowOf(setOverride(s, 'cisco-asa', 'snmp', 300), 'cisco-asa')).toMatchObject({
     source: 'customized', action: null,
   })
   // Before the drafts are built, only the standard profile has a button.
@@ -432,7 +399,7 @@ test('a Customized profile', () => {
   })
   expect(profileRows(saved)).toHaveLength(31)
   // The interval is the profile's own, and kept beside the saved profile.
-  expect(rowOf(setProfilePolling(saved, RUCKUS, 300), RUCKUS)).toMatchObject({
+  expect(rowOf(setOverride(saved, RUCKUS, 'snmp', 300), RUCKUS)).toMatchObject({
     polling: 300, metrics: 114, customMetrics: 4, source: 'customized',
   })
 
@@ -459,7 +426,7 @@ test('a Customized draft', () => {
   expect(rowOf(resetProfile(saved, ruckus.id), ruckus.id)).toEqual(rowOf(base, ruckus.id))
 
   // An interval alone makes a draft the customer's too, with the draft's metrics and none custom.
-  const slower = setProfilePolling(base, lte.id, 300)
+  const slower = setOverride(base, lte.id, 'snmp', 300)
   expect(rowOf(slower, lte.id)).toMatchObject({
     metrics: lte.metrics, customMetrics: 0, polling: 300, source: 'customized',
     sourceText: 'Customized · your account', draftNote: 'Draft · PR #483 open', reset: 'draft',
@@ -535,7 +502,7 @@ test('a Customized copy of a draft stays Customized when its pull request merges
   expect(rowOf(resetProfile(s, ruckus.id), ruckus.id)).toEqual(rowOf(merged(base, ruckus.id), ruckus.id))
 
   // An interval alone makes a draft the customer's own too, and a merge leaves it so.
-  expect(rowOf(merged(setProfilePolling(base, lte.id, 300), lte.id), lte.id)).toMatchObject({
+  expect(rowOf(merged(setOverride(base, lte.id, 'snmp', 300), lte.id), lte.id)).toMatchObject({
     name: 'Northlink LTE-200', polling: 300, metrics: lte.metrics, customMetrics: 0, source: 'customized',
     sourceText: 'Customized · your account', draftPr: null, draftNote: null, reset: 'standard',
   })
@@ -558,7 +525,8 @@ test('keeps a Customized profile with no device found', () => {
 
   // A profile and a draft the customer changed, and a profile with only an interval set.
   const ruckusChanged = saveCustomizedProfile(narrow, RUCKUS, customizedOf(114, 4))
-  const s = setProfilePolling(saveCustomizedProfile(ruckusChanged, LTE, customizedOf(40, 5)), 'poly-vvx', 120)
+  const changed = saveCustomizedProfile(ruckusChanged, LTE, customizedOf(40, 5))
+  const s = setOverride(changed, 'poly-vvx', 'snmp', 120)
   const rows = profileRows(s)
 
   // Each is listed with no device. The draft stays among the drafts, in the catalog's order, and the
@@ -616,36 +584,40 @@ test('works the rows out once for a state', () => {
 
   expect(profileRows(s)).toBe(rows)
   // A new state has rows of its own, and the old state keeps its.
-  const next = setProfilePolling(s, RUCKUS, 120)
+  const next = setOverride(s, RUCKUS, 'snmp', 120)
   expect(profileRows(next)).not.toBe(rows)
   expect(profileRows(s)).toBe(rows)
   expect(rowOf(s, RUCKUS).polling).toBe(60)
 })
 
-test('resets a profile: its saved selection and its interval go, the others stay', () => {
+test('resets a profile: its saved selection and its overrides go, the others stay', () => {
   const base = discovered()
-  const both = setProfilePolling(saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4)), RUCKUS, 120)
-  const other = setProfilePolling(saveCustomizedProfile(both, LTE, customizedOf(40, 5)), 'cisco-asa', 300)
+  const both = setOverride(saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120)
+  const other = setOverride(saveCustomizedProfile(both, LTE, customizedOf(40, 5)), 'cisco-asa', 'snmp', 300)
   const onlySelection = saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4))
-  const onlyInterval = setProfilePolling(base, RUCKUS, 30)
-  const nothing = { customized: {}, polling: {} }
+  const onlyInterval = setOverride(base, RUCKUS, 'snmp', 30)
+  // What is kept: the profiles the customer changed, and the overrides they set.
+  const kept = (now: NetworkAgentState) => ({
+    customized: now.profiles.customized, overrides: now.polling.overrides,
+  })
+  const nothing = { customized: {}, overrides: {} }
 
   // Both go together, and so does either one of them when it is the only one.
-  expect(resetProfile(both, RUCKUS).profiles).toEqual(nothing)
-  expect(resetProfile(onlySelection, RUCKUS).profiles).toEqual(nothing)
-  expect(resetProfile(onlyInterval, RUCKUS).profiles).toEqual(nothing)
+  expect(kept(resetProfile(both, RUCKUS))).toEqual(nothing)
+  expect(kept(resetProfile(onlySelection, RUCKUS))).toEqual(nothing)
+  expect(kept(resetProfile(onlyInterval, RUCKUS))).toEqual(nothing)
   // The profiles that are not reset keep what they had.
-  expect(resetProfile(other, RUCKUS).profiles).toEqual({
-    customized: { [LTE]: customizedOf(40, 5) }, polling: { 'cisco-asa': 300 },
+  expect(kept(resetProfile(other, RUCKUS))).toEqual({
+    customized: { [LTE]: customizedOf(40, 5) }, overrides: { 'cisco-asa': { snmp: 300 } },
   })
-  expect(resetProfile(other, 'cisco-asa').profiles.polling).toEqual({ 'ruckus-icx': 120 })
+  expect(resetProfile(other, 'cisco-asa').polling.overrides).toEqual({ 'ruckus-icx': { snmp: 120 } })
   expect(other.profiles.customized[RUCKUS]).toBeDefined() // the state it was given is not changed
-  expect(profilePolling(other, RUCKUS)).toBe(120)
+  expect(profilePolling(other, RUCKUS)).toEqual({ ping: 60, snmp: 120 })
 })
 
 test('reset gives back the same state when there is nothing to reset', () => {
   const base = discovered()
-  const s = setProfilePolling(saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4)), 'cisco-asa', 300)
+  const s = setOverride(saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4)), 'cisco-asa', 'snmp', 300)
 
   expect(resetProfile(base, RUCKUS)).toBe(base)
   expect(resetProfile(s, LTE)).toBe(s)

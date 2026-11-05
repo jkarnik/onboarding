@@ -4,7 +4,7 @@ import { effectiveMonitoring } from './deviceRows'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { DEFAULT_PROFILE_POLLING, profileIdOf, profileRows } from './profiles'
+import { profileIdOf, profileRows } from './profiles'
 
 // Step 6, "Go live": how much work each device gives a collector, and so how many devices one
 // collector can take. Nothing here is saved. A load is worked out from how the device is monitored
@@ -40,8 +40,8 @@ export interface LoadedDevice {
 }
 
 // The seconds between polls that a load of 1 is counted at: "about 1,000 devices at 60-second
-// polling". It is the base of the count. It is not the interval a profile polls at until the
-// customer sets another (DEFAULT_PROFILE_POLLING), though both are 60 now.
+// polling". It is the base of the count. It is not the SNMP interval the setup polls at, which the
+// customer can change (the polling slice), though both are 60 to begin with.
 const BASE_POLLING_SECONDS = 60
 
 // The metrics every profile collects as it ships, by profile id: the standard profiles and the
@@ -80,7 +80,7 @@ function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>>
     const { mode, pollingSeconds } = effectiveMonitoring(s, device)
     if (mode === 'none') continue
     const metricsFactor = factors.get(profileIdOf(device)) ?? 1
-    const pollsAMinute = BASE_POLLING_SECONDS / (pollingSeconds ?? DEFAULT_PROFILE_POLLING)
+    const pollsAMinute = BASE_POLLING_SECONDS / (pollingSeconds ?? BASE_POLLING_SECONDS)
     loads.push({ device, mode, load: mode === 'ping' ? PING_LOAD : metricsFactor * pollsAMinute })
   }
   return loads

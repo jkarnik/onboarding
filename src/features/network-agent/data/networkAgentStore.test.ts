@@ -22,8 +22,9 @@ import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
+import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
-import { profileRows, setProfilePolling } from '../logic/profiles'
+import { profileRows } from '../logic/profiles'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
 } from '../logic/recovery'
@@ -85,7 +86,11 @@ test('initialState is empty, on the install step, with every check pending, the 
       'voltrix-pdu-24': { stage: 'waiting', ticksInStage: 0, merged: false },
       'linkwave-ax3000': { stage: 'waiting', ticksInStage: 0, merged: false },
     },
-    profiles: { customized: {}, polling: {} },
+    profiles: { customized: {} },
+    polling: {
+      defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
+      overrides: {},
+    },
     golive: { started: false, collectors: {}, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: {
@@ -217,6 +222,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    polling: initialState().polling,
     golive: initialState().golive,
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
@@ -418,6 +424,7 @@ test('keeps valid saved state as it is', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    polling: initialState().polling,
     golive: initialState().golive,
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
@@ -449,6 +456,12 @@ test('keeps valid saved state as it is', () => {
     review: initialState().review,
     drafts: initialState().drafts,
     profiles: initialState().profiles,
+    // Polling that is not the default, so the next load has something to keep: Ping every 10 s beside
+    // SNMP every 2 min, one profile with its own intervals and one with SNMP off.
+    polling: {
+      defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } },
+      overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
+    },
     golive: initialState().golive,
     upgrade: initialState().upgrade,
     scheduled: initialState().scheduled,
@@ -1500,7 +1513,7 @@ test('a save from before this phase loads with no customized profiles', () => {
     drafts: DRAFTS_MONITORING,
   }))
 
-  expect(state.profiles).toEqual({ customized: {}, polling: {} })
+  expect(state.profiles).toEqual({ customized: {} })
   expect(state).toMatchObject({ currentStep: 'review', drafts: DRAFTS_MONITORING })
 })
 
@@ -1559,7 +1572,7 @@ test.each(['[]', 'null', '"x"', '5', '{}', '{"customized":[]}', '{"customized":n
     const state = loadSaved(`{"status":"setup","profiles":${value}}`)
 
     expect(state.status).toBe('setup')
-    expect(state.profiles).toEqual({ customized: {}, polling: {} })
+    expect(state.profiles).toEqual({ customized: {} })
   },
 )
 
@@ -1613,78 +1626,86 @@ test('keeps the profiles the customer saved through a reload', () => {
 
   expect(reloaded).not.toBe(saved)
   expect(reloaded.profiles).toEqual({
-    customized: { 'ruckus-icx': GOOD_PROFILE, 'northlink-lte-200': second }, polling: {},
+    customized: { 'ruckus-icx': GOOD_PROFILE, 'northlink-lte-200': second },
   })
   expect(reloaded).toEqual(saved)
 })
 
-// The polling intervals of the profiles: what the customer set in the Profiles table, keyed by
-// profile id. An interval is kept only under the id of a profile, and only when it is one of the
-// choices and not 60 s, which is what a profile with no entry polls at.
-const pollingOf = (polling: unknown) => profilesOf({ customized: {}, polling }).polling
+// The polling of the setup: the Ping and SNMP defaults and the overrides of single profiles. The repairs
+// of each field are in normalizePolling.test.ts. Here the whole save is loaded.
+const pollingOf = (polling: unknown) => loadSaved(JSON.stringify({ polling })).polling
 
 test('repairs saved polling', () => {
-  expect(pollingOf({ 'ruckus-icx': 120, nope: 60, 'cisco-asa': 45 })).toEqual({ 'ruckus-icx': 120 })
-})
-
-test('a save without polling loads with {}', () => {
-  const state = loadSaved(JSON.stringify({ profiles: { customized: { 'ruckus-icx': GOOD_PROFILE } } }))
-
-  expect(state.profiles).toEqual({ customized: { 'ruckus-icx': GOOD_PROFILE }, polling: {} })
-})
-
-test('keeps every interval that is a choice, for a standard profile and for a draft', () => {
   const saved = {
-    'ruckus-icx': 30, 'cisco-asa': 120, 'juniper-mx': 300, 'northlink-lte-200': 300, 'voltrix-pdu-24': 30,
+    defaults: { ping: { on: true, seconds: 45 }, snmp: { on: false, seconds: 120 } },
+    overrides: { 'ruckus-icx': { snmp: 120 }, nope: { snmp: 30 }, 'cisco-asa': { snmp: 45 } },
   }
 
-  expect(pollingOf(saved)).toEqual(saved)
-})
-
-const BAD_INTERVALS: Array<[string, unknown]> = [
-  ['an interval that is not a choice', 45],
-  ['an interval of 60 s, which is never kept', 60],
-  ['an interval of 0', 0],
-  ['a fraction', 30.5],
-  ['an interval written as text', '120'],
-  ['null', null],
-  ['true', true],
-  ['a list', [120]],
-  ['an object', { seconds: 120 }],
-]
-
-test.each(BAD_INTERVALS)('drops a saved interval that is %s and keeps the one beside it', (_what, bad) => {
-  expect(pollingOf({ 'cisco-asa': bad, 'ruckus-icx': 120 })).toEqual({ 'ruckus-icx': 120 })
-})
-
-test('keeps a saved interval only under the id of a profile', () => {
-  // Written as text, because an object literal would take "__proto__" for its parent.
-  const state = loadSaved(
-    '{"profiles":{"polling":{"__proto__":120,"banana":120,"cisco-asa":120,"constructor":120,"ruckus-icx":30}}}',
-  )
-
-  expect(Object.keys(state.profiles.polling)).toEqual(['cisco-asa', 'ruckus-icx'])
-  expect(Object.getPrototypeOf(state.profiles.polling)).toBe(Object.prototype)
-})
-
-test.each(['[]', 'null', '"x"', '5', '{}'])('loads no intervals for polling saved as %s', (value) => {
-  const state = loadSaved(`{"status":"setup","profiles":{"customized":{},"polling":${value}}}`)
-
-  expect(state.status).toBe('setup')
-  expect(state.profiles.polling).toEqual({})
-})
-
-test('repairs the customized profiles and the polling on their own', () => {
-  const polling = { 'ruckus-icx': 120 }
-
-  expect(profilesOf({ customized: 'x', polling })).toEqual({ customized: {}, polling })
-  expect(profilesOf({ customized: { 'ruckus-icx': GOOD_PROFILE }, polling: 'x' })).toEqual({
-    customized: { 'ruckus-icx': GOOD_PROFILE }, polling: {},
+  expect(pollingOf(saved)).toEqual({
+    defaults: { ping: { on: true, seconds: 60 }, snmp: { on: false, seconds: 120 } },
+    overrides: { 'ruckus-icx': { snmp: 120 } },
   })
 })
 
-test('keeps the intervals the customer set through a reload', () => {
-  updateState((s) => setProfilePolling(setProfilePolling(s, 'ruckus-icx', 120), 'northlink-lte-200', 300))
+test('a save without polling loads with the defaults and no overrides', () => {
+  const state = loadSaved(JSON.stringify({ profiles: { customized: { 'ruckus-icx': GOOD_PROFILE } } }))
+
+  expect(state.profiles).toEqual({ customized: { 'ruckus-icx': GOOD_PROFILE } })
+  expect(state.polling).toEqual(initialState().polling)
+})
+
+test('keeps every interval that is a choice, for a standard profile and for a draft', () => {
+  const overrides = {
+    'ruckus-icx': { snmp: 30 }, 'cisco-asa': { ping: 10, snmp: 120 }, 'juniper-mx': { snmp: 300 },
+    'northlink-lte-200': { ping: 'off', snmp: 300 }, 'voltrix-pdu-24': { snmp: 'off' },
+  }
+
+  expect(pollingOf({ defaults: initialState().polling.defaults, overrides }).overrides).toEqual(overrides)
+})
+
+// Round 1 kept the interval of a profile in `profiles.polling` and a choice for each device in
+// `review.settings`. The interval is the profile's SNMP override now, and the device choices are gone.
+test('a round-1 save loads a profile polled every 120 s as an SNMP override, with no device choices', () => {
+  const state = loadSaved(JSON.stringify({
+    status: 'setup',
+    review: { settings: { 'dev-3': { mode: 'ping', pollingSeconds: null } }, deferred: true, nextRuleSeq: 4 },
+    profiles: { customized: {}, polling: { 'ruckus-icx': 120 } },
+  }))
+
+  expect(state.polling).toEqual({
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+  })
+  expect(state.profiles).toEqual({ customized: {} })
+  expect(state.review).toEqual({ ...initialState().review, nextRuleSeq: 4 })
+})
+
+test.each(['[]', 'null', '"x"', '5', '{}'])('loads the default polling for polling saved as %s', (value) => {
+  const state = loadSaved(`{"status":"setup","polling":${value}}`)
+
+  expect(state.status).toBe('setup')
+  expect(state.polling).toEqual(initialState().polling)
+})
+
+test('repairs the customized profiles and the polling on their own', () => {
+  const polling = {
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+  }
+  const withProfiles = (profiles: unknown, saved: unknown) =>
+    loadSaved(JSON.stringify({ profiles, polling: saved }))
+
+  const damagedProfiles = withProfiles({ customized: 'x' }, polling)
+  expect(damagedProfiles.profiles).toEqual({ customized: {} })
+  expect(damagedProfiles.polling).toEqual(polling)
+  const damagedPolling = withProfiles({ customized: { 'ruckus-icx': GOOD_PROFILE } }, 'x')
+  expect(damagedPolling.profiles).toEqual({ customized: { 'ruckus-icx': GOOD_PROFILE } })
+  expect(damagedPolling.polling).toEqual(initialState().polling)
+})
+
+test('keeps the polling the customer set through a reload', () => {
+  updateState((s) => {
+    const slower = setOverride(setOverride(s, 'ruckus-icx', 'snmp', 120), 'northlink-lte-200', 'snmp', 'off')
+    return setDefault(slower, 'ping', { on: true, seconds: 10 })
+  })
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the test above does.
@@ -1693,7 +1714,10 @@ test('keeps the intervals the customer set through a reload', () => {
   const reloaded = loadSaved(raw)
 
   expect(reloaded).not.toBe(saved)
-  expect(reloaded.profiles.polling).toEqual({ 'ruckus-icx': 120, 'northlink-lte-200': 300 })
+  expect(reloaded.polling).toEqual({
+    defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 60 } },
+    overrides: { 'ruckus-icx': { snmp: 120 }, 'northlink-lte-200': { snmp: 'off' } },
+  })
   expect(reloaded).toEqual(saved)
 })
 

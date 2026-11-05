@@ -11,7 +11,7 @@ import type { LoadedDevice } from './load'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { buildUnits, collectorPlan, packUnits, planUnits, unitCidrOf } from './plan'
 import type { PlanUnit } from './plan'
-import { setProfilePolling } from './profiles'
+import { setOverride } from './polling'
 import { startSetup } from './setup'
 import { ipToNumber } from './targets'
 import { pollEvery } from './testStates'
@@ -492,7 +492,7 @@ test('the polling intervals of the profiles re-size the plan', () => {
 
   // The biggest profile, 5,030 Poly VVX phones, polled every 30 s: they load 2 each, 14,900 in all,
   // which takes at least 18 collectors of 875 and so more than the twelve of the sample.
-  const fast = collectorPlan(setProfilePolling(base, 'poly-vvx', 30))
+  const fast = collectorPlan(setOverride(base, 'poly-vvx', 'snmp', 30))
   expect(fast).toMatchObject({ devices: 9870, load: 14900, capacity: 680 })
   expect(fast.collectors.length).toBeGreaterThan(12)
   expect(fast.collectors.length).toBeGreaterThanOrEqual(Math.ceil(14900 / COLLECTOR_LIMIT))
@@ -506,7 +506,7 @@ test('the polling intervals of the profiles re-size the plan', () => {
 })
 
 test('every range that is split is listed with its parts, in address order', () => {
-  const { splits, collectors } = collectorPlan(setProfilePolling(discovered(), 'poly-vvx', 30))
+  const { splits, collectors } = collectorPlan(setOverride(discovered(), 'poly-vvx', 'snmp', 30))
   expect(splits.length).toBeGreaterThan(1)
   expect(splits.map(({ cidr }) => cidr)).toContain(DC01)
   expect(splits.map(({ cidr }) => cidr)).toContain('10.64.0.0/22')
@@ -536,7 +536,7 @@ const mostStores = (cidr: string): number => Math.max(1, 2 ** (26 - Number(cidr.
 test("a split block's parts count their own stores", () => {
   // The Ruckus ICX switches polled every 30 s load twice as much, so three blocks of stores are
   // each cut into two /23s. The first block has 15 stores: eight in its first /23, seven in its second.
-  const ruckus = setProfilePolling(discovered(), 'ruckus-icx', 30)
+  const ruckus = setOverride(discovered(), 'ruckus-icx', 'snmp', 30)
   const block = '10.64.0.0/22'
   const parts = partsOf(planUnits(ruckus), block)
   expect(parts.map(({ cidr, label }) => [cidr, label])).toEqual([
@@ -570,7 +570,7 @@ test("a split block's parts count their own stores", () => {
 test('the plan of a state is worked out once, and a new state has its own', () => {
   const s = discovered()
   expect(collectorPlan(s)).toBe(collectorPlan(s))
-  const next = setProfilePolling(s, 'poly-vvx', 30)
+  const next = setOverride(s, 'poly-vvx', 'snmp', 30)
   expect(collectorPlan(next)).not.toBe(collectorPlan(s))
   expect(collectorPlan(s).collectors).toHaveLength(12)
   expect(collectorPlan(next).collectors.length).toBeGreaterThan(12)
@@ -582,7 +582,7 @@ test('the what-if makes the units again, so a range that needs no split stays wh
   // collectors are needed.
   const blocks = ['10.64.0.0/22', '10.64.4.0/22', '10.64.8.0/22', '10.64.12.0/22']
   const scanned = skipDiscovery(startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/20')))
-  const s = setProfilePolling(scanned, 'ruckus-r-series', 30)
+  const s = setOverride(scanned, 'ruckus-r-series', 'snmp', 30)
   const plan = collectorPlan(s)
   expect(plan.splits.map(({ cidr }) => cidr)).toEqual(blocks)
   expect(plan.collectors).toHaveLength(7)

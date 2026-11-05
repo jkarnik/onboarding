@@ -8,8 +8,8 @@ import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
-import { setProfilePolling } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import type { CustomizedProfile } from '../types'
@@ -299,8 +299,8 @@ test("sets a profile's interval from the table", async () => {
 
   await user.selectOptions(list, '120 s')
 
-  expect(getState().profiles.polling[RUCKUS]).toBe(120)
-  expect(getState().profiles.polling).toEqual({ [RUCKUS]: 120 })
+  expect(getState().polling.overrides[RUCKUS]).toEqual({ snmp: 120 })
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 120 } })
   expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
   // The interval is the customer's own change: the profile is Customized, with the metrics it ships with.
   const [, , metrics, , source, actions] = cellsOf(rowOf(RUCKUS_NAME))
@@ -311,9 +311,9 @@ test("sets a profile's interval from the table", async () => {
   expect(pollingOf('Cisco ASA firewalls')).toHaveValue('60')
   expect(cellsOf(rowOf('Cisco ASA firewalls'))[4]).toHaveTextContent(/^Standard$/)
 
-  // Back to 60 s: nothing is kept, and the profile is Standard again.
+  // Back to 60 s, which the setup's SNMP default is: nothing is kept, and the profile is Standard again.
   await user.selectOptions(pollingOf(RUCKUS_NAME), '60 s')
-  expect(getState().profiles.polling).toEqual({})
+  expect(getState().polling.overrides).toEqual({})
   expect(cellsOf(rowOf(RUCKUS_NAME))[4]).toHaveTextContent(/^Standard$/)
 })
 
@@ -324,12 +324,26 @@ test("sets a draft's interval from the table", async () => {
 
   await user.selectOptions(pollingOf(LTE_NAME), '300 s')
 
-  expect(getState().profiles.polling).toEqual({ [LTE]: 300 })
+  expect(getState().polling.overrides).toEqual({ [LTE]: { snmp: 300 } })
   // The draft reads Customized, with the line that names its pull request under it, quieter.
   const [, , , , source, actions] = cellsOf(rowOf(LTE_NAME))
   expect(within(source).getByText('Customized · your account')).toBeInTheDocument()
   expect(within(source).getByText('Draft · PR #483 open').style.color).toBe('var(--muted)')
   expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['View draft', 'Reset to draft'])
+})
+
+// Picking the interval of the SNMP default gives a profile back to the default only while that default
+// is on. With it off there is no default interval to go back to, so the pick is the profile's own.
+test('with the SNMP default off, picking its interval turns SNMP on for that profile', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => setDefault(s, 'snmp', { on: false, seconds: 60 }))
+  renderAt()
+
+  await user.selectOptions(pollingOf(RUCKUS_NAME), '60 s')
+
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 60 } })
+  expect(pollingOf(RUCKUS_NAME)).toHaveValue('60')
 })
 
 // The two pages the tab is on: step 4, which is told to open Profiles, and the Profiles page.
@@ -408,14 +422,15 @@ test('resets a Customized profile after confirming', async () => {
 test('Reset also gives the interval back to 60 s', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 120))
+  updateState((s) => setOverride(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120))
   renderAt()
   expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
 
   await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
 
-  expect(getState().profiles).toEqual({ customized: {}, polling: {} })
+  expect(getState().profiles).toEqual({ customized: {} })
+  expect(getState().polling.overrides).toEqual({})
   expect(pollingOf(RUCKUS_NAME)).toHaveValue('60')
   expect(cellsOf(rowOf(RUCKUS_NAME))[4]).toHaveTextContent(/^Standard$/)
 })
@@ -466,7 +481,7 @@ test('a Customized profile with no device found', () => {
 test('the dialog has a danger Reset and a ghost Cancel', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(s, RUCKUS, 300))
+  updateState((s) => setOverride(s, RUCKUS, 'snmp', 300))
   renderAt()
 
   await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
@@ -477,14 +492,14 @@ test('the dialog has a danger Reset and a ghost Cancel', async () => {
   // The window's own close box leaves things as they were too.
   await user.click(within(dialog).getByRole('button', { name: 'Close' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(getState().profiles.polling).toEqual({ [RUCKUS]: 300 })
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 300 } })
 })
 
 test('the reset dialog closes from its backdrop', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 120))
-  const saved = getState().profiles
+  updateState((s) => setOverride(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120))
+  const saved = getState()
   renderAt()
 
   await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
@@ -496,7 +511,8 @@ test('the reset dialog closes from its backdrop', async () => {
   // The backdrop is the dialog's outer box. Clicking it answers no: nothing is reset.
   await user.click(dialog)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(getState().profiles).toEqual(saved)
+  expect(getState().profiles).toEqual(saved.profiles)
+  expect(getState().polling).toEqual(saved.polling)
   expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^114 · 4 custom$/)
   expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
   expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize', 'Reset to standard'])
@@ -505,7 +521,7 @@ test('the reset dialog closes from its backdrop', async () => {
 test('the reset dialog takes focus and gives it back', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(s, RUCKUS, 300))
+  updateState((s) => setOverride(s, RUCKUS, 'snmp', 300))
   renderAt()
 
   // From the keyboard: the row's button has the focus, and Enter opens the dialog.

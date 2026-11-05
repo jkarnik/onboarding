@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { setOverride } from '../logic/polling'
 import type { CustomizedProfile, NetworkAgentAccount, NetworkAgentState } from '../types'
 import { initialAccount, initialState } from './initialState'
 import { normalizeAccount } from './normalizeAccount'
@@ -29,16 +30,17 @@ function setupOf(id: string, name: string, more: Partial<NetworkAgentState> = {}
   return { ...initialState(), id, name, ...more }
 }
 
-// Round 1 saved the one setup alone: no id, no name, no list of setups, and the profiles the
-// customer changed inside it.
+// Round 1 saved the one setup alone: no id, no name, no list of setups, no polling of its own, and
+// the profiles the customer changed inside it, beside the interval they set for one profile.
 function roundOneSave(): Record<string, unknown> {
   const save: Record<string, unknown> = {
     ...initialState(),
     status: 'live',
-    profiles: { customized: { 'ruckus-icx': RUCKUS }, polling: {} },
+    profiles: { customized: { 'ruckus-icx': RUCKUS }, polling: { 'ruckus-icx': 120 } },
   }
   delete save.id
   delete save.name
+  delete save.polling
   return save
 }
 
@@ -53,6 +55,16 @@ test('a round-1 save loads as the first setup, its customized profiles shared', 
   expect(account.localProfiles).toEqual({ 'ruckus-icx': RUCKUS })
   expect(account.pickedId).toBe('setup-1')
   expect(account.nextSetupSeq).toBe(2)
+})
+
+// The interval round 1 kept for a profile beside its profiles is an SNMP override of the setup now.
+test('a round-1 save loads its profile interval as an override of the setup', () => {
+  const [setup] = load(roundOneSave()).setups
+
+  expect(setup.profiles).toEqual({ customized: {} })
+  expect(setup.polling).toEqual({
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+  })
 })
 
 test('keeps a valid account as it is', () => {
@@ -173,15 +185,17 @@ test('a name is kept as it was typed', () => {
 })
 
 // The account holds the one copy of the customized profiles, in localProfiles. A setup that is saved
-// with some of its own keeps its intervals and loses the profiles.
+// with some of its own keeps its polling and loses the profiles.
 test('keeps no customized profiles in a setup, and the local ones from the account', () => {
-  const profiles = { customized: { 'ruckus-icx': RUCKUS }, polling: { 'ruckus-icx': 30 as const } }
+  const profiles = { customized: { 'ruckus-icx': RUCKUS } }
+  const { polling } = setOverride(initialState(), 'ruckus-icx', 'snmp', 30)
   const account = load({
-    setups: [setupOf('setup-1', 'Lab', { profiles })],
+    setups: [setupOf('setup-1', 'Lab', { profiles, polling })],
     localProfiles: { 'northlink-lte-200': RUCKUS },
   })
 
-  expect(account.setups[0].profiles).toEqual({ customized: {}, polling: { 'ruckus-icx': 30 } })
+  expect(account.setups[0].profiles).toEqual({ customized: {} })
+  expect(account.setups[0].polling).toEqual(polling)
   expect(account.localProfiles).toEqual({ 'northlink-lte-200': RUCKUS })
 })
 

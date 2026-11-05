@@ -3,7 +3,8 @@ import { BUILDING_PROFILE, foundDevices, profileNameOf } from './discovery'
 import { exclusionOf, ruleLabel, type DeviceExclusion } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { profileIdOf, profilePolling } from './profiles'
+import { profilePolling } from './polling'
+import { profileIdOf } from './profiles'
 
 // The table of the devices discovery has found: a row for each device, searched, filtered and paged.
 // Nothing here is saved. A row is worked out from the device, the exclusion rules and the devices the
@@ -18,9 +19,9 @@ import { profileIdOf, profilePolling } from './profiles'
 export type DeviceStatus = 'Excluded' | 'Building profile' | 'Ready'
 
 // One row of the table. A device that is excluded is not monitored, so its `monitoring` and
-// `polling` read "—". Otherwise `polling` is "60 s", the interval of its profile, which is 60 s
-// unless the customer set another for the profile in the Profiles table. Both columns are written
-// from `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
+// `polling` read "—". Otherwise `polling` is "60 s", the interval of its profile: its SNMP interval, or
+// its Ping interval for a device that is only pinged. Both columns are written from
+// `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
 // "Range 10.64.60.0/24", "you" for a device the customer excluded, and null when neither does.
 export interface DeviceRow {
   id: string
@@ -42,8 +43,8 @@ export type DeviceShow = 'all' | 'snmp' | 'ping' | 'excluded' | 'building'
 // How a device is monitored once the rules and the customer's exclusions are applied. `mode` is
 // `none` for a device that is not monitored, which is one a rule removes or the customer excluded,
 // and its `pollingSeconds` is null. Otherwise `mode` is `snmp` and `pollingSeconds` is the seconds
-// between its polls, the interval of its profile. `ping` is for a device that is only pinged, which
-// nothing makes yet.
+// between its polls, the interval of its profile. `ping` is for a device that is only pinged, because
+// its profile has SNMP off, and `pollingSeconds` is the seconds between its pings.
 export interface EffectiveMonitoring {
   mode: 'snmp' | 'ping' | 'none'
   pollingSeconds: number | null
@@ -63,14 +64,16 @@ const MONITORING_TEXT: Record<EffectiveMonitoring['mode'], DeviceRow['monitoring
 // How a device is really monitored, and the one place that says so. A device that a rule removes,
 // or that the customer excluded (exclusionOf), is not monitored, so it is not polled either; with
 // the rule gone, or the device included again, it is monitored again. Any other device is monitored
-// with SNMP at the interval of its profile. The table is written from this, and whatever else needs
-// to know what is polled should ask this and not work it out again.
+// with SNMP at the interval of its profile, and Ping beside it adds nothing to that, so only the SNMP
+// interval is asked. When the profile has SNMP off the device is only pinged. The table is written from
+// this, and whatever else needs to know what is polled should ask this and not work it out again.
 export function effectiveMonitoring(
   s: NetworkAgentState,
   device: Readonly<Device>,
 ): EffectiveMonitoring {
   if (exclusionOf(s, device).kind !== 'monitored') return { mode: 'none', pollingSeconds: null }
-  return { mode: 'snmp', pollingSeconds: profilePolling(s, profileIdOf(device)) }
+  const { ping, snmp } = profilePolling(s, profileIdOf(device))
+  return snmp === null ? { mode: 'ping', pollingSeconds: ping } : { mode: 'snmp', pollingSeconds: snmp }
 }
 
 // How a device polls: "—" when it is not polled, or "60 s" at the interval of its profile.

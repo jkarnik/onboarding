@@ -6,19 +6,20 @@ import { Modal } from '../../../components/ui/Modal'
 import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { POLLING_CHOICES, pollingChoiceOf } from '../logic/devices'
-import { profileRows, resetProfile, setProfilePolling } from '../logic/profiles'
+import { setOverride } from '../logic/polling'
+import { profileRows, resetProfile } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
 import { countOf } from '../logic/targets'
 import { useRoutedNotice } from './useRoutedNotice'
 
 // The Profiles tab of setup step 4, and the table of the Profiles page: every profile in use, with
 // the devices that use it, the metrics it collects (the ones the customer added counted apart), the
-// interval it polls at, where it comes from, and what can be done with it. The interval is set here,
-// in a list on the row, and every device of the profile follows it unless the device has an interval
-// of its own, which is set in Devices and wins. Customize (View draft for a draft profile) opens the
-// profile in the editor, a page of its own. A draft still being built has no pull request and
-// nothing to open yet: its Source is the one line "Draft · being built", and it has no View draft.
-// Reset gives a profile the customer changed back as it ships, after they confirm it in a dialog.
+// SNMP interval it polls at, where it comes from, and what can be done with it. The interval is set
+// here, in a list on the row, as an override of the setup's SNMP default, and every device of the
+// profile follows it. Customize (View draft for a draft profile) opens the profile in the editor, a
+// page of its own. A draft still being built has no pull request and nothing to open yet: its Source
+// is the one line "Draft · being built", and it has no View draft. Reset gives a profile the customer
+// changed back as it ships, after they confirm it in a dialog.
 // Which rows there are and what each says is worked out by the logic from the saved demo, and the
 // interval and the reset are saved there too. Only the profile being asked about in the dialog
 // belongs to the screen.
@@ -139,7 +140,7 @@ function BodyRow({
         <Select
           label={`Polling interval for ${row.name}`}
           hideLabel
-          value={String(row.polling)}
+          value={String(row.polling ?? '')}
           onChange={(value) => onPolling(row.id, value)}
           options={POLLING_OPTIONS}
         />
@@ -212,12 +213,18 @@ export function ProfilesTab() {
 
   const rows = profileRows(state)
 
-  // An interval picked in a row's list. A value that stands for no interval is ignored, not saved:
-  // this list has no "Profile default", and saving null would give the profile back to its default.
+  // An interval picked in a row's list, which sets the SNMP interval of the profile. A value that
+  // stands for no interval is ignored, not saved. This list has no "Default" choice, so picking the
+  // interval the setup's SNMP default polls at gives the profile back to the default, as picking 60
+  // seconds did before the default could change. With the SNMP default off there is no such interval,
+  // and whatever is picked is the profile's own.
   const pickInterval = (profileId: string, value: string) => {
     const seconds = pollingChoiceOf(value)
     if (seconds === null) return
-    updateState((s) => setProfilePolling(s, profileId, seconds))
+    updateState((s) => {
+      const { on, seconds: atDefault } = s.polling.defaults.snmp
+      return setOverride(s, profileId, 'snmp', on && seconds === atDefault ? 'default' : seconds)
+    })
     clearNotice()
   }
 

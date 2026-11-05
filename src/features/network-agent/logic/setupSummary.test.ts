@@ -11,7 +11,7 @@ import { connectAgentNow } from './install'
 import {
   fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
-import { setProfilePolling } from './profiles'
+import { setOverride } from './polling'
 import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
@@ -322,7 +322,7 @@ const NO_DEVICES_RULE = ['range', '10.99.0.0/24'] as const
 // leaves all 10,214 devices found monitored.
 test('the devices line, as the plan words it: one rule, one customized profile', () => {
   const ruled = addExclusionRule(withoutRules(running()), ...NO_DEVICES_RULE)
-  expect(devicesLine(setProfilePolling(ruled, 'ruckus-icx', 120))).toBe(
+  expect(devicesLine(setOverride(ruled, 'ruckus-icx', 'snmp', 120))).toBe(
     '10,214 devices monitored · 1 exclusion rule · 1 customized profile · 0 flow interfaces dropped',
   )
 })
@@ -332,7 +332,7 @@ test('the devices line with one of each: the singular forms', () => {
   // One device left to monitor, one rule, one profile polled at its own interval, one interface dropped.
   const alone = excludeDevices(base, idsOf(foundDevices(base)).slice(1))
   const s = setInterfaceKept(
-    setProfilePolling(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', 120),
+    setOverride(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', 'snmp', 120),
     flowDevices(base)[0].interfaces[0].id,
     false,
   )
@@ -345,8 +345,8 @@ test('the devices line with several of each', () => {
   const base = running()
   const [first, second] = flowDevices(base)
   const ruled = addExclusionRule(addExclusionRule(base, ...NO_DEVICES_RULE), 'hostname', 'no-such-host')
-  const once = setProfilePolling(ruled, 'ruckus-icx', 120)
-  const polled = setProfilePolling(once, 'cisco-catalyst-9300', 300)
+  const once = setOverride(ruled, 'ruckus-icx', 'snmp', 120)
+  const polled = setOverride(once, 'cisco-catalyst-9300', 'snmp', 300)
   // One interface of one device, and all six of another.
   const oneDropped = setInterfaceKept(polled, first.interfaces[0].id, false)
   const s = setDeviceKept(oneDropped, second.deviceId, false)
