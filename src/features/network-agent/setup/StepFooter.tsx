@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { createContext, useContext, useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import type { Note } from '../../../components/notes/types'
@@ -20,6 +20,11 @@ const ONWARD: CSSProperties = {
 // The reason or the note beside Continue, in the same quiet words as the line beside Start discovery
 // in step 2.
 const MESSAGE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+
+// What the Back button says. The page chooses it and the steps don't know of it: once monitoring has
+// started, Back returns to the setup summary and not to the step before, and a button that goes somewhere
+// other than back one step says where. A footer with no page around it says plain "Back".
+export const BackLabelContext = createContext('Back')
 
 interface Props {
   onBack: () => void
@@ -54,6 +59,7 @@ export function StepFooter({
   onBack, onContinue, continueLabel = 'Continue', reason, note, continueNote, extra, holdFocus = false,
 }: Props) {
   const messageId = useId()
+  const backLabel = useContext(BackLabelContext)
   const message = reason || note
   const off = Boolean(reason)
   const button = (
@@ -69,7 +75,7 @@ export function StepFooter({
 
   return (
     <div style={FOOTER}>
-      <Button variant="ghost" onClick={onBack}>Back</Button>
+      <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
       {(onContinue || extra) && (
         <div style={ONWARD}>
           {onContinue && (

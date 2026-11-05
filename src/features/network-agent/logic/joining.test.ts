@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { FleetState, Machine, NetworkAgentState } from '../types'
+import type { Machine, NetworkAgentState } from '../types'
 import { setPolling } from './devices'
 import { foundDevices, startDiscovery } from './discovery'
 import { addEveryMachine, advanceJoining, joinMachine, machineName } from './joining'
@@ -9,7 +9,9 @@ import { MAX_MACHINES } from './machines'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { startSetup } from './setup'
 import { MACHINE_SIZE, roleNeeds, totalNeeded } from './sizing'
-import { MONITORING_STARTED, discovered, idsOf, sampleReady } from './testStates'
+import {
+  ACME_ROLES, MONITORING_STARTED, discovered, idsOf, nameOf, named, raised, sampleReady,
+} from './testStates'
 import {
   AGENT_VERSION, UPGRADE_VERSION, machineUpgradeStatus, machineVersion, offerUpgrade, upgradeAll,
 } from './upgrade'
@@ -23,18 +25,7 @@ beforeEach(() => localStorage.clear())
 // asks for 23 machines: 12 SNMP polling, 8 flow, 2 syslog and 1 failover. It has the first machine
 // (nyc-netagent-01) and no role given yet.
 
-const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 const namesOf = (s: NetworkAgentState): string[] => s.machines.map(({ name }) => name)
-
-// The names of machines `from` to `to`, as a role lists them.
-const named = (from: number, to: number = from): string[] =>
-  Array.from({ length: to - from + 1 }, (_, i) => nameOf(from + i))
-
-// The roles of the 23 machines the plan asks for: -01 to -12 SNMP polling, -13 to -20 flow, -21 and
-// -22 syslog and -23 failover.
-const ACME_ROLES: FleetState['roles'] = {
-  snmp: named(1, 12), flow: named(13, 20), syslog: named(21, 22), failover: named(23),
-}
 
 // The sample with only the first machine joined.
 const first = (): NetworkAgentState => discovered()
@@ -45,11 +36,6 @@ function grown(s: NetworkAgentState, count: number): NetworkAgentState {
   for (let i = 0; i < count; i++) now = joinMachine(now)
   return now
 }
-
-// The Demo's "Raise flow volume": 15,000 records a second, more than eight flow machines take.
-const raised = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s, fleet: { ...s.fleet, flowRaised: true },
-})
 
 // The state with a queue of this many machines still to join, as a save can hold it.
 const queued = (s: NetworkAgentState, joining: number): NetworkAgentState => ({

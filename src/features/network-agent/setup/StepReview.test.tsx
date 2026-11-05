@@ -136,9 +136,10 @@ test('has Continue as its one solid button, with Back and Do this later as ghost
 
 // The step's footer (Back, Continue, Do this later and the note) is one bar that stays at the foot of
 // the view, so it is in reach however far down the table or the flow cards go. The bar is the box
-// around the footer's row, which Back is a direct child of.
-const footerRow = () => screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
-const stuckBar = () => footerRow().parentElement as HTMLElement
+// around the footer's row, which Back is a direct child of. Once live Back has another name, which the
+// test for that passes.
+const footerRow = (back = 'Back') => screen.getByRole('button', { name: back }).parentElement as HTMLElement
+const stuckBar = (back = 'Back') => footerRow(back).parentElement as HTMLElement
 
 test('keeps its footer stuck to the bottom of the view', () => {
   atReview()
@@ -170,9 +171,9 @@ test('ties the note to Do this later, and only to that button', () => {
 })
 
 // "Do this later" is for a setup in progress. Once monitoring has started the customer got here from the
-// setup summary and has nothing to put off, so the step offers Continue alone, and the link back to
-// the summary (the setup frame's) takes the place of the way out. Its note goes with the button it
-// describes, and the saved "left for later" is not written by a button that is not there.
+// setup summary and has nothing to put off, so the step offers Continue alone, and the footer's Back, which
+// returns to the summary, takes the place of the way out. Its note goes with the button it describes, and
+// the saved "left for later" is not written by a button that is not there.
 test('once live, Review and customize has no Do this later and no note for it, and a way back instead', () => {
   updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
   renderStep()
@@ -180,11 +181,15 @@ test('once live, Review and customize has no Do this later and no note for it, a
   expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Do this later' })).not.toBeInTheDocument()
   expect(screen.queryByText(LATER_NOTE)).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Back to setup summary' })).toHaveAttribute('href', '/network-agent/setup-summary')
+  // The way back is the footer's, and no link stands above the step.
+  expect(screen.queryByRole('link', { name: 'Back to setup summary' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
-  // The footer is the same bar, with Back and Continue alone in it.
-  expect(stuckBar()).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
+  // The footer is the same bar, with Back to the summary and Continue alone in it.
+  const bar = stuckBar('Back to setup summary')
+  expect(bar).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Back to setup summary', 'Continue',
+  ])
 })
 
 // Whether the Flow tab is there goes by the flow listener that runs: the saved answer once live, and not an

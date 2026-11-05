@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { nmStore, useNetworkManagement } from '../data/networkManagementStore'
+import { SD_WAN } from '../logic/siteNaming'
 import { TOPOLOGY_RUN_TICKS, advanceTopology, runTopologyNow, sitesView } from '../logic/topology'
 import { SitesTable } from './SitesTable'
 
@@ -19,7 +20,10 @@ const SECOND_ID = 'site-str215'
 // name is suggested from its tags' parts; and the two sites with no tags.
 const SHOWN = new Set(['site-hq01', 'site-dc01', 'site-str233', FIRST_ID, SECOND_ID])
 const ATLANTA = 'Atlanta Store 233'
-const ATLANTA_FROM = 'SD-WAN tags city=ATL store=233'
+const ATLANTA_FROM = `${SD_WAN} tags city=ATL store=233`
+// What a site with no tags says in the Named from column. One constant serves the check that it is
+// shown and the checks that it is gone, so a check for its absence cannot drift to another spelling.
+const NO_TAGS_FROM = `No name in its ${SD_WAN} tags · showing the site entity ID`
 
 // The page in little: the list on the store, like the page. It has only the sites above, because 123
 // rows make every query and every render slow.
@@ -64,7 +68,7 @@ test('says where each name came from, and marks a suggested name', () => {
   render(<MiniPage />)
 
   const hq = rowOf(renameButton('New York HQ'))
-  expect(hq.getByText('SD-WAN tag site_name')).toBeInTheDocument()
+  expect(hq.getByText(`${SD_WAN} tag site_name`)).toBeInTheDocument()
   expect(hq.queryByText('Suggested')).not.toBeInTheDocument()
 
   // The badge comes after the words, in the same cell.
@@ -76,9 +80,9 @@ test('says where each name came from, and marks a suggested name', () => {
   // A site showing its entity ID shows it as an identifier, in a monospace face, and says why in amber.
   expect(sitesList().getByText(FIRST_ID).style.fontFamily).toContain('monospace')
   expect(sitesList().getByText('New York HQ').style.fontFamily).not.toContain('monospace')
-  const why = rowOf(renameButton(FIRST_ID)).getByText('No name in its SD-WAN tags · showing the site entity ID')
+  const why = rowOf(renameButton(FIRST_ID)).getByText(NO_TAGS_FROM)
   expect(why).toHaveStyle({ color: 'var(--amber)' })
-  expect(hq.getByText('SD-WAN tag site_name')).not.toHaveStyle({ color: 'var(--amber)' })
+  expect(hq.getByText(`${SD_WAN} tag site_name`)).not.toHaveStyle({ color: 'var(--amber)' })
 })
 
 // With no space, the words and the badge are one run of about 140 px that cannot break, and it holds
@@ -123,7 +127,7 @@ test('renames a site and keeps it after another run', async () => {
   const renamed = rowOf(renameButton('Headquarters'))
   expect(renamed.getByText('Headquarters')).toBeInTheDocument()
   expect(renamed.getByText('Renamed by you')).toBeInTheDocument()
-  expect(renamed.queryByText('SD-WAN tag site_name')).not.toBeInTheDocument()
+  expect(renamed.queryByText(`${SD_WAN} tag site_name`)).not.toBeInTheDocument()
   expect(sitesList().queryByText('New York HQ')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Site name')).not.toBeInTheDocument()
 
@@ -146,7 +150,7 @@ test('names a site that showed its entity ID', async () => {
   expect(named.getByText('Kiosk store')).toBeInTheDocument()
   expect(named.getByText('Renamed by you')).toBeInTheDocument()
   expect(named.queryByText(FIRST_ID)).not.toBeInTheDocument()
-  expect(named.queryByText(/No name in its SD-WAN tags/)).not.toBeInTheDocument()
+  expect(named.queryByText(NO_TAGS_FROM)).not.toBeInTheDocument()
   expect(sitesList().queryByText(FIRST_ID)).not.toBeInTheDocument()
   expect(sitesList().getByText(SECOND_ID)).toBeInTheDocument()
 
@@ -154,7 +158,7 @@ test('names a site that showed its entity ID', async () => {
   await rename(user, renameButton(SECOND_ID), 'Lab store')
   expect(sitesList().queryByText(SECOND_ID)).not.toBeInTheDocument()
   expect(sitesList().getAllByText('Renamed by you')).toHaveLength(2)
-  expect(sitesList().queryByText(/No name in its SD-WAN tags/)).not.toBeInTheDocument()
+  expect(sitesList().queryByText(NO_TAGS_FROM)).not.toBeInTheDocument()
 })
 
 test('a blank save brings back the tag name', async () => {
@@ -166,7 +170,7 @@ test('a blank save brings back the tag name', async () => {
   await rename(user, renameButton('Headquarters'), '')
   const hq = rowOf(renameButton('New York HQ'))
   expect(hq.getByText('New York HQ')).toBeInTheDocument()
-  expect(hq.getByText('SD-WAN tag site_name')).toBeInTheDocument()
+  expect(hq.getByText(`${SD_WAN} tag site_name`)).toBeInTheDocument()
   expect(hq.queryByText('Renamed by you')).not.toBeInTheDocument()
   expect(sitesList().queryByText('Headquarters')).not.toBeInTheDocument()
   expect(nmStore.get().renames).toEqual({})

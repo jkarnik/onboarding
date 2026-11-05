@@ -12,7 +12,7 @@ import { connectAgentNow } from '../logic/install'
 import { addEveryMachine } from '../logic/joining'
 import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
-import { completeStep, startSetup } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
 import { running } from '../logic/testStates'
@@ -88,13 +88,15 @@ const where = () => screen.getByTestId('where').textContent
 // Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
 
-// The setup page at step 6, with the dashboard's address beside it for the link to land on.
+// The setup page at step 6, with the dashboard's address and the setup summary's beside it for the links
+// and Back to land on.
 function renderStep6() {
   return render(
     <MemoryRouter initialEntries={[STEP_6]} future={ROUTER_FUTURE}>
       <Routes>
         <Route path="/" element={<div>dashboard</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+        <Route path={SETUP_SUMMARY_PATH} element={<div>setup summary</div>} />
       </Routes>
       <Where />
     </MemoryRouter>,
@@ -208,7 +210,7 @@ test('Continue starts what fits now and stays', async () => {
   expect(dashboard.style.background).toBe('var(--blue)')
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
   // Nothing comes after the last step, so the footer is Back alone.
-  const footer = screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
+  const footer = screen.getByRole('button', { name: 'Back to setup summary' }).parentElement as HTMLElement
   expect(footer.children).toHaveLength(1)
   expect(within(footer).getAllByRole('button')).toHaveLength(1)
   expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
@@ -220,9 +222,10 @@ test('Continue starts what fits now and stays', async () => {
   expect(within(cardOf('nyc-netagent-01')).getByText('Running · first data received')).toBeInTheDocument()
   expect(screen.getAllByText(/Waiting · needs 1 vCPU \/ 1 GB$/)).toHaveLength(22)
 
-  // Back still opens the step before.
-  await user.click(screen.getByRole('button', { name: 'Back' }))
-  expect(where()).toBe('/network-agent/setup/review')
+  // Monitoring has started, so Back returns to the setup summary and not to the step before.
+  await user.click(screen.getByRole('button', { name: 'Back to setup summary' }))
+  expect(where()).toBe(SETUP_SUMMARY_PATH)
+  expect(screen.getByText('setup summary')).toBeInTheDocument()
 })
 
 test('Continue is off before discovery is done, and says so', async () => {
@@ -431,7 +434,8 @@ test('a demo that has started opens with its status and no start button', () => 
   expect(screen.getByRole('link', { name: DASHBOARD })).not.toHaveFocus()
   expect(document.body).toHaveFocus()
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Back' }).parentElement?.children).toHaveLength(1)
+  // The footer is Back alone, and Back returns to the setup summary.
+  expect(screen.getByRole('button', { name: 'Back to setup summary' }).parentElement?.children).toHaveLength(1)
   // The command stays, for the machines that are still to join.
   expect(within(commandBlock()).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
 })

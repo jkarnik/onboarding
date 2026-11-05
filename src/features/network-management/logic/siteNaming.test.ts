@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { AcmeSite } from '../../../sample/acmeRetail'
 import * as sdwanTags from '../data/sdwanTags'
-import { siteNameOf } from './siteNaming'
+import { SD_WAN, siteNameOf } from './siteNaming'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -16,7 +16,7 @@ test('a site_name tag is used as is', () => {
   expect(siteNameOf({}, site('site-str405'))).toEqual({
     name: 'Dallas Store 405',
     nameSource: 'tag',
-    namedFrom: 'SD-WAN tag site_name',
+    namedFrom: `${SD_WAN} tag site_name`,
   })
   // The HQ and the data centers carry nothing but their name.
   expect(siteNameOf({}, site('site-hq01'))).toMatchObject({ name: 'New York HQ', nameSource: 'tag' })
@@ -27,18 +27,18 @@ test('parts get the canned suggestion', () => {
   expect(siteNameOf({}, site('site-str233'))).toEqual({
     name: 'Atlanta Store 233',
     nameSource: 'suggested',
-    namedFrom: 'SD-WAN tags city=ATL store=233',
+    namedFrom: `${SD_WAN} tags city=ATL store=233`,
   })
   // Each of the other two stores with only parts says which parts its name was read from.
   expect(siteNameOf({}, site('site-str150'))).toMatchObject({
     name: 'Chicago Store 150',
     nameSource: 'suggested',
-    namedFrom: 'SD-WAN tags city=CHI store=150',
+    namedFrom: `${SD_WAN} tags city=CHI store=150`,
   })
   expect(siteNameOf({}, site('site-str420'))).toMatchObject({
     name: 'Seattle Store 420',
     nameSource: 'suggested',
-    namedFrom: 'SD-WAN tags city=SEA store=420',
+    namedFrom: `${SD_WAN} tags city=SEA store=420`,
   })
 })
 
@@ -47,9 +47,18 @@ test('no tags shows the entity ID', () => {
     expect(siteNameOf({}, site(id)), id).toEqual({
       name: id,
       nameSource: 'entity-id',
-      namedFrom: 'No name in its SD-WAN tags · showing the site entity ID',
+      namedFrom: `No name in its ${SD_WAN} tags · showing the site entity ID`,
     })
   }
+})
+
+// The sites list wraps its text at hyphens as well as at spaces, and a plain hyphen could leave "SD-"
+// ending one line and "WAN" starting the next. The non-breaking hyphen (U+2011) looks the same and
+// keeps the word whole, so this test tells them apart by the character, not by eye.
+test('"SD‑WAN" never breaks', () => {
+  // None of the three texts a site can give, whichever site it is, spells it with a plain hyphen.
+  for (const s of ACME_SITES) expect(siteNameOf({}, s).namedFrom, s.id).not.toContain('SD-WAN')
+  expect(SD_WAN).toBe('SD\u2011WAN')
 })
 
 // No site of the sample has a blank site_name tag, so this test stands in for the tags of a site.
@@ -61,7 +70,7 @@ test('a site_name tag with no text in it is no name', () => {
   expect(siteNameOf({}, site('site-str233'))).toEqual({
     name: 'Atlanta Store 233',
     nameSource: 'suggested',
-    namedFrom: 'SD-WAN tags city=ATL store=233',
+    namedFrom: `${SD_WAN} tags city=ATL store=233`,
   })
 
   // ...and with no parts either, the entity ID shows.
