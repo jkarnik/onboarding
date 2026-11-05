@@ -1,9 +1,10 @@
 import {
   createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { NoteCard } from './NoteCard'
 import { useNotesOn } from './notesStore'
+import { placeNotes } from './placeNotes'
 import type { Note } from './types'
 
 // A `Noted` that is on the page now: the box it drew round its content, and the note it pins. The
@@ -68,20 +69,107 @@ const ROW: CSSProperties = { display: 'flex', gap: 20, width: '100%' }
 // the row.
 const COLUMN: CSSProperties = { flex: '3 1 0', minWidth: 0 }
 
-// The rail never gets narrower than 240px, and its cards stack with 12px between them.
-const RAIL: CSSProperties = {
-  flex: '2 1 0', minWidth: 240, display: 'flex', flexDirection: 'column', gap: 12,
+// The rail never gets narrower than 240px. It is the box that the cards are placed against, each at
+// its own top, so it is positioned itself. The cards are taken out of the flow, so it has no height
+// of its own: it is given one (`minHeight`) from where the lowest card ends, and the page is never
+// too short for a card.
+const RAIL: CSSProperties = { flex: '2 1 0', minWidth: 240, position: 'relative' }
+
+// What holds a card in the rail: as wide as the rail, at the top it is given. The slot is what is
+// measured and moved, and the card inside it is the same `NoteCard` that `Noted` shows under its
+// element.
+const SLOT: CSSProperties = { position: 'absolute', left: 0, right: 0 }
+
+// Where the cards go: the top of each, in number order, and how far down the lowest one reaches.
+interface Placed {
+  tops: readonly number[]
+  bottom: number
 }
 
-// The notes of the page in a column beside it, as a landmark named "Notes", in the order of their
-// numbers. Each card is the same `NoteCard` that `Noted` would show under its element. For now they
-// just stack. The next step is to put each card level with its element, and it belongs here: measure
-// the tops of the `el`s in `notes` (against the content column) and the heights of the cards, give
-// them to `placeNotes`, and set each card's top from what comes back.
-function NotesRail({ notes }: { notes: readonly Pinned[] }) {
+// Before anything is measured no card is placed, and none reaches down.
+const UNPLACED: Placed = { tops: [], bottom: 0 }
+
+// Whether two places are the same. The state is only set to a place that is not the one it has,
+// because an equal copy is a new object and would render the rail again for nothing.
+function samePlace(a: Placed, b: Placed): boolean {
+  return a.bottom === b.bottom && a.tops.length === b.tops.length
+    && a.tops.every((top, i) => top === b.tops[i])
+}
+
+// A measurement as `placeNotes` needs it, a finite number. What was not measured, a card that isn't
+// there or a rect without a height, counts 0. It is never NaN, which would take the top away from
+// every card below it.
+function finite(n: number | undefined): number {
+  return n !== undefined && Number.isFinite(n) ? n : 0
+}
+
+// Reads the page and works out where each card goes, in the order of `notes`. An element's top is
+// measured against the top of the content column, where the rail starts as well, and is never less
+// than 0: an element that is hidden measures 0 from the top of the page, which can put it above the
+// column, and its card belongs at the top of the rail. A card is as tall as its slot.
+function placeCards(
+  column: Element,
+  notes: readonly Pinned[],
+  slots: ReadonlyArray<Element | undefined>,
+): Placed {
+  const base = column.getBoundingClientRect().top
+  const items = notes.map((p, i) => ({
+    top: Math.max(0, finite(p.el.getBoundingClientRect().top - base)),
+    height: finite(slots[i]?.getBoundingClientRect().height),
+  }))
+  const tops = placeNotes(items)
+  return { tops, bottom: Math.max(0, ...tops.map((top, i) => top + items[i].height)) }
+}
+
+// The notes of the page in a column beside it, named "Notes" but not a landmark: each card is an
+// `aside` already, and a landmark inside a landmark fails an accessibility check. The cards are in
+// the order of their numbers, each the same `NoteCard` that `Noted` would show under its element,
+// and each is put level with its element: at the element's top, or just under the card above when
+// they would overlap (`placeNotes` works that out).
+//
+// The cards are measured in a layout effect, so they are in place before the page is painted. They
+// are measured again when the notes change (the effect runs anew, as the cards are other cards) and
+// when anything that can move an element or change a card's height changes size: the content column
+// (the elements move with it), each card (its text wraps again when the rail gets narrower) and the
+// window. The effect's dependencies are the notes and the column, not what it puts in the state, so
+// its own update does not run it again, and the state is only set to a place it does not have yet,
+// so a measurement that finds nothing changed renders nothing.
+function NotesRail({ notes, column }: {
+  notes: readonly Pinned[]
+  column: RefObject<HTMLElement>
+}) {
+  const rail = useRef<HTMLDivElement>(null)
+  const [placed, setPlaced] = useState(UNPLACED)
+
+  useLayoutEffect(() => {
+    const columnEl = column.current
+    const railEl = rail.current
+    if (!columnEl || !railEl) return undefined
+    // The rail holds the cards' slots and nothing else, in the order of `notes`.
+    const slots = Array.from(railEl.children)
+    const measure = () => {
+      const next = placeCards(columnEl, notes, slots)
+      setPlaced((now) => (samePlace(now, next) ? now : next))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    // jsdom has no ResizeObserver: a test resizes the window, or calls the observer itself.
+    const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    watcher?.observe(columnEl)
+    slots.forEach((slot) => watcher?.observe(slot))
+    return () => {
+      window.removeEventListener('resize', measure)
+      watcher?.disconnect()
+    }
+  }, [notes, column])
+
   return (
-    <div role="complementary" aria-label="Notes" style={RAIL}>
-      {notes.map((p, i) => <NoteCard key={p.id} note={p.note} number={i + 1} />)}
+    <div ref={rail} aria-label="Notes" style={{ ...RAIL, minHeight: placed.bottom }}>
+      {notes.map((p, i) => (
+        <div key={p.id} style={{ ...SLOT, top: placed.tops[i] ?? 0 }}>
+          <NoteCard note={p.note} number={i + 1} />
+        </div>
+      ))}
     </div>
   )
 }
@@ -91,12 +179,12 @@ function NotesRail({ notes }: { notes: readonly Pinned[] }) {
 // switched off) takes no number and the next one takes it. The order is read from the document
 // when the list changes, that is when an element comes or goes.
 //
-// The page goes in a row: the content in a column and, beside it, the rail, which lists the notes
-// while the elements keep only their pins. The rail is there when notes are on and the layout is
-// at least 900px wide. Without it the content is alone in the row and has the whole width, and a
-// narrow layout with notes on shows each note under its element instead. The row and the content's
-// column are the same in every case, so the content is never mounted anew when the rail comes or
-// goes.
+// The page goes in a row: the content in a column and, beside it, the rail, which holds the notes'
+// cards, each level with its element, while the elements keep only their pins. The rail is there
+// when notes are on and the layout is at least 900px wide. Without it the content is alone in the
+// row and has the whole width, and a narrow layout with notes on shows each note under its element
+// instead. The row and the content's column are the same in every case, so the content is never
+// mounted anew when the rail comes or goes.
 export function NotesLayout({ children }: { children: ReactNode }) {
   const on = useNotesOn()
   const [pinned, setPinned] = useState<readonly Pinned[]>([])
@@ -104,6 +192,8 @@ export function NotesLayout({ children }: { children: ReactNode }) {
   // paint.
   const [narrow, setNarrow] = useState(false)
   const row = useRef<HTMLDivElement>(null)
+  // The content column, which the rail measures its elements against.
+  const column = useRef<HTMLDivElement>(null)
 
   const register = useCallback((p: Pinned) => {
     setPinned((all) => [...all, p])
@@ -113,8 +203,9 @@ export function NotesLayout({ children }: { children: ReactNode }) {
   // Measured when the layout goes on the page and again whenever it is resized, where the browser
   // has a ResizeObserver (jsdom has none: a test sets the width before it renders). Each time the
   // state is set to what the width says, and setting it to what it already is changes nothing, so
-  // only a resize across 900px renders again. The effect depends on nothing, so no render runs it
-  // anew. It measures with notes off too, so the mode is known when they come on.
+  // only a resize across 900px renders again. Its dependency list is empty, so it runs once, when
+  // the layout is mounted, and the observer does the rest: no render runs it anew. It measures with
+  // notes off too, so the mode is known when they come on.
   useLayoutEffect(() => {
     const el = row.current
     if (!el) return undefined
@@ -141,8 +232,8 @@ export function NotesLayout({ children }: { children: ReactNode }) {
   return (
     <NotesLayoutContext.Provider value={value}>
       <div ref={row} style={ROW}>
-        <div style={COLUMN}>{children}</div>
-        {railShown && <NotesRail notes={ordered} />}
+        <div ref={column} style={COLUMN}>{children}</div>
+        {railShown && <NotesRail notes={ordered} column={column} />}
       </div>
     </NotesLayoutContext.Provider>
   )

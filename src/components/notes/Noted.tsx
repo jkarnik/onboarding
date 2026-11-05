@@ -35,6 +35,15 @@ const CARD_INLINE: CSSProperties = { flexBasis: '100%' }
 // that are on the page now, which its `NotesLayout` works out. With no layout it is number 1. The
 // layout also decides whether the card shows under the element at all. Notes off: no pin and no
 // card, and nothing else about the screen changes.
+//
+// Two cautions for a screen, both about the card that shows under the element (in a narrow layout,
+// or with no layout), which is a block inside the box:
+// - Wrap a whole block, a button, a heading or a line of text of its own, never a word inside a
+//   sentence or a `<p>`. The card would split the sentence in two, and an `<aside>` inside a `<p>`
+//   is not valid HTML, so React warns about it.
+// - An `inline` Noted in a flex row with `align-items: center` stretches the row. Its box is as
+//   tall as the element and its card together, so the row grows to that and the other items in it
+//   centre on the box and not on the element.
 export function Noted({ note, inline = false, children }: {
   note: Note
   inline?: boolean

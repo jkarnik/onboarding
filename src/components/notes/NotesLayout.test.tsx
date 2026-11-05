@@ -46,9 +46,21 @@ function boxOf(text: string): HTMLElement {
   return screen.getByText(text).parentElement!
 }
 
+// The rail, found by its label. It is a plain box and not a landmark, because each card in it is
+// already an aside.
+function getRail(): HTMLElement {
+  return screen.getByLabelText('Notes')
+}
+
 // The names of the cards in the rail, top to bottom.
 function cardNames(rail: HTMLElement): Array<string | null> {
   return within(rail).getAllByRole('complementary').map((card) => card.getAttribute('aria-label'))
+}
+
+// The box that holds a card in the rail. It is what is measured and what is moved, and the card is
+// inside it.
+function slotOf(card: string): HTMLElement {
+  return screen.getByRole('complementary', { name: card }).parentElement!
 }
 
 // What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
@@ -70,6 +82,49 @@ class FakeResizeObserver {
   unobserve() {}
   disconnect() { this.disconnected = true }
   resized() { act(() => this.callback()) }
+}
+
+// The observer that is still watching `el`: one that has not been let go. There is exactly one.
+function watcherOf(el: Element): FakeResizeObserver {
+  const found = FakeResizeObserver.made.filter((w) => !w.disconnected && w.watching.includes(el))
+  expect(found).toHaveLength(1)
+  return found[0]
+}
+
+// What `getBoundingClientRect` says of an element that starts `top` px down the page and is
+// `height` px tall. With no `height` the rect has none, like that of something not measured.
+function rectAt(top: number, height?: number): DOMRect {
+  const rect = {
+    width: 0, x: 0, y: top, top, left: 0, right: 0, bottom: top + (height ?? 0), toJSON: () => ({}),
+  }
+  return (height === undefined ? rect : { ...rect, height }) as DOMRect
+}
+
+// Where the parts of the page are, since jsdom lays nothing out. `tops` are the tops of the two
+// noted blocks and `heights` the heights of their two cards, in number order (a height of
+// `undefined` is a card that was not measured); `column` is the top of the content column, and
+// every other element measures 0. A part is known by what it holds, as the page is built: a block's
+// box holds its content (a <p>), a card's slot holds the card (an <aside>) and the column holds the
+// boxes.
+interface Layout {
+  column?: number
+  tops: number[]
+  heights: Array<number | undefined>
+}
+
+// Lays the page out like that, and gives back the way to move its parts, for a test that changes
+// the layout.
+function layOut(start: Layout): (next: Layout) => void {
+  let now = start
+  const nth = (el: Element) => Array.from(el.parentElement?.children ?? []).indexOf(el)
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const inside = this.firstElementChild
+    if (inside?.tagName === 'P') return rectAt(now.tops[nth(this)])
+    if (inside?.tagName === 'ASIDE') return rectAt(0, now.heights[nth(this)])
+    if (inside?.firstElementChild?.tagName === 'P') return rectAt(now.column ?? 0)
+    return rectAt(0)
+  })
+  return (next) => { now = next }
 }
 
 test('numbers the pins in page order and shows each note', () => {
@@ -135,11 +190,12 @@ test('the switch hides and shows the notes in place', async () => {
   const user = userEvent.setup()
   render(<><NotesSwitch /><Page /></>)
   const first = within(boxOf('First block'))
-  // The rail, and the two cards in it.
-  expect(screen.getAllByRole('complementary')).toHaveLength(3)
+  // The two cards, in the rail.
+  expect(screen.getAllByRole('complementary')).toHaveLength(2)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
   expect(screen.queryAllByRole('complementary')).toHaveLength(0)
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.queryAllByRole('img')).toHaveLength(0)
   expect(screen.getByText('First block')).toBeInTheDocument()
 
@@ -148,8 +204,7 @@ test('the switch hides and shows the notes in place', async () => {
   await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
   expect(first.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   expect(within(boxOf('Second block')).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
-  const rail = screen.getByRole('complementary', { name: 'Notes' })
-  expect(cardNames(rail)).toEqual(['Note 1: First', 'Note 2: Second'])
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
 })
 
 test('turning the notes off and on leaves the content as it was', async () => {
@@ -201,31 +256,43 @@ test('wide layout lists the notes in the rail in number order', () => {
   render(<Page />)
 
   // jsdom does no layout, so the layout reads a width of 0, and a width of 0 counts as wide.
-  const rail = screen.getByRole('complementary', { name: 'Notes' })
-  expect(cardNames(rail)).toEqual(['Note 1: First', 'Note 2: Second'])
-  // Each block keeps its pin and has no card after it, so the rail's two are the only cards.
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
+  // Each block keeps its pin and has no card after it, so the rail's two are the only cards. The
+  // rail is not a landmark: each card is one already.
   const first = within(boxOf('First block'))
   expect(first.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   expect(first.queryByRole('complementary')).not.toBeInTheDocument()
   const second = within(boxOf('Second block'))
   expect(second.getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
   expect(second.queryByRole('complementary')).not.toBeInTheDocument()
-  expect(screen.getAllByRole('complementary')).toHaveLength(3)
+  expect(screen.getAllByRole('complementary')).toHaveLength(2)
+})
+
+test('the rail shows even when no block on the page has a note', () => {
+  render(<NotesLayout><p>Plain</p></NotesLayout>)
+
+  // The content keeps the share it has beside a rail, so it does not jump when the first noted
+  // block comes. The rail is there and holds no card.
+  expect(getRail()).toBeEmptyDOMElement()
+  expect(screen.getByText('Plain').parentElement!.nextElementSibling).toBe(getRail())
 })
 
 test('the rail sits beside the content, which has the larger share', () => {
   render(<Page />)
 
-  const rail = screen.getByRole('complementary', { name: 'Notes' })
+  const rail = getRail()
   const column = boxOf('First block').parentElement!
   // jsdom does no layout, so the shares are read from the styles that make them: a row with 20px
-  // between its two columns; the content takes 3 parts to the rail's 2 and may shrink to nothing,
-  // while the rail keeps 240px; the rail's cards are stacked, 12px apart.
+  // between its two columns; the content takes 3 parts to the rail's 2 (grow 3 and 2, both able to
+  // shrink, both from a basis of 0) and may shrink to nothing, while the rail keeps 240px.
   expect(column.parentElement).toHaveStyle({ display: 'flex', gap: '20px' })
   expect(column.nextElementSibling).toBe(rail)
-  expect(column).toHaveStyle({ flexGrow: '3', minWidth: '0' })
-  expect(rail).toHaveStyle({ flexGrow: '2', minWidth: '240px' })
-  expect(rail).toHaveStyle({ display: 'flex', flexDirection: 'column', gap: '12px' })
+  expect(column).toHaveStyle({ flexGrow: '3', flexShrink: '1', flexBasis: '0px', minWidth: '0' })
+  expect(rail).toHaveStyle({ flexGrow: '2', flexShrink: '1', flexBasis: '0px', minWidth: '240px' })
+  // The cards are put at their tops in it, so it is the box they are placed against, and it is a
+  // plain box with no role of its own.
+  expect(rail).toHaveStyle({ position: 'relative' })
+  expect(rail).not.toHaveAttribute('role')
 })
 
 test('the rail follows the page order, not the order the blocks arrived in', () => {
@@ -233,16 +300,14 @@ test('the rail follows the page order, not the order the blocks arrived in', () 
   const { rerender } = render(<Page first={false} />)
   rerender(<Page />)
 
-  const rail = screen.getByRole('complementary', { name: 'Notes' })
-  expect(cardNames(rail)).toEqual(['Note 1: First', 'Note 2: Second'])
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
 })
 
 test('a note leaves the rail with its element, and the rest are numbered again', () => {
   const { rerender } = render(<Page />)
   rerender(<Page first={false} />)
 
-  const rail = screen.getByRole('complementary', { name: 'Notes' })
-  expect(cardNames(rail)).toEqual(['Note 1: Second'])
+  expect(cardNames(getRail())).toEqual(['Note 1: Second'])
 })
 
 test('a narrow layout shows each note under its element', () => {
@@ -250,7 +315,7 @@ test('a narrow layout shows each note under its element', () => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(widthOf(800))
   render(<Page />)
 
-  expect(screen.queryByRole('complementary', { name: 'Notes' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   // Each block's pin and card are in its own box, the card after the content.
   const first = within(boxOf('First block'))
   expect(first.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
@@ -267,24 +332,26 @@ test('a layout needs 900 px for the rail', () => {
   const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect')
   measure.mockReturnValue(widthOf(899))
   const { unmount } = render(<Page />)
-  expect(screen.queryByRole('complementary', { name: 'Notes' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   unmount()
 
   measure.mockReturnValue(widthOf(900))
   render(<Page />)
-  expect(screen.getByRole('complementary', { name: 'Notes' })).toBeInTheDocument()
+  expect(getRail()).toBeInTheDocument()
 })
 
 test('notes off leaves no rail', () => {
   setNotesOn(false)
   render(<Page />)
 
-  // The layout is wide, as jsdom has no width to measure, and the rail is still not there.
+  // The layout is wide, as jsdom has no width to measure, and the rail is still not there. The rail
+  // is no landmark, so it is looked for by its label as well as the cards by their role.
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
   // The content is alone in the layout's row and grows to fill it, so no room is kept for the rail.
   const column = boxOf('First block').parentElement!
   expect(column.parentElement!.children).toHaveLength(1)
-  expect(column).toHaveStyle({ flexGrow: '3' })
+  expect(column).toHaveStyle({ flexGrow: '3', flexShrink: '1', flexBasis: '0px' })
 })
 
 test('a resize takes the rail away and brings it back', () => {
@@ -293,31 +360,279 @@ test('a resize takes the rail away and brings it back', () => {
   const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect')
   measure.mockReturnValue(widthOf(1200))
   const { unmount } = render(<Page />)
-  expect(screen.getByRole('complementary', { name: 'Notes' })).toBeInTheDocument()
+  expect(getRail()).toBeInTheDocument()
 
-  // One observer, and it watches the element that holds the whole page.
-  expect(FakeResizeObserver.made).toHaveLength(1)
-  const [watcher] = FakeResizeObserver.made
-  expect(watcher.watching).toHaveLength(1)
-  expect(watcher.watching[0]).toContainElement(screen.getByRole('complementary', { name: 'Notes' }))
-  expect(watcher.watching[0]).toContainElement(screen.getByText('First block'))
+  // One observer watches the row that holds the whole page, the content and the rail. (The rail has
+  // observers of its own, for placing the cards; they are looked at below.)
+  const row = boxOf('First block').parentElement!.parentElement!
+  const watcher = watcherOf(row)
+  expect(watcher.watching).toEqual([row])
+  expect(row).toContainElement(getRail())
 
   // Narrower than 900 px: the rail goes and each card comes under its element.
   measure.mockReturnValue(widthOf(800))
   watcher.resized()
-  expect(screen.queryByRole('complementary', { name: 'Notes' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   const first = within(boxOf('First block'))
   expect(first.getByRole('complementary', { name: 'Note 1: First' })).toBeInTheDocument()
 
   // Wide again: the cards are back in the rail and none is left under an element.
   measure.mockReturnValue(widthOf(1200))
   watcher.resized()
-  const rail = screen.getByRole('complementary', { name: 'Notes' })
-  expect(cardNames(rail)).toEqual(['Note 1: First', 'Note 2: Second'])
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
   expect(first.queryByRole('complementary')).not.toBeInTheDocument()
 
-  // The observer lasts as long as the layout does.
+  // The observers last as long as the layout does.
   expect(watcher.disconnected).toBe(false)
   unmount()
-  expect(watcher.disconnected).toBe(true)
+  expect(FakeResizeObserver.made.every((w) => w.disconnected)).toBe(true)
+})
+
+test('each card sits level with its element', () => {
+  // The first block starts at the top of the column and the second 200 px down. The cards are 50
+  // and 40 px tall, so there is room between them.
+  layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('200px')
+  // Each card is put against the rail, and takes the rail's width.
+  expect(slotOf('Note 2: Second')).toHaveStyle({ position: 'absolute', left: '0px', right: '0px' })
+})
+
+test('a card is pushed below the card above it', () => {
+  // The second block starts 40 px down, which is inside the first card, 100 px tall. The second
+  // card goes 12 px under the first, at 112.
+  layOut({ tops: [0, 40], heights: [100, 30] })
+  render(<Page />)
+
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('112px')
+})
+
+test('the elements are measured against the top of the content column', () => {
+  // The column starts 100 px down the page, so its first block is level with the top of the rail.
+  layOut({ column: 100, tops: [100, 300], heights: [50, 40] })
+  render(<Page />)
+
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('200px')
+})
+
+test('a card never goes above the top of the rail', () => {
+  // An element that is hidden measures 0 from the top of the page, which puts it above the column.
+  // Its card still starts at the top of the rail, and the next one is placed from there.
+  layOut({ column: 100, tops: [0, 120], heights: [50, 40] })
+  render(<Page />)
+
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('62px')
+})
+
+test('a card that was not measured counts as 0 tall', () => {
+  // Nothing is known of the first card's height. The second goes 12 px under the first card's top,
+  // and not nowhere, which is where a height of NaN would put it.
+  layOut({ tops: [0, 5], heights: [undefined, 40] })
+  render(<Page />)
+
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('12px')
+})
+
+test('an element that has no top counts as at the top of the column', () => {
+  // The same for the other number: NaN for the first block's top would otherwise leave both cards
+  // without a place.
+  layOut({ tops: [NaN, 5], heights: [50, 40] })
+  render(<Page />)
+
+  expect(slotOf('Note 1: First').style.top).toBe('0px')
+  expect(slotOf('Note 2: Second').style.top).toBe('62px')
+})
+
+test('the rail is as tall as the bottom of its lowest card', () => {
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+  // The cards are taken out of the flow, so without this the page would end where the content does
+  // and cut the last card off.
+  expect(getRail()).toHaveStyle({ minHeight: '240px' })
+
+  // The second card is pushed down by the first and ends at 112 + 30.
+  move({ tops: [0, 40], heights: [100, 30] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(getRail()).toHaveStyle({ minHeight: '142px' })
+})
+
+test('the rail grows when only its lowest card gets taller', () => {
+  // No card moves, because the second has room, but it ends lower, and the rail has to follow it.
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+  expect(getRail()).toHaveStyle({ minHeight: '240px' })
+
+  move({ tops: [0, 200], heights: [50, 90] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(slotOf('Note 2: Second').style.top).toBe('200px')
+  expect(getRail()).toHaveStyle({ minHeight: '290px' })
+})
+
+test('a card moves when only its own element moves', () => {
+  // The last card stays where it was and ends where it did, so the rail is no taller or shorter.
+  const move = layOut({ tops: [0, 300], heights: [50, 40] })
+  render(<Page />)
+
+  move({ tops: [40, 300], heights: [50, 40] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(slotOf('Note 1: First').style.top).toBe('40px')
+  expect(slotOf('Note 2: Second').style.top).toBe('300px')
+  expect(getRail()).toHaveStyle({ minHeight: '340px' })
+})
+
+test('the cards are placed again when the window is resized', () => {
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+  expect(slotOf('Note 2: Second').style.top).toBe('200px')
+
+  // The text of the first block wrapped onto more lines, so the second block is further down.
+  move({ tops: [0, 320], heights: [50, 40] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(slotOf('Note 2: Second').style.top).toBe('320px')
+})
+
+test('the cards are placed again when the content column or a card changes size', () => {
+  FakeResizeObserver.made = []
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+
+  // One observer watches the content column and each card.
+  const column = boxOf('First block').parentElement!
+  const watcher = watcherOf(column)
+  expect(watcher.watching).toEqual([column, slotOf('Note 1: First'), slotOf('Note 2: Second')])
+
+  // Something above the second block grew, so the column is taller and the block is further down.
+  move({ tops: [0, 300], heights: [50, 40] })
+  watcher.resized()
+  expect(slotOf('Note 2: Second').style.top).toBe('300px')
+  // The first card wrapped onto more lines, so it is taller and pushes the second one down.
+  move({ tops: [0, 300], heights: [320, 40] })
+  watcher.resized()
+  expect(slotOf('Note 2: Second').style.top).toBe('332px')
+})
+
+test('the observers follow the cards, and go with the layout', () => {
+  FakeResizeObserver.made = []
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  const { rerender, unmount } = render(<Page />)
+  const column = boxOf('First block').parentElement!
+  const before = watcherOf(column)
+
+  // The first note goes. The observer of the two cards is let go, and a new one watches the card
+  // that is left.
+  rerender(<Page first={false} />)
+  expect(before.disconnected).toBe(true)
+  expect(watcherOf(column).watching).toEqual([column, slotOf('Note 1: Second')])
+
+  unmount()
+  expect(FakeResizeObserver.made.every((w) => w.disconnected)).toBe(true)
+})
+
+test('nothing is measured once the layout is gone', () => {
+  // This is jsdom's own getBoundingClientRect, which only counts the calls.
+  const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+  const { unmount } = render(<Page />)
+  unmount()
+  measure.mockClear()
+
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(measure).not.toHaveBeenCalled()
+})
+
+test('a measurement that finds nothing changed does not render the cards again', () => {
+  // A card reads its note's parts each time it renders, so the reads count its renders.
+  let renders = 0
+  const COUNTED: Note = {
+    id: 'counted',
+    title: 'Counted',
+    kind: 'behaviour',
+    get parts() { renders += 1; return FIRST.parts },
+  }
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(
+    <NotesLayout>
+      <Noted note={COUNTED}><p>First block</p></Noted>
+      <Noted note={SECOND}><p>Second block</p></Noted>
+    </NotesLayout>,
+  )
+  const settled = renders
+
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(renders).toBe(settled)
+
+  // When a card does move, the rail renders once more.
+  move({ tops: [0, 300], heights: [50, 40] })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(renders).toBe(settled + 1)
+})
+
+test('placing the cards does not set off placing them again', () => {
+  // The first block is a little lower each time it is measured, so a layout that measured again
+  // after its own update would never settle. This one measures it once, for the change that placed
+  // it.
+  let measured = 0
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.firstElementChild?.tagName !== 'P' || !this.textContent?.startsWith('First')) {
+      return rectAt(0)
+    }
+    measured += 1
+    return rectAt(measured)
+  })
+  render(<Page />)
+
+  expect(measured).toBe(1)
+})
+
+test('a box that holds another is numbered before it', () => {
+  // The inner block's layout effect runs first, so it registers before the block round it. The
+  // page's order still numbers the outer one first: a box comes before the boxes inside it.
+  render(
+    <NotesLayout>
+      <Noted note={FIRST}>
+        <p>Outer block</p>
+        <Noted note={SECOND}><p>Inner block</p></Noted>
+      </Noted>
+    </NotesLayout>,
+  )
+
+  const inner = within(boxOf('Inner block'))
+  expect(inner.getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
+  expect(inner.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
+  expect(within(boxOf('Outer block')).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
+})
+
+// A block and, below it, a control that is noted as a block or, with `inline`, as a line.
+function Flip({ inline }: { inline: boolean }) {
+  return (
+    <NotesLayout>
+      <Noted note={FIRST}><p>First block</p></Noted>
+      <Noted note={SECOND} inline={inline}><button type="button">Copy</button></Noted>
+    </NotesLayout>
+  )
+}
+
+test('flipping inline on a mounted block keeps its note on the new box', () => {
+  const { rerender } = render(<Flip inline={false} />)
+  // The box changes from a div to a span, so the layout has to take the new box in place of the
+  // old one.
+  rerender(<Flip inline />)
+
+  const copy = screen.getByRole('button', { name: 'Copy' })
+  const box = copy.parentElement!
+  expect(box.tagName).toBe('SPAN')
+  expect(copy.nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 2' }))
+  expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
+
+  // The card is placed level with the new box, 200 px down, and not with the box that went.
+  vi.spyOn(box, 'getBoundingClientRect').mockReturnValue(rectAt(200))
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(slotOf('Note 2: Second').style.top).toBe('200px')
 })

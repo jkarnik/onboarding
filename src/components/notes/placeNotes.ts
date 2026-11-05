@@ -2,6 +2,11 @@
 // that sit close together would put their cards on top of each other, so a card that would overlap
 // the one above is moved down to just under it. This is only the sum, with no page in it: jsdom
 // does no layout, so NotesLayout measures the elements and the cards and hands the numbers here.
+//
+// It does the sum and checks nothing, so the numbers it is handed must be clean. Every `top` and
+// `height` is finite: one NaN would leave every card below it without a place. Every `top` is 0 or
+// more, which the caller makes sure of by clamping it, because a card above the top of the column
+// would be above the rail. The `height` of a card that has not been measured is 0.
 
 // The top of each card, in the order given (the order of the numbers on the pins). A card goes at
 // the top of its element or `gap` below the bottom of the card above, whichever is lower, so it
