@@ -294,6 +294,11 @@ test('the rail sits beside the content, which has the larger share', () => {
   expect(column.nextElementSibling).toBe(rail)
   expect(column).toHaveStyle({ flexGrow: '3', flexShrink: '1', flexBasis: '0px', minWidth: '0' })
   expect(rail).toHaveStyle({ flexGrow: '2', flexShrink: '1', flexBasis: '0px', minWidth: '240px' })
+  // The content is as tall as what is in it and no taller, not stretched to the row. The rail can
+  // reach lower than the content (a long note on the last block) and make the row taller, and a
+  // stretched column would then be as tall as the rail: content above a noted element growing or
+  // shrinking would change no size that is watched. jsdom does no stretching, so it is the style.
+  expect(column).toHaveStyle({ alignSelf: 'flex-start' })
   // The cards are put at their tops in it, so it is the box they are placed against, and it is a
   // plain box with no role of its own.
   expect(rail).toHaveStyle({ position: 'relative' })

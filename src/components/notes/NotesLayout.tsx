@@ -66,8 +66,11 @@ const ROW: CSSProperties = { display: 'flex', gap: 20, width: '100%' }
 
 // The content has 3 parts to the rail's 2. `min-width: 0` lets it shrink below what is in it, so
 // that a wide table can't push the rail out of the row. With no rail beside it, it grows to fill
-// the row.
-const COLUMN: CSSProperties = { flex: '3 1 0', minWidth: 0 }
+// the row. It is as tall as what is in it and no taller (`align-self: flex-start`), not stretched
+// to the row: the rail can reach lower than the content (a long note on the last block) and make
+// the row taller, and a stretched column would then be as tall as the rail, so the observer on the
+// column would not hear of content above a noted element growing or shrinking.
+const COLUMN: CSSProperties = { flex: '3 1 0', minWidth: 0, alignSelf: 'flex-start' }
 
 // The rail never gets narrower than 240px. It is the box that the cards are placed against, each at
 // its own top, so it is positioned itself. The cards are taken out of the flow, so it has no height
@@ -130,14 +133,18 @@ function placeCards(
 // The cards are measured in a layout effect, so they are in place before the page is painted. They
 // are measured again when the notes change (the effect runs anew, as the cards are other cards) and
 // when anything that can move an element or change a card's height changes size: the content column
-// (the elements move with it), each noted element (when one grows, those below it move, and the
-// column need not change if something beside it is taller still), each card (its text wraps again
-// when the rail gets narrower) and the window. The effect's dependencies are the notes and the
-// column, not what it puts in the state, so its own update does not run it again, and the state is
-// only set to a place it does not have yet, so a measurement that finds nothing changed renders
-// nothing. Placing the cards moves no element and resizes no card. It can make the column taller,
-// when the rail reaches further down than the content does; that measures once more and finds the
-// same places.
+// (the elements move with it, and it is as tall as its content, however far down the rail reaches),
+// each noted element (when one grows, those below it move, and the column need not change if
+// something beside it is taller still), each card (its text wraps again when the rail gets
+// narrower) and the window. The effect's dependencies are the notes and the column, not what it
+// puts in the state, so its own update does not run it again, and the state is only set to a place
+// it does not have yet, so a measurement that finds nothing changed renders nothing. Placing the
+// cards moves no element and resizes nothing that is watched: the rail's height sets the row's, and
+// the column does not follow the row.
+//
+// A pure move, with no size change anywhere that is watched, is still caught only on the next
+// resize or the next time a note comes or goes. For example, a taller sibling inside the column
+// holds its height while content beside it, above a noted element, grows or shrinks.
 function NotesRail({ notes, column }: {
   notes: readonly Pinned[]
   column: RefObject<HTMLElement>
