@@ -25,11 +25,13 @@ const LOOK: Record<NoteKind, Look> = {
 }
 
 // A 20px circle with the number centred in it. It doesn't shrink when it sits in a row with the
-// element it marks.
+// element it marks. It takes no clicks (`pointer-events: none`): it lies over a corner of the element
+// it marks, and a click on it is meant for what is under it.
 const PIN: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
   width: 20, height: 20, borderRadius: '50%',
   fontSize: 12, fontWeight: 700,
+  pointerEvents: 'none',
 }
 
 // The numbered pin that marks an element as having a note, in the colours of that note's kind. It has
@@ -67,11 +69,14 @@ function labelStyle(note: Note, label: string): CSSProperties {
 
 // One note as the notes layer shows it: "N · Title" over its parts, each on a line of its own as
 // "Label: text". `number` is the one on the note's pin, which the layer works out from the page. The
-// card is an aside named "Note N: Title".
+// card is a note named "Note N: Title". It is a `note` and not an `aside`, because an aside is a
+// landmark, and a landmark must not sit inside another. Every card is inside the app's `<main>`, and
+// one under its element can be inside a region that the screen has named as well.
 export function NoteCard({ note, number }: { note: Note; number: number }) {
   const { tint, edge } = LOOK[note.kind]
   return (
-    <aside
+    <div
+      role="note"
       aria-label={`Note ${number}: ${note.title}`}
       style={{ ...CARD, background: tint, borderLeft: `4px solid ${edge}` }}
     >
@@ -82,6 +87,6 @@ export function NoteCard({ note, number }: { note: Note; number: number }) {
           {part.text}
         </div>
       ))}
-    </aside>
+    </div>
   )
 }
