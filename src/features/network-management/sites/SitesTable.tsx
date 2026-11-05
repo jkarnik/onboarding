@@ -23,8 +23,18 @@ const nameStyle: CSSProperties = { ...cellStyle, whiteSpace: 'nowrap' }
 // Counts line up on their right edge.
 const numberStyle: CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
 
-// The note after a name the customer gave, to tell it from one the naming rule made.
-const noteStyle: CSSProperties = { marginLeft: 8, color: 'var(--muted)', fontSize: 12 }
+// A site entity ID is an identifier, not a name, so it is set apart in a monospace face.
+const entityIdStyle: CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
+
+// A site with no name to show says so in amber: it is the one kind of row that asks something of the
+// customer.
+const noNameStyle: CSSProperties = { color: 'var(--amber)' }
+
+// The badge after the words of a name that was suggested, so the customer knows to check it.
+const suggestedStyle: CSSProperties = {
+  marginLeft: 8, padding: '0 6px', border: '1px solid var(--amber)', borderRadius: 999,
+  color: 'var(--amber)', fontSize: 11,
+}
 
 // The name box and its two buttons sit side by side, and wrap when the window is narrow.
 const editorStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 }
@@ -33,23 +43,27 @@ const editorStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignIte
 // with the box.
 const boxStyle: CSSProperties = { flex: '1 1 180px', minWidth: 160, marginBottom: -12 }
 
-// The site's name: the customer's rename, else the name from the rule. A site no rule could name
-// and nobody has renamed yet shows a note instead.
+// The site's name. A site with nothing to be named from shows its entity ID in place of a name.
 function NameCell({ row }: { row: SiteRow }) {
-  if (row.name === null) return <span style={{ color: 'var(--amber)' }}>Needs a name</span>
+  if (row.nameSource === 'entity-id') return <span style={entityIdStyle}>{row.name}</span>
+  return <>{row.name}</>
+}
+
+// Where the name came from, in words. A name suggested from the tags' parts carries a badge.
+function NamedFromCell({ row }: { row: SiteRow }) {
   return (
     <>
-      {row.name}
-      {row.nameSource === 'you' && <span style={noteStyle}>Renamed</span>}
+      {row.nameSource === 'entity-id' ? <span style={noNameStyle}>{row.namedFrom}</span> : row.namedFrom}
+      {row.nameSource === 'suggested' && <span style={suggestedStyle}>Suggested</span>}
     </>
   )
 }
 
-// Takes the place of a name while the site is renamed. It opens with the name the site has,
-// selected so typing replaces it. Enter saves and Escape cancels, as the two buttons do.
+// Takes the place of a name while the site is renamed. It opens with the text it is given, selected
+// so typing replaces it. Enter saves and Escape cancels, as the two buttons do.
 function NameEditor({
-  initial, onSave, onCancel,
-}: { initial: string; onSave: (name: string) => void; onCancel: () => void }) {
+  initial, placeholder, onSave, onCancel,
+}: { initial: string; placeholder?: string; onSave: (name: string) => void; onCancel: () => void }) {
   const [draft, setDraft] = useState(initial)
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -70,7 +84,7 @@ function NameEditor({
       }}
     >
       <div ref={box} style={boxStyle}>
-        <TextField label="Site name" value={draft} onChange={setDraft} />
+        <TextField label="Site name" value={draft} placeholder={placeholder} onChange={setDraft} />
       </div>
       <Button type="submit">Save</Button>
       <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
@@ -79,15 +93,20 @@ function NameEditor({
 }
 
 // One site. Rename swaps its name for a box; Save keeps what was typed and Cancel drops it. A blank
-// name takes the rename away, so the site goes back to the name from the rule.
+// name takes the rename away, so the site goes back to the name its SD-WAN tags give it, or to its
+// entity ID.
 function SiteTableRow({ row }: { row: SiteRow }) {
   const [renaming, setRenaming] = useState(false)
   const renameCell = useRef<HTMLTableCellElement>(null)
   const wasRenaming = useRef(false)
+  // An entity ID is not a name to start from: turning it into one would mean deleting it first. Its
+  // box opens empty instead, and says what it is for.
+  const showsEntityId = row.nameSource === 'entity-id'
 
-  // The box has the focus while it is open. When it closes, the focus goes back to Rename. Sites that
-  // need a name come first, so a site that has just been named moves down the list. A focus() that
-  // scrolls would take the list to it and away from where the person was, so this one does not.
+  // The box has the focus while it is open. When it closes, the focus goes back to Rename. Sites
+  // showing their entity ID come first, so a site that has just been named moves down the list. A
+  // focus() that scrolls would take the list to it and away from where the person was, so this one
+  // does not.
   useEffect(() => {
     if (wasRenaming.current && !renaming) {
       renameCell.current?.querySelector('button')?.focus({ preventScroll: true })
@@ -97,8 +116,8 @@ function SiteTableRow({ row }: { row: SiteRow }) {
 
   const save = (text: string) => {
     const name = text.trim()
-    // The name the site already shows is not a rename: saving it must not pin the rule's name.
-    if (name !== (row.name ?? '')) nmStore.update((s) => renameSite(s, row.id, name))
+    // The name the site already shows is not a rename: saving it must not pin a name from the tags.
+    if (name !== row.name) nmStore.update((s) => renameSite(s, row.id, name))
     setRenaming(false)
   }
 
@@ -106,18 +125,24 @@ function SiteTableRow({ row }: { row: SiteRow }) {
     <tr>
       <td style={nameStyle}>
         {renaming ? (
-          <NameEditor initial={row.name ?? ''} onSave={save} onCancel={() => setRenaming(false)} />
+          <NameEditor
+            initial={showsEntityId ? '' : row.name}
+            placeholder={showsEntityId ? 'Name this site' : undefined}
+            onSave={save}
+            onCancel={() => setRenaming(false)}
+          />
         ) : (
           <NameCell row={row} />
         )}
       </td>
+      <td style={cellStyle}><NamedFromCell row={row} /></td>
       <td style={{ ...cellStyle, ...numberStyle }}>{row.devices.toLocaleString('en-US')}</td>
       <td style={cellStyle}>{row.sources}</td>
       <td style={cellStyle}>{row.lastUpdated}</td>
       <td ref={renameCell} style={{ ...cellStyle, textAlign: 'right' }}>
         {/* Hidden, not removed, while the box is open, so the column keeps its width. */}
         <span style={{ visibility: renaming ? 'hidden' : 'visible' }}>
-          <Button variant="ghost" aria-label={`Rename ${row.name ?? 'unnamed site'}`} onClick={() => setRenaming(true)}>
+          <Button variant="ghost" aria-label={`Rename ${row.name}`} onClick={() => setRenaming(true)}>
             Rename
           </Button>
         </span>
@@ -142,7 +167,8 @@ export function SitesTable({ rows }: { rows: SiteRow[] }) {
       >
         <thead>
           <tr>
-            <th style={headerStyle}>Name</th>
+            <th style={headerStyle}>Site</th>
+            <th style={headerStyle}>Named from</th>
             <th style={{ ...headerStyle, ...numberStyle }}>Devices</th>
             <th style={headerStyle}>Sources</th>
             <th style={headerStyle}>Last updated</th>

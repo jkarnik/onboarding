@@ -4,11 +4,10 @@ import { initialNmState } from '../data/networkManagementStore'
 import { normalizeNm } from '../data/normalize'
 import { SOURCES } from '../data/sampleData'
 import type { NetworkManagementState } from '../types'
-import { DEFAULT_NAMING_PATTERN, DEFAULT_NAMING_RULE, siteDevices } from './siteNaming'
-import type { NamingRule } from './siteNaming'
+import { siteDevices } from './siteNaming'
 import {
   TOPOLOGY_RUN_TICKS, TOPOLOGY_SOURCES_LABEL, advanceTopology, renameSite, runTopologyNow,
-  setNamingRule, sitesSummary, sitesView,
+  sitesSummary, sitesView,
 } from './topology'
 import type { SiteRow } from './topology'
 
@@ -26,8 +25,6 @@ const tick = (s: State, times: number): State => {
 // A whole run: start the job, then tick it to the end.
 const run = (s: State): State => tick(runTopologyNow(s), TOPOLOGY_RUN_TICKS)
 const row = (s: State, id: string) => sitesView(s).find((r) => r.id === id)
-
-const firstTwoParts: NamingRule = { mode: 'parts', from: 1, to: 2, separator: '-' }
 
 test('a run takes four ticks', () => {
   expect(TOPOLOGY_RUN_TICKS).toBe(4)
@@ -215,7 +212,7 @@ test('a site has the devices from every source', () => {
   expect(siteDevices(site('site-str420'))).toBe(site('site-str420').naDevices + 3) // Mist
   expect(siteDevices(site('site-str318'))).toBe(site('site-str318').naDevices + 4) // Meraki
 
-  // The view lists the sites that need a name first, so the counts are matched to sites by id.
+  // The view lists the sites showing their entity ID first, so the counts are matched to sites by id.
   const devices = new Map(sitesView(run(initialNmState())).map((r) => [r.id, r.devices]))
   expect(devices.size).toBe(123)
   expect(ACME_SITES.map((s) => devices.get(s.id))).toEqual(ACME_SITES.map(siteDevices))
@@ -265,16 +262,6 @@ test('the summary reads right for one site of a kind', () => {
   expect(sitesSummary([one('entity-id')])).toBe('1 site · 1 showing its entity ID')
 })
 
-test('setNamingRule with the rule already saved returns the same state', () => {
-  const done = run(initialNmState())
-  expect(setNamingRule(done, { ...DEFAULT_NAMING_RULE })).toBe(done)
-
-  const shorter = setNamingRule(done, firstTwoParts)
-  expect(shorter).not.toBe(done)
-  expect(setNamingRule(shorter, { ...firstTwoParts })).toBe(shorter)
-  expect(setNamingRule(shorter, { mode: 'regex', pattern: DEFAULT_NAMING_PATTERN })).not.toBe(shorter)
-})
-
 test('the reducers and the view leave the state they are given alone', () => {
   const siteIds = ACME_SITES.map((site) => site.id)
   const done = run(initialNmState())
@@ -283,7 +270,6 @@ test('the reducers and the view leave the state they are given alone', () => {
   const one = renameSite(done, HQ_ID, 'New York HQ')
   const two = renameSite(one, DC_ID, 'Dallas DC')
   renameSite(two, HQ_ID, '')
-  setNamingRule(done, firstTwoParts)
   runTopologyNow(done)
   advanceTopology(done)
   sitesView(two)

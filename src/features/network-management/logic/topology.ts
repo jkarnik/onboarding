@@ -2,7 +2,7 @@ import { ACME_SITES } from '../../../sample/acmeRetail'
 import { SOURCES } from '../data/sampleData'
 import type { NetworkManagementState } from '../types'
 import { siteDevices, siteNameOf } from './siteNaming'
-import type { NamingRule, SiteName } from './siteNaming'
+import type { SiteName } from './siteNaming'
 
 // The topology job runs in the background and builds the site list. The pieces here are pure
 // reducers for nmStore.update(), plus the view the Sites page lists. Like the other reducers
@@ -27,19 +27,6 @@ export function advanceTopology(s: NetworkManagementState): NetworkManagementSta
   const runTicks = s.topology.runTicks + 1
   if (runTicks < TOPOLOGY_RUN_TICKS) return { ...s, topology: { ...s.topology, runTicks } }
   return { ...s, topology: { status: 'done', runTicks, runs: s.topology.runs + 1 } }
-}
-
-function sameRule(a: NamingRule, b: NamingRule): boolean {
-  if (a.mode === 'regex') return b.mode === 'regex' && a.pattern === b.pattern
-  return b.mode === 'parts' && a.from === b.from && a.to === b.to && a.separator === b.separator
-}
-
-// Saves the hostname rule the naming-rule editor edits. Sites are named from their SD-WAN tags now,
-// so the rule names none; it goes with the editor. It does not check the rule: the editor shows
-// what is wrong with one (`namingRuleProblem`) and saves only a rule that is ready.
-export function setNamingRule(s: NetworkManagementState, rule: NamingRule): NetworkManagementState {
-  if (sameRule(s.naming, rule)) return s
-  return { ...s, naming: rule }
 }
 
 // Gives a site the customer's own name. The name is trimmed, and a blank one takes the rename

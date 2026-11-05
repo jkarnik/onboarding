@@ -2,17 +2,14 @@ import { createElement } from 'react'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, expect, test } from 'vitest'
-import { DEFAULT_NAMING_RULE } from '../logic/siteNaming'
-import {
-  TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow, setNamingRule,
-} from '../logic/topology'
+import { TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow } from '../logic/topology'
 import { NetworkManagementDemoControls } from '../NetworkManagementDemoControls'
 import { SitesPage } from '../sites/SitesPage'
 import { TaggingRulesPage } from '../tagging/TaggingRulesPage'
 import type { CustomTagTarget, NetworkManagementState, NewRule } from '../types'
 import { NETWORK_MANAGEMENT_KEY, addRule, initialNmState, nmStore } from './networkManagementStore'
 import {
-  DEVICES_BYS, NAMING_MODES, RULE_KINDS, SOURCE_FILTERS, TARGET_KINDS, TOPOLOGY_STATUSES,
+  DEVICES_BYS, RULE_KINDS, SOURCE_FILTERS, TARGET_KINDS, TOPOLOGY_STATUSES,
 } from './normalize'
 import { SAMPLE_RULES } from './sampleData'
 
@@ -48,10 +45,6 @@ test('accepts the topology statuses never, running and done', () => {
   expect(TOPOLOGY_STATUSES).toEqual(['never', 'running', 'done'])
 })
 
-test('accepts the naming modes parts and regex', () => {
-  expect(NAMING_MODES).toEqual(['parts', 'regex'])
-})
-
 // A regex rule with no pattern, which the rule form never saves. JSON.stringify leaves out a key
 // whose value is undefined, so this is how a save missing a field is written.
 const NO_PATTERN = {
@@ -67,20 +60,17 @@ test('repairs each slice', () => {
     rules: [NO_PATTERN, GOOD_RULE],
     nextRuleSeq: 3,
     topology: null,
-    naming: { mode: 'regex', pattern: 5 },
     renames: { a: 3, 'site-hq01': 'New York HQ' },
   }))
   expect(state).toEqual({
     rules: [GOOD_RULE],
     nextRuleSeq: 3,
     topology: defaults.topology,
-    naming: defaults.naming,
     renames: { 'site-hq01': 'New York HQ' },
   })
 
   // Each wrong slice alone, with the rest of the save left out, so the rest is the defaults.
   expect(loadSaved('{"topology":null}')).toEqual(defaults)
-  expect(loadSaved('{"naming":{"mode":"regex","pattern":5}}')).toEqual(defaults)
   expect(loadSaved('{"renames":{"a":3}}')).toEqual(defaults)
   expect(loadSaved(JSON.stringify({ rules: [NO_PATTERN] })).rules).toEqual([])
 })
@@ -106,13 +96,12 @@ const CUSTOM_RULE: NewRule = {
 }
 
 // A save that is already valid has to come back as it went in: the next load runs what update()
-// saved back through the normalizer. This one has a rule added, a finished run, a rule for naming
-// and a rename, so it is what a customer who has used every page leaves behind.
+// saved back through the normalizer. This one has a rule added, a finished run and a rename, so it
+// is what a customer who has used every page leaves behind.
 test('keeps valid saved state as it is', () => {
   let state = addRule(initialNmState(), CUSTOM_RULE)
   state = runTopologyNow(state)
   for (let i = 0; i < TOPOLOGY_RUN_TICKS; i++) state = advanceTopology(state)
-  state = setNamingRule(state, { mode: 'parts', from: 2, to: 3, separator: '_' })
   state = renameSite(state, 'site-hq01', 'New York HQ')
   expect(state.topology).toEqual({ status: 'done', runTicks: TOPOLOGY_RUN_TICKS, runs: 1 })
 
@@ -213,9 +202,7 @@ test('keeps only the known fields of a saved rule and its target', () => {
 
   const state = loadSaved(JSON.stringify({ rules: [saved], legacy: true }))
   expect(state.rules).toEqual([{ ...GOOD_RULE, target: metrics }])
-  expect(Object.keys(state).sort()).toEqual(
-    ['naming', 'nextRuleSeq', 'renames', 'rules', 'topology'],
-  )
+  expect(Object.keys(state).sort()).toEqual(['nextRuleSeq', 'renames', 'rules', 'topology'])
 })
 
 // A rule is judged on its type alone. The forms don't save these, but the pages show their problem
@@ -292,30 +279,22 @@ test.each<[string, unknown]>([
   expect(state.renames).toEqual({ 'site-hq01': 'New York HQ' }) // the field beside it is kept
 })
 
-test.each<[string, unknown]>([
-  ['parts', { mode: 'parts', from: 2, to: 2, separator: '_' }],
-  ['parts with a longer separator', { mode: 'parts', from: 1, to: 4, separator: ' - ' }],
-  ['a pattern', { mode: 'regex', pattern: '^(?<site>.+)-SW1$' }],
-])('keeps a saved naming rule of %s', (_name, naming) => {
-  expect(loadSaved(JSON.stringify({ naming })).naming).toEqual(naming)
-})
-
-test.each<[string, unknown]>([
-  ['null', null],
-  ['a list', []],
-  ['text', 'parts'],
-  ['no mode', { from: 1, to: 3, separator: '-' }],
-  ['a mode that is not on the list', { mode: 'glob', pattern: '*' }],
-  ['a pattern that is not text', { mode: 'regex', pattern: 5 }],
-  ['no pattern', { mode: 'regex' }],
-  ['a first part below 1', { mode: 'parts', from: 0, to: 3, separator: '-' }],
-  ['a last part below 1', { mode: 'parts', from: 1, to: 0, separator: '-' }],
-  ['a part with a fraction', { mode: 'parts', from: 1.5, to: 3, separator: '-' }],
-  ['a part that is text', { mode: 'parts', from: '1', to: 3, separator: '-' }],
-  ['a separator that is not text', { mode: 'parts', from: 1, to: 3, separator: 5 }],
-  ['no separator', { mode: 'parts', from: 1, to: 3 }],
-])('loads the default naming rule for %s', (_name, naming) => {
-  expect(loadSaved(JSON.stringify({ naming })).naming).toEqual(DEFAULT_NAMING_RULE)
+// The first round saved a hostname naming rule beside the renames. Sites are named from their SD-WAN
+// tags now and the rule is gone, so a save that holds one still loads: the rule is left out like any
+// other key that is not part of the state, and the renames beside it are kept.
+test('a save with a naming rule still loads, without it', () => {
+  const renames = { 'site-hq01': 'New York HQ', 'site-str233': 'Atlanta flagship' }
+  const namingRules = [
+    { mode: 'parts', from: 2, to: 2, separator: '_' },
+    { mode: 'regex', pattern: '^(?<site>.+)-SW1$' },
+    { mode: 'glob', pattern: '*' }, // a rule that was never valid is ignored just the same
+    null,
+  ]
+  for (const naming of namingRules) {
+    const state = loadSaved(JSON.stringify({ ...initialNmState(), naming, renames }))
+    expect(Object.keys(state)).not.toContain('naming')
+    expect(state).toEqual({ ...initialNmState(), renames })
+  }
 })
 
 test.each(['null', '[]', '"x"', '5', 'true'])(
@@ -344,7 +323,7 @@ test('loads the defaults for a save that has nothing usable in it', () => {
   expect(loadSaved('{"unknown":1}')).toEqual(initialNmState())
 
   const wrong = loadSaved(JSON.stringify({
-    rules: 'x', nextRuleSeq: 'x', topology: 5, naming: [], renames: true,
+    rules: 'x', nextRuleSeq: 'x', topology: 5, renames: true,
   }))
   expect(wrong).toEqual(initialNmState())
 })

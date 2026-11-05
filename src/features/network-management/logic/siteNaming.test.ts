@@ -1,7 +1,10 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { AcmeSite } from '../../../sample/acmeRetail'
+import * as sdwanTags from '../data/sdwanTags'
 import { siteNameOf } from './siteNaming'
+
+afterEach(() => vi.restoreAllMocks())
 
 function site(id: string): Readonly<AcmeSite> {
   const found = ACME_SITES.find((s) => s.id === id)
@@ -46,6 +49,41 @@ test('no tags shows the entity ID', () => {
       nameSource: 'entity-id',
       namedFrom: 'No name in its SD-WAN tags · showing the site entity ID',
     })
+  }
+})
+
+// No site of the sample has a blank site_name tag, so this test stands in for the tags of a site.
+test('a site_name tag with no text in it is no name', () => {
+  const tagsOf = vi.spyOn(sdwanTags, 'siteTags')
+
+  // The tag says nothing, so the next of the four applies: the parts make a suggestion...
+  tagsOf.mockReturnValue({ site_name: '   ', city: 'ATL', store: '233' })
+  expect(siteNameOf({}, site('site-str233'))).toEqual({
+    name: 'Atlanta Store 233',
+    nameSource: 'suggested',
+    namedFrom: 'SD-WAN tags city=ATL store=233',
+  })
+
+  // ...and with no parts either, the entity ID shows.
+  for (const blank of ['', '  ']) {
+    tagsOf.mockReturnValue({ site_name: blank })
+    expect(siteNameOf({}, site('site-str214'))).toMatchObject({ name: 'site-str214', nameSource: 'entity-id' })
+  }
+})
+
+test('a suggestion needs both parts, the city and the store number', () => {
+  // The canned suggestion of site-str233 is not given to a site whose tags are gone: the code
+  // STR214 is one of the two stores that were never tagged.
+  const untagged = { ...site('site-str233'), code: 'STR214' }
+  expect(siteNameOf({}, untagged)).toMatchObject({ name: 'site-str233', nameSource: 'entity-id' })
+
+  // Nor to a site that carries only one of the two. No site of the sample does, so the tags are
+  // stood in for.
+  const tagsOf = vi.spyOn(sdwanTags, 'siteTags')
+  const onlyOne: Array<Record<string, string>> = [{ city: 'ATL' }, { store: '233' }]
+  for (const tags of onlyOne) {
+    tagsOf.mockReturnValue(tags)
+    expect(siteNameOf({}, site('site-str233'))).toMatchObject({ nameSource: 'entity-id' })
   }
 })
 

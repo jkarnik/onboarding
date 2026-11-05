@@ -1,8 +1,7 @@
 import { Button } from '../../../components/ui/Button'
 import { nmStore, useNetworkManagement } from '../data/networkManagementStore'
-import { runTopologyNow, sitesView } from '../logic/topology'
+import { runTopologyNow, sitesSummary, sitesView } from '../logic/topology'
 import type { SiteRow } from '../logic/topology'
-import { NamingRuleEditor } from './NamingRuleEditor'
 import { SitesTable } from './SitesTable'
 import { TopologyStatus } from './TopologyStatus'
 
@@ -17,10 +16,11 @@ function FirstRun({ running, onRunNow }: { running: boolean; onRunNow: () => voi
   )
 }
 
+// The line above the list counts the sites and says where their names came from.
 function SitesList({ rows }: { rows: SiteRow[] }) {
   return (
     <div style={{ marginTop: 20 }}>
-      <div style={{ fontWeight: 600, margin: '0 0 8px' }}>{`${rows.length} sites`}</div>
+      <div style={{ fontWeight: 600, margin: '0 0 8px' }}>{sitesSummary(rows)}</div>
       <SitesTable rows={rows} />
     </div>
   )
@@ -43,10 +43,7 @@ export function SitesPage() {
       {rows.length === 0 ? (
         <FirstRun running={running} onRunNow={runNow} />
       ) : (
-        <>
-          <NamingRuleEditor />
-          <SitesList rows={rows} />
-        </>
+        <SitesList rows={rows} />
       )}
     </div>
   )
