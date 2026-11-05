@@ -180,7 +180,7 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
 // The devices the discovery over this snapshot finds once it is done, in the order it finds them: the
 // inventory devices inside its ranges and outside its never-scan list. They are fixed from the moment
 // the discovery starts, where foundDevices lists only the first so many of them as it goes, and they
-// hold none of the devices of a scheduled discovery that the customer added.
+// hold none of the devices of a scheduled discovery that the customer decided about.
 export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Readonly<Device>> {
   return scopeOf(snapshot).devices
 }
@@ -514,17 +514,19 @@ function progressOf(s: NetworkAgentState): Progress | null {
 
 // The devices found so far, in the order they were found. These are the first so many of the
 // inventory devices in scope, and then the devices of the scheduled discovery that the customer has
-// added, in the order of the data. The added ones are not in the inventory, so none is listed twice,
-// and they are there whatever the progress of the discovery, so one started again does not lose them.
-// A device the scheduled discovery found and the customer has ignored, or not yet decided about, is
-// only in the review list and is not here. No device in the list is outside the snapshot's targets.
-// The devices inside the ranges of a scan of added ranges that is still under way are not here yet,
-// because that scan has not found them (see "Live editing of step 2" below).
+// decided about, in the order of the data: those added, and those ignored, which are excluded by the
+// customer (see ignoreScheduled in scheduled.ts), found but not monitored, and step 4 lists them as
+// "Excluded by you". The event's devices are not in the inventory, so none is listed twice, and they
+// are there whatever the progress of the discovery, so one started again does not lose them. A device
+// the scheduled discovery found and nobody has decided about yet is only in the review list and is
+// not here. No device in the list is outside the snapshot's targets. The devices inside the ranges of
+// a scan of added ranges that is still under way are not here yet, because that scan has not found
+// them (see "Live editing of step 2" below).
 export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
   const progress = progressOf(s)
   const fromDiscovery = progress === null ? [] : progress.scope.devices.slice(0, progress.found)
-  const added = eventDevices(s).filter(({ id }) => s.scheduled.decisions[id] === 'added')
-  return added.length === 0 ? fromDiscovery : [...fromDiscovery, ...added]
+  const decided = eventDevices(s).filter(({ id }) => s.scheduled.decisions[id] !== undefined)
+  return decided.length === 0 ? fromDiscovery : [...fromDiscovery, ...decided]
 }
 
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,

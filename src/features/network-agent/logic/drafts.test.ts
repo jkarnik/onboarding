@@ -11,7 +11,7 @@ import {
 } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
-import { triggerScheduledDiscovery } from './scheduled'
+import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import { MONITORING_STARTED, decided } from './testStates'
@@ -553,32 +553,35 @@ test('the other three models are left as they were by the event', () => {
 })
 
 // The draft is built while the customer decides, but step 5 shows a model's card only for a device that
-// is found, and a device the customer has not added, or has ignored, is not found.
-test('a Linkwave router is a new device type to step 5 only once the customer has added it', () => {
+// is found, and a device the customer has not decided about is not found. A device they ignore is
+// excluded (see ignoreScheduled), and an excluded device is found, so it counts like one they add.
+test('a Linkwave router is a new device type to step 5 only once the customer has decided about it', () => {
   const finished = ticks(eventStarted(), 12)
   expect(finished.drafts[LINKWAVE].stage).toBe('monitoring')
   const typesOf = (s: NetworkAgentState) => newDeviceTypes(s).map((model) => model.id)
 
-  expect(typesOf(finished)).toEqual([RUCKUS, LTE, PDU]) // found, but not added: no card yet
+  expect(typesOf(finished)).toEqual([RUCKUS, LTE, PDU]) // found, but not decided about: no card yet
   expect(typesOf(decided(finished, { 'dev-9884': 'added' }))).toEqual([RUCKUS, LTE, PDU, LINKWAVE])
+  expect(typesOf(ignoreScheduled(finished, ['dev-9884']))).toEqual([RUCKUS, LTE, PDU, LINKWAVE])
   // A switch or an access point already has a profile, so adding one makes no new type.
   expect(typesOf(decided(finished, { 'dev-9871': 'added', 'dev-9880': 'added' }))).toEqual([RUCKUS, LTE, PDU])
 })
 
-test('ignoring both Linkwave routers leaves their draft to finish, with no card for it', () => {
-  const ignored = decided(eventStarted(), { 'dev-9883': 'ignored', 'dev-9884': 'ignored' })
+test('ignoring both Linkwave routers leaves their draft to finish, and the type is found though both are excluded', () => {
+  const ignored = ignoreScheduled(eventStarted(), ['dev-9883', 'dev-9884'])
   const finished = ticks(ignored, 12)
 
   expect(finished.drafts[LINKWAVE]).toEqual(progress('monitoring'))
-  expect(newDeviceTypes(finished).map((model) => model.id)).toEqual([RUCKUS, LTE, PDU])
+  expect(newDeviceTypes(finished).map((model) => model.id)).toEqual([RUCKUS, LTE, PDU, LINKWAVE])
 })
 
-test('the Demo offers the Linkwave draft to merge only once a Linkwave router is added', () => {
+test('the Demo offers the Linkwave draft to merge only once the customer has decided about a Linkwave router', () => {
   let s = ticks(eventStarted(), 12)
   for (const id of [RUCKUS, LTE, PDU]) s = mergeDraftPr(s, id)
 
   expect(nextMergeable(s)).toBeNull() // its pull request is open, but no router is found to show a merge
   expect(nextMergeable(decided(s, { 'dev-9884': 'added' }))).toBe(LINKWAVE)
+  expect(nextMergeable(ignoreScheduled(s, ['dev-9884']))).toBe(LINKWAVE)
 })
 
 // What the event finds depends on the ranges the discovery scanned, so a scan that does not cover the

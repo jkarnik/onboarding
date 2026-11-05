@@ -10,7 +10,9 @@ import {
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
+import { addScheduled, ignoreScheduled, pendingDevices } from './scheduled'
 import { startSetup } from './setup'
+import { DC_IDS, LINKWAVE_IDS, eventFound } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with
 // its three exclusion rules: rule-1 to rule-3, so the rule these tests add is rule-4.
@@ -309,4 +311,60 @@ test('keeps the last answers of a state and not every one', () => {
   expect(excludeRows(s, 'b', 'all')).toBe(second)
   expect(excludeRows(s, 'a', 'all')).not.toBe(first)
   expect(excludeRows(s, 'a', 'all')).toEqual(first)
+})
+
+// The devices a scheduled discovery finds after go live. Until the customer decides about one it is only
+// in the review list, with no row here. An added one is a row that says Monitored, and an ignored one a
+// row that says Excluded by you, which step 4 can include again like any other device the customer
+// excluded.
+const [LINKWAVE_A, LINKWAVE_B] = LINKWAVE_IDS
+
+test('ignoring a new device excludes it: step 4 lists it as Excluded by you', () => {
+  const waiting = eventFound()
+  const s = ignoreScheduled(waiting, LINKWAVE_IDS)
+
+  expect(excludeRows(waiting, '', 'all')).toHaveLength(10214) // the 14 are in the review list, not here
+  expect(rowOf(s, LINKWAVE_A)).toEqual({
+    id: 'dev-9883',
+    hostname: 'LW-AX3000-7F2C',
+    ip: '10.10.40.12',
+    vendorModel: 'Linkwave AX3000',
+    status: 'you',
+    statusText: 'Excluded by you',
+  })
+  expect(rowOf(s, LINKWAVE_B).statusText).toBe('Excluded by you')
+  // Found after the 10,214 of discovery, so last in the table; not monitored, so under Excluded.
+  expect(excludeRows(s, '', 'all').slice(-2).map((row) => row.id)).toEqual(LINKWAVE_IDS)
+  expect(excludeRows(s, '', 'excluded').slice(-2).map((row) => row.id)).toEqual(LINKWAVE_IDS)
+  expect(excludeRows(s, '', 'monitored')).toHaveLength(9870)
+  expect(excludeRows(s, 'lw-ax3000', 'all')).toHaveLength(2)
+  expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9870, excluded: 346 })
+  expect(excludeCounts(s)).toEqual({ found: 10216, monitored: 9870, excluded: 346 })
+})
+
+test('an ignored device included in step 4 is monitored and stays out of the review list', () => {
+  const ignored = ignoreScheduled(eventFound(), LINKWAVE_IDS)
+  const s = includeDevice(ignored, LINKWAVE_A)
+
+  expect(rowOf(s, LINKWAVE_A)).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(rowOf(s, LINKWAVE_B).statusText).toBe('Excluded by you')
+  expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9871, excluded: 345 })
+  expect(pendingDevices(s).map(({ device }) => device.id)).not.toContain(LINKWAVE_A)
+  // It is a device found like any other, so the customer can exclude it again.
+  expect(rowOf(excludeDevices(s, [LINKWAVE_A]), LINKWAVE_A).statusText).toBe('Excluded by you')
+})
+
+test('added new devices are rows that say Monitored', () => {
+  const s = addScheduled(eventFound(), DC_IDS)
+
+  expect(rowOf(s, DC_IDS[0])).toMatchObject({ hostname: 'NJ-SEC-DC02-SW421', statusText: 'Monitored' })
+  expect(excludeShowCounts(s)).toEqual({ all: 10223, monitored: 9879, excluded: 344 })
+})
+
+// An ignored device stays excluded when discovery is started again, as the exclusions of step 4 do.
+test('a new device ignored stays excluded in a later discovery', () => {
+  const s = skipDiscovery(startDiscovery(ignoreScheduled(eventFound(), LINKWAVE_IDS)))
+
+  expect(rowOf(s, LINKWAVE_A).statusText).toBe('Excluded by you')
+  expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9870, excluded: 346 })
 })

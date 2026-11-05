@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { PROFILES_IN_USE } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
+import { includeDevice } from './exclusions'
 import { profileRows } from './profiles'
 import { addScheduled, ignoreScheduled } from './scheduled'
 import { LINKWAVE_IDS, eventFound, settle } from './testStates'
@@ -11,23 +12,37 @@ import { noticeText, unrecognizedCards } from './unrecognized'
 // devices. The event, its review list and the decisions themselves are tested in scheduled.test.ts.
 
 // The Linkwave AX3000 is a model with no profile. It gets one automatically, the way the models of step 5
-// do, from the moment the event finds a router. Its card on step 5 and its row on the Profiles page
-// wait for the customer to add a router.
+// do, from the moment the event finds a router. Its card on step 5 waits for the customer to decide about
+// a router, and its row on the Profiles page for a router that is monitored.
 const LINKWAVE = 'linkwave-ax3000'
 const linkwaveCard = (s: NetworkAgentState) => unrecognizedCards(s).find(({ id }) => id === LINKWAVE)
 const linkwaveRow = (s: NetworkAgentState) => profileRows(s).find(({ id }) => id === LINKWAVE)
 
-test('until a Linkwave router is added it has no card on step 5 and no row on the Profiles page', () => {
-  const waiting = settle(eventFound())
-  const ignored = settle(ignoreScheduled(eventFound(), LINKWAVE_IDS))
+test('until the customer decides about a Linkwave router it has no card on step 5 and no row on the Profiles page', () => {
+  const s = settle(eventFound())
 
-  for (const s of [waiting, ignored]) {
-    expect(s.drafts[LINKWAVE].stage).toBe('monitoring') // the draft is built while the customer decides
-    expect(linkwaveCard(s)).toBeUndefined()
-    expect(linkwaveRow(s)).toBeUndefined()
-    expect(unrecognizedCards(s)).toHaveLength(3)
-    expect(profileRows(s)).toHaveLength(PROFILES_IN_USE)
-  }
+  expect(s.drafts[LINKWAVE].stage).toBe('monitoring') // the draft is built while the customer decides
+  expect(linkwaveCard(s)).toBeUndefined()
+  expect(linkwaveRow(s)).toBeUndefined()
+  expect(unrecognizedCards(s)).toHaveLength(3)
+  expect(profileRows(s)).toHaveLength(PROFILES_IN_USE)
+})
+
+// Ignoring the routers excludes them, and an excluded device is found, so step 5 has the card for the type
+// they were found as. The Profiles table lists the profiles in use, and a device that is excluded uses none.
+test('ignoring the two routers gives step 5 the card but the Profiles page no row, as neither is monitored', () => {
+  const s = settle(ignoreScheduled(eventFound(), LINKWAVE_IDS))
+
+  expect(linkwaveCard(s)).toMatchObject({ devices: 2, rangesText: '2 devices in 10.10.40.0/24', pr: 485 })
+  expect(linkwaveRow(s)).toBeUndefined()
+  expect(profileRows(s)).toHaveLength(PROFILES_IN_USE)
+})
+
+test('a router ignored and then included in step 4 is monitored, so the Profiles page gets the row for the draft', () => {
+  const s = includeDevice(settle(ignoreScheduled(eventFound(), LINKWAVE_IDS)), LINKWAVE_IDS[0])
+
+  expect(linkwaveRow(s)).toMatchObject({ id: LINKWAVE, devices: 1, source: 'draft', draftPr: 485 })
+  expect(profileRows(s)).toHaveLength(PROFILES_IN_USE + 1)
 })
 
 test('adding the two routers gives step 5 the card Linkwave AX3000, with pull request #485', () => {

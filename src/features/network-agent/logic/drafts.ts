@@ -51,8 +51,9 @@ function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
 
 // The new device types discovery has found so far: the models with no profile that at least one
 // found device is of, in the order of DRAFT_MODELS and not in the order they were found. A device the
-// scheduled discovery found counts only once the customer has added it, which is when it is among the
-// devices found. Its model's card on step 5 and its row in the Profiles table wait for that, although
+// scheduled discovery found counts only once the customer has decided about it, which is when it is
+// among the devices found: added, or ignored, which excludes it and leaves it found. Its model's card
+// on step 5 waits for that, and its row in the Profiles table for a device that is monitored, although
 // the model's draft is built from the moment the device is found (see modelsFound).
 export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
   const found = modelsOf(foundDevices(s))
