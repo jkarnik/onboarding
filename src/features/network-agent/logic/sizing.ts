@@ -1,0 +1,209 @@
+import type { MachineRole, NetworkAgentState } from '../types'
+import { expectedVolumes, listenersInForce } from './discovery'
+import { FILL, capacityAtSettings } from './load'
+import { collectorPlan } from './plan'
+import { countOf, formatCount } from './targets'
+
+// Step 6, "Go live": what the plan asks the customer to provision, by role. Every machine is the
+// same small host and runs one worker container, so each kind of work needs machines of its own:
+// SNMP polling, flow and syslog, and one more machine that stands in for any of them. How many each
+// needs comes from New Relic's figures per CPU core, filled to about 85% (FILL), and from the load
+// the kind of work has to carry. The SNMP role is round 1's collector plan (collectorPlan), one
+// block of ranges for each machine. Nothing here is saved: the numbers and the words come from the
+// state each time, so changing a polling interval, a volume or what is monitored changes the plan.
+// Every function here is pure.
+
+// What every machine is: 1 vCPU / 1 GB, the small host New Relic's docs cite. With every machine
+// the same size, the failover machine can stand in for any other.
+export const MACHINE_SIZE: Readonly<{ vcpu: number; memoryGb: number }> = { vcpu: 1, memoryGb: 1 }
+
+// New Relic's figures for one CPU core: about 1,000 SNMP devices, 2,000 flow records a second or
+// 2,000 syslog messages a second. The SNMP figure is for the default settings; snmpPerMachine is
+// the same figure at the settings now.
+export const PER_CORE: Readonly<Record<'snmp' | 'flow' | 'syslog', number>> = {
+  snmp: 1000,
+  flow: 2000,
+  syslog: 2000,
+}
+
+// What one machine takes of flow and of syslog: a core's figure filled to about 85%, which is 1,700
+// a second of each. The SNMP figure follows the settings, so it is a function (snmpPerMachine) and
+// not a constant.
+export const FLOW_PER_MACHINE = Math.floor(PER_CORE.flow * FILL)
+export const SYSLOG_PER_MACHINE = Math.floor(PER_CORE.syslog * FILL)
+
+// The flow records a second that the Demo's "Raise flow volume" takes flow up to: more than the
+// ~13,600 that eight flow machines take, so the plan needs a ninth.
+export const RAISED_FLOW = 15000
+
+// How many SNMP devices one machine takes at the settings now: what a collector can poll
+// (capacityAtSettings, 1,030 at the defaults) filled to about 85%, to a whole device. That is 875
+// at the defaults. Polling twice as often halves the capacity, and so this.
+export function snmpPerMachine(s: NetworkAgentState): number {
+  return Math.floor(capacityAtSettings(s) * FILL)
+}
+
+// The two kinds of data that have an address and machines of their own.
+type DataKind = 'flow' | 'syslog'
+
+// Whether the customer wants this kind of data: the answer in force (listenersInForce). The volume
+// can't say, because a Yes whose number can't be read has none either (see roleLoads).
+const isOn = (s: NetworkAgentState, kind: DataKind): boolean => listenersInForce(s)[kind]
+
+// What each kind of work has to carry. SNMP polling carries the devices monitored: the ones found
+// that are not ignored or excluded. Flow and syslog carry the volume expected each second as it
+// was entered in step 2 (expectedVolumes), and not what the Flow page drops: dropping flow cuts
+// ingest, not machines. A volume is null for a kind answered No, and also for a Yes whose number
+// can't be read. The Demo's "Raise flow volume" takes flow up to RAISED_FLOW when that is more than
+// the volume or the volume can't be read, but it does not turn flow on.
+export function roleLoads(
+  s: NetworkAgentState,
+): { snmp: number; flow: number | null; syslog: number | null } {
+  const { flow, syslog } = expectedVolumes(s)
+  const raised = s.fleet.flowRaised && isOn(s, 'flow')
+  return {
+    snmp: collectorPlan(s).devices,
+    flow: raised ? Math.max(flow ?? 0, RAISED_FLOW) : flow,
+    syslog,
+  }
+}
+
+// How many machines a kind of data takes: its load over what one machine takes, rounded up. A kind
+// that is off takes none. A Yes whose volume can't be read yet still takes one, because the
+// address it will have needs a machine to live on.
+function dataMachines(on: boolean, load: number | null, perMachine: number): number {
+  if (!on) return 0
+  return load === null ? 1 : Math.ceil(load / perMachine)
+}
+
+// How many machines each role needs. SNMP polling needs one for each collector of the plan, which
+// packs the devices by capacity and keeps subnets together. Flow and syslog need their load over
+// 1,700. Failover is one more machine, wanted whenever any other role needs one.
+export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
+  const loads = roleLoads(s)
+  const snmp = collectorPlan(s).collectors.length
+  const flow = dataMachines(isOn(s, 'flow'), loads.flow, FLOW_PER_MACHINE)
+  const syslog = dataMachines(isOn(s, 'syslog'), loads.syslog, SYSLOG_PER_MACHINE)
+  return { snmp, flow, syslog, failover: snmp + flow + syslog > 0 ? 1 : 0 }
+}
+
+// How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample.
+export function totalNeeded(s: NetworkAgentState): number {
+  const { snmp, flow, syslog, failover } = roleNeeds(s)
+  return snmp + flow + syslog + failover
+}
+
+// One row of the "What to provision" table, all text but the role: the role's name, the load it
+// has, what one machine takes of it, and how many machines it needs.
+export interface ProvisionRow {
+  role: MachineRole
+  label: string
+  load: string
+  takes: string
+  machines: string
+}
+
+// What the Load column says of a Yes whose volume can't be read yet.
+const NO_VOLUME = 'volume not entered'
+
+// A load of flow or syslog as a row says it: "12,000 records a second", or NO_VOLUME.
+function volumeText(load: number | null, noun: string): string {
+  return load === null ? NO_VOLUME : `${countOf(load, noun)} a second`
+}
+
+// The row of a kind of data. One of its machines holds the address, and a kind that has one
+// machine says that machine does.
+function dataRow(
+  role: DataKind, label: string, load: string, perMachine: number, machines: number,
+): ProvisionRow {
+  const held = machines === 1 ? 'holds the address' : 'one holds the address'
+  return {
+    role,
+    label,
+    load,
+    takes: `~${formatCount(perMachine)}`,
+    machines: `${formatCount(machines)} (${held})`,
+  }
+}
+
+// The table by role, in the order roles are given out: SNMP polling, then flow, then syslog when
+// they are on, then failover. There is no table until discovery is done, because the devices are
+// not all found before that and so the machines the plan needs are not known.
+export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
+  if (s.discovery.status !== 'done') return []
+  const loads = roleLoads(s)
+  const needs = roleNeeds(s)
+  const rows: ProvisionRow[] = [{
+    role: 'snmp',
+    label: 'SNMP polling',
+    load: countOf(loads.snmp, 'device'),
+    takes: `~${formatCount(snmpPerMachine(s))}`,
+    machines: formatCount(needs.snmp),
+  }]
+  if (isOn(s, 'flow')) {
+    const load = volumeText(loads.flow, 'record')
+    rows.push(dataRow('flow', 'Flow', load, FLOW_PER_MACHINE, needs.flow))
+  }
+  if (isOn(s, 'syslog')) {
+    const load = volumeText(loads.syslog, 'message')
+    rows.push(dataRow('syslog', 'Syslog', load, SYSLOG_PER_MACHINE, needs.syslog))
+  }
+  rows.push({
+    role: 'failover',
+    label: 'Failover',
+    load: 'stands in for any machine',
+    takes: 'nothing until needed',
+    machines: formatCount(needs.failover),
+  })
+  return rows
+}
+
+// How big a machine is, as the screen says it: "1 vCPU / 1 GB".
+const MACHINE_SIZE_TEXT =
+  `${formatCount(MACHINE_SIZE.vcpu)} vCPU / ${formatCount(MACHINE_SIZE.memoryGb)} GB`
+
+// The line over the table: "Provision 23 machines · 1 vCPU / 1 GB each".
+export function provisionHeader(s: NetworkAgentState): string {
+  return `Provision ${countOf(totalNeeded(s), 'machine')} · ${MACHINE_SIZE_TEXT} each`
+}
+
+// How full a machine is filled, as a whole percent: 85.
+const FILL_PERCENT = Math.round(FILL * 100)
+
+// Three figures as one phrase, in the order SNMP, flow, syslog: "about 1,000 SNMP devices, 2,000
+// flow records a second or 2,000 syslog messages a second". The per-core figures and the
+// per-machine ones are said the same way.
+function figuresText(snmp: number, flow: number, syslog: number): string {
+  const snmpText = `${formatCount(snmp)} SNMP devices`
+  const flowText = `${formatCount(flow)} flow records a second`
+  const syslogText = `${formatCount(syslog)} syslog messages a second`
+  return `about ${snmpText}, ${flowText} or ${syslogText}`
+}
+
+// "How this was sized", in plain words under the table, one sentence to a line: New Relic's
+// figures per core; the fill and what one machine takes; one container to a machine; subnets kept
+// together; a sentence for each range that is split, in address order (none when no range is too
+// big for one machine); and what polling half as often would save in SNMP machines, which is left
+// out when it saves none, as it does with nothing monitored.
+export function sizingText(s: NetworkAgentState): string[] {
+  const { collectors, splits, whatIf } = collectorPlan(s)
+  const perCore = figuresText(PER_CORE.snmp, PER_CORE.flow, PER_CORE.syslog)
+  const perMachine = figuresText(snmpPerMachine(s), FLOW_PER_MACHINE, SYSLOG_PER_MACHINE)
+  const filled = `Machines are filled to about ${FILL_PERCENT}%`
+  const lines = [
+    `New Relic's figures per CPU core: ${perCore}.`,
+    `${filled}, so one ${MACHINE_SIZE_TEXT} machine takes ${perMachine}.`,
+    "Each machine runs one container, which does about one core's work.",
+    'Devices on the same subnet stay on one machine.',
+    ...splits.map(
+      ({ cidr, parts }) =>
+        `${cidr} is split in ${formatCount(parts.length)} because it's too big for one machine.`,
+    ),
+  ]
+  if (whatIf.collectors < collectors.length) {
+    const needed = countOf(whatIf.collectors, 'SNMP machine')
+    const now = formatCount(collectors.length)
+    lines.push(`Polling half as often would need ${needed} instead of ${now}.`)
+  }
+  return lines
+}

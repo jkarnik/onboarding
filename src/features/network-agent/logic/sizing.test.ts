@@ -1,0 +1,270 @@
+import { beforeEach, expect, test } from 'vitest'
+import type { NetworkAgentState } from '../types'
+import { devicesInRange, setMonitorMode, setPolling } from './devices'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { flowDevices, setDeviceKept } from './flowSources'
+import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
+import {
+  FLOW_PER_MACHINE, MACHINE_SIZE, PER_CORE, RAISED_FLOW, SYSLOG_PER_MACHINE, provisionHeader,
+  provisionRows, roleLoads, roleNeeds, sizingText, snmpPerMachine, totalNeeded,
+} from './sizing'
+import { discovered, idsOf, liveOver, sampleReady } from './testStates'
+
+// Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
+// need, from New Relic's figures per CPU core filled to about 85%, and the words the screen uses
+// for it. The tests run on the presenter's sample with discovery done: 9,870 devices in 12 blocks
+// of ranges, 12,000 flow records and 3,000 syslog messages a second expected.
+
+beforeEach(() => localStorage.clear())
+
+// The sample with the Demo's "Raise flow volume" on. Nothing sets it yet, so it is set by hand.
+const raised = (s: NetworkAgentState): NetworkAgentState => ({
+  ...s,
+  fleet: { ...s.fleet, flowRaised: true },
+})
+
+// The sample with other volumes expected, as typed in step 2.
+const expecting = (flow: string, syslog: string): NetworkAgentState =>
+  setSyslogRate(setFlowRate(discovered(), flow), syslog)
+
+// A demo that scanned only `range`, with discovery run to the end.
+const scanned = (range: string): NetworkAgentState =>
+  skipDiscovery(startDiscovery(setTargetsText(sampleReady(), range)))
+
+// The same demo with every device ignored, so nothing is monitored.
+const nothingMonitored = (): NetworkAgentState => {
+  const base = discovered()
+  return setMonitorMode(base, idsOf(foundDevices(base)), 'ignored')
+}
+
+test('Acme needs 12 + 8 + 2 + 1', () => {
+  // 9,870 devices in 12 blocks of ranges, 12,000 flow records a second over 1,700 each, 3,000
+  // syslog messages a second over 1,700 each, and one machine to stand in for any of them.
+  expect(roleNeeds(discovered())).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
+  expect(totalNeeded(discovered())).toBe(23)
+})
+
+test('a machine takes 875 SNMP devices, 1,700 flow records or 1,700 syslog messages', () => {
+  expect(MACHINE_SIZE).toEqual({ vcpu: 1, memoryGb: 1 })
+  expect(PER_CORE).toEqual({ snmp: 1000, flow: 2000, syslog: 2000 })
+  expect(snmpPerMachine(discovered())).toBe(875)
+  expect(FLOW_PER_MACHINE).toBe(1700)
+  expect(SYSLOG_PER_MACHINE).toBe(1700)
+  expect(RAISED_FLOW).toBe(15000)
+})
+
+test('the loads are the devices monitored and the volumes as entered', () => {
+  expect(roleLoads(discovered())).toEqual({ snmp: 9870, flow: 12000, syslog: 3000 })
+  // A kind answered No has no load, whatever its box still holds.
+  const noFlow = roleLoads(setFlow(discovered(), false))
+  expect(noFlow).toEqual({ snmp: 9870, flow: null, syslog: 3000 })
+  const noSyslog = roleLoads(setSyslog(discovered(), false))
+  expect(noSyslog).toEqual({ snmp: 9870, flow: 12000, syslog: null })
+})
+
+test("the provision table reads as the spec's", () => {
+  expect(provisionRows(discovered())).toEqual([
+    { role: 'snmp', label: 'SNMP polling', load: '9,870 devices', takes: '~875', machines: '12' },
+    {
+      role: 'flow', label: 'Flow', load: '12,000 records a second', takes: '~1,700',
+      machines: '8 (one holds the address)',
+    },
+    {
+      role: 'syslog', label: 'Syslog', load: '3,000 messages a second', takes: '~1,700',
+      machines: '2 (one holds the address)',
+    },
+    {
+      role: 'failover', label: 'Failover', load: 'stands in for any machine',
+      takes: 'nothing until needed', machines: '1',
+    },
+  ])
+})
+
+test('the header asks for 23 machines of 1 vCPU / 1 GB', () => {
+  expect(provisionHeader(discovered())).toBe('Provision 23 machines · 1 vCPU / 1 GB each')
+})
+
+test('the sizing text names the figures, the fill, one container, subnets and the half-polling saving', () => {
+  // The data center's /20 holds 1,420 devices, more than the 875 a machine takes, so it is split in
+  // two. Polling half as often would let a machine take twice the devices: 6 machines, not 12.
+  expect(sizingText(discovered())).toEqual([
+    "New Relic's figures per CPU core: about 1,000 SNMP devices, 2,000 flow records a second or 2,000 syslog messages a second.",
+    'Machines are filled to about 85%, so one 1 vCPU / 1 GB machine takes about 875 SNMP devices, 1,700 flow records a second or 1,700 syslog messages a second.',
+    "Each machine runs one container, which does about one core's work.",
+    'Devices on the same subnet stay on one machine.',
+    "10.10.0.0/20 is split in 2 because it's too big for one machine.",
+    'Polling half as often would need 6 SNMP machines instead of 12.',
+  ])
+})
+
+const rolesOf = (s: NetworkAgentState): string[] => provisionRows(s).map(({ role }) => role)
+
+test('a role that is off is left out', () => {
+  // Syslog answered No: no Syslog row and no syslog machines, and the failover machine is still
+  // needed because the rest need machines.
+  const noSyslog = setSyslog(discovered(), false)
+  expect(roleNeeds(noSyslog)).toEqual({ snmp: 12, flow: 8, syslog: 0, failover: 1 })
+  expect(totalNeeded(noSyslog)).toBe(21)
+  expect(rolesOf(noSyslog)).toEqual(['snmp', 'flow', 'failover'])
+  expect(provisionHeader(noSyslog)).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
+  // With flow off as well only SNMP polling and failover are left.
+  const neither = setFlow(noSyslog, false)
+  expect(roleNeeds(neither)).toEqual({ snmp: 12, flow: 0, syslog: 0, failover: 1 })
+  expect(rolesOf(neither)).toEqual(['snmp', 'failover'])
+})
+
+test('a No leaves its kind out whatever its volume box holds', () => {
+  // The box keeps what was typed when the answer goes back to No, and an empty one is not "volume
+  // not entered": that is for a Yes.
+  const off = setFlow(setFlowRate(discovered(), ''), false)
+  expect(roleNeeds(off).flow).toBe(0)
+  expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
+})
+
+test.each(['', '0', '12.5', '1e4', 'plenty'])(
+  'flow on with the volume %j needs one machine, which holds the address',
+  (text) => {
+    // The answer is Yes but there is no number to size by: the box is empty, or the save is from
+    // before volumes were asked for. The address still needs a machine.
+    const unread = setFlowRate(discovered(), text)
+    expect(roleLoads(unread).flow).toBeNull()
+    expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 1, syslog: 2, failover: 1 })
+    expect(provisionRows(unread)[1]).toEqual({
+      role: 'flow', label: 'Flow', load: 'volume not entered', takes: '~1,700',
+      machines: '1 (holds the address)',
+    })
+  },
+)
+
+test('syslog on with no volume entered needs one machine too', () => {
+  const unread = setSyslogRate(discovered(), '')
+  expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 8, syslog: 1, failover: 1 })
+  expect(provisionRows(unread)[2]).toEqual({
+    role: 'syslog', label: 'Syslog', load: 'volume not entered', takes: '~1,700',
+    machines: '1 (holds the address)',
+  })
+})
+
+test('raised flow needs nine flow machines', () => {
+  // 15,000 records a second is more than the 13,600 eight flow machines take.
+  const up = raised(discovered())
+  expect(roleLoads(up).flow).toBe(15000)
+  expect(roleNeeds(up)).toEqual({ snmp: 12, flow: 9, syslog: 2, failover: 1 })
+  expect(totalNeeded(up)).toBe(24)
+  expect(provisionRows(up)[1]).toMatchObject({
+    load: '15,000 records a second', machines: '9 (one holds the address)',
+  })
+})
+
+test('raising flow volume only raises', () => {
+  // A volume above 15,000 stays as entered. A kind that is off stays off, since the raise does not
+  // turn it on. A Yes with no readable volume is raised to 15,000 like any other.
+  expect(roleLoads(raised(expecting('20,000', '3,000'))).flow).toBe(20000)
+  expect(roleNeeds(raised(expecting('20,000', '3,000'))).flow).toBe(12)
+  const off = raised(setFlow(discovered(), false))
+  expect(roleLoads(off).flow).toBeNull()
+  expect(roleNeeds(off).flow).toBe(0)
+  expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
+  expect(roleLoads(raised(expecting('', '3,000'))).flow).toBe(15000)
+})
+
+// A machine is full at its figure and one more record or message a second asks for another. The
+// spec's own numbers are in here: eight flow machines take ~13,600 and syslog's third machine joins
+// when volume passes ~3,400.
+test.each<[flow: string, syslog: string, flowMachines: number, syslogMachines: number]>([
+  ['1,700', '1,700', 1, 1],
+  ['1,701', '1,701', 2, 2],
+  ['13,600', '3,400', 8, 2],
+  ['13,601', '3,401', 9, 3],
+])('flow %s and syslog %s need %i flow and %i syslog machines', (flow, syslog, nFlow, nSyslog) => {
+  const needs = roleNeeds(expecting(flow, syslog))
+  expect(needs.flow).toBe(nFlow)
+  expect(needs.syslog).toBe(nSyslog)
+})
+
+test('a role of one machine holds the address itself', () => {
+  const small = expecting('1,000', '500')
+  expect(provisionRows(small).map(({ machines }) => machines)).toEqual([
+    '12', '1 (holds the address)', '1 (holds the address)', '1',
+  ])
+})
+
+test('nothing to provision before discovery is done', () => {
+  // Not started, and started but still running: the devices are not all found, so the machines the
+  // plan needs are not known.
+  expect(provisionRows(sampleReady())).toEqual([])
+  expect(provisionRows(startDiscovery(sampleReady()))).toEqual([])
+  expect(provisionRows(skipDiscovery(startDiscovery(sampleReady())))).toHaveLength(4)
+})
+
+test('polling every device every 120 s halves the load, so 6 machines do the work of 12', () => {
+  // What a machine takes follows the settings (capacityAtSettings), and so does the SNMP count,
+  // which is round 1's collector plan.
+  const base = discovered()
+  const slow = setPolling(base, idsOf(foundDevices(base)), 120)
+  expect(snmpPerMachine(slow)).toBe(1751)
+  expect(roleNeeds(slow)).toEqual({ snmp: 6, flow: 8, syslog: 2, failover: 1 })
+  expect(provisionRows(slow)[0]).toMatchObject({ takes: '~1,751', machines: '6' })
+  // No range is too big now, and polling half as often again would still save machines.
+  const text = sizingText(slow)
+  expect(text[1]).toContain('takes about 1,751 SNMP devices')
+  expect(text.slice(4)).toEqual(['Polling half as often would need 3 SNMP machines instead of 6.'])
+})
+
+test('one block of stores is one SNMP machine, and polling less often saves none', () => {
+  const block = scanned('10.64.0.0/22')
+  expect(roleNeeds(block)).toEqual({ snmp: 1, flow: 8, syslog: 2, failover: 1 })
+  // The sizing text is the sample's first four sentences: no range is split, and one machine
+  // cannot need fewer than one.
+  expect(sizingText(block)).toEqual(sizingText(discovered()).slice(0, 4))
+})
+
+test('failover is needed only while another role needs a machine', () => {
+  // Nothing monitored leaves SNMP polling with no machine, but flow and syslog still take some.
+  const none = nothingMonitored()
+  expect(roleNeeds(none)).toEqual({ snmp: 0, flow: 8, syslog: 2, failover: 1 })
+  expect(sizingText(none)).toHaveLength(4)
+  // With both of those off as well nothing is needed, not even the machine that stands in.
+  const idle = setSyslog(setFlow(none, false), false)
+  expect(roleNeeds(idle)).toEqual({ snmp: 0, flow: 0, syslog: 0, failover: 0 })
+  expect(totalNeeded(idle)).toBe(0)
+  expect(provisionHeader(idle)).toBe('Provision 0 machines · 1 vCPU / 1 GB each')
+  expect(provisionRows(idle)[0]).toMatchObject({ load: '0 devices', machines: '0' })
+})
+
+test('sizing reads the volumes as entered, not what the Flow page drops', () => {
+  const base = discovered()
+  const dropped = flowDevices(base).reduce(
+    (s, { deviceId }) => setDeviceKept(s, deviceId, false), base,
+  )
+  expect(dropped.review.droppedInterfaces.length).toBeGreaterThan(0)
+  expect(roleNeeds(dropped)).toEqual(roleNeeds(base))
+})
+
+test('each range that is split is a sentence of its own, in address order', () => {
+  // The data center and the HQ polled every 30 s each load too much for a machine. The data center
+  // is cut in six. The HQ's /22 is halved, and the half with 511 devices (1,022 load, over 875) is
+  // halved again, which makes three.
+  const base = discovered()
+  const fast = setPolling(
+    setPolling(base, devicesInRange(base, '10.10.0.0/20') ?? [], 30),
+    devicesInRange(base, '10.10.24.0/22') ?? [],
+    30,
+  )
+  expect(sizingText(fast).filter((line) => line.includes(' is split in '))).toEqual([
+    "10.10.0.0/20 is split in 6 because it's too big for one machine.",
+    "10.10.24.0/22 is split in 3 because it's too big for one machine.",
+  ])
+})
+
+test('once live, sizing reads the answers saved and not an edit of step 2 that is not saved', () => {
+  const live = liveOver()
+  expect(roleNeeds(live)).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
+  // Flow answered No and a new volume typed: nothing runs differently until step 2 is saved.
+  expect(roleNeeds(setFlow(setFlowRate(live, '20,000'), false))).toEqual(roleNeeds(live))
+  // Saved with 20,000 expected, flow takes 12 machines. Saved with flow off, it takes none.
+  expect(roleNeeds(applyLiveMonitor(setFlowRate(live, '20,000'))).flow).toBe(12)
+  const off = applyLiveMonitor(setFlow(live, false))
+  expect(roleNeeds(off).flow).toBe(0)
+  expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
+})
