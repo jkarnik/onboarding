@@ -1,5 +1,4 @@
 import { createPersistedStore, usePersistedStore } from '../../../lib/persistedStore'
-import { DEFAULT_NAMING_RULE } from '../logic/siteNaming'
 import type { NetworkManagementState, NewRule } from '../types'
 import { normalizeNm } from './normalize'
 import { SAMPLE_RULES } from './sampleData'
@@ -13,8 +12,6 @@ export function initialNmState(): NetworkManagementState {
     rules: SAMPLE_RULES,
     nextRuleSeq: 3,
     topology: { status: 'never', runTicks: 0, runs: 0 },
-    // A copy, so the saved state never shares an object with the default.
-    naming: { ...DEFAULT_NAMING_RULE },
     renames: {},
   }
 }

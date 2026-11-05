@@ -81,6 +81,80 @@ test('deleting every rule shows the empty state', async () => {
   expect(nmStore.get().rules).toEqual([])
 })
 
+// The notes on the page: a pin is an image named "Note N" and a card is an aside named "Note N: Title".
+const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
+const OPTICS_CARD = 'Note 1: Optics team owns optic metrics'
+
+test('Tagging rules pins the optics note on the second sample rule', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  // The pin is on the optics rule's card and on no other. The note itself is in the rail.
+  const optics = screen.getByText(CUSTOM_NAME).closest('li')!
+  const regex = screen.getByText(REGEX_NAME).closest('li')!
+  expect(within(optics).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(within(regex).queryAllByRole('img')).toHaveLength(0)
+  expect(pins()).toHaveLength(1)
+  expect(within(screen.getByLabelText('Notes')).getByRole('complementary', { name: OPTICS_CARD }))
+    .toBeInTheDocument()
+  expect(screen.getAllByRole('complementary')).toHaveLength(1)
+
+  // The note goes with the rule.
+  await user.click(screen.getByRole('button', { name: `Delete ${CUSTOM_NAME}` }))
+  expect(pins()).toHaveLength(0)
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+})
+
+test('the optics note stays with its rule when the other rule goes', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: `Delete ${REGEX_NAME}` }))
+  const optics = screen.getByText(CUSTOM_NAME).closest('li')!
+  expect(within(optics).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(screen.getByRole('complementary', { name: OPTICS_CARD })).toBeInTheDocument()
+})
+
+test('has the Notes switch in its title row, and off hides the note', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  // The switch is in the row with the title and Add rule, after both: at the right end.
+  const title = screen.getByRole('heading', { level: 1, name: 'Tagging rules' })
+  const addRule = screen.getByRole('button', { name: '+ Add rule' })
+  const notesSwitch = screen.getByRole('button', { name: 'Notes: On' })
+  expect(notesSwitch).toHaveAttribute('aria-pressed', 'true')
+  expect(title.parentElement).toContainElement(addRule)
+  expect(title.parentElement).toContainElement(notesSwitch)
+  expect(title.compareDocumentPosition(addRule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(addRule.compareDocumentPosition(notesSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  // Off: no pin, no card, no rail. Both rules are still listed.
+  await user.click(notesSwitch)
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  expect(pins()).toHaveLength(0)
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(screen.getByText(REGEX_NAME)).toBeInTheDocument()
+  expect(screen.getByText(CUSTOM_NAME)).toBeInTheDocument()
+
+  // On again: the note is back.
+  await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
+  expect(screen.getByRole('complementary', { name: OPTICS_CARD })).toBeInTheDocument()
+})
+
+test('keeps the Notes switch when no rule is left', async () => {
+  const user = userEvent.setup()
+  renderPage()
+  await user.click(screen.getByRole('button', { name: `Delete ${REGEX_NAME}` }))
+  await user.click(screen.getByRole('button', { name: `Delete ${CUSTOM_NAME}` }))
+
+  // The empty state has no Add rule in the title row, but the row keeps the switch.
+  expect(screen.getByRole('heading', { level: 2, name: 'No tagging rules yet' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Notes: On' })).toBeInTheDocument()
+  expect(pins()).toHaveLength(0)
+})
+
 // RuleCard on its own, with rules the sample data doesn't have.
 
 const renderCard = (rule: NmRule) =>
