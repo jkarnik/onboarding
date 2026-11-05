@@ -1,6 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
@@ -42,10 +43,12 @@ test('a press of Copy is told to the page that asked to hear of it', async () =>
   expect(onCopy).toHaveBeenCalledTimes(1)
 })
 
-// Step 1 pins its note on the Copy button: the pin comes right after the button. With no notes layout
-// around it the pin is number 1, and the card follows under the button.
+// Step 1 pins its note on the Copy button: the pin comes right after the button. The command is drawn
+// inside the notes layout, as the setup page does, and the layout numbers the pin 1. jsdom does no layout
+// and the layout counts a width it cannot measure as wide, so the card is listed in the rail and not
+// under the button, and it is still found by its label.
 test('a note that is given is pinned to the Copy button', () => {
-  render(<InstallCommand note={SETUP_NOTES.installCopy} />)
+  render(<NotesLayout><InstallCommand note={SETUP_NOTES.installCopy} /></NotesLayout>)
 
   const copy = screen.getByRole('button', { name: 'Copy' })
   expect(copy.nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 1' }))

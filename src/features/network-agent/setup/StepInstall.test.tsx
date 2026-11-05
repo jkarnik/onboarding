@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
@@ -99,7 +99,11 @@ test('shows prerequisites, the preselected account and region, and the masked co
 
   expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
   expect(screen.getByText('Before you start')).toBeInTheDocument()
-  expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+  // The prerequisites are the list in the "Before you start" panel, which is the heading's parent. Notes
+  // are on and the Copy note's card is shown on the page too, so the query stays inside the panel and
+  // does not take every list on the page.
+  const panel = screen.getByText('Before you start').parentElement!
+  expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     'A machine that runs Docker',
     'Outbound HTTPS to New Relic',
     'Network reach to the devices you want to monitor',
