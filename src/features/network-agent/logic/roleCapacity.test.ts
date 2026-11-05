@@ -3,6 +3,7 @@ import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import { devicesInRange, setMonitorMode, setPolling } from './devices'
 import { applyLiveMonitor, foundDevices } from './discovery'
+import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
 import { setSyslog, setSyslogRate } from './monitor'
 import { collectorPlan } from './plan'
@@ -194,6 +195,20 @@ test('machines that stopped responding raise no alert', () => {
   expect(roleCapacityAlerts(withOffline(fleet, [nameOf(11), nameOf(12), nameOf(23)]))).toEqual([])
   // One of the two syslog machines down does not put syslog at 150% either.
   expect(roleCapacityAlerts(withOffline(fleet, [nameOf(21)]))).toEqual([])
+})
+
+// The same, with the real failMachine and not a status edited by hand: the roles it leaves behind,
+// the takeover and the failed machine moved to the failover list, still raise no alert.
+test('a real failure raises no alert, taken over or waiting', () => {
+  // -13 holds flow's first slot, and the failover machine -23 takes it over.
+  const taken = failMachine(startedFleet(), nameOf(13))
+  expect(taken.fleet.roles.flow[0]).toBe(nameOf(23))
+  expect(roleCapacityAlerts(taken)).toEqual([])
+
+  // -12 fails next with no failover machine free: it keeps its SNMP slot and its work waits.
+  const waiting = failMachine(taken, nameOf(12))
+  expect(roleOf(waiting, nameOf(12))).toEqual({ role: 'snmp', slot: 11 })
+  expect(roleCapacityAlerts(waiting)).toEqual([])
 })
 
 test('every role that is full alerts, in the order roles are given out', () => {

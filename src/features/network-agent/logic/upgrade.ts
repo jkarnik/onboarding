@@ -1,5 +1,6 @@
 import type { NetworkAgentState, UpgradeState } from '../types'
 import { isMachineFailed, uncoveredFailures } from './machines'
+import { roleOf } from './roles'
 
 // The rolling upgrade (step 7): the Network Agent on the machines moves to a newer version, one
 // machine at a time. Only how far it has come is saved (NetworkAgentState.upgrade in types.ts); the
@@ -8,7 +9,15 @@ import { isMachineFailed, uncoveredFailures } from './machines'
 // nothing would change it gives back the very state it was handed, so the store can skip the save.
 // This file must not import the store or the normalizers: the normalizer of the upgrade state
 // imports UPGRADE_TICKS from here. It reads which machines have stopped responding (step 8) from
-// machines.ts, which in turn must not import this file.
+// machines.ts, which in turn must not import this file, and which machine holds which role from
+// roles.ts.
+//
+// The roll starts with the failover machine and goes on in the order the machines joined. While a
+// machine upgrades, the failover machine stands in for it (standsInFor), so its work goes on. With
+// no failover machine that can, the work of the machine being upgraded pauses for its own upgrade.
+// The failover machine's own turn needs no stand-in, as it has no work. Who stands in is worked out
+// from the roles and the machine being upgraded, and not saved. failover.ts asks it too, to leave a
+// failover machine that stands in out of a takeover, so this file must not import failover.ts.
 //
 // The roll passes over a machine that has stopped responding: it can't be upgraded, so it leaves
 // the queue, or ends its turn if it was being upgraded, and it is not counted as done. Its
@@ -78,6 +87,32 @@ function takesATurn(s: NetworkAgentState, name: string): boolean {
   return joinedNames(s).includes(name) && !isMachineFailed(s, name)
 }
 
+// The failover machine that stands in for the others: the first in the failover list that has
+// joined, is connected and has not stopped responding, or null when none can. A failed machine that
+// was taken over waits offline in the list, so it is passed over.
+function standInMachine(s: NetworkAgentState): string | null {
+  const stands = s.fleet.roles.failover.find(
+    (name) =>
+      !isMachineFailed(s, name) &&
+      s.machines.some((machine) => machine.name === name && machine.status === 'connected'),
+  )
+  return stands ?? null
+}
+
+// Who stands in while a machine upgrades: `for` is the machine being upgraded and `by` the failover
+// machine that runs its work meanwhile. It is null when nobody is being upgraded, when the machine
+// being upgraded has stopped responding (it takes no turn) or holds no work (the failover machine's
+// own turn needs no stand-in), and when no failover machine can stand in, in which case the work of
+// the machine being upgraded pauses for its own upgrade.
+export function standsInFor(s: NetworkAgentState): { by: string; for: string } | null {
+  const { offered, current } = s.upgrade
+  if (!offered || current === null || !takesATurn(s, current)) return null
+  const held = roleOf(s, current)
+  if (held === null || held.role === 'failover') return null
+  const by = standInMachine(s)
+  return by === null ? null : { by, for: current }
+}
+
 // Whether a failure is not covered once `upgrade` is the upgrade part of the state: a machine that
 // has stopped responding has a collector that finds no machine (uncoveredFailures, machines.ts).
 // Which machines can run collectors depends on the machine being upgraded and not on the queue, so
@@ -121,15 +156,21 @@ function canBeQueued(s: NetworkAgentState, name: string): boolean {
   return takesATurn(s, name) && machineUpgradeStatus(s, name) === 'available'
 }
 
-// "Upgrade all": every machine that has joined and can be upgraded joins the queue, in the order
-// they joined, after the ones that are waiting already. A machine that is done, being upgraded or
+// "Upgrade all": every machine that has joined and can be upgraded joins the queue, after the ones
+// that are waiting already: the failover machine first, which then stands in for the others on the
+// new version, and the rest in the order they joined. A machine that is done, being upgraded or
 // waiting is left as it is, so nothing is upgraded twice, and neither is a machine that joined
 // after the new version was offered, which is on it already, or one that has stopped responding,
-// which can't be upgraded. The first of the queue starts if nobody is being upgraded and no failure
+// which can't be upgraded (a failover machine that is down is passed over, and the rest go in the
+// order they joined). The first of the queue starts if nobody is being upgraded and no failure
 // waits for room, and the others follow one at a time: this is the rolling upgrade. The state comes
-// back as it is when there is nothing to queue or start.
+// back as it is when there is nothing to queue or start. The Demo's offer (offerUpgrade) queues
+// nobody: the customer presses this.
 export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
-  return queueUp(s, joinedNames(s).filter((name) => canBeQueued(s, name)))
+  const failover = s.fleet.roles.failover
+  const first = failover.filter((name) => canBeQueued(s, name))
+  const rest = joinedNames(s).filter((name) => !failover.includes(name) && canBeQueued(s, name))
+  return queueUp(s, [...first, ...rest])
 }
 
 // A machine's own "Upgrade": the same for one machine. It goes to the end of the queue, and starts
@@ -184,4 +225,42 @@ export function advanceUpgrade(s: NetworkAgentState): NetworkAgentState {
         }
   const next = startNext(s, over)
   return next === s.upgrade ? s : { ...s, upgrade: next }
+}
+
+// What the Overview's banner for a new version says (step 7). `rolling`: some machine that has
+// joined is being upgraded or waits for its turn, however the roll was started, and the banner has
+// no button then. `text` is the banner's own words, "Upgrading to 2.4.1…" while it rolls and
+// "Network Agent 2.4.1 is available" while a machine can still be upgraded. `standIn` says what
+// happens to a machine's work while it upgrades: "nyc-netagent-23 stands in for each machine while
+// it upgrades.", or "Each machine's work pauses while it upgrades." when no failover machine can
+// stand in. It names the failover machine whoever is being upgraded, so it reads the same through
+// the whole roll.
+export interface UpgradeBannerContent {
+  rolling: boolean
+  text: string
+  standIn: string
+}
+
+// The banner, or null when there is none: before the version is offered, while no machine has
+// joined, and once every machine that responds runs the new version. A machine that has stopped
+// responding can't be upgraded, so it does not keep the banner up.
+export function upgradeBanner(s: NetworkAgentState): UpgradeBannerContent | null {
+  const names = joinedNames(s)
+  const rolling = names.some((name) => {
+    const status = machineUpgradeStatus(s, name)
+    return status === 'upgrading' || status === 'queued'
+  })
+  if (!rolling && !names.some((name) => canBeQueued(s, name))) return null
+  const by = standInMachine(s)
+  const text = rolling
+    ? `Upgrading to ${UPGRADE_VERSION}…`
+    : `Network Agent ${UPGRADE_VERSION} is available`
+  return {
+    rolling,
+    text,
+    standIn:
+      by === null
+        ? "Each machine's work pauses while it upgrades."
+        : `${by} stands in for each machine while it upgrades.`,
+  }
 }

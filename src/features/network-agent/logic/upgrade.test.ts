@@ -2,16 +2,21 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeUpgrade } from '../data/normalizeUpgrade'
 import type { NetworkAgentState, UpgradeState } from '../types'
+import { startRoles } from './containers'
 import { failMachine } from './failover'
 import { STARTING_TICKS } from './golive'
 import { connectAgentNow } from './install'
+import { joinMachine } from './joining'
 import { addMachine, uncoveredFailures } from './machines'
 import { joinReplacement, startReplacement } from './recovery'
+import { roleOf } from './roles'
 import { startSetup } from './setup'
-import { MONITORING_STARTED, running, settle, withMachines } from './testStates'
 import {
-  UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, upgradeAll,
-  upgradeMachine,
+  MONITORING_STARTED, discovered, running, settle, startedFleet, withMachines,
+} from './testStates'
+import {
+  UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, standsInFor,
+  upgradeAll, upgradeBanner, upgradeMachine,
 } from './upgrade'
 import type { MachineUpgradeStatus } from './upgrade'
 
@@ -550,4 +555,162 @@ test('every step of a roll with a failure is a state the store would load as it 
       expect(THREE_MACHINES).toContain(name)
     }
   }
+})
+
+// The roll on the roles (08a): the failover machine goes first and stands in for each machine while
+// it upgrades. These use the presenter's whole fleet, started: 23 machines, -01 to -12 poll SNMP,
+// -13 to -20 take flow, -21 and -22 syslog, and -23 is the failover machine (startedFleet,
+// testStates.ts). The roll is ticked with advanceUpgrade alone, so no tick of the whole demo lets a
+// free failover machine take work in between.
+const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
+const FAILOVER = nameOf(23)
+
+// -01 to -22 in the order they joined: the machines that upgrade after the failover machine.
+const BEHIND = Array.from({ length: 22 }, (_, n) => nameOf(n + 1))
+
+// The started fleet, built on first use and shared: building it ticks through discovery and 22
+// joins, and no test changes a state in place.
+let built: NetworkAgentState | undefined
+function whole(): NetworkAgentState {
+  if (built === undefined) built = startedFleet()
+  return built
+}
+
+// The whole plan's 22 machines and no spare: the sample with every machine it needs and no failover
+// machine, joined one by one and started. Shared in the same way.
+let bare: NetworkAgentState | undefined
+function withoutFailover(): NetworkAgentState {
+  if (bare === undefined) {
+    let joined = discovered()
+    for (let n = 1; n < 22; n++) joined = joinMachine(joined)
+    bare = settle(startRoles(joined))
+  }
+  return bare
+}
+
+test('the failover machine upgrades first, then the rest in join order', () => {
+  // The offer queues nobody. "Upgrade all" puts the failover machine ahead of -01, the first to join.
+  const offer = offerUpgrade(whole())
+  expect(offer.upgrade).toMatchObject({ offered: true, queue: [], current: null })
+  const all = upgradeAll(offer)
+  expect(all.upgrade).toEqual({
+    offered: true, queue: BEHIND, current: FAILOVER, ticks: 0, done: [],
+  })
+
+  // When its turn is over -01 is next, and the roll goes on in join order to the end.
+  expect(tickUpgrade(all, UPGRADE_TICKS).upgrade).toEqual({
+    offered: true, queue: BEHIND.slice(1), current: nameOf(1), ticks: 0, done: [FAILOVER],
+  })
+  expect(tickUpgrade(all, 23 * UPGRADE_TICKS).upgrade).toEqual({
+    offered: true, queue: [], current: null, ticks: 0, done: [FAILOVER, ...BEHIND],
+  })
+})
+
+test('while a machine upgrades the failover machine stands in for it', () => {
+  // Nobody stands in before the roll, nor for the failover machine's own turn.
+  const offer = offerUpgrade(whole())
+  const all = upgradeAll(offer)
+  expect(standsInFor(offer)).toBeNull()
+  expect(all.upgrade.current).toBe(FAILOVER)
+  expect(standsInFor(all)).toBeNull()
+
+  // Then it stands in for each machine in turn, whatever work it does: -01 polls SNMP, -13 takes
+  // flow and -21 syslog. The machine itself is upgrading, as it was.
+  const turn = (n: number): NetworkAgentState => tickUpgrade(all, n * UPGRADE_TICKS)
+  for (const n of [1, 12, 13, 20, 21, 22]) {
+    expect(standsInFor(turn(n))).toEqual({ by: FAILOVER, for: nameOf(n) })
+    expect(machineUpgradeStatus(turn(n), nameOf(n))).toBe('upgrading')
+  }
+  expect(machineUpgradeStatus(turn(1), FAILOVER)).toBe('current')
+
+  // When the roll is over nobody stands in.
+  expect(standsInFor(turn(23))).toBeNull()
+})
+
+test("without a failover machine the upgrading machine's work pauses", () => {
+  const fleet = withoutFailover()
+  expect(fleet.fleet.roles.failover).toEqual([])
+
+  // The roll is in join order. -01 upgrades and holds SNMP polling, and nobody stands in for it.
+  const all = upgradeAll(offerUpgrade(fleet))
+  expect(all.upgrade).toEqual({
+    offered: true, queue: BEHIND.slice(1), current: nameOf(1), ticks: 0, done: [],
+  })
+  expect(roleOf(all, nameOf(1))).toEqual({ role: 'snmp', slot: 0 })
+  expect(standsInFor(all)).toBeNull()
+
+  // A failover machine that has stopped responding stands in for nobody either: the roll passes it
+  // over and starts with -01, whose work pauses.
+  const down = upgradeAll(failMachine(offerUpgrade(whole()), FAILOVER))
+  expect(down.upgrade).toEqual({
+    offered: true, queue: BEHIND.slice(1), current: nameOf(1), ticks: 0, done: [],
+  })
+  expect(standsInFor(down)).toBeNull()
+
+  // A failure sets both the machine's status and the list of those that stopped responding, and
+  // either alone is enough to keep it from standing in. The state with -23 standing in for -01:
+  const standing = tickUpgrade(upgradeAll(offerUpgrade(whole())), UPGRADE_TICKS)
+  expect(standsInFor(standing)).toEqual({ by: FAILOVER, for: nameOf(1) })
+  const offline = {
+    ...standing,
+    machines: standing.machines.map((machine) =>
+      machine.name === FAILOVER ? { ...machine, status: 'offline' as const } : machine,
+    ),
+  }
+  const listed = { ...standing, recovery: { ...standing.recovery, failed: [FAILOVER] } }
+  expect(standsInFor(offline)).toBeNull()
+  expect(standsInFor(listed)).toBeNull()
+})
+
+test('the banner says who stands in', () => {
+  const offer = offerUpgrade(whole())
+  const standIn = 'nyc-netagent-23 stands in for each machine while it upgrades.'
+  expect(upgradeBanner(offer)).toEqual({
+    rolling: false, text: 'Network Agent 2.4.1 is available', standIn,
+  })
+
+  // The roll says the same, with its own words, and no button to press (rolling).
+  const all = upgradeAll(offer)
+  expect(upgradeBanner(all)).toEqual({ rolling: true, text: 'Upgrading to 2.4.1…', standIn })
+  expect(upgradeBanner(tickUpgrade(all, 5 * UPGRADE_TICKS))?.standIn).toBe(standIn)
+
+  // With no failover machine it says the work pauses.
+  const pause = "Each machine's work pauses while it upgrades."
+  expect(upgradeBanner(offerUpgrade(withoutFailover()))?.standIn).toBe(pause)
+  expect(upgradeBanner(failMachine(offer, FAILOVER))?.standIn).toBe(pause)
+
+  // No banner before the offer, nor once every machine is on the new version.
+  expect(upgradeBanner(whole())).toBeNull()
+  expect(upgradeBanner(tickUpgrade(all, 23 * UPGRADE_TICKS))).toBeNull()
+})
+
+test('an offline machine is skipped', () => {
+  // -05 stops responding and the failover machine takes over its SNMP polling. -05 waits offline in
+  // the failover list, so it can't be upgraded and nobody is left to stand in. -23 now polls SNMP,
+  // so it upgrades with the rest, in join order.
+  const down = failMachine(offerUpgrade(whole()), nameOf(5))
+  expect(roleOf(down, FAILOVER)).toEqual({ role: 'snmp', slot: 4 })
+  expect(roleOf(down, nameOf(5))).toEqual({ role: 'failover', slot: 0 })
+  const others = [...BEHIND.filter((name) => name !== nameOf(5)), FAILOVER]
+  const all = upgradeAll(down)
+  expect(all.upgrade).toEqual({
+    offered: true, queue: others.slice(1), current: nameOf(1), ticks: 0, done: [],
+  })
+  expect(standsInFor(all)).toBeNull()
+
+  // The roll goes through every other machine and leaves -05 as it was. It can't be upgraded, so it
+  // does not keep the banner up.
+  const end = tickUpgrade(all, others.length * UPGRADE_TICKS)
+  expect(end.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: others })
+  expect(machineUpgradeStatus(end, nameOf(5))).toBe('available')
+  expect(upgradeMachine(end, nameOf(5))).toBe(end)
+  expect(upgradeBanner(end)).toBeNull()
+
+  // A machine that stops responding while it waits in the queue leaves it at the next tick.
+  const rolling = upgradeAll(offerUpgrade(whole()))
+  const next = advanceUpgrade(failMachine(rolling, nameOf(5)))
+  expect(next.upgrade).toEqual({
+    offered: true, queue: BEHIND.filter((name) => name !== nameOf(5)), current: FAILOVER, ticks: 1,
+    done: [],
+  })
 })

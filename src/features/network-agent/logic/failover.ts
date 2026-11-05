@@ -4,6 +4,7 @@ import { setupHistory } from './history'
 import { isMachineFailed } from './machines'
 import { roleOf } from './roles'
 import { addresses } from './routing'
+import { standsInFor } from './upgrade'
 
 // A machine that stops responding (step 8), on the roles. While a failover machine is free it takes
 // over at once: in the roles it takes the failed machine's role and slot, and with the slot go the
@@ -11,13 +12,14 @@ import { addresses } from './routing'
 // new. The failed machine waits, offline, in the failover list. Without a free failover machine the
 // failed machine keeps its slot and its work waits, for its replacement (recovery.ts), which takes the
 // slot back when it joins, or for a free failover machine: one that comes back, joins, or is let go
-// by the plan. Settling the roles
-// (settleRoles) never gives an offline machine a slot it did not hold, nor fills a gap with one, and
-// takes one out of its slot only when the plan drops that slot, and then nothing of it waits. What
-// is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and the
-// banners are worked out from them. It must not import the store or the normalizers: recovery.ts
-// imports it, and the normalizer of the recovery state imports recovery.ts. Every function here is
-// pure.
+// by the plan, or whose part in a rolling upgrade is over. A failover machine that stands in for a
+// machine that is upgrading, or is upgrading itself (upgrade.ts), is busy, so it is not free. Settling
+// the roles (settleRoles) never gives an offline machine a slot it did not hold, nor fills a gap with
+// one, and takes one out of its slot only when the plan drops that slot, and then nothing of it waits.
+// What is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and
+// the banners are worked out from them. It must not import the store or the normalizers: recovery.ts
+// imports it, and the normalizer of the recovery state imports recovery.ts. It reads who stands in
+// from upgrade.ts, which must not import it back. Every function here is pure.
 
 // The roles whose machines do work, which a failover machine can take over.
 type WorkRole = Exclude<MachineRole, 'failover'>
@@ -34,11 +36,16 @@ export function canFailMachine(s: NetworkAgentState, name: string): boolean {
   return s.golive.started && isConnected(s, name) && !isMachineFailed(s, name)
 }
 
-// The failover machine that takes over next: the first in the failover list that is connected and
-// has not failed, or null when none is free. A failed machine waits in the list offline, so it is
-// passed over.
+// The failover machine that takes over next: the first in the failover list that is connected, has
+// not failed and is not busy with a rolling upgrade, or null when none is free. A failed machine
+// waits in the list offline, so it is passed over. One that stands in for the machine now upgrading
+// (standsInFor, upgrade.ts), or is the machine upgrading, can't take on more work until its part is
+// over, so the work waits, and the tick hands it over once the machine is free.
 function freeFailover(s: NetworkAgentState): string | null {
-  const free = s.fleet.roles.failover.find((name) => isConnected(s, name) && !isMachineFailed(s, name))
+  const busy = [standsInFor(s)?.by, s.upgrade.current]
+  const free = s.fleet.roles.failover.find(
+    (name) => isConnected(s, name) && !isMachineFailed(s, name) && !busy.includes(name),
+  )
   return free ?? null
 }
 

@@ -11,6 +11,7 @@ import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
 import { advance } from './simulation'
 import { discovered, idsOf, recorded, settle, startedFleet } from './testStates'
+import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, standsInFor, upgradeAll } from './upgrade'
 
 beforeEach(() => localStorage.clear())
 
@@ -307,4 +308,65 @@ test('a failover machine the plan lets go takes the waiting work in the same tic
   expect(failureBanners(slowed)[1]).toMatch(
     /^nyc-netagent-05 stopped responding\. nyc-netagent-07 took over its SNMP polling \(/,
   )
+})
+
+// A rolling upgrade (upgrade.ts) puts the failover machine first, and then it stands in for each
+// machine while it upgrades. A failover machine that is busy with the roll is not free to take
+// over. This is the roll on -0n's turn: -23 has upgraded and now stands in for -0n.
+function rolledTo(n: number): NetworkAgentState {
+  let s = upgradeAll(offerUpgrade(up()))
+  for (let i = 0; i < n * UPGRADE_TICKS; i++) s = advanceUpgrade(s)
+  return s
+}
+
+test('a failure while the failover machine stands in for an upgrade waits', () => {
+  // -23 stands in for -05, which is upgrading. -08 stops responding, and -23 is busy, so -08 keeps
+  // its slot and its work waits, as it does with no failover machine.
+  const rolling = rolledTo(5)
+  expect(standsInFor(rolling)).toEqual({ by: FAILOVER, for: FIVE })
+  const s = failMachine(rolling, EIGHT)
+  expect(roleOf(s, EIGHT)).toEqual({ role: 'snmp', slot: 7 })
+  expect(s.fleet.roles.failover).toEqual([FAILOVER])
+  expect(s.recovery.takeovers).toEqual([])
+  expect(failureBanners(s)).toHaveLength(1)
+  expect(failureBanners(s)[0]).toMatch(
+    /^nyc-netagent-08 stopped responding\. Its SNMP polling \(\d+ devices\) waits for a replacement\.$/,
+  )
+
+  // The roll goes on with -23 standing in for each machine in turn, and the work waits through it.
+  let mid = s
+  for (let i = 0; i < 3 * UPGRADE_TICKS; i++) mid = advance(mid)
+  expect(mid.upgrade.current).not.toBeNull()
+  expect(roleOf(mid, EIGHT)).toEqual({ role: 'snmp', slot: 7 })
+
+  // When the roll is over -23 is free again, and takes the work at once.
+  const end = settle(mid)
+  expect(end.upgrade.current).toBeNull()
+  expect(roleOf(end, FAILOVER)).toEqual({ role: 'snmp', slot: 7 })
+  expect(roleOf(end, EIGHT)).toEqual({ role: 'failover', slot: 0 })
+  expect(end.recovery.takeovers).toMatchObject([
+    { failed: EIGHT, by: FAILOVER, role: 'snmp', slot: 7 },
+  ])
+})
+
+test('a failover machine in its own turn of the roll is not free to take over either', () => {
+  // The roll starts with -23's own turn, which needs no stand-in. A machine that is upgrading can't
+  // take on work, so a failure in that turn waits too.
+  const own = upgradeAll(offerUpgrade(up()))
+  expect(own.upgrade.current).toBe(FAILOVER)
+  expect(standsInFor(own)).toBeNull()
+  const s = failMachine(own, EIGHT)
+  expect(roleOf(s, EIGHT)).toEqual({ role: 'snmp', slot: 7 })
+  expect(s.recovery.takeovers).toEqual([])
+})
+
+test('the machine that is upgrading stops responding: the failover machine takes over its work', () => {
+  // -23 stands in for -05, which is upgrading. When -05 stops responding there is nothing left to
+  // stand in for, so -23 is free and takes -05's work at once.
+  const s = failMachine(rolledTo(5), FIVE)
+  expect(standsInFor(s)).toBeNull()
+  expect(roleOf(s, FAILOVER)).toEqual({ role: 'snmp', slot: 4 })
+  expect(s.recovery.takeovers).toMatchObject([
+    { failed: FIVE, by: FAILOVER, role: 'snmp', slot: 4 },
+  ])
 })
