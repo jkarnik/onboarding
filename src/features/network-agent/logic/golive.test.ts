@@ -437,7 +437,9 @@ test('a re-size to more collectors starts those with a machine and leaves the re
 })
 
 test('machines that join before the start leave the collectors ready', () => {
-  const two = withMachines(settled(), 2)
+  // The tick gives the two new machines their roles (settleRoles), which the collectors know
+  // nothing of. With that done there is nothing left to tick.
+  const two = settle(withMachines(settled(), 2))
   expect(statusList(two)).toEqual(runs(['ready', 12]))
   expect(advance(two)).toBe(two)
   expect(advanceGoLive(two)).toBe(two)
