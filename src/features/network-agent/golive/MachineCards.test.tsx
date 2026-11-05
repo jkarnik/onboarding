@@ -1,14 +1,13 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
-import { setPolling } from '../logic/devices'
-import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { addMachine } from '../logic/machines'
 import { fillSampleMonitor, setSyslog } from '../logic/monitor'
 import { FAILOVER_TEXT } from '../logic/planText'
 import { startSetup } from '../logic/setup'
-import { running } from '../logic/testStates'
+import { pollEvery, running } from '../logic/testStates'
 import { MachineCards } from './MachineCards'
 
 beforeEach(() => localStorage.clear())
@@ -151,14 +150,14 @@ test('the failover machine', () => {
   expect(loads()).toEqual(['88', '56', '56', '56'])
 })
 
-test('follows the polling interval of step 4', () => {
+test('follows the polling interval of the profiles', () => {
   discovered()
   render(<MachineCards />)
   expect(titles()).toHaveLength(4)
 
   // Every device polled every 120 s loads half as much, so the plan is re-sized to 6 collectors.
   // The first machine runs three of them, and one more machine, not two, runs the other three.
-  act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
+  act(() => updateState((s) => pollEvery(s, 120)))
   expect(titles()).toEqual(['nyc-netagent-01', MACHINE_2, FAILOVER])
   expect(within(card(MACHINE_2)).getByText('3 collectors')).toBeInTheDocument()
   expect(loads()).toEqual(['88'])

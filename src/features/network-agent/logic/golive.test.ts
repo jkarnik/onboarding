@@ -4,11 +4,11 @@ import { normalizeGoLive } from '../data/normalizeGoLive'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
-import { setMonitorMode } from './devices'
 import {
   advanceDiscovery, applyLiveMonitor, foundDevices, liveMonitorAction, skipDiscovery, snapshotOfStep2,
   startDiscovery,
 } from './discovery'
+import { excludeDevices } from './exclusions'
 import { listenerRows } from './fleet'
 import {
   STARTING_TICKS, advanceGoLive, canStartMonitoring, collectorStatuses, startMonitoring,
@@ -139,12 +139,12 @@ test("monitoring can't be started before discovery is done", () => {
 
 test("monitoring can't be started with no collector on a machine", () => {
   const base = discovered()
-  // Every device is ignored, so the plan has no collector.
-  const ignored = setMonitorMode(base, foundDevices(base).map(({ id }) => id), 'ignored')
-  expect(ignored.discovery.status).toBe('done')
-  expect(collectorPlan(ignored).collectors).toEqual([])
-  expect(canStartMonitoring(ignored)).toBe(false)
-  expect(startMonitoring(ignored)).toBe(ignored)
+  // Every device is excluded, so the plan has no collector.
+  const excluded = excludeDevices(base, foundDevices(base).map(({ id }) => id))
+  expect(excluded.discovery.status).toBe('done')
+  expect(collectorPlan(excluded).collectors).toEqual([])
+  expect(canStartMonitoring(excluded)).toBe(false)
+  expect(startMonitoring(excluded)).toBe(excluded)
 
   // No machine has joined, so every collector waits for one.
   const noMachine: NetworkAgentState = { ...base, machines: [] }
@@ -474,10 +474,10 @@ test('advanceGoLive moves each collector up one tick, to the last and no further
 test('advanceGoLive drops the keys of collectors that are no longer placed', () => {
   const running = comeUp(settled())
   expect(Object.keys(running.golive.collectors)).toHaveLength(3)
-  // With every device ignored the plan has no collector: the keys go, and monitoring stays started.
-  const ignored = setMonitorMode(running, foundDevices(running).map(({ id }) => id), 'ignored')
-  expect(statusList(ignored)).toEqual([])
-  const next = advanceGoLive(ignored)
+  // With every device excluded the plan has no collector: the keys go, and monitoring stays started.
+  const excluded = excludeDevices(running, foundDevices(running).map(({ id }) => id))
+  expect(statusList(excluded)).toEqual([])
+  const next = advanceGoLive(excluded)
   expect(next.golive).toEqual({ started: true, collectors: {}, baseline: running.golive.baseline })
   expect(next.status).toBe('live')
   expect(advanceGoLive(next)).toBe(next)

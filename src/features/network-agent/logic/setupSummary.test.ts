@@ -2,11 +2,10 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import type { MonitorState, NetworkAgentState } from '../types'
-import { setMonitorMode } from './devices'
 import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
-import { addExclusionRule } from './exclusions'
+import { addExclusionRule, excludeDevices } from './exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
 import {
@@ -331,7 +330,7 @@ test('the devices line, as the plan words it: one rule, one customized profile',
 test('the devices line with one of each: the singular forms', () => {
   const base = withoutRules(running())
   // One device left to monitor, one rule, one profile polled at its own interval, one interface dropped.
-  const alone = setMonitorMode(base, idsOf(foundDevices(base)).slice(1), 'ignored')
+  const alone = excludeDevices(base, idsOf(foundDevices(base)).slice(1))
   const s = setInterfaceKept(
     setProfilePolling(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', 120),
     flowDevices(base)[0].interfaces[0].id,
@@ -356,13 +355,12 @@ test('the devices line with several of each', () => {
   )
 })
 
-test('the devices monitored are those on SNMP or ping only: not the ones ignored or excluded', () => {
+test('the devices monitored are those that are not excluded, by a rule or by the customer', () => {
   const base = running()
   const ids = idsOf(foundDevices(base))
   const monitored = (s: NetworkAgentState) => devicesLine(s).split(' · ')[0]
-  expect(monitored(setMonitorMode(base, ids.slice(0, 3), 'ignored'))).toBe('9,867 devices monitored')
-  expect(monitored(setMonitorMode(base, ids.slice(0, 3), 'ping'))).toBe('9,870 devices monitored')
-  expect(monitored(setMonitorMode(base, ids, 'ignored'))).toBe('0 devices monitored')
+  expect(monitored(excludeDevices(base, ids.slice(0, 3)))).toBe('9,867 devices monitored')
+  expect(monitored(excludeDevices(base, ids))).toBe('0 devices monitored')
   // The 10.10 range holds 3,024 devices, 104 of them excluded by the sample's rules already, and a rule
   // for it takes the other 2,920 out.
   expect(monitored(addExclusionRule(base, 'range', '10.10.0.0/16'))).toBe('6,950 devices monitored')

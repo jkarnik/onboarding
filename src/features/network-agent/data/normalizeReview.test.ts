@@ -21,11 +21,43 @@ const listsOf = (saved: unknown) => {
 }
 
 test('a review saved before the lists loads with both empty', () => {
-  expect(listsOf({ settings: {}, rules: [], nextRuleSeq: 1 })).toEqual({
+  expect(listsOf({ rules: [], nextRuleSeq: 1 })).toEqual({
     excluded: [], included: [],
   })
   expect(listsOf({})).toEqual({ excluded: [], included: [] })
   expect(initial()).toMatchObject({ excluded: [], included: [] })
+})
+
+// Round 1 saved a choice for each device that was not the default (Ping only, ignored, a polling
+// interval) and whether "Do this later" was pressed. A device has no choices of its own now, so a save
+// that holds them loads without them, and everything else in the review is kept.
+test('a save with device choices loads without them', () => {
+  const saved = {
+    settings: {
+      'dev-3': { mode: 'ping', pollingSeconds: null },
+      'dev-9': { mode: 'ignored', pollingSeconds: 120 },
+    },
+    rules: [{ id: 'rule-2', kind: 'hostname', value: 'kiosk' }],
+    nextRuleSeq: 3,
+    excluded: ['dev-2'],
+    included: ['dev-8'],
+    droppedInterfaces: ['dev-1:3'],
+    deferred: true,
+  }
+
+  const review = normalizeReview(saved, initial())
+
+  expect(review).not.toHaveProperty('settings')
+  expect(review).not.toHaveProperty('deferred')
+  expect(review).toEqual({
+    rules: saved.rules,
+    nextRuleSeq: 3,
+    excluded: ['dev-2'],
+    included: ['dev-8'],
+    droppedInterfaces: ['dev-1:3'],
+  })
+  expect(initial()).not.toHaveProperty('settings')
+  expect(initial()).not.toHaveProperty('deferred')
 })
 
 test('keeps the two lists sorted, each id once and never in both', () => {
@@ -78,13 +110,11 @@ test.each<[string, unknown]>([
 
 test('repairs the lists without touching the rest of the review', () => {
   const review = {
-    settings: { 'dev-3': { mode: 'ping', pollingSeconds: null } },
     rules: [{ id: 'rule-2', kind: 'hostname', value: 'kiosk' }],
     nextRuleSeq: 3,
     excluded: ['dev-2', 5, 'dev-1', 'dev-2'],
     included: ['dev-8', 'x'],
     droppedInterfaces: ['dev-1:3'],
-    deferred: true,
   }
 
   expect(normalizeReview(review, initial())).toEqual({

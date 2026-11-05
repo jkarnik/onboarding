@@ -1,18 +1,18 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, PollingSeconds } from '../types'
-import { POLLING_CHOICES, settingOf } from './devices'
+import { POLLING_CHOICES } from './devices'
 import { foundDevices, isMerged, standardNameOf } from './discovery'
 import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { editorTargetFor, isProfileId, resetToStandard } from './profileEditor'
 
-// The profiles in use and how they poll, in step 4, and the rows of the Profiles table. The customer
+// The profiles in use and how they poll, in step 5, and the rows of the Profiles table. The customer
 // can set the polling interval of a profile in the Profiles table, and every device of the profile
-// polls at it unless the device has an interval of its own, which is set in the Devices table and
-// wins. The intervals set are all that is saved (NetworkAgentState.profiles.polling). Every function
-// here is pure. A reducer takes the whole Network Agent state and gives back the next one. When
-// nothing would change it gives back the very state it was handed, so the store can skip the save.
+// polls at it. The intervals set are all that is saved (NetworkAgentState.profiles.polling). Every
+// function here is pure. A reducer takes the whole Network Agent state and gives back the next one.
+// When nothing would change it gives back the very state it was handed, so the store can skip the
+// save.
 
 // What a profile polls at until the customer sets another interval. It is the one interval that is
 // never kept, so the save holds only the profiles that differ.
@@ -68,8 +68,8 @@ export function setProfilePolling(
 export type ProfileSource = 'standard' | 'customized' | 'draft'
 
 // One row of the Profiles table. The profile is `name`, used by `devices` devices of the model
-// `model`: the devices it monitors, which are those discovery has found less the ones the customer
-// ignores and the ones an exclusion rule removes. `metrics` is every metric it collects and
+// `model`: the devices it monitors, which are those discovery has found less the ones an exclusion
+// rule removes and the ones the customer excluded. `metrics` is every metric it collects and
 // `customMetrics` how many of them the customer added, which is none for a profile as it ships or
 // with only its interval changed. `source` is what `sourceText` says in the Source column. A draft's
 // `draftPr` is the number of its pull request, whether the customer has changed it or not, and
@@ -170,20 +170,17 @@ function rowFor(s: NetworkAgentState, profile: CatalogProfile, devices: number):
 }
 
 // The rows of the Profiles table: every profile with a device it monitors, and every profile the
-// customer changed even if it monitors none now (a narrower scan, a rule that removes its devices or
-// the customer ignoring or excluding them, say), so that their changes do not drop out of sight. A
-// profile is used by the devices it monitors: those found that the customer has not ignored and
-// nothing excludes, no rule and not the customer, the same test `effectiveMonitoring` makes in
-// deviceRows.ts (which imports this file, so it is made here again). The profiles of the draft
-// models come first, in the order of DRAFT_MODELS, and stay there when their pull requests merge: a
-// merge changes what the row says, and does not move it. The standard profiles follow, the one used
-// by the most devices first and a tie by name.
+// customer changed even if it monitors none now (a narrower scan, or a rule that removes its devices
+// or the customer excluding them, say), so that their changes do not drop out of sight. A profile is
+// used by the devices it monitors: those found that nothing excludes, no rule and not the customer,
+// the same test `effectiveMonitoring` makes in deviceRows.ts (which imports this file, so it is made
+// here again). The profiles of the draft models come first, in the order of DRAFT_MODELS, and stay
+// there when their pull requests merge: a merge changes what the row says, and does not move it. The
+// standard profiles follow, the one used by the most devices first and a tie by name.
 function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
   const devicesOf = new Map<string, number>()
   for (const device of foundDevices(s)) {
-    if (settingOf(s, device.id).mode === 'ignored' || exclusionOf(s, device).kind !== 'monitored') {
-      continue
-    }
+    if (exclusionOf(s, device).kind !== 'monitored') continue
     const id = profileIdOf(device)
     devicesOf.set(id, (devicesOf.get(id) ?? 0) + 1)
   }

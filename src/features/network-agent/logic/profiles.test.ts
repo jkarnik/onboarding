@@ -3,11 +3,10 @@ import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
 import type { CustomizedProfile, DraftStage, NetworkAgentState, PollingSeconds } from '../types'
-import { deviceRows, effectiveMonitoring } from './deviceRows'
-import { setMonitorMode, setPolling } from './devices'
+import { deviceRows } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
-import { addExclusionRule, excludingRule, removeExclusionRule } from './exclusions'
+import { addExclusionRule, excludeDevices, excludingRule, removeExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor, setTargetsText } from './monitor'
@@ -63,11 +62,6 @@ function textsOf(s: NetworkAgentState, isIn: (device: Readonly<Device>) => boole
   return { inside: [...inside], outside: [...outside] }
 }
 
-// What the Polling column says for one device.
-function pollingOf(s: NetworkAgentState, id: string): string | undefined {
-  return deviceRows(s, '', 'all').find((row) => row.id === id)?.polling
-}
-
 test("sets a profile's interval", () => {
   const base = discovered()
   expect(foundDevices(base).filter(usesRuckus).length).toBeGreaterThan(0)
@@ -87,26 +81,6 @@ test("sets a profile's interval", () => {
   const back = setProfilePolling(slower, RUCKUS, 60)
   expect(back.profiles.polling).toEqual({})
   expect(textsOf(back, usesRuckus)).toEqual({ inside: ['60 s'], outside: ['60 s'] })
-})
-
-test('a device override still wins', () => {
-  const base = discovered()
-  const [mine, other] = foundDevices(base).filter(usesRuckus)
-  // One Ruckus switch has 30 s of its own, and then the profile is set to 120 s.
-  const s = setProfilePolling(setPolling(base, [mine.id], 30), RUCKUS, 120)
-
-  expect(pollingOf(s, mine.id)).toBe('30 s · device')
-  expect(pollingOf(s, other.id)).toBe('120 s')
-  expect(effectiveMonitoring(s, mine)).toEqual({ mode: 'snmp', pollingSeconds: 30 })
-  expect(effectiveMonitoring(s, other)).toEqual({ mode: 'snmp', pollingSeconds: 120 })
-
-  // An interval of its own that equals the profile's is still its own, and so is 60 s.
-  expect(pollingOf(setPolling(s, [mine.id], 120), mine.id)).toBe('120 s · device')
-  expect(pollingOf(setPolling(s, [mine.id], 60), mine.id)).toBe('60 s · device')
-  // Given back to its profile, the device polls at the profile's interval.
-  expect(pollingOf(setPolling(s, [mine.id], null), mine.id)).toBe('120 s')
-  // The override stays when the profile goes back to 60 s.
-  expect(pollingOf(setProfilePolling(s, RUCKUS, 60), mine.id)).toBe('30 s · device')
 })
 
 test("a draft's interval", () => {
@@ -241,8 +215,8 @@ test('lists the 31 profiles in use', () => {
   expect(idsWith(120)).toEqual(
     ['apc-rack-pdu', 'apc-smart-ups', 'cisco-isr-1100', 'fortinet-fortigate', 'zebra-zt'],
   )
-  // Every device monitored is used by one profile. Nothing is ignored here, and the sample's rules
-  // remove the last 344 of the 10,214 devices found.
+  // Every device monitored is used by one profile. The customer has excluded none here, and the
+  // sample's rules remove the last 344 of the 10,214 devices found.
   const monitored = deviceRows(discovered(), '', 'all').filter((row) => row.monitoring !== '—')
   expect(rows.reduce((sum, row) => sum + row.devices, 0)).toBe(monitored.length)
   expect(monitored).toHaveLength(foundDevices(discovered()).length - 344)
@@ -270,48 +244,46 @@ test('used by counts the devices monitored', () => {
   // With the rule taken away the phones are monitored again, and the table is as it was.
   expect(profileRows(removeExclusionRule(ruled, 'rule-4'))).toEqual(profileRows(base)) // after the sample's three
 
-  // Ignoring 7 of the 192 Ruckus ICX switches leaves 185 monitored, and no other row changes.
+  // Excluding 7 of the 192 Ruckus ICX switches leaves 185 monitored, and no other row changes.
   const ruckus = idsOf(base, RUCKUS)
   expect(ruckus).toHaveLength(192)
-  const someIgnored = setMonitorMode(base, ruckus.slice(0, 7), 'ignored')
-  expect(rowOf(someIgnored, RUCKUS)).toEqual({ ...rowOf(base, RUCKUS), devices: 185 })
-  expect(rowOf(someIgnored, 'cisco-asa')).toEqual(rowOf(base, 'cisco-asa'))
-  // A switch monitored with Ping only is still monitored.
-  expect(rowOf(setMonitorMode(base, ruckus.slice(0, 7), 'ping'), RUCKUS).devices).toBe(192)
+  const someExcluded = excludeDevices(base, ruckus.slice(0, 7))
+  expect(rowOf(someExcluded, RUCKUS)).toEqual({ ...rowOf(base, RUCKUS), devices: 185 })
+  expect(rowOf(someExcluded, 'cisco-asa')).toEqual(rowOf(base, 'cisco-asa'))
 
-  // With all 192 ignored the profile is used by none. With no interval set it drops out of the table.
-  expect(ids(setMonitorMode(base, ruckus, 'ignored'))).not.toContain(RUCKUS)
+  // With all 192 excluded the profile is used by none. With no interval set it drops out of the table.
+  expect(ids(excludeDevices(base, ruckus))).not.toContain(RUCKUS)
   // With an interval of 120 s it is the customer's own, and its row stays, with 0 and last of the table.
-  const slowAndIgnored = setMonitorMode(setProfilePolling(base, RUCKUS, 120), ruckus, 'ignored')
-  expect(rowOf(slowAndIgnored, RUCKUS)).toEqual({
+  const slowAndExcluded = excludeDevices(setProfilePolling(base, RUCKUS, 120), ruckus)
+  expect(rowOf(slowAndExcluded, RUCKUS)).toEqual({
     ...rowOf(base, RUCKUS), devices: 0, polling: 120, source: 'customized',
     sourceText: 'Customized · your account', reset: 'standard',
   })
-  expect(ids(slowAndIgnored).slice(-1)).toEqual([RUCKUS])
-  expect(profileRows(slowAndIgnored)).toHaveLength(31)
+  expect(ids(slowAndExcluded).slice(-1)).toEqual([RUCKUS])
+  expect(profileRows(slowAndExcluded)).toHaveLength(31)
 })
 
-test('the counts add up to the devices the Devices table monitors', () => {
+test('the counts add up to the devices the table of devices monitors', () => {
   const base = discovered()
   const total = (s: NetworkAgentState) => profileRows(s).reduce((sum, row) => sum + row.devices, 0)
   const monitored = (s: NetworkAgentState) =>
     deviceRows(s, '', 'all').filter((row) => row.monitoring !== '—').length
 
-  // A range rule removes 232 devices, and 7 Ruckus switches are ignored besides.
+  // A range rule removes 232 devices, and 7 Ruckus switches are excluded besides.
   const ranged = addExclusionRule(base, 'range', '10.64.60.0/24')
-  const s = setMonitorMode(ranged, idsOf(base, RUCKUS).slice(0, 7), 'ignored')
+  const s = excludeDevices(ranged, idsOf(base, RUCKUS).slice(0, 7))
   expect(monitored(s)).toBeLessThanOrEqual(9870 - 232)
   expect(total(s)).toBe(monitored(s))
 
-  // A phone that is ignored and also removed by a rule is left out once, not twice.
-  const phones = setMonitorMode(base, idsOf(base, 'poly-vvx'), 'ignored')
+  // A phone that is excluded and also removed by a rule is left out once, not twice.
+  const phones = excludeDevices(base, idsOf(base, 'poly-vvx'))
   const both = addExclusionRule(phones, 'mac-vendor', 'Polycom')
   expect(total(both)).toBe(9870 - 5030)
   expect(monitored(both)).toBe(9870 - 5030)
 
   // The standard profiles stay in order of the devices monitored. With 4,500 of its 5,030 phones
-  // ignored, Poly VVX has 530 left and comes after the profiles used by 720 and 600.
-  const fewer = setMonitorMode(base, idsOf(base, 'poly-vvx').slice(0, 4500), 'ignored')
+  // excluded, Poly VVX has 530 left and comes after the profiles used by 720 and 600.
+  const fewer = excludeDevices(base, idsOf(base, 'poly-vvx').slice(0, 4500))
   const order = profileRows(fewer).map((row) => row.id)
   expect(rowOf(fewer, 'poly-vvx').devices).toBe(530)
   expect(order.slice(3, 5)).toEqual(['ruckus-r-series', 'servertech-pro2'])

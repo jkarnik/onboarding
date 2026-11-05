@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
-import { devicesInRange, setMonitorMode, setPolling } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { excludeDevices } from './exclusions'
 import { connectAgentNow } from './install'
 import { addMachine, placement } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
@@ -13,7 +13,7 @@ import {
 } from './planText'
 import { setProfilePolling } from './profiles'
 import { startSetup } from './setup'
-import { withMachines } from './testStates'
+import { pollEvery, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -31,10 +31,10 @@ const scanned = (range: string): NetworkAgentState =>
 // The ids of every device found.
 const everyDevice = (s: NetworkAgentState): string[] => foundDevices(s).map(({ id }) => id)
 
-// The same demo with every device ignored, so nothing is monitored.
+// The same demo with every device excluded, so nothing is monitored.
 const nothingMonitored = (): NetworkAgentState => {
   const base = discovered()
-  return setMonitorMode(base, everyDevice(base), 'ignored')
+  return excludeDevices(base, everyDevice(base))
 }
 
 // What each machine's card says it runs, with the listeners as step 2 has them.
@@ -170,7 +170,7 @@ test('singulars', () => {
   )
   // One device left to monitor.
   const base = discovered()
-  const oneLeft = setMonitorMode(base, everyDevice(base).slice(1), 'ignored')
+  const oneLeft = excludeDevices(base, everyDevice(base).slice(1))
   expect(planHeader(oneLeft)).toBe(
     '1 device · 1 SNMP collector + flow + syslog · needs ~4 vCPU on 1 machine',
   )
@@ -194,10 +194,9 @@ test('listeners off', () => {
 })
 
 test('no split', () => {
-  // Every device on its own interval of 120 s loads half as much: a collector takes twice the
-  // devices, no range is too big, and six collectors on two machines do the work of twelve.
-  const base = discovered()
-  const slow = setPolling(base, everyDevice(base), 120)
+  // Every profile polling every 120 s loads half as much: a collector takes twice the devices, no
+  // range is too big, and six collectors on two machines do the work of twelve.
+  const slow = pollEvery(discovered(), 120)
   expect(planHeader(slow)).toBe(
     '9,870 devices · 6 SNMP collectors + flow + syslog · needs ~8 vCPU on 2 machines',
   )
@@ -219,46 +218,31 @@ test('no shared collector', () => {
 })
 
 test('the shared collector is the first one whose ranges are whole subnets', () => {
-  // The data center polled every 30 s is cut in six, and two of its /23s share Collector 3, which
-  // comes before the HQ's collector. Two parts of one split range are a poor example of subnets
-  // that share a collector, so the example is the first collector with several whole ranges.
-  const base = discovered()
-  const dc = setPolling(base, devicesInRange(base, '10.10.0.0/20') ?? [], 30)
-  expect(sizingNotes(dc)[2]).toBe(
-    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 7 polls 10.10.24.0/22 (HQ) and 10.64.60.0/24 (4 stores).',
-  )
-})
-
-test('with no collector of whole ranges, the first with several ranges is the shared one', () => {
-  // The data center and the HQ polled every 30 s are both cut in parts, so no collector has only
-  // whole ranges. Collector 2 is the first with several, a part of each.
-  const base = discovered()
-  const fast = setPolling(
-    setPolling(base, devicesInRange(base, '10.10.0.0/20') ?? [], 30),
-    devicesInRange(base, '10.10.24.0/22') ?? [],
-    30,
-  )
+  // The Arista 7050 switches of the data center polled every 30 s cut a range of the data center.
+  // Collector 2 is the first with several ranges, and it takes a part of that split range, which sits
+  // oddly beside "stay together". So the example is Collector 5, the first with several whole ranges,
+  // which comes after the HQ's collector.
+  const fast = setProfilePolling(discovered(), 'arista-7050', 30)
   expect(sizingNotes(fast)[2]).toBe(
-    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 2 polls 10.10.1.0/24 (data center) and 10.10.26.0/23 (HQ).',
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 5 polls 10.10.24.0/22 (HQ) and 10.64.60.0/24 (4 stores).',
   )
 })
 
 test('a collector with more than two ranges lists them all', () => {
-  // Four blocks of stores monitored with Ping only load next to nothing, so one collector takes all.
-  const blocks = scanned('10.64.0.0/20')
-  const ping = setMonitorMode(blocks, everyDevice(blocks), 'ping')
-  expect(sizingNotes(ping)[2]).toBe(
-    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 1 polls 10.64.0.0/22 (15 stores), 10.64.4.0/22 (15 stores), 10.64.8.0/22 (15 stores) and 10.64.12.0/22 (15 stores).',
+  // Four stores of four different blocks, scanned alone, are four small ranges, so one collector
+  // takes all.
+  const stores = scanned('10.64.0.0/26\n10.64.4.0/26\n10.64.8.0/26\n10.64.12.0/26')
+  expect(sizingNotes(stores)[2]).toBe(
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 1 polls 10.64.0.0/26 (1 store), 10.64.4.0/26 (1 store), 10.64.8.0/26 (1 store) and 10.64.12.0/26 (1 store).',
   )
 })
 
 test('unequal parts list their counts', () => {
-  // The data center's first /21 polled every 30 s is cut into 255, 256 and 199 devices, and the
-  // other /21 stays whole with its 710.
-  const base = discovered()
-  const dc = setPolling(base, devicesInRange(base, '10.10.0.0/21') ?? [], 30)
+  // The data center polled every 30 s is cut into six parts: each of its two /21s into 255, 256 and
+  // 199 devices, which are not all one size, so each part says its own count.
+  const dc = pollEvery(scanned('10.10.0.0/20'), 30)
   expect(sizingNotes(dc)[3]).toBe(
-    "10.10.0.0/20 (data center, 1,420 devices) is too big for one collector, so it's split into 10.10.0.0/24 (255), 10.10.1.0/24 (256), 10.10.2.0/23 (199) and 10.10.8.0/21 (710).",
+    "10.10.0.0/20 (data center, 1,420 devices) is too big for one collector, so it's split into 10.10.0.0/24 (255), 10.10.1.0/24 (256), 10.10.2.0/23 (199), 10.10.8.0/24 (255), 10.10.9.0/24 (256) and 10.10.10.0/23 (199).",
   )
 })
 
@@ -299,7 +283,7 @@ test('a split block of stores is named by all its stores, and each part by its o
   )
 })
 
-test('step 4 re-sizes the words', () => {
+test('the polling interval of a profile re-sizes the words', () => {
   // The Poly phones polled every 30 s load twice as much: a collector takes fewer devices, and the
   // plan grows to 21 collectors on 5 machines. The phones load more than the other devices, so what
   // a collector can poll is an average now, and the fill gives no count of devices.
@@ -331,21 +315,6 @@ test('when devices load a collector differently, what it can poll is an average'
   expect(fullest).toBeGreaterThan(1478)
 })
 
-test('when doubling the interval saves nothing, the line says the devices still need the same', () => {
-  // A device on Ping only loads a flat 0.1 whatever its interval, so with every device on Ping only
-  // polling half as often changes nothing: 2 collectors still, and one collector takes the same
-  // 10,300 devices. Every device loads the same, so the first two notes keep their counts.
-  const base = discovered()
-  const notes = sizingNotes(setMonitorMode(base, everyDevice(base), 'ping'))
-  expect(notes[0]).toBe('At your current settings, one collector can poll about 10,300 devices.')
-  expect(notes[1]).toBe(
-    'Each collector is filled to about 85% (up to about 8,750 devices), leaving room for devices that later discoveries find.',
-  )
-  expect(notes[4]).toBe(
-    'Doubling the polling interval would let one collector poll about 10,300 devices, so these devices would still need 2 collectors.',
-  )
-})
-
 test('everything fits', () => {
   // Two machines more, three in all: every collector has one, so the whole plan can start. The
   // machine for failover adds nothing to start, and the header still counts the machines needed.
@@ -357,7 +326,7 @@ test('everything fits', () => {
 })
 
 test('nothing monitored', () => {
-  // Every device ignored: no collector, but the listeners still need the first machine.
+  // Every device excluded: no collector, but the listeners still need the first machine.
   const none = nothingMonitored()
   expect(planHeader(none)).toBe(
     '0 devices · 0 SNMP collectors + flow + syslog · needs ~4 vCPU on 1 machine',

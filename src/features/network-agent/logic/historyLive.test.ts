@@ -340,16 +340,16 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   ])
 })
 
-test('after the full journey the edits are versions 18 and on, today, and version 17 keeps its day', () => {
+test('after the full journey the edits are versions 17 and on, today, and version 16 keeps its day', () => {
   const full = fullJourney()
   const edited = recorded(full, save(addRange('10.20.0.0/16')), save(syslog(false)))
 
   expect(setupHistory(edited).slice(-3)).toEqual([
-    { version: 17, what: 'Upgraded to 2.4.1', when: '2 days ago' },
-    { version: 18, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
-    { version: 19, what: 'Stopped the syslog listener', when: 'today' },
+    { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 17, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
+    { version: 18, what: 'Stopped the syslog listener', when: 'today' },
   ])
-  expect(setupHistory(edited).slice(0, 17)).toEqual(setupHistory(full))
+  expect(setupHistory(edited).slice(0, 16)).toEqual(setupHistory(full))
 })
 
 // What the customer decided about the scheduled discovery's 14 devices is one version for good. What
@@ -362,8 +362,8 @@ test('after the event was decided, a range taken out and put back saves no secon
   const back = recorded(out, save(addRange('10.10.0.0/16')))
 
   expect(whats(full)).toContain('Added 14 devices')
-  expect(whats(out).slice(17)).toEqual(['Stopped monitoring 10.10.0.0/16'])
-  expect(whats(back).slice(17)).toEqual([
+  expect(whats(out).slice(16)).toEqual(['Stopped monitoring 10.10.0.0/16'])
+  expect(whats(back).slice(16)).toEqual([
     'Stopped monitoring 10.10.0.0/16', "Added 10.10.0.0/16 to what's monitored",
   ])
 })
@@ -374,10 +374,10 @@ test('and so is putting back only the range of data center 2, and then the whole
   const some = recorded(out, save(addRange('10.10.16.0/21')))
   const all = recorded(some, save(addRange('10.10.0.0/16')))
 
-  expect(whats(some).slice(17)).toEqual([
+  expect(whats(some).slice(16)).toEqual([
     'Stopped monitoring 10.10.0.0/16', "Added 10.10.16.0/21 to what's monitored",
   ])
-  expect(whats(all).slice(17, 19)).toEqual(whats(some).slice(17))
+  expect(whats(all).slice(16, 18)).toEqual(whats(some).slice(16))
   expect(whats(all).filter((what) => /^Added \d+ devices?$/.test(what))).toEqual(['Added 14 devices'])
 })
 

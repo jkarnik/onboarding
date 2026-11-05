@@ -1,23 +1,15 @@
 import { expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { setMonitorMode } from './devices'
-import { foundDevices } from './discovery'
-import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { listenerRows } from './fleet'
-import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
-import { flowDevices, setInterfaceKept } from './flowSources'
+import { CAPACITY_ALERT_AT, capacityAlerts, problems } from './fleetAlerts'
 import { collectorPlan } from './plan'
-import { saveCustomizedProfile } from './profileEditor'
-import { setProfilePolling } from './profiles'
 import { failMachine } from './recovery'
 import { advance } from './simulation'
-import {
-  customizedOf, idsOf, joined, liveOver, running, savedAs, settle, upgrading, withoutRules,
-} from './testStates'
+import { joined, liveOver, running, savedAs, settle, upgrading } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
-// The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
-// reminder of what was left for later, on the presenter's sample: 9,870 devices in 12 collectors.
+// The tests of what the Overview warns about (step 7): the problems and the capacity alerts, on the
+// presenter's sample: 9,870 devices in 12 collectors.
 // Three machines share them 3 / 5 / 4, because the first one also runs the listeners and so holds
 // fewer. Collector 10 polls the store 10.64.21.0/26, where 6 devices don't answer.
 const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
@@ -510,27 +502,6 @@ const stillAlertOf = (machine: string, load: number, needs: string, after: numbe
     `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
 })
 
-// The state with every device monitored with Ping only.
-const allPing = (s: NetworkAgentState): NetworkAgentState =>
-  setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ping')
-
-// A device on Ping only loads the same whatever its interval, so with every device on it polling
-// half as often saves no collector: the sample's 9,870 devices need 2 either way, and a machine of
-// 1.5 vCPU and 3 GB is full with them. The effect says "still need", as the notes under the plan
-// do, and that the machine stays as full as it is.
-test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
-  const s = allPing(onlyMachine(1.5, 3))
-  expect(collectorPlan(s).collectors).toHaveLength(2)
-  expect(collectorPlan(s).whatIf.collectors).toBe(2)
-  expect(capacityAlerts(s)).toEqual([{
-    machine: ONE,
-    text: 'nyc-netagent-01 is at 100% planned load',
-    effect:
-      'Polling half as often would still need 2 collectors ' +
-      'and leave nyc-netagent-01 at about 100%.',
-  }])
-})
-
 // One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in
 // the singular.
 test('capacity: one collector that half the polling would not save is told in the singular', () => {
@@ -597,63 +568,6 @@ test('capacity: a full machine keeps its alert while another machine is offline'
 test('capacity: no alert before monitoring has started, or while no machine has joined', () => {
   expect(capacityAlerts(notStarted(running()))).toEqual([])
   expect(capacityAlerts(liveOver())).toEqual([])
-})
-
-const REMINDER =
-  'You left Review and customize for later. ' +
-  'Your devices are monitored with the defaults until you review them.'
-
-// The same demo with step 4's "Do this later" chosen or not, and without the three exclusion rules the
-// sample's fill sets: the reminder is for a customer who has changed nothing that steps 4 and 5 save,
-// and a rule is one of those.
-const left = (s: NetworkAgentState, deferred: boolean): NetworkAgentState => {
-  const ruleless = withoutRules(s)
-  return { ...ruleless, review: { ...ruleless.review, deferred } }
-}
-
-test('the reminder: Review and customize was left for later and monitoring has started', () => {
-  expect(deferredReminder(left(running(), true))).toBe(REMINDER)
-})
-
-test('the reminder: none when the review was not left for later', () => {
-  expect(deferredReminder(left(running(), false))).toBeNull()
-})
-
-test('the reminder: none before monitoring has started', () => {
-  expect(deferredReminder(notStarted(left(running(), true)))).toBeNull()
-  expect(deferredReminder(notStarted(left(running(), false)))).toBeNull()
-})
-
-// The reminder says the devices are monitored with the defaults. It is true only while the customer
-// has changed nothing that steps 4 and 5 save: an exclusion rule, a choice for a device, a flow
-// interface dropped, a profile saved in the editor, an interval set for a profile. Once any is made,
-// in setup or while live, the devices are not on the defaults and the reminder goes.
-test.each([
-  ['an exclusion rule', (s: NetworkAgentState) => addExclusionRule(s, 'mac-vendor', 'Polycom')],
-  ['a choice for a device', (s: NetworkAgentState) =>
-    setMonitorMode(s, idsOf(foundDevices(s)).slice(0, 2), 'ignored')],
-  ['a flow interface dropped', (s: NetworkAgentState) =>
-    setInterfaceKept(s, flowDevices(s)[0].interfaces[0].id, false)],
-  ['a customized profile', (s: NetworkAgentState) =>
-    saveCustomizedProfile(s, 'ruckus-icx', customizedOf(113, 3))],
-  ['an interval set for a profile', (s: NetworkAgentState) => setProfilePolling(s, 'ruckus-icx', 30)],
-])('the reminder: none once %s has been made', (_what, customize) => {
-  const later = left(running(), true)
-  expect(deferredReminder(later)).toBe(REMINDER)
-
-  const customized = customize(later)
-  expect(customized).not.toBe(later)
-  expect(deferredReminder(customized)).toBeNull()
-})
-
-// Nothing customized is what the reminder needs, so it comes back when the change is taken back.
-test('the reminder: it returns when the only change made is undone', () => {
-  const later = left(running(), true)
-  const ruled = addExclusionRule(later, 'mac-vendor', 'Polycom')
-  const [rule] = ruled.review.rules
-
-  expect(deferredReminder(ruled)).toBeNull()
-  expect(deferredReminder(removeExclusionRule(ruled, rule.id))).toBe(REMINDER)
 })
 
 // The problems and the alerts of a state are worked out once and kept, as the rows of fleet.ts are,

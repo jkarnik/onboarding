@@ -57,13 +57,12 @@ const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: tr
 export const AGENT_STATUSES: readonly AgentStatus[] =
   Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
 
-// The machine, preflight and discovery status lists, the draft stage list and the monitor mode list
-// are built the same way, in the file of the slice that checks them. They are exported from here
-// too, so a test takes all six from one file.
+// The machine, preflight and discovery status lists and the draft stage list are built the same way,
+// in the file of the slice that checks them. They are exported from here too, so a test takes all five
+// from one file.
 export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'
-export { MONITOR_MODES } from './normalizeReview'
 
 // The decision list of scheduled discovery is built the same way, and is exported from here too.
 export { SCHEDULED_DECISIONS } from './normalizeScheduled'

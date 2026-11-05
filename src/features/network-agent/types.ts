@@ -104,20 +104,8 @@ export interface DiscoveryState {
   extraScan: ExtraScan | null
 }
 
-// How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it
-// with its profile, `ping` only checks that it answers, and `ignored` leaves it alone.
-export type MonitorMode = 'snmp' | 'ping' | 'ignored'
-
-// The seconds between polls a customer can choose for a device in place of its profile's.
+// The seconds between polls a customer can choose for a profile (ProfilesState.polling).
 export type PollingSeconds = 30 | 60 | 120 | 300
-
-// One device's choices. `pollingSeconds` is null when the device keeps the polling interval of its
-// profile (ProfilesState.polling), 60 seconds unless the customer set another. A device the
-// customer has not touched is `snmp` with null, and that setting is not kept in `settings`.
-export interface DeviceSetting {
-  mode: MonitorMode
-  pollingSeconds: PollingSeconds | null
-}
 
 // What an exclusion rule looks at in step 4: the address of a device (`range`), the company that
 // owns the MAC address block (OUI) of its vendor (`mac-vendor`) or a part of its hostname
@@ -135,30 +123,25 @@ export interface ExclusionRule {
   value: string
 }
 
-// What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
-// table of devices is worked out from the devices found and these choices. `settings` is keyed by
-// device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
-// stays small beside 10,214 devices. That makes it partial: a device the customer has not changed
-// has no entry, so read a device's setting with `settingOf`, which gives the default for it, rather
-// than by indexing `settings`. `rules` are the exclusion rules in the order they were added,
-// and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind
-// their ids. It never moves back, so the id of a rule that was removed is not used again.
-// `excluded` are the devices the customer excluded one by one, and `included` the devices that a
-// rule excluded and the customer included, each of which is an exception to the rules: every rule
-// leaves it, one added later too. Both hold device ids, sorted as text, each id once, and no id is
-// in both. An id is kept whether or not its device is found, for a later discovery may find it.
-// `droppedInterfaces` are the flow interfaces the customer chose to drop at the edge, in the Flow
-// tab. Each is a device id and the place of the interface on the device, 1 to 6, as in `dev-1:2`.
-// They are sorted as text and each is there once, and every other interface is kept. `deferred` is
-// whether the customer pressed "Do this later".
+// What the customer has chosen about the devices discovery found, and nothing else is saved: the
+// devices that are monitored are worked out from the devices found and these choices. A device has no
+// choices of its own about how it is monitored: its profile says (ProfilesState). `rules` are the
+// exclusion rules in the order they were added, and a device is removed by the first one that
+// matches it. `nextRuleSeq` is the counter behind their ids. It never moves back, so the id of a rule
+// that was removed is not used again. `excluded` are the devices the customer excluded one by one,
+// and `included` the devices that a rule excluded and the customer included, each of which is an
+// exception to the rules: every rule leaves it, one added later too. Both hold device ids, sorted as
+// text, each id once, and no id is in both. An id is kept whether or not its device is found, for a
+// later discovery may find it. `droppedInterfaces` are the flow interfaces the customer chose to drop
+// at the edge, in the Flow tab. Each is a device id and the place of the interface on the device, 1
+// to 6, as in `dev-1:2`. They are sorted as text and each is there once, and every other interface is
+// kept.
 export interface ReviewState {
-  settings: Partial<Record<string, DeviceSetting>>
   rules: ExclusionRule[]
   nextRuleSeq: number
   excluded: string[]
   included: string[]
   droppedInterfaces: string[]
-  deferred: boolean
 }
 
 // Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
@@ -215,10 +198,9 @@ export interface CustomizedProfile {
 // the id of a draft model such as `northlink-lte-200`). A profile with no entry is as it ships.
 // `customized` holds the profiles they changed in the editor. A draft that is changed is copied
 // under its own id, and the draft and its pull request stay as they were. `polling` holds the
-// interval they set for a profile in the Profiles table, which every device of the profile polls at
-// unless the device has an interval of its own (DeviceSetting). A profile with no entry polls every
-// 60 seconds, and 60 seconds is never kept: setting it takes the entry out, so the save holds only
-// the intervals that differ.
+// interval they set for a profile in the Profiles table, which every device of the profile polls at.
+// A profile with no entry polls every 60 seconds, and 60 seconds is never kept: setting it takes the
+// entry out, so the save holds only the intervals that differ.
 export interface ProfilesState {
   customized: Record<string, CustomizedProfile>
   polling: Partial<Record<string, PollingSeconds>>

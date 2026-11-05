@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { addRule, deleteRule, nmStore } from '../../network-management/data/networkManagementStore'
 import type { NewRule } from '../../network-management/types'
 import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
@@ -10,7 +10,6 @@ import { foundDevices } from '../logic/discovery'
 import { collectorPlan } from '../logic/plan'
 import { UNEXPECTED_TEXT, addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
 import { DC_IDS, HQ_IDS, eventFound, liveOver, settle } from '../logic/testStates'
-import { DevicesPage } from '../review/DevicesPage'
 import { NewDevicesPage } from './NewDevicesPage'
 
 beforeEach(() => localStorage.clear())
@@ -18,23 +17,14 @@ beforeEach(() => localStorage.clear())
 const NOTHING = 'No new devices to review.'
 const ALERT_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 
-// Takes the presenter to another page without a reload, as the nav does.
-function GoToDevices() {
-  const navigate = useNavigate()
-  return <button type="button" onClick={() => navigate('/network-agent/devices')}>Go to Devices</button>
-}
-
-// The page at its address, with the pages around it: a stand-in for the overview, which has tests of
-// its own, and the Devices page, to see what the choices made here do there.
+// The page at its address, with a stand-in for the overview beside it, which has tests of its own.
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/network-agent/new-devices']}>
       <Routes>
         <Route path="/network-agent" element={<p>The overview</p>} />
         <Route path="/network-agent/new-devices" element={<NewDevicesPage />} />
-        <Route path="/network-agent/devices" element={<DevicesPage />} />
       </Routes>
-      <GoToDevices />
     </MemoryRouter>,
   )
 }
@@ -215,7 +205,7 @@ test('each row has Add and Ignore, and both say which device they are for', () =
   }
 })
 
-test('Add on a row decides that device: the alert counts 13, the row stays and the Devices page lists it', async () => {
+test('Add on a row decides that device: the alert counts 13, the row stays and the device is found', async () => {
   const user = userEvent.setup()
   triggered()
   const planned = collectorPlan(getState()).devices
@@ -228,11 +218,8 @@ test('Add on a row decides that device: the alert counts 13, the row stays and t
   expect(screen.queryByText(ALERT_14)).not.toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual({ [DC_IDS[0]]: 'added' })
   expect(collectorPlan(getState()).devices).toBe(planned + 1)
-
-  await user.click(screen.getByRole('button', { name: 'Go to Devices' }))
-  await user.click(screen.getByLabelText('Search devices'))
-  await user.paste('NJ-SEC-DC02-SW421')
-  expect(within(screen.getByRole('table', { name: 'Devices' })).getByText('NJ-SEC-DC02-SW421')).toBeInTheDocument()
+  // The added switch is one of the devices found now, with the ones the first discovery found.
+  expect(foundDevices(getState()).map(({ hostname }) => hostname)).toContain('NJ-SEC-DC02-SW421')
 })
 
 test('Ignore on a row decides that device: the row stays, and it is not among the devices found', async () => {

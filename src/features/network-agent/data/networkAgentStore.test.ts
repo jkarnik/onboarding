@@ -11,7 +11,6 @@ import {
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
-import { setMonitorMode, setPolling } from '../logic/devices'
 import { foundDevices, profileNameOf, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { draftStages, mergeDraftPr } from '../logic/drafts'
 import {
@@ -33,12 +32,12 @@ import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
-  CustomizedProfile, DeviceSetting, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
+  CustomizedProfile, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
   HistoryState, MonitorState, NetworkAgentState, RecoveryState, ReviewState, SavedSelection,
   SavedVersion, ScheduledState,
 } from '../types'
 import {
-  AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, MONITOR_MODES, PREFLIGHT_STATUSES,
+  AGENT_STATUSES, DISCOVERY_STATUSES, DRAFT_STAGES, MACHINE_STATUSES, PREFLIGHT_STATUSES,
   SCHEDULED_DECISIONS,
 } from './normalize'
 
@@ -49,7 +48,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
+test('initialState is empty, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
@@ -79,10 +78,7 @@ test('initialState is empty, on the install step, with every check pending, the 
       syslogRate: '',
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
-    review: {
-      settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
-      deferred: false,
-    },
+    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -1127,16 +1123,14 @@ test('the Linkwave is repaired on its own like the other models', () => {
   expect(stage('walk')).toEqual({ stage: 'waiting', ticksInStage: 0, merged: false })
 })
 
-// Step 4's choices: how each device is monitored, and whether "Do this later" was pressed. Each
-// device's setting is repaired on its own, field by field, and one that is the default is not kept.
+// What the customer chose about the devices found: the rules, the devices excluded one by one and the
+// exceptions to the rules, and the flow interfaces dropped. A device has no choices of its own about
+// how it is monitored, so a save from before that, with a choice for each device (`settings`) and a
+// "Do this later" (`deferred`), loads without them.
 const reviewOf = (review: unknown) => loadSaved(JSON.stringify({ review })).review
-const settingsOf = (settings: unknown) => reviewOf({ settings }).settings
-const SNMP_AT_300: DeviceSetting = { mode: 'snmp', pollingSeconds: 300 }
-const PING_ONLY: DeviceSetting = { mode: 'ping', pollingSeconds: null }
-
-test('accepts the monitor modes snmp, ping and ignored', () => {
-  expect(MONITOR_MODES).toEqual(['snmp', 'ping', 'ignored'])
-})
+const EMPTY_REVIEW: ReviewState = {
+  rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
+}
 
 test('a save from before step 4 loads with an empty review', () => {
   const state = loadSaved(JSON.stringify({
@@ -1147,39 +1141,28 @@ test('a save from before step 4 loads with an empty review', () => {
     drafts: DRAFTS_MONITORING,
   }))
 
-  expect(state.review).toEqual({
-    settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
-    deferred: false,
-  })
+  expect(state.review).toEqual(EMPTY_REVIEW)
   expect(state).toMatchObject({ currentStep: 'review', discovery: { status: 'done', ticks: 60 } })
 })
 
 test('repairs a hand-edited review', () => {
   const state = loadSaved(
-    '{"review":{"settings":{"dev-1":{"mode":"off","pollingSeconds":45},"dev-2":"x",' +
-      '"dev-3":{"mode":"ping","pollingSeconds":120},"x":{"mode":"ping"}},"deferred":"yes"}}',
+    '{"review":{"rules":[{"id":"rule-1","kind":"mac","value":"x"},' +
+      '{"id":"rule-2","kind":"hostname","value":"kiosk"}],"excluded":["dev-2","x"],' +
+      '"included":"dev-3","droppedInterfaces":["dev-1:2","dev-1:9"]}}',
   )
 
   expect(state.review).toEqual({
-    settings: { 'dev-3': { mode: 'ping', pollingSeconds: 120 } },
-    rules: [],
-    nextRuleSeq: 1,
-    excluded: [],
+    rules: [{ id: 'rule-2', kind: 'hostname', value: 'kiosk' }],
+    nextRuleSeq: 3,
+    excluded: ['dev-2'],
     included: [],
-    droppedInterfaces: [],
-    deferred: false,
+    droppedInterfaces: ['dev-1:2'],
   })
 })
 
 test('keeps a valid review as it is', () => {
   const chosen: ReviewState = {
-    settings: {
-      'dev-1': PING_ONLY,
-      'dev-2': { mode: 'ignored', pollingSeconds: null },
-      'dev-3': SNMP_AT_300,
-      'dev-164': { mode: 'ping', pollingSeconds: 30 },
-      'dev-9870': { mode: 'ignored', pollingSeconds: 60 },
-    },
     rules: [
       { id: 'rule-1', kind: 'range', value: '10.64.60.0/24' },
       { id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' },
@@ -1189,11 +1172,9 @@ test('keeps a valid review as it is', () => {
     excluded: ['dev-10', 'dev-2', 'dev-9871'],
     included: ['dev-1', 'dev-9999'],
     droppedInterfaces: ['dev-1:6', 'dev-2921:6', 'dev-641:2', 'dev-641:6'],
-    deferred: true,
   }
 
   expect(reviewOf(chosen)).toEqual(chosen)
-  expect(reviewOf({ ...chosen, deferred: false })).toEqual({ ...chosen, deferred: false })
 })
 
 test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the default review saved as %s', (value) => {
@@ -1203,63 +1184,16 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads the default review sa
   expect(state.review).toEqual(initialState().review)
 })
 
-test.each(['[]', '"x"', '5', 'true', 'null'])('loads no settings saved as %s, and keeps deferred', (value) => {
-  const state = loadSaved(`{"review":{"settings":${value},"deferred":true}}`)
+// The choices a device used to have are not part of the review any more, whatever shape they were
+// saved in, and the rest of the review is kept.
+test.each(['{}', '[]', '"x"', '5', 'true', 'null', '{"dev-3":{"mode":"ping","pollingSeconds":null}}'])(
+  'a review saved with settings as %s and "Do this later" loads without them',
+  (settings) => {
+    const state = loadSaved(`{"review":{"settings":${settings},"deferred":true,"nextRuleSeq":4}}`)
 
-  expect(state.review).toEqual({
-    settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
-    deferred: true,
-  })
-})
-
-test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])(
-  'a review saved with deferred as %s has deferred false, and keeps its settings',
-  (_name, deferred) => {
-    expect(reviewOf({ settings: { 'dev-3': SNMP_AT_300 }, deferred })).toEqual({
-      settings: { 'dev-3': SNMP_AT_300 },
-      rules: [],
-      nextRuleSeq: 1,
-      excluded: [],
-      included: [],
-      droppedInterfaces: [],
-      deferred: false,
-    })
-  },
-)
-
-test.each<[string, unknown, DeviceSetting]>([
-  ['an unknown mode', { mode: 'off', pollingSeconds: 300 }, SNMP_AT_300],
-  ['a mode of the wrong kind', { mode: 3, pollingSeconds: 300 }, SNMP_AT_300],
-  ['no mode', { pollingSeconds: 300 }, SNMP_AT_300],
-  ['a polling interval that is not a choice', { mode: 'ping', pollingSeconds: 45 }, PING_ONLY],
-  ['a polling interval as text', { mode: 'ping', pollingSeconds: '120' }, PING_ONLY],
-  ['a polling interval of 0', { mode: 'ping', pollingSeconds: 0 }, PING_ONLY],
-  ['no polling interval', { mode: 'ping' }, PING_ONLY],
-  ['a field that is not part of a setting', { ...PING_ONLY, note: 'x' }, PING_ONLY],
-])('a setting saved with %s keeps what is valid in it', (_name, damaged, expected) => {
-  expect(settingsOf({ 'dev-7': damaged })).toEqual({ 'dev-7': expected })
-})
-
-test.each<[string, unknown]>([
-  ['the default', { mode: 'snmp', pollingSeconds: null }],
-  ['a mode and an interval that both repair to the default', { mode: 'off', pollingSeconds: 45 }],
-  ['an empty object', {}],
-  ['text', 'x'],
-  ['a number', 1],
-  ['null', null],
-  ['a list', []],
-])('a setting saved as %s is not kept, and the others are', (_name, value) => {
-  expect(settingsOf({ 'dev-1': value, 'dev-2': PING_ONLY })).toEqual({ 'dev-2': PING_ONLY })
-})
-
-test.each(['x', 'dev-', 'dev-0', 'dev-01', 'dev-1x', 'dev-1.5', 'Dev-1', ' dev-1', '__proto__'])(
-  'a setting saved under the key "%s" is not kept',
-  (key) => {
-    const saved = `{"review":{"settings":{${JSON.stringify(key)}:{"mode":"ping","pollingSeconds":null}}}}`
-    const { settings } = loadSaved(saved).review
-
-    expect(Object.keys(settings)).toEqual([])
-    expect(Object.getPrototypeOf(settings)).toBe(Object.prototype) // "__proto__" set nothing
+    expect(state.review).toEqual({ ...EMPTY_REVIEW, nextRuleSeq: 4 })
+    expect(state.review).not.toHaveProperty('settings')
+    expect(state.review).not.toHaveProperty('deferred')
   },
 )
 
@@ -1349,16 +1283,10 @@ test('drops a range that covers the same addresses as an earlier range', () => {
 })
 
 test.each(['{}', '"x"', '5', 'true', 'null'])('loads no rules saved as %s, and keeps the rest', (v) => {
-  const settings = '{"dev-3":{"mode":"ping","pollingSeconds":null}}'
+  const excluded = '["dev-3"]'
 
-  expect(loadSaved(`{"review":{"settings":${settings},"rules":${v}}}`).review).toEqual({
-    settings: { 'dev-3': PING_ONLY },
-    rules: [],
-    nextRuleSeq: 1,
-    excluded: [],
-    included: [],
-    droppedInterfaces: [],
-    deferred: false,
+  expect(loadSaved(`{"review":{"excluded":${excluded},"rules":${v}}}`).review).toEqual({
+    ...EMPTY_REVIEW, excluded: ['dev-3'],
   })
 })
 
@@ -1433,36 +1361,29 @@ test.each<[string, unknown]>([
 })
 
 test.each(['{}', '"x"', '5', 'true', 'null'])('loads no dropped interfaces saved as %s', (v) => {
-  const saved = `{"review":{"droppedInterfaces":${v},"deferred":true,"nextRuleSeq":4}}`
+  const saved = `{"review":{"droppedInterfaces":${v},"nextRuleSeq":4}}`
 
-  expect(loadSaved(saved).review).toEqual({
-    settings: {}, rules: [], nextRuleSeq: 4, excluded: [], included: [], droppedInterfaces: [],
-    deferred: true,
-  })
+  expect(loadSaved(saved).review).toEqual({ ...EMPTY_REVIEW, nextRuleSeq: 4 })
 })
 
 test('a review saved before the dropped interfaces were kept loads with none', () => {
-  expect(reviewOf({ settings: { 'dev-3': PING_ONLY }, deferred: true })).toEqual({
-    settings: { 'dev-3': PING_ONLY },
-    rules: [],
-    nextRuleSeq: 1,
-    excluded: [],
+  expect(reviewOf({ rules: [KIOSK_RULE], nextRuleSeq: 4, excluded: ['dev-9'] })).toEqual({
+    rules: [KIOSK_RULE],
+    nextRuleSeq: 4,
+    excluded: ['dev-9'],
     included: [],
     droppedInterfaces: [],
-    deferred: true,
   })
   expect(initialState().review.droppedInterfaces).toEqual([])
 })
 
-test('repairs dropped interfaces without touching the settings and rules beside them', () => {
+test('repairs dropped interfaces without touching the rules and exclusions beside them', () => {
   const review = {
-    settings: { 'dev-3': PING_ONLY },
     rules: [KIOSK_RULE],
     nextRuleSeq: 4,
     excluded: ['dev-9'],
     included: ['dev-8'],
     droppedInterfaces: ['dev-2:1', 5, 'dev-1:9', 'dev-1:3', 'dev-2:1'],
-    deferred: true,
   }
 
   expect(reviewOf(review)).toEqual({ ...review, droppedInterfaces: ['dev-1:3', 'dev-2:1'] })
@@ -1496,30 +1417,22 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
 
-// All of step 4 at the size of the sample. The reducers each take every id at once, so the state is
-// built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
-test("keeps every device's choice through a reload at full scale", () => {
+// All of the review at the size of the sample. The reducers each take every id at once, so the state
+// is built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
+test('keeps the devices excluded and the rules through a reload at full scale', () => {
   const found = discovered()
   const ids = foundDevices(found).map(({ id }) => id)
   expect(ids).toHaveLength(10214)
 
-  let s = setMonitorMode(found, ids, 'ping') // Ping only on every device
-  s = setPolling(s, ids.filter((_id, i) => i % 10 === 9), 120) // 120 s on every tenth
-  s = setMonitorMode(s, ids.slice(0, 100), 'ignored') // Ignore on the first 100
+  let s = excludeDevices(found, ids.filter((_id, i) => i % 10 === 9)) // every tenth device
+  s = excludeDevices(s, ids.slice(0, 100)) // and the first 100
   s = addExclusionRule(s, 'range', '10.64.60.0/24')
   s = addExclusionRule(s, 'mac-vendor', 'Polycom')
   s = addExclusionRule(s, 'hostname', '_Printer')
   for (const device of flowDevices(s)) s = setInterfaceKept(s, device.interfaces[5].id, false)
 
-  // The state is the size it should be, and the choices overlap as they were made.
-  const { settings } = s.review
-  expect(Object.keys(settings)).toHaveLength(10214)
-  const slow = Object.values(settings).filter((setting) => setting?.pollingSeconds === 120)
-  expect(slow).toHaveLength(1021)
-  expect(settings[ids[0]]).toEqual({ mode: 'ignored', pollingSeconds: null })
-  expect(settings[ids[9]]).toEqual({ mode: 'ignored', pollingSeconds: 120 })
-  expect(settings[ids[100]]).toEqual(PING_ONLY)
-  expect(settings[ids[109]]).toEqual({ mode: 'ping', pollingSeconds: 120 })
+  // The state is the size it should be: the tenth devices and the first 100 overlap in 10 of them.
+  expect(s.review.excluded).toHaveLength(1021 + 100 - 10)
   // The sample's three rules, hostname, MAC vendor and range, and the three added here.
   expect(s.review.rules.map(({ kind }) => kind)).toEqual([
     'hostname', 'mac-vendor', 'range', 'range', 'mac-vendor', 'hostname',
@@ -1535,18 +1448,6 @@ test("keeps every device's choice through a reload at full scale", () => {
 
   expect(reloaded).not.toBe(s)
   expect(reloaded).toEqual(s)
-
-  // A settings object written by hand can name a key twice. The text reads as one entry per key,
-  // the last one written, and the key that is not a device id does not load.
-  const written =
-    '{"review":{"settings":{' +
-    '"dev-1":{"mode":"ping","pollingSeconds":null},' + // a good id
-    '"banana":{"mode":"ping","pollingSeconds":null},' + // a bad id
-    '"dev-1":{"mode":"ignored","pollingSeconds":30},' + // the good id again
-    '"banana":{"mode":"ignored","pollingSeconds":30}}}}' // and the bad one
-  expect(loadSaved(written).review.settings).toEqual({
-    'dev-1': { mode: 'ignored', pollingSeconds: 30 },
-  })
 })
 
 // Step 4's exclusions: devices the customer excluded, and exceptions to the rules. A reload with

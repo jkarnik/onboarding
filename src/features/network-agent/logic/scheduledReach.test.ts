@@ -52,9 +52,9 @@ test('of the devices of the event only the added ones have a row, not those wait
 
   expect(eventHostnames(s)).toEqual(['NJ-SEC-DC02-SW421', 'NJ-SEC-DC02-SW422', 'LW-AX3000-7F2C'])
   expect(deviceRows(s, '', 'all')).toHaveLength(10217)
-  // "Ignored" in this table is what the customer chose for a device that was found. A device ignored
-  // in the review list was never found, so it is not one of them.
-  expect(deviceCounts(s)).toMatchObject({ all: 10217, snmp: 9873, ignored: 0, excluded: 344 })
+  // A device ignored in the review list was never found, so it is not in the table at all, and it is
+  // not counted as excluded.
+  expect(deviceCounts(s)).toMatchObject({ all: 10217, snmp: 9873, excluded: 344 })
 })
 
 // A Linkwave router is of a model with no profile, so it is listed as "Building profile" until the

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState } from '../types'
-import { devicesInRange, setMonitorMode, setPolling } from './devices'
+import { devicesInRange } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices, includeDevice } from './exclusions'
 import { connectAgentNow } from './install'
@@ -15,6 +15,7 @@ import { fillSampleMonitor } from './monitor'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
 import { profileIdOf, setProfilePolling } from './profiles'
 import { startSetup } from './setup'
+import { pollEvery } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -104,20 +105,6 @@ test('polling scales the load', () => {
   expect(loadsOf(setProfilePolling(base, profile, 30), mine)).toEqual({ inside: [2], outside: [1] })
   expect(loadsOf(setProfilePolling(base, profile, 120), mine)).toEqual({ inside: [0.5], outside: [1] })
   expect(loadsOf(setProfilePolling(base, profile, 300), mine)).toEqual({ inside: [0.2], outside: [1] })
-
-  // dev-1's own interval of 300 s loads it 0.2, and the other devices of its profile stay at 1.
-  const own = setPolling(base, ['dev-1'], 300)
-  expect(loadsById(own).get('dev-1')).toBe(0.2)
-  expect(loadsOf(own, mine)).toEqual({ inside: [0.2, 1], outside: [1] })
-
-  // An own interval wins over the profile's, whichever way it differs, 60 s included.
-  const slow = setProfilePolling(base, profile, 120)
-  expect(loadsById(setPolling(slow, ['dev-1'], 300)).get('dev-1')).toBe(0.2)
-  expect(loadsById(setPolling(slow, ['dev-1'], 30)).get('dev-1')).toBe(2)
-  expect(loadsById(setPolling(slow, ['dev-1'], 60)).get('dev-1')).toBe(1)
-  expect(loadsOf(setPolling(slow, ['dev-1'], 60), mine)).toEqual({ inside: [0.5, 1], outside: [1] })
-  // Given back to its profile, the device follows it again.
-  expect(loadsById(setPolling(setPolling(slow, ['dev-1'], 300), ['dev-1'], null)).get('dev-1')).toBe(0.5)
 })
 
 test('metrics scale the load', () => {
@@ -158,52 +145,22 @@ test("a draft's load goes by the metrics of its draft model", () => {
   expect(loadsOf(doubled, mine)).toEqual({ inside: [2], outside: [1] })
 })
 
-test('Ping only loads 0.1', () => {
-  const base = discovered()
-  const ping = setMonitorMode(base, ['dev-1', 'dev-2'], 'ping')
-  const loads = loadsById(ping)
-
-  // Still monitored, so still counted; a device on SNMP is as it was.
-  expect(monitoredLoads(ping)).toHaveLength(9870)
-  expect(loads.get('dev-1')).toBe(0.1)
-  expect(loads.get('dev-2')).toBe(0.1)
-  expect(loads.get('dev-3')).toBe(1)
-
-  // Its interval and its profile's metrics do not change it. Ping only loads 0.1 whatever they say.
-  const profile = profileIdOf(deviceOf(base, 'dev-1'))
-  const changed = setPolling(setProfilePolling(ping, profile, 30), ['dev-2'], 300)
-  const shipped = STANDARD_PROFILES.find((p) => p.id === profile)?.metrics ?? 0
-  const heavy = saveCustomizedProfile(changed, profile, customizedOf(shipped * 3, shipped * 2))
-  for (const s of [changed, heavy]) {
-    expect(loadsById(s).get('dev-1')).toBe(0.1)
-    expect(loadsById(s).get('dev-2')).toBe(0.1)
-  }
-  // Back on SNMP, the device loads by its interval and metrics again.
-  expect(loadsById(setMonitorMode(changed, ['dev-1'], 'snmp')).get('dev-1')).toBe(2)
-})
-
-test('each load says whether its device is on SNMP or Ping only', () => {
+test('each load says that its device is on SNMP', () => {
   const base = discovered()
   const modeOf = (s: NetworkAgentState, id: string) =>
     monitoredLoads(s).find(({ device }) => device.id === id)?.mode
 
-  // Every sample device is on SNMP. A device set to Ping only says so, and its neighbours do not.
+  // Every sample device is on SNMP.
   expect(monitoredLoads(base).every(({ mode }) => mode === 'snmp')).toBe(true)
-  const ping = setMonitorMode(base, ['dev-1', 'dev-2'], 'ping')
-  expect(modeOf(ping, 'dev-1')).toBe('ping')
-  expect(modeOf(ping, 'dev-2')).toBe('ping')
-  expect(modeOf(ping, 'dev-3')).toBe('snmp')
-  expect(monitoredLoads(ping).filter(({ mode }) => mode === 'ping')).toHaveLength(2)
 
-  // The mode is how the device is monitored, not how much it loads: a device polled every 300 s
-  // loads 0.2 and is still on SNMP, and one set back to SNMP says so again.
-  const slow = setPolling(ping, ['dev-3'], 300)
+  // The mode is how the device is monitored, not how much it loads: a device whose profile polls
+  // every 300 s loads 0.2 and is still on SNMP.
+  const slow = setProfilePolling(base, profileIdOf(deviceOf(base, 'dev-3')), 300)
   expect(modeOf(slow, 'dev-3')).toBe('snmp')
   expect(loadsById(slow).get('dev-3')).toBe(0.2)
-  expect(modeOf(setMonitorMode(ping, ['dev-1'], 'snmp'), 'dev-1')).toBe('snmp')
 })
 
-test('ignored and excluded devices are left out', () => {
+test('devices a rule or the customer excluded are left out', () => {
   const base = discovered()
   const members = devicesInRange(base, RANGE) ?? []
   expect(members.length).toBeGreaterThan(0)
@@ -215,24 +172,20 @@ test('ignored and excluded devices are left out', () => {
     return foundDevices(base).slice(0, 9870).map((d) => d.id).filter((id) => !out.has(id))
   }
 
-  // Two ignored devices, and a range that takes out the four stores at 10.64.60.0/24: their 232
-  // devices, and 8 cameras the sample's rules have excluded already. Whatever is left stays in the
+  // Two devices excluded by hand, and a range that takes out the four stores at 10.64.60.0/24: their
+  // 232 devices, and 8 cameras the sample's rules have excluded already. Whatever is left stays in the
   // order the devices were found.
   expect(members).toHaveLength(240)
-  const ignored = setMonitorMode(base, ['dev-1', 'dev-2'], 'ignored')
-  const ruled = addExclusionRule(ignored, 'range', RANGE)
-  expect(idsOf(ignored)).toEqual(without(['dev-1', 'dev-2']))
+  const yours = excludeDevices(base, ['dev-1', 'dev-2'])
+  const ruled = addExclusionRule(yours, 'range', RANGE)
+  expect(idsOf(yours)).toEqual(without(['dev-1', 'dev-2']))
   expect(idsOf(addExclusionRule(base, 'range', RANGE))).toEqual(without(members))
   expect(idsOf(ruled)).toEqual(without(['dev-1', 'dev-2', ...members]))
   expect(monitoredLoads(ruled)).toHaveLength(9870 - 2 - 232)
 
-  // A device that is ignored and removed by a rule is left out once. The choices made for a
-  // device that is left out do not bring it back, and once it is monitored again it counts as chosen.
-  const [member] = members
-  const both = setPolling(setMonitorMode(ruled, [member], 'ignored'), ['dev-1', member], 30)
+  // A device that is excluded by hand and removed by a rule is left out once.
+  const both = excludeDevices(ruled, [members[0]])
   expect(idsOf(both)).toEqual(idsOf(ruled))
-  expect(loadsById(setMonitorMode(both, ['dev-1'], 'snmp')).get('dev-1')).toBe(2)
-  expect(loadsById(setMonitorMode(both, ['dev-1'], 'ping')).get('dev-1')).toBe(0.1)
 })
 
 test('devices the customer excluded are left out, and an exception to a rule is in', () => {
@@ -262,30 +215,26 @@ test('capacity at the settings', () => {
 
   // The sample's settings are what 1,030 devices to a collector is counted at.
   expect(capacityAtSettings(base)).toBe(1030)
-  // Every device on its own interval of 30 s: twice the load, half the devices. 515 goes up to 520.
-  expect(capacityAtSettings(setPolling(base, all, 30))).toBe(520)
-  expect(capacityAtSettings(setPolling(base, all, 120))).toBe(2060)
-  expect(capacityAtSettings(setPolling(base, all, 300))).toBe(5150)
-  // Every other device on Ping only: 4,935 devices at 0.1 and 4,935 at 1 average 0.55, and
-  // 1,030 ÷ 0.55 is 1,872.7, which is 1,870 to the nearest 10.
-  const half = all.filter((_, i) => i % 2 === 0)
-  expect(capacityAtSettings(setMonitorMode(base, half, 'ping'))).toBe(1870)
-  // It is the average that counts: a few heavier devices change it only a little.
-  expect(capacityAtSettings(setPolling(base, ['dev-1', 'dev-2'], 30))).toBe(1030)
+  // Every profile polling every 30 s: twice the load, half the devices. 515 goes up to 520.
+  expect(capacityAtSettings(pollEvery(base, 30))).toBe(520)
+  expect(capacityAtSettings(pollEvery(base, 120))).toBe(2060)
+  expect(capacityAtSettings(pollEvery(base, 300))).toBe(5150)
+  // It is the average that counts: one profile of a few devices polled more often changes it only a
+  // little.
+  expect(capacityAtSettings(setProfilePolling(base, 'northlink-lte-200', 30))).toBe(1030)
 
   // Only the devices that are monitored are averaged, not every device found. With half of them
-  // ignored, the other half still load 1 each, so 1,030 stays; polled every 30 s they load 2 each,
-  // and it is 520. Dividing by all 9,870 devices the rules leave, ignored ones too, would give 2,060
+  // excluded, the other half still load 1 each, so 1,030 stays; polled every 30 s they load 2 each,
+  // and it is 520. Dividing by all 9,870 devices the rules leave, excluded ones too, would give 2,060
   // and 1,030.
-  const ignoredHalf = setMonitorMode(base, half, 'ignored')
-  const otherHalf = all.filter((_, i) => i % 2 === 1)
-  expect(monitoredLoads(ignoredHalf)).toHaveLength(4935)
-  expect(capacityAtSettings(ignoredHalf)).toBe(1030)
-  expect(capacityAtSettings(setPolling(ignoredHalf, otherHalf, 30))).toBe(520)
+  const excludedHalf = excludeDevices(base, all.filter((_, i) => i % 2 === 0))
+  expect(monitoredLoads(excludedHalf)).toHaveLength(4935)
+  expect(capacityAtSettings(excludedHalf)).toBe(1030)
+  expect(capacityAtSettings(pollEvery(excludedHalf, 30))).toBe(520)
 
-  // Nothing monitored: before discovery has found a device, and with all of them ignored.
+  // Nothing monitored: before discovery has found a device, and with all of them excluded.
   expect(capacityAtSettings(sampleReady())).toBe(1030)
-  expect(capacityAtSettings(setMonitorMode(base, all, 'ignored'))).toBe(1030)
+  expect(capacityAtSettings(excludeDevices(base, all))).toBe(1030)
 })
 
 test('capacity at any loads, not only those of a state', () => {
@@ -322,7 +271,7 @@ test('the loads of a state are worked out once, and each state has its own', () 
   expect(monitoredLoads(s)).toBe(monitoredLoads(s))
 
   // The next state is worked out on its own, and the first state's answer is as it was.
-  const next = setPolling(s, ['dev-1'], 30)
+  const next = setProfilePolling(s, profileIdOf(deviceOf(s, 'dev-1')), 30)
   expect(monitoredLoads(next)).not.toBe(monitoredLoads(s))
   expect(loadsById(next).get('dev-1')).toBe(2)
   expect(loadsById(s).get('dev-1')).toBe(1)

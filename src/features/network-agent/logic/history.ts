@@ -28,8 +28,8 @@ import { UPGRADE_VERSION } from './upgrade'
 // A step gives its versions as items, each with a key that tells it from the others of its step (a
 // rule's id, a profile's id, a machine's name). recordVersions compares the items of the state before
 // a change with the items of the state after it, by key, and appends what is new. A step whose item
-// can be changed again says so itself, by comparing what the item stands for, by value: a device
-// choice given another value, a profile saved again with a change.
+// can be changed again says so itself, by comparing what the item stands for, by value: a profile
+// saved again with a change.
 //
 // Step 2 is frozen once live, and a change made to it then is the step `liveEdits`. Its items are not
 // facts of their own but a difference: what step 2 is saved with now against what monitoring started
@@ -49,8 +49,8 @@ export interface SetupVersion {
 // One thing a step of the journey says has happened. `key` tells it from the other items of its step:
 // a rule's id, a profile's id, a machine's name, or the step's own name when the step has one item.
 // `what` is the text of its version. `undo` is the text of the version that records it going again,
-// for the items that can go: a rule that is removed, a profile that is reset, the device choices when
-// the last of them is taken back. An item without one leaves nothing behind when it goes.
+// for the items that can go: a rule that is removed, a profile that is reset. An item without one
+// leaves nothing behind when it goes.
 interface Item {
   key: string
   what: string
@@ -190,44 +190,6 @@ function excluded(s: NetworkAgentState): Item[] {
     const rest = `${removedNoun(kinds.get(rule.id))} ${ruleInSentence(rule)}`
     return { key: rule.id, what: `Excluded ${rest}`, undo: `Stopped excluding ${rest}` }
   })
-}
-
-// What the version for the devices with a choice of their own says: "Changed how 214 devices are
-// monitored", and "Changed how 1 device is monitored" for one.
-const changedHow = (devices: number): string =>
-  `Changed how ${countOf(devices, 'device')} ${devices === 1 ? 'is' : 'are'} monitored`
-
-// "Changed how 214 devices are monitored": the devices the customer gave a choice of their own in
-// step 4 (Ping only, ignored, or a polling interval). A device is counted once however many choices
-// it has, and none is a version when there are no choices. Made after go live, a choice is a version
-// that counts only the devices it changed (see devicesChanged). That holds when the last choices are
-// taken back too: the version says the same, since every one of those devices changed.
-function reconfigured(s: NetworkAgentState): Item[] {
-  const changed = Object.keys(s.review.settings).length
-  if (changed === 0) return []
-  const what = changedHow(changed)
-  return [{ key: 'reconfigured', what, undo: what }]
-}
-
-// How many devices have a choice in step 4 that is not the same in the two states: a choice that is
-// new, one that is gone and one that is different (compared by value) each count the device once. A
-// device that keeps its choice with another value counts, though the number of devices with a choice
-// stays the same, so this is what tells a change from none.
-function devicesChanged(prev: NetworkAgentState, next: NetworkAgentState): number {
-  const [before, after] = [prev.review.settings, next.review.settings]
-  // Most ticks leave the choices as they are, the very object, and there is nothing to pass over.
-  if (before === after) return 0
-  const ids = new Set([...Object.keys(before), ...Object.keys(after)])
-  let changed = 0
-  for (const id of ids) {
-    const [was, now] = [before[id], after[id]]
-    const same = was === now || (
-      was !== undefined && now !== undefined &&
-      was.mode === now.mode && was.pollingSeconds === now.pollingSeconds
-    )
-    if (!same) changed += 1
-  }
-  return changed
 }
 
 // "Customized the Ruckus ICX profile": one version for each profile the customer saved from the
@@ -377,8 +339,8 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
 // credentials, and the never-scan list. The credentials are one item, "Changed the SNMP credentials",
 // whatever changed in them. A change that is undone leaves no difference, and the item's undo records
 // that. The credentials' undo says the same words, because changing them back is a change like any
-// other (as the device choices' does). It is the difference the history keeps (liveEdits) and the one
-// that step 2's button names before it saves (liveSaveLine), so the two use the same words.
+// other. It is the difference the history keeps (liveEdits) and the one that step 2's button names
+// before it saves (liveSaveLine), so the two use the same words.
 function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
   const credentials = credentialsDiffer(before, after)
     ? [{ key: 'credentials', what: CREDENTIALS_CHANGED, undo: CREDENTIALS_CHANGED }]
@@ -440,27 +402,19 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 }
 
 // The steps of the journey, in the order they go. Each gives the items its facts show have happened,
-// and none when they show that nothing has. Rules, device choices and profiles are edits: made after
-// go live they are saved today. Step 2 and the discovery are frozen once live: what step 2 is saved
-// with then is `liveEdits`, an edit too, which comes after the upgrade because nothing in it can
-// happen before monitoring has started. A replacement is last, and it is saved today. Three edits are
-// asked about what they hold already (`revised`): the device choices, when any of them differs between
-// the two states (the version counts the devices that differ, not all that have a choice), a profile,
-// when its saved copy does (the version reads as the first one did), and the SNMP credentials, when
-// the ones tried differ between the two states (each change to them is a version while they differ
-// from the baseline's, and the change back to it is one too, by the item's undo).
+// and none when they show that nothing has. Rules and profiles are edits: made after go live they
+// are saved today. Step 2 and the discovery are frozen once live: what step 2 is saved with then is
+// `liveEdits`, an edit too, which comes after the upgrade because nothing in it can happen before
+// monitoring has started. A replacement is last, and it is saved today. Two edits are asked about
+// what they hold already (`revised`): a profile, when its saved copy differs between the two states
+// (the version reads as the first one did), and the SNMP credentials, when the ones tried differ
+// between the two states (each change to them is a version while they differ from the baseline's,
+// and the change back to it is one too, by the item's undo).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
   { name: 'discovered', items: discovered, frozen: true },
   { name: 'excluded', items: excluded, edit: true },
-  {
-    name: 'reconfigured', items: reconfigured, edit: true,
-    revised: (prev, next) => {
-      const devices = devicesChanged(prev, next)
-      return devices === 0 ? null : changedHow(devices)
-    },
-  },
   {
     name: 'customized', items: customized, edit: true,
     revised: (prev, next, { key, what }) =>
@@ -508,8 +462,8 @@ export function seedVersions(s: NetworkAgentState): SavedVersion[] {
 // that are frozen once live. An item that is new is appended with its text. An item that is gone is
 // appended with its undo, if it has one ("Stopped excluding ...", "Reset the ... profile"), and
 // leaves nothing behind otherwise. An item in both is appended again only for a step that asks for it
-// (`revised`: the device choices with another value, a profile saved again with a change), with the
-// text the step gives; the other steps keep the text they were saved with, whatever the item reads now.
+// (`revised`: a profile saved again with a change), with the text the step gives; the other steps
+// keep the text they were saved with, whatever the item reads now.
 // A version is saved today when it is a replacement or an edit, or when the version before it is: a
 // dated version never follows a today one. One change dates all its versions alike: when any of them is
 // today, all of them are. A replacement that joins ends the rolling upgrade it was passed over in, so

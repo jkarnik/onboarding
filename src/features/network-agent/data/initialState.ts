@@ -46,13 +46,9 @@ export function initialState(): NetworkAgentState {
       syslogRate: '',
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
-    // No device has a choice of its own yet, so every one is monitored with SNMP, and no rule
-    // takes any out. The first rule is `rule-1`. The customer has excluded no device and made no
-    // exception to a rule, and no flow interface is dropped yet.
-    review: {
-      settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
-      deferred: false,
-    },
+    // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device
+    // and made no exception to a rule, and no flow interface is dropped yet.
+    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
     // Every model with no profile waits for discovery to find it: the first three for the first
     // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
     // the type, means a model added to DraftModelId must be added here too.

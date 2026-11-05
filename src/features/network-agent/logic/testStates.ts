@@ -1,9 +1,9 @@
 import { initialState } from '../data/networkAgentStore'
+import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { CustomizedProfile, MonitorState, NetworkAgentState } from '../types'
-import { setMonitorMode } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import type { CustomizedProfile, MonitorState, NetworkAgentState, PollingSeconds } from '../types'
+import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
@@ -12,6 +12,7 @@ import { connectAgentNow } from './install'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
+import { setProfilePolling } from './profiles'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
@@ -178,9 +179,18 @@ export function readyToStart(): NetworkAgentState {
 // The state with the three exclusion rules the sample's fill sets taken away, as a customer would take
 // them away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests
 // that need a customer who has made no rule, and every device found monitored, such as the ones that
-// word "1 exclusion rule" or look for the reminder that nothing in steps 4 and 5 was changed.
+// word "1 exclusion rule".
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
+}
+
+// The state with every profile polling every `seconds`. A device polls at the interval of its profile,
+// so this is every device polling every `seconds`, which is what the tests of the plan and the screens
+// that follow it need to make the load of the devices twice as big or half as big.
+export function pollEvery(s: NetworkAgentState, seconds: PollingSeconds): NetworkAgentState {
+  return [...STANDARD_PROFILES, ...DRAFT_MODELS].reduce(
+    (now, { id }) => setProfilePolling(now, id, seconds), s,
+  )
 }
 
 // What the history says of the sample's three exclusion rules once the discovery has run, in the order
@@ -196,14 +206,12 @@ export const SAMPLE_RULE_VERSIONS = [
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, the sample's three rules, a Polycom rule, a choice for two devices, a
-// customized profile, the pull requests of the three models the discovery finds, the start, two more
-// machines, the 14 devices of a scheduled discovery added and the upgrade done. That is 17 versions,
-// all dated: the newest is "Upgraded to 2.4.1", saved 2 days ago, and the oldest 18 days ago.
+// install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
+// pull requests of the three models the discovery finds, the start, two more machines, the 14 devices
+// of a scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
+// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
-  const [a, b] = idsOf(foundDevices(discovered()))
-  const chosen = setMonitorMode(readyToStart(), [a, b], 'ignored')
-  const merged = mergeDraftPr(mergeDraftPr(chosen, 'northlink-lte-200'), 'voltrix-pdu-24')
+  const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(
     merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
