@@ -11,10 +11,11 @@ import {
 } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
+import { saveCustomizedProfile } from './profileEditor'
 import { triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
-import { MONITORING_STARTED, decided } from './testStates'
+import { MONITORING_STARTED, customizedOf, decided } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -383,6 +384,20 @@ test('merges a monitoring draft', () => {
   expect(monitoring.drafts[RUCKUS].merged).toBe(false)
   // A model that has merged stays where it is, however many ticks come.
   expect(advanceDrafts(merged)).toBe(merged)
+})
+
+test("a merge leaves the customer's copy of the draft, so a draft they changed stays Local", () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+  const changed = saveCustomizedProfile(monitoring, RUCKUS, customizedOf(113, 3))
+
+  const merged = mergeDraftPr(changed, RUCKUS)
+
+  // The pull request has merged and the copy is where it was. An unchanged draft has no copy, so
+  // nothing is left of it to remove; whether a draft turns Standard or stays Local is for the rows of
+  // the Profiles table to say, and they read it from the copy.
+  expect(isMerged(merged.drafts[RUCKUS])).toBe(true)
+  expect(merged.profiles).toBe(changed.profiles)
+  expect(merged.profiles.customized[RUCKUS]).toEqual(customizedOf(113, 3))
 })
 
 test('a merge changes nothing for a model that is waiting, walking, drafting or already merged', () => {

@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import {
-  PING_CHOICES, SNMP_CHOICES, clearOverrides, overrideOf, pollingProblem, profilePolling, setDefault,
-  setOverride,
+  PING_CHOICES, SNMP_CHOICES, overrideOf, pollingProblem, profilePolling, setDefault, setOverride,
 } from './polling'
 
 // The polling slice: the Ping and SNMP defaults of a setup and the overrides of single profiles. What
@@ -132,7 +131,6 @@ test('an id that is no profile polls at the defaults, whatever the name', () => 
 
   for (const id of ['', 'no-such-profile', 'constructor', '__proto__', 'toString']) {
     expect(setOverride(base, id, 'snmp', 30)).toBe(base)
-    expect(clearOverrides(base, id)).toBe(base)
     expect(overrideOf(base, id)).toBeUndefined()
     expect(profilePolling(base, id)).toEqual({ ping: 60, snmp: 60 })
   }
@@ -146,22 +144,4 @@ test('an override equal to the default stays, so the profile stays put when the 
   expect(overrideOf(moved, RUCKUS)).toEqual({ snmp: 60 })
   expect(profilePolling(moved, RUCKUS)).toEqual({ ping: 60, snmp: 60 })
   expect(profilePolling(moved, POLY)).toEqual({ ping: 60, snmp: 300 })
-})
-
-test('clearing the overrides of a profile gives it the defaults and leaves the other profiles', () => {
-  const ruckus = setOverride(setOverride(initialState(), RUCKUS, 'snmp', 30), RUCKUS, 'ping', 'off')
-  const s = setOverride(ruckus, POLY, 'snmp', 'off')
-
-  expect(clearOverrides(s, RUCKUS).polling.overrides).toEqual({ [POLY]: { snmp: 'off' } })
-  expect(clearOverrides(s, 'cisco-asa')).toBe(s)
-})
-
-test('clearing works however the overrides and the defaults are set against each other', () => {
-  // Poly pings by its own override and has SNMP off, with the default Ping off: taking the overrides
-  // off one at a time would be refused for the first one taken.
-  const poly = setOverride(setOverride(initialState(), POLY, 'ping', 30), POLY, 'snmp', 'off')
-  const s = setDefault(poly, 'ping', { on: false, seconds: 60 })
-
-  expect(clearOverrides(s, POLY).polling.overrides).toEqual({})
-  expect(profilePolling(clearOverrides(s, POLY), POLY)).toEqual({ ping: null, snmp: 60 })
 })

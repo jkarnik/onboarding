@@ -128,13 +128,6 @@ export function setOverride(
   return withOverride(s, profileId, next)
 }
 
-// Gives a profile back to the defaults, whatever its overrides are. It is for "Reset to standard",
-// which takes both of them out at once, so it cannot be done with setOverride: that refuses to take one
-// out when what is left would have both off.
-export function clearOverrides(s: NetworkAgentState, profileId: string): NetworkAgentState {
-  return overrideOf(s, profileId) === undefined ? s : withOverride(s, profileId, {})
-}
-
 // Why setOverride would pass over a change to a profile, in the words the customer reads, or null when
 // it would not for this reason: the profile would be left with both off.
 export function pollingProblem(

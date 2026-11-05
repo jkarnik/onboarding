@@ -18,6 +18,7 @@ import {
 import type { ProfileRow } from './profiles'
 import { profileIdOf, profileRows, resetProfile } from './profiles'
 import { startSetup } from './setup'
+import { customizedOf, withoutRules } from './testStates'
 
 // The repo has no type definitions for Node, so its modules are loaded without types.
 const node = (name: string): Promise<any> => import(/* @vite-ignore */ name)
@@ -142,30 +143,22 @@ function rowOf(s: NetworkAgentState, id: string): ProfileRow {
   return row
 }
 
-// A profile as the editor's save gives it. The counts are worked out when it is saved.
-const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
-  selection: {
-    version: 1, device: 'RUCKUS ICX 7150-48P', sys_object_id: '', selected_oids: [], extends: [],
-    static_tags: [],
-  },
-  metrics,
-  customMetrics,
-})
-
 test('lists the 31 profiles in use', () => {
   const rows = profileRows(discovered())
   const standard = rows.slice(3)
 
   expect(rows).toHaveLength(31)
   expect(new Set(rows.map((row) => row.id)).size).toBe(31)
-  // The three drafts come first, in the order of the catalog, with all the devices of their models.
-  expect(rows.slice(0, 3).map((row) => [row.id, row.devices, row.source])).toEqual([
-    ['ruckus-icx-8200-48pf', 48, 'draft'],
-    ['northlink-lte-200', 30, 'draft'],
-    ['voltrix-pdu-24', 40, 'draft'],
+  // The three drafts are Local profiles, so they come first, in the order of the catalog, with all the
+  // devices of their models.
+  expect(rows.slice(0, 3).map((row) => [row.id, row.devices, row.type])).toEqual([
+    ['ruckus-icx-8200-48pf', 48, 'local'],
+    ['northlink-lte-200', 30, 'local'],
+    ['voltrix-pdu-24', 40, 'local'],
   ])
   // Then the 28 standard profiles, the one used by the most devices first.
-  expect(standard.map((row) => row.source)).toEqual(Array(28).fill('standard'))
+  expect(standard.map((row) => row.type)).toEqual(Array(28).fill('standard'))
+  expect(rows.some((row) => row.greyed)).toBe(false)
   expect(standard.slice(0, 3).map((row) => [row.id, row.devices])).toEqual([
     ['poly-vvx', 5030], ['ruckus-r-series', 720], ['servertech-pro2', 600],
   ])
@@ -201,10 +194,10 @@ const idsOf = (s: NetworkAgentState, profileId: string): string[] =>
 test('used by counts the devices monitored', () => {
   const base = discovered()
   const ids = (s: NetworkAgentState) => profileRows(s).map((row) => row.id)
-  expect(rowOf(base, 'poly-vvx')).toMatchObject({ devices: 5030, source: 'standard' })
+  expect(rowOf(base, 'poly-vvx')).toMatchObject({ devices: 5030, type: 'standard' })
 
   // A MAC vendor rule for Polycom takes all 5,030 Poly VVX phones out of monitoring. Nothing uses the
-  // profile and it is not the customer's own, so its row is gone, and the other rows are as they were.
+  // profile and it is not a Local one, so its row is gone, and the other rows are as they were.
   const ruled = addExclusionRule(base, 'mac-vendor', 'Polycom')
   expect(ids(ruled)).toEqual(ids(base).filter((id) => id !== 'poly-vvx'))
   expect(rowOf(ruled, RUCKUS)).toEqual(rowOf(base, RUCKUS))
@@ -218,16 +211,17 @@ test('used by counts the devices monitored', () => {
   expect(rowOf(someExcluded, RUCKUS)).toEqual({ ...rowOf(base, RUCKUS), devices: 185 })
   expect(rowOf(someExcluded, 'cisco-asa')).toEqual(rowOf(base, 'cisco-asa'))
 
-  // With all 192 excluded the profile is used by none. With no interval set it drops out of the table.
+  // With all 192 excluded the profile is used by none, so it drops out of the table.
   expect(ids(excludeDevices(base, ruckus))).not.toContain(RUCKUS)
-  // With an interval of 120 s it is the customer's own, and its row stays, with 0 and last of the table.
+  // An interval set for it keeps nothing there: it is a setting of the row, not a change to the profile.
   const slowAndExcluded = excludeDevices(setOverride(base, RUCKUS, 'snmp', 120), ruckus)
-  expect(rowOf(slowAndExcluded, RUCKUS)).toEqual({
-    ...rowOf(base, RUCKUS), devices: 0, polling: 120, source: 'customized',
-    sourceText: 'Customized · your account', reset: 'standard',
-  })
-  expect(ids(slowAndExcluded).slice(-1)).toEqual([RUCKUS])
-  expect(profileRows(slowAndExcluded)).toHaveLength(31)
+  expect(ids(slowAndExcluded)).toEqual(ids(excludeDevices(base, ruckus)))
+  expect(profileRows(slowAndExcluded)).toHaveLength(30)
+  // A Local profile stays, with 0 devices, and so does the greyed row of the standard one it extends.
+  const localAndExcluded = excludeDevices(saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4)), ruckus)
+  expect(rowOf(localAndExcluded, RUCKUS)).toMatchObject({ type: 'local', devices: 0, resettable: true })
+  expect(profileRows(localAndExcluded).filter((row) => row.greyed)).toHaveLength(1)
+  expect(profileRows(localAndExcluded)).toHaveLength(32)
 })
 
 test('the counts add up to the devices the table of devices monitors', () => {
@@ -257,27 +251,93 @@ test('the counts add up to the devices the table of devices monitors', () => {
   expect(order.indexOf('poly-vvx')).toBeGreaterThan(4)
 })
 
-test('the Ruckus ICX switches row', () => {
+test('a standard profile is a Standard row with Customize', () => {
   const base = discovered()
-  const standard: ProfileRow = {
-    id: 'ruckus-icx', name: 'Ruckus ICX switches', devices: 192, model: 'ICX 7150-48P',
-    metrics: 110, customMetrics: 0, polling: 60, source: 'standard', draftPr: null,
-    sourceText: 'Standard', draftNote: null, action: 'customize', reset: null,
-  }
-  expect(rowOf(base, RUCKUS)).toEqual(standard)
 
-  // An interval of 120 s makes it the customer's: its metrics are the standard profile's, none added.
-  const slower = setOverride(base, RUCKUS, 'snmp', 120)
-  expect(rowOf(slower, RUCKUS)).toEqual({
-    ...standard, polling: 120, source: 'customized', sourceText: 'Customized · your account',
-    reset: 'standard',
+  // As it ships: no metrics added, no interval set, and the editor opens it.
+  expect(rowOf(base, RUCKUS)).toEqual({
+    id: 'ruckus-icx', name: 'Ruckus ICX switches', type: 'standard', detail: null, devices: 192,
+    metrics: 110, customMetrics: 0, ping: 'Default', snmp: 'Default', greyed: false,
+    action: 'customize', resettable: false,
   })
-  expect(rowOf(slower, 'cisco-asa')).toMatchObject({ polling: 60, source: 'standard', reset: null })
+  // The editor opens one standard profile of the sample, so the others have a row and no button.
+  expect(rowOf(base, 'poly-vvx')).toMatchObject({
+    type: 'standard', detail: null, devices: 5030, action: null, resettable: false,
+  })
+})
 
-  // Reset removes the override, and the row is the standard one again.
-  const back = resetProfile(slower, RUCKUS)
-  expect(back.polling.overrides).toEqual({})
-  expect(rowOf(back, RUCKUS)).toEqual(standard)
+test('customizing makes a Local row and a greyed base row', () => {
+  const base = discovered()
+  const saved = saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4))
+  const rows = profileRows(saved)
+
+  // The Local profile extends the standard one with the four metrics, and has its devices.
+  expect(rowOf(saved, RUCKUS)).toEqual({
+    id: 'ruckus-icx', name: 'Ruckus ICX switches (Acme)', type: 'local',
+    detail: 'extends Ruckus ICX switches · +4 metrics', devices: 192, metrics: 114, customMetrics: 4,
+    ping: 'Default', snmp: 'Default', greyed: false, action: 'edit', resettable: true,
+  })
+  // The standard row stays, greyed, with none of them, and it follows the Local row.
+  const greyed = rows.filter((row) => row.greyed)
+  expect(greyed).toEqual([{
+    id: 'ruckus-icx:standard', name: 'Ruckus ICX switches', type: 'standard',
+    detail: 'customized as Ruckus ICX switches (Acme)', devices: 0, metrics: 110, customMetrics: 0,
+    ping: '', snmp: '', greyed: true, action: null, resettable: false,
+  }])
+  expect(rows[rows.findIndex((row) => row.id === RUCKUS) + 1]).toBe(greyed[0])
+  // One row more than before, no device counted twice, and no other row changed. No two rows share an
+  // id, so what is kept by it (the load of the profile's devices) finds the Local profile.
+  expect(rows).toHaveLength(32)
+  expect(new Set(rows.map((row) => row.id)).size).toBe(32)
+  expect(rows.reduce((sum, row) => sum + row.devices, 0)).toBe(9870)
+  expect(rowOf(saved, 'cisco-asa')).toEqual(rowOf(base, 'cisco-asa'))
+  // A single metric added is a metric, not "metrics".
+  const one = saveCustomizedProfile(base, RUCKUS, customizedOf(111, 1))
+  expect(rowOf(one, RUCKUS).detail).toBe('extends Ruckus ICX switches · +1 metric')
+})
+
+test('Reset to standard takes the Local row and the greyed one away and the devices back', () => {
+  const base = discovered()
+  const saved = saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4))
+
+  const reset = resetProfile(saved, RUCKUS)
+
+  // The table is the one it was before customizing, and the Standard row has its devices again.
+  expect(profileRows(reset)).toEqual(profileRows(base))
+  expect(rowOf(reset, RUCKUS)).toMatchObject({ type: 'standard', devices: 192, metrics: 110, customMetrics: 0 })
+  expect(editorTargetFor(reset, RUCKUS)?.selection).toBeNull()
+})
+
+test("overrides don't make a profile Local", () => {
+  const base = discovered()
+  const set = setOverride(setOverride(base, RUCKUS, 'ping', 30), RUCKUS, 'snmp', 'off')
+
+  // The cells say what was set, and nothing else about the row changes: still Standard, still with
+  // Customize, with no greyed row and nothing to reset.
+  expect(rowOf(set, RUCKUS)).toEqual({ ...rowOf(base, RUCKUS), ping: 'Every 30 s', snmp: 'Off · Ping only' })
+  expect(profileRows(set)).toHaveLength(31)
+  expect(rowOf(set, 'cisco-asa')).toEqual(rowOf(base, 'cisco-asa'))
+  // A draft is Local whatever it is set to poll at, and no more for the interval.
+  const draft = setOverride(base, LTE, 'snmp', 300)
+  expect(rowOf(draft, LTE)).toEqual({ ...rowOf(base, LTE), snmp: 'Every 5 min' })
+})
+
+test('the Ping and SNMP cells read an interval in seconds up to 30 and in minutes from 60', () => {
+  const base = discovered()
+  const cell = (kind: 'ping' | 'snmp', value: 'default' | 'off' | number) =>
+    rowOf(setOverride(base, RUCKUS, kind, value), RUCKUS)[kind]
+
+  expect([10, 30, 60, 120, 300].map((seconds) => cell('ping', seconds))).toEqual([
+    'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
+  ])
+  expect([30, 60, 120, 300].map((seconds) => cell('snmp', seconds))).toEqual([
+    'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
+  ])
+  expect(cell('ping', 'off')).toBe('Off')
+  expect(cell('snmp', 'off')).toBe('Off · Ping only')
+  // Given back to the default, a profile says Default again.
+  const slower = setOverride(base, RUCKUS, 'snmp', 120)
+  expect(rowOf(setOverride(slower, RUCKUS, 'snmp', 'default'), RUCKUS).snmp).toBe('Default')
 })
 
 // The state with these models at a stage of their draft. A scan that is skipped to the end leaves
@@ -295,52 +355,75 @@ const built = (s: NetworkAgentState, ...ids: DraftModelId[]) => atStage(s, 'moni
 // The three draft models, in the order of the catalog.
 const MODELS: DraftModelId[] = DRAFT_MODELS.map(({ id }) => id)
 
-test('a draft row before its draft is built', () => {
+test('drafts are Local rows', () => {
   const base = discovered()
   const [ruckus, lte] = DRAFT_MODELS
-  const building: ProfileRow = {
-    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF (draft)', devices: 48, model: 'ICX 8200-48PF',
-    metrics: ruckus.metrics, customMetrics: 0, polling: 60, source: 'draft', draftPr: null,
-    sourceText: 'Draft · being built', draftNote: null, action: null, reset: null,
-  }
+  const draft = {
+    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF', type: 'local', devices: 48,
+    metrics: ruckus.metrics, customMetrics: 0, ping: 'Default', snmp: 'Default', greyed: false,
+    resettable: false,
+  } as const
 
-  // Until the model is monitoring there is no pull request and nothing to open, at any stage before it.
+  // Until the model is monitoring the profile is being drafted, and there is nothing to edit yet.
   for (const stage of ['waiting', 'walk', 'draft'] as const) {
-    expect(rowOf(atStage(base, stage, ruckus.id), ruckus.id), stage).toEqual(building)
+    expect(rowOf(atStage(base, stage, ruckus.id), ruckus.id), stage).toEqual({
+      ...draft, detail: 'being drafted from an SNMP walk', action: null,
+    })
   }
-  // At monitoring the pull request is open and the draft opens in the editor.
+  // Then it is in use, proposed to New Relic's library, and opens in the editor.
   expect(rowOf(built(base, ruckus.id), ruckus.id)).toEqual({
-    ...building, draftPr: 482, sourceText: 'Draft · PR #482 open · your account', action: 'view-draft',
+    ...draft, detail: "drafted for you from an SNMP walk · proposed to New Relic's library", action: 'edit',
   })
   // Each model's row follows its own stage.
   const mixed = atStage(built(base, ruckus.id), 'walk', lte.id)
-  expect(rowOf(mixed, ruckus.id)).toMatchObject({ draftPr: 482, action: 'view-draft' })
-  expect(rowOf(mixed, lte.id)).toMatchObject({
-    sourceText: 'Draft · being built', draftPr: null, draftNote: null, action: null,
+  expect(rowOf(mixed, ruckus.id)).toMatchObject({ action: 'edit' })
+  expect(rowOf(mixed, lte.id)).toMatchObject({ detail: 'being drafted from an SNMP walk', action: null })
+  // The three the first discovery finds come first in the table, in the order of the catalog, and a
+  // draft has no greyed row. The fourth model has no device until a scheduled discovery finds one.
+  const all = profileRows(built(base, ...MODELS))
+  expect(all.slice(0, 3).map((row) => row.id)).toEqual(MODELS.slice(0, 3))
+  expect(all).toHaveLength(31)
+})
+
+test('a draft the customer changed says so, and has no Reset to standard', () => {
+  const [ruckus] = DRAFT_MODELS
+  const edited = saveCustomizedProfile(
+    built(discovered(), ...MODELS), ruckus.id, customizedOf(ruckus.metrics + 3, 3),
+  )
+
+  // It stays the draft's Local profile, with the metrics the customer added.
+  expect(rowOf(edited, ruckus.id)).toEqual({
+    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF', type: 'local',
+    detail: 'drafted for you from an SNMP walk · changed by you', devices: 48,
+    metrics: ruckus.metrics + 3, customMetrics: 3, ping: 'Default', snmp: 'Default', greyed: false,
+    action: 'edit', resettable: false,
+  })
+  // A draft extends no standard profile, so no row is greyed.
+  expect(profileRows(edited)).toHaveLength(31)
+  // Before the model is monitoring the profile is still being drafted, changed or not.
+  const early = saveCustomizedProfile(
+    atStage(discovered(), 'draft', ruckus.id), ruckus.id, customizedOf(ruckus.metrics + 3, 3),
+  )
+  expect(rowOf(early, ruckus.id)).toMatchObject({
+    detail: 'being drafted from an SNMP walk', metrics: ruckus.metrics + 3, action: null,
   })
 })
 
-test('a Customized draft before its draft is built names no pull request', () => {
+test("a merged flag saved at the draft stage leaves the row a draft's", () => {
+  // Only a model that is monitoring can merge, but a saved state may carry the flag on an earlier stage.
   const base = discovered()
-  const [ruckus, lte] = DRAFT_MODELS
-  const edited = saveCustomizedProfile(
-    atStage(base, 'draft', ruckus.id), ruckus.id, customizedOf(ruckus.metrics + 3, 3),
-  )
+  const [ruckus] = DRAFT_MODELS
+  const early: NetworkAgentState = {
+    ...base,
+    drafts: { ...base.drafts, [ruckus.id]: { stage: 'draft', ticksInStage: 1, merged: true } },
+  }
 
-  // It is the customer's own and can be reset to the draft, but there is no pull request to name yet.
-  expect(rowOf(edited, ruckus.id)).toEqual({
-    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF (draft)', devices: 48, model: 'ICX 8200-48PF',
-    metrics: ruckus.metrics + 3, customMetrics: 3, polling: 60, source: 'customized', draftPr: null,
-    sourceText: 'Customized · your account', draftNote: null, action: null, reset: 'draft',
+  // The model has not got to monitoring, so its row is a draft being made, as the row of a model that
+  // is waiting is. Its flag changes nothing.
+  expect(rowOf(early, ruckus.id)).toMatchObject({
+    name: 'RUCKUS ICX 8200-48PF', type: 'local', detail: 'being drafted from an SNMP walk', action: null,
   })
-  // An interval alone makes it the customer's own, and it names no pull request either.
-  expect(rowOf(setOverride(atStage(base, 'walk', lte.id), lte.id, 'snmp', 300), lte.id)).toMatchObject({
-    source: 'customized', draftPr: null, draftNote: null, action: null, reset: 'draft',
-  })
-  // Once the model is monitoring the note and the button are there.
-  expect(rowOf(built(edited, ruckus.id), ruckus.id)).toMatchObject({
-    source: 'customized', draftPr: 482, draftNote: 'Draft · PR #482 open', action: 'view-draft',
-  })
+  expect(rowOf(early, ruckus.id)).toEqual(rowOf(base, ruckus.id))
 })
 
 test("rows that can't open in the editor have no action", () => {
@@ -352,88 +435,18 @@ test("rows that can't open in the editor have no action", () => {
   expect(rows).toHaveLength(31)
   expect(closed).toHaveLength(27)
   expect(closed.every((row) => row.action === null)).toBe(true)
-  // The four that open have a button: View draft for each draft, and Customize for the standard one.
+  // The four that open have a button: Edit for each draft, which is Local, and Customize for the
+  // standard profile.
   expect(rows.filter((row) => row.action !== null).map((row) => [row.id, row.action])).toEqual([
-    ['ruckus-icx-8200-48pf', 'view-draft'], ['northlink-lte-200', 'view-draft'],
-    ['voltrix-pdu-24', 'view-draft'], ['ruckus-icx', 'customize'],
+    ['ruckus-icx-8200-48pf', 'edit'], ['northlink-lte-200', 'edit'],
+    ['voltrix-pdu-24', 'edit'], ['ruckus-icx', 'customize'],
   ])
-  // A profile of the others that the customer has changed has none either.
-  expect(rowOf(setOverride(s, 'cisco-asa', 'snmp', 300), 'cisco-asa')).toMatchObject({
-    source: 'customized', action: null,
-  })
+  // A Local profile made from one of the others has none either, though it can be reset to standard.
+  const changed = saveCustomizedProfile(s, 'cisco-asa', customizedOf(60, 2))
+  expect(rowOf(changed, 'cisco-asa')).toMatchObject({ type: 'local', action: null, resettable: true })
   // Before the drafts are built, only the standard profile has a button.
   const early = profileRows(discovered())
   expect(early.filter((row) => row.action !== null).map((row) => row.id)).toEqual(['ruckus-icx'])
-})
-
-test('a draft row', () => {
-  const s = built(discovered(), ...MODELS)
-  const [ruckus, lte, pdu] = DRAFT_MODELS
-
-  // The metrics are the draft's own, with none counted as custom.
-  expect(rowOf(s, ruckus.id)).toEqual({
-    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF (draft)', devices: 48, model: 'ICX 8200-48PF',
-    metrics: ruckus.metrics, customMetrics: 0, polling: 60, source: 'draft', draftPr: 482,
-    sourceText: 'Draft · PR #482 open · your account', draftNote: null, action: 'view-draft', reset: null,
-  })
-  // Each draft has its own pull request.
-  expect(rowOf(s, lte.id)).toMatchObject({
-    name: 'Northlink LTE-200 (draft)', model: 'LTE-200', metrics: lte.metrics, draftPr: 483,
-    sourceText: 'Draft · PR #483 open · your account', action: 'view-draft',
-  })
-  expect(rowOf(s, pdu.id)).toMatchObject({
-    name: 'Voltrix PDU-24 (draft)', model: 'PDU-24', metrics: pdu.metrics, draftPr: 484,
-    sourceText: 'Draft · PR #484 open · your account', action: 'view-draft',
-  })
-})
-
-test('a Customized profile', () => {
-  const base = discovered()
-  const saved = saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4))
-
-  // The four IF-MIB counters: 114 metrics, 4 of them custom. The row holds both as numbers.
-  expect(rowOf(saved, RUCKUS)).toEqual({
-    id: 'ruckus-icx', name: 'Ruckus ICX switches', devices: 192, model: 'ICX 7150-48P',
-    metrics: 114, customMetrics: 4, polling: 60, source: 'customized', draftPr: null,
-    sourceText: 'Customized · your account', draftNote: null, action: 'customize', reset: 'standard',
-  })
-  expect(profileRows(saved)).toHaveLength(31)
-  // The interval is the profile's own, and kept beside the saved profile.
-  expect(rowOf(setOverride(saved, RUCKUS, 'snmp', 300), RUCKUS)).toMatchObject({
-    polling: 300, metrics: 114, customMetrics: 4, source: 'customized',
-  })
-
-  // Reset removes the saved profile: it is Standard with 110 again, and opens from the data's start.
-  const reset = resetProfile(saved, RUCKUS)
-  expect(rowOf(reset, RUCKUS)).toEqual(rowOf(base, RUCKUS))
-  expect(rowOf(reset, RUCKUS)).toMatchObject({ metrics: 110, customMetrics: 0, sourceText: 'Standard' })
-  expect(editorTargetFor(reset, RUCKUS)?.selection).toBeNull()
-})
-
-test('a Customized draft', () => {
-  const base = built(discovered(), ...MODELS)
-  const [ruckus, lte] = DRAFT_MODELS
-  const saved = saveCustomizedProfile(base, ruckus.id, customizedOf(ruckus.metrics + 3, 3))
-
-  // The draft is built and its pull request is still open, so it is named under the source.
-  expect(rowOf(saved, ruckus.id)).toEqual({
-    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF (draft)', devices: 48, model: 'ICX 8200-48PF',
-    metrics: ruckus.metrics + 3, customMetrics: 3, polling: 60, source: 'customized', draftPr: 482,
-    sourceText: 'Customized · your account', draftNote: 'Draft · PR #482 open', action: 'view-draft',
-    reset: 'draft',
-  })
-  // Reset gives the draft back: its own metrics and the source of a draft.
-  expect(rowOf(resetProfile(saved, ruckus.id), ruckus.id)).toEqual(rowOf(base, ruckus.id))
-
-  // An interval alone makes a draft the customer's too, with the draft's metrics and none custom.
-  const slower = setOverride(base, lte.id, 'snmp', 300)
-  expect(rowOf(slower, lte.id)).toMatchObject({
-    metrics: lte.metrics, customMetrics: 0, polling: 300, source: 'customized',
-    sourceText: 'Customized · your account', draftNote: 'Draft · PR #483 open', reset: 'draft',
-  })
-  expect(rowOf(resetProfile(slower, lte.id), lte.id)).toEqual(rowOf(base, lte.id))
-  // The other drafts are as they were.
-  expect(rowOf(slower, ruckus.id)).toEqual(rowOf(base, ruckus.id))
 })
 
 // The pull requests of these drafts merge. A model has to be monitoring for that, which a state that
@@ -442,73 +455,46 @@ function merged(s: NetworkAgentState, ...ids: DraftModelId[]): NetworkAgentState
   return ids.reduce((state, id) => mergeDraftPr(built(state, id), id), s)
 }
 
-test('a merged draft\'s row is a standard profile\'s: its standard name, no pull request, Customize', () => {
+test('a merged unchanged draft turns Standard; a changed one stays Local', () => {
   const base = built(discovered(), ...MODELS)
   const [ruckus, lte, pdu] = DRAFT_MODELS
-  const s = merged(base, ruckus.id)
+  const edited = saveCustomizedProfile(base, pdu.id, customizedOf(pdu.metrics + 2, 2))
+  const s = merged(edited, lte.id, pdu.id)
 
-  expect(rowOf(s, ruckus.id)).toEqual({
-    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF', devices: 48, model: 'ICX 8200-48PF',
-    metrics: ruckus.metrics, customMetrics: 0, polling: 60, source: 'standard', draftPr: null,
-    sourceText: 'Standard', draftNote: null, action: 'customize', reset: null,
+  // The Northlink draft was left as it was, so it is the library's profile: a Standard row like any
+  // other, with Customize and nothing left of the draft.
+  expect(rowOf(s, lte.id)).toEqual({
+    id: 'northlink-lte-200', name: 'Northlink LTE-200', type: 'standard', detail: null, devices: 30,
+    metrics: lte.metrics, customMetrics: 0, ping: 'Default', snmp: 'Default', greyed: false,
+    action: 'customize', resettable: false,
   })
-  // Before the merge the same row was a draft, with View draft.
-  expect(rowOf(base, ruckus.id)).toMatchObject({ source: 'draft', draftPr: 482, action: 'view-draft' })
-  // The table has the same rows in the same order: a merge changes the row and does not move it.
-  expect(profileRows(s)).toHaveLength(31)
-  expect(profileRows(s).map((row) => row.id)).toEqual(profileRows(base).map((row) => row.id))
-  // The other two drafts are as they were, until their pull requests merge.
-  expect(rowOf(s, lte.id)).toEqual(rowOf(base, lte.id))
-  expect(rowOf(s, pdu.id)).toEqual(rowOf(base, pdu.id))
-  expect(rowOf(merged(s, lte.id, pdu.id), pdu.id)).toMatchObject({
-    name: 'Voltrix PDU-24', draftPr: null, sourceText: 'Standard', action: 'customize',
+  // The Voltrix draft was changed, so it stays Local and in use, and nothing more happens to it.
+  expect(rowOf(s, pdu.id)).toEqual({
+    id: 'voltrix-pdu-24', name: 'Voltrix PDU-24', type: 'local',
+    detail: 'drafted for you from an SNMP walk · changed by you', devices: 40,
+    metrics: pdu.metrics + 2, customMetrics: 2, ping: 'Default', snmp: 'Default', greyed: false,
+    action: 'edit', resettable: false,
   })
-})
-
-test('a merged flag saved at the draft stage leaves the row a draft\'s', () => {
-  // Only a model that is monitoring can merge, but a saved state may carry the flag on an earlier stage.
-  const base = discovered()
-  const [ruckus] = DRAFT_MODELS
-  const early: NetworkAgentState = {
-    ...base,
-    drafts: { ...base.drafts, [ruckus.id]: { stage: 'draft', ticksInStage: 1, merged: true } },
-  }
-
-  // The model has not got to monitoring, so its row is a draft that is being built, as the row of a
-  // model that is waiting is. Its flag changes nothing.
-  expect(rowOf(early, ruckus.id)).toMatchObject({
-    name: 'RUCKUS ICX 8200-48PF (draft)', source: 'draft', sourceText: 'Draft · being built',
-    draftPr: null, action: null,
-  })
-  expect(rowOf(early, ruckus.id)).toEqual(rowOf(base, ruckus.id))
-})
-
-test('a Customized copy of a draft stays Customized when its pull request merges', () => {
-  const base = built(discovered(), ...MODELS)
-  const [ruckus, lte] = DRAFT_MODELS
-  const saved = saveCustomizedProfile(base, ruckus.id, customizedOf(ruckus.metrics + 3, 3))
-  expect(rowOf(saved, ruckus.id)).toMatchObject({ draftNote: 'Draft · PR #482 open', reset: 'draft' })
-
-  const s = merged(saved, ruckus.id)
-
-  // Still the customer's own, with the metrics they added, and with the standard name. The draft note
-  // goes with the pull request, and a reset gives back the standard profile.
-  expect(rowOf(s, ruckus.id)).toEqual({
-    id: 'ruckus-icx-8200-48pf', name: 'RUCKUS ICX 8200-48PF', devices: 48, model: 'ICX 8200-48PF',
-    metrics: ruckus.metrics + 3, customMetrics: 3, polling: 60, source: 'customized', draftPr: null,
-    sourceText: 'Customized · your account', draftNote: null, action: 'customize', reset: 'standard',
-  })
-  expect(s.profiles.customized).toBe(saved.profiles.customized) // the saved copy is not touched
-  expect(rowOf(resetProfile(s, ruckus.id), ruckus.id)).toEqual(rowOf(merged(base, ruckus.id), ruckus.id))
-
-  // An interval alone makes a draft the customer's own too, and a merge leaves it so.
+  expect(s.profiles.customized).toBe(edited.profiles.customized) // the merge leaves what was saved
+  // The Local rows come first, the Ruckus draft that is still proposed and the changed Voltrix one. The
+  // merged Northlink profile is among the Standard rows, which go by devices.
+  const rows = profileRows(s)
+  expect(rows).toHaveLength(31)
+  expect(rows.slice(0, 2).map((row) => row.id)).toEqual([ruckus.id, pdu.id])
+  const standard = rows.slice(2)
+  const devices = standard.map((row) => row.devices)
+  expect(standard.every((row) => row.type === 'standard')).toBe(true)
+  expect(devices).toEqual([...devices].sort((a, b) => b - a))
+  expect(standard.map((row) => row.id)).toContain(lte.id)
+  // Reset takes the changed draft's copy away, and the row is the one the library's profile has.
+  expect(rowOf(resetProfile(s, pdu.id), pdu.id)).toEqual(rowOf(merged(base, pdu.id), pdu.id))
+  // An interval alone changes nothing about a draft, so it turns Standard too and keeps the interval.
   expect(rowOf(merged(setOverride(base, lte.id, 'snmp', 300), lte.id), lte.id)).toMatchObject({
-    name: 'Northlink LTE-200', polling: 300, metrics: lte.metrics, customMetrics: 0, source: 'customized',
-    sourceText: 'Customized · your account', draftPr: null, draftNote: null, reset: 'standard',
+    name: 'Northlink LTE-200', type: 'standard', detail: null, snmp: 'Every 5 min', action: 'customize',
   })
 })
 
-test('keeps a Customized profile with no device found', () => {
+test('keeps a Local profile with no device found', () => {
   // A scan of 10.10.0.0/16 alone finds 3,024 devices, 2,920 of them monitored, of 20 profiles. It finds
   // no Ruckus ICX switch that is monitored (the lab's 8 are excluded), no Poly phone, and no device of
   // the Ruckus 8200 and the LTE draft models, but the Voltrix PDUs.
@@ -529,24 +515,29 @@ test('keeps a Customized profile with no device found', () => {
   const s = setOverride(changed, 'poly-vvx', 'snmp', 120)
   const rows = profileRows(s)
 
-  // Each is listed with no device. The draft stays among the drafts, in the catalog's order, and the
-  // two standard profiles come after the others, by name.
+  // The two Local profiles are listed with no device, and the interval alone lists nothing. The changed
+  // draft is among the drafts, in the catalog's order, and the Local profile made from a standard one
+  // follows them with its greyed row under it.
   expect(rows).toHaveLength(23)
-  expect(rows.slice(0, 2).map((row) => [row.id, row.devices])).toEqual([[LTE, 0], ['voltrix-pdu-24', 40]])
-  expect(rows.slice(-2).map((row) => [row.id, row.devices, row.source])).toEqual([
-    ['poly-vvx', 0, 'customized'], [RUCKUS, 0, 'customized'],
+  expect(rows.slice(0, 4).map((row) => [row.id, row.devices])).toEqual([
+    [LTE, 0], ['voltrix-pdu-24', 40], [RUCKUS, 0], ['ruckus-icx:standard', 0],
   ])
+  expect(ids(s)).not.toContain('poly-vvx')
   expect(rowOf(s, RUCKUS)).toMatchObject({
-    devices: 0, model: 'ICX 7150-48P', metrics: 114, customMetrics: 4, action: 'customize', reset: 'standard',
+    devices: 0, metrics: 114, customMetrics: 4, action: 'edit', resettable: true,
   })
   expect(rowOf(s, LTE)).toMatchObject({
-    devices: 0, metrics: 40, customMetrics: 5, draftNote: 'Draft · PR #483 open', reset: 'draft',
+    type: 'local', devices: 0, metrics: 40, customMetrics: 5,
+    detail: 'drafted for you from an SNMP walk · changed by you', resettable: false,
   })
-  // Once reset they are not Customized, and with no device found there is nothing to list.
-  expect(ids(resetProfile(resetProfile(resetProfile(s, RUCKUS), LTE), 'poly-vvx'))).toEqual(ids(narrow))
+  // Once reset they are gone, and with no device found there is nothing to list. The interval is a
+  // setting of the profile's row and stays.
+  const reset = resetProfile(resetProfile(s, RUCKUS), LTE)
+  expect(ids(reset)).toEqual(ids(narrow))
+  expect(reset.polling.overrides).toEqual({ 'poly-vvx': { snmp: 120 } })
 })
 
-test('a merged draft with no device found is listed only while it is the customer\'s own', () => {
+test('a merged draft with no device found is listed only while it is a Local profile', () => {
   // The same scan of 10.10.0.0/16 alone: the Voltrix PDUs are found and the Northlink LTE routers not.
   const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const narrow = skipDiscovery(startDiscovery(setTargetsText(sample, '10.10.0.0/16')))
@@ -556,7 +547,8 @@ test('a merged draft with no device found is listed only while it is the custome
   expect(ids(merged(narrow, lte.id))).not.toContain(lte.id)
   const changed = merged(saveCustomizedProfile(narrow, lte.id, customizedOf(40, 5)), lte.id)
   expect(rowOf(changed, lte.id)).toMatchObject({
-    name: 'Northlink LTE-200', devices: 0, source: 'customized', draftNote: null, reset: 'standard',
+    name: 'Northlink LTE-200', type: 'local', devices: 0,
+    detail: 'drafted for you from an SNMP walk · changed by you',
   })
   expect(ids(resetProfile(changed, lte.id))).not.toContain(lte.id)
 })
@@ -587,32 +579,50 @@ test('works the rows out once for a state', () => {
   const next = setOverride(s, RUCKUS, 'snmp', 120)
   expect(profileRows(next)).not.toBe(rows)
   expect(profileRows(s)).toBe(rows)
-  expect(rowOf(s, RUCKUS).polling).toBe(60)
+  expect(rowOf(s, RUCKUS).snmp).toBe('Default')
 })
 
-test('resets a profile: its saved selection and its overrides go, the others stay', () => {
+test('resets a profile: its local copy goes, its overrides and the other profiles stay', () => {
   const base = discovered()
   const both = setOverride(saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120)
   const other = setOverride(saveCustomizedProfile(both, LTE, customizedOf(40, 5)), 'cisco-asa', 'snmp', 300)
-  const onlySelection = saveCustomizedProfile(base, RUCKUS, customizedOf(114, 4))
-  const onlyInterval = setOverride(base, RUCKUS, 'snmp', 30)
-  // What is kept: the profiles the customer changed, and the overrides they set.
   const kept = (now: NetworkAgentState) => ({
     customized: now.profiles.customized, overrides: now.polling.overrides,
   })
-  const nothing = { customized: {}, overrides: {} }
 
-  // Both go together, and so does either one of them when it is the only one.
-  expect(kept(resetProfile(both, RUCKUS))).toEqual(nothing)
-  expect(kept(resetProfile(onlySelection, RUCKUS))).toEqual(nothing)
-  expect(kept(resetProfile(onlyInterval, RUCKUS))).toEqual(nothing)
+  // Only the local copy goes. An interval is a setting of the profile's row and not a change to the
+  // profile, so the Standard row has the interval the Local row had.
+  expect(kept(resetProfile(both, RUCKUS))).toEqual({ customized: {}, overrides: { [RUCKUS]: { snmp: 120 } } })
+  expect(rowOf(resetProfile(both, RUCKUS), RUCKUS)).toEqual({ ...rowOf(base, RUCKUS), snmp: 'Every 2 min' })
+  // An interval alone is nothing to reset.
+  const onlyInterval = setOverride(base, RUCKUS, 'snmp', 30)
+  expect(resetProfile(onlyInterval, RUCKUS)).toBe(onlyInterval)
   // The profiles that are not reset keep what they had.
   expect(kept(resetProfile(other, RUCKUS))).toEqual({
-    customized: { [LTE]: customizedOf(40, 5) }, overrides: { 'cisco-asa': { snmp: 300 } },
+    customized: { [LTE]: customizedOf(40, 5) },
+    overrides: { [RUCKUS]: { snmp: 120 }, 'cisco-asa': { snmp: 300 } },
   })
-  expect(resetProfile(other, 'cisco-asa').polling.overrides).toEqual({ 'ruckus-icx': { snmp: 120 } })
+  expect(resetProfile(other, 'cisco-asa')).toBe(other)
   expect(other.profiles.customized[RUCKUS]).toBeDefined() // the state it was given is not changed
   expect(profilePolling(other, RUCKUS)).toEqual({ ping: 60, snmp: 120 })
+})
+
+test("excluded devices don't count", () => {
+  const base = discovered()
+
+  // The sample's rules exclude all 242 Axis cameras, so no device uses their profile and it is not listed.
+  expect(profileRows(base).some((row) => row.id === 'axis-q-series')).toBe(false)
+  // With the rules taken away the cameras are monitored again, and their profile is listed with them.
+  const open = withoutRules(base)
+  expect(rowOf(open, 'axis-q-series')).toMatchObject({
+    name: 'Axis network cameras', type: 'standard', devices: 242, metrics: 48,
+  })
+  expect(profileRows(open)).toHaveLength(32)
+  // Cameras the customer excludes are not counted either, and a profile with all its devices excluded
+  // is not listed.
+  const cameras = idsOf(open, 'axis-q-series')
+  expect(rowOf(excludeDevices(open, cameras.slice(0, 2)), 'axis-q-series').devices).toBe(240)
+  expect(profileRows(excludeDevices(open, cameras)).some((row) => row.id === 'axis-q-series')).toBe(false)
 })
 
 test('reset gives back the same state when there is nothing to reset', () => {

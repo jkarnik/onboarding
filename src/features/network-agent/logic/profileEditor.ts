@@ -127,16 +127,22 @@ export function startSelectionOf(oidData: OidData): SavedSelection {
   }
 }
 
-// What the editor page needs to open one profile. `name` is its title, which a draft ends with
-// "(draft)" until its pull request has merged. `dataFile` is the OID data file to fetch, `device`
-// is the device line of the editor (its name, and the detail after it: the sysObjectID of a draft
-// or the walk a standard profile is drawn from) and `selection` is the profile's Customized
-// selection, or null to start from the data's own: its picks and its applied base profiles. The
-// device also names its `sysObjectId` on its own, which the editor puts in the selection it saves: a
-// draft's OID, and "" for a standard profile, which is drawn from a walk and has none. `merged` is
-// whether the profile is a draft model whose pull request has merged. It is a standard profile from
-// then on, so it has the standard name and the page says it is opening a profile and not a draft,
-// while the data file and the device line stay the draft's.
+// What a Local profile made by customizing a standard one ends with: "Ruckus ICX switches (Acme)" is
+// the customer's profile that extends "Ruckus ICX switches" (Acme is the account the mocks are set
+// in). The Profiles table names the row with it, and so does the editor, which opens that Local
+// profile and not the standard one once the customer has saved a copy.
+export const LOCAL_SUFFIX = ' (Acme)'
+
+// What the editor page needs to open one profile. `name` is its title: a standard profile's own name,
+// or the Local name once the customer has a copy of it, and a draft's, which ends with "(draft)" until
+// its pull request has merged. `dataFile` is the OID data file to fetch, `device` is the device line
+// of the editor (its name, and the detail after it: the sysObjectID of a draft or the walk a standard
+// profile is drawn from) and `selection` is the profile's Customized selection, or null to start from
+// the data's own: its picks and its applied base profiles. The device also names its `sysObjectId` on
+// its own, which the editor puts in the selection it saves: a draft's OID, and "" for a standard
+// profile, which is drawn from a walk and has none. `merged` is whether the profile is a draft model
+// whose pull request has merged. From then on it has the standard name and the page says it is opening
+// a profile and not a draft, while the data file and the device line stay the draft's.
 export interface EditorTarget {
   profileId: string
   name: string
@@ -169,7 +175,7 @@ function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTar
   if (source === null) return null
   return {
     profileId,
-    name: profile.name,
+    name: customizedOf(s, profileId) === undefined ? profile.name : `${profile.name}${LOCAL_SUFFIX}`,
     dataFile: `${DATA_DIR}/${data}.json`,
     device: {
       name: `${profile.vendor} ${profile.model}`,
@@ -182,8 +188,9 @@ function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTar
 
 // A draft opens on its own data file, which is named for its model, and its device line gives the
 // sysObjectID every device of the model answers with. Once the model's pull request has merged (see
-// isMerged) the draft is a standard profile: it is named as the standard profile is, with no
-// "(draft)", and it still opens on the same data file and device line.
+// isMerged) the draft is named as the standard profile is, with no "(draft)" (an unchanged draft is a
+// standard profile from then on, and one the customer changed stays Local under that name), and it
+// still opens on the same data file and device line.
 function draftTarget(s: NetworkAgentState, profileId: string): Omit<EditorTarget, 'selection'> | null {
   const model = DRAFT_MODELS.find(({ id }) => id === profileId)
   if (model === undefined) return null
@@ -264,9 +271,10 @@ export function saveCustomizedProfile(
 }
 
 // Removes the customer's copy of a profile (its saved selection), so the profile starts again from
-// the data's own. Only the copy goes: an interval the customer set for the profile stays, and keeps
-// it Customized. To give the profile back as it ships, use resetProfile (profiles.ts), which clears
-// both. The state comes back as it is when the profile has no copy.
+// the data's own: the Local profile made from a standard one is gone, and its devices are on the
+// standard profile again. Only the copy goes. The intervals set for the profile are settings of its
+// row, not a part of the copy, so they stay (resetProfile in profiles.ts is the same reset, for the
+// screens). The state comes back as it is when the profile has no copy.
 export function resetToStandard(s: NetworkAgentState, profileId: string): NetworkAgentState {
   if (customizedOf(s, profileId) === undefined) return s
   const customized = Object.fromEntries(

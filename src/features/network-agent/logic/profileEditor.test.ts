@@ -11,8 +11,8 @@ import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
 import type { OidData } from './profileEditor'
 import {
-  backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine, resetToStandard,
-  saveCustomizedProfile, selectionCounts, startSelectionOf,
+  LOCAL_SUFFIX, backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine,
+  resetToStandard, saveCustomizedProfile, selectionCounts, startSelectionOf,
 } from './profileEditor'
 import { startSetup } from './setup'
 
@@ -89,6 +89,20 @@ test('reopens a Customized profile', () => {
   // Only that profile reopens from it: the draft on the same data file keeps its own start.
   expect(editorTargetFor(s, 'ruckus-icx-8200-48pf')?.selection).toBeNull()
   expect(editorTargetFor(s, 'northlink-lte-200')?.selection).toBeNull()
+})
+
+test("opens a customized standard profile as the customer's Local profile, under its Local name", () => {
+  const s = saveCustomizedProfile(discovered(), 'ruckus-icx', customizedOf())
+
+  // Until the customer has a copy of it, the editor opens the standard profile under its own name.
+  expect(LOCAL_SUFFIX).toBe(' (Acme)')
+  expect(editorTargetFor(discovered(), 'ruckus-icx')?.name).toBe('Ruckus ICX switches')
+  expect(editorTargetFor(s, 'ruckus-icx')?.name).toBe('Ruckus ICX switches (Acme)')
+  // The Local name is that of a copy of a standard profile. A draft keeps its own names.
+  const draft = saveCustomizedProfile(s, 'northlink-lte-200', customizedOf())
+  expect(editorTargetFor(draft, 'northlink-lte-200')?.name).toBe('Northlink LTE-200 (draft)')
+  // With the copy reset, the profile is the standard one again.
+  expect(editorTargetFor(resetToStandard(s, 'ruckus-icx'), 'ruckus-icx')?.name).toBe('Ruckus ICX switches')
 })
 
 test('opens each draft with its sysObjectID', () => {

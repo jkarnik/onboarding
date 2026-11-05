@@ -1,4 +1,4 @@
-import { DRAFT_MODELS } from '../data/profiles'
+import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { DiscoverySnapshot, ExclusionRule, NetworkAgentState, SavedVersion } from '../types'
@@ -9,7 +9,6 @@ import {
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
 import { sameValue } from './profileEditor'
-import { profileRows } from './profiles'
 import { countOf, parseTargets } from './targets'
 import { UPGRADE_VERSION } from './upgrade'
 
@@ -192,20 +191,28 @@ function excluded(s: NetworkAgentState): Item[] {
   })
 }
 
+// What a version calls a profile: its standard name, "Ruckus ICX switches", or, for the profile of a
+// draft model, the draft's name with "(draft)" until its pull request has merged and the model's name
+// from then on. The Profiles table names a Local profile otherwise ("Ruckus ICX switches (Acme)", and a
+// draft by its model's name), and the versions keep the words they have. It is undefined for an id that
+// is no profile's.
+function profileNameFor(s: NetworkAgentState, id: string): string | undefined {
+  const model = DRAFT_MODELS.find((m) => m.id === id)
+  if (model !== undefined) return isMerged(s.drafts[model.id]) ? standardNameOf(model.id) : model.draftName
+  return STANDARD_PROFILES.find((profile) => profile.id === id)?.name
+}
+
 // "Customized the Ruckus ICX profile": one version for each profile the customer saved from the
-// profile editor, in the order they were saved, under the profile's id. The profile is named as the
-// Profiles table names it, less the kind of device that ends the name. A polling interval set in that
-// table does not save a profile, and is no version of its own. A profile saved again with a change is
-// the same version again, and one that is reset later is a version of its own, "Reset the Ruckus ICX
-// profile".
+// profile editor, in the order they were saved, under the profile's id. The profile is named as
+// profileNameFor names it, less the kind of device that ends the name. A polling interval set in the
+// Profiles table does not save a profile, and is no version of its own. A profile saved again with a
+// change is the same version again, and one that is reset later is a version of its own, "Reset the
+// Ruckus ICX profile".
 function customized(s: NetworkAgentState): Item[] {
-  const saved = Object.keys(s.profiles.customized)
-  if (saved.length === 0) return []
-  const rows = new Map(profileRows(s).map((row) => [row.id, row]))
-  return saved.flatMap((id) => {
-    const row = rows.get(id)
-    if (row === undefined) return []
-    const profile = `the ${productLineOf(row.name)} profile`
+  return Object.keys(s.profiles.customized).flatMap((id) => {
+    const name = profileNameFor(s, id)
+    if (name === undefined) return []
+    const profile = `the ${productLineOf(name)} profile`
     return [{ key: id, what: `Customized ${profile}`, undo: `Reset ${profile}` }]
   })
 }

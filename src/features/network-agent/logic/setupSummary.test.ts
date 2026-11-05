@@ -12,12 +12,13 @@ import {
   fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { setOverride } from './polling'
+import { saveCustomizedProfile } from './profileEditor'
 import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'
 import { advance } from './simulation'
-import { idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
+import { customizedOf, idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
 
 // The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
 // sections says, on the presenter's sample, 9,870 devices in 12 collectors on three machines. The
@@ -314,25 +315,30 @@ test('before monitoring has started, What to monitor is step 2 as it is', () => 
   ])
 })
 
-// A rule for a range where nothing is found, so it removes no device. A standard profile polled at 120 s
-// instead of 60 s is the customer's own.
+// A rule for a range where nothing is found, so it removes no device. A standard profile the customer
+// saved a copy of is customized. One polled at 120 s instead of 60 s is not: an interval is a setting of
+// its row.
 const NO_DEVICES_RULE = ['range', '10.99.0.0/24'] as const
 
 // The sample comes with three exclusion rules. The two tests of the singular start from none, which
 // leaves all 10,214 devices found monitored.
 test('the devices line, as the plan words it: one rule, one customized profile', () => {
   const ruled = addExclusionRule(withoutRules(running()), ...NO_DEVICES_RULE)
-  expect(devicesLine(setOverride(ruled, 'ruckus-icx', 'snmp', 120))).toBe(
+  expect(devicesLine(saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(114, 4)))).toBe(
     '10,214 devices monitored · 1 exclusion rule · 1 customized profile · 0 flow interfaces dropped',
+  )
+  // An interval for a profile is no customization.
+  expect(devicesLine(setOverride(ruled, 'ruckus-icx', 'snmp', 120))).toBe(
+    '10,214 devices monitored · 1 exclusion rule · 0 customized profiles · 0 flow interfaces dropped',
   )
 })
 
 test('the devices line with one of each: the singular forms', () => {
   const base = withoutRules(running())
-  // One device left to monitor, one rule, one profile polled at its own interval, one interface dropped.
+  // One device left to monitor, one rule, one customized profile, one interface dropped.
   const alone = excludeDevices(base, idsOf(foundDevices(base)).slice(1))
   const s = setInterfaceKept(
-    setOverride(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', 'snmp', 120),
+    saveCustomizedProfile(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', customizedOf(114, 4)),
     flowDevices(base)[0].interfaces[0].id,
     false,
   )
@@ -345,10 +351,10 @@ test('the devices line with several of each', () => {
   const base = running()
   const [first, second] = flowDevices(base)
   const ruled = addExclusionRule(addExclusionRule(base, ...NO_DEVICES_RULE), 'hostname', 'no-such-host')
-  const once = setOverride(ruled, 'ruckus-icx', 'snmp', 120)
-  const polled = setOverride(once, 'cisco-catalyst-9300', 'snmp', 300)
+  const once = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(114, 4))
+  const twice = saveCustomizedProfile(once, 'cisco-catalyst-9300', customizedOf(100, 4))
   // One interface of one device, and all six of another.
-  const oneDropped = setInterfaceKept(polled, first.interfaces[0].id, false)
+  const oneDropped = setInterfaceKept(twice, first.interfaces[0].id, false)
   const s = setDeviceKept(oneDropped, second.deviceId, false)
   expect(devicesLine(s)).toBe(
     '9,870 devices monitored · 5 exclusion rules · 2 customized profiles · 7 flow interfaces dropped',

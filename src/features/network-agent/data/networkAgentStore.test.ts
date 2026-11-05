@@ -1752,8 +1752,7 @@ test('a merge survives a reload', () => {
   expect(device).toBeDefined()
   expect(device && profileNameOf(device, reloaded.drafts)).toBe('RUCKUS ICX 8200-48PF')
   expect(profileRows(reloaded).find((row) => row.id === RUCKUS_DRAFT)).toMatchObject({
-    name: 'RUCKUS ICX 8200-48PF', source: 'standard', sourceText: 'Standard', draftPr: null,
-    action: 'customize',
+    name: 'RUCKUS ICX 8200-48PF', type: 'standard', detail: null, action: 'customize',
   })
 })
 

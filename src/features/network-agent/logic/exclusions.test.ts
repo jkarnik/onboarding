@@ -470,7 +470,7 @@ test('without the rules every device found is monitored', () => {
   expect(collectorPlan(taken)).toMatchObject({ devices: 10214 })
   // The cameras are monitored, so their profile is in the Profiles table.
   const cameras = profileRows(taken).find(({ name }) => name === 'Axis network cameras')
-  expect(cameras).toMatchObject({ id: 'axis-q-series', devices: 242, model: 'Q3536-LVE', metrics: 48 })
+  expect(cameras).toMatchObject({ id: 'axis-q-series', type: 'standard', devices: 242, metrics: 48 })
   expect(profileRows(taken)).toHaveLength(32)
   // With the rules the table is without it.
   expect(profileRows(discovered()).some(({ id }) => id === 'axis-q-series')).toBe(false)

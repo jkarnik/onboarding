@@ -382,7 +382,8 @@ test.each([
   // A name that does not end with a kind of device is named whole.
   ['eaton-9px', 'Customized the Eaton 9PX UPS profile'],
   ['cisco-ip-phone-8800', 'Customized the Cisco IP Phone 8800 series profile'],
-  // A draft is named as the Profiles table names it: with "(draft)" until its pull request merges.
+  // A draft is named with "(draft)" until its pull request merges, though the Profiles table names its
+  // Local profile by its model alone.
   ['northlink-lte-200', 'Customized the Northlink LTE-200 (draft) profile'],
 ])('customizing %s reads "%s"', (id, said) => {
   const saved = saveCustomizedProfile(discovered(), id, customizedOf(100, 2))

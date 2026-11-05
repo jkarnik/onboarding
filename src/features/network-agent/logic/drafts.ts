@@ -98,12 +98,15 @@ export function advanceDrafts(s: NetworkAgentState): NetworkAgentState {
 // and cannot import this file, and is exported from here for the rest of the code that reads a draft.
 export { isMerged }
 
-// The pull request of a model's draft merges, and the draft is a standard profile from then on
-// (simulated by the Demo menu). Its pull request is open only once the model is monitoring, so a model
-// at any earlier stage has none to merge, and one that has merged has no pull request left to merge:
-// the state comes back as it is in both cases. Everything else about the model is kept. What the
-// current scan found is not asked here: the Demo menu chooses the model with `nextMergeable`, which
-// leaves alone a model the current scan has not found, as that model has no card on step 5.
+// The pull request of a model's draft merges (simulated by the Demo menu). A draft the customer did not
+// change is a standard profile from then on, its devices on it and its Local copy gone; there is
+// nothing to remove from the save for that, as an unchanged draft has no saved copy of the customer's.
+// One they changed keeps its copy, and stays a Local profile in use (the rows in profiles.ts say which).
+// Its pull request is open only once the model is monitoring, so a model at any earlier stage has none
+// to merge, and one that has merged has no pull request left to merge: the state comes back as it is in
+// both cases. Everything else about the model is kept. What the current scan found is not asked here:
+// the Demo menu chooses the model with `nextMergeable`, which leaves alone a model the current scan has
+// not found, as that model has no card on step 5.
 export function mergeDraftPr(s: NetworkAgentState, modelId: DraftModelId): NetworkAgentState {
   const progress = s.drafts[modelId]
   if (progress.stage !== 'monitoring' || isMerged(progress)) return s

@@ -271,7 +271,7 @@ test('the Profiles tab lists the profiles', async () => {
   expect(within(body).getAllByRole('row')).toHaveLength(31)
   // The Ruckus ICX switches row, as the Profiles tab has it: its metrics, its interval, its way in.
   const row = within(table).getByText('Ruckus ICX switches').closest('tr') as HTMLElement
-  expect(within(row).getAllByRole('cell')[2]).toHaveTextContent(/^110$/)
+  expect(within(row).getAllByRole('cell')[3]).toHaveTextContent(/^110$/)
   expect(within(row).getByRole('combobox', { name: 'Polling interval for Ruckus ICX switches' }))
     .toHaveValue('60')
   expect(within(row).getByRole('button', { name: 'Customize' })).toBeInTheDocument()
@@ -303,10 +303,12 @@ test('back from the editor reopens Profiles with the notice', async () => {
   expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
   const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
   expect(within(panel).getByRole('status')).toHaveTextContent('Saved to your account')
-  // The profile is the customer's own now: the editor's counts and the Source say so.
-  const row = within(panel).getByText('Ruckus ICX switches').closest('tr') as HTMLElement
+  // The profile is the customer's own now: a Local profile with the editor's counts, and the standard
+  // profile it extends is greyed below it.
+  const row = within(panel).getByText('Ruckus ICX switches (Acme)').closest('tr') as HTMLElement
   expect(row).toHaveTextContent('2 · 1 custom')
-  expect(row).toHaveTextContent('Customized · your account')
+  expect(row).toHaveTextContent('extends Ruckus ICX switches · +1 metric')
+  expect(within(panel).getByText('customized as Ruckus ICX switches (Acme)')).toBeInTheDocument()
 })
 
 test("shows the Flow tab's devices", async () => {
