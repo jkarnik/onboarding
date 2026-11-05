@@ -20,8 +20,12 @@ const headerStyle: CSSProperties = {
 // Counts line up on their right edge.
 const numberStyle: CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
 
-// A site entity ID is an identifier, not a name, so it is set apart in a monospace face.
-const entityIdStyle: CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
+// A site entity ID is an identifier, not a name, so it is set apart in a monospace face and is never
+// split across two lines. It has no spaces, but a browser may break a line after its hyphen, into
+// "site-" and "str214".
+const entityIdStyle: CSSProperties = {
+  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', whiteSpace: 'nowrap',
+}
 
 // A site with no name to show says so in amber: it is the one kind of row that asks something of the
 // customer.
@@ -38,8 +42,9 @@ const suggestedStyle: CSSProperties = {
 const editorStyle: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8 }
 
 // TextField leaves 12px under its box. The negative margin takes them back, so the buttons line up
-// with the box.
-const boxStyle: CSSProperties = { flex: '1 1 180px', minWidth: 160, marginBottom: -12 }
+// with the box. The box may shrink to 120px, so an open editor does not widen the Site column and push
+// the table past its list in a narrow window.
+const boxStyle: CSSProperties = { flex: '1 1 180px', minWidth: 120, marginBottom: -12 }
 
 // The site's name. A site with nothing to be named from shows its entity ID in place of a name.
 function NameCell({ row }: { row: SiteRow }) {
@@ -124,7 +129,7 @@ function SiteTableRow({ row }: { row: SiteRow }) {
   return (
     <tr>
       {/* A name of several words may wrap at its spaces and take two lines in a narrow window, so the
-          table fits beside the notes rail. An entity ID has no spaces to wrap at. */}
+          table fits beside the notes rail. An entity ID is held to one line by entityIdStyle. */}
       <td style={cellStyle}>
         {renaming ? (
           <NameEditor

@@ -103,6 +103,17 @@ test('a site name may wrap at its spaces', () => {
   expect(cell).not.toHaveStyle({ whiteSpace: 'nowrap' })
 })
 
+// An entity ID has no spaces, but a browser may break a line after its hyphen, so in a narrow column
+// `site-str214` would split into "site-" and "str214". The ID keeps to one line, while the names of
+// several words around it may wrap.
+test('an entity ID stays on one line', () => {
+  finishRun()
+  render(<MiniPage />)
+
+  expect(sitesList().getByText(FIRST_ID)).toHaveStyle({ whiteSpace: 'nowrap' })
+  expect(sitesList().getByText(SECOND_ID)).toHaveStyle({ whiteSpace: 'nowrap' })
+})
+
 test('renames a site and keeps it after another run', async () => {
   const user = userEvent.setup()
   finishRun()
