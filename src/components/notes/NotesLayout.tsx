@@ -52,11 +52,20 @@ function inPageOrder(all: readonly Pinned[]): Pinned[] {
 // goes under its own element instead.
 const WIDE_FROM = 900
 
+// A layout that has gone narrow comes back to wide only from this width, 24px higher. The rail can
+// change how tall the page is and so whether it needs a scrollbar, and a scrollbar that takes room
+// narrows the row by its own width (15 to 17px). A page whose height falls between its height with
+// the rail and without it would cross 900px at every frame: wide, so a scrollbar, so narrow, so no
+// scrollbar, so wide again. With 24px between going and coming back, the scrollbar that the rail
+// brings can't take the row across again.
+const WIDE_AGAIN = WIDE_FROM + 24
+
 // A width of 0 means there is nothing to measure: the layout isn't laid out yet, or this is jsdom,
 // which does no layout and so reports 0 for every element. That counts as wide, so that the first
-// render, and a test, see the rail. Only a width that has been measured can be narrow.
-function isNarrow(width: number): boolean {
-  return width > 0 && width < WIDE_FROM
+// render, and a test, see the rail. Only a width that has been measured can be narrow. `was` is
+// whether the layout was narrow until now, which decides where the line is between narrow and wide.
+function isNarrow(width: number, was: boolean): boolean {
+  return width > 0 && width < (was ? WIDE_AGAIN : WIDE_FROM)
 }
 
 // The row holds the content and, beside it, the rail, 20px apart. `width: 100%` makes the row as
@@ -124,11 +133,12 @@ function placeCards(
   return { tops, bottom: Math.max(0, ...tops.map((top, i) => top + items[i].height)) }
 }
 
-// The notes of the page in a column beside it, named "Notes" but not a landmark: each card is an
-// `aside` already, and a landmark inside a landmark fails an accessibility check. The cards are in
-// the order of their numbers, each the same `NoteCard` that `Noted` would show under its element,
-// and each is put level with its element: at the element's top, or just under the card above when
-// they would overlap (`placeNotes` works that out).
+// The notes of the page in a column beside it: a group named "Notes". The role is what lets the name
+// be read (a plain box with only an `aria-label` has none), and a group is not a landmark, so the
+// rail is not listed among the regions of the page. The cards are in the order of their numbers,
+// each the same `NoteCard` that `Noted` would show under its element, and each is put level with
+// its element: at the element's top, or just under the card above when they would overlap
+// (`placeNotes` works that out).
 //
 // The cards are measured in a layout effect, so they are in place before the page is painted. They
 // are measured again when the notes change (the effect runs anew, as the cards are other cards) and
@@ -139,8 +149,11 @@ function placeCards(
 // narrower) and the window. The effect's dependencies are the notes and the column, not what it
 // puts in the state, so its own update does not run it again, and the state is only set to a place
 // it does not have yet, so a measurement that finds nothing changed renders nothing. Placing the
-// cards moves no element and resizes nothing that is watched: the rail's height sets the row's, and
-// the column does not follow the row.
+// cards moves no element, but it can resize what is watched: the rail's height can make the page
+// tall enough to need a scrollbar, and a scrollbar that takes room narrows the row and, with it, the
+// column and the rail. The measuring that follows places the cards for the narrower rail once and
+// settles. What it could set off is the layout crossing 900px at every frame, wide with the
+// scrollbar and narrow without it, and `WIDE_AGAIN` is what stops that.
 //
 // A pure move, with no size change anywhere that is watched, is still caught only on the next
 // resize or the next time a note comes or goes. For example, a taller sibling inside the column
@@ -176,7 +189,7 @@ function NotesRail({ notes, column }: {
   }, [notes, column])
 
   return (
-    <div ref={rail} aria-label="Notes" style={{ ...RAIL, minHeight: placed.bottom }}>
+    <div ref={rail} role="group" aria-label="Notes" style={{ ...RAIL, minHeight: placed.bottom }}>
       {notes.map((p, i) => (
         <div key={p.id} style={{ ...SLOT, top: placed.tops[i] ?? 0 }}>
           <NoteCard note={p.note} number={i + 1} />
@@ -193,10 +206,10 @@ function NotesRail({ notes, column }: {
 //
 // The page goes in a row: the content in a column and, beside it, the rail, which holds the notes'
 // cards, each level with its element, while the elements keep only their pins. The rail is there
-// when notes are on and the layout is at least 900px wide. Without it the content is alone in the
-// row and has the whole width, and a narrow layout with notes on shows each note under its element
-// instead. The row and the content's column are the same in every case, so the content is never
-// mounted anew when the rail comes or goes.
+// when notes are on and the layout is at least 900px wide (924px, once it has gone narrower).
+// Without it the content is alone in the row and has the whole width, and a narrow layout with
+// notes on shows each note under its element instead. The row and the content's column are the same
+// in every case, so the content is never mounted anew when the rail comes or goes.
 export function NotesLayout({ children }: { children: ReactNode }) {
   const on = useNotesOn()
   const [pinned, setPinned] = useState<readonly Pinned[]>([])
@@ -214,14 +227,18 @@ export function NotesLayout({ children }: { children: ReactNode }) {
 
   // Measured when the layout goes on the page and again whenever it is resized, where the browser
   // has a ResizeObserver (jsdom has none: a test sets the width before it renders). Each time the
-  // state is set to what the width says, and setting it to what it already is changes nothing, so
-  // only a resize across 900px renders again. Its dependency list is empty, so it runs once, when
-  // the layout is mounted, and the observer does the rest: no render runs it anew. It measures with
-  // notes off too, so the mode is known when they come on.
+  // state is set to what the width says given what it was, and setting it to what it already is
+  // changes nothing, so only a resize across the line renders again: 900px going narrower, 924px
+  // going wider (see `WIDE_AGAIN`). Its dependency list is empty, so it runs once, when the layout
+  // is mounted, and the observer does the rest: no render runs it anew. It measures with notes off
+  // too, so the mode is known when they come on.
   useLayoutEffect(() => {
     const el = row.current
     if (!el) return undefined
-    const measure = () => setNarrow(isNarrow(el.getBoundingClientRect().width))
+    const measure = () => {
+      const { width } = el.getBoundingClientRect()
+      setNarrow((was) => isNarrow(width, was))
+    }
     measure()
     if (typeof ResizeObserver === 'undefined') return undefined
     const watcher = new ResizeObserver(measure)

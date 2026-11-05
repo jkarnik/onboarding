@@ -1,14 +1,15 @@
 import { expect, test } from 'vitest'
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import { initialNmState } from '../data/networkManagementStore'
+import { normalizeNm } from '../data/normalize'
 import { SOURCES } from '../data/sampleData'
 import type { NetworkManagementState } from '../types'
-import { DEFAULT_NAMING_PATTERN, DEFAULT_NAMING_RULE, siteDevices } from './siteNaming'
-import type { NamingRule } from './siteNaming'
+import { siteDevices } from './siteNaming'
 import {
   TOPOLOGY_RUN_TICKS, TOPOLOGY_SOURCES_LABEL, advanceTopology, renameSite, runTopologyNow,
-  setNamingRule, sitesView,
+  sitesSummary, sitesView,
 } from './topology'
+import type { SiteRow } from './topology'
 
 type State = NetworkManagementState
 
@@ -24,8 +25,6 @@ const tick = (s: State, times: number): State => {
 // A whole run: start the job, then tick it to the end.
 const run = (s: State): State => tick(runTopologyNow(s), TOPOLOGY_RUN_TICKS)
 const row = (s: State, id: string) => sitesView(s).find((r) => r.id === id)
-
-const firstTwoParts: NamingRule = { mode: 'parts', from: 1, to: 2, separator: '-' }
 
 test('a run takes four ticks', () => {
   expect(TOPOLOGY_RUN_TICKS).toBe(4)
@@ -81,21 +80,33 @@ test('running twice keeps renames and 123 sites', () => {
   expect(rows.find((r) => r.id === HQ_ID)).toMatchObject({ name: 'New York HQ', nameSource: 'you' })
 })
 
-test('lists the sites that need a name first, then every other site in list order', () => {
+test('entity-ID sites are listed first, the rest in sample order', () => {
   const rows = sitesView(run(initialNmState()))
 
-  // The two stores with factory-style hostnames are the last two sites in the shared list.
-  const needName = ['site-str214', 'site-str215']
-  expect(rows.slice(0, 2).map((r) => ({ id: r.id, name: r.name }))).toEqual([
-    { id: 'site-str214', name: null },
-    { id: 'site-str215', name: null },
+  // The two stores with no tags are the last two sites in the shared list.
+  const entityIds = ['site-str214', 'site-str215']
+  expect(rows.slice(0, 2).map((r) => ({ id: r.id, name: r.name, nameSource: r.nameSource }))).toEqual([
+    { id: 'site-str214', name: 'site-str214', nameSource: 'entity-id' },
+    { id: 'site-str215', name: 'site-str215', nameSource: 'entity-id' },
   ])
-  expect(rows.slice(2).every((r) => r.name !== null)).toBe(true)
+  expect(rows.slice(2).every((r) => r.nameSource !== 'entity-id')).toBe(true)
   expect(rows.slice(2, 5).map((r) => r.id)).toEqual([HQ_ID, DC_ID, 'site-dc02']) // then list order
   expect(rows.map((r) => r.id)).toEqual([
-    ...needName,
-    ...ACME_SITES.map((site) => site.id).filter((id) => !needName.includes(id)),
+    ...entityIds,
+    ...ACME_SITES.map((site) => site.id).filter((id) => !entityIds.includes(id)),
   ])
+})
+
+test('the entity-ID sites stay first after another run and after a reload', () => {
+  const done = renameSite(run(initialNmState()), 'site-str233', 'Atlanta flagship')
+  const ids = (s: State) => sitesView(s).map((r) => r.id)
+
+  expect(ids(run(done))).toEqual(ids(done))
+
+  // A saved state comes back through the normalizer, as the store loads it.
+  const reloaded = normalizeNm(JSON.parse(JSON.stringify(done)), initialNmState())
+  expect(sitesView(reloaded)).toEqual(sitesView(done))
+  expect(ids(reloaded).slice(0, 2)).toEqual(['site-str214', 'site-str215'])
 })
 
 test('a site that gets a name drops back to its place in the list, and clearing it brings it up', () => {
@@ -106,11 +117,11 @@ test('a site that gets a name drops back to its place in the list, and clearing 
   expect(ids(named).slice(0, 3)).toEqual(['site-str215', HQ_ID, DC_ID])
   expect(ids(named).slice(-1)).toEqual(['site-str214']) // the second to last of the list, last of the rest
 
-  // Both named: nothing needs a name, so the list is the sample list.
+  // Both named: no site shows its entity ID, so the list is the sample list.
   const bothNamed = renameSite(named, 'site-str215', 'Lab store')
   expect(ids(bothNamed)).toEqual(ACME_SITES.map((site) => site.id))
 
-  // A blank rename takes the name away, so the site needs one again and moves back to the top.
+  // A blank rename takes the name away, so the site shows its entity ID again and moves back to the top.
   const cleared = renameSite(bothNamed, 'site-str214', '  ')
   expect(ids(cleared)).toEqual([
     'site-str214',
@@ -120,13 +131,14 @@ test('a site that gets a name drops back to its place in the list, and clearing 
 
 test('a blank rename clears it', () => {
   const done = run(initialNmState())
-  const renamed = renameSite(done, HQ_ID, '  New York HQ  ')
-  expect(renamed.renames).toEqual({ [HQ_ID]: 'New York HQ' }) // trimmed
-  expect(row(renamed, HQ_ID)).toMatchObject({ name: 'New York HQ', nameSource: 'you' })
+  const renamed = renameSite(done, HQ_ID, '  NYC headquarters  ')
+  expect(renamed.renames).toEqual({ [HQ_ID]: 'NYC headquarters' }) // trimmed
+  expect(row(renamed, HQ_ID)).toMatchObject({ name: 'NYC headquarters', nameSource: 'you' })
 
+  // The site goes back to the name in its SD-WAN tags.
   const cleared = renameSite(renamed, HQ_ID, '   ')
   expect(Object.keys(cleared.renames)).toEqual([]) // the key is gone, not set to ''
-  expect(row(cleared, HQ_ID)).toMatchObject({ name: 'NY-NYC-HQ01', nameSource: 'rule' })
+  expect(row(cleared, HQ_ID)).toMatchObject({ name: 'New York HQ', nameSource: 'tag' })
 })
 
 test('a rename that changes nothing returns the same state', () => {
@@ -137,31 +149,38 @@ test('a rename that changes nothing returns the same state', () => {
   expect(renameSite(renamed, HQ_ID, 'NYC headquarters')).not.toBe(renamed)
 })
 
-test('the default rule names 121 sites and leaves 2 unnamed', () => {
+test('118 sites are named from their tags, 3 suggested, 2 show their entity ID', () => {
   const rows = sitesView(run(initialNmState()))
-  expect(rows.filter((r) => r.nameSource === 'rule')).toHaveLength(121)
+  const named = (nameSource: SiteRow['nameSource']) => rows.filter((r) => r.nameSource === nameSource)
 
-  const unnamed = rows.filter((r) => r.name === null)
-  expect(unnamed).toHaveLength(2)
-  expect(unnamed.every((r) => r.nameSource === null)).toBe(true)
-  const hostnames = unnamed.map((r) => ACME_SITES.find((site) => site.id === r.id)?.hostnameExample)
-  expect(hostnames).toEqual(['kiosk7', 'lab_switch_02'])
+  expect(named('tag')).toHaveLength(118)
+  expect(named('suggested').map((r) => r.name).sort()).toEqual([
+    'Atlanta Store 233', 'Chicago Store 150', 'Seattle Store 420',
+  ])
+  expect(named('entity-id').map((r) => r.id)).toEqual(['site-str214', 'site-str215'])
+  expect(named('you')).toHaveLength(0) // nobody has renamed a site yet
+  // Every row says where its name came from.
+  expect(rows.every((r) => r.name !== '' && r.namedFrom !== '')).toBe(true)
 })
 
-test('naming a site that needed a name', () => {
+test('naming a site that shows its entity ID', () => {
   const done = run(initialNmState())
-  const [needsName] = sitesView(done).filter((r) => r.name === null)
+  const [first] = sitesView(done)
+  expect(first.nameSource).toBe('entity-id')
 
-  const named = renameSite(done, needsName.id, 'Kiosk store, Philadelphia')
-  expect(row(named, needsName.id)).toMatchObject({ name: 'Kiosk store, Philadelphia', nameSource: 'you' })
-  expect(sitesView(named).filter((r) => r.name === null)).toHaveLength(1)
+  const named = renameSite(done, first.id, 'Kiosk store, Philadelphia')
+  expect(row(named, first.id)).toMatchObject({
+    name: 'Kiosk store, Philadelphia', nameSource: 'you', namedFrom: 'Renamed by you',
+  })
+  expect(sitesView(named).filter((r) => r.nameSource === 'entity-id')).toHaveLength(1)
 })
 
 test('HQ lists Network Agent · Cisco Meraki', () => {
   expect(row(run(initialNmState()), HQ_ID)).toEqual({
     id: HQ_ID,
-    name: 'NY-NYC-HQ01',
-    nameSource: 'rule',
+    name: 'New York HQ',
+    nameSource: 'tag',
+    namedFrom: 'SD-WAN tag site_name',
     devices: 652, // 640 Network Agent + 12 Cisco Meraki
     sources: 'Network Agent · Cisco Meraki',
     lastUpdated: 'Just now',
@@ -193,34 +212,54 @@ test('a site has the devices from every source', () => {
   expect(siteDevices(site('site-str420'))).toBe(site('site-str420').naDevices + 3) // Mist
   expect(siteDevices(site('site-str318'))).toBe(site('site-str318').naDevices + 4) // Meraki
 
-  // The view lists the sites that need a name first, so the counts are matched to sites by id.
+  // The view lists the sites showing their entity ID first, so the counts are matched to sites by id.
   const devices = new Map(sitesView(run(initialNmState())).map((r) => [r.id, r.devices]))
   expect(devices.size).toBe(123)
   expect(ACME_SITES.map((s) => devices.get(s.id))).toEqual(ACME_SITES.map(siteDevices))
 })
 
-test('setNamingRule renames the sites that have no rename of their own', () => {
-  const done = renameSite(run(initialNmState()), HQ_ID, 'New York HQ')
+test('the summary counts what applies now', () => {
+  const done = run(initialNmState())
+  const summary = (s: State) => sitesSummary(sitesView(s))
+  const fresh = '123 sites · 118 named from SD-WAN tags · 3 suggested · 2 showing their entity ID'
+  expect(summary(done)).toBe(fresh)
 
-  const shorter = setNamingRule(done, firstTwoParts)
-  expect(shorter.naming).toEqual(firstTwoParts)
-  expect(row(shorter, DC_ID)).toMatchObject({ name: 'TX-DAL', nameSource: 'rule' })
-  expect(row(shorter, HQ_ID)).toMatchObject({ name: 'New York HQ', nameSource: 'you' })
-  expect(sitesView(shorter).filter((r) => r.name === null)).toHaveLength(2)
+  // A renamed site leaves its group, and the line ends with how many were renamed.
+  const renamed = renameSite(done, 'site-str233', 'Atlanta flagship')
+  expect(summary(renamed)).toBe(
+    '123 sites · 118 named from SD-WAN tags · 2 suggested · 2 showing their entity ID · 1 renamed by you',
+  )
 
-  const pattern = setNamingRule(done, { mode: 'regex', pattern: DEFAULT_NAMING_PATTERN })
-  expect(row(pattern, DC_ID)).toMatchObject({ name: 'TX-DAL-DC01', nameSource: 'rule' })
-  expect(sitesView(pattern).filter((r) => r.nameSource === 'rule')).toHaveLength(120) // 121, less HQ
+  // Clearing the rename brings the suggestion back, and the counts with it.
+  const cleared = renameSite(renamed, 'site-str233', '')
+  expect(row(cleared, 'site-str233')).toMatchObject({
+    name: 'Atlanta Store 233', nameSource: 'suggested', namedFrom: 'SD-WAN tags city=ATL store=233',
+  })
+  expect(summary(cleared)).toBe(fresh)
 })
 
-test('setNamingRule with the rule already saved returns the same state', () => {
+test('the summary leaves out a group that has no site', () => {
   const done = run(initialNmState())
-  expect(setNamingRule(done, { ...DEFAULT_NAMING_RULE })).toBe(done)
 
-  const shorter = setNamingRule(done, firstTwoParts)
-  expect(shorter).not.toBe(done)
-  expect(setNamingRule(shorter, { ...firstTwoParts })).toBe(shorter)
-  expect(setNamingRule(shorter, { mode: 'regex', pattern: DEFAULT_NAMING_PATTERN })).not.toBe(shorter)
+  // Naming both sites that show their entity ID empties that group.
+  const named = renameSite(renameSite(done, 'site-str214', 'Kiosk store'), 'site-str215', 'Lab store')
+  expect(sitesSummary(sitesView(named))).toBe(
+    '123 sites · 118 named from SD-WAN tags · 3 suggested · 2 renamed by you',
+  )
+  expect(sitesSummary([])).toBe('0 sites')
+})
+
+test('the summary reads right for one site of a kind', () => {
+  const rows = sitesView(renameSite(run(initialNmState()), HQ_ID, 'Head office'))
+  const one = (nameSource: SiteRow['nameSource']) => rows.find((r) => r.nameSource === nameSource)!
+
+  expect(sitesSummary([one('tag'), one('suggested'), one('entity-id')])).toBe(
+    '3 sites · 1 named from SD-WAN tags · 1 suggested · 1 showing its entity ID',
+  )
+  expect(sitesSummary([one('tag'), one('suggested'), one('entity-id'), one('you')])).toBe(
+    '4 sites · 1 named from SD-WAN tags · 1 suggested · 1 showing its entity ID · 1 renamed by you',
+  )
+  expect(sitesSummary([one('entity-id')])).toBe('1 site · 1 showing its entity ID')
 })
 
 test('the reducers and the view leave the state they are given alone', () => {
@@ -231,7 +270,6 @@ test('the reducers and the view leave the state they are given alone', () => {
   const one = renameSite(done, HQ_ID, 'New York HQ')
   const two = renameSite(one, DC_ID, 'Dallas DC')
   renameSite(two, HQ_ID, '')
-  setNamingRule(done, firstTwoParts)
   runTopologyNow(done)
   advanceTopology(done)
   sitesView(two)

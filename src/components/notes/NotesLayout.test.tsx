@@ -46,21 +46,26 @@ function boxOf(text: string): HTMLElement {
   return screen.getByText(text).parentElement!
 }
 
-// The rail, found by its label. It is a plain box and not a landmark, because each card in it is
-// already an aside.
+// The rail, found by its role and name. It is a group called "Notes" and not a landmark: a
+// landmark would be listed among the regions of the page, and a plain box could not carry a name.
 function getRail(): HTMLElement {
-  return screen.getByLabelText('Notes')
+  return screen.getByRole('group', { name: 'Notes' })
+}
+
+// The rail if there is one, and null if not.
+function queryRail(): HTMLElement | null {
+  return screen.queryByRole('group', { name: 'Notes' })
 }
 
 // The names of the cards in the rail, top to bottom.
 function cardNames(rail: HTMLElement): Array<string | null> {
-  return within(rail).getAllByRole('complementary').map((card) => card.getAttribute('aria-label'))
+  return within(rail).getAllByRole('note').map((card) => card.getAttribute('aria-label'))
 }
 
 // The box that holds a card in the rail. It is what is measured and what is moved, and the card is
 // inside it.
 function slotOf(card: string): HTMLElement {
-  return screen.getByRole('complementary', { name: card }).parentElement!
+  return screen.getByRole('note', { name: card }).parentElement!
 }
 
 // What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
@@ -109,8 +114,8 @@ function rectAt(top: number, height?: number): DOMRect {
 // noted blocks and `heights` the heights of their two cards, in number order (a height of
 // `undefined` is a card that was not measured); `column` is the top of the content column, and
 // every other element measures 0. A part is known by what it holds, as the page is built: a block's
-// box holds its content (a <p>), a card's slot holds the card (an <aside>) and the column holds the
-// boxes.
+// box holds its content (a <p>), a card's slot holds the card (`role="note"`) and the column holds
+// the boxes.
 interface Layout {
   column?: number
   tops: number[]
@@ -125,7 +130,7 @@ function layOut(start: Layout): (next: Layout) => void {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const inside = this.firstElementChild
     if (inside?.tagName === 'P') return rectAt(now.tops[nth(this)])
-    if (inside?.tagName === 'ASIDE') return rectAt(0, now.heights[nth(this)])
+    if (inside?.getAttribute('role') === 'note') return rectAt(0, now.heights[nth(this)])
     if (inside?.firstElementChild?.tagName === 'P') return rectAt(now.column ?? 0)
     return rectAt(0)
   })
@@ -140,31 +145,31 @@ test('numbers the pins in page order and shows each note', () => {
   // the narrow test below has them in the blocks' boxes.
   expect(within(boxOf('First block')).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   expect(within(boxOf('Second block')).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
-  expect(screen.getByRole('complementary', { name: 'Note 1: First' })).toBeInTheDocument()
-  expect(screen.getByRole('complementary', { name: 'Note 2: Second' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 1: First' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 2: Second' })).toBeInTheDocument()
 })
 
 test('a hidden element gives its number to the next', () => {
   const { rerender } = render(<Page />)
-  expect(screen.getByRole('complementary', { name: 'Note 2: Second' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 2: Second' })).toBeInTheDocument()
 
   // Without the first block the second is the first note on the page, and number 2 is not used.
   rerender(<Page first={false} />)
   expect(screen.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
-  expect(screen.getByRole('complementary', { name: 'Note 1: Second' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 1: Second' })).toBeInTheDocument()
   expect(screen.queryByRole('img', { name: 'Note 2' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('complementary', { name: /^Note 2/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('note', { name: /^Note 2/ })).not.toBeInTheDocument()
 })
 
 test('a block that shows up above the others takes number 1', () => {
   // Only the second block to begin with, so it is Note 1.
   const { rerender } = render(<Page first={false} />)
-  expect(screen.getByRole('complementary', { name: 'Note 1: Second' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 1: Second' })).toBeInTheDocument()
 
   // The first block joins after the second, but it sits above it, so the page's order decides.
   rerender(<Page />)
-  expect(screen.getByRole('complementary', { name: 'Note 1: First' })).toBeInTheDocument()
-  expect(screen.getByRole('complementary', { name: 'Note 2: Second' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 1: First' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 2: Second' })).toBeInTheDocument()
 })
 
 test('notes off shows the content alone', () => {
@@ -174,7 +179,7 @@ test('notes off shows the content alone', () => {
   expect(screen.getByText('First block')).toBeInTheDocument()
   expect(screen.getByText('Second block')).toBeInTheDocument()
   expect(screen.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
   // Nothing named is left in the page, and the box round each block takes no room. jsdom does no
   // layout, so that is read from the box's style: `contents` leaves the block as if it stood alone.
   expect(container.querySelector('[aria-label]')).toBeNull()
@@ -186,7 +191,7 @@ test('outside a layout the note shows under its element', () => {
 
   // With no layout to count it, a note is number 1. Its card follows the content in the page.
   expect(screen.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
-  const card = screen.getByRole('complementary', { name: 'Note 1: First' })
+  const card = screen.getByRole('note', { name: 'Note 1: First' })
   const follows = screen.getByText('Alone').compareDocumentPosition(card)
   expect(follows & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
@@ -196,11 +201,11 @@ test('the switch hides and shows the notes in place', async () => {
   render(<><NotesSwitch /><Page /></>)
   const first = within(boxOf('First block'))
   // The two cards, in the rail.
-  expect(screen.getAllByRole('complementary')).toHaveLength(2)
+  expect(screen.getAllByRole('note')).toHaveLength(2)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
-  expect(screen.queryAllByRole('complementary')).toHaveLength(0)
-  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(screen.queryAllByRole('note')).toHaveLength(0)
+  expect(queryRail()).not.toBeInTheDocument()
   expect(screen.queryAllByRole('img')).toHaveLength(0)
   expect(screen.getByText('First block')).toBeInTheDocument()
 
@@ -249,7 +254,7 @@ test('an inline element has its pin just after it, with its card under the row',
   const row = copy.parentElement!
   const pin = screen.getByRole('img', { name: 'Note 1' })
   expect(copy.nextElementSibling).toBe(pin)
-  const card = within(row).getByRole('complementary', { name: 'Note 1: First' })
+  const card = within(row).getByRole('note', { name: 'Note 1: First' })
   expect(pin.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   // jsdom does no layout, so "under the row" is read from the styles that do it: the row wraps and
   // the card takes a whole line of it.
@@ -257,20 +262,53 @@ test('an inline element has its pin just after it, with its card under the row',
   expect(card.parentElement).toHaveStyle({ flexBasis: '100%' })
 })
 
+// What a click at one place on the page reaches, given the elements that lie there, top one first.
+// A browser skips an element that has `pointer-events: none` and gives the click to the next one
+// under it. jsdom does no hit-testing, so the test says which elements overlap, and this picks.
+function reachedBy(...layers: HTMLElement[]): HTMLElement {
+  const reached = layers.find((layer) => getComputedStyle(layer).pointerEvents !== 'none')
+  if (!reached) throw new Error('every layer lets the click through, so it reaches the page behind')
+  return reached
+}
+
+test('a click on the corner pin reaches the control under it', async () => {
+  const user = userEvent.setup()
+  const onClick = vi.fn()
+  render(<Noted note={FIRST}><button type="button" onClick={onClick}>Close</button></Noted>)
+
+  // The pin lies over the box's top right corner, and so over a control that sits there. The click
+  // is at the pin's place: the pin is on top, then the box that holds it, then the control.
+  const pin = screen.getByRole('img', { name: 'Note 1' })
+  const control = screen.getByRole('button', { name: 'Close' })
+  await user.click(reachedBy(pin, pin.parentElement!, control))
+
+  expect(onClick).toHaveBeenCalledTimes(1)
+})
+
+test('a click on the inline pin goes through it to the row under it', () => {
+  render(<Noted inline note={FIRST}><button type="button">Copy</button></Noted>)
+
+  // The pin stands in the row, just after the control, so what lies under it is the row's box.
+  const pin = screen.getByRole('img', { name: 'Note 1' })
+  const row = pin.parentElement!
+  expect(reachedBy(pin, row)).toBe(row)
+})
+
 test('wide layout lists the notes in the rail in number order', () => {
   render(<Page />)
 
   // jsdom does no layout, so the layout reads a width of 0, and a width of 0 counts as wide.
   expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
-  // Each block keeps its pin and has no card after it, so the rail's two are the only cards. The
-  // rail is not a landmark: each card is one already.
+  // Each block keeps its pin and has no card after it, so the rail's two are the only cards.
   const first = within(boxOf('First block'))
   expect(first.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
-  expect(first.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(first.queryByRole('note')).not.toBeInTheDocument()
   const second = within(boxOf('Second block'))
   expect(second.getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
-  expect(second.queryByRole('complementary')).not.toBeInTheDocument()
-  expect(screen.getAllByRole('complementary')).toHaveLength(2)
+  expect(second.queryByRole('note')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(2)
+  // Nothing on the page is a landmark: the rail is a group and each card is a note.
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
 })
 
 test('the rail shows even when no block on the page has a note', () => {
@@ -299,10 +337,11 @@ test('the rail sits beside the content, which has the larger share', () => {
   // stretched column would then be as tall as the rail: content above a noted element growing or
   // shrinking would change no size that is watched. jsdom does no stretching, so it is the style.
   expect(column).toHaveStyle({ alignSelf: 'flex-start' })
-  // The cards are put at their tops in it, so it is the box they are placed against, and it is a
-  // plain box with no role of its own.
+  // The cards are put at their tops in it, so it is the box they are placed against. It is a group
+  // with the name "Notes": a name needs a role to carry it, and a group is not a landmark.
   expect(rail).toHaveStyle({ position: 'relative' })
-  expect(rail).not.toHaveAttribute('role')
+  expect(rail).toHaveAttribute('role', 'group')
+  expect(rail).toHaveAttribute('aria-label', 'Notes')
 })
 
 test('the rail follows the page order, not the order the blocks arrived in', () => {
@@ -325,15 +364,15 @@ test('a narrow layout shows each note under its element', () => {
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(widthOf(800))
   render(<Page />)
 
-  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(queryRail()).not.toBeInTheDocument()
   // Each block's pin and card are in its own box, the card after the content.
   const first = within(boxOf('First block'))
   expect(first.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
-  expect(first.getByRole('complementary', { name: 'Note 1: First' })).toBeInTheDocument()
+  expect(first.getByRole('note', { name: 'Note 1: First' })).toBeInTheDocument()
   const second = within(boxOf('Second block'))
   expect(second.getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
-  expect(second.getByRole('complementary', { name: 'Note 2: Second' })).toBeInTheDocument()
-  expect(screen.getAllByRole('complementary')).toHaveLength(2)
+  expect(second.getByRole('note', { name: 'Note 2: Second' })).toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(2)
   // The content is alone in the layout's row, so it has the whole width.
   expect(boxOf('First block').parentElement!.parentElement!.children).toHaveLength(1)
 })
@@ -342,7 +381,7 @@ test('a layout needs 900 px for the rail', () => {
   const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect')
   measure.mockReturnValue(widthOf(899))
   const { unmount } = render(<Page />)
-  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(queryRail()).not.toBeInTheDocument()
   unmount()
 
   measure.mockReturnValue(widthOf(900))
@@ -354,10 +393,10 @@ test('notes off leaves no rail', () => {
   setNotesOn(false)
   render(<Page />)
 
-  // The layout is wide, as jsdom has no width to measure, and the rail is still not there. The rail
-  // is no landmark, so it is looked for by its label as well as the cards by their role.
-  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  // The layout is wide, as jsdom has no width to measure, and the rail is still not there, nor any
+  // card.
+  expect(queryRail()).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
   // The content is alone in the layout's row and grows to fill it, so no room is kept for the rail.
   const column = boxOf('First block').parentElement!
   expect(column.parentElement!.children).toHaveLength(1)
@@ -382,20 +421,57 @@ test('a resize takes the rail away and brings it back', () => {
   // Narrower than 900 px: the rail goes and each card comes under its element.
   measure.mockReturnValue(widthOf(800))
   watcher.resized()
-  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(queryRail()).not.toBeInTheDocument()
   const first = within(boxOf('First block'))
-  expect(first.getByRole('complementary', { name: 'Note 1: First' })).toBeInTheDocument()
+  expect(first.getByRole('note', { name: 'Note 1: First' })).toBeInTheDocument()
 
   // Wide again: the cards are back in the rail and none is left under an element.
   measure.mockReturnValue(widthOf(1200))
   watcher.resized()
   expect(cardNames(getRail())).toEqual(['Note 1: First', 'Note 2: Second'])
-  expect(first.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(first.queryByRole('note')).not.toBeInTheDocument()
 
   // The observers last as long as the layout does.
   expect(watcher.disconnected).toBe(false)
   unmount()
   expect(FakeResizeObserver.made.every((w) => w.disconnected)).toBe(true)
+})
+
+test('a layout that went narrow comes back to wide only from 924 px', () => {
+  FakeResizeObserver.made = []
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+  measure.mockReturnValue(widthOf(905))
+  render(<Page />)
+  const watcher = watcherOf(boxOf('First block').parentElement!.parentElement!)
+  expect(getRail()).toBeInTheDocument()
+
+  // A page just wide enough for the rail can be too tall for the screen with it, and its scrollbar
+  // takes 15 px of the row: narrow.
+  measure.mockReturnValue(widthOf(890))
+  watcher.resized()
+  expect(queryRail()).not.toBeInTheDocument()
+
+  // Without the rail the page is short enough and the scrollbar goes, so the row is 905 px again.
+  // It stays narrow. If it went wide here, the page would be too tall again, and the layout would
+  // flip between the two in every frame.
+  measure.mockReturnValue(widthOf(905))
+  watcher.resized()
+  expect(queryRail()).not.toBeInTheDocument()
+  measure.mockReturnValue(widthOf(923))
+  watcher.resized()
+  expect(queryRail()).not.toBeInTheDocument()
+
+  // 24 px above the breakpoint it is wide again, and then it stays wide down to 900 px.
+  measure.mockReturnValue(widthOf(924))
+  watcher.resized()
+  expect(getRail()).toBeInTheDocument()
+  measure.mockReturnValue(widthOf(900))
+  watcher.resized()
+  expect(getRail()).toBeInTheDocument()
+  measure.mockReturnValue(widthOf(899))
+  watcher.resized()
+  expect(queryRail()).not.toBeInTheDocument()
 })
 
 test('each card sits level with its element', () => {

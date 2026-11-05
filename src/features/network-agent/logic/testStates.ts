@@ -152,9 +152,17 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
 export const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The sample with discovery run to the end and the drafts built, so a pull request can merge.
+// The sample with discovery run to the end and the drafts built, so a pull request can merge. The
+// ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).
 export const discovered = (): NetworkAgentState =>
   settle(skipDiscovery(startDiscovery(sampleReady())))
+
+// The same state with no role given, as it is before the control plane settles the roles: for the
+// tests of the logic that gives them, which need a machine that has none. The ticks give the first
+// machine its role as soon as discovery is done, so a test that needs it bare takes the roles away.
+export const withoutRoles = (s: NetworkAgentState): NetworkAgentState => ({
+  ...s, fleet: { ...s.fleet, roles: initialState().fleet.roles },
+})
 
 // A profile as the editor's save gives it. The counts are worked out when it is saved.
 export const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
