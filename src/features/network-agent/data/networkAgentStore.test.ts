@@ -6,7 +6,7 @@ import {
 } from './networkAgentStore'
 import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
-  SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+  REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
@@ -46,7 +46,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
+test('initialState is empty, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
@@ -60,6 +60,9 @@ test('initialState is empty, on the install step, with every check pending, noth
         ports: 'pending', resources: 'pending', clock: 'pending',
       },
       clockRechecked: false,
+      copied: false,
+      account: 'Acme Retail – Production',
+      region: 'US',
     },
     monitor: {
       targetsText: '',
@@ -186,6 +189,8 @@ test('repairs a bad field without touching the good ones around it', () => {
       waitTicks: -1,
       preflight: { docker: 'pass', clock: 'weird' },
       clockRechecked: 'yes',
+      copied: 'yes',
+      region: 'EU',
     },
   }))
 
@@ -199,6 +204,9 @@ test('repairs a bad field without touching the good ones around it', () => {
       waitTicks: 0,
       preflight: { ...initialState().install.preflight, docker: 'pass' },
       clockRechecked: false,
+      copied: false,
+      account: ACCOUNTS[0], // not in this save, so the default
+      region: 'EU', // the one good field among the bad
     },
     monitor: initialState().monitor, // not in this save, so the defaults
     discovery: initialState().discovery,
@@ -261,6 +269,33 @@ test.each<[string, string]>([
   ['infinity', '1e999'], // JSON.parse turns this into Infinity
 ])('loads waitTicks saved as %s as 0', (_name, value) => {
   expect(loadSaved(`{"install":{"waitTicks":${value}}}`).install.waitTicks).toBe(0)
+})
+
+// Whether Copy was pressed is a yes or no, and the account and the region are kept when they are ones
+// step 1 offers. Anything else, and a save from before step 1 kept them, loads as the default: not copied,
+// and the first account and region. Each is repaired alone, so a good one beside a bad one is kept.
+test('repairs copied, account and region', () => {
+  const chosen = '{"copied":true,"account":"Acme Retail – Staging","region":"EU"}'
+  expect(loadSaved(`{"install":${chosen}}`).install).toMatchObject({
+    copied: true, account: ACCOUNTS[1], region: REGIONS[1],
+  })
+  expect(loadSaved('{"install":{"waitTicks":5}}').install).toMatchObject({
+    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: REGIONS[0],
+  })
+
+  for (const bad of ['"true"', '1', 'null', '[]', '{}']) {
+    expect(loadSaved(`{"install":{"copied":${bad}}}`).install.copied).toBe(false)
+  }
+  // A name the step does not offer is no good, however close: the lists are matched exactly.
+  for (const bad of ['"Acme Retail - Staging"', '"acme retail – staging"', '""', '1', 'null', '["Acme Retail – Staging"]']) {
+    expect(loadSaved(`{"install":{"account":${bad}}}`).install.account).toBe(ACCOUNTS[0])
+  }
+  for (const bad of ['"eu"', '"APAC"', '""', '1', 'null', '["EU"]']) {
+    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBe(REGIONS[0])
+  }
+
+  const mixed = loadSaved('{"install":{"copied":"yes","account":"Acme Retail – Staging","region":"APAC"}}')
+  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: REGIONS[0] })
 })
 
 const SECOND_MACHINE = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' as const }
@@ -347,12 +382,12 @@ const DRAFTS_MONITORING: NetworkAgentState['drafts'] = {
 }
 
 // A save that is already valid has to come back as it went in. Between them these states hold
-// every preflight status, a machine of each status, both values of clockRechecked, step 2 both
-// empty and filled in, discovery idle, part of the way through and finished, the drafts all
-// waiting, part of the way through and all monitoring, monitoring not started and started, an
-// upgrade not offered and one part of the way through, a recovery with a machine replaced twice, and
-// a setup history that is empty and one with versions, a repeat among them. They are the first
-// setup and the second, each with its own id and name.
+// every preflight status, a machine of each status, both values of clockRechecked and of copied, both
+// accounts and both regions, step 2 both empty and filled in, discovery idle, part of the way
+// through and finished, the drafts all waiting, part of the way through and all monitoring,
+// monitoring not started and started, an upgrade not offered and one part of the way through, a
+// recovery with a machine replaced twice, and a setup history that is empty and one with versions, a
+// repeat among them. They are the first setup and the second, each with its own id and name.
 test('keeps valid saved state as it is', () => {
   const midPreflight: NetworkAgentState = {
     id: 'setup-1',
@@ -367,6 +402,9 @@ test('keeps valid saved state as it is', () => {
         ports: 'pending', resources: 'pending', clock: 'pending',
       },
       clockRechecked: false,
+      copied: true,
+      account: ACCOUNTS[0],
+      region: REGIONS[0],
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
@@ -393,6 +431,11 @@ test('keeps valid saved state as it is', () => {
         ports: 'pass', resources: 'pass', clock: 'warn',
       },
       clockRechecked: false,
+      // The Demo connected this agent, so nobody copied the command here, and the other account and region
+      // are chosen.
+      copied: false,
+      account: ACCOUNTS[1],
+      region: REGIONS[1],
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,

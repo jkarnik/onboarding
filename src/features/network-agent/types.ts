@@ -17,10 +17,17 @@ export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' |
 
 export type PreflightStatus = 'pending' | 'running' | 'pass' | 'warn'
 
+// Step 1, "Install the agent". The agent is waited for from the press of Copy, and `waitTicks` counts
+// that wait: `copied` is whether Copy has been pressed, and it is kept, so coming back to the step or
+// reloading the page finds the wait where it was. The account and the data region are what the
+// customer chose on the step, each one of the lists in sampleData.ts.
 export interface InstallState {
   waitTicks: number
   preflight: Record<PreflightCheckId, PreflightStatus>
   clockRechecked: boolean
+  copied: boolean
+  account: string
+  region: string
 }
 
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was

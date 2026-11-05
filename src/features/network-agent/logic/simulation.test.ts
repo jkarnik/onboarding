@@ -6,7 +6,7 @@ import type { NetworkAgentState } from '../types'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { collectorKey } from './collectorKeys'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
-import { advanceInstall, connectAgentNow, preflightDone } from './install'
+import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
 import { addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement } from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
@@ -28,8 +28,11 @@ test('advance is a no-op when idle and ticks the install otherwise', () => {
   const live: NetworkAgentState = { ...initialState(), status: 'live' }
   expect(advance(live)).toBe(live)
 
-  // During setup each tick is one install tick.
-  const started = startSetup(empty)
+  // During setup each tick is one install tick, once Copy has been pressed. Before it there is nothing to
+  // wait for, so a tick has nothing to do and the store skips the write.
+  const waiting = startSetup(empty)
+  expect(advance(waiting)).toBe(waiting)
+  const started = markCopied(waiting)
   const one = advance(started)
   expect(one.install.waitTicks).toBe(1)
   expect(one).toEqual(advanceInstall(started))

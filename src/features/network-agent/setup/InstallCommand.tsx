@@ -18,14 +18,17 @@ const COMMAND: CSSProperties = {
 // that works now (joinToken): the first machine's, until a machine that replaces a failed one is asked
 // for (step 8), and that replacement's from then on. The box for the replacement gives its own. The
 // button says "Copy" unless the page gives it other words (`label`), as the setup summary does for the
-// command that adds a machine; the label is all that changes.
-export function InstallCommand({ token, label }: { token?: string; label?: string }) {
+// command that adds a machine; the label is all that changes. A page that wants to hear of the press
+// gives `onCopy`, as step 1 does to start waiting for the agent; the button calls it.
+export function InstallCommand({ token, label, onCopy }: {
+  token?: string; label?: string; onCopy?: () => void
+}) {
   const state = useNetworkAgent()
   const shown = token ?? joinToken(state)
   return (
     <>
       <pre style={COMMAND}>{installCommand(maskedToken(shown))}</pre>
-      <CopyButton text={installCommand(shown)} label={label} />
+      <CopyButton text={installCommand(shown)} label={label} onCopy={onCopy} />
     </>
   )
 }

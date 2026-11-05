@@ -143,9 +143,10 @@ function setupStepOr(saved: unknown, fallback: SetupStepKey): SetupStepKey {
   return typeof saved === 'string' && isSetupStepKey(saved) ? saved : fallback
 }
 
-// The normalizer the store runs on a saved object. `initial` is initialState(), so a field that is
-// missing or not valid comes out at its default. A top-level key that is not part of the state is
-// not kept.
+// The normalizer for one saved setup. The store runs normalizeAccount (normalizeAccount.ts), which calls
+// this once for each setup in a saved account, and once for the lone setup of a save from round 1.
+// `initial` is initialState(), so a field that is missing or not valid comes out at its default. A
+// top-level key that is not part of the state is not kept.
 export function normalizeNetworkAgent(
   saved: Record<string, unknown>,
   initial: NetworkAgentState,
