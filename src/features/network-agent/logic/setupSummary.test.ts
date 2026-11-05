@@ -18,7 +18,7 @@ import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'
 import { advance } from './simulation'
-import { idsOf, liveOver, running, upgrading } from './testStates'
+import { idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
 
 // The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
 // sections says, on the presenter's sample, 9,870 devices in 12 collectors on three machines. The
@@ -71,7 +71,7 @@ test('the sample, live on three machines: the four sections, their lines and the
       id: 'devices',
       title: 'Devices, profiles and flow',
       lines: [
-        '9,870 devices monitored · 0 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
+        '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
       ],
       links: [
         { label: 'Edit devices', to: '/network-agent/devices' },
@@ -322,15 +322,17 @@ test('before monitoring has started, What to monitor is step 2 as it is', () => 
 // instead of 60 s is the customer's own.
 const NO_DEVICES_RULE = ['range', '10.99.0.0/24'] as const
 
+// The sample comes with three exclusion rules. The two tests of the singular start from none, which
+// leaves all 10,214 devices found monitored.
 test('the devices line, as the plan words it: one rule, one customized profile', () => {
-  const ruled = addExclusionRule(running(), ...NO_DEVICES_RULE)
+  const ruled = addExclusionRule(withoutRules(running()), ...NO_DEVICES_RULE)
   expect(devicesLine(setProfilePolling(ruled, 'ruckus-icx', 120))).toBe(
-    '9,870 devices monitored · 1 exclusion rule · 1 customized profile · 0 flow interfaces dropped',
+    '10,214 devices monitored · 1 exclusion rule · 1 customized profile · 0 flow interfaces dropped',
   )
 })
 
 test('the devices line with one of each: the singular forms', () => {
-  const base = running()
+  const base = withoutRules(running())
   // One device left to monitor, one rule, one profile polled at its own interval, one interface dropped.
   const alone = setMonitorMode(base, idsOf(foundDevices(base)).slice(1), 'ignored')
   const s = setInterfaceKept(
@@ -353,7 +355,7 @@ test('the devices line with several of each', () => {
   const oneDropped = setInterfaceKept(polled, first.interfaces[0].id, false)
   const s = setDeviceKept(oneDropped, second.deviceId, false)
   expect(devicesLine(s)).toBe(
-    '9,870 devices monitored · 2 exclusion rules · 2 customized profiles · 7 flow interfaces dropped',
+    '9,870 devices monitored · 5 exclusion rules · 2 customized profiles · 7 flow interfaces dropped',
   )
 })
 
@@ -364,7 +366,8 @@ test('the devices monitored are those on SNMP or ping only: not the ones ignored
   expect(monitored(setMonitorMode(base, ids.slice(0, 3), 'ignored'))).toBe('9,867 devices monitored')
   expect(monitored(setMonitorMode(base, ids.slice(0, 3), 'ping'))).toBe('9,870 devices monitored')
   expect(monitored(setMonitorMode(base, ids, 'ignored'))).toBe('0 devices monitored')
-  // The 10.10 range holds 2,920 of the sample's devices, and a rule for it takes them out.
+  // The 10.10 range holds 3,024 devices, 104 of them excluded by the sample's rules already, and a rule
+  // for it takes the other 2,920 out.
   expect(monitored(addExclusionRule(base, 'range', '10.10.0.0/16'))).toBe('6,950 devices monitored')
 })
 
@@ -400,14 +403,15 @@ test('a scan that ends with nothing found says no new devices', () => {
 })
 
 test('a scan lists its ranges together, and its devices count in the devices line once it ends', () => {
-  // This demo scans 10.10.0.0/16 only (2,920 devices). 10.64.0.0/16 holds 6,950 more, 10.30.0.0/16 none.
+  // This demo scans 10.10.0.0/16 only (3,024 devices found, 2,920 of them monitored). 10.64.0.0/16 holds
+  // 7,190 more, the stores' 6,950 and their 240 cameras, and 10.30.0.0/16 none.
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const during = scanned(base, '10.64.0.0/16\n10.30.0.0/16', EXTRA_SCAN_TICKS - 1)
   expect(scanNote(during)).toBe('Discovering new devices in 10.64.0.0/16, 10.30.0.0/16…')
   expect(devicesLine(during)).toMatch(/^2,920 devices monitored · /)
 
   const ended = advanceExtraScan(during)
-  expect(scanNote(ended)).toBe('Found 6,950 new devices in 10.64.0.0/16, 10.30.0.0/16.')
+  expect(scanNote(ended)).toBe('Found 7,190 new devices in 10.64.0.0/16, 10.30.0.0/16.')
   expect(devicesLine(ended)).toMatch(/^9,870 devices monitored · /)
 })
 

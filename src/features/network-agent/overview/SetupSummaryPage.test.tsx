@@ -73,7 +73,7 @@ test('lists the four sections, each with its lines and the links into its step',
     'Flow and syslog listeners on',
   ])
   expect(linesOf('Devices, profiles and flow')).toEqual([
-    '9,870 devices monitored · 0 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
+    '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
   ])
   expect(linesOf('Deployment plan')).toEqual([
     '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines',
@@ -308,7 +308,8 @@ test('the scan of an added range shows while it runs, and says nothing was found
 })
 
 test('the devices a scan finds are counted when it ends, and the scan says how many', () => {
-  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 2,920 devices. 10.64.0.0/16 holds 6,950.
+  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 2,920 of them monitored.
+  // 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
   const base = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
   updateState(() => scanning(base, '10.64.0.0/16'))
   renderPage()
@@ -317,7 +318,7 @@ test('the devices a scan finds are counted when it ends, and the scan says how m
 
   tick(EXTRA_SCAN_TICKS)
 
-  expect(notesOf('What to monitor')).toEqual(['Found 6,950 new devices in 10.64.0.0/16.'])
+  expect(notesOf('What to monitor')).toEqual(['Found 7,190 new devices in 10.64.0.0/16.'])
   expect(devices()).toMatch(/^9,870 devices monitored · /)
 })
 

@@ -1414,16 +1414,16 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so all 9,870 devices are found.
+// the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
 
 // All of step 4 at the size of the sample. The reducers each take every id at once, so the state is
-// built in a few calls and not in 9,870, and it is read back from its saved text as a reload does.
+// built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
 test("keeps every device's choice through a reload at full scale", () => {
   const found = discovered()
   const ids = foundDevices(found).map(({ id }) => id)
-  expect(ids).toHaveLength(9870)
+  expect(ids).toHaveLength(10214)
 
   let s = setMonitorMode(found, ids, 'ping') // Ping only on every device
   s = setPolling(s, ids.filter((_id, i) => i % 10 === 9), 120) // 120 s on every tenth
@@ -1435,14 +1435,17 @@ test("keeps every device's choice through a reload at full scale", () => {
 
   // The state is the size it should be, and the choices overlap as they were made.
   const { settings } = s.review
-  expect(Object.keys(settings)).toHaveLength(9870)
+  expect(Object.keys(settings)).toHaveLength(10214)
   const slow = Object.values(settings).filter((setting) => setting?.pollingSeconds === 120)
-  expect(slow).toHaveLength(987)
+  expect(slow).toHaveLength(1021)
   expect(settings[ids[0]]).toEqual({ mode: 'ignored', pollingSeconds: null })
   expect(settings[ids[9]]).toEqual({ mode: 'ignored', pollingSeconds: 120 })
   expect(settings[ids[100]]).toEqual(PING_ONLY)
   expect(settings[ids[109]]).toEqual({ mode: 'ping', pollingSeconds: 120 })
-  expect(s.review.rules.map(({ kind }) => kind)).toEqual(['range', 'mac-vendor', 'hostname'])
+  // The sample's three rules, hostname, MAC vendor and range, and the three added here.
+  expect(s.review.rules.map(({ kind }) => kind)).toEqual([
+    'hostname', 'mac-vendor', 'range', 'range', 'mac-vendor', 'hostname',
+  ])
   expect(s.review.droppedInterfaces).toHaveLength(37)
 
   updateState(() => s)
@@ -2924,7 +2927,10 @@ function startMonitoringInTheStore(): void {
 test('a change saved while live adds its version to the log, and the versions before it stay', () => {
   startMonitoringInTheStore()
   const before = getState().history.versions
-  expect(before.map(({ step }) => step)).toEqual(['installed', 'chose', 'discovered', 'started'])
+  // The sample's three rules are versions too, between the discovery and the start.
+  expect(before.map(({ step }) => step)).toEqual([
+    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'excluded', 'started',
+  ])
 
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
 
@@ -2968,7 +2974,7 @@ test('an update that changes nothing leaves the very state, and one that makes n
 test('Reset empties the log the store recorded, and the next go live starts it again', () => {
   startMonitoringInTheStore()
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
-  expect(getState().history.versions).toHaveLength(5)
+  expect(getState().history.versions).toHaveLength(8)
 
   resetNetworkAgent()
   expect(getState().history.versions).toEqual([])
@@ -2976,7 +2982,7 @@ test('Reset empties the log the store recorded, and the next go live starts it a
 
   startMonitoringInTheStore()
   expect(getState().history.versions.map(({ step }) => step)).toEqual([
-    'installed', 'chose', 'discovered', 'started',
+    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'excluded', 'started',
   ])
 })
 

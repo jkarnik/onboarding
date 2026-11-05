@@ -23,7 +23,7 @@ const ROUTER = 'NY-NYC-HQ01-RTR1'
 const NEXT_ROUTER = 'NY-NYC-HQ01-RTR2'
 
 // A demo on step 4: the presenter's sample in step 2 (flow on) and discovery run to the end, so all
-// 9,870 devices and 37 flow senders are found, and the saved step moved up to Review as the three
+// 10,214 devices and 37 flow senders are found, and the saved step moved up to Review as the three
 // Continue buttons before it would leave it.
 function atReview() {
   updateState(startSetup)
@@ -113,7 +113,7 @@ test('opens on the Devices tab with three tabs', () => {
   expect(panel).toHaveAttribute('id', 'panel-review-devices')
   expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
   expect(within(panel).getByRole('table', { name: 'Devices' })).toBeInTheDocument()
-  expect(within(panel).getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(within(panel).getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
 
   // The other two panels are in the page, hidden, so each tab has the panel it points to.
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)

@@ -131,7 +131,7 @@ export interface ExclusionRule {
 // What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
 // table of devices is worked out from the devices found and these choices. `settings` is keyed by
 // device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
-// stays small beside 9,870 devices. That makes it partial: a device the customer has not changed
+// stays small beside 10,214 devices. That makes it partial: a device the customer has not changed
 // has no entry, so read a device's setting with `settingOf`, which gives the default for it, rather
 // than by indexing `settings`. `rules` are the exclusion rules in the order they were added,
 // and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind

@@ -17,7 +17,7 @@ beforeEach(() => localStorage.clear())
 
 const RANGE = '10.64.60.0/24'
 
-// A demo with the presenter's sample in step 2 and discovery run to the end, so all 9,870 devices
+// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
 // are found.
 function discovered() {
   updateState(startSetup)
@@ -50,8 +50,8 @@ function renderTable(
   return { onPage, onSelect, unmount }
 }
 
-// 9,870 devices at 50 a page.
-const LAST_PAGE = 198
+// 10,214 devices at 50 a page.
+const LAST_PAGE = 205
 
 // A table on the page that Previous and Next turn, as the screen that holds it keeps one, starting
 // on `first`. The button outside the table jumps to the last page, so a test can change the page
@@ -104,7 +104,7 @@ test('shows a page of devices', () => {
     '', 'NY-NYC-HQ01-RTR1', '10.10.24.1', 'Cisco ISR4451-X', 'Cisco ISR 4000 routers',
     'SNMP', '60 s', 'Ready',
   ])
-  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
 
   // Fixed columns and one line to a cell, with the whole text in the cell's title.
   expect(devicesTable().style.tableLayout).toBe('fixed')
@@ -130,27 +130,27 @@ test('pages', async () => {
 
   // A page in the middle goes both ways.
   const middle = renderTable(rows, { page: 3 })
-  expect(screen.getByText('Showing 101–150 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 101–150 of 10,214')).toBeInTheDocument()
   await user.click(previous())
   await user.click(next())
   expect(middle.onPage.mock.calls).toEqual([[2], [4]])
   middle.unmount()
 
-  // The last page is the 198th, with 20 devices on it and nothing after it.
-  const last = renderTable(rows, { page: 198 })
-  expect(bodyRows()).toHaveLength(20)
-  expect(screen.getByText('Showing 9,851–9,870 of 9,870')).toBeInTheDocument()
+  // The last page is the 205th, with 14 devices on it and nothing after it.
+  const last = renderTable(rows, { page: 205 })
+  expect(bodyRows()).toHaveLength(14)
+  expect(screen.getByText('Showing 10,201–10,214 of 10,214')).toBeInTheDocument()
   expect(next()).toBeDisabled()
   await user.click(previous())
-  expect(last.onPage.mock.calls).toEqual([[197]])
+  expect(last.onPage.mock.calls).toEqual([[204]])
   last.unmount()
 
   // A page past the end shows the last one, and Previous goes back from there.
   const past = renderTable(rows, { page: 999 })
-  expect(screen.getByText('Showing 9,851–9,870 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 10,201–10,214 of 10,214')).toBeInTheDocument()
   expect(next()).toBeDisabled()
   await user.click(previous())
-  expect(past.onPage.mock.calls).toEqual([[197]])
+  expect(past.onPage.mock.calls).toEqual([[204]])
   past.unmount()
 
   // A list of one page has no way on in either direction.
@@ -291,7 +291,7 @@ test('announces the range it shows', () => {
   renderTable(allRows())
 
   // A polite live region, read whole: a page turn changes only some digits of the line.
-  const showing = screen.getByText('Showing 1–50 of 9,870')
+  const showing = screen.getByText('Showing 1–50 of 10,214')
   expect(showing).toHaveAttribute('aria-live', 'polite')
   expect(showing).toHaveAttribute('aria-atomic', 'true')
 })
@@ -304,7 +304,7 @@ test('hands the focus to Previous when Next reaches the last page', async () => 
   // Next has nowhere to go from the last page, and a button that is disabled can't keep the focus.
   await user.click(nextButton())
 
-  expect(screen.getByText('Showing 9,851–9,870 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 10,201–10,214 of 10,214')).toBeInTheDocument()
   expect(nextButton()).toBeDisabled()
   expect(previousButton()).toHaveFocus()
 })
@@ -316,7 +316,7 @@ test('hands the focus to Next when Previous reaches the first page', async () =>
 
   await user.click(previousButton())
 
-  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
   expect(previousButton()).toBeDisabled()
   expect(nextButton()).toHaveFocus()
 })

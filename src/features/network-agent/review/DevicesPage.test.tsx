@@ -26,7 +26,7 @@ function discovering() {
   updateState(startDiscovery)
 }
 
-// The same demo with discovery run to the end, so all 9,870 devices and 37 flow senders are found.
+// The same demo with discovery run to the end, so all 10,214 devices and 37 flow senders are found.
 function discovered() {
   discovering()
   updateState(skipDiscovery)
@@ -101,9 +101,9 @@ test('shows the devices once discovery is done', () => {
   const panel = screen.getByRole('tabpanel', { name: 'Devices' })
   expect(panel).toHaveAttribute('id', 'panel-devices-devices')
   expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
-  expect(optionsOf(within(panel).getByLabelText('Show'))[0]).toBe('All devices (9,870)')
+  expect(optionsOf(within(panel).getByLabelText('Show'))[0]).toBe('All devices (10,214)')
   expect(within(panel).getByRole('table', { name: 'Devices' })).toBeInTheDocument()
-  expect(within(panel).getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(within(panel).getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
 
   // Flow's panel is in the page, hidden, so its tab has the panel it points to.
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)

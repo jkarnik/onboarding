@@ -17,8 +17,8 @@ const RUNNING_NOTE = 'Discovery keeps running if you leave this page. Come back 
 const NOT_STARTED = "Discovery hasn't started yet."
 const CONTINUE = 'Continue to Review and customize'
 const BUILDING_SUMMARY =
-  'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically'
-const BUILT_SUMMARY = 'Discovery finished: 9,870 devices. 3 new device types got profiles automatically'
+  'Discovery finished: 10,214 devices. 3 new device types are getting profiles automatically'
+const BUILT_SUMMARY = 'Discovery finished: 10,214 devices. 3 new device types got profiles automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
 
 const MODELS: DraftModelId[] = ['ruckus-icx-8200-48pf', 'northlink-lte-200', 'voltrix-pdu-24']

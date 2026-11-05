@@ -36,7 +36,7 @@ const MAX_TICKS = 120
 // across workers this way.
 const IPS_PER_WORKER = 1024
 const MAX_WORKERS = 96
-// Devices that answer a ping but not SNMP: the sample has 542 more of them than the 9,870 that do.
+// Devices that answer a ping but not SNMP: the sample has 542 more of them than the 10,214 that do.
 const PING_ONLY_DEVICES = 542
 // The devices listed as just found, newest first.
 const RECENT_COUNT = 8

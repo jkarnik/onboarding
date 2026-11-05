@@ -17,8 +17,8 @@ const RANGE = '10.64.60.0/24'
 const ROUTER_1 = 'NY-NYC-HQ01-RTR1'
 const ROUTER_2 = 'NY-NYC-HQ01-RTR2'
 
-// A demo with the presenter's sample in step 2 and discovery run to the end, so all 9,870 devices
-// are found.
+// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
+// are found, 344 of them excluded by the sample's three rules.
 function discovered() {
   updateState(startSetup)
   updateState(connectAgentNow)
@@ -87,25 +87,25 @@ test('searches and filters', async () => {
   render(<DevicesTab />)
 
   // To start with every device is listed, and the Show list counts them by how they are monitored.
-  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
   expect(search()).toHaveAttribute('placeholder', 'Name, IP, vendor, model or profile')
   expect(optionsOf(showPicker())).toEqual([
-    'All devices (9,870)', 'SNMP (9,870)', 'Ping only (0)', 'Ignored (0)', 'Excluded (0)',
+    'All devices (10,214)', 'SNMP (9,870)', 'Ping only (0)', 'Ignored (0)', 'Excluded (344)',
     'Building profile (118)',
   ])
 
   // A search keeps the devices with those letters in a column, and the counts of Show don't move.
   await enter(user, search(), 'kiosk')
-  expect(screen.getByText('Showing 1–50 of 58')).toBeInTheDocument()
-  expect(optionsOf(showPicker())[0]).toBe('All devices (9,870)')
+  expect(screen.getByText('Showing 1–50 of 60')).toBeInTheDocument()
+  expect(optionsOf(showPicker())[0]).toBe('All devices (10,214)')
   await enter(user, search(), '')
-  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
 
   // Show keeps the devices with that status, and back to All gives them all again.
   await user.selectOptions(showPicker(), 'Building profile (118)')
   expect(screen.getByText('Showing 1–50 of 118')).toBeInTheDocument()
-  await user.selectOptions(showPicker(), 'All devices (9,870)')
-  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  await user.selectOptions(showPicker(), 'All devices (10,214)')
+  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
 })
 
 test('selects by range across pages', async () => {
@@ -119,31 +119,34 @@ test('selects by range across pages', async () => {
   expect(selectButton()).toBeDisabled()
   expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument()
 
-  // The range adds its 232 devices to the selection, and the line under the box says so.
+  // The range adds its 240 devices to the selection, the 232 of the stores and their 8 cameras, and
+  // the line under the box says so.
   await enter(user, rangeBox(), RANGE)
   expect(selectButton()).toBeEnabled()
   await user.click(selectButton())
-  expect(screen.getByText('Selected 232 devices in 10.64.60.0/24')).toHaveAttribute(
+  expect(screen.getByText('Selected 240 devices in 10.64.60.0/24')).toHaveAttribute(
     'aria-live', 'polite',
   )
-  expect(screen.getByText('232 selected')).toBeInTheDocument()
+  expect(screen.getByText('240 selected')).toBeInTheDocument()
 
-  // The 232 are the last devices of the table. Searching for their addresses brings them together
-  // with 228 others: 460 devices on 10 pages. The header box tells, page by page, how much of the
-  // page is selected.
+  // The 232 store devices come last of the stores', and their 8 cameras come after the stores. Searching
+  // for their addresses brings them together with 236 others, 228 devices and 8 cameras of the stores
+  // beside them: 476 devices on 10 pages. The header box tells, page by page, how much of the page is
+  // selected.
   await enter(user, search(), '10.64.6')
-  expect(screen.getByText('Showing 1–50 of 460')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 476')).toBeInTheDocument()
   const pages: string[] = []
   for (let page = 1; page <= 10; page++) {
     pages.push(pageBoxState())
     if (page < 10) await user.click(nextButton())
   }
-  expect(pages).toEqual(['none', 'none', 'none', 'none', 'some', 'all', 'all', 'all', 'all', 'all'])
-  expect(screen.getByText('Showing 451–460 of 460')).toBeInTheDocument()
+  // The last page has the 8 cameras of the others, which are not selected, and then the range's 8.
+  expect(pages).toEqual(['none', 'none', 'none', 'none', 'some', 'all', 'all', 'all', 'all', 'some'])
+  expect(screen.getByText('Showing 451–476 of 476')).toBeInTheDocument()
 
   // Every one of them stays selected through the paging and when the search goes.
   await enter(user, search(), '')
-  expect(screen.getByText('232 selected')).toBeInTheDocument()
+  expect(screen.getByText('240 selected')).toBeInTheDocument()
 })
 
 test('opens the page with the first device of the range, with that device ticked', async () => {
@@ -151,20 +154,20 @@ test('opens the page with the first device of the range, with that device ticked
   discovered()
   render(<DevicesTab />)
 
-  // The 232 devices of the range are the last rows of the table. The first of them is on page 193,
-  // worked out from the rows, and that page is open once the range is selected.
+  // The 232 store devices of the range are the last rows of the stores, and the first of them is on page
+  // 193, worked out from the rows, and that page is open once the range is selected.
   const rows = deviceRows(getState(), '', 'all')
   const inRange = new Set(devicesInRange(getState(), RANGE))
   const first = rows.findIndex((row) => inRange.has(row.id))
   const from = Math.floor(first / PAGE_SIZE) * PAGE_SIZE + 1
-  const showing = `Showing ${formatCount(from)}–${formatCount(from + PAGE_SIZE - 1)} of 9,870`
-  expect(showing).toBe('Showing 9,601–9,650 of 9,870')
+  const showing = `Showing ${formatCount(from)}–${formatCount(from + PAGE_SIZE - 1)} of 10,214`
+  expect(showing).toBe('Showing 9,601–9,650 of 10,214')
   await enter(user, rangeBox(), RANGE)
   await user.click(selectButton())
   expect(screen.getByText(showing)).toBeInTheDocument()
   expect(rowBox(rows[first].hostname)).toBeChecked()
   expect(pageBoxState()).toBe('some')
-  expect(screen.getByText('232 selected')).toBeInTheDocument()
+  expect(screen.getByText('240 selected')).toBeInTheDocument()
 })
 
 test('looks for the range in the rows listed now, and opens page 1 if none is there', async () => {
@@ -172,12 +175,12 @@ test('looks for the range in the rows listed now, and opens page 1 if none is th
   discovered()
   render(<DevicesTab />)
 
-  // The search brings the 232 together with 228 others, 460 rows. The first of the 232 is the
+  // The search brings the 240 together with 236 others, 476 rows. The first of the 240 is the
   // 229th, on page 5.
   await enter(user, search(), '10.64.6')
   await enter(user, rangeBox(), RANGE)
   await user.click(selectButton())
-  expect(screen.getByText('Showing 201–250 of 460')).toBeInTheDocument()
+  expect(screen.getByText('Showing 201–250 of 476')).toBeInTheDocument()
   expect(pageBoxState()).toBe('some')
 
   // None of the 118 devices still building their profile is in the range. With the last of their 3
@@ -189,7 +192,7 @@ test('looks for the range in the rows listed now, and opens page 1 if none is th
   expect(screen.getByText('Showing 101–118 of 118')).toBeInTheDocument()
   await user.click(selectButton())
   expect(screen.getByText('Showing 1–50 of 118')).toBeInTheDocument()
-  expect(screen.getByText('232 selected')).toBeInTheDocument()
+  expect(screen.getByText('240 selected')).toBeInTheDocument()
 })
 
 test('points out a range that is no good', async () => {
@@ -233,7 +236,7 @@ test('previews how many devices a range holds before Select', async () => {
 
   // A range says how many devices it holds, and nothing is selected yet.
   await enter(user, rangeBox(), RANGE)
-  expect(screen.getByText('232 devices in 10.64.60.0/24')).toHaveAttribute('aria-live', 'polite')
+  expect(screen.getByText('240 devices in 10.64.60.0/24')).toHaveAttribute('aria-live', 'polite')
   expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument()
 
   // One address holds one device. A range that is no good has its problem, and one with no device
@@ -249,8 +252,8 @@ test('previews how many devices a range holds before Select', async () => {
   // Select turns the preview into what was done.
   await enter(user, rangeBox(), RANGE)
   await user.click(selectButton())
-  expect(screen.queryByText('232 devices in 10.64.60.0/24')).not.toBeInTheDocument()
-  expect(screen.getByText('Selected 232 devices in 10.64.60.0/24')).toBeInTheDocument()
+  expect(screen.queryByText('240 devices in 10.64.60.0/24')).not.toBeInTheDocument()
+  expect(screen.getByText('Selected 240 devices in 10.64.60.0/24')).toBeInTheDocument()
 })
 
 test('selects the range on Enter in the box, as Select does', async () => {
@@ -261,9 +264,9 @@ test('selects the range on Enter in the box, as Select does', async () => {
   // Enter adds the range to the selection and opens the page of its first device.
   await enter(user, rangeBox(), RANGE)
   await user.keyboard('{Enter}')
-  expect(screen.getByText('232 selected')).toBeInTheDocument()
-  expect(screen.getByText('Selected 232 devices in 10.64.60.0/24')).toBeInTheDocument()
-  expect(screen.getByText('Showing 9,601–9,650 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('240 selected')).toBeInTheDocument()
+  expect(screen.getByText('Selected 240 devices in 10.64.60.0/24')).toBeInTheDocument()
+  expect(screen.getByText('Showing 9,601–9,650 of 10,214')).toBeInTheDocument()
 
   // Where Select waits, Enter does nothing: for text that is no range, and for a range with no
   // device in it. The table stays on its page.
@@ -273,7 +276,7 @@ test('selects the range on Enter in the box, as Select does', async () => {
   await enter(user, rangeBox(), '192.168.1.0/24')
   await user.keyboard('{Enter}')
   expect(screen.queryByText(/ selected$/)).not.toBeInTheDocument()
-  expect(screen.getByText('Showing 9,601–9,650 of 9,870')).toBeInTheDocument()
+  expect(screen.getByText('Showing 9,601–9,650 of 10,214')).toBeInTheDocument()
 })
 
 test('moves focus to the range box when the selection is cleared', async () => {
@@ -351,7 +354,8 @@ test('says what a bulk action did in the bar, after the actions', async () => {
   expect(line).toHaveAttribute('aria-live', 'polite')
   expect(line).toBeEmptyDOMElement()
 
-  // Each action says what it did to the 232 devices of the range, and the next one replaces it.
+  // Each action says what it did to the 240 devices of the range (the 232 of the stores and their 8
+  // cameras), and the next one replaces it.
   // The line stands in the bar, after the buttons of the actions.
   await enter(user, rangeBox(), RANGE)
   await press('Select')
@@ -361,17 +365,17 @@ test('says what a bulk action did in the bar, after the actions', async () => {
     const button = screen.getByRole('button', { name })
     expect(button.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   }
-  expect(line).toHaveTextContent(/^232 devices ignored$/)
+  expect(line).toHaveTextContent(/^240 devices ignored$/)
   await press('Monitor with Ping only')
-  expect(line).toHaveTextContent(/^232 devices set to Ping only$/)
+  expect(line).toHaveTextContent(/^240 devices set to Ping only$/)
   await press('Monitor with SNMP')
-  expect(line).toHaveTextContent(/^232 devices set to SNMP$/)
+  expect(line).toHaveTextContent(/^240 devices set to SNMP$/)
   await user.selectOptions(pollingPicker(), '120 s')
   await press('Set')
-  expect(line).toHaveTextContent(/^Polling set to 120 s for 232 devices$/)
+  expect(line).toHaveTextContent(/^Polling set to 120 s for 240 devices$/)
   await user.selectOptions(pollingPicker(), 'Profile default')
   await press('Set')
-  expect(line).toHaveTextContent(/^Polling back to the profile default for 232 devices$/)
+  expect(line).toHaveTextContent(/^Polling back to the profile default for 240 devices$/)
 
   // Clear selection takes the line away with the selection it was about.
   await press('Clear selection')
@@ -410,13 +414,13 @@ test('clears the line when the selection changes, and not while it stays as it i
   await enter(user, rangeBox(), RANGE)
   await press('Select')
   await press('Ignore')
-  expect(line).toHaveTextContent(/^232 devices ignored$/)
+  expect(line).toHaveTextContent(/^240 devices ignored$/)
   expect(selectButton()).toBeEnabled()
   await press('Select')
-  expect(line).toHaveTextContent(/^232 devices ignored$/)
+  expect(line).toHaveTextContent(/^240 devices ignored$/)
   await enter(user, rangeBox(), '10.10.24.1')
   await press('Select')
-  expect(screen.getByText('233 selected')).toBeInTheDocument()
+  expect(screen.getByText('241 selected')).toBeInTheDocument()
   expect(line).toBeEmptyDOMElement()
 })
 
@@ -496,14 +500,14 @@ test('goes back to page 1 on a new search or Show value', async () => {
   render(<DevicesTab />)
   const pageSeven = async () => {
     for (let i = 0; i < 6; i++) await user.click(nextButton())
-    expect(screen.getByText('Showing 301–350 of 9,870')).toBeInTheDocument()
+    expect(screen.getByText('Showing 301–350 of 10,214')).toBeInTheDocument()
   }
 
   // Six pages in, a search shows the first page of what it finds. Staying on page 7 would show
-  // the end of 58 devices.
+  // the end of 60 devices.
   await pageSeven()
   await enter(user, search(), 'kiosk')
-  expect(screen.getByText('Showing 1–50 of 58')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 60')).toBeInTheDocument()
 
   // A new Show value does the same, with 118 devices to show.
   await enter(user, search(), '')
@@ -532,7 +536,7 @@ test('keeps the selection when a rule excludes selected rows', async () => {
   expect(screen.getByText('2 selected')).toBeInTheDocument()
   expect(rowBox(ROUTER_1)).toBeChecked()
   expect(rowBox(ROUTER_2)).toBeChecked()
-  expect(optionsOf(showPicker())).toContain('Excluded (1)')
+  expect(optionsOf(showPicker())).toContain('Excluded (345)') // the sample's 344, and this one
 
   // A bulk action reaches the excluded router too. It is kept for it, and shows once the rule goes.
   await user.click(screen.getByRole('button', { name: 'Monitor with Ping only' }))
@@ -560,7 +564,7 @@ test('says so when nothing matches, and keeps the selection', async () => {
 
   // The router out of sight is still selected when the table comes back.
   await enter(user, search(), '')
-  await user.selectOptions(showPicker(), 'All devices (9,870)')
+  await user.selectOptions(showPicker(), 'All devices (10,214)')
   expect(rowBox(ROUTER_1)).toBeChecked()
 })
 
@@ -589,7 +593,7 @@ test('adds each pick to the selection and never replaces it', async () => {
   // A range adds its devices to what is selected.
   await enter(user, rangeBox(), RANGE)
   await user.click(selectButton())
-  expect(screen.getByText('233 selected')).toBeInTheDocument()
+  expect(screen.getByText('241 selected')).toBeInTheDocument() // 1, and the 240 of the range
 })
 
 test('never shows an empty page when the rows run short', async () => {

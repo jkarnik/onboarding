@@ -55,7 +55,7 @@ const SHIPPED_METRICS: ReadonlyMap<string, number> = new Map<string, number>([
 // For each profile in use, by profile id, how the metrics it collects now compare with the metrics
 // it ships with: 1 for a profile as it ships, 2 for one saved with twice as many. What it collects
 // now is its row in the Profiles table, so a Customized profile counts what it was saved with. Each
-// profile is looked up once here, so the pass over the 9,870 devices does not search the table for
+// profile is looked up once here, so the pass over the 10,214 devices does not search the table for
 // every one.
 function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
   const factors = new Map<string, number>()

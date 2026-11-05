@@ -268,7 +268,7 @@ test('advance counts a replacement along with everything else that ticks', () =>
   expect(tick(asked, REPLACE_WAIT_TICKS - 1).recovery.replacing).toMatchObject({ ticks: 5 })
   const back = tick(asked, REPLACE_WAIT_TICKS)
   expect(back.recovery).toMatchObject({ failed: [], replacing: null })
-  expect(back.recovery.restored).toEqual({ version: 6, machine: FLEET[1] })
+  expect(back.recovery.restored).toEqual({ version: 9, machine: FLEET[1] })
 })
 
 test('the replacement ticks last: collectors it takes over are saved on the tick after it', () => {
@@ -304,7 +304,7 @@ test('advance settles once the replacement has joined and its collectors are run
   const end = settle(askedForReplacement())
 
   expect(end.recovery).toEqual({
-    failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: FLEET[1] },
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 9, machine: FLEET[1] },
     replaced: [FLEET[1]],
   })
   expect(allRunning(end)).toBe(true)

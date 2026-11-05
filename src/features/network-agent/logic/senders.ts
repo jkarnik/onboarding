@@ -9,6 +9,7 @@ import type { AcmeSite, SiteKind } from '../../../sample/acmeRetail'
 import type { DeviceCategory } from '../data/profiles'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 
 export interface Sender {
   /** `flow-` or `syslog-` and the sender's place among the senders of its kind, counting from 1. */
@@ -42,9 +43,14 @@ function numbered(kind: Sender['kind'], sources: readonly Source[]): Sender[] {
 }
 
 function generate(): Sender[] {
-  // The inventory's devices at each site, in inventory order.
+  // The inventory's devices at each site, in inventory order. Only those on the site's own network
+  // count: the lab belongs to the HQ but sits in 10.10.30.0/24, outside its /22, and its routers and
+  // firewalls send nothing to the agent.
+  const ranges = new Map(ACME_SITES.map((site) => [site.id, parseTargets(site.subnet).entries]))
   const bySite = new Map<string, Device[]>()
   for (const device of buildInventory()) {
+    const address = ipToNumber(device.ip)
+    if (address === null || !inTargets(ranges.get(device.siteId) ?? [], address)) continue
     const list = bySite.get(device.siteId)
     if (list) list.push(device)
     else bySite.set(device.siteId, [device])

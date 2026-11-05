@@ -30,7 +30,7 @@ const sampleReady = (): NetworkAgentState =>
 const finished = (s: NetworkAgentState, n: number): NetworkAgentState =>
   SETUP_STEPS.slice(0, n).reduce((acc, { key }) => completeStep(acc, key), s)
 
-// The same demo with discovery run to the end, so all 9,870 devices are found.
+// The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 // A demo that has gone live. Going live is the last step, so setup stays at it.
@@ -153,10 +153,11 @@ test('one device reads "1 device"', () => {
 })
 
 test('devices a rule excludes are found but not monitored, so they are not counted', () => {
-  // The Polycom rule removes 5,030 of the 9,870 devices found, which leaves 4,840 monitored.
+  // Of the 10,214 devices found the sample's rules remove 344, and the Polycom rule 5,030 more, which
+  // leaves 4,840 monitored.
   const excluded = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
 
-  expect(foundDevices(excluded)).toHaveLength(9870) // they are still found
+  expect(foundDevices(excluded)).toHaveLength(10214) // they are still found
   expect(agentIntegration(finished(excluded, 3))?.summary).toBe('4,840 devices · 1 machine · flow + syslog')
   expect(agentIntegration(live(excluded))).toMatchObject({
     summary: '4,840 devices · 1 machine · flow + syslog',
