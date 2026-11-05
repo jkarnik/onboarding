@@ -8,7 +8,7 @@ import { setReviewDeferred } from '../logic/devices'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
-import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
+import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running } from '../logic/testStates'
@@ -89,38 +89,16 @@ test('Edit setup, beside the heading, opens the setup summary', async () => {
   expect(screen.queryByRole('heading', { name: 'Network Agent' })).not.toBeInTheDocument()
 })
 
-const picker = () => screen.getByRole('combobox', { name: 'Discovery schedule' })
-
-test('the schedule is every 6 hours until the customer chooses another', () => {
+// Discovery runs every 24 hours on its own, so there is no schedule to choose. The section keeps its
+// heading and its hint.
+test('there is no discovery schedule to choose', () => {
   updateState(threeMachines)
   renderOverview()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' })).toBeInTheDocument()
-  expect(picker()).toHaveDisplayValue('Every 6 hours')
-  const choices = within(picker()).getAllByRole('option').map((option) => option.textContent)
-  expect(choices).toEqual(['Every hour', 'Every 6 hours', 'Every day'])
   expect(screen.getByText('Scheduled discovery checks your ranges for new devices.')).toBeInTheDocument()
-})
-
-test('choosing another schedule saves it', async () => {
-  const user = userEvent.setup()
-  updateState(threeMachines)
-  renderOverview()
-
-  await user.selectOptions(picker(), 'Every day')
-
-  expect(getState().scheduled.schedule).toBe('daily')
-  expect(picker()).toHaveDisplayValue('Every day')
-})
-
-test('the schedule shows the one saved, also when it is changed elsewhere', () => {
-  updateState(() => setSchedule(threeMachines(), 'hourly'))
-  renderOverview()
-  expect(picker()).toHaveDisplayValue('Every hour')
-
-  act(() => updateState((s) => setSchedule(s, 'daily')))
-
-  expect(picker()).toHaveDisplayValue('Every day')
+  expect(screen.queryByRole('combobox', { name: 'Discovery schedule' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Every hour' })).not.toBeInTheDocument()
 })
 
 const REMINDER =
@@ -277,12 +255,13 @@ test('when the roll ends with the focus on another control, it stays there', asy
   updateState(() => offerUpgrade(running()))
   renderOverview()
   await user.click(screen.getByRole('button', { name: 'Upgrade all' }))
-  act(() => picker().focus())
+  const other = screen.getByRole('link', { name: 'Edit setup' })
+  act(() => other.focus())
 
   tick(3 * UPGRADE_TICKS)
 
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(picker()).toHaveFocus()
+  expect(other).toHaveFocus()
 })
 
 test('the upgrade banner comes before the reminder', () => {

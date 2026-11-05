@@ -45,7 +45,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, scheduled discovery set to every 6 hours with nothing found, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
+test('initialState is empty, on the install step, with every check pending, nothing to monitor, discovery idle, no device choices or exclusion rules, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining and flow volume not raised', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
@@ -80,7 +80,12 @@ test('initialState is empty, on the install step, with every check pending, noth
     profiles: { customized: {}, polling: {} },
     golive: { started: false, collectors: {}, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
-    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    scheduled: {
+      found: false,
+      decisions: {},
+      lastRun: { kind: 'setup', time: '02:14', found: 0 },
+      running: null,
+    },
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
     history: { versions: [] },
     fleet: {
@@ -1663,22 +1668,28 @@ test('a merge survives a reload', () => {
   })
 })
 
-// Scheduled discovery: how often it runs, whether the one event it simulates has found its 14 new
-// devices, and what the customer decided about each. Each field is repaired on its own, and the
-// decisions are repaired one at a time.
+// Scheduled discovery: whether the one event it simulates has found its 14 new devices, what the
+// customer decided about each, the last discovery that ran and the run in progress. Each field is
+// repaired on its own, and the decisions are repaired one at a time. The last discovery and the run
+// have their own tests in normalizeScheduled.test.ts.
 const scheduledOf = (scheduled: unknown) => loadSaved(JSON.stringify({ scheduled })).scheduled
-const DEFAULT_SCHEDULED: ScheduledState = { schedule: 'every-6-hours', found: false, decisions: {} }
+const DEFAULT_SCHEDULED: ScheduledState = {
+  found: false,
+  decisions: {},
+  lastRun: { kind: 'setup', time: '02:14', found: 0 },
+  running: null,
+}
 // Two of the 14 devices, one added and one ignored.
 const DECIDED: ScheduledState['decisions'] = { 'dev-9871': 'added', 'dev-9880': 'ignored' }
+// A last discovery that is not the default, to show that the one saved is the one that loads.
+const RAN: ScheduledState['lastRun'] = { kind: 'manual', time: '10:42', found: 5 }
 
 test('accepts the decisions added and ignored', () => {
   expect(SCHEDULED_DECISIONS).toEqual(['added', 'ignored'])
 })
 
-test('a save without scheduled loads at the default: every 6 hours, not found, no decisions', () => {
-  expect(loadSaved('{"status":"setup"}').scheduled).toEqual({
-    schedule: 'every-6-hours', found: false, decisions: {},
-  })
+test('a save without scheduled loads at the default: not found, no decisions, last run in setup, none running', () => {
+  expect(loadSaved('{"status":"setup"}').scheduled).toEqual(DEFAULT_SCHEDULED)
 })
 
 test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads scheduled saved as %s at the default', (value) => {
@@ -1688,48 +1699,36 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads scheduled saved as %s
   expect(state.scheduled).toEqual(DEFAULT_SCHEDULED)
 })
 
-test.each(['hourly', 'every-6-hours', 'daily'])('keeps the schedule saved as %s', (schedule) => {
-  expect(scheduledOf({ schedule, found: true, decisions: DECIDED })).toEqual({
-    schedule, found: true, decisions: DECIDED,
-  })
-})
+// Discovery runs every 24 hours, so a schedule saved by an earlier version is not part of the state
+// any more. What is saved beside it is kept.
+test.each(['hourly', 'every-6-hours', 'daily'])('the schedule saved as %s is not kept, and found and the decisions are', (schedule) => {
+  const loaded = scheduledOf({ schedule, found: true, decisions: DECIDED })
 
-test.each<[string, unknown]>([
-  ['an unknown schedule', 'weekly'],
-  ['a schedule in another case', 'Hourly'],
-  ['a label', 'Every 6 hours'],
-  ['the empty text', ''],
-  ['a number', 6],
-  ['null', null],
-  ['a list', ['daily']],
-  ['no value at all', undefined],
-])('a schedule saved as %s loads as every 6 hours, and found and the decisions are kept', (_name, schedule) => {
-  expect(scheduledOf({ schedule, found: true, decisions: DECIDED })).toEqual({
-    schedule: 'every-6-hours', found: true, decisions: DECIDED,
-  })
+  expect(loaded).toEqual({ ...DEFAULT_SCHEDULED, found: true, decisions: DECIDED })
+  expect(loaded).not.toHaveProperty('schedule')
 })
 
 // A found that is not true or false is not an event that happened, so it is false, and nothing is
-// decided before the event. The schedule beside it is kept.
+// decided before the event. The last discovery beside it is kept.
 test.each<[string, unknown]>([
   ['text', 'yes'], ['a number', 1], ['null', null], ['a list', [true]], ['no value at all', undefined],
-])('found saved as %s loads as false with no decisions, and the schedule is kept', (_name, found) => {
-  expect(scheduledOf({ schedule: 'daily', found, decisions: DECIDED })).toEqual({
-    schedule: 'daily', found: false, decisions: {},
+])('found saved as %s loads as false with no decisions, and the last discovery is kept', (_name, found) => {
+  expect(scheduledOf({ found, decisions: DECIDED, lastRun: RAN })).toEqual({
+    ...DEFAULT_SCHEDULED, lastRun: RAN,
   })
 })
 
 // Nothing can be decided about a device before the event finds it, so decisions saved with no event
 // are a hand edit or a mistake, and they go.
-test('no decisions before the event: a save with found false loads with none, and keeps the schedule', () => {
-  expect(scheduledOf({ schedule: 'hourly', found: false, decisions: DECIDED })).toEqual({
-    schedule: 'hourly', found: false, decisions: {},
+test('no decisions before the event: a save with found false loads with none, and keeps the last discovery', () => {
+  expect(scheduledOf({ found: false, decisions: DECIDED, lastRun: RAN })).toEqual({
+    ...DEFAULT_SCHEDULED, lastRun: RAN,
   })
 })
 
 test('keeps the decisions of an event that was found, whether there are any or not', () => {
-  expect(scheduledOf({ schedule: 'daily', found: true, decisions: DECIDED }).decisions).toEqual(DECIDED)
-  expect(scheduledOf({ schedule: 'daily', found: true, decisions: {} }).decisions).toEqual({})
+  expect(scheduledOf({ found: true, decisions: DECIDED }).decisions).toEqual(DECIDED)
+  expect(scheduledOf({ found: true, decisions: {} }).decisions).toEqual({})
 })
 
 // A device that is not one of the event's 14 can't be decided here: the devices of the first
@@ -1738,7 +1737,7 @@ test('keeps the decisions of an event that was found, whether there are any or n
 test.each(['dev-1', 'dev-9870', 'dev-9885', 'dev-09871', 'dev-9871 ', 'x', '', '__proto__', 'constructor'])(
   'a decision for %j, which is not one of the 14 devices, is dropped and the one beside it is kept',
   (id) => {
-    const saved = { schedule: 'daily', found: true, decisions: { [id]: 'added', 'dev-9872': 'ignored' } }
+    const saved = { found: true, decisions: { [id]: 'added', 'dev-9872': 'ignored' } }
     const { decisions } = scheduledOf(saved)
 
     expect(decisions).toEqual({ 'dev-9872': 'ignored' })
@@ -1757,41 +1756,44 @@ test.each<[string, unknown]>([
   ['a list', ['added']],
   ['an object', { decision: 'added' }],
 ])('a decision saved as %s is dropped, and the one beside it is kept', (_name, bad) => {
-  const saved = { schedule: 'daily', found: true, decisions: { 'dev-9871': bad, 'dev-9872': 'added' } }
+  const saved = { found: true, decisions: { 'dev-9871': bad, 'dev-9872': 'added' } }
 
   expect(scheduledOf(saved).decisions).toEqual({ 'dev-9872': 'added' })
 })
 
-test.each(['[]', '"x"', '5', 'true', 'null'])('loads no decisions saved as %s, and keeps the schedule and found', (value) => {
-  const state = loadSaved(`{"scheduled":{"schedule":"daily","found":true,"decisions":${value}}}`)
+test.each(['[]', '"x"', '5', 'true', 'null'])('loads no decisions saved as %s, and keeps found', (value) => {
+  const state = loadSaved(`{"scheduled":{"found":true,"decisions":${value}}}`)
 
-  expect(state.scheduled).toEqual({ schedule: 'daily', found: true, decisions: {} })
+  expect(state.scheduled).toEqual({ ...DEFAULT_SCHEDULED, found: true })
 })
 
-// One save with a bad value of each kind: a schedule that is none of the three, a decision for a
-// device that is not one of the 14, and a decision that is neither added nor ignored. Each is
-// repaired on its own, and what is good beside them is kept.
+// One save with a bad value of each kind: a last discovery whose kind, time and count are none of
+// them valid, a run in progress that is not a count, a decision for a device that is not one of the
+// 14, and a decision that is neither added nor ignored. Each is repaired on its own, and what is good
+// beside them is kept.
 test('scheduled is repaired field by field', () => {
   const saved = {
-    schedule: 'weekly',
     found: true,
     decisions: {
       'dev-1': 'added', 'dev-9871': 'added', 'dev-9872': 'removed', 'dev-9873': 'ignored', 'dev-9885': 'ignored',
     },
+    lastRun: { kind: 'yesterday', time: '25:00', found: 99 },
+    running: 'half way',
   }
 
   expect(scheduledOf(saved)).toEqual({
-    schedule: 'every-6-hours',
     found: true,
     decisions: { 'dev-9871': 'added', 'dev-9873': 'ignored' },
+    lastRun: DEFAULT_SCHEDULED.lastRun,
+    running: null,
   })
 })
 
 test('keeps only the fields that are known', () => {
-  const saved = { schedule: 'daily', found: true, decisions: DECIDED, nextRun: 'in 3 hours' }
+  const saved = { found: true, decisions: DECIDED, lastRun: RAN, running: 3, nextRun: 'in 3 hours' }
 
-  expect(scheduledOf(saved)).toEqual({ schedule: 'daily', found: true, decisions: DECIDED })
-  expect(Object.keys(scheduledOf(saved)).sort()).toEqual(['decisions', 'found', 'schedule'])
+  expect(scheduledOf(saved)).toEqual({ found: true, decisions: DECIDED, lastRun: RAN, running: 3 })
+  expect(Object.keys(scheduledOf(saved)).sort()).toEqual(['decisions', 'found', 'lastRun', 'running'])
 })
 
 // A save that is valid already has to come back as it went in, and so does what comes back.
@@ -1801,10 +1803,14 @@ const ALL_DECIDED: ScheduledState['decisions'] = Object.fromEntries(
 
 test.each<[string, ScheduledState]>([
   ['the default', DEFAULT_SCHEDULED],
-  ['every hour with nothing found', { schedule: 'hourly', found: false, decisions: {} }],
-  ['an event found and nothing decided yet', { schedule: 'every-6-hours', found: true, decisions: {} }],
-  ['an event with two of the 14 decided', { schedule: 'daily', found: true, decisions: DECIDED }],
-  ['an event with all 14 decided', { schedule: 'daily', found: true, decisions: ALL_DECIDED }],
+  ['a run in progress with nothing found', { ...DEFAULT_SCHEDULED, running: 4 }],
+  ['an event found and nothing decided yet', {
+    ...DEFAULT_SCHEDULED, found: true, lastRun: { kind: 'scheduled', time: '02:14', found: 14 },
+  }],
+  ['an event with two of the 14 decided', { ...DEFAULT_SCHEDULED, found: true, decisions: DECIDED, lastRun: RAN }],
+  ['an event with all 14 decided and a run in progress', {
+    found: true, decisions: ALL_DECIDED, lastRun: RAN, running: 9,
+  }],
 ])('keeps valid scheduled state as it is: %s', (_name, scheduled) => {
   const saved = { ...initialState(), scheduled }
   const loaded = loadSaved(JSON.stringify(saved))
@@ -1830,9 +1836,11 @@ test('a save made before scheduled discovery loads it at the default and keeps t
   expect(state).toMatchObject({ status: 'setup', currentStep: 'monitor', monitor: FILLED_MONITOR, drafts })
 })
 
-// The schedule and the decisions are saved with the rest of the state, and a reload gives them back.
-test('the schedule and the decisions survive a reload', () => {
-  updateState((s) => ({ ...s, scheduled: { schedule: 'daily', found: true, decisions: DECIDED } }))
+// The decisions, the last discovery and the run in progress are saved with the rest of the state, and
+// a reload gives them back.
+test('the decisions, the last discovery and the run in progress survive a reload', () => {
+  const scheduled: ScheduledState = { found: true, decisions: DECIDED, lastRun: RAN, running: 6 }
+  updateState((s) => ({ ...s, scheduled }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -1841,7 +1849,7 @@ test('the schedule and the decisions survive a reload', () => {
   const reloaded = loadSaved(raw)
 
   expect(reloaded).not.toBe(saved)
-  expect(reloaded.scheduled).toEqual({ schedule: 'daily', found: true, decisions: DECIDED })
+  expect(reloaded.scheduled).toEqual(scheduled)
   expect(reloaded).toEqual(saved)
 })
 

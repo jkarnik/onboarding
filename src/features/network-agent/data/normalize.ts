@@ -30,7 +30,7 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // normalizeDrafts.ts for the profiles drafted for step 5, normalizeProfiles.ts for the profiles the
 // customer has changed in the profile editor, normalizeGoLive.ts for step 6, whether monitoring has
 // started, normalizeUpgrade.ts for step 7, how far a rolling upgrade has come, and
-// normalizeScheduled.ts for the schedule of scheduled discovery and the devices it found,
+// normalizeScheduled.ts for the devices scheduled discovery found and the last discovery that ran,
 // normalizeRecovery.ts for the machines that have failed and the one being replaced, and
 // normalizeHistory.ts for the log of the versions of the saved setup, and normalizeFleet.ts for
 // which machine holds which role. A later slice adds its own file the same way, and the checks the

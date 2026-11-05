@@ -15,7 +15,7 @@ import { connectAgentNow } from './logic/install'
 import { MAX_MACHINES, addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { failMachine, startReplacement } from './logic/recovery'
-import { triggerScheduledDiscovery } from './logic/scheduled'
+import { runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
 import { MONITORING_STARTED, running, withMachines } from './logic/testStates'
@@ -404,8 +404,11 @@ const monitoringState = startMonitoring(discoveredState)
 const noSnapshotState: NetworkAgentState = { ...initialState(), ...MONITORING_STARTED }
 
 // The trigger button follows its reducer the way the others do: off exactly when triggering would
-// change nothing, which is before monitoring has started and once the event has happened, the one
-// time it does. The Overview's alert is rendered beside it to show the event.
+// change nothing, which is before monitoring has started, while a run the customer started is in
+// progress, and once a scheduled discovery that found nothing new is the last discovery. The event
+// happens once, but a scheduled discovery after it moves the line that says when discovery last ran
+// on, so the button has one more press after the event. The Overview's alert is rendered beside it to
+// show the event.
 const ALERT = 'Scheduled discovery found 14 new devices in 3 ranges'
 
 test('trigger a scheduled discovery waits for monitoring, then brings the alert to the Overview', async () => {
@@ -429,7 +432,11 @@ test('trigger a scheduled discovery waits for monitoring, then brings the alert 
 
   expect(screen.getByText(ALERT)).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Review new devices' })).toBeInTheDocument()
-  // The event happens once, so there is nothing left to trigger.
+  // The event happens once. A scheduled discovery after it finds nothing new and moves the line on,
+  // so the button has one more press, and then there is nothing left to trigger.
+  expect(triggerButton()).toBeEnabled()
+  await user.click(triggerButton())
+  expect(screen.getByText(ALERT)).toBeInTheDocument() // the 14 still wait for a decision
   expect(triggerButton()).toBeDisabled()
 })
 
@@ -440,7 +447,13 @@ test.each<[string, NetworkAgentState, boolean]>([
   ['monitoring started, no discovery to look at again', noSnapshotState, true],
   ['monitoring started', monitoringState, false],
   ['monitoring started, an upgrade offered', offerUpgrade(monitoringState), false],
-  ['the scheduled discovery triggered', triggerScheduledDiscovery(monitoringState), true],
+  ['the scheduled discovery triggered, which a second one follows', triggerScheduledDiscovery(monitoringState), false],
+  [
+    'a second scheduled discovery triggered, which found nothing new',
+    triggerScheduledDiscovery(triggerScheduledDiscovery(monitoringState)),
+    true,
+  ],
+  ['a run of discovery in progress', runDiscoveryNow(monitoringState), true],
 ])('trigger is disabled exactly when triggering changes nothing: %s', (_name, state, disabled) => {
   updateState(() => state)
   render(<NetworkAgentDemoControls />)

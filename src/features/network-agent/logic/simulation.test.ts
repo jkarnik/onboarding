@@ -11,7 +11,9 @@ import { addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
-import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
+import {
+  DISCOVERY_RUN_TICKS, addScheduled, ignoreScheduled, runDiscoveryNow, triggerScheduledDiscovery,
+} from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
 import { running, settle } from './testStates'
@@ -503,6 +505,36 @@ test('advance ticks the scan of added ranges along with everything else that tic
   expect(over.golive.collectors).toEqual(running.golive.collectors)
   expect(allRunning(over)).toBe(true)
   expect(advance(over)).toBe(over)
+})
+
+// A run of discovery the customer started ticks with the rest. It comes before the drafts, so the
+// model that only a scheduled discovery finds, the Linkwave routers', starts its walk on the tick the
+// run ends, as the models of the first discovery do.
+test('advance ticks a run of discovery along with everything else that ticks', () => {
+  const live = runningSample()
+  const started = runDiscoveryNow(live)
+  expect(live.drafts['linkwave-ax3000'].stage).toBe('waiting')
+
+  expect(advance(started).scheduled.running).toBe(1)
+  const last = tick(started, DISCOVERY_RUN_TICKS - 1)
+  expect(last.scheduled).toMatchObject({ found: false, running: DISCOVERY_RUN_TICKS - 1 })
+  expect(last.drafts['linkwave-ax3000'].stage).toBe('waiting')
+
+  const over = advance(last)
+  expect(over.scheduled).toMatchObject({ found: true, running: null })
+  expect(over.drafts['linkwave-ax3000']).toEqual({ stage: 'walk', ticksInStage: 0, merged: false })
+  // Nothing found is added until the customer says so, so the collectors go on as they were.
+  expect(over.golive.collectors).toEqual(live.golive.collectors)
+})
+
+test('advance settles once a run has ended and the models it found are drafted', () => {
+  const done = settle(runDiscoveryNow(runningSample()))
+
+  expect(done.scheduled.running).toBeNull()
+  expect(done.scheduled.lastRun).toEqual({ kind: 'manual', time: '10:42', found: 14 })
+  expect(done.drafts['linkwave-ax3000'].stage).toBe('monitoring')
+  expect(allRunning(done)).toBe(true)
+  expect(advance(done)).toBe(done)
 })
 
 // Machines that stop responding (step 8) and are replaced, on the presenter's sample: four machines
