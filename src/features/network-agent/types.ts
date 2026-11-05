@@ -325,10 +325,11 @@ export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
 // only, and every name is a saved machine. `joining` is how many machines "Add every machine the
 // plan needs" has still to join, a whole number from 0 up. `flowRaised` is whether the Demo's
 // "Raise flow volume" is on. `containers` is the ticks each machine's container has run since
-// monitoring started, a whole number from 0 up, by the key `<role>-<slot>@<machine>` such as
-// `snmp-0@nyc-netagent-01`, so a machine that takes another slot starts a container again. There
-// is none before the start. Nothing is held, joining, raised or started before the customer or the
-// Demo does it, so a new setup has empty lists, 0, false and no containers.
+// monitoring started, a whole number from 0 up to CONTAINER_START_TICKS (logic/containers.ts),
+// where it stays, by the key `<role>-<slot>@<machine>` such as `snmp-0@nyc-netagent-01`, so a
+// machine that takes another slot starts a container again. There is none before the start.
+// Nothing is held, joining, raised or started before the customer or the Demo does it, so a new
+// setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number

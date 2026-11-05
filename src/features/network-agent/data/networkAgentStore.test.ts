@@ -7,6 +7,7 @@ import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
   SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
+import { CONTAINER_START_TICKS } from '../logic/containers'
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
@@ -3015,9 +3016,11 @@ const NO_FLEET: FleetState = {
   flowRaised: false,
   containers: {},
 }
-// These save the three machines beside the fleet, so that every name in it is a saved machine.
+// These save the three machines beside the fleet, so that every name in it is a saved machine, and
+// say monitoring has started, so that the containers in it are kept (see the cross-slice tests
+// below).
 const fleetOf = (fleet: unknown) =>
-  loadSaved(JSON.stringify({ machines: THREE_MACHINES, fleet })).fleet
+  loadSaved(JSON.stringify({ machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet })).fleet
 const rolesOf = (roles: unknown) => fleetOf({ roles }).roles
 
 test('a save from before the fleet loads with an empty fleet', () => {
@@ -3204,9 +3207,29 @@ test('repairs containers: ticks that are not a whole number from 0 up are droppe
   })).toEqual({ [containerKey(0)]: 3, [containerKey(9)]: 0 })
 })
 
+// A container is never further along than the last tick (CONTAINER_START_TICKS), where it stays, so
+// a count that is too high is taken as the last.
+test.each([0, 1, CONTAINER_START_TICKS - 1, CONTAINER_START_TICKS])(
+  'keeps a container saved with %i ticks',
+  (ticks) => {
+    expect(containersOf({ [containerKey(0)]: ticks })).toEqual({ [containerKey(0)]: ticks })
+  },
+)
+
+test.each([CONTAINER_START_TICKS + 1, 9, 99, Number.MAX_SAFE_INTEGER])(
+  'a container saved with %i ticks has the last, CONTAINER_START_TICKS',
+  (ticks) => {
+    expect(containersOf({ [containerKey(0)]: ticks, [containerKey(1)]: 2 })).toEqual({
+      [containerKey(0)]: CONTAINER_START_TICKS, [containerKey(1)]: 2,
+    })
+  },
+)
+
 test('a count saved as negative zero is 0 and one too big to be a number is dropped', () => {
   // JSON.parse keeps the sign of -0, which prints as "-0", and 1e999 is Infinity.
-  const saved = `{"fleet":{"containers":{"${containerKey(0)}":-0,"${containerKey(1)}":1e999}}}`
+  const saved =
+    `{"golive":${STARTED_JSON},"fleet":{"containers":` +
+    `{"${containerKey(0)}":-0,"${containerKey(1)}":1e999}}}`
   const { containers } = loadSaved(saved).fleet
 
   expect(Object.keys(containers)).toEqual([containerKey(0)])
@@ -3228,7 +3251,8 @@ test.each<[what: string, key: string]>([
 })
 
 test('a container keyed __proto__ is dropped, and the prototype is left alone', () => {
-  const saved = `{"fleet":{"containers":{"__proto__":3,"${containerKey(0)}":1}}}`
+  const saved =
+    `{"golive":${STARTED_JSON},"fleet":{"containers":{"__proto__":3,"${containerKey(0)}":1}}}`
   const { containers } = loadSaved(saved).fleet
 
   expect(Object.keys(containers)).toEqual([containerKey(0)])
@@ -3263,7 +3287,7 @@ test('keeps the fleet through a reload', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
   }
-  updateState((s) => ({ ...s, machines: THREE_MACHINES, fleet }))
+  updateState((s) => ({ ...s, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -3446,11 +3470,55 @@ test('a machine dropped for being damaged loses its role', () => {
   expect(state.fleet.roles).toEqual({ snmp: [NYC_01], flow: [], syslog: [], failover: [] })
 })
 
+// No container runs before monitoring has started, because the containers come up with the start
+// ("Start monitoring", startRoles in logic/containers.ts). Neither slice sees the other, so the
+// normalizer decides it after both are repaired: a save whose go-live part says monitoring has not
+// started, or says it in a way that is damaged, which loads as not started, has no containers,
+// whatever its fleet holds. The roles, joining and the flow volume are kept.
+const FLEET_WITH_CONTAINERS = {
+  roles: { snmp: [NYC_01], flow: [], syslog: [], failover: [NYC_03] },
+  joining: 2,
+  flowRaised: true,
+  containers: SOME_CONTAINERS,
+}
+
+test.each<[string, unknown]>([
+  ['monitoring not started', { started: false, collectors: {}, baseline: null }],
+  ['no go-live part', undefined],
+  ['a go-live part as text', 'started'],
+  ['started as text', { started: 'yes', collectors: {} }],
+  ['started as null', { started: null, collectors: {} }],
+])('a save with %s has no containers, and the rest of the fleet is kept', (_what, golive) => {
+  const saved = JSON.stringify({ machines: THREE_MACHINES, golive, fleet: FLEET_WITH_CONTAINERS })
+  const state = loadSaved(saved)
+
+  expect(state.golive.started).toBe(false)
+  expect(state.fleet).toEqual({ ...FLEET_WITH_CONTAINERS, containers: {} })
+})
+
+test('a save with monitoring started keeps its containers', () => {
+  const saved = JSON.stringify({
+    machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet: FLEET_WITH_CONTAINERS,
+  })
+  const state = loadSaved(saved)
+
+  expect(state.golive.started).toBe(true)
+  expect(state.fleet).toEqual(FLEET_WITH_CONTAINERS)
+})
+
+test('containers cleared for want of a start load the same when loaded again', () => {
+  const saved = JSON.stringify({ machines: THREE_MACHINES, fleet: FLEET_WITH_CONTAINERS })
+  const first = loadSaved(saved)
+  expect(first.fleet.containers).toEqual({})
+
+  expect(loadSaved(JSON.stringify(first))).toEqual(first)
+})
+
 test('the fleet a save is repaired to is valid, so loading it again changes nothing', () => {
   const roles = { snmp: [NYC_01, 'ghost'], flow: [NYC_01, NYC_02], syslog: 'x', failover: [NYC_04] }
   const containers = { [`snmp-0@${NYC_01}`]: 2, [`flow-0@${NYC_02}`]: -1, junk: 3 }
   const fleet = { roles, joining: 2, containers }
-  const saved = JSON.stringify({ machines: THREE_MACHINES, fleet })
+  const saved = JSON.stringify({ machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet })
   const repaired = loadSaved(saved)
 
   expect(repaired.fleet.roles).toEqual({ snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] })

@@ -1,3 +1,4 @@
+import { CONTAINER_START_TICKS } from '../logic/containers'
 import { MACHINE_ROLES } from '../logic/roles'
 import type { FleetState } from '../types'
 import { booleanOr, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
@@ -25,27 +26,32 @@ function normalizeRoles(saved: unknown, initial: FleetState['roles']): FleetStat
   return roles
 }
 
-// What the key of a container looks like: a role, a dash, the slot the machine holds in the role,
-// `@` and the machine's name, as in `snmp-0@nyc-netagent-01`. The roles are the ones MACHINE_ROLES
-// lists. Only the shape is checked, not whether a machine holds that slot, because the roles change
-// and the logic works the keys out from them each time: a container whose key changes starts again.
-// A key that is not shaped like this is never kept, `__proto__` among them.
-const CONTAINER_KEY = new RegExp(`^(?:${MACHINE_ROLES.join('|')})-\\d+@.+$`, 's')
-
 // The containers a saved value stands for. Each entry is checked on its own, so one that is damaged
 // is left out and the others are kept: a key that is not shaped like a container's, or ticks that
-// are not a whole number from 0 up. A count is not capped here, since how long a container takes to
-// come up is for the logic. `initial` is returned when there is nothing to repair them from.
+// are not a whole number from 0 up. A container is never further along than the last tick
+// (CONTAINER_START_TICKS), where it stays, so a count that is too high is taken as the last.
+// `initial` is returned when there is nothing to repair them from. That no container exists before
+// monitoring has started is for normalizeNetworkAgent (normalize.ts) to decide, because this slice
+// doesn't see the go-live part.
+//
+// A key looks like this: a role, a dash, the slot the machine holds in the role, `@` and the
+// machine's name, as in `snmp-0@nyc-netagent-01`. The roles are the ones MACHINE_ROLES lists. Only
+// the shape is checked, not whether a machine holds that slot, because the roles change and the
+// logic works the keys out from them each time: a container whose key changes starts again. A key
+// that is not shaped like this is never kept, `__proto__` among them. The pattern is built here and
+// not when the module loads, because wherever an import cycle has this module load before
+// MACHINE_ROLES is defined, reading it at load would fail and take the whole app with it.
 function normalizeContainers(
   saved: unknown,
   initial: FleetState['containers'],
 ): FleetState['containers'] {
   if (!isRecord(saved)) return initial
+  const shape = new RegExp(`^(?:${MACHINE_ROLES.join('|')})-\\d+@.+$`, 's')
   const containers: FleetState['containers'] = {}
   for (const [key, value] of Object.entries(saved)) {
     // No count that is valid is below 0, so -1 stands for ticks that are not.
     const ticks = tickCountOr(value, -1)
-    if (CONTAINER_KEY.test(key) && ticks >= 0) containers[key] = ticks
+    if (shape.test(key) && ticks >= 0) containers[key] = Math.min(ticks, CONTAINER_START_TICKS)
   }
   return containers
 }
