@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
+import { VISUALLY_HIDDEN } from '../../../components/ui/visuallyHidden'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { pageOf } from '../logic/deviceRows'
 import { devicesInRange } from '../logic/devices'
@@ -22,11 +23,13 @@ import type { NetworkAgentState } from '../types'
 // there too. What is searched, shown, paged and selected, and what is typed in the range box, is
 // not saved. It belongs to the screen, and lasts as long as the table stays on it.
 //
-// Only a monitored device can be selected, since an excluded one is out already. The selection is
-// the customer's pick of the devices they can see, so a new search or Show clears it, and a device
-// that stops being monitored while it is selected, as it does when a rule added since takes it,
-// leaves it. Otherwise it would become a device excluded by the customer, and the rule that took
-// it would remove fewer devices than it said it would.
+// Only a monitored device can be selected, since an excluded one is out already. The selection is a
+// pick made against the list as it was searched and shown, though a range pick takes the devices of
+// the range that the search or Show hides. So a new search or Show clears it: what was picked might
+// be hidden by the new list, and Exclude would take it by surprise. A device that stops being
+// monitored while it is selected, as it does when a rule added since takes it, leaves the
+// selection. Otherwise it would become a device excluded by the customer, and the rule that took it
+// would remove fewer devices than it said it would.
 
 const NOTHING = 'No devices match.'
 
@@ -70,6 +73,13 @@ const CELL: CSSProperties = {
 
 // The cells that hold a box have no room to spare on the right, so the box fits its narrow column.
 const BOX_PADDING = '6px 0 6px 10px'
+
+// The head of the column of boxes. Its name is read out and not shown, so that it is not an empty
+// head to a screen reader. The words are placed absolutely, so the head that holds them is
+// positioned (see VISUALLY_HIDDEN).
+const BOX_HEAD: CSSProperties = {
+  ...HEAD_CELL, width: BOX_WIDTH, padding: BOX_PADDING, position: 'relative',
+}
 
 // A device that is excluded is not monitored, so its whole row goes quiet.
 const MUTED_ROW: CSSProperties = { color: 'var(--muted)' }
@@ -313,8 +323,9 @@ function Pager({
 
 // One device: its box when it is monitored, then a cell for each column. An excluded device has no
 // box, since it can't be selected, and an Include after its status instead. The button is named for
-// its device, like "Include printer-hq-01", so a screen reader can tell the buttons apart, and the
-// click hands over the button itself so that the table can move the focus off it before it goes.
+// its device, like "Include printer-hq-01", so a screen reader can tell the buttons apart, and it
+// is marked `data-include`, so the table finds the Includes and not any other button in the rows.
+// The click hands over the button itself, so the table can move the focus off it before it goes.
 function BodyRow({
   row, selected, onSelect, onInclude,
 }: {
@@ -346,6 +357,8 @@ function BodyRow({
               <Button
                 type="button"
                 variant="ghost"
+                size="small"
+                data-include={row.id}
                 aria-label={`Include ${row.hostname}`}
                 onClick={(event) => onInclude(row.id, event.currentTarget)}
               >
@@ -381,7 +394,9 @@ function Devices({
         <table aria-label="Devices found" style={TABLE}>
           <thead>
             <tr>
-              <th scope="col" style={{ ...HEAD_CELL, width: BOX_WIDTH, padding: BOX_PADDING }} />
+              <th scope="col" style={BOX_HEAD}>
+                <span style={VISUALLY_HIDDEN}>Select</span>
+              </th>
               {COLUMNS.map(({ name, width }) => (
                 <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
               ))}
@@ -419,8 +434,10 @@ function Devices({
 // does not go back to the page on its own when the rows grow. The selection holds the devices of
 // every page, including those a search or Show hides, and Exclude takes them all and clears it.
 // The focus is moved off a button that is about to be off or gone: after Exclude it goes to the
-// range box, and after Include to the next Include in the table, or else the one before it, or else
-// the search, which is always there.
+// range box. After Include it depends on whether the row stays. With Show = All it does, and has a
+// box now, so the focus goes to its own box once the table is drawn again. With Show = Excluded
+// the row leaves, so the focus goes to the next Include in the table, or else the one before it,
+// or else the search, which is always there. The Includes are found by their `data-include`.
 export function ExcludeTable() {
   const state = useNetworkAgent()
   const [search, setSearch] = useState('')
@@ -429,6 +446,16 @@ export function ExcludeTable() {
   const [chosen, setChosen] = useState<ReadonlySet<string>>(NOBODY)
   const searchField = useRef<HTMLDivElement>(null)
   const rangeField = useRef<HTMLDivElement>(null)
+  // The row that Include was pressed on, when the row stays in the list. It has a box only once
+  // the table has been drawn again, so the focus waits for that. A layout effect runs as soon as
+  // the row is updated, before the browser can drop the focus from the button that is gone.
+  const includedRow = useRef<HTMLTableRowElement | null>(null)
+  useLayoutEffect(() => {
+    const row = includedRow.current
+    if (row === null) return
+    includedRow.current = null
+    row.querySelector('input')?.focus()
+  })
 
   const rows = excludeRows(state, search, show)
   // The page held is the page shown, unless it is past the last one: then the last is held.
@@ -463,10 +490,17 @@ export function ExcludeTable() {
     setChosen(NOBODY)
   }
   const include = (id: string, button: HTMLButtonElement) => {
-    const buttons = Array.from(button.closest('table')?.querySelectorAll('button') ?? [])
-    const at = buttons.indexOf(button)
-    const beside = buttons[at + 1] ?? buttons[at - 1] ?? searchField.current?.querySelector('input')
-    beside?.focus()
+    if (show === 'all') {
+      includedRow.current = button.closest('tr')
+    } else {
+      const includes = Array.from(
+        button.closest('table')?.querySelectorAll<HTMLElement>('[data-include]') ?? [],
+      )
+      const at = includes.indexOf(button)
+      const searchBox = searchField.current?.querySelector('input')
+      const beside = includes[at + 1] ?? includes[at - 1] ?? searchBox
+      beside?.focus()
+    }
     updateState((s) => includeDevice(s, id))
   }
 
@@ -493,7 +527,9 @@ export function ExcludeTable() {
       </div>
       <div style={BAR}>
         <Button type="button" variant="ghost" disabled={selected.size === 0} onClick={exclude}>
-          {`Exclude ${formatCount(selected.size)} selected`}
+          {selected.size === 0
+            ? 'Exclude selected'
+            : `Exclude ${formatCount(selected.size)} selected`}
         </Button>
       </div>
       <Devices

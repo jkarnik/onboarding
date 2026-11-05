@@ -581,6 +581,45 @@ test('Cancel leaves the rule as it was', async () => {
   expect(within(editForm(SAMPLE_RANGE)).getByLabelText('Range')).toHaveValue('10.10.30.0/24')
 })
 
+test('Escape cancels the edit as Cancel does, from either field of the form', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+  const before = getState()
+
+  // Escape in the value closes the form without saving what was typed, and the focus goes back to
+  // the Edit of the rule.
+  await user.click(editButton(SAMPLE_RANGE))
+  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('Range'), '10.10.31.0/24')
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('form', { name: /^Edit / })).not.toBeInTheDocument()
+  expect(ruleLines()).toEqual(SAMPLE_LINES)
+  expect(getState()).toBe(before)
+  expect(editButton(SAMPLE_RANGE)).toHaveFocus()
+
+  // So does Escape in the other field, the kind of rule.
+  await user.click(editButton(SAMPLE_RANGE))
+  await user.click(within(editForm(SAMPLE_RANGE)).getByLabelText('Rule type'))
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('form', { name: /^Edit / })).not.toBeInTheDocument()
+  expect(editButton(SAMPLE_RANGE)).toHaveFocus()
+})
+
+test('Escape in the add row does not close the form being edited', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The card has two boxes for a range now: the form's, first, and the add row's.
+  await user.click(editButton(SAMPLE_RANGE))
+  const [, addBox] = screen.getAllByLabelText('Range')
+  await enter(user, addBox, '10.10.31.0/24')
+  await user.keyboard('{Escape}')
+
+  expect(editForm(SAMPLE_RANGE)).toBeInTheDocument()
+  expect(addBox).toHaveValue('10.10.31.0/24')
+})
+
 test('Save on a rule that was not changed closes the form and saves nothing', async () => {
   const user = userEvent.setup()
   discovered(true)
@@ -712,4 +751,49 @@ test('one rule is edited at a time, and taking another away leaves the form as i
     { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
     { id: 'rule-3', kind: 'range', value: '10.10.31.0/24' },
   ])
+})
+
+// A rule being edited is a form, which has no Remove. When a rule is taken away the focus walks
+// past the form to the nearest line that has one, below the rule first and then above it, and only
+// when no line has one does it go to the rule type of the add row. The sample's rules are the
+// printers, the Axis cameras and the lab's range.
+const PRINTERS = 'Hostname contains printer'
+const AXIS = 'MAC vendor Axis Communications'
+
+test('removing a rule moves the focus past a form to the Remove below it', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The line below the printers is the form of the Axis rule: the focus goes on to the range.
+  await user.click(editButton(AXIS))
+  await user.click(removeButton(PRINTERS))
+  expect(removeButton(SAMPLE_RANGE)).toHaveFocus()
+  expect(editForm(AXIS)).toBeInTheDocument()
+})
+
+test('with nothing below the form, the focus goes to the Remove above the rule', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The range is edited, so below the Axis rule is a form and nothing after it. The printers are
+  // above.
+  await user.click(editButton(SAMPLE_RANGE))
+  await user.click(removeButton(AXIS))
+  expect(removeButton(PRINTERS)).toHaveFocus()
+})
+
+test('with no other Remove, the focus goes to the rule type of the add row', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // Two rules are left, the printers and the Axis one that is edited. The printers go, and no line
+  // is left with a Remove. The card has two rule types now, the form's and the add row's, last.
+  await user.click(removeButton(SAMPLE_RANGE))
+  await user.click(editButton(AXIS))
+  await user.click(removeButton(PRINTERS))
+  const [, addRowKind] = screen.getAllByLabelText('Rule type')
+  expect(addRowKind).toHaveFocus()
 })

@@ -687,14 +687,15 @@ test('excluding an exception makes it excluded by you', () => {
 // The count line and the table must agree: the devices that exclusionOf says are out, one by one, are
 // the devices excludeCounts says are out, in a state with all three ways of being out or in at once.
 test('the excluded count is the devices exclusionOf says are not monitored', () => {
-  const [exception, yoursToo] = printersOf(discovered())
-  const [plain, other] = monitoredIds(discovered(), 2)
+  const d = discovered()
+  const [exception, yoursToo] = printersOf(d)
+  const [plain, other] = monitoredIds(d, 2)
   // One printer is an exception, another is excluded by hand though its rule has it too, and two
   // devices no rule has are excluded by hand.
-  const base = includeDevice(discovered(), exception.id)
+  const base = includeDevice(d, exception.id)
   const s = excludeDevices(base, [yoursToo.id, plain, other])
 
-  const kinds = foundDevices(s).map((d) => exclusionOf(s, d).kind)
+  const kinds = foundDevices(s).map((device) => exclusionOf(s, device).kind)
   const tally = (kind: string) => kinds.filter((k) => k === kind).length
   expect(kinds.filter((kind) => kind !== 'monitored')).toHaveLength(excludeCounts(s).excluded)
   expect(excludeCounts(s)).toEqual({ found: 10214, monitored: 9869, excluded: 345 })
