@@ -729,6 +729,20 @@ test('savedAs carries the volumes into the snapshot and the baseline, as it does
   })
 })
 
+test('savedAs saves a demo that has not started too, and leaves its baseline as it was', () => {
+  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const done = skipDiscovery(startDiscovery(ready))
+  const saved = savedAs(done, { flowRate: '20,000' })
+  expect(saved.golive.baseline).toBeNull()
+  expect(saved.discovery.snapshot).toMatchObject({ flowRate: '20,000', syslogRate: '3,000' })
+  expect(expectedVolumes(saved)).toEqual({ flow: 20000, syslog: 3000 })
+  expect(liveMonitorAction(saved)).toBe('none')
+  // A Yes with no number is saved as well, which step 2's button refuses: it hands the state back.
+  expect(expectedVolumes(savedAs(done, { flowRate: '' }))).toEqual({ flow: null, syslog: 3000 })
+  const unreadable = setFlowRate(done, '')
+  expect(applyLiveMonitor(unreadable)).toBe(unreadable)
+})
+
 test('in setup, pressing Start discovery again takes in a volume edit, and so does Start monitoring', () => {
   const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
