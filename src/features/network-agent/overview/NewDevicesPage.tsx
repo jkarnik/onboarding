@@ -12,8 +12,8 @@ import {
 import type { PendingDevice } from '../logic/scheduled'
 import { noticeText, unrecognizedCards } from '../logic/unrecognized'
 import type { UnrecognizedCard } from '../logic/unrecognized'
-import { StageLine } from '../review/UnrecognizedList'
 import type { NetworkAgentState, ScheduledDecision } from '../types'
+import { StageLine } from './StageLine'
 import { CELL, HEAD_CELL, TABLE_BOX, tableStyle } from './tableStyles'
 
 const NOTHING = 'No new devices to review.'
