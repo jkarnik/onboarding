@@ -336,6 +336,43 @@ test('newTypesLine counts only the models of the ranges scanned', () => {
   expect(newTypesLine(skipDiscovery(scanOf('10.10.0.0/16')))).toBe(ONE_MODEL)
 })
 
+// The line says the profiles are being drafted, and the banner of a finished discovery says they got drafted
+// once the draft of every model in the scan is monitoring (summaryLine, discovery.ts). The line goes with the
+// banner's change of words, so that the two never disagree.
+const withMonitoring = (s: NetworkAgentState, ids: DraftModelId[]): NetworkAgentState => ({
+  ...s,
+  drafts: { ...s.drafts, ...Object.fromEntries(ids.map((id) => [id, progress('monitoring')])) },
+})
+
+test('newTypesLine goes once the finished discovery has every draft monitoring', () => {
+  const done = skipDiscovery(startedSample())
+  expect(newTypesLine(done)).toBe(THREE_MODELS) // all three drafts are waiting
+
+  // Two of the three monitoring is not enough, whichever draft is behind.
+  for (const behind of [RUCKUS, LTE, PDU]) {
+    const twoReady = withMonitoring(done, [RUCKUS, LTE, PDU].filter((id) => id !== behind))
+    expect(newTypesLine(twoReady)).toBe(THREE_MODELS)
+  }
+  expect(newTypesLine(withMonitoring(done, [RUCKUS, LTE, PDU]))).toBeNull()
+})
+
+test('newTypesLine stays while the discovery runs, whatever its drafts are at', () => {
+  // The banner is not there yet, so a draft that is monitoring already changes nothing.
+  const running = withMonitoring(ticks(startedSample(), 59, advanceDiscovery), [RUCKUS, LTE, PDU])
+
+  expect(running.discovery.status).toBe('running')
+  expect(newTypesLine(running)).toBe(THREE_MODELS)
+})
+
+test('newTypesLine waits only for the models of the scan, as the banner does', () => {
+  // The stores hold the Ruckus switches and the LTE routers and no PDU, so the PDU's draft is not waited for.
+  const stores = skipDiscovery(scanOf('10.64.0.0/16'))
+
+  expect(newTypesLine(withMonitoring(stores, [LTE]))).toBe(TWO_MODELS)
+  expect(newTypesLine(withMonitoring(stores, [RUCKUS, LTE]))).toBeNull()
+  expect(newTypesLine(withMonitoring(stores, [PDU]))).toBe(TWO_MODELS)
+})
+
 test('the ticker runs the drafts after discovery, in the same tick that finds a device', () => {
   const s = ticks(scanOf('10.64.21.14'), 3)
 

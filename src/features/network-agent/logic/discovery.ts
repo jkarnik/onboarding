@@ -431,6 +431,12 @@ function recentDevices(
   }))
 }
 
+// Whether the draft of every one of these models is monitoring, which is when its profile is drafted.
+const draftsMonitoring = (
+  models: ReadonlyArray<DraftModelId>,
+  drafts: NetworkAgentState['drafts'],
+): boolean => models.every((id) => drafts[id].stage === 'monitoring')
+
 // The banner line for a discovery that is done: how many devices were found, and how many device models
 // with no profile got one drafted for them. A scan that met none leaves that part out. The profiles are
 // still being drafted when the scan ends, so the line says the models are getting them until the draft
@@ -443,7 +449,7 @@ function summaryLine(
   const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'} found`
   const models = newModels.length
   if (models === 0) return devices
-  const built = newModels.every((id) => drafts[id].stage === 'monitoring')
+  const built = draftsMonitoring(newModels, drafts)
   if (models === 1) {
     const result = built ? 'got a profile' : 'is getting a profile'
     return `${devices}. 1 device model ${result} drafted automatically`
@@ -540,6 +546,18 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
+}
+
+// Whether the banner of a finished discovery says its device models got profiles drafted, and no longer that
+// they are getting them: the discovery is done, it met at least one model with no profile, and the draft of
+// every model in the scan is monitoring. It is the rule summaryLine words the banner by, kept in one place
+// so that step 3's other line about the drafts, which says they are being drafted, can go when the banner
+// says they got drafted (newTypesLine in drafts.ts).
+export function profilesDrafted(s: NetworkAgentState): boolean {
+  const progress = progressOf(s)
+  if (progress === null || !progress.done) return false
+  const { newModels } = progress.scope
+  return newModels.length > 0 && draftsMonitoring(newModels, s.drafts)
 }
 
 // Live editing of step 2: changing what to monitor once the first discovery is done, whether monitoring

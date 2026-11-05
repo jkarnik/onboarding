@@ -58,7 +58,8 @@ const CALLOUTS: CSSProperties = { margin: '0 0 20px', display: 'grid', gap: 12 }
 
 // The one line that stands where step 3's panel of new device types was, under the progress panel, in the
 // same quiet words as the running note. It is outside the status region on purpose: its count changes as
-// models are found, and each change is not worth reading out.
+// models are found, and each change is not worth reading out. It goes once the banner says the profiles
+// got drafted (newTypesLine).
 const NEW_TYPES: CSSProperties = { margin: '12px 0 0', color: 'var(--muted)' }
 
 // The step is one column, about as wide as the progress panel was beside the side panels. The panel's count
@@ -113,7 +114,9 @@ function NotStarted() {
 // is reached through the banner once the discovery is done, and through the footer's Continue, which
 // waits for the same thing and says what it is waiting for. With no discovery started, the progress
 // panel would have nothing but zeros to show, so the step offers the way back to step 2 instead. Two
-// notes are pinned here: one on the progress panel, and one on each callout for a separate network.
+// notes are pinned here: one on each callout for a separate network, and one on the progress panel and the
+// line under it together, because a note's card goes under its block in a narrow layout and so cannot fall
+// between the two.
 export function StepDiscover({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const { status } = state.discovery
@@ -146,8 +149,8 @@ export function StepDiscover({ onBack, onContinue }: StepProps) {
           )}
           <Noted note={SETUP_NOTES.discoverProgress}>
             <DiscoveryProgress />
+            {newTypes !== null && <p style={NEW_TYPES}>{newTypes}</p>}
           </Noted>
-          {newTypes !== null && <p style={NEW_TYPES}>{newTypes}</p>}
         </>
       )}
       <StepFooter onBack={onBack} onContinue={onContinue} reason={reason} />

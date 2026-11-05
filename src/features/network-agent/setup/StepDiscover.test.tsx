@@ -12,6 +12,7 @@ import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { SetupPage } from './SetupPage'
+import { StepDiscover } from './StepDiscover'
 
 // Notes are on until someone turns them off, and their cards are notes too (role "note", like the separate
 // network's callout), so the tests that are not about notes start with them off. The notes test turns them on.
@@ -90,6 +91,9 @@ const bar = () => screen.queryByRole('progressbar', { name: 'Discovery progress'
 const continueButton = () => screen.queryByRole('button', { name: CONTINUE })
 const footerContinue = () => screen.getByRole('button', { name: 'Continue' })
 const heading = (name: string) => screen.queryByRole('heading', { level: 3, name })
+// Whether `second` comes after `first` in the page.
+const follows = (first: HTMLElement, second: HTMLElement) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 // An item of the progress indicator, found by its data-active marker because the steps have lists of
 // their own.
@@ -165,6 +169,23 @@ test('one line says how many models get drafted', () => {
   // The end of the scan finds nothing more, so the line stays what it was.
   act(() => updateState(skipDiscovery))
   expect(line()?.textContent).toBe(THREE_MODELS)
+})
+
+// The line says the profiles are being drafted, so it must not stay once the banner says they got drafted.
+test('the line goes when the banner says the profiles got drafted', () => {
+  discovering(10)
+  renderStep()
+  act(() => updateState(skipDiscovery))
+
+  // The drafts have not started: the banner says the models are getting profiles drafted, and the line agrees.
+  expect(within(screen.getByRole('status')).getByText(BUILDING_SUMMARY)).toBeInTheDocument()
+  expect(screen.getByText(THREE_MODELS)).toBeInTheDocument()
+
+  // Once all three drafts are monitoring, the banner changes its words and the line is gone.
+  act(() => monitorEveryDraft())
+
+  expect(within(screen.getByRole('status')).getByText(BUILT_SUMMARY)).toBeInTheDocument()
+  expect(screen.queryByText(/no profile/)).not.toBeInTheDocument()
 })
 
 test('one status region holds the note, then the summary, and the way on is beside it', () => {
@@ -362,8 +383,6 @@ test('puts the banner and the callout above the progress panel, and the new-type
   renderStep()
   act(() => updateState(skipDiscovery))
 
-  const follows = (first: HTMLElement, second: HTMLElement) =>
-    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
   const banner = screen.getByRole('status').parentElement as HTMLElement
   const callout = screen.getByRole('note')
   const progress = bar() as HTMLElement
@@ -445,6 +464,31 @@ test('pins the progress and separate-network notes', () => {
   expect(boxOfPin(1)).not.toContainElement(bar())
   expect(boxOfPin(2)).toContainElement(bar())
   expect(boxOfPin(2)).not.toContainElement(calloutOf('10.200.0.0/16'))
+  // The first model with no profile is found on the same tick, and its line is in the progress note's block.
+  expect(boxOfPin(2)).toContainElement(screen.getByText(ONE_MODEL))
+  expect(boxOfPin(1)).not.toContainElement(screen.getByText(ONE_MODEL))
+})
+
+// In a narrow layout a note's card goes under its block, and so it does with no layout round the step, as here.
+// The progress note's block holds the panel and the new-types line, so the card comes after both and cannot
+// fall between them.
+test('the progress note holds the new-types line too, and its card comes after both', () => {
+  setNotesOn(true)
+  discovering(30)
+  render(
+    <MemoryRouter>
+      <StepDiscover onBack={() => {}} onContinue={() => {}} />
+    </MemoryRouter>,
+  )
+
+  const card = screen.getByLabelText('Note 1: Discovery progress')
+  const box = card.parentElement!.parentElement!
+  const line = screen.getByText(TWO_MODELS)
+
+  expect(box).toContainElement(bar())
+  expect(box).toContainElement(line)
+  expect(follows(bar() as HTMLElement, line)).toBe(true)
+  expect(follows(line, card)).toBe(true)
 })
 
 test('pins a note on each separate-network callout', () => {
