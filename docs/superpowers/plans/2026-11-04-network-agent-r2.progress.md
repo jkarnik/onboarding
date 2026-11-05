@@ -204,3 +204,11 @@ main 170 files / 4112 tests, tsc clean. Reviewed clean since the resume: 05 T5 a
 exclude branch, 9114e66), 07a T8, 11 T5. In flight: 04 T5 re-review 2, 04 T6, 05 T7 (table width),
 06a T3 and T4, 06b T1 review, 07b T4 review (opus), 08a T2 fix (stalled roll), 08c T6 review.
 Next: main into the golive branch, then 07b T5 (brief written); 04 T7 (brief written) after 04 T5 closes.
+
+**22:58.** Phase 04 tasks all done (T5 after two comment rounds; T6 and T7 reviewed clean; T6 merged:
+b32a090; 168 files / 4120 tests; build clean) → phase review running (opus, with a browser pass). 05: T5–T7
+done (T7 = the table fits with notes on), T7 in review, then phase end. 06a: T1–T3 done, T4 in fix round 1
+(a merged draft's Customize must make a resettable customized row); the poll branch holds 06a + 06b T1
+(ba21ffd; 167 / 3963). 06b: T1 done, T2 running. 07b: T4 done; T5 running (finishes the merge of main,
+live figures, provision table width). 08a: T1–T3 done; main merged into the fleet branch (6a23cfd; one
+settling rule; 173 / 4181); T4 running. 08c T6 and 09 T5/T8 merged (main 79d3e09; setups 88cf9ac).
