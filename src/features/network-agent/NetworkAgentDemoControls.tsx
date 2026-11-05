@@ -5,7 +5,8 @@ import { updateState, useNetworkAgent } from './data/networkAgentStore'
 import { skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { connectAgentNow } from './logic/install'
-import { addMachine, isMachineFailed } from './logic/machines'
+import { addEveryMachine, joinMachine } from './logic/joining'
+import { isMachineFailed } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
 import { failMachine } from './logic/recovery'
 import { triggerScheduledDiscovery } from './logic/scheduled'
@@ -126,10 +127,17 @@ export function NetworkAgentDemoControls() {
       </Button>
       <Button
         variant="ghost"
-        disabled={addMachine(state) === state}
-        onClick={() => updateState(addMachine)}
+        disabled={joinMachine(state) === state}
+        onClick={() => updateState(joinMachine)}
       >
         Add a machine
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={addEveryMachine(state) === state}
+        onClick={() => updateState(addEveryMachine)}
+      >
+        Add every machine the plan needs
       </Button>
       <Button
         variant="ghost"

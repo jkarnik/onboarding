@@ -1,6 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import type { Note } from '../../../components/notes/types'
 import { StepFooter } from './StepFooter'
 
 beforeEach(() => localStorage.clear())
@@ -171,4 +173,44 @@ test('a step can keep an off Continue able to hold the focus, and a press then d
   expect(next()).toHaveStyle({ opacity: '1' })
   await user.click(next())
   expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+// Step 6 pins a note on its main action. The note object is the screen's own, held in a constant so that
+// it is the same object on every render.
+const NOTE: Note = {
+  id: 'footerTest',
+  title: 'Start',
+  kind: 'behaviour',
+  parts: [{ label: 'What happens', text: 'It starts.' }],
+}
+
+test('a note for Continue is pinned just after the button, and the reason still describes it', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />)
+
+  // A button is not a block, so the note is inline: the pin follows the button in a box of its own, and
+  // the card comes under them.
+  expect(next().nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 1' }))
+  expect(screen.getByRole('note', { name: 'Note 1: Start' })).toBeInTheDocument()
+  expect(next()).toBeDisabled()
+  expect(next()).toHaveAccessibleDescription(REASON)
+  // Back is not noted: the one pin is Continue's.
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+})
+
+test('notes off leave the same Continue with no pin and no card', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} continueNote={NOTE} />)
+  const button = next()
+
+  act(() => setNotesOn(false))
+
+  expect(next()).toBe(button)
+  expect(screen.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+})
+
+test('a step with no Continue has nothing for its note to pin to', () => {
+  render(<StepFooter onBack={() => {}} continueNote={NOTE} />)
+
+  expect(screen.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
 })

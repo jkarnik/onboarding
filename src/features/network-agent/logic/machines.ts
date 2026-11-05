@@ -545,7 +545,8 @@ export function movedFrom(s: NetworkAgentState, name: string): Array<string | nu
 // number, "nyc-netagent-" for "nyc-netagent-01".
 const NAME_BEFORE_NUMBER = FIRST_MACHINE.name.replace(/\d+$/, '')
 
-// The Demo's "Add a machine": the next machine joins, named after the first (nyc-netagent-02, -03,
+// Round 1's "Add a machine", which the tests still use to build a fleet (the Demo's is now
+// joinMachine, joining.ts): the next machine joins, named after the first (nyc-netagent-02, -03,
 // …), with 4 vCPU / 8 GB and the first machine's Docker, connected. Once a new version of the
 // Network Agent is on offer it joins on that version (upgradeOnJoin). Nothing happens before the
 // first machine has connected, or once nine machines have joined, and the same state comes back.
@@ -562,8 +563,9 @@ export function addMachine(s: NetworkAgentState): NetworkAgentState {
   return { ...s, machines: [...s.machines, machine], upgrade }
 }
 
-// The upgrade part when the machine `name` joins: a machine the Demo adds (addMachine), or the new
-// machine that takes the place of one that stopped responding (joinReplacement, recovery.ts). The
+// The upgrade part when the machine `name` joins: one more machine (joinMachine, joining.ts, which
+// the Demo's "Add a machine" runs, or round 1's addMachine), or the new machine that takes the
+// place of one that stopped responding (joinReplacement, recovery.ts). The
 // install command pulls the latest Network Agent, so once a new version is on offer a machine joins
 // on it: it is done, and the offer does not come back for it. Before the offer there is no new
 // version, and the same upgrade part comes back. So does a name that the upgrade holds already:

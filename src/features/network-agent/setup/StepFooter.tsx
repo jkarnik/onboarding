@@ -1,5 +1,7 @@
 import { useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { Button } from '../../../components/ui/Button'
 
 // The row at the foot of a step, under a line so the step's content ends above it: Back on the left,
@@ -32,6 +34,9 @@ interface Props {
   note?: ReactNode
   // Other buttons, after Continue and the words beside it.
   extra?: ReactNode
+  // A note to pin on Continue, as step 6 does on its start. The pin goes just after the button, which is
+  // not a block, so the note is inline. With no Continue there is nothing to pin it to.
+  continueNote?: Note
   // Whether Continue can hold the focus while it is off. It is then aria-disabled and not disabled, which
   // would take the focus away, and a press does nothing. A step needs this when it hands the focus to
   // Continue, as step 2 does once monitoring has started: Discard changes takes itself off the page, and
@@ -46,11 +51,21 @@ interface Props {
 // The words are plain text and not a status region: Install and Discover have a status region of
 // their own, and rely on it being the only one on the page.
 export function StepFooter({
-  onBack, onContinue, continueLabel = 'Continue', reason, note, extra, holdFocus = false,
+  onBack, onContinue, continueLabel = 'Continue', reason, note, continueNote, extra, holdFocus = false,
 }: Props) {
   const messageId = useId()
   const message = reason || note
   const off = Boolean(reason)
+  const button = (
+    <Button
+      disabled={off && !holdFocus}
+      aria-disabled={off && holdFocus ? true : undefined}
+      aria-describedby={message ? messageId : undefined}
+      onClick={off ? undefined : onContinue}
+    >
+      {continueLabel}
+    </Button>
+  )
 
   return (
     <div style={FOOTER}>
@@ -59,14 +74,7 @@ export function StepFooter({
         <div style={ONWARD}>
           {onContinue && (
             <>
-              <Button
-                disabled={off && !holdFocus}
-                aria-disabled={off && holdFocus ? true : undefined}
-                aria-describedby={message ? messageId : undefined}
-                onClick={off ? undefined : onContinue}
-              >
-                {continueLabel}
-              </Button>
+              {continueNote ? <Noted note={continueNote} inline>{button}</Noted> : button}
               {message && <span id={messageId} style={MESSAGE}>{message}</span>}
             </>
           )}

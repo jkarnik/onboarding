@@ -2,35 +2,46 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
-import { JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { setMonitorMode, setPolling } from '../logic/devices'
+import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/containers'
+import { setPolling } from '../logic/devices'
 import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
-import { planHeader, sizingNotes, startLabel } from '../logic/planText'
+import { addEveryMachine } from '../logic/joining'
+import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
+import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
 import { running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
-beforeEach(() => localStorage.clear())
+// The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
+// mark. Only the tests about the notes want them, so the others start with them off.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 const STEP_6 = '/network-agent/setup/go-live'
 
-// The sample's words, as the brief for this screen has them.
-const HEADER = '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines'
-const START = 'Start monitoring what fits now (2,280 devices)'
-const STARTED = 'Monitoring has started. Collectors on machines that join later start on their own.'
-const COPY = 'Copy install command for more machines'
+// The sample's words, as the brief for this screen has them: 12 SNMP polling machines, 8 flow, 2
+// syslog and 1 for failover, and with only the first machine in, 710 devices fit.
+const HEADER = 'Provision 23 machines · 1 vCPU / 1 GB each'
+const START = 'Start monitoring what fits now (710 devices)'
+// With every SNMP polling machine in, all 9,870 devices fit, but flow and syslog still wait for theirs.
+const START_SNMP = 'Start monitoring what fits now (9,870 devices)'
+const START_ALL = 'Start monitoring (9,870 devices)'
+const STARTED = 'Monitoring has started. Machines that join later start on their own.'
 const DASHBOARD = 'Go to the network dashboard'
 const STILL_RUNNING = 'Discovery is still running.'
-const NO_DEVICES = 'There are no devices to monitor. Choose what to monitor in Review and customize.'
+const NO_MACHINE = 'Connect a machine first.'
+const SAME_COMMAND = "It's the same command for all of them."
 
 // Ticks the demo until a tick changes nothing, so that after this the only ticks that change it are
-// the collectors'. The cap makes a demo that never settles fail the test and not hang it.
+// the containers'. The cap makes a demo that never settles fail the test and not hang it.
 function settle() {
   for (let i = 0; i < 500; i++) {
     const before = getState()
@@ -56,8 +67,9 @@ function reachStep6() {
   }
 }
 
-// A demo on step 6 with discovery run to the end, so all 10,214 devices are found and the 9,870 the
-// sample's rules leave are monitored, in 12 collectors, and only the first machine has joined.
+// A demo on step 6 with discovery run to the end: the 9,870 devices the sample's rules leave are
+// monitored, the plan asks for 23 machines, and only the first has joined and been given its role
+// (SNMP polling) by the ticks.
 function atGoLive() {
   discovering()
   updateState(skipDiscovery)
@@ -73,10 +85,13 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
+// Switching on the router's two coming behaviors keeps its warnings about them out of the test output.
+const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
+
 // The setup page at step 6, with the dashboard's address beside it for the link to land on.
 function renderStep6() {
   return render(
-    <MemoryRouter initialEntries={[STEP_6]}>
+    <MemoryRouter initialEntries={[STEP_6]} future={ROUTER_FUTURE}>
       <Routes>
         <Route path="/" element={<div>dashboard</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
@@ -86,163 +101,308 @@ function renderStep6() {
   )
 }
 
-const collectorsTable = () => screen.getByRole('table', { name: 'Collectors' })
-
-// The rows of the collector table's body, in order. The header is its first row.
-const bodyRows = () => within(collectorsTable()).getAllByRole('row').slice(1)
-
 // `count` ticks of the ticker, with the page open.
 function tick(count: number) {
   for (let i = 0; i < count; i++) act(() => updateState(advance))
 }
 
-test('shows the plan', () => {
+// The parts of the page that are looked at by name: the command, whose Copy button says only "Copy"
+// (the two diagrams' name their address once it is live), and the card of a machine.
+const commandBlock = () => screen.getByRole('region', { name: 'Run this on each machine' })
+const diagram = (kind: 'flow' | 'syslog') =>
+  screen.getByRole('region', { name: `How ${kind} reaches New Relic` })
+const cardOf = (name: string) => screen.getByText(name).closest('li') as HTMLElement
+const groupCards = (name: RegExp) =>
+  within(screen.getByRole('list', { name })).getAllByRole('listitem')
+
+test('lays out the plan, the diagrams, the command and the machines', () => {
   atGoLive()
   renderStep6()
 
   expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Go live' })).toBeInTheDocument()
-  // The plan header is one bold line.
-  expect(screen.getByText(HEADER)).toHaveStyle({ fontWeight: 700 })
+  // The plan: one bold line, the table by role, and how it was sized under it.
+  const header = screen.getByText(HEADER)
+  expect(header).toHaveStyle({ fontWeight: 700 })
+  const table = screen.getByRole('table', { name: 'What to provision' })
+  expect(within(table).getAllByRole('row')).toHaveLength(5)
+  const sized = screen.getByRole('list', { name: 'How this was sized' })
+  expect(within(sized).getAllByRole('listitem').map((item) => item.textContent)).toEqual(
+    sizingText(getState()),
+  )
+  const resize = screen.getByRole('link', { name: 'Change polling or profiles' })
+  // Round 1's own heading, list and link are gone: the table carries them, and there is one of each.
+  expect(screen.getAllByRole('heading', { name: 'How this was sized' })).toHaveLength(1)
+  expect(screen.getAllByRole('link', { name: /^Change polling/ })).toHaveLength(1)
+  expect(screen.queryByRole('heading', { name: 'Collectors' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Collectors' })).not.toBeInTheDocument()
 
-  // How it was sized: the five notes of the plan, in its order, under their own heading.
-  expect(screen.getByRole('heading', { level: 3, name: 'How this was sized' })).toBeInTheDocument()
-  const notes = within(screen.getByRole('list', { name: 'How this was sized' })).getAllByRole('listitem')
-  expect(notes).toHaveLength(5)
-  expect(notes.map((note) => note.textContent)).toEqual(sizingNotes(getState()))
+  // The two diagrams, one for each kind of data the sample turns on.
+  const flow = diagram('flow')
+  const syslog = diagram('syslog')
+  expect(within(flow).getByText(/^How flow reaches New Relic · 12,000 records a second$/)).toBeInTheDocument()
+  expect(within(syslog).getByText(/^How syslog reaches New Relic · 3,000 messages a second$/)).toBeInTheDocument()
 
-  // The machines: the one that has joined, the two the plan still needs, and the one for failover.
-  // Each card is a region named by its title, which is a heading one level under "Machines".
-  expect(screen.getByRole('heading', { level: 3, name: 'Machines' })).toBeInTheDocument()
-  for (const name of [
-    'nyc-netagent-01', 'Machine 2 · needs 4 vCPU / 8 GB', 'Machine 3 · needs 4 vCPU / 8 GB',
-    'Extra machine for failover (recommended)',
-  ]) {
-    expect(screen.getByRole('heading', { level: 4, name })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name })).toBeInTheDocument()
-  }
+  // The command, whole, with its own Copy. The token is masked on the screen.
+  const command = commandBlock()
+  const commandHeading = screen.getByRole('heading', { level: 3, name: 'Run this on each machine' })
+  expect(within(command).getByText(SAME_COMMAND)).toBeInTheDocument()
+  const pre = command.querySelector('pre') as HTMLElement
+  expect(pre.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+  expect(within(command).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
 
-  // The collectors: a row for each of the plan's 12.
-  expect(screen.getByRole('heading', { level: 3, name: 'Collectors' })).toBeInTheDocument()
-  expect(bodyRows()).toHaveLength(12)
+  // The machines: the heading counts them, then a group for each role with its cards. The first
+  // machine is in, and the 22 the plan still needs are dashed.
+  const machines = screen.getByRole('heading', { level: 3, name: 'Machines · 1 of 23 connected' })
+  expect(screen.queryByRole('heading', { level: 3, name: 'Machines' })).not.toBeInTheDocument()
+  const groups = [
+    [/^SNMP polling · 1 of 12$/, 12], [/^Flow · 0 of 8$/, 8], [/^Syslog · 0 of 2$/, 2],
+    [/^Failover · 0 of 1$/, 1],
+  ] as const
+  for (const [name, count] of groups) expect(groupCards(name)).toHaveLength(count)
+  expect(within(cardOf('nyc-netagent-01')).getByText('Connected')).toBeInTheDocument()
 
-  // There is nothing after this step to continue to, so its Continue is the start, named for what it starts.
-  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
-})
-
-test('lays the page out from the heading down to the footer', () => {
-  atGoLive()
-  renderStep6()
-
+  // From the heading down to the footer, in this order.
   const inOrder = [
-    screen.getByRole('heading', { level: 2, name: 'Go live' }),
-    screen.getByText(HEADER),
-    screen.getByRole('heading', { level: 3, name: 'How this was sized' }),
-    screen.getByRole('list', { name: 'How this was sized' }),
-    screen.getByRole('link', { name: 'Change polling or metrics' }),
-    screen.getByRole('heading', { level: 3, name: 'Machines' }),
-    screen.getByRole('region', { name: 'nyc-netagent-01' }),
-    screen.getByRole('heading', { level: 3, name: 'Collectors' }),
-    collectorsTable(),
-    screen.getByRole('button', { name: COPY }),
-    screen.getByRole('button', { name: 'Back' }),
-    screen.getByRole('button', { name: START }),
+    screen.getByRole('heading', { level: 2, name: 'Go live' }), header, table,
+    screen.getByRole('heading', { level: 3, name: 'How this was sized' }), sized, resize, flow, syslog,
+    commandHeading, within(command).getByText(SAME_COMMAND), pre, machines,
+    screen.getByRole('list', { name: /^SNMP polling/ }),
+    screen.getByRole('button', { name: 'Back' }), screen.getByRole('button', { name: START }),
   ]
   inOrder.slice(1).forEach((part, i) => {
     expect(inOrder[i].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 })
 
-test('starts what fits now', async () => {
+test('Continue starts what fits now and stays', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
 
-  // Starting is the one solid button on the page, and it is on, with a machine for three collectors.
+  // The start is the footer's Continue, worded for the one machine that is in: 710 devices fit.
+  // It is the one solid button on the page, and it is on.
   const start = screen.getByRole('button', { name: START })
   expect(start).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
   const solid = screen.getAllByRole('button').filter((b) => b.style.background === 'var(--blue)')
   expect(solid).toEqual([start])
   expect(screen.queryByRole('link', { name: DASHBOARD })).not.toBeInTheDocument()
-  // The status region is on the page before the start, with nothing in it: a screen reader
-  // announces what is written into a region, not a region that arrives already filled.
+  // Nothing has started, so no card says anything of a container. The status region is on the page
+  // with nothing in it: a screen reader announces what is written into a region, not a region that
+  // arrives already filled.
+  expect(within(cardOf('nyc-netagent-01')).queryByText(/Starting|Running/)).not.toBeInTheDocument()
   const status = screen.getByRole('status')
   expect(status).toBeEmptyDOMElement()
 
   await user.click(start)
 
-  // Setup is done. The same region says what happens next, and the way on is the dashboard, which
-  // is now the solid one. The start is not offered a second time, and copying the command stays.
+  // Setup is done and the step stays. The same region says what happens next, the way on is the
+  // dashboard (now the solid button), and the start is not offered a second time.
   expect(getState().status).toBe('live')
+  expect(getState().golive.started).toBe(true)
   expect(screen.getByRole('status')).toBe(status)
   expect(status).toHaveTextContent(STARTED)
   const dashboard = screen.getByRole('link', { name: DASHBOARD })
   expect(dashboard).toHaveAttribute('href', '/')
   expect(dashboard.style.background).toBe('var(--blue)')
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
-
-  // The three collectors on the first machine are starting, and the rest wait for a machine.
-  for (const row of bodyRows().slice(0, 3)) expect(within(row).getByText('Starting')).toBeInTheDocument()
-  tick(STARTING_TICKS)
-  const rows = bodyRows()
-  for (const row of rows.slice(0, 3)) {
-    expect(within(row).getByText('Running')).toBeInTheDocument()
-    expect(within(row).getByText('First data received')).toBeInTheDocument()
-  }
-  for (const row of rows.slice(3)) {
-    expect(within(row).getByText('Waiting for machine')).toBeInTheDocument()
-  }
-})
-
-// The start is the step's main action, so it stands where Continue stands on the other steps: in the footer,
-// after Back, worded by what it starts, and off with its reason beside it until it can start something.
-test("Start monitoring is the footer's Continue: after Back, off with its reason beside it", async () => {
-  const user = userEvent.setup()
-  discovering()
-  reachStep6()
-  renderStep6()
-
-  const back = screen.getByRole('button', { name: 'Back' })
-  const start = screen.getByRole('button', { name: startLabel(getState()) })
-  const footer = back.parentElement as HTMLElement
-  expect(within(footer).getAllByRole('button')).toEqual([back, start])
-  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
-  // Discovery is still running, so the start is off and the reason is right after it. The button points to it.
-  expect(start).toBeDisabled()
-  expect(start.nextElementSibling).toHaveTextContent(STILL_RUNNING)
-  expect(start).toHaveAccessibleDescription(STILL_RUNNING)
-
-  // Back opens the step before and starts nothing.
-  await user.click(back)
-  expect(where()).toBe('/network-agent/setup/review')
-  expect(getState().golive.started).toBe(false)
-})
-
-// Nothing comes after the last step, so once monitoring has started the footer is Back and nothing else. The
-// ways on, the dashboard and copying the command for more machines, stay in the page above it.
-test('after go live step 6 has Back only', async () => {
-  const user = userEvent.setup()
-  atGoLive()
-  renderStep6()
-
-  await user.click(screen.getByRole('button', { name: START }))
-
+  // Nothing comes after the last step, so the footer is Back alone.
   const footer = screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
   expect(footer.children).toHaveLength(1)
   expect(within(footer).getAllByRole('button')).toHaveLength(1)
-  expect(footer).not.toContainElement(screen.getByRole('link', { name: DASHBOARD }))
-  expect(footer).not.toContainElement(screen.getByRole('button', { name: COPY }))
-  expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
+  expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
+
+  // The container of the first machine is starting, then running. The machines still to join have
+  // nothing to start.
+  expect(within(cardOf('nyc-netagent-01')).getByText('Starting…')).toBeInTheDocument()
+  tick(CONTAINER_START_TICKS)
+  expect(within(cardOf('nyc-netagent-01')).getByText('Running · first data received')).toBeInTheDocument()
+  expect(screen.getAllByText(/Waiting · needs 1 vCPU \/ 1 GB$/)).toHaveLength(22)
 
   // Back still opens the step before.
   await user.click(screen.getByRole('button', { name: 'Back' }))
   expect(where()).toBe('/network-agent/setup/review')
 })
 
+test('Continue is off before discovery is done, and says so', async () => {
+  const user = userEvent.setup()
+  discovering()
+  reachStep6()
+  renderStep6()
+
+  // The plan is still being found, so nothing is to be provisioned yet and the start is off. The
+  // reason is right after the button, and the button points to it.
+  const start = screen.getByRole('button', { name: /^Start monitoring/ })
+  const footer = screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
+  expect(within(footer).getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Back' }), start])
+  expect(start).toBeDisabled()
+  expect(start).toHaveAccessibleDescription(STILL_RUNNING)
+  expect(screen.getByText(STILL_RUNNING)).toBeInTheDocument()
+  expect(screen.getByText('The machines to provision appear here after discovery.')).toBeInTheDocument()
+  expect(screen.getByText('Machines appear here after discovery.')).toBeInTheDocument()
+  await user.click(start)
+  expect(getState().golive.started).toBe(false)
+  expect(getState().status).toBe('setup')
+
+  // When discovery ends with the page open, the plan appears, the reason goes and the button comes
+  // on once the ticks have given the first machine its role.
+  act(() => updateState(skipDiscovery))
+  tick(1)
+  expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: START })).toBeEnabled()
+  expect(screen.getByText(HEADER)).toBeInTheDocument()
+})
+
+// Nothing fits when no machine that is in can take work: here the only machine is down. The reason is
+// not about discovery, which is done, and the plan is on the page all the same.
+test('Continue is off when nothing fits, and says to connect a machine', async () => {
+  const user = userEvent.setup()
+  atGoLive()
+  updateState((s) => ({ ...s, machines: s.machines.map((m) => ({ ...m, status: 'offline' as const })) }))
+  renderStep6()
+
+  const start = screen.getByRole('button', { name: 'Start monitoring what fits now (0 devices)' })
+  expect(start).toBeDisabled()
+  expect(start).toHaveAccessibleDescription(NO_MACHINE)
+  expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
+  expect(screen.getByText(HEADER)).toBeInTheDocument()
+  await user.click(start)
+  expect(getState().golive.started).toBe(false)
+
+  // The machine comes back and the button comes on, with its reason gone.
+  act(() => updateState((s) => ({ ...s, machines: s.machines.map((m) => ({ ...m, status: 'connected' as const })) })))
+  expect(screen.queryByText(NO_MACHINE)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: START })).toBeEnabled()
+})
+
+// The notes: found by their labels ("Note 1: What to provision") and by their pins, which are images
+// named "Note 1". A pin on a block sits in a corner span in the block's box, and one on a button
+// follows the button.
+const cardNames = () =>
+  screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
+const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
+
+const FOUR_NOTES = [
+  'Note 1: What to provision', 'Note 2: One address per kind of data',
+  'Note 3: One command for every machine', 'Note 4: Start monitoring',
+]
+
+// The sizing is Note 1, the two diagrams together Note 2 (the engineering note, which is blue), the
+// command Note 3 and the start Note 4: the order the page reads in, not the order of the note file.
+test('pins its four notes', async () => {
+  const user = userEvent.setup()
+  setNotesOn(true)
+  atGoLive()
+  renderStep6()
+
+  expect(cardNames()).toEqual(FOUR_NOTES)
+  // The table, with its line and its sentences, is one block with Note 1.
+  expect(boxOfPin(1)).toContainElement(screen.getByRole('table', { name: 'What to provision' }))
+  expect(boxOfPin(1)).toContainElement(screen.getByRole('list', { name: 'How this was sized' }))
+  // The row of both diagrams is one block with Note 2, so the diagrams keep their places in the row.
+  expect(boxOfPin(2)).toContainElement(diagram('flow'))
+  expect(boxOfPin(2)).toContainElement(diagram('syslog'))
+  expect(pin(2)).toHaveStyle({ background: 'var(--blue)' })
+  expect(boxOfPin(3)).toContainElement(commandBlock())
+  // The start is a button, so its pin follows it.
+  const start = screen.getByRole('button', { name: START })
+  expect(start.nextElementSibling).toBe(pin(4))
+  // Nothing is pinned inside a table, and nothing but those four.
+  expect(within(screen.getByRole('table', { name: 'What to provision' })).queryByRole('img')).toBeNull()
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(4)
+
+  // The start is gone once monitoring has started, and its note with it.
+  await user.click(start)
+  expect(cardNames()).toEqual(FOUR_NOTES.slice(0, 3))
+  expect(pin(4)).not.toBeInTheDocument()
+})
+
+test('notes off take the pins and cards away and leave the page as it is', () => {
+  setNotesOn(true)
+  atGoLive()
+  renderStep6()
+  const start = screen.getByRole('button', { name: START })
+  const flow = diagram('flow')
+  expect(cardNames()).toEqual(FOUR_NOTES)
+
+  act(() => setNotesOn(false))
+
+  expect(cardNames()).toEqual([])
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(0)
+  expect(screen.getByRole('button', { name: START })).toBe(start)
+  expect(diagram('flow')).toBe(flow)
+})
+
+const TIP = 'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
+const COPY_FLOW = 'Copy the flow address'
+const COPY_SYSLOG = 'Copy the syslog address'
+const connectedCount = (n: number, of = 23) => `Machines · ${n} of ${of} connected`
+
+// The Demo's "Add every machine the plan needs" queues the 22 machines still to join and the ticker
+// joins one a tick, in the order of the roles: 12 SNMP polling, 8 flow, 2 syslog, then failover.
+test('machines joining turn their cards Connected in order, and the start grows to the plan', () => {
+  atGoLive()
+  renderStep6()
+  expect(within(diagram('flow')).queryByRole('button')).not.toBeInTheDocument()
+
+  act(() => updateState(addEveryMachine))
+  tick(1)
+  expect(screen.getByRole('heading', { level: 3, name: connectedCount(2) })).toBeInTheDocument()
+  expect(groupCards(/^SNMP polling · 2 of 12$/)).toHaveLength(12)
+  expect(within(cardOf('nyc-netagent-02')).getByText('Connected')).toBeInTheDocument()
+  expect(within(cardOf('nyc-netagent-02')).getByText(/devices$/)).toBeInTheDocument()
+
+  // -13 is the first flow machine, so it holds the flow address: the card says so, and the diagram
+  // shows the address with its Copy and the tip. Syslog has no machine yet.
+  tick(11)
+  expect(screen.getByRole('heading', { level: 3, name: connectedCount(13) })).toBeInTheDocument()
+  expect(within(cardOf('nyc-netagent-13')).getByText('1,500 records a second')).toBeInTheDocument()
+  expect(within(cardOf('nyc-netagent-13')).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
+  expect(within(diagram('flow')).getByRole('button', { name: COPY_FLOW })).toBeInTheDocument()
+  expect(within(diagram('flow')).getByText(TIP)).toBeInTheDocument()
+  expect(within(diagram('syslog')).queryByRole('button')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: START_SNMP })).toBeInTheDocument()
+
+  // The 22nd machine is the last that does work, so the start now counts the whole plan. The failover
+  // machine is not needed for it.
+  tick(8)
+  expect(within(diagram('syslog')).getByRole('button', { name: COPY_SYSLOG })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: START_SNMP })).toBeInTheDocument()
+  tick(1)
+  expect(screen.getByRole('button', { name: START_ALL })).toBeEnabled()
+  tick(1)
+  expect(screen.getByRole('heading', { level: 3, name: connectedCount(23) })).toBeInTheDocument()
+  expect(getState().fleet.joining).toBe(0)
+})
+
+// Only the first machine runs at the start. A machine that joins later gets its container on its own,
+// and the flow address shows once the machine that holds it connects.
+test('a machine that joins after the start starts on its own', async () => {
+  const user = userEvent.setup()
+  atGoLive()
+  renderStep6()
+  await user.click(screen.getByRole('button', { name: START }))
+  tick(CONTAINER_START_TICKS)
+  expect(within(cardOf('nyc-netagent-01')).getByText('Running · first data received')).toBeInTheDocument()
+
+  act(() => updateState(addEveryMachine))
+  tick(1)
+  const second = cardOf('nyc-netagent-02')
+  expect(within(second).getByText('Starting…')).toBeInTheDocument()
+  tick(CONTAINER_START_TICKS)
+  expect(within(second).getByText('Running · first data received')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
+
+  tick(12 - CONTAINER_START_TICKS - 1)
+  expect(within(cardOf('nyc-netagent-13')).getByText('Starting…')).toBeInTheDocument()
+  expect(within(diagram('flow')).getByRole('button', { name: COPY_FLOW })).toBeInTheDocument()
+})
+
 // The link takes the look of the solid button it stands in for: the same colours, border, room around
 // the words and corners.
-test('the dashboard link looks like the Start button it replaces', async () => {
+test('the dashboard link looks like the Start button it replaces and leads to the dashboard', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
@@ -255,38 +415,29 @@ test('the dashboard link looks like the Start button it replaces', async () => {
 
   const dashboard = screen.getByRole('link', { name: DASHBOARD })
   expect(looks.map((property) => dashboard.style[property])).toEqual(startLook)
-})
-
-test('the dashboard link leads to the dashboard', async () => {
-  const user = userEvent.setup()
-  atGoLive()
-  renderStep6()
-  await user.click(screen.getByRole('button', { name: START }))
-
-  await user.click(screen.getByRole('link', { name: DASHBOARD }))
-
+  await user.click(dashboard)
   expect(where()).toBe('/')
   expect(screen.getByText('dashboard')).toBeInTheDocument()
 })
 
 // Monitoring is started once. A customer who comes back to this step finds it started, not a second
-// start to press.
+// start to press, and the focus stays where the browser puts it.
 test('a demo that has started opens with its status and no start button', () => {
   atGoLive()
-  updateState(startMonitoring)
+  updateState(startRoles)
   renderStep6()
 
   expect(screen.getByRole('status')).toHaveTextContent(STARTED)
-  expect(screen.getByRole('link', { name: DASHBOARD })).toHaveAttribute('href', '/')
+  expect(screen.getByRole('link', { name: DASHBOARD })).not.toHaveFocus()
+  expect(document.body).toHaveFocus()
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
-  // The footer is Back alone.
   expect(screen.getByRole('button', { name: 'Back' }).parentElement?.children).toHaveLength(1)
+  // The command stays, for the machines that are still to join.
+  expect(within(commandBlock()).getByRole('button', { name: 'Copy' })).toBeInTheDocument()
 })
 
 // Start takes itself off the page when it is used, and the button that has the focus goes with it. The
-// focus goes to the link that takes its place, so a keyboard user does not lose their place on the
-// page's main action.
+// focus goes to the link that takes its place, so a keyboard user keeps their place on the page.
 test('pressing Start from the keyboard moves the focus to the dashboard link', async () => {
   const user = userEvent.setup()
   atGoLive()
@@ -299,33 +450,22 @@ test('pressing Start from the keyboard moves the focus to the dashboard link', a
   expect(screen.getByRole('link', { name: DASHBOARD })).toHaveFocus()
 })
 
-// Only a start with the page open moves the focus. A customer who comes back to a step that has
-// started, or reloads it, keeps the focus where the browser puts it.
-test('a page opened after the start does not take the focus', () => {
-  atGoLive()
-  updateState(startMonitoring)
-  renderStep6()
-
-  expect(screen.getByRole('link', { name: DASHBOARD })).not.toHaveFocus()
-  expect(document.body).toHaveFocus()
-})
-
-test('copies the install command', async () => {
+test('copies the install command with the real token, and the token stays off the screen', async () => {
   const user = userEvent.setup()
   atGoLive()
   const { container } = renderStep6()
 
-  await user.click(screen.getByRole('button', { name: COPY }))
+  // The command's Copy is found in its own region, which says what it copies.
+  await user.click(within(commandBlock()).getByRole('button', { name: 'Copy' }))
 
-  // The same command as step 1, real token and all, and the token stays off the screen.
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
-  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  expect(await within(commandBlock()).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
 })
 
 // Once a replacement has been asked for, the token of the first install no longer works, so the command
 // that adds machines has the replacement's. The demo is live on its three machines and on its last step.
-test('copies the install command with the replacement\'s token once a replacement has been asked for', async () => {
+test("copies the replacement's token once a replacement has been asked for", async () => {
   const user = userEvent.setup()
   const TWO = 'nyc-netagent-02'
   updateState(() => ({
@@ -333,7 +473,7 @@ test('copies the install command with the replacement\'s token once a replacemen
   }))
   const { container } = renderStep6()
 
-  await user.click(screen.getByRole('button', { name: COPY }))
+  await user.click(within(commandBlock()).getByRole('button', { name: 'Copy' }))
 
   const copied = await navigator.clipboard.readText()
   expect(copied).toBe(installCommand(REPLACEMENT_TOKEN))
@@ -341,140 +481,69 @@ test('copies the install command with the replacement\'s token once a replacemen
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
-test('the way to re-size the plan is the Profiles tab of Review and customize', async () => {
+test('the way to re-size the plan is Review and customize', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
 
-  const link = screen.getByRole('link', { name: 'Change polling or metrics' })
-  expect(link).toHaveAttribute('href', '/network-agent/setup/review?tab=profiles')
+  const link = screen.getByRole('link', { name: 'Change polling or profiles' })
+  expect(link).toHaveAttribute('href', '/network-agent/setup/review')
 
   await user.click(link)
 
-  expect(where()).toBe('/network-agent/setup/review?tab=profiles')
-  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
-  expect(screen.getByRole('tab', { name: 'Profiles' })).toHaveAttribute('aria-selected', 'true')
-})
-
-test("can't start while discovery is running", async () => {
-  const user = userEvent.setup()
-  discovering()
-  reachStep6()
-  renderStep6()
-
-  // The plan is still being found, so the button is off and says why.
-  const start = screen.getByRole('button', { name: /^Start monitoring/ })
-  expect(start).toBeDisabled()
-  expect(screen.getByText(STILL_RUNNING)).toBeInTheDocument()
-  expect(start).toHaveAccessibleDescription(STILL_RUNNING)
-  // Nothing is found yet, so the plan has no collector, but that is not yet a reason to send the
-  // customer to choose what to monitor.
-  expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
-  await user.click(start)
-  expect(getState().golive.started).toBe(false)
-  expect(getState().status).toBe('setup')
-
-  // When discovery ends with the page open, the note goes and the button comes on.
-  act(() => updateState(skipDiscovery))
-  expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: START })).toBeEnabled()
-})
-
-test("can't start when every device is ignored", async () => {
-  const user = userEvent.setup()
-  atGoLive()
-  updateState((s) => setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ignored'))
-  renderStep6()
-
-  // Nothing is left to poll, so no collector can start. The table says so under its heading, the
-  // note about discovery stays away because discovery is done, and the rest of the page is there.
-  const start = screen.getByRole('button', { name: startLabel(getState()) })
-  expect(start).toBeDisabled()
-  expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 3, name: 'Collectors' })).toBeInTheDocument()
-  expect(screen.getByText('No collectors yet: there are no devices to monitor.')).toBeInTheDocument()
-  expect(screen.getByRole('list', { name: 'How this was sized' })).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
-
-  // The button says why, in words beside it that it points to. The way out is in the words: a link to
-  // Review and customize, where the customer chooses what to monitor. The pointing is checked on the
-  // attribute and not with toHaveAccessibleDescription, because jsdom puts a space after a link when it
-  // works out a description ("customize ."), which a browser does not.
-  const choose = screen.getByRole('link', { name: 'Review and customize' })
-  const note = choose.parentElement!
-  expect(note.textContent).toBe(NO_DEVICES)
-  expect(note.id).not.toBe('')
-  expect(start).toHaveAttribute('aria-describedby', note.id)
-  expect(start.nextElementSibling).toBe(note)
-  expect(choose).toHaveAttribute('href', '/network-agent/setup/review')
-  await user.click(choose)
   expect(where()).toBe('/network-agent/setup/review')
   expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
 })
 
-// The footer turns Continue off only with a reason, so a start that can't happen for any other reason has
-// its own words: here devices are found and the plan has collectors, but no machine has joined to run one.
-test("can't start with no machine to run a collector, and says so", () => {
-  atGoLive()
-  updateState((s) => ({ ...s, machines: [] }))
-  renderStep6()
-
-  const start = screen.getByRole('button', { name: startLabel(getState()) })
-  expect(start).toBeDisabled()
-  expect(start.nextElementSibling).toHaveTextContent('No machine has joined to run the collectors yet.')
-  expect(start).toHaveAccessibleDescription('No machine has joined to run the collectors yet.')
-})
-
-// The note follows the plan: with a device monitored again it goes, and the button comes on.
-test('the note about no devices goes when a device is monitored again', () => {
-  atGoLive()
-  const ids = foundDevices(getState()).map(({ id }) => id)
-  updateState((s) => setMonitorMode(s, ids, 'ignored'))
-  renderStep6()
-  expect(screen.getByRole('link', { name: 'Review and customize' })).toBeInTheDocument()
-
-  act(() => updateState((s) => setMonitorMode(s, ids, 'snmp')))
-
-  expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
-  const start = screen.getByRole('button', { name: startLabel(getState()) })
-  expect(start).toBeEnabled()
-  expect(start).not.toHaveAccessibleDescription()
-})
-
-// Every device polled every 120 s loads a collector half as much, so the plan needs fewer of them.
+// Every device polled every 120 s loads a machine half as much, so the plan needs fewer of them.
 const pollSlower = () =>
   act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
 
 test('a new polling interval in Review and customize re-sizes the plan on the page', () => {
   atGoLive()
   renderStep6()
-  expect(bodyRows()).toHaveLength(12)
+  expect(screen.getByText(HEADER)).toBeInTheDocument()
 
   pollSlower()
 
-  // The header, the notes, the start button and the table all follow the plan.
+  // The line, the sentences, the cards and the start all follow the plan.
   const now = getState()
-  expect(planHeader(now)).not.toBe(HEADER)
-  expect(screen.getByText(planHeader(now))).toBeInTheDocument()
-  const notes = within(screen.getByRole('list', { name: 'How this was sized' })).getAllByRole('listitem')
-  expect(notes.map((note) => note.textContent)).toEqual(sizingNotes(now))
-  expect(screen.getByRole('button', { name: startLabel(now) })).toBeInTheDocument()
-  expect(bodyRows().length).toBeLessThan(12)
+  expect(provisionHeader(now)).not.toBe(HEADER)
+  expect(screen.getByText(provisionHeader(now))).toBeInTheDocument()
+  expect(screen.queryByText(HEADER)).not.toBeInTheDocument()
+  const sized = within(screen.getByRole('list', { name: 'How this was sized' })).getAllByRole('listitem')
+  expect(sized.map((sentence) => sentence.textContent)).toEqual(sizingText(now))
+  expect(screen.getByRole('heading', { level: 3, name: connectedCount(1, totalNeeded(now)) })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: startRolesLabel(now) })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: START })).not.toBeInTheDocument()
 })
 
-test('a re-size after the start brings the collectors it changed up again', () => {
+test('turning syslog off in step 2 takes its row, its diagram and its group away', () => {
   atGoLive()
-  updateState(startMonitoring)
-  for (let i = 0; i < STARTING_TICKS; i++) updateState(advance)
   renderStep6()
-  expect(within(bodyRows()[0]).getByText('Running')).toBeInTheDocument()
 
-  pollSlower()
+  act(() => updateState((s) => setSyslog(s, false)))
 
-  // The first collector takes other ranges now, so it is a new one and starts again. The start is
-  // still not offered a second time.
-  expect(within(bodyRows()[0]).getByText('Starting')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
-  tick(STARTING_TICKS)
-  expect(within(bodyRows()[0]).getByText('Running')).toBeInTheDocument()
+  expect(screen.getByText('Provision 21 machines · 1 vCPU / 1 GB each')).toBeInTheDocument()
+  const table = screen.getByRole('table', { name: 'What to provision' })
+  expect(within(table).queryByRole('cell', { name: 'Syslog' })).not.toBeInTheDocument()
+  expect(within(table).getByRole('cell', { name: 'Flow' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'How syslog reaches New Relic' })).not.toBeInTheDocument()
+  expect(diagram('flow')).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: /^Syslog/ })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: connectedCount(1, 21) })).toBeInTheDocument()
+})
+
+// With neither kind on there is no diagram to pin the engineering note to, so it is not shown and the
+// notes under it count on from the one before.
+test('with flow and syslog both off there is no diagram row and no note for it', () => {
+  setNotesOn(true)
+  atGoLive()
+  updateState((s) => setSyslog(setFlow(s, false), false))
+  renderStep6()
+
+  expect(screen.queryByRole('region', { name: /^How .* reaches New Relic$/ })).not.toBeInTheDocument()
+  expect(cardNames()).toEqual([
+    'Note 1: What to provision', 'Note 2: One command for every machine', 'Note 3: Start monitoring',
+  ])
 })

@@ -26,15 +26,19 @@ const DNS_TIP =
 // Addresses are easier to read, and to read out, in a fixed-width face.
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, monospace'
 
-// The diagram is one element, so a note can pin on it. It may be narrower than its boxes ask for
-// when it shares a row, and then the boxes wrap.
+// The diagram is one element, so a note can pin on it. It may share a row with the other kind, and
+// then it is only half the page's content wide, so it must be able to shrink (minWidth).
 const ROOT: CSSProperties = { minWidth: 0 }
 
 const TITLE: CSSProperties = { margin: '0 0 8px', fontSize: 14, fontWeight: 600 }
 
-// The four boxes with an arrow between each, in a row that wraps.
+// The four boxes with an arrow between each, one under the other. On one line they take about
+// 1,000 px, which a diagram has only when its kind is the only one on and the notes are off: the
+// notes take room beside the content, and from 900 px of content the two kinds share a row. A row
+// that wraps strands its arrows at the ends of its lines, so the boxes stand in a column that is as
+// wide as the diagram, with the arrows pointing down.
 const ROW: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13,
+  display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 6, fontSize: 13,
 }
 
 // A box. The border is set in its three parts, so a dashed box changes only the style of it.
@@ -72,10 +76,12 @@ const CODE_BOX: CSSProperties = {
 
 const TIP: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }
 
-// An arrow between two boxes. It only points on, and the order of the boxes says the same to a
-// screen reader, so it is left out of what is read.
+// An arrow between two boxes, in the middle of the column. It only points on, and the order of the
+// boxes says the same to a screen reader, so it is left out of what is read.
+const ARROW: CSSProperties = { ...QUIET, alignSelf: 'center', lineHeight: 1 }
+
 function Arrow() {
-  return <span aria-hidden="true" style={QUIET}>→</span>
+  return <span aria-hidden="true" style={ARROW}>↓</span>
 }
 
 // A share as the diagram says it: about that much, unless the volume was not entered, which has no
@@ -96,8 +102,10 @@ function MachineBox({ machine, kind }: { machine: RoutedMachine; kind: DataKind 
 
 // The diagram of one kind of data, and under it, once the machine that holds the address is
 // connected, the address with Copy and the tip. That is when the kind starts to be received, so it
-// is when devices can be pointed at it. The machines are one line when there are many, and
-// otherwise a box each. The last box is the machine that would join only if volume grew.
+// is when devices can be pointed at it. Copy says which address it copies ("Copy the flow
+// address"), because step 6 has three Copy buttons: this one, the other kind's and the command's.
+// The machines are one line when there are many, and otherwise a box each. The last box is the
+// machine that would join only if volume grew.
 export function RoutingDiagram({ kind }: { kind: DataKind }) {
   const state = useNetworkAgent()
   const drawn = routing(state, kind)
@@ -136,7 +144,7 @@ export function RoutingDiagram({ kind }: { kind: DataKind }) {
         <>
           <div style={COPY_ROW}>
             <code style={CODE_BOX}>{address.address}</code>
-            <CopyButton text={address.address} />
+            <CopyButton text={address.address} label={`Copy the ${kind} address`} />
           </div>
           <p style={TIP}>{DNS_TIP}</p>
         </>
