@@ -1,9 +1,11 @@
+import { Noted } from '../../../components/notes/Noted'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { Button } from '../../../components/ui/Button'
 import { nmStore, useNetworkManagement } from '../data/networkManagementStore'
 import { runTopologyNow, sitesSummary, sitesView } from '../logic/topology'
 import type { SiteRow } from '../logic/topology'
+import { NM_NOTES } from '../notes'
 import { SitesTable } from './SitesTable'
 import { TopologyStatus } from './TopologyStatus'
 
@@ -18,11 +20,18 @@ function FirstRun({ running, onRunNow }: { running: boolean; onRunNow: () => voi
   )
 }
 
-// The line above the list counts the sites and says where their names came from.
+// The line above the list counts the sites and says where their names came from, and the site names
+// note is pinned to it. It is not pinned to the table's "Named from" heading: in a narrow window the
+// card goes under its element, and one in that heading, which stays in view, would hide the rows.
+// The 8px under the line are the outer box's, so they also fall under the card where the card shows.
 function SitesList({ rows }: { rows: SiteRow[] }) {
   return (
     <div style={{ marginTop: 20 }}>
-      <div style={{ fontWeight: 600, margin: '0 0 8px' }}>{sitesSummary(rows)}</div>
+      <div style={{ marginBottom: 8 }}>
+        <Noted note={NM_NOTES.siteNames}>
+          <div style={{ fontWeight: 600 }}>{sitesSummary(rows)}</div>
+        </Noted>
+      </div>
       <SitesTable rows={rows} />
     </div>
   )

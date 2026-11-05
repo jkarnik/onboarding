@@ -1,11 +1,13 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { nmStore, resetNetworkManagement } from '../data/networkManagementStore'
 import { TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow } from '../logic/topology'
 import { SitesPage } from './SitesPage'
 
 beforeEach(() => localStorage.clear())
+// A test that gives the page a width replaces something of jsdom's. Put it back for the next test.
+afterEach(() => vi.restoreAllMocks())
 
 const FIRST_RUN = 'Sites appear after the topology job runs'
 const RUNNING = 'Running… combining Network Agent, Cisco Meraki and Juniper Mist'
@@ -84,9 +86,8 @@ test('lists the sites with where each name came from', () => {
 
   const table = screen.getByRole('table', { name: 'Sites' })
   const headers = within(table).getAllByRole('columnheader')
-  // The Named from heading ends with the number on the pin of its note.
   expect(headers.map((header) => header.textContent)).toEqual(
-    ['Site', 'Named from1', 'Devices', 'Sources', 'Last updated'],
+    ['Site', 'Named from', 'Devices', 'Sources', 'Last updated'],
   )
   const rows = within(table).getAllByRole('row')
   expect(rows).toHaveLength(1 + 123) // the header row and every site
@@ -255,28 +256,58 @@ test('the summary follows a rename, and clearing it brings the suggestion back',
 // The notes on the page: a pin is an image named "Note N" and a card is an aside named "Note N: Title".
 const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
 
-test('Sites pins the naming note on the Named from heading', () => {
+// What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
+// it says 0 for every element, and a layout that can't measure itself counts as wide.
+function widthOf(width: number): DOMRect {
+  return {
+    width, height: 0, x: 0, y: 0, top: 0, left: 0, right: width, bottom: 0, toJSON: () => ({}),
+  }
+}
+
+test('Sites pins the naming note on the summary line', () => {
   finishRun()
   renderPage()
 
-  // The pin is in the heading and nowhere else in the table. The card is in the rail beside the page,
-  // not in the heading, which stays in view above the rows.
-  const heading = screen.getByRole('columnheader', { name: /^Named from/ })
-  expect(within(heading).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
-  expect(sitesList().getAllByRole('img')).toHaveLength(1)
-  expect(within(heading).queryByRole('complementary')).not.toBeInTheDocument()
+  // The pin is on the summary line's block and the card is in the rail beside the page.
+  const summary = screen.getByText(SUMMARY)
+  expect(within(summary.parentElement!).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   expect(
     within(screen.getByLabelText('Notes')).getByRole('complementary', { name: 'Note 1: Site names' }),
   ).toBeInTheDocument()
+  expect(pins()).toHaveLength(1)
   expect(screen.getAllByRole('complementary')).toHaveLength(1)
+
+  // Nothing in the table carries a note, so the heading stays one row and reads "Named from".
+  expect(sitesList().queryByRole('img')).not.toBeInTheDocument()
+  expect(sitesList().queryByRole('complementary')).not.toBeInTheDocument()
+  expect(sitesList().getByRole('columnheader', { name: 'Named from' })).toBeInTheDocument()
+})
+
+test('in a narrow window the naming note sits between the summary and the table', () => {
+  // A layout 800 px wide is narrower than the 900 px that the rail needs, so each note goes under its
+  // element. The card is not in the table's sticky heading, where it would hide the rows.
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(widthOf(800))
+  finishRun()
+  renderPage()
+
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  const summary = screen.getByText(SUMMARY)
+  const card = screen.getByRole('complementary', { name: 'Note 1: Site names' })
+  const list = screen.getByRole('region', { name: 'Sites list' })
+  expect(summary.parentElement).toContainElement(card)
+  expect(summary.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(card.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getAllByRole('complementary')).toHaveLength(1)
+  expect(sitesList().queryByRole('complementary')).not.toBeInTheDocument()
+  expect(sitesList().queryByRole('img')).not.toBeInTheDocument()
 })
 
 test('the naming note comes with the list and goes with it', async () => {
   const user = userEvent.setup()
   renderPage()
 
-  // Before the first run there is no heading to pin the note to, so there is no note. The title row
-  // has its switch all the same.
+  // Before the first run there is no summary line to pin the note to, so there is no note. The title
+  // row has its switch all the same.
   expect(screen.getByRole('button', { name: 'Notes: On' })).toBeInTheDocument()
   expect(pins()).toHaveLength(0)
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
@@ -302,14 +333,14 @@ test('has the Notes switch in its title row, and off hides the note', async () =
   expect(title.parentElement).toContainElement(notesSwitch)
   expect(title.compareDocumentPosition(notesSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-  // Off: no pin, no card, no rail. The heading reads as it did and the list is still there.
+  // Off: no pin, no card, no rail. The summary line and the list are still there.
   await user.click(notesSwitch)
   expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
   expect(pins()).toHaveLength(0)
   expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
-  expect(screen.getByRole('columnheader', { name: 'Named from' })).toBeInTheDocument()
   expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+  expect(screen.getByRole('region', { name: 'Sites list' })).toBeInTheDocument()
 
   // On again: the note is back.
   await user.click(screen.getByRole('button', { name: 'Notes: Off' }))

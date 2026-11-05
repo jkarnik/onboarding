@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { nmStore } from '../data/networkManagementStore'
 import { renameSite } from '../logic/topology'
 import type { SiteRow } from '../logic/topology'
-import { NM_NOTES } from '../notes'
 
 // The Rename button is taller than the text beside it, so a row's cells line up on their middle.
 const cellStyle: CSSProperties = {
@@ -170,9 +168,7 @@ export function SitesTable({ rows }: { rows: SiteRow[] }) {
         <thead>
           <tr>
             <th style={headerStyle}>Site</th>
-            {/* Inline: the pin sits just after the words. One on the corner of the cell would be cut
-                off by the list's box, which scrolls. */}
-            <th style={headerStyle}><Noted note={NM_NOTES.siteNames} inline>Named from</Noted></th>
+            <th style={headerStyle}>Named from</th>
             <th style={{ ...headerStyle, ...numberStyle }}>Devices</th>
             <th style={headerStyle}>Sources</th>
             <th style={headerStyle}>Last updated</th>
