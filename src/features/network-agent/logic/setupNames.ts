@@ -29,6 +29,15 @@ export function hasText(v: unknown): v is string {
   return typeof v === 'string' && v.trim() !== ''
 }
 
+// What two names are compared by: they are the same when they differ only in the case of their
+// letters and in the spaces round them. The name itself is kept as it was typed; only this comparison
+// ignores those. The account normalizer (data/normalizeAccount.ts) and the check on a name the
+// customer types (setupNameProblem, in logic/setups.ts) both use it, so a name the check lets through
+// is one that loading the account leaves alone.
+export function nameKey(name: string): string {
+  return name.trim().toLowerCase()
+}
+
 // The name a setup is given until the customer types another: the first is the production one, the
 // second the lab, and the rest are numbered. The dash is an en dash with a space either side.
 export function defaultSetupName(seq: number): string {

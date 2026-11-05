@@ -1,4 +1,4 @@
-import { defaultSetupName, hasText, setupId, setupIdNumber } from '../logic/setupNames'
+import { defaultSetupName, hasText, nameKey, setupId, setupIdNumber } from '../logic/setupNames'
 import type { NetworkAgentAccount } from '../types'
 import { initialState } from './initialState'
 import { normalizeNetworkAgent } from './normalize'
@@ -11,12 +11,6 @@ import { normalizeCustomizedProfiles } from './normalizeProfiles'
 // the whole account can see is repaired here: that the setups have ids and names of their own, that
 // the picked setup is one of them, and that the counter is past every id. An account that is already
 // valid comes back as it is, because the next load runs what was saved through here again.
-
-// Two names are the same when they differ only in the case of their letters and in the spaces round
-// them. The name itself is kept as it was typed; only this comparison ignores those.
-function nameKey(name: string): string {
-  return name.trim().toLowerCase()
-}
 
 // The N of each setup's id, in the setups' order. A setup keeps the N of its saved id when that id
 // reads as `setup-N` and no setup before it has the same N. Any other setup gets a fresh N, counted
