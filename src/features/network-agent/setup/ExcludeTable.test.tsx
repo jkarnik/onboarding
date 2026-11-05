@@ -46,7 +46,8 @@ const search = () => screen.getByLabelText('Search devices')
 const showPicker = () => screen.getByLabelText('Show')
 const rangeBox = () => screen.getByLabelText('Select by range')
 const selectButton = () => screen.getByRole('button', { name: 'Select' })
-const excludeButton = () => screen.getByRole('button', { name: /^Exclude .+ selected$/ })
+// "Exclude selected" with nothing selected, and "Exclude N selected" with a count of the selection.
+const excludeButton = () => screen.getByRole('button', { name: /^Exclude( .+)? selected$/ })
 const previousButton = () => screen.getByRole('button', { name: 'Previous' })
 const nextButton = () => screen.getByRole('button', { name: 'Next' })
 const box = (hostname: string) => screen.getByRole('checkbox', { name: `Select ${hostname}` })
@@ -79,11 +80,11 @@ test('lists the devices with search and Show', async () => {
   discovered()
   render(<ExcludeTable />)
 
-  // The columns are the spec's four after the column of boxes, 50 rows to a page, in the order
-  // discovery found the devices.
+  // The columns are the spec's four after the column of boxes, which is named "Select" in words
+  // that are not shown, 50 rows to a page, in the order discovery found the devices.
   const headers = within(table()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual([
-    '', 'Hostname', 'IP', 'Vendor and model', 'Status',
+    'Select', 'Hostname', 'IP', 'Vendor and model', 'Status',
   ])
   expect(bodyRows()).toHaveLength(50)
   expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
@@ -119,6 +120,21 @@ test('lists the devices with search and Show', async () => {
   // Show and a search keep the devices that both keep: 58 of the 60 kiosks are monitored.
   await enter(user, search(), 'kiosk')
   expect(screen.getByText('Showing 1–50 of 58')).toBeInTheDocument()
+})
+
+test('the head of the column of boxes is read out and not shown', () => {
+  discovered()
+  render(<ExcludeTable />)
+
+  // An empty head would leave a screen reader with a column of boxes it can't name. The words are
+  // placed absolutely, so the head that holds them is positioned, as the label of a hidden list is.
+  const [boxes] = within(table()).getAllByRole('columnheader')
+  expect(boxes).toHaveAccessibleName('Select')
+  expect(within(boxes).getByText('Select')).toHaveStyle({
+    position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
+    clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap',
+  })
+  expect(boxes).toHaveStyle({ position: 'relative' })
 })
 
 test('pages 50 at a time, and a new search or Show starts again at page 1', async () => {
@@ -198,7 +214,7 @@ test('select one by one, then exclude', async () => {
   expect(statusOf(ROUTER_1)).toBe('Excluded by you')
   expect(statusOf(ROUTER_2)).toBe('Excluded by you')
   expect(getState().review.excluded).toEqual(['dev-1', 'dev-2'])
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
   expect(excludeButton()).toBeDisabled()
 
   // An excluded row can't be selected: it has no box, and an Include in its place.
@@ -213,16 +229,19 @@ test('Exclude is off with nothing selected', async () => {
   discovered()
   render(<ExcludeTable />)
 
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  // With nothing selected it names no number: "Exclude selected", not "Exclude 0 selected".
+  expect(excludeButton()).toHaveTextContent(/^Exclude selected$/)
   expect(excludeButton()).toBeDisabled()
   await user.click(excludeButton())
   expect(getState().review.excluded).toEqual([])
 
-  // It is on while a device is selected, and off again once the box is cleared.
+  // It is on and counts while a device is selected, and off again once the box is cleared.
   await user.click(box(ROUTER_1))
   expect(excludeButton()).toBeEnabled()
+  expect(excludeButton()).toHaveTextContent(/^Exclude 1 selected$/)
   await user.click(box(ROUTER_1))
   expect(excludeButton()).toBeDisabled()
+  expect(excludeButton()).toHaveTextContent(/^Exclude selected$/)
 })
 
 test('select by range selects the monitored devices in it', async () => {
@@ -244,7 +263,7 @@ test('select by range selects the monitored devices in it', async () => {
   expect(screen.getByText('232 monitored devices in 10.64.60.0/24')).toHaveAttribute(
     'aria-live', 'polite',
   )
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
 
   // Select takes the 232, and the button counts them.
   await user.click(selectButton())
@@ -306,7 +325,7 @@ test('points out a range that is no good, and one with nothing to select', async
   await enter(user, rangeBox(), '10.10.30.0/24')
   expect(screen.getByText('No monitored devices in 10.10.30.0/24')).toBeInTheDocument()
   expect(selectButton()).toBeDisabled()
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
 })
 
 test('selects one address, and a range on Enter in the box', async () => {
@@ -406,14 +425,14 @@ test('changing the search or Show clears the selection', async () => {
   await user.click(box(ROUTER_1))
   expect(excludeButton()).toHaveTextContent('Exclude 1 selected')
   await enter(user, search(), 'RTR')
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
   await enter(user, search(), '')
   expect(box(ROUTER_1)).not.toBeChecked()
 
   // So does a new choice of Show.
   await user.click(box(ROUTER_1))
   await user.selectOptions(showPicker(), 'Monitored (9,870)')
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
   await user.selectOptions(showPicker(), 'All (10,214)')
   expect(box(ROUTER_1)).not.toBeChecked()
 
@@ -423,7 +442,7 @@ test('changing the search or Show clears the selection', async () => {
   await user.click(selectButton())
   expect(excludeButton()).toHaveTextContent('Exclude 232 selected')
   await enter(user, search(), 'kiosk')
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
   expect(rangeBox()).toHaveValue(RANGE)
   expect(screen.getByText('232 monitored devices in 10.64.60.0/24')).toBeInTheDocument()
   expect(getState().review.excluded).toEqual([])
@@ -460,11 +479,14 @@ test('a device a rule took from the selection is not selected again if the rule 
   await user.click(box(ROUTER_1))
 
   act(() => updateState((s) => addExclusionRule(s, 'hostname', 'RTR1')))
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
-  act(() => updateState((s) => removeExclusionRule(s, 'rule-4')))
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
+  // The rule that goes is the one just added, the last of the list, found by the id it was given.
+  const { rules } = getState().review
+  const added = rules[rules.length - 1]
+  act(() => updateState((s) => removeExclusionRule(s, added.id)))
 
   expect(box(ROUTER_1)).not.toBeChecked()
-  expect(excludeButton()).toHaveTextContent('Exclude 0 selected')
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
 })
 
 test('moves the focus to the range box when Exclude turns itself off', async () => {
@@ -480,14 +502,36 @@ test('moves the focus to the range box when Exclude turns itself off', async () 
   expect(rangeBox()).toHaveFocus()
 })
 
-test('moves the focus on from the Include that is pressed', async () => {
+// The Include that is pressed is gone from its row. With Show = All the row stays and has a box
+// now, which is where the focus goes. With Show = Excluded the row leaves, and the focus goes on
+// to another Include.
+test('with Show = All the focus goes to the box of the row that was included', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<ExcludeTable />)
+  await enter(user, search(), 'printer')
+
+  // The row is still in the list, and its box has the focus, not the next Include.
+  await user.click(includeButton(PRINTER))
+  expect(screen.queryByRole('button', { name: `Include ${PRINTER}` })).not.toBeInTheDocument()
+  expect(box(PRINTER)).toHaveFocus()
+
+  // The same from the keyboard alone, on a row of the list that is not the first.
+  includeButton('printer-hq-02').focus()
+  await user.keyboard('{Enter}')
+  expect(box('printer-hq-02')).toHaveFocus()
+})
+
+test('with Show = Excluded the focus goes to another Include, or else to the search', async () => {
   const user = userEvent.setup()
   discovered()
   render(<ExcludeTable />)
   const includes = () => within(table()).getAllByText('Include')
+  await user.selectOptions(showPicker(), 'Excluded (344)')
   await enter(user, search(), 'printer')
 
-  // The Include that is pressed leaves the row, so the focus goes to the next one in the table.
+  // The Include that is pressed leaves the row, and the row leaves the list, so the focus goes to
+  // the next Include in the table.
   await user.click(includeButton(PRINTER))
   expect(includeButton('printer-hq-02')).toHaveFocus()
 
@@ -525,6 +569,17 @@ test('keeps a cell to one line with its text in the title, and mutes excluded ro
   expect(status.querySelector('span')).toHaveAttribute(
     'title', 'Excluded by rule: hostname contains printer',
   )
+})
+
+test('Include is a small button, so excluded rows are no taller than monitored ones', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<ExcludeTable />)
+
+  // The usual button pads 8px above and below its words, which would make the row of an excluded
+  // device taller than the rows that have a box in place of it.
+  await user.selectOptions(showPicker(), 'Excluded (344)')
+  expect(includeButton(PRINTER)).toHaveStyle({ padding: '2px 8px', fontSize: '12px' })
 })
 
 test('keeps the selection through the pages', async () => {
