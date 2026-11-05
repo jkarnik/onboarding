@@ -83,7 +83,9 @@ function dataMachines(on: boolean, load: number | null, perMachine: number): num
 
 // How many machines each role needs. SNMP polling needs one for each collector of the plan, which
 // packs the devices by capacity and keeps subnets together. Flow and syslog need their load over
-// 1,700. Failover is one more machine, wanted whenever any other role needs one.
+// 1,700. Failover is one more machine, wanted whenever any other role needs one. The numbers mean
+// something only once discovery is done: before that the devices are not all found, so a caller
+// asks first (settleRoles, provisionRows and addEveryMachine do).
 export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
   const loads = roleLoads(s)
   const snmp = collectorPlan(s).collectors.length
