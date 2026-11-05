@@ -119,6 +119,19 @@ test('puts the count line over the rules, the table under them and the footer la
   order.slice(1).forEach((element, i) => expect(follows(order[i], element)).toBe(true))
 })
 
+// The heading and the table are about the same list, so the table takes its name from the heading.
+// A label of the table's own, in the same words, would be read out as a second landmark alike.
+test('names the table by the heading over it, not by a label of its own', () => {
+  discovered()
+  renderStep()
+
+  const heading = screen.getByRole('heading', { level: 3, name: 'Devices found' })
+  const table = screen.getByRole('table', { name: 'Devices found' })
+  expect(heading.id).not.toBe('')
+  expect(table).toHaveAttribute('aria-labelledby', heading.id)
+  expect(table).not.toHaveAttribute('aria-label')
+})
+
 // Exclude and Include give no spoken confirmation of their own, so the line that follows them is a
 // polite live region, read whole: a change in one number is announced with the other two.
 test('the count line is a polite live region, read whole', () => {

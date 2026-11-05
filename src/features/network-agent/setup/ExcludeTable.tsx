@@ -35,19 +35,25 @@ const NOTHING = 'No devices match.'
 
 // The widths are fixed, so the columns stay where they are however long the rows turn out to be,
 // and with the box's they add up to 100%. The box has a column before the others, just wide enough
-// for a checkbox. Status has the most room, as it holds the longest words, like "Excluded by rule:
-// MAC vendor is Axis Communications", and the Include beside them. What still does not fit ends in
-// dots. A cell keeps 20px of its width for padding.
-const BOX_WIDTH = '4%'
+// for a checkbox. They are cut to fit the step's column, which is only 583px wide at a 1280px
+// window with the notes on: IP has what its longest address needs, Status has the most room, as it
+// holds the longest words, like "Excluded by rule: MAC vendor is Axis Communications", and the
+// Include beside them, and a hostname or a model longer than its column goes on to a second line.
+// With the notes off the table is wider, and a row stays on one line unless a model or a status is
+// very long. A cell keeps 20px of its width for padding.
+const BOX_WIDTH = '4.9%'
 const COLUMNS = [
-  { name: 'Hostname', width: '24%' },
-  { name: 'IP', width: '13%' },
-  { name: 'Vendor and model', width: '23%' },
+  { name: 'Hostname', width: '19.3%' },
+  { name: 'IP', width: '17.7%' },
+  { name: 'Vendor and model', width: '22.1%' },
   { name: 'Status', width: '36%' },
 ]
 
-// A table narrower than this scrolls sideways, rather than squeezing every cell into dots.
-const TABLE_MIN_WIDTH = 960
+// A table narrower than this scrolls sideways, rather than squeezing every cell into a few letters
+// to a line. It is under the step's column with the notes on, so the table fits that column whole,
+// with room to spare for a window a little narrower. Down to here every value is shown whole,
+// though a cell may need a third line, and Status stays on the screen.
+const TABLE_MIN_WIDTH = 540
 
 const TABLE_BOX: CSSProperties = {
   overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
@@ -63,13 +69,17 @@ const HEAD_CELL: CSSProperties = {
   color: 'var(--muted)', background: 'var(--panel-2)',
 }
 
-// A body cell is one line. What does not fit ends in an ellipsis; the cell's title has all of it.
-// The text sits in the middle of the row's height, level with the box.
+// A body cell goes on to another line for what does not fit, and breaks inside a word only if the
+// word alone is wider than the cell, so no value is cut short. The row is as tall as its tallest
+// cell. The text sits in the middle of the row's height, level with the box.
 const CELL: CSSProperties = {
   padding: '6px 10px', textAlign: 'left', verticalAlign: 'middle',
   borderTop: '1px solid var(--border)',
-  whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+  overflowWrap: 'anywhere',
 }
+
+// An IP address has no place to break, and half an address is of no use, so it stays on one line.
+const IP_CELL: CSSProperties = { ...CELL, whiteSpace: 'nowrap' }
 
 // The cells that hold a box have no room to spare on the right, so the box fits its narrow column.
 const BOX_PADDING = '6px 0 6px 10px'
@@ -84,15 +94,19 @@ const BOX_HEAD: CSSProperties = {
 // A device that is excluded is not monitored, so its whole row goes quiet.
 const MUTED_ROW: CSSProperties = { color: 'var(--muted)' }
 
-// The Status cell: the words, which end in dots when they do not fit, and the Include after them,
-// which keeps its size and its place at the end of the line.
+// The Status cell: the words, which wrap beside the Include when they do not fit, and the Include
+// after them, which keeps its size and its place at the end of the line.
 const STATUS: CSSProperties = { display: 'flex', alignItems: 'center', columnGap: 8 }
 
-const STATUS_TEXT: CSSProperties = {
-  flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-}
+const STATUS_TEXT: CSSProperties = { flex: '1 1 auto', minWidth: 0 }
 
-const INCLUDE: CSSProperties = { flex: '0 0 auto' }
+// The Include stands in a slot as tall as the box it takes the place of (the 13px checkbox and its
+// 3px margins above and below). That makes an excluded row as tall as a monitored one, so the rows
+// don't shift when a device changes from one to the other. The button is a little taller than the
+// slot and runs over into the cell's padding, which has room for it.
+const INCLUDE: CSSProperties = {
+  flex: '0 0 auto', display: 'flex', alignItems: 'center', height: 19,
+}
 
 const PAGER: CSSProperties = {
   marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16,
@@ -346,12 +360,12 @@ function BodyRow({
           />
         )}
       </td>
-      <td style={CELL} title={row.hostname}>{row.hostname}</td>
-      <td style={CELL} title={row.ip}>{row.ip}</td>
-      <td style={CELL} title={row.vendorModel}>{row.vendorModel}</td>
+      <td style={CELL}>{row.hostname}</td>
+      <td style={IP_CELL}>{row.ip}</td>
+      <td style={CELL}>{row.vendorModel}</td>
       <td style={CELL}>
         <div style={STATUS}>
-          <span style={STATUS_TEXT} title={row.statusText}>{row.statusText}</span>
+          <span style={STATUS_TEXT}>{row.statusText}</span>
           {!monitored && (
             <span style={INCLUDE}>
               <Button
@@ -375,8 +389,9 @@ function BodyRow({
 // One page of `rows` as a table, with the pager under it. `rows` is every row that matches, and
 // `page` the page asked for, where a page past the end shows the last one. `selected` holds the
 // devices selected on any page. With no rows, a line says so in place of the table and the pager.
+// `labelledBy` is the id of the heading over the table, which gives the table its name.
 function Devices({
-  rows, page, onPage, selected, onSelect, onInclude,
+  rows, page, onPage, selected, onSelect, onInclude, labelledBy,
 }: {
   rows: ReadonlyArray<Readonly<ExcludeRow>>
   page: number
@@ -384,6 +399,7 @@ function Devices({
   selected: ReadonlySet<string>
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
+  labelledBy: string
 }) {
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
@@ -391,7 +407,7 @@ function Devices({
   return (
     <>
       <div style={TABLE_BOX}>
-        <table aria-label="Devices found" style={TABLE}>
+        <table aria-labelledby={labelledBy} style={TABLE}>
           <thead>
             <tr>
               <th scope="col" style={BOX_HEAD}>
@@ -438,7 +454,9 @@ function Devices({
 // box now, so the focus goes to its own box once the table is drawn again. With Show = Excluded
 // the row leaves, so the focus goes to the next Include in the table, or else the one before it,
 // or else the search, which is always there. The Includes are found by their `data-include`.
-export function ExcludeTable() {
+// The table is named by the heading over it, the id of which the step gives as `labelledBy`. The
+// heading is the one name for the list, so the table has no label of its own to read out again.
+export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
   const state = useNetworkAgent()
   const [search, setSearch] = useState('')
   const [show, setShow] = useState<ExcludeShow>('all')
@@ -539,6 +557,7 @@ export function ExcludeTable() {
         selected={selected}
         onSelect={select}
         onInclude={include}
+        labelledBy={labelledBy}
       />
     </div>
   )

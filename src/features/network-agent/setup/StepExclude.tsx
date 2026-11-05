@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import { useNetworkAgent } from '../data/networkAgentStore'
@@ -48,9 +49,12 @@ function countLine(s: NetworkAgentState) {
 // The step's note is pinned on the heading over the table and not on the table, because a card shown
 // under its element would land between the table's rows. With no table there is no heading, and so no
 // note yet. Nothing here is required, so Continue is always on, with no reason beside it.
+// The heading also names the table: the table is labelled by it and not by words of its own, so a
+// screen reader does not come across two landmarks called "Devices found".
 export function StepExclude({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const done = state.discovery.status === 'done'
+  const headingId = useId()
 
   return (
     <section style={{ maxWidth: 1040 }}>
@@ -63,9 +67,9 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
       {done && (
         <>
           <Noted note={SETUP_NOTES.excludeDevices}>
-            <h3 style={SUBHEADING}>Devices found</h3>
+            <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
           </Noted>
-          <ExcludeTable />
+          <ExcludeTable labelledBy={headingId} />
         </>
       )}
       <StepFooter onBack={onBack} onContinue={onContinue} />

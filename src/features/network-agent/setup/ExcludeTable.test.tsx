@@ -31,6 +31,18 @@ function discovered() {
   updateState(skipDiscovery)
 }
 
+// The step names the table by the heading over it, so the table is rendered under a heading here
+// too, and found by that name.
+const HEADING_ID = 'devices-found'
+function Found() {
+  return (
+    <>
+      <h3 id={HEADING_ID}>Devices found</h3>
+      <ExcludeTable labelledBy={HEADING_ID} />
+    </>
+  )
+}
+
 type User = ReturnType<typeof userEvent.setup>
 
 // Text goes in by pasting, so a longer value lands in the field in one go. What was in the field
@@ -78,7 +90,7 @@ const optionsOf = (picker: HTMLElement) =>
 test('lists the devices with search and Show', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // The columns are the spec's four after the column of boxes, which is named "Select" in words
   // that are not shown, 50 rows to a page, in the order discovery found the devices.
@@ -124,7 +136,7 @@ test('lists the devices with search and Show', async () => {
 
 test('the head of the column of boxes is read out and not shown', () => {
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // An empty head would leave a screen reader with a column of boxes it can't name. The words are
   // placed absolutely, so the head that holds them is positioned, as the label of a hidden list is.
@@ -137,10 +149,21 @@ test('the head of the column of boxes is read out and not shown', () => {
   expect(boxes).toHaveStyle({ position: 'relative' })
 })
 
+test('is named by the heading over it, and has no label of its own', () => {
+  discovered()
+  render(<Found />)
+
+  // The step has a heading of that name already, so a label of the table's own would give a screen
+  // reader two landmarks alike. The table takes its name from the heading instead.
+  const heading = screen.getByRole('heading', { name: 'Devices found' })
+  expect(table()).toHaveAttribute('aria-labelledby', heading.id)
+  expect(table()).not.toHaveAttribute('aria-label')
+})
+
 test('pages 50 at a time, and a new search or Show starts again at page 1', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // The first page has nothing before it. Next opens the second, with Previous to go back.
   expect(previousButton()).toBeDisabled()
@@ -173,7 +196,7 @@ test('pages 50 at a time, and a new search or Show starts again at page 1', asyn
 test('hands the focus to Previous when Next reaches the last page', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   await user.selectOptions(showPicker(), 'Excluded (344)')
   for (let page = 2; page <= 6; page++) await user.click(nextButton())
 
@@ -186,7 +209,7 @@ test('hands the focus to Previous when Next reaches the last page', async () => 
 test('says so when nothing matches, with no table and no pager', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   await enter(user, search(), 'no such device')
 
@@ -198,7 +221,7 @@ test('says so when nothing matches, with no table and no pager', async () => {
 test('select one by one, then exclude', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // Two boxes ticked, and the button says how many it will take. Unticking one takes it out.
   await user.click(box(ROUTER_1))
@@ -227,7 +250,7 @@ test('select one by one, then exclude', async () => {
 test('Exclude is off with nothing selected', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // With nothing selected it names no number: "Exclude selected", not "Exclude 0 selected".
   expect(excludeButton()).toHaveTextContent(/^Exclude selected$/)
@@ -247,7 +270,7 @@ test('Exclude is off with nothing selected', async () => {
 test('select by range selects the monitored devices in it', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // Nothing is typed: nothing to select. The range holds 240 devices and 8 of them, the Axis
   // cameras, are excluded already, so 232 are left to select.
@@ -280,7 +303,7 @@ test('select by range selects the monitored devices in it', async () => {
 test('a wide range counts in thousands, and picks add up', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // The stores' 7,190 devices, 6,950 of them monitored.
   await enter(user, rangeBox(), '10.64.0.0/16')
@@ -303,7 +326,7 @@ test('a wide range counts in thousands, and picks add up', async () => {
 test('points out a range that is no good, and one with nothing to select', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // Text that is no range gets the problem under the box as it is typed, and can't be selected.
   const problem = 'Enter one range like 10.64.60.0/24 or one IP'
@@ -331,7 +354,7 @@ test('points out a range that is no good, and one with nothing to select', async
 test('selects one address, and a range on Enter in the box', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // One address is a range of one device, and the spaces around it don't count.
   await enter(user, rangeBox(), ' 10.64.60.5 ')
@@ -352,7 +375,7 @@ test('selects one address, and a range on Enter in the box', async () => {
 test('Include brings a device back', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // The 38 devices the rule for printers excludes each have an Include, and no box.
   await enter(user, search(), 'printer')
@@ -374,7 +397,7 @@ test('Include brings a device back', async () => {
 test('a device excluded by the customer is included without an exception', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   await user.click(box(ROUTER_1))
   await user.click(excludeButton())
   expect(statusOf(ROUTER_1)).toBe('Excluded by you')
@@ -389,7 +412,7 @@ test('a device excluded by the customer is included without an exception', async
 test('an included device leaves the Excluded list, and the page follows the rows', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   await user.selectOptions(showPicker(), 'Excluded (344)')
   await user.click(includeButton(PRINTER))
@@ -418,7 +441,7 @@ test('an included device leaves the Excluded list, and the page follows the rows
 test('changing the search or Show clears the selection', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // A new search clears it: the devices selected may be hidden by it, and would be excluded by
   // surprise. They are not selected when the search goes either.
@@ -451,7 +474,7 @@ test('changing the search or Show clears the selection', async () => {
 test('a device that a rule added since excludes is dropped from the selection', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   await user.click(box(ROUTER_1))
   await user.click(box(ROUTER_2))
   expect(excludeButton()).toHaveTextContent('Exclude 2 selected')
@@ -475,7 +498,7 @@ test('a device that a rule added since excludes is dropped from the selection', 
 test('a device a rule took from the selection is not selected again if the rule goes', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   await user.click(box(ROUTER_1))
 
   act(() => updateState((s) => addExclusionRule(s, 'hostname', 'RTR1')))
@@ -492,7 +515,7 @@ test('a device a rule took from the selection is not selected again if the rule 
 test('moves the focus to the range box when Exclude turns itself off', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   await user.click(box(ROUTER_1))
 
   await user.click(excludeButton())
@@ -508,7 +531,7 @@ test('moves the focus to the range box when Exclude turns itself off', async () 
 test('with Show = All the focus goes to the box of the row that was included', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   await enter(user, search(), 'printer')
 
   // The row is still in the list, and its box has the focus, not the next Include.
@@ -525,7 +548,7 @@ test('with Show = All the focus goes to the box of the row that was included', a
 test('with Show = Excluded the focus goes to another Include, or else to the search', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
   const includes = () => within(table()).getAllByText('Include')
   await user.selectOptions(showPicker(), 'Excluded (344)')
   await enter(user, search(), 'printer')
@@ -547,45 +570,68 @@ test('with Show = Excluded the focus goes to another Include, or else to the sea
   expect(search()).toHaveFocus()
 })
 
-test('keeps a cell to one line with its text in the title, and mutes excluded rows', async () => {
-  const user = userEvent.setup()
-  discovered()
-  render(<ExcludeTable />)
+// The step's column is 583px wide at a 1280px window with the notes on (635px at 1366px). A table
+// wider than the column scrolls sideways and leaves Status, with its Include, off the screen.
+const NARROWEST_COLUMN = 583
 
-  // Fixed columns that add up to 100%, so a long status ends in dots and moves no other column.
+test("fits the step's column with the notes on", () => {
+  discovered()
+  render(<Found />)
+
+  // Fixed columns that add up to 100%, so a long cell moves no other column, in a table that asks
+  // for no more room than the column has.
   expect(table().style.tableLayout).toBe('fixed')
   const widths = within(table()).getAllByRole('columnheader').map((h) => parseFloat(h.style.width))
   expect(widths).toHaveLength(5)
-  expect(widths.reduce((sum, width) => sum + width, 0)).toBe(100)
+  expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100)
+  expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(NARROWEST_COLUMN)
+})
+
+test('wraps what is long in a cell instead of ending it in dots, and mutes excluded rows', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<Found />)
   expect(rowOf(ROUTER_1)).not.toHaveStyle({ color: 'var(--muted)' })
 
-  // An excluded row goes quiet, and its status says all of why in the title.
+  // A hostname, model or status that does not fit its column goes on to another line, and a word
+  // is broken only if it is too long for a line on its own, so every value can be read whole.
+  // An excluded row goes quiet.
   await user.selectOptions(showPicker(), 'Excluded (344)')
   expect(rowOf(PRINTER)).toHaveStyle({ color: 'var(--muted)' })
   const [, hostname, ip, vendorModel, status] = cellsOf(rowOf(PRINTER))
-  for (const cell of [hostname, ip, vendorModel]) {
-    expect(cell).toHaveAttribute('title', cell.textContent)
+  for (const cell of [hostname, vendorModel, status]) {
+    expect(cell).toHaveStyle({ overflowWrap: 'anywhere' })
+    expect(cell).not.toHaveStyle({ whiteSpace: 'nowrap' })
   }
-  expect(status.querySelector('span')).toHaveAttribute(
-    'title', 'Excluded by rule: hostname contains printer',
-  )
+  expect(status.querySelector('span')).not.toHaveStyle({ whiteSpace: 'nowrap' })
+
+  // An address has no place to break, so it keeps to one line. No cell is clipped, so that an
+  // address a hair wider than its column runs into the padding of the cell beside it, not out of sight.
+  expect(ip).toHaveStyle({ whiteSpace: 'nowrap' })
+  for (const cell of [hostname, ip, vendorModel, status]) {
+    expect(cell).not.toHaveStyle({ textOverflow: 'ellipsis' })
+    expect(cell).not.toHaveStyle({ overflow: 'hidden' })
+  }
 })
 
-test('Include is a small button, so excluded rows are no taller than monitored ones', async () => {
+test('Include stands in a slot as tall as a box, so excluded rows are no taller than monitored ones', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // The usual button pads 8px above and below its words, which would make the row of an excluded
-  // device taller than the rows that have a box in place of it.
+  // device taller than the rows that have a box in place of it. The small one is still a little
+  // taller than the box (21px against 19px), so it stands in a slot as tall as the box and runs
+  // over into the cell's padding.
   await user.selectOptions(showPicker(), 'Excluded (344)')
   expect(includeButton(PRINTER)).toHaveStyle({ padding: '2px 8px', fontSize: '12px' })
+  expect(includeButton(PRINTER).parentElement).toHaveStyle({ height: '19px' })
 })
 
 test('keeps the selection through the pages', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // A device on page 1 and one on page 2 are both selected, and each is still ticked when its page
   // comes back.
@@ -603,7 +649,7 @@ test('keeps the selection through the pages', async () => {
 test('a range selects the monitored devices that the search hides too', async () => {
   const user = userEvent.setup()
   discovered()
-  render(<ExcludeTable />)
+  render(<Found />)
 
   // Only the 58 monitored kiosks are listed. The range says which devices are meant, so all 232 of
   // its monitored devices are selected, the same number that the line under the box gave.
