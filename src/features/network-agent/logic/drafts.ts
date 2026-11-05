@@ -11,10 +11,11 @@ import type { Device } from './inventory'
 // monitoring the model's devices with the draft while a pull request to the New Relic profile repo
 // is open (`monitoring`). A scheduled discovery that finds a device of a new model starts it the same
 // way, without waiting for the customer to add the device. Only each model's stage, the ticks it has
-// done in it and whether its pull request has merged are saved (see DraftProgress in types.ts).
-// `mergeDraftPr` sets `merged`, which the Demo menu simulates, and the ticks here leave it as it is.
-// The lines the screen shows are worked out from the stage and `merged`. Every reducer is pure. When
-// nothing would change it gives back the very state it was handed, so the store can skip the save.
+// done in it, whether its pull request has merged and whether the customer had changed the draft by
+// then are saved (see DraftProgress in types.ts). `mergeDraftPr` sets `merged` and that record, which
+// the Demo menu simulates, and the ticks here leave them as they are. The lines the screen shows are
+// worked out from the stage and `merged`. Every reducer is pure. When nothing would change it gives
+// back the very state it was handed, so the store can skip the save.
 
 // The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
 // that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
@@ -101,16 +102,20 @@ export { isMerged }
 // The pull request of a model's draft merges (simulated by the Demo menu). A draft the customer did not
 // change is a standard profile from then on, its devices on it and its Local copy gone; there is
 // nothing to remove from the save for that, as an unchanged draft has no saved copy of the customer's.
-// One they changed keeps its copy, and stays a Local profile in use (the rows in profiles.ts say which).
-// Its pull request is open only once the model is monitoring, so a model at any earlier stage has none
-// to merge, and one that has merged has no pull request left to merge: the state comes back as it is in
-// both cases. Everything else about the model is kept. What the current scan found is not asked here:
-// the Demo menu chooses the model with `nextMergeable`, which leaves alone a model the current scan has
-// not found, as that model has no card on step 5.
+// One they had changed keeps its copy and stays a Local profile in use, and the merge records that in
+// `changedAtMerge`, because a copy saved after the merge is not that draft changed: it customizes the
+// standard profile, and nothing else in the state can tell the two apart (draftTurnedStandard in
+// profileEditor.ts reads the record). Its pull request is open only once the model is monitoring, so a
+// model at any earlier stage has none to merge, and one that has merged has no pull request left to
+// merge: the state comes back as it is in both cases. Everything else about the model is kept. What the
+// current scan found is not asked here: the Demo menu chooses the model with `nextMergeable`, which
+// leaves alone a model the current scan has not found, as that model has no card on step 5.
 export function mergeDraftPr(s: NetworkAgentState, modelId: DraftModelId): NetworkAgentState {
   const progress = s.drafts[modelId]
   if (progress.stage !== 'monitoring' || isMerged(progress)) return s
-  return { ...s, drafts: { ...s.drafts, [modelId]: { ...progress, merged: true } } }
+  const merged = { ...progress, merged: true }
+  const next = s.profiles.customized[modelId] === undefined ? merged : { ...merged, changedAtMerge: true }
+  return { ...s, drafts: { ...s.drafts, [modelId]: next } }
 }
 
 // The model whose pull request the Demo menu merges next: the first of the models the current scan has

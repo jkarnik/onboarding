@@ -171,6 +171,23 @@ test('a merged draft opens as a standard profile', () => {
   expect(standard.selection).toBeNull()
 })
 
+test("a merged draft's copy is the Local profile of the Standard one unless the draft was changed before the merge", () => {
+  const [ruckus] = DRAFT_MODELS
+  const copy = customizedOf()
+
+  // Saved after the merge, the copy customizes the Standard profile, which the editor titles as it
+  // does any other: with the Local name.
+  const after = saveCustomizedProfile(merged(ruckus.id), ruckus.id, copy)
+  expect(editorTargetFor(after, ruckus.id)?.name).toBe(`RUCKUS ICX 8200-48PF${LOCAL_SUFFIX}`)
+  // Saved before it, the copy is the draft changed, and the draft stays the customer's own Local
+  // profile: it loses its "(draft)" with the merge, and has no Local name.
+  const before = saveCustomizedProfile(built(ruckus.id), ruckus.id, copy)
+  expect(editorTargetFor(before, ruckus.id)?.name).toBe('RUCKUS ICX 8200-48PF (draft)')
+  expect(editorTargetFor(mergeDraftPr(before, ruckus.id), ruckus.id)?.name).toBe('RUCKUS ICX 8200-48PF')
+  // Giving the copy up makes it the Standard profile's again.
+  expect(editorTargetFor(resetToStandard(after, ruckus.id), ruckus.id)?.name).toBe('RUCKUS ICX 8200-48PF')
+})
+
 test('a draft is named for its model only once its own pull request has merged', () => {
   // The models the first discovery finds; the scheduled one has no device until its event.
   const found = DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery')

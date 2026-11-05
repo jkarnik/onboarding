@@ -6,6 +6,7 @@ import type { Location } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { mergeDraftPr } from '../logic/drafts'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
@@ -434,6 +435,33 @@ test('a draft the customer changed says so, and has no Reset to standard', () =>
   expect(metrics).toHaveTextContent(new RegExp(`^${lte.metrics + 5} · 5 custom$`))
   // It stays Local and in use, and nothing more happens to it: Edit is all it has.
   expect(actionsOf(LTE_NAME)).toEqual(['Edit'])
+})
+
+// Once the library has taken a draft it is a Standard profile, with Customize. A copy the customer saves
+// then customizes it like any other: the Local profile, the greyed row, and Reset to standard.
+test('a merged draft the customer customizes can be reset to standard', async () => {
+  const user = userEvent.setup()
+  discovered(ALL_MONITORING)
+  const lte = DRAFT_MODELS[1]
+  updateState((s) => mergeDraftPr(s, LTE))
+  renderAt()
+  expect(actionsOf(LTE_NAME)).toEqual(['Customize'])
+
+  act(() => updateState((s) => saveCustomizedProfile(s, LTE, customizedOf(lte.metrics + 2, 2))))
+
+  const local = `${LTE_NAME} (Acme)`
+  expect(cellsOf(rowOf(local))[0].textContent).toBe(`${local}extends ${LTE_NAME} · +2 metrics`)
+  expect(cellsOf(rowOf(local))[1]).toHaveTextContent(/^Local$/)
+  expect(actionsOf(local)).toEqual(['Edit', 'Reset to standard'])
+  expect(rowOf(local).nextElementSibling).toBe(rowOf(LTE_NAME)) // the greyed Standard row
+  expect(cellsOf(rowOf(LTE_NAME))[0].textContent).toBe(`${LTE_NAME}customized as ${local}`)
+
+  await user.click(within(rowOf(local)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
+
+  expect(getState().profiles.customized).toEqual({})
+  expect(actionsOf(LTE_NAME)).toEqual(['Customize'])
+  expect(bodyRows()).toHaveLength(31)
 })
 
 test('a Local profile with no device found', () => {

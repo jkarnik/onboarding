@@ -1,5 +1,6 @@
 import { isRecord } from '../data/normalizeHelpers'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
+import type { DraftModelId } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../types'
 import { foundDevices, isMerged, standardNameOf } from './discovery'
 import { buildInventory } from './inventory'
@@ -190,14 +191,17 @@ function standardTarget(s: NetworkAgentState, profileId: string): Omit<EditorTar
 // sysObjectID every device of the model answers with. Once the model's pull request has merged (see
 // isMerged) the draft is named as the standard profile is, with no "(draft)" (an unchanged draft is a
 // standard profile from then on, and one the customer changed stays Local under that name), and it
-// still opens on the same data file and device line.
+// still opens on the same data file and device line. A copy the customer saved after the merge is the
+// Local profile that extends the standard one, so it has the Local name, as for any standard profile.
 function draftTarget(s: NetworkAgentState, profileId: string): Omit<EditorTarget, 'selection'> | null {
   const model = DRAFT_MODELS.find(({ id }) => id === profileId)
   if (model === undefined) return null
   const merged = isMerged(s.drafts[model.id])
+  const localCopy = draftTurnedStandard(s, model.id) && customizedOf(s, model.id) !== undefined
+  const standardName = standardNameOf(model.id)
   return {
     profileId,
-    name: merged ? standardNameOf(model.id) : model.draftName,
+    name: !merged ? model.draftName : localCopy ? `${standardName}${LOCAL_SUFFIX}` : standardName,
     dataFile: `${DATA_DIR}/${model.id}.json`,
     device: {
       name: `${model.vendor} ${model.model}`,
@@ -224,6 +228,15 @@ export function isProfileId(id: string): boolean {
 // The Customized profile saved under an id, or undefined for a profile that is as it ships.
 function customizedOf(s: NetworkAgentState, profileId: string): CustomizedProfile | undefined {
   return isProfileId(profileId) ? s.profiles.customized[profileId] : undefined
+}
+
+// Whether a draft model's profile has turned Standard: its pull request has merged, and the customer had
+// not changed the draft by then (mergeDraftPr records that in `changedAtMerge`). A draft they had
+// changed stays their Local profile, merged or not. Once it has turned Standard, a copy they save of it
+// customizes the Standard profile, which makes a Local profile that extends it, as for any other.
+export function draftTurnedStandard(s: NetworkAgentState, modelId: DraftModelId): boolean {
+  const progress = s.drafts[modelId]
+  return isMerged(progress) && !(progress.changedAtMerge === true && customizedOf(s, modelId) !== undefined)
 }
 
 // What the editor opens for a profile, or null when the profile does not open in it. The profiles
@@ -274,13 +287,23 @@ export function saveCustomizedProfile(
 // the data's own: the Local profile made from a standard one is gone, and its devices are on the
 // standard profile again. Only the copy goes. The intervals set for the profile are settings of its
 // row, not a part of the copy, so they stay (resetProfile in profiles.ts is the same reset, for the
-// screens). The state comes back as it is when the profile has no copy.
+// screens). A draft that was changed at its merge has that record taken off with its copy, so a copy
+// saved from then on is one saved after the merge. The state comes back as it is when the profile has
+// no copy.
 export function resetToStandard(s: NetworkAgentState, profileId: string): NetworkAgentState {
   if (customizedOf(s, profileId) === undefined) return s
   const customized = Object.fromEntries(
     Object.entries(s.profiles.customized).filter(([id]) => id !== profileId),
   )
-  return { ...s, profiles: { ...s.profiles, customized } }
+  return withoutChangeAtMerge({ ...s, profiles: { ...s.profiles, customized } }, profileId)
+}
+
+// The state with the record of a change at the merge taken off a draft model, if it has one.
+function withoutChangeAtMerge(s: NetworkAgentState, profileId: string): NetworkAgentState {
+  const model = DRAFT_MODELS.find(({ id }) => id === profileId)
+  if (model === undefined || s.drafts[model.id].changedAtMerge === undefined) return s
+  const { stage, ticksInStage, merged } = s.drafts[model.id]
+  return { ...s, drafts: { ...s.drafts, [model.id]: { stage, ticksInStage, merged } } }
 }
 
 const PROFILES_PATH = '/network-agent/profiles'
