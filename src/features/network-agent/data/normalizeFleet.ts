@@ -1,10 +1,11 @@
+import { CONTAINER_START_TICKS } from '../logic/containers'
 import { MACHINE_ROLES } from '../logic/roles'
 import type { FleetState } from '../types'
 import { booleanOr, isRecord, namesOr, tickCountOr } from './normalizeHelpers'
 
 // The fleet part of the saved state: which machine holds which role, how many machines are still to
-// join, and whether the Demo's flow volume is raised. The rules every normalizer follows are in
-// normalize.ts.
+// join, whether the Demo's flow volume is raised, and how far each machine's container has got. The
+// rules every normalizer follows are in normalize.ts.
 
 // The lists of names, one for each role. The roles are taken in the order they are given
 // (MACHINE_ROLES), and each list is repaired on its own with namesOr: a role that is not a list, or
@@ -25,7 +26,37 @@ function normalizeRoles(saved: unknown, initial: FleetState['roles']): FleetStat
   return roles
 }
 
-// The three fields are repaired on their own, so a field that is damaged does not cost the good
+// The containers a saved value stands for. Each entry is checked on its own, so one that is damaged
+// is left out and the others are kept: a key that is not shaped like a container's, or ticks that
+// are not a whole number from 0 up. A container is never further along than the last tick
+// (CONTAINER_START_TICKS), where it stays, so a count that is too high is taken as the last.
+// `initial` is returned when there is nothing to repair them from. That no container exists before
+// monitoring has started is for normalizeNetworkAgent (normalize.ts) to decide, because this slice
+// doesn't see the go-live part.
+//
+// A key looks like this: a role, a dash, the slot the machine holds in the role, `@` and the
+// machine's name, as in `snmp-0@nyc-netagent-01`. The roles are the ones MACHINE_ROLES lists. Only
+// the shape is checked, not whether a machine holds that slot, because the roles change and the
+// logic works the keys out from them each time: a container whose key changes starts again. A key
+// that is not shaped like this is never kept, `__proto__` among them. The pattern is built here and
+// not when the module loads, because wherever an import cycle has this module load before
+// MACHINE_ROLES is defined, reading it at load would fail and take the whole app with it.
+function normalizeContainers(
+  saved: unknown,
+  initial: FleetState['containers'],
+): FleetState['containers'] {
+  if (!isRecord(saved)) return initial
+  const shape = new RegExp(`^(?:${MACHINE_ROLES.join('|')})-\\d+@.+$`, 's')
+  const containers: FleetState['containers'] = {}
+  for (const [key, value] of Object.entries(saved)) {
+    // No count that is valid is below 0, so -1 stands for ticks that are not.
+    const ticks = tickCountOr(value, -1)
+    if (shape.test(key) && ticks >= 0) containers[key] = Math.min(ticks, CONTAINER_START_TICKS)
+  }
+  return containers
+}
+
+// The four fields are repaired on their own, so a field that is damaged does not cost the good
 // ones beside it, and what comes back is valid and loads again as it is. `joining` is a whole
 // number from 0 up, and -0 comes back as 0 (tickCountOr). A field that is not part of the state is
 // not kept.
@@ -35,5 +66,6 @@ export function normalizeFleet(saved: unknown, initial: FleetState): FleetState 
     roles: normalizeRoles(saved.roles, initial.roles),
     joining: tickCountOr(saved.joining, initial.joining),
     flowRaised: booleanOr(saved.flowRaised, initial.flowRaised),
+    containers: normalizeContainers(saved.containers, initial.containers),
   }
 }

@@ -8,27 +8,29 @@ Spec: `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (revi
 Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 test files /
 3,513 tests, type check and build clean.
 
-## Status (2026-11-05, ~14:40)
+## Status (2026-11-05, ~15:10)
 
 | Phase | Plan | State | Where | Notes |
 |---|---|---|---|---|
 | 01 groundwork | 1d8aefc | **done** | main | |
-| 02 notes | f5c3051 | **done**: phase-review fixes merged (8ebb3fe) | main | |
-| 03 navigation | c86d329 | T1–T7 done; phase review running | main | |
-| 04 steps 2–3 | 11a6fa9 | T1–T4 done (T4 review running); T5 running (opus) | `onboarding-r2-steps23` | T6, T7 (step 2 minors) next |
-| 05 exclude | 20d2909 | T1 done; T2 review running; T3 running | `onboarding-r2-ex` | T4 after 04 T4 merges; T5 |
-| 06a polling and profiles | 20d2909 | T1 running | `onboarding-r2-poll` (from 05 T1) | T2–T4 |
-| 06b review screens | 20d2909 | plan written | — | after 06a |
-| 07a orchestration | 7a2d0fc | T1–T6 done (T6 review running) | `onboarding-r2-orch` | phase review, then merge |
-| 07b step 6 screen | a1304ef | T1 done; T2 review running; T3 running | `onboarding-r2-golive`, `-golive-t3` | T4 after 07a merges into main |
-| 08a running fleet | 6279376 | T1 (opus) and T3 running | `onboarding-r2-nm` (branch `-fleet`), `onboarding-r2-nav` (branch `-fleet-t3`) | T2, T4, T5 follow T1; T6–T13 in main |
-| 08b discovery after go live | 20d2909 | T1, T1b done; T3 running | `onboarding-r2-disc` (branch `-disc2`, from 05 T2) | T2 after 08a |
-| 08c, 09, 11 | — | not written | — | 08c next |
-| 10 Network management | 41aa156 | **done**: merged (acc82cd) | main | |
+| 02 notes | f5c3051 | **done** | main | |
+| 03 navigation | c86d329 | **done** (phase review "ready"); T8 (live Back → summary) running | `onboarding-r2-notes-t5` (branch `-nav2`) | merge T8 into main |
+| 04 steps 2–3 | 11a6fa9 | T1–T4 done; T5 running (opus) | `onboarding-r2-steps23` | T7 (step 2 fixes), T6, phase end |
+| 05 exclude | 20d2909 | T1–T3 done; T4 running | `onboarding-r2-ex` (has 04 T1–T4) | T5, phase end |
+| 06a polling and profiles | 20d2909 | T1 running | `onboarding-r2-poll` | T2–T4 |
+| 06b review screens | 20d2909 | plan written (4 tasks) | — | after 06a |
+| 07a orchestration | 7a2d0fc | **merged into main (0f4e528)**; fixes T7 running, T8 next | `onboarding-r2-orch` | merge the fixes again |
+| 07b step 6 screen | a1304ef | T1–T3 done; T4 running | `onboarding-r2-golive` (has main) | T5 (missing slots) after 07a T7 |
+| 08a running fleet | 6279376 | T1 running (opus); T3 done, review running | `onboarding-r2-nm` (`-fleet`), `onboarding-r2-nav` (`-fleet-t3`) | T2, T4, T5; T6–T13 in main |
+| 08b discovery after go live | 20d2909 | T1, T1b done; T3 fix round running | `onboarding-r2-disc` (`-disc2`) | T2 after 08a |
+| 08c summary and Integrations | 669094b | plan written (7 tasks) | — | after 05, 06a, 08a, 08b |
+| 09 several setups | 88ee4b4 | T1, T2 done | `onboarding-r2-notes` (`-setups`) | T3 after 07a; T4–T12 later |
+| 10 Network management | 41aa156 | **done** | main | |
+| 11 Demo and polish | 20c23d0 | plan written (7 tasks) | — | last |
 
-Main branch `network-agent-deployment` at 6279376: last full run 165 files / 3,942 tests, tsc
-clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`; lanes whose brief
-lives in main (07b, 08a, 08b) keep their ledger in main's `.superpowers/sdd/`.
+Main branch `network-agent-deployment` at 0f4e528: last full run 170 files / 4,098 tests, tsc and
+build clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`; lanes whose brief
+lives in main (03 T8, 07b, 08a, 08b, 09) keep their ledger in main's `.superpowers/sdd/`.
 
 ## How to resume
 
@@ -121,3 +123,8 @@ T1…), orch (07a T5, then T6), nm (phase review, then merge). The 02 phase revi
 and a browser width check at 1190–1440 px), 02's phase-review fixes (8ebb3fe; NM tests now find cards
 by the `note` role). Lanes reused: the merged NM and nav worktrees now carry 08a's logic lanes, the
 merged disc worktree carries 08b Task 3. Plan 08a written and committed (6279376).
+
+**2026-11-05 ~15:10.** All plans written (08a 6279376, 08c 669094b, 09 88ee4b4, 11 20c23d0). 07a merged
+into main ahead of its phase-review fixes (ruled: step 6 and the Overview wait on it; no screen read
+it yet). Estimate given to the user: about 9–10 more hours (critical path: 08a's Overview tasks on
+main, then 08c, 09, 11 and the end steps).

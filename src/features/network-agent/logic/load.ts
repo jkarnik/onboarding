@@ -121,3 +121,16 @@ function buildCapacity(s: NetworkAgentState): number {
 
 // Worked out once for each state, like the loads it comes from.
 export const capacityAtSettings = oncePerState(buildCapacity)
+
+// How many devices a collector is filled to when it can take `capacity` devices (capacityAtSettings
+// gives the capacity now). The limit is counted in load units and the capacity is the same amount
+// counted in devices, so the limit is scaled the way the capacity is. At the sample's settings the
+// capacity is COLLECTOR_CAPACITY and this is the limit itself, 875. Polling twice as often halves
+// the capacity and this with it, and polling half as often doubles both: 1,750 at 120 s and 442 at
+// 30 s. It is not the capacity filled to 85% as it is, because the capacity is counted to the
+// nearest 10: at 120 s it is 2,060, and 85% of that is 1,751. Round 1's plan notes ("up to about
+// 1,750 devices") and step 6's provision table and sizing text all give this figure and all ask for
+// it here, so they cannot disagree.
+export function filledDevices(capacity: number): number {
+  return Math.round((COLLECTOR_LIMIT * capacity) / COLLECTOR_CAPACITY)
+}
