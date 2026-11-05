@@ -336,3 +336,17 @@ test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summar
   expect(screen.getByText(/^Step \d of 6/)).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
 })
+
+// Once live, step 2's footer is a plain Continue while nothing is waiting to be saved. Like any earlier
+// step it opens the next one and leaves the saved step at Go live.
+test('once live, Continue on step 2 opens step 3 and keeps the saved progress', async () => {
+  const user = userEvent.setup()
+  startLive()
+  renderAt('monitor')
+
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/discover')
+  expect(getState().currentStep).toBe('go-live')
+})

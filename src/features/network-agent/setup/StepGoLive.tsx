@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { Button, buttonLinkStyle } from '../../../components/ui/Button'
+import { buttonLinkStyle } from '../../../components/ui/Button'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { installCommand } from '../data/sampleData'
@@ -14,8 +14,12 @@ import { joinToken } from '../logic/recovery'
 import { setupPath } from '../logic/setup'
 import type { NetworkAgentState } from '../types'
 import type { StepProps } from './SetupPage'
+import { StepFooter } from './StepFooter'
 
 const STILL_RUNNING = 'Discovery is still running.'
+// The footer turns Continue off only with a reason, so even this rare case has one: the plan has
+// collectors and none of them has a machine to run on.
+const NO_MACHINE = 'No machine has joined to run the collectors yet.'
 // The note for a plan with nothing to monitor is these words, then a link to step 4 named for the
 // step, then a full stop.
 const NO_DEVICES = 'There are no devices to monitor. Choose what to monitor in'
@@ -54,61 +58,37 @@ const LINK: CSSProperties = { color: 'var(--blue)', textDecoration: 'none' }
 // solid button that the start had before it: the primary look of Button itself.
 const PRIMARY_LINK: CSSProperties = buttonLinkStyle('primary')
 
-const FOOTER: CSSProperties = { marginTop: 24 }
+const ACTIONS_BOX: CSSProperties = { marginTop: 24 }
 
-// The actions in a row that wraps on a narrow screen. They stand at the top of the row, because the
-// start can have a note under it.
-const ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12 }
-
-// Says why the start is off, in the same quiet words as the note beside Start discovery in step 2.
-const WHY_OFF: CSSProperties = { margin: '6px 0 0', color: 'var(--muted)', fontSize: 13 }
+// The actions in a row that wraps on a narrow screen.
+const ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }
 
 const STARTED_LINE: CSSProperties = { margin: '0 0 12px' }
 
-// Why the start is off, as the words for a note under the button, or nothing when there is no reason
-// to give. While discovery is not done the plan is still being found. Once it is done and the plan
-// has no collector, there is nothing to monitor (every device ignored, say), and the way out is to
-// choose again in step 4, so the note links there.
+// Why the start is off, as the words for the footer to give beside it, or nothing when it is on. While
+// discovery is not done the plan is still being found. Once it is done and the plan has no collector,
+// there is nothing to monitor (every device ignored, say), and the way out is to choose again in Review
+// and customize, so the words link there. A plan with collectors that none of the machines can run yet
+// has to wait for one.
 function whyOff(state: NetworkAgentState): ReactNode {
   if (state.discovery.status !== 'done') return STILL_RUNNING
-  if (collectorPlan(state).collectors.length > 0) return null
-  return <>{NO_DEVICES} <Link to={setupPath('review')} style={LINK}>{REVIEW_LABEL}</Link>.</>
+  if (collectorPlan(state).collectors.length === 0) {
+    return <>{NO_DEVICES} <Link to={setupPath('review')} style={LINK}>{REVIEW_LABEL}</Link>.</>
+  }
+  return canStartMonitoring(state) ? null : NO_MACHINE
 }
 
-// The button that starts monitoring, worded by the plan: what fits now while some collector still
-// has no machine, the whole plan once every collector has one. It is off until the plan can start
-// something. When there is a reason it is off, a note under the button gives it (see `whyOff`), and
-// the button points to the note for a screen reader.
-function StartAction() {
-  const state = useNetworkAgent()
-  const noteId = useId()
-  const why = whyOff(state)
-
-  return (
-    <div>
-      <Button
-        disabled={!canStartMonitoring(state)}
-        aria-describedby={why ? noteId : undefined}
-        onClick={() => updateState(startMonitoring)}
-      >
-        {startLabel(state)}
-      </Button>
-      {why && <p id={noteId} style={WHY_OFF}>{why}</p>}
-    </div>
-  )
-}
-
-// What the customer can do at the foot of the page. Before monitoring starts: start what fits now.
-// After, there is no second start. A line says monitoring has started and that collectors on
-// machines that join later start on their own, and a link leads to the dashboard. The line goes in a
-// status region that is on the page from the start, because a screen reader announces what is
-// written into a region and not a region that arrives already filled. Copying the install command,
-// to add machines, is there both before and after: it is the same command as in step 1, with the
-// real token, and the token is never written on the screen. The token is the one that works now
-// (joinToken): the first install's, or the replacement's once a replacement has been asked for, because
-// the old one no longer works. Start takes itself off the page when it is used, and the focus with it,
-// so when monitoring starts with the page open the focus moves to the link that takes its place, and a
-// keyboard user keeps their place on the page. A page opened after the start leaves the focus alone.
+// What the customer can do under the plan besides the start, which is the footer's Continue. Once
+// monitoring has started, a line says so and that collectors on machines that join later start on their
+// own, and a link leads to the dashboard. The line goes in a status region that is on the page from the
+// start, because a screen reader announces what is written into a region and not a region that arrives
+// already filled. Copying the install command, to add machines, is there both before and after: it is
+// the same command as in step 1, with the real token, and the token is never written on the screen. The
+// token is the one that works now (joinToken): the first install's, or the replacement's once a
+// replacement has been asked for, because the old one no longer works. Start takes itself off the page
+// when it is used, and the focus with it, so when monitoring starts with the page open the focus moves to
+// the link that takes its place, and a keyboard user keeps their place on the page. A page opened after
+// the start leaves the focus alone.
 function Actions() {
   const state = useNetworkAgent()
   const { golive } = state
@@ -124,15 +104,13 @@ function Actions() {
   }, [golive.started])
 
   return (
-    <div style={FOOTER}>
+    <div style={ACTIONS_BOX}>
       <div role="status">
         {golive.started && <p style={STARTED_LINE}>{STARTED}</p>}
       </div>
       <div style={ACTIONS}>
-        {golive.started ? (
+        {golive.started && (
           <Link ref={dashboardLink} to={DASHBOARD_PATH} style={PRIMARY_LINK}>{DASHBOARD_LABEL}</Link>
-        ) : (
-          <StartAction />
         )}
         <CopyButton text={installCommand(joinToken(state))} label={COPY_LABEL} />
       </div>
@@ -141,15 +119,19 @@ function Actions() {
 }
 
 // Step 6, the last one: the collector plan for the devices discovery found, and the start. From the
-// top: the plan in a line, how it was sized, the machines it runs on, the collectors on them, and the
-// actions. The plan is not saved. The step works nothing out: the logic works the plan out from the
-// devices, how they are monitored and the machines that have joined, and the step lays out what the
-// logic says. So the page follows a machine that joins, the start and the ticks that bring the
-// collectors up, and a new polling interval or metrics from step 4, which re-size the plan. Nothing
-// comes after this step, so it has no Continue.
-export function StepGoLive(_: StepProps) {
+// top: the plan in a line, how it was sized, the machines it runs on, the collectors on them, the
+// actions, and the footer. The plan is not saved. The step works nothing out: the logic works the plan out
+// from the devices, how they are monitored and the machines that have joined, and the step lays out what
+// the logic says. So the page follows a machine that joins, the start and the ticks that bring the
+// collectors up, and a new polling interval or metrics from step 4, which re-size the plan. The footer's
+// Continue is the start, worded by the plan: what fits now while some collector still has no machine, the
+// whole plan once every collector has one. It is off until the plan can start something, with the reason
+// beside it (see `whyOff`). Pressing it starts monitoring and the step stays. Nothing comes after this
+// step, so once monitoring has started the footer is Back alone.
+export function StepGoLive({ onBack }: StepProps) {
   const state = useNetworkAgent()
   const sizedId = useId()
+  const started = state.golive.started
 
   return (
     <section style={PAGE}>
@@ -167,6 +149,12 @@ export function StepGoLive(_: StepProps) {
       <h3 style={SUBHEADING}>Collectors</h3>
       <CollectorTable />
       <Actions />
+      <StepFooter
+        onBack={onBack}
+        onContinue={started ? undefined : () => updateState(startMonitoring)}
+        continueLabel={startLabel(state)}
+        reason={started ? null : whyOff(state)}
+      />
     </section>
   )
 }

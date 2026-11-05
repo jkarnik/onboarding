@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StepFooter } from './StepFooter'
 
@@ -120,4 +120,55 @@ test('without onContinue there is no Continue', () => {
   // Back is all there is in the row.
   expect(screen.getAllByRole('button')).toHaveLength(1)
   expect((back().parentElement as HTMLElement).children).toHaveLength(1)
+})
+
+// Step 6 gives a link in its reason: with no devices to monitor, the way out is to choose again in step 5.
+test('a reason can have a link in it, and Continue points to all of it', () => {
+  const reason = <>There are no devices. Choose what to monitor in <a href="/review">Review</a>.</>
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={reason} />)
+
+  expect(next()).toBeDisabled()
+  // Read from the attribute and not from the accessible description, because jsdom puts a space after a
+  // link when it works one out, which a browser does not.
+  const words = document.getElementById(next().getAttribute('aria-describedby') ?? '') as HTMLElement
+  expect(words).toHaveTextContent('There are no devices. Choose what to monitor in Review.')
+  expect(within(words).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/review')
+})
+
+test('an off Continue is disabled and cannot take the focus', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} />)
+
+  next().focus()
+
+  expect(next()).not.toHaveFocus()
+  expect(next()).not.toHaveAttribute('aria-disabled')
+})
+
+// A step that hands the focus to Continue, such as step 2 when Discard changes takes itself away, needs it
+// to hold the focus while it is off.
+test('a step can keep an off Continue able to hold the focus, and a press then does nothing', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  const { rerender } = render(<StepFooter onBack={() => {}} onContinue={onContinue} reason={REASON} holdFocus />)
+
+  // Off and dimmed, with aria-disabled and not the disabled attribute, so the focus can rest on it.
+  expect(next()).toHaveAttribute('aria-disabled', 'true')
+  expect(next()).not.toBeDisabled()
+  expect(next()).toHaveStyle({ opacity: '0.5' })
+  expect(next()).toHaveAccessibleDescription(REASON)
+  next().focus()
+  expect(next()).toHaveFocus()
+  await user.click(next())
+  await user.keyboard('{Enter}')
+  expect(onContinue).not.toHaveBeenCalled()
+
+  // The same button once the reason goes: it keeps the focus, is on, and a press goes through.
+  const held = next()
+  rerender(<StepFooter onBack={() => {}} onContinue={onContinue} reason={null} holdFocus />)
+  expect(next()).toBe(held)
+  expect(next()).toHaveFocus()
+  expect(next()).not.toHaveAttribute('aria-disabled')
+  expect(next()).toHaveStyle({ opacity: '1' })
+  await user.click(next())
+  expect(onContinue).toHaveBeenCalledTimes(1)
 })

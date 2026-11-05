@@ -25,12 +25,18 @@ interface Props {
   onContinue?: () => void
   // The step's main action in place of "Continue", such as "Start discovery".
   continueLabel?: string
-  // Why Continue is unavailable. While it is set Continue is off and these words show beside it.
-  reason?: string | null
+  // Why Continue is unavailable. While it is set Continue is off and these words show beside it. They can
+  // hold a link, such as the one step 6 gives to the step where the customer chooses again.
+  reason?: ReactNode
   // What to say beside Continue while it is on. A reason takes its place, because it is what is wrong.
   note?: ReactNode
   // Other buttons, after Continue and the words beside it.
   extra?: ReactNode
+  // Whether Continue can hold the focus while it is off. It is then aria-disabled and not disabled, which
+  // would take the focus away, and a press does nothing. A step needs this when it hands the focus to
+  // Continue, as step 2 does once monitoring has started: Discard changes takes itself off the page, and
+  // the focus with it, at a moment when Continue may be off.
+  holdFocus?: boolean
 }
 
 // Back and Continue for every setup step, so each step ends the same way. Back is never held back.
@@ -39,9 +45,12 @@ interface Props {
 // the customer guessing. The button points to those words, so a screen reader reads them with it.
 // The words are plain text and not a status region: Install and Discover have a status region of
 // their own, and rely on it being the only one on the page.
-export function StepFooter({ onBack, onContinue, continueLabel = 'Continue', reason, note, extra }: Props) {
+export function StepFooter({
+  onBack, onContinue, continueLabel = 'Continue', reason, note, extra, holdFocus = false,
+}: Props) {
   const messageId = useId()
   const message = reason || note
+  const off = Boolean(reason)
 
   return (
     <div style={FOOTER}>
@@ -51,9 +60,10 @@ export function StepFooter({ onBack, onContinue, continueLabel = 'Continue', rea
           {onContinue && (
             <>
               <Button
-                disabled={Boolean(reason)}
+                disabled={off && !holdFocus}
+                aria-disabled={off && holdFocus ? true : undefined}
                 aria-describedby={message ? messageId : undefined}
-                onClick={onContinue}
+                onClick={off ? undefined : onContinue}
               >
                 {continueLabel}
               </Button>

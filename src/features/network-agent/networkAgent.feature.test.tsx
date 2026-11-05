@@ -215,10 +215,11 @@ test('the journey of an edit: the summary, Edit, a range added, Discover it now,
 
   await user.click(screen.getByRole('link', { name: 'Edit what to monitor' }))
 
-  // Step 2 opens in the setup frame, with the saved answers in its boxes and nothing yet to save.
+  // Step 2 opens in the setup frame, with the saved answers in its boxes and nothing yet to save, so the
+  // footer's button is plain Continue.
   expect(screen.getByText('Step 2 of 6 · About 3 min')).toBeInTheDocument()
-  // The button is off but can take the focus (aria-disabled), so a press does nothing.
-  expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   const ranges = screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })
   await user.clear(ranges)
   await user.click(ranges)
