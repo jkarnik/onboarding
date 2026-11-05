@@ -15,7 +15,7 @@ beforeEach(() => localStorage.clear())
 const LEAD = 'Finding the devices in your ranges and matching each one to a profile.'
 const RUNNING_NOTE = 'Discovery keeps running if you leave this page. Come back any time to see where it is.'
 const NOT_STARTED = "Discovery hasn't started yet."
-const CONTINUE = 'Continue to Review and customize'
+const CONTINUE = 'Continue to Exclude devices'
 const BUILDING_SUMMARY =
   'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically'
 const BUILT_SUMMARY = 'Discovery finished: 9,870 devices. 3 new device types got profiles automatically'
@@ -149,7 +149,8 @@ test('shows the banner and moves on to step 4', async () => {
   await user.click(screen.getByRole('button', { name: CONTINUE }))
 
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('review')
+  expect(screen.getByRole('heading', { level: 2, name: 'Exclude devices' })).toBeInTheDocument()
+  expect(getState().currentStep).toBe('exclude')
 })
 
 test('calls out a separate network once a quarter is scanned', () => {
@@ -188,7 +189,7 @@ test('shows a scan that found nothing', async () => {
   await user.click(screen.getByRole('button', { name: CONTINUE }))
 
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('review')
+  expect(getState().currentStep).toBe('exclude')
 })
 
 test('sends an idle discovery back to step 2', async () => {
@@ -263,7 +264,7 @@ test('after finishing and going on, a changed scan brings step 3 back to a runni
   // Continue opens step 4 and saves it as the place to resume.
   await user.click(screen.getByRole('button', { name: CONTINUE }))
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('review')
+  expect(getState().currentStep).toBe('exclude')
 
   // Step 2 opens from the progress steps. Other ranges make it a new scan, and Start discovery
   // starts it.
@@ -281,7 +282,7 @@ test('after finishing and going on, a changed scan brings step 3 back to a runni
   expect(continueButton()).not.toBeInTheDocument()
 
   // Step 4 is shut again until this scan finishes.
-  await user.click(stepItem('Review and customize'))
+  await user.click(stepItem('Exclude devices'))
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
   expect(getState().currentStep).toBe('discover')
 })

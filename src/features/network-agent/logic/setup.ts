@@ -6,8 +6,8 @@ export const SETUP_STEPS: Array<{ key: SetupStepKey; label: string; target: stri
   { key: 'install', label: 'Install', target: 'About 2 min' },
   { key: 'monitor', label: 'What to monitor', target: 'About 3 min' },
   { key: 'discover', label: 'Discover', target: 'Up to 2 hours, in the background' },
-  { key: 'review', label: 'Review and customize', target: 'About 20 min' },
-  { key: 'unrecognized', label: 'Unrecognized devices', target: 'Automatic, nothing to do' },
+  { key: 'exclude', label: 'Exclude devices', target: 'About 5 min' },
+  { key: 'review', label: 'Review and customize', target: 'About 10 min' },
   { key: 'go-live', label: 'Go live', target: 'About 2 min, plus about 2 min per extra machine' },
 ]
 
@@ -19,6 +19,13 @@ export function isSetupStepKey(v: string | undefined): v is SetupStepKey {
 // Position of a step in SETUP_STEPS (0 for the first), or -1 for a key that is not a step.
 export function stepIndex(key: SetupStepKey): number {
   return SETUP_STEPS.findIndex((step) => step.key === key)
+}
+
+// The step before `key`, which Back on a step opens. Install, the first, has none, and neither has a key
+// that is not a step. Where Back goes from Install is for the page to decide.
+export function previousStep(key: SetupStepKey): SetupStepKey | null {
+  const i = stepIndex(key)
+  return i > 0 ? SETUP_STEPS[i - 1].key : null
 }
 
 // The address of a step's page, which the route /network-agent/setup/:step opens.

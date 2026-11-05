@@ -277,10 +277,8 @@ export function resetToStandard(s: NetworkAgentState, profileId: string): Networ
 
 const PROFILES_PATH = '/network-agent/profiles'
 
-// The two steps of the setup that open the editor, which are the pages other than Profiles it leads
-// back to.
+// The step of the setup that opens the editor, which is the page other than Profiles it leads back to.
 const REVIEW_PATH = setupPath('review')
-const UNRECOGNIZED_PATH = setupPath('unrecognized')
 
 // The most times an address is decoded to see what is inside it. A legitimate address changes once at
 // most, and an address that still changes after this many is not one.
@@ -316,11 +314,10 @@ export function backPathFrom(back: string | null): string {
 }
 
 // What the editor's back link says, for the address backPathFrom gave it. The link names the step of
-// the setup the editor was opened from, whatever the query of the address: "Back to Unrecognized
-// devices" from step 5 and "Back to Review and customize" from step 4. An address anywhere else,
-// the Profiles page among them, is "Back to profiles".
+// the setup the editor was opened from, whatever the query of the address: "Back to Review and
+// customize" from that step. An address anywhere else, the Profiles page among them, is "Back to
+// profiles".
 export function backLabelFor(path: string): string {
-  if (path.startsWith(UNRECOGNIZED_PATH)) return 'Back to Unrecognized devices'
   if (path.startsWith(REVIEW_PATH)) return 'Back to Review and customize'
   return 'Back to profiles'
 }

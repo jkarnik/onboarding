@@ -17,7 +17,7 @@ const NOT_STARTED = "Discovery hasn't started yet."
 
 // A button names the step it leads to by that step's own label, so the words follow SETUP_STEPS.
 const labelOf = (key: SetupStepKey) => SETUP_STEPS[stepIndex(key)].label
-const CONTINUE = `Continue to ${labelOf('review')}`
+const CONTINUE = `Continue to ${labelOf('exclude')}`
 const BACK = `Back to ${labelOf('monitor')}`
 
 // The row that holds the status region and, once the discovery is done, the way on. While the scan

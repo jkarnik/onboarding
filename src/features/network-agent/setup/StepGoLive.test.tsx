@@ -51,7 +51,7 @@ function discovering() {
 // The five steps before this one finished as their Continue buttons would, so setup is saved on
 // step 6.
 function reachStep6() {
-  for (const step of ['install', 'monitor', 'discover', 'review', 'unrecognized'] as const) {
+  for (const step of ['install', 'monitor', 'discover', 'exclude', 'review'] as const) {
     updateState((s) => completeStep(s, step))
   }
 }
@@ -293,7 +293,7 @@ test('copies the install command with the replacement\'s token once a replacemen
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
-test('the way to re-size the plan is the Profiles tab of step 4', async () => {
+test('the way to re-size the plan is the Profiles tab of Review and customize', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
@@ -304,7 +304,7 @@ test('the way to re-size the plan is the Profiles tab of step 4', async () => {
   await user.click(link)
 
   expect(where()).toBe('/network-agent/setup/review?tab=profiles')
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('tab', { name: 'Profiles' })).toHaveAttribute('aria-selected', 'true')
 })
 
@@ -349,9 +349,9 @@ test("can't start when every device is ignored", async () => {
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
 
   // The button says why, in a note under it that it points to. The way out is in the note: a link to
-  // step 4, where the customer chooses what to monitor. The pointing is checked on the attribute and
-  // not with toHaveAccessibleDescription, because jsdom puts a space after a link when it works out a
-  // description ("customize ."), which a browser does not.
+  // Review and customize, where the customer chooses what to monitor. The pointing is checked on the
+  // attribute and not with toHaveAccessibleDescription, because jsdom puts a space after a link when it
+  // works out a description ("customize ."), which a browser does not.
   const choose = screen.getByRole('link', { name: 'Review and customize' })
   const note = choose.closest('p')!
   expect(note.textContent).toBe(NO_DEVICES)
@@ -360,7 +360,7 @@ test("can't start when every device is ignored", async () => {
   expect(choose).toHaveAttribute('href', '/network-agent/setup/review')
   await user.click(choose)
   expect(where()).toBe('/network-agent/setup/review')
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
 })
 
 // The note follows the plan: with a device monitored again it goes, and the button comes on.
@@ -383,7 +383,7 @@ test('the note about no devices goes when a device is monitored again', () => {
 const pollSlower = () =>
   act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
 
-test('a new polling interval in step 4 re-sizes the plan on the page', () => {
+test('a new polling interval in Review and customize re-sizes the plan on the page', () => {
   atGoLive()
   renderStep6()
   expect(bodyRows()).toHaveLength(12)

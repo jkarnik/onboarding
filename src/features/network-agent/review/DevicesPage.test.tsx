@@ -32,16 +32,16 @@ function discovered() {
   updateState(skipDiscovery)
 }
 
-// A discovered demo with the saved step moved up to Review, as the three Continue buttons before it
-// would leave it, so that step 4 opens.
+// A discovered demo with the saved step moved up to Review, as the four Continue buttons before it
+// would leave it, so that Review and customize opens.
 function atReview() {
   discovered()
-  for (const step of ['install', 'monitor', 'discover'] as const) {
+  for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
     updateState((s) => completeStep(s, step))
   }
 }
 
-// The Devices page at its address, and step 4 at its own for the test that visits both.
+// The Devices page at its address, and Review and customize at its own for the test that visits both.
 function renderAt(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -96,8 +96,8 @@ test('shows the devices once discovery is done', () => {
   expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
   expect(tab('Flow')).toHaveAttribute('aria-selected', 'false')
 
-  // The open panel is the Devices tab as step 4 has it: the rules card, the Show list with every
-  // device counted, the table and its pager.
+  // The open panel is the Devices tab as Review and customize has it: the rules card, the Show list
+  // with every device counted, the table and its pager.
   const panel = screen.getByRole('tabpanel', { name: 'Devices' })
   expect(panel).toHaveAttribute('id', 'panel-devices-devices')
   expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
@@ -205,7 +205,7 @@ test('once live, Flow follows the flow that is saved, not an unsaved edit of ste
   expect(tabNames()).toEqual(['Devices'])
 })
 
-test('a choice made here shows in step 4', async () => {
+test('a choice made here shows in Review and customize', async () => {
   const user = userEvent.setup()
   atReview()
   const page = renderAt('/network-agent/devices')
@@ -217,7 +217,8 @@ test('a choice made here shows in step 4', async () => {
   expect(lastThree(rowOf(ROUTER))).toEqual(['Ping only', '60 s', 'Ready'])
   page.unmount()
 
-  // Step 4 reads the same saved demo: the router is on ping only there, and the Show list counts it.
+  // Review and customize reads the same saved demo: the router is on ping only there, and the Show list
+  // counts it.
   renderAt('/network-agent/setup/review')
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
   expect(lastThree(rowOf(ROUTER))).toEqual(['Ping only', '60 s', 'Ready'])

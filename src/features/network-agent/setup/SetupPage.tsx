@@ -9,11 +9,11 @@ import {
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
+import { StepExclude } from './StepExclude'
 import { StepGoLive } from './StepGoLive'
 import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
 import { StepReview } from './StepReview'
-import { StepUnrecognized } from './StepUnrecognized'
 
 // What the page hands every step view. A view calls onContinue when the customer finishes it.
 export interface StepProps {
@@ -26,8 +26,8 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   install: StepInstall,
   monitor: StepMonitor,
   discover: StepDiscover,
+  exclude: StepExclude,
   review: StepReview,
-  unrecognized: StepUnrecognized,
   'go-live': StepGoLive,
 }
 

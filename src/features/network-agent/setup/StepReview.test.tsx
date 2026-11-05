@@ -22,16 +22,16 @@ const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices 
 const ROUTER = 'NY-NYC-HQ01-RTR1'
 const NEXT_ROUTER = 'NY-NYC-HQ01-RTR2'
 
-// A demo on step 4: the presenter's sample in step 2 (flow on) and discovery run to the end, so all
-// 9,870 devices and 37 flow senders are found, and the saved step moved up to Review as the three
-// Continue buttons before it would leave it.
+// A demo on step 5, Review and customize: the presenter's sample in step 2 (flow on) and discovery run
+// to the end, so all 9,870 devices and 37 flow senders are found, and the saved step moved up to Review
+// as the four Continue buttons before it would leave it.
 function atReview() {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   updateState(skipDiscovery)
-  for (const step of ['install', 'monitor', 'discover'] as const) {
+  for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
     updateState((s) => completeStep(s, step))
   }
 }
@@ -42,8 +42,8 @@ function Address() {
   return <p data-testid="address">{`${pathname}${search}`}</p>
 }
 
-// Step 4 at its address, or at another: with a tab named in the query, say. The editor's page is in
-// the routes too, for the test that starts in it and comes back.
+// Review and customize at its address, or at another: with a tab named in the query, say. The editor's
+// page is in the routes too, for the test that starts in it and comes back.
 function renderStep(path = '/network-agent/setup/review') {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -97,7 +97,7 @@ test('opens on the Devices tab with three tabs', () => {
   atReview()
   renderStep()
 
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
   expect(screen.getByText(LEAD)).toHaveStyle({ color: 'var(--muted)' })
 
@@ -166,7 +166,7 @@ test('ties the note to Do this later, and only to that button', () => {
 // setup summary and has nothing to put off, so the step offers Continue alone, and the link back to
 // the summary (the setup frame's) takes the place of the way out. Its note goes with the button it
 // describes, and the saved "left for later" is not written by a button that is not there.
-test('once live, step 4 has no Do this later and no note for it, and a way back instead', () => {
+test('once live, Review and customize has no Do this later and no note for it, and a way back instead', () => {
   updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
   renderStep()
 
@@ -193,7 +193,7 @@ test('once live, the Flow tab follows the flow that is saved, not an unsaved edi
   expect(tabNames()).toEqual(['Devices', 'Profiles'])
 })
 
-test('during setup, step 4 still has Do this later and its note', () => {
+test('during setup, Review and customize still has Do this later and its note', () => {
   atReview()
   renderStep()
 
@@ -249,7 +249,7 @@ test('hides Flow when flow is off', () => {
   expect(openPanel()).toHaveAttribute('id', 'panel-review-devices')
 })
 
-test("step 4's Profiles tab lists the profiles", async () => {
+test('the Profiles tab lists the profiles', async () => {
   const user = userEvent.setup()
   atReview()
   renderStep()
@@ -277,8 +277,8 @@ test("step 4's Profiles tab lists the profiles", async () => {
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
-// The editor was opened from Profiles in step 4, and saving sends the customer back to the tab they
-// left, with the notice, rather than to Devices where a visit to the step opens.
+// The editor was opened from Profiles in Review and customize, and saving sends the customer back to
+// the tab they left, with the notice, rather than to Devices where a visit to the step opens.
 test('back from the editor reopens Profiles with the notice', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => DATA }) as Response))
   atReview()
@@ -292,7 +292,7 @@ test('back from the editor reopens Profiles with the notice', async () => {
   fromEditor(frame, { source: 'snmp-profile-editor', type: 'ready' })
   fromEditor(frame, { source: 'snmp-profile-editor', type: 'save', selection: SELECTION })
 
-  // Step 4, with Profiles the open tab and the notice over its table.
+  // Review and customize, with Profiles the open tab and the notice over its table.
   expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review?tab=profiles')
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
   expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
@@ -326,7 +326,7 @@ test("shows the Flow tab's devices", async () => {
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
-test('Continue moves on to step 5', async () => {
+test('Continue moves on to step 6', async () => {
   const user = userEvent.setup()
   atReview()
   // An earlier "Do this later" is cleared by coming back and pressing Continue.
@@ -335,9 +335,9 @@ test('Continue moves on to step 5', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
   expect(getState().review.deferred).toBe(false)
-  expect(getState().currentStep).toBe('unrecognized')
+  expect(getState().currentStep).toBe('go-live')
 })
 
 test('Do this later moves on and remembers it', async () => {
@@ -347,9 +347,9 @@ test('Do this later moves on and remembers it', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Do this later' }))
 
-  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
   expect(getState().review.deferred).toBe(true)
-  expect(getState().currentStep).toBe('unrecognized')
+  expect(getState().currentStep).toBe('go-live')
 })
 
 test("keeps each tab's work while another tab is open", async () => {

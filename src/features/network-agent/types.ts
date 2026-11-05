@@ -1,7 +1,7 @@
 import type { DraftModelId } from './data/profiles'
 import type { SnmpCredential } from './logic/credentials'
 
-export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'review' | 'unrecognized' | 'go-live'
+export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'review' | 'go-live'
 
 export type AgentStatus = 'empty' | 'setup' | 'live'
 

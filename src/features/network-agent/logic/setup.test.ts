@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
 import {
-  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, setupPath,
-  startSetup, stepIndex,
+  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, previousStep,
+  setupPath, startSetup, stepIndex,
 } from './setup'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
@@ -18,11 +18,19 @@ test('lists the six steps in order', () => {
     { key: 'install', label: 'Install', target: 'About 2 min' },
     { key: 'monitor', label: 'What to monitor', target: 'About 3 min' },
     { key: 'discover', label: 'Discover', target: 'Up to 2 hours, in the background' },
-    { key: 'review', label: 'Review and customize', target: 'About 20 min' },
-    { key: 'unrecognized', label: 'Unrecognized devices', target: 'Automatic, nothing to do' },
+    { key: 'exclude', label: 'Exclude devices', target: 'About 5 min' },
+    { key: 'review', label: 'Review and customize', target: 'About 10 min' },
     { key: 'go-live', label: 'Go live', target: 'About 2 min, plus about 2 min per extra machine' },
   ])
   expect(SETUP_STEPS.map(({ key }) => stepIndex(key))).toEqual([0, 1, 2, 3, 4, 5])
+})
+
+// Back on a step opens the one before it. Install is the first, so it has none: Back there leaves
+// setup, which is for the page to do and not for the list of steps.
+test('previousStep goes one step back, and none from Install', () => {
+  expect(SETUP_STEPS.map(({ key }) => previousStep(key))).toEqual([
+    null, 'install', 'monitor', 'discover', 'exclude', 'review',
+  ])
 })
 
 test('startSetup moves an empty demo to step 1 and leaves a started one alone', () => {
@@ -75,7 +83,7 @@ test('isStepReachable allows the current and earlier steps only', () => {
 
   expect(reachableFrom('install')).toEqual(['install'])
   expect(reachableFrom('discover')).toEqual(['install', 'monitor', 'discover'])
-  expect(reachableFrom('go-live')).toEqual(['install', 'monitor', 'discover', 'review', 'unrecognized', 'go-live'])
+  expect(reachableFrom('go-live')).toEqual(['install', 'monitor', 'discover', 'exclude', 'review', 'go-live'])
 })
 
 test('isSetupStepKey rejects unknown values', () => {
@@ -95,8 +103,8 @@ test('setupPath builds the step URL', () => {
     '/network-agent/setup/install',
     '/network-agent/setup/monitor',
     '/network-agent/setup/discover',
+    '/network-agent/setup/exclude',
     '/network-agent/setup/review',
-    '/network-agent/setup/unrecognized',
     '/network-agent/setup/go-live',
   ])
 })
@@ -110,11 +118,12 @@ test('the setup summary has an address of its own, outside the steps', () => {
   expect(SETUP_SUMMARY_PATH.startsWith('/network-agent/setup/')).toBe(false)
 })
 
-test('a key that is not a step is never reachable and never advances', () => {
+test('a key that is not a step is never reachable, never advances and has no step before it', () => {
   const bogus: SetupStepKey = JSON.parse('"bogus"') // saved state is parsed, not checked against the type
   const atInstall = inSetup('install')
   expect(isStepReachable(atInstall, bogus)).toBe(false)
   expect(completeStep(atInstall, bogus)).toBe(atInstall)
+  expect(previousStep(bogus)).toBeNull()
 
   const stuck = inSetup(bogus)
   expect(completeStep(stuck, bogus)).toBe(stuck)
