@@ -238,6 +238,40 @@ test('a machine that is offline reads Offline and does not count as connected', 
   expect(screen.getAllByText('Connected')).toHaveLength(2)
 })
 
+test('a group with more machines than the plan gives it reads its count alone', () => {
+  // The plan gives failover one machine, so with -23 in the group reads "1 of 1". A 24th machine
+  // has no work to take and waits as a second failover machine. "2 of 1" would put more machines
+  // than the plan gives the role over the plan's own number, so the group says its count alone. The
+  // groups that are full keep "of".
+  renderWith(joined(23))
+  const list = group('Failover · 1 of 1')
+
+  act(() => updateState(joinMachine))
+
+  expect(screen.getByRole('list', { name: 'Failover · 2 machines' })).toBe(list)
+  expect(groupHeadings()).toEqual([
+    'SNMP polling · 12 of 12', 'Flow · 8 of 8', 'Syslog · 2 of 2', 'Failover · 2 machines',
+  ])
+  const [spare, second] = within(list).getAllByRole('listitem')
+  expect(within(spare).getByText(nameOf(23))).toBeInTheDocument()
+  expect(within(second).getByText(nameOf(24))).toBeInTheDocument()
+  expect(within(second).getByText('Connected')).toBeInTheDocument()
+  expect(within(second).getByText('Failover machine · stands in for any machine'))
+    .toBeInTheDocument()
+})
+
+test('the heading with more connected than the plan needs says what the plan needs', () => {
+  // Up to the plan's 23 it counts "of" the plan. The 24th machine makes it 24 connected against a
+  // plan of 23, and "24 of 23" would put the larger number first.
+  renderWith(joined(23))
+  const heading = screen.getByRole('heading', { level: 3 })
+  expect(heading.textContent).toBe('Machines · 23 of 23 connected')
+
+  act(() => updateState(joinMachine))
+
+  expect(heading.textContent).toBe('Machines · 24 connected · the plan needs 23')
+})
+
 test('draws a few cards for a plan far bigger than any fleet, and says how many more', () => {
   // A flow volume typed with a few zeros too many: 10,200,000 records a second needs 6,000 flow
   // machines at 1,700 each, and a card for each would freeze the page.

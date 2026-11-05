@@ -141,6 +141,23 @@ function addressesHeld(state: NetworkAgentState): Map<string, string> {
   return holds
 }
 
+// How a group counts its connected machines: "1 of 12", up to what the plan gives the role. Past
+// it, say a 24th machine that waits as a second failover machine, "2 of 1" would put more machines
+// than the plan gives over the plan's own number, so the group says its count alone: "2 machines".
+function groupCount({ connected, need }: Group): string {
+  if (connected > need) return countOf(connected, 'machine')
+  return `${formatCount(connected)} of ${formatCount(need)}`
+}
+
+// The same for the heading over the groups: "1 of 23 connected", and past the plan's number "24
+// connected · the plan needs 23".
+function machinesCount(connected: number, needed: number): string {
+  if (connected > needed) {
+    return `${formatCount(connected)} connected · the plan needs ${formatCount(needed)}`
+  }
+  return `${formatCount(connected)} of ${formatCount(needed)} connected`
+}
+
 // The card of one slot. A machine still to join is a dashed line named by its role. One that has
 // joined shows its name, whether it is connected, what it takes of the work, the address it holds
 // and, once monitoring has started, the status of its container. A machine that is offline is not
@@ -184,9 +201,7 @@ function RoleGroup({ state, group, holds }: {
   const headingId = useId()
   return (
     <div style={GROUP}>
-      <h4 id={headingId} style={GROUP_HEADING}>
-        {`${group.label} · ${formatCount(group.connected)} of ${formatCount(group.need)}`}
-      </h4>
+      <h4 id={headingId} style={GROUP_HEADING}>{`${group.label} · ${groupCount(group)}`}</h4>
       <ul aria-labelledby={headingId} style={CARDS}>
         {group.slots.map((slot, i) => (
           <Card
@@ -207,10 +222,11 @@ function RoleGroup({ state, group, holds }: {
 
 // The heading and the groups of cards, in one block so that the page can place or wrap them as a
 // whole. The heading counts the machines that are connected against the machines the plan needs:
-// "Machines · 1 of 23 connected". The groups are lists named by their headings (h4s, one level
-// under the "Machines" h3), so a screen reader says what each list is and how many it holds. Until
-// discovery is done there are no groups, and only the line that says so is shown: a count of
-// machines worked out before the devices are found would be wrong.
+// "Machines · 1 of 23 connected", and never with the larger number first (machinesCount). The
+// groups are lists named by their headings (h4s, one level under the "Machines" h3), so a screen
+// reader says what each list is and how many it holds. Until discovery is done there are no
+// groups, and only the line that says so is shown: a count of machines worked out before the
+// devices are found would be wrong.
 export function RoleMachineCards() {
   const state = useNetworkAgent()
   const rows = provisionRows(state)
@@ -229,9 +245,7 @@ export function RoleMachineCards() {
   const connected = groups.reduce((sum, group) => sum + group.connected, 0)
   return (
     <div>
-      <h3 style={HEADING}>
-        {`Machines · ${formatCount(connected)} of ${formatCount(totalNeeded(state))} connected`}
-      </h3>
+      <h3 style={HEADING}>{`Machines · ${machinesCount(connected, totalNeeded(state))}`}</h3>
       {groups.map((group) => (
         <RoleGroup key={group.role} state={state} group={group} holds={holds} />
       ))}
