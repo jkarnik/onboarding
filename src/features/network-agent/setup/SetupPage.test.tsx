@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -139,6 +140,57 @@ test('continue on an earlier step opens the next step and keeps the saved progre
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
   expect(where()).toBe('PUSH /network-agent/setup/exclude')
   expect(getState().currentStep).toBe('review')
+})
+
+// Step 4 has nothing to wait for, so its Continue is on. It saves Review and customize as the step
+// reached, which is what the next visit resumes on.
+test('Continue on step 4 opens Review and customize and saves it as the step reached', async () => {
+  const user = userEvent.setup()
+  startAt('exclude')
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt('exclude')
+
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/review')
+  expect(getState().currentStep).toBe('review')
+})
+
+// Back only opens the step: it saves nothing, so the steps reached stay open.
+test('Back opens the step before', async () => {
+  const user = userEvent.setup()
+  startAt('review')
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt('discover')
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/monitor')
+  expect(getState().currentStep).toBe('review')
+  // What was entered in step 2 is still there.
+  expect(screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })).toHaveValue(
+    SAMPLE_TARGETS_TEXT,
+  )
+})
+
+// Step 1 has no step before it. Back opens the Overview, and the setup stays as it was.
+test('Back on step 1 opens the Overview', async () => {
+  const user = userEvent.setup()
+  startAt('install')
+  renderAt('install')
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText('overview')).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent')
+  expect(getState()).toMatchObject({ status: 'setup', currentStep: 'install' })
 })
 
 test('clicking a reached step in the progress indicator opens it; unreached steps do nothing', async () => {

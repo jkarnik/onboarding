@@ -26,7 +26,7 @@ const FIX_LINES = 'Fix the lines marked in red.'
 const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
 
 function renderStep(onContinue: () => void = () => {}) {
-  return render(<StepMonitor onContinue={onContinue} />)
+  return render(<StepMonitor onBack={() => {}} onContinue={onContinue} />)
 }
 
 // A box's hint sits inside its label, so the boxes are found by the start of their name.
@@ -289,7 +289,7 @@ function renderLive(onContinue: () => void = () => {}) {
   updateState(() => liveOver())
   return render(
     <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
-      <StepMonitor onContinue={onContinue} />
+      <StepMonitor onBack={() => {}} onContinue={onContinue} />
       <Where />
     </MemoryRouter>,
   )

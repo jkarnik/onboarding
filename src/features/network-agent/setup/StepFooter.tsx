@@ -1,0 +1,68 @@
+import { useId } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import { Button } from '../../../components/ui/Button'
+
+// The row at the foot of a step, under a line so the step's content ends above it: Back on the left,
+// and on the right Continue with its words beside it, then any other buttons the step has. It wraps
+// on a narrow screen, so a long line of words goes under the buttons.
+const FOOTER: CSSProperties = {
+  display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
+  marginTop: 24, paddingTop: 16, borderTop: '1px solid var(--border)',
+}
+
+// Continue's side of the row, pushed to the right.
+const ONWARD: CSSProperties = {
+  marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
+}
+
+// The reason or the note beside Continue, in the same quiet words as the line beside Start discovery
+// in step 2.
+const MESSAGE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+
+interface Props {
+  onBack: () => void
+  // Without it there is no Continue: the step has nothing after it and no main action.
+  onContinue?: () => void
+  // The step's main action in place of "Continue", such as "Start discovery".
+  continueLabel?: string
+  // Why Continue is unavailable. While it is set Continue is off and these words show beside it.
+  reason?: string | null
+  // What to say beside Continue while it is on. A reason takes its place, because it is what is wrong.
+  note?: ReactNode
+  // Other buttons, after Continue and the words beside it.
+  extra?: ReactNode
+}
+
+// Back and Continue for every setup step, so each step ends the same way. Back is never held back.
+// Continue carries the step's main action where it has one, and while the step's requirements are
+// not met it is off with the reason beside it, because a button that is off and says nothing leaves
+// the customer guessing. The button points to those words, so a screen reader reads them with it.
+// The words are plain text and not a status region: Install and Discover have a status region of
+// their own, and rely on it being the only one on the page.
+export function StepFooter({ onBack, onContinue, continueLabel = 'Continue', reason, note, extra }: Props) {
+  const messageId = useId()
+  const message = reason || note
+
+  return (
+    <div style={FOOTER}>
+      <Button variant="ghost" onClick={onBack}>Back</Button>
+      {(onContinue || extra) && (
+        <div style={ONWARD}>
+          {onContinue && (
+            <>
+              <Button
+                disabled={Boolean(reason)}
+                aria-describedby={message ? messageId : undefined}
+                onClick={onContinue}
+              >
+                {continueLabel}
+              </Button>
+              {message && <span id={messageId} style={MESSAGE}>{message}</span>}
+            </>
+          )}
+          {extra}
+        </div>
+      )}
+    </div>
+  )
+}

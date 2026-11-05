@@ -123,34 +123,41 @@ test('opens on the Devices tab with three tabs', () => {
   }
 })
 
-test('has Continue as its one solid button, Do this later beside it and a note', () => {
+test('has Continue as its one solid button, with Back and Do this later as ghosts, and a note', () => {
   atReview()
   renderStep()
 
   const solid = screen.getAllByRole('button').filter((b) => b.style.background === 'var(--blue)')
   expect(solid).toEqual([screen.getByRole('button', { name: 'Continue' })])
+  expect(screen.getByRole('button', { name: 'Back' }).style.background).toBe('transparent')
   expect(screen.getByRole('button', { name: 'Do this later' }).style.background).toBe('transparent')
   expect(screen.getByText(LATER_NOTE)).toHaveStyle({ color: 'var(--muted)' })
 })
 
-// Continue, Do this later and the note are one bar that stays at the foot of the view, so they are
-// in reach however far down the table or the flow cards go.
+// The step's footer (Back, Continue, Do this later and the note) is one bar that stays at the foot of
+// the view, so it is in reach however far down the table or the flow cards go. The bar is the box
+// around the footer's row, which Back is a direct child of.
+const footerRow = () => screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
+const stuckBar = () => footerRow().parentElement as HTMLElement
+
 test('keeps its footer stuck to the bottom of the view', () => {
   atReview()
   renderStep()
 
-  const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
-  expect(footer).toContainElement(screen.getByRole('button', { name: 'Do this later' }))
-  expect(footer).toContainElement(screen.getByText(LATER_NOTE))
-  expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  // The page's own background hides what scrolls under it, and a line above marks its top. The page
-  // has 24px of padding below the stuck bar that the background does not reach (rows were seen
-  // scrolling past in it), so a shadow of the same colour fills those 24px.
-  expect(footer.style.background).toBe('var(--bg)')
-  expect(footer.style.borderTop).toBe('1px solid var(--border)')
-  expect(footer.style.boxShadow).toBe('0 24px 0 var(--bg)')
+  const bar = stuckBar()
+  expect(bar).toContainElement(screen.getByRole('button', { name: 'Continue' }))
+  expect(bar).toContainElement(screen.getByRole('button', { name: 'Do this later' }))
+  expect(bar).toContainElement(screen.getByText(LATER_NOTE))
+  expect(bar).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  // The page's own background hides what scrolls under it. The page has 24px of padding below the
+  // stuck bar that the background does not reach (rows were seen scrolling past in it), so a shadow
+  // of the same colour fills those 24px.
+  expect(bar.style.background).toBe('var(--bg)')
+  expect(bar.style.boxShadow).toBe('0 24px 0 var(--bg)')
+  // The line above marks its top: it is the footer row's own, the same as on every other step.
+  expect(footerRow().style.borderTop).toBe('1px solid var(--border)')
   // It comes after the tabs and their panels, so at the end of the page it rests under them.
-  const followsTabs = screen.getByRole('tablist').compareDocumentPosition(footer)
+  const followsTabs = screen.getByRole('tablist').compareDocumentPosition(bar)
   expect(followsTabs & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
@@ -175,10 +182,9 @@ test('once live, Review and customize has no Do this later and no note for it, a
   expect(screen.queryByText(LATER_NOTE)).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Back to setup summary' })).toHaveAttribute('href', '/network-agent/setup-summary')
   expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
-  // The footer is the same bar, with Continue alone in it.
-  const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
-  expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  expect(within(footer).getAllByRole('button')).toHaveLength(1)
+  // The footer is the same bar, with Back and Continue alone in it.
+  expect(stuckBar()).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
 })
 
 // Whether the Flow tab is there goes by the flow listener that runs: the saved answer once live, and not an
@@ -338,6 +344,22 @@ test('Continue moves on to step 6', async () => {
   expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
   expect(getState().review.deferred).toBe(false)
   expect(getState().currentStep).toBe('go-live')
+})
+
+// Back only opens step 4. Unlike Continue and Do this later it saves nothing, so the saved step and
+// "left for later" stay as they were.
+test('Back opens step 4 and changes nothing that is saved', async () => {
+  const user = userEvent.setup()
+  atReview()
+  updateState((s) => setReviewDeferred(s, true))
+  renderStep()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Exclude devices' })).toBeInTheDocument()
+  expect(getState().review.deferred).toBe(true)
+  expect(getState().currentStep).toBe('review')
 })
 
 test('Do this later moves on and remembers it', async () => {

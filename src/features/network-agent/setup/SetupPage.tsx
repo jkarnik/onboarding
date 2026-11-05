@@ -4,8 +4,8 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, setupPath,
-  stepIndex,
+  SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable, previousStep,
+  setupPath, stepIndex,
 } from '../logic/setup'
 import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
@@ -15,10 +15,15 @@ import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
 import { StepReview } from './StepReview'
 
-// What the page hands every step view. A view calls onContinue when the customer finishes it.
+// What the page hands every step view. A view calls onBack when the customer goes back and onContinue
+// when they finish the step, and ends with a StepFooter that holds the two buttons.
 export interface StepProps {
+  onBack: () => void
   onContinue: () => void
 }
+
+// The Overview, where Back from the first step leads.
+const OVERVIEW_PATH = '/network-agent'
 
 // The view for each step. The last step, Go live, has no Continue, because there is nothing after it
 // to continue to.
@@ -43,7 +48,7 @@ export function SetupPage() {
 
   // An empty demo has no setup to show. This guard comes first, so no step view or Continue
   // button renders for it.
-  if (saved.status === 'empty') return <Navigate to="/network-agent" replace />
+  if (saved.status === 'empty') return <Navigate to={OVERVIEW_PATH} replace />
   // A step that doesn't exist, or is further ahead than the customer has got, sends them back to
   // the step they are on.
   if (!isSetupStepKey(step) || !isStepReachable(saved, step)) {
@@ -57,6 +62,13 @@ export function SetupPage() {
   const openStep = (i: number) => {
     const target = SETUP_STEPS[i].key
     if (i !== index && isStepReachable(saved, target)) navigate(setupPath(target))
+  }
+
+  // Back opens the step before, and from the first step the Overview. It saves nothing, so the saved
+  // step stays where the customer got to and every step they have reached stays open.
+  const onBack = () => {
+    const before = previousStep(step)
+    navigate(before ? setupPath(before) : OVERVIEW_PATH)
   }
 
   // Finishing the saved step saves the next one as the place to resume. Finishing an earlier step
@@ -88,7 +100,7 @@ export function SetupPage() {
             <Link to={SETUP_SUMMARY_PATH} style={buttonLinkStyle('ghost')}>Back to setup summary</Link>
           </div>
         )}
-        <View onContinue={onContinue} />
+        <View onBack={onBack} onContinue={onContinue} />
       </div>
     </div>
   )

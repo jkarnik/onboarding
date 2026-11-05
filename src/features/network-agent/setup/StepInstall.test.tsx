@@ -13,6 +13,10 @@ import { StepInstall } from './StepInstall'
 beforeEach(() => localStorage.clear())
 
 const WAITING = 'Waiting for the agent to connect…'
+// What the footer says beside Continue while it is off. The first is not the panel's line above, which
+// has the dots and not the full stop.
+const NOT_CONNECTED = 'Waiting for the agent to connect.'
+const CHECKS_RUNNING = 'The checks are still running.'
 const SUMMARY = 'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected'
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
@@ -20,8 +24,8 @@ const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on 
 // Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
 const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
 
-function renderStep(onContinue: () => void = () => {}) {
-  return render(<StepInstall onContinue={onContinue} />)
+function renderStep(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
+  return render(<StepInstall onBack={onBack} onContinue={onContinue} />)
 }
 
 // Applies `n` ticks of the real simulation, the way the runtime's ticker does.
@@ -155,6 +159,43 @@ test('continue unlocks once every check has run', async () => {
   await user.click(continueButton())
 
   expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+// Continue says why it is off, beside the button: first that the agent has not connected, then that
+// the checks have not all run. With every check run it has nothing to say.
+test('Continue waits for the connection, then for the checks', () => {
+  updateState(startSetup)
+  renderStep()
+
+  expect(continueButton()).toBeDisabled()
+  expect(screen.getByText(NOT_CONNECTED)).toBeInTheDocument()
+  expect(continueButton()).toHaveAccessibleDescription(NOT_CONNECTED)
+
+  act(() => updateState(connectAgentNow))
+
+  expect(continueButton()).toBeDisabled()
+  expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
+  expect(screen.getByText(CHECKS_RUNNING)).toBeInTheDocument()
+  expect(continueButton()).toHaveAccessibleDescription(CHECKS_RUNNING)
+
+  tick(ALL_CHECKS_TICKS)
+
+  expect(continueButton()).toBeEnabled()
+  expect(screen.queryByText(CHECKS_RUNNING)).not.toBeInTheDocument()
+  expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
+})
+
+// Going back is never held back, whatever Continue is waiting for.
+test('Back is there from the start and goes back', async () => {
+  const user = userEvent.setup()
+  const onBack = vi.fn()
+  updateState(startSetup)
+  renderStep(() => {}, onBack)
+
+  expect(continueButton()).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(onBack).toHaveBeenCalledTimes(1)
 })
 
 test('continue stays locked without a connected agent, whatever the saved checks say', () => {
