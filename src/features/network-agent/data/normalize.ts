@@ -106,6 +106,18 @@ function stopRunWithoutStartOrSnapshot(state: NetworkAgentState): NetworkAgentSt
   return { ...state, scheduled: { ...scheduled, running: null } }
 }
 
+// No container runs before monitoring has started, because the containers come up with the start
+// (startRoles in logic/containers.ts). A save that says monitoring has not started, or whose
+// `started` was damaged and so loads as not started, can still hold containers, and the logic
+// would count them as if they had begun to come up. So it loads with none. The roles, joining and
+// the flow volume are kept: they are about machines and the plan, not about the start. A save that
+// is started, or that holds no container, comes back as it is. This reads the go-live and fleet
+// slices after both are repaired.
+function stopContainersBeforeStart(state: NetworkAgentState): NetworkAgentState {
+  if (state.golive.started || Object.keys(state.fleet.containers).length === 0) return state
+  return { ...state, fleet: { ...state.fleet, containers: {} } }
+}
+
 // A machine holds a role, so every name in a role has to be a machine of the save. The fleet slice
 // can't check that, because it doesn't see the machines, so it is decided here once both are
 // repaired: a machine that was dropped for being damaged is not a saved machine, so its role goes
@@ -171,6 +183,8 @@ export function normalizeNetworkAgent(
     fleet: normalizeFleet(saved.fleet, initial.fleet),
   }
   return dropRoleNamesOfUnsavedMachines(
-    stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
+    stopContainersBeforeStart(
+      stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
+    ),
   )
 }

@@ -1,0 +1,40 @@
+import { afterEach, expect, test, vi } from 'vitest'
+import type { FleetState } from '../types'
+
+// The fleet normalizer checks the key of a container against the roles (MACHINE_ROLES, in
+// logic/roles.ts). It has to read them when it runs and not when its module loads: the module is
+// imported through the normalizer of the whole state, and a module that reads another's export as
+// it loads fails to load, taking the app with it, wherever an import cycle has it load before that
+// export is defined. The rest of the fleet is tested with the store, in networkAgentStore.test.ts.
+
+afterEach(() => {
+  vi.doUnmock('../logic/roles')
+  vi.resetModules()
+})
+
+const NO_FLEET: FleetState = {
+  roles: { snmp: [], flow: [], syslog: [], failover: [] },
+  joining: 0,
+  flowRaised: false,
+  containers: {},
+}
+
+test('the fleet normalizer reads the roles when it runs, not when its module loads', async () => {
+  // The roles are not defined while the module loads, as in an import cycle, and are by the time
+  // it runs. If the module read them as it loads, importing it would fail.
+  let roles: readonly string[] | undefined
+  vi.resetModules()
+  vi.doMock('../logic/roles', () => ({
+    get MACHINE_ROLES() {
+      return roles
+    },
+  }))
+  const { normalizeFleet } = await import('./normalizeFleet')
+
+  roles = ['snmp', 'flow', 'syslog', 'failover']
+  const containers = { 'snmp-0@nyc-netagent-01': 3, 'cashier-0@nyc-netagent-01': 3 }
+
+  expect(normalizeFleet({ containers }, NO_FLEET).containers).toEqual({
+    'snmp-0@nyc-netagent-01': 3,
+  })
+})
