@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
-import { NETWORK_AGENT_KEY, getState, updateState } from './data/networkAgentStore'
+import { initialAccount } from './data/initialState'
+import {
+  NETWORK_AGENT_KEY, getAccount, getState, updateAccount, updateState,
+} from './data/networkAgentStore'
 import { CONNECT_AFTER_TICKS } from './logic/install'
 import { startSetup } from './logic/setup'
+import { pickSetup, startNewSetup } from './logic/setups'
 import { TICK_MS } from './logic/simulation'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 
@@ -44,4 +48,19 @@ test('an empty demo ticks without writing anything', () => {
   pass(TICK_MS * 4)
 
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// The setups the customer is not looking at carry on too: a machine joins a setup whether or not it
+// is the one picked.
+test('ticks every setup, not only the picked one', () => {
+  vi.useFakeTimers()
+  updateAccount(() => pickSetup(startNewSetup(startNewSetup(initialAccount())), 'setup-1'))
+  render(<NetworkAgentRuntime />)
+
+  pass(TICK_MS * CONNECT_AFTER_TICKS)
+
+  expect(getState().id).toBe('setup-1')
+  expect(getAccount().setups.map(({ id, machines }) => [id, machines.length])).toEqual([
+    ['setup-1', 1], ['setup-2', 1],
+  ])
 })

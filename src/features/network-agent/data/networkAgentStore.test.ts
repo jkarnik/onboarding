@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import {
-  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, subscribe, updateState, useNetworkAgent,
+  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, subscribe, updateAccount, updateState,
+  useNetworkAgent,
 } from './networkAgentStore'
 import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
@@ -106,7 +107,7 @@ test('updateState persists and notifies once; returning the same state is a no-o
   expect(listener).toHaveBeenCalledTimes(1)
   expect(setItem).toHaveBeenCalledTimes(1)
   expect(getState().status).toBe('setup')
-  expect(JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').status).toBe('setup')
+  expect(JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').setups[0].status).toBe('setup')
 
   updateState((s) => s)
   expect(listener).toHaveBeenCalledTimes(1)
@@ -209,13 +210,19 @@ test('repairs a bad field without touching the good ones around it', () => {
 })
 
 // A setup's id and name are kept as saved, and the name as typed, with any spaces around it: the
-// next load runs what the store saved back through the normalizer, which must not change it.
+// next load runs what the store saved back through the normalizer, which must not change it. The
+// store saves them through updateAccount, because updateState keeps the picked setup's id.
 test("keeps a saved setup's id and name", () => {
   expect(loadSaved('{"id":"setup-3","name":"Acme Retail – Lab"}')).toMatchObject({
     id: 'setup-3', name: 'Acme Retail – Lab',
   })
 
-  updateState((s) => ({ ...s, id: 'setup-12', name: ' Plant 7 ' }))
+  updateAccount((a) => ({
+    ...a,
+    setups: [{ ...a.setups[0], id: 'setup-12', name: ' Plant 7 ' }],
+    pickedId: 'setup-12',
+    nextSetupSeq: 13,
+  }))
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // The store keeps the state it saved in memory, so loading an empty store first makes the next
   // load a real reload.
@@ -224,10 +231,12 @@ test("keeps a saved setup's id and name", () => {
   expect(loadSaved(raw)).toMatchObject({ id: 'setup-12', name: ' Plant 7 ' })
 })
 
-// Only an id or a name that is no good is replaced, by the first setup's id or name. The rest of the
+// Only an id or a name that is no good is replaced: an id by the first one free, which is the first
+// setup's in a save of one setup, and a name by the one for the setup's own number. The rest of the
 // save is kept.
 test('repairs a bad id or a blank name', () => {
   const production = 'Acme Retail – Production'
+  const lab = 'Acme Retail – Lab'
 
   for (const badId of ['x', 'setup-0', 'setup-01', 'setup-', 'Setup-2', '', 7, null, {}]) {
     const saved = JSON.stringify({ id: badId, name: 'Lab', status: 'setup' })
@@ -235,7 +244,7 @@ test('repairs a bad id or a blank name', () => {
   }
   for (const blankName of ['  ', '', '\t\n', 7, null, ['Lab'], {}]) {
     const saved = JSON.stringify({ id: 'setup-2', name: blankName, status: 'setup' })
-    expect(loadSaved(saved)).toMatchObject({ id: 'setup-2', name: production, status: 'setup' })
+    expect(loadSaved(saved)).toMatchObject({ id: 'setup-2', name: lab, status: 'setup' })
   }
   expect(loadSaved('{"status":"setup"}')).toMatchObject({ id: 'setup-1', name: production })
 })
@@ -2870,7 +2879,7 @@ test('a change saved while live adds its version to the log, and the versions be
   expect(after[after.length - 1].what).toMatch(/^Excluded /)
   expect(after[after.length - 1].today).toBe(true)
   // It is what was saved, and not only what the store holds.
-  expect(JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').history.versions).toEqual(after)
+  expect(JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').setups[0].history.versions).toEqual(after)
 })
 
 test('the log stays a draft until go live: a change before Start monitoring is no version', () => {

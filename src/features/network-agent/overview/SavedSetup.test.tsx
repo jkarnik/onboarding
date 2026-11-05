@@ -223,7 +223,7 @@ test('turning the Support switch on saves it, and turning it off saves that', as
   expect(supportSwitch()).toBeChecked()
   expect(getState().recovery.shareWithSupport).toBe(true)
   // Saved in the browser, not only on the screen.
-  const saved = JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}')
+  const saved = JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').setups[0]
   expect(saved.recovery.shareWithSupport).toBe(true)
 
   await user.click(supportSwitch())
