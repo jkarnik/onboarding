@@ -1,6 +1,5 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
-import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
 import type {
   DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState, NetworkAgentState,
@@ -13,6 +12,7 @@ import { extraFlowListenerOn, parseVolume, startDiscoveryProblem } from './monit
 import { buildSenders } from './senders'
 import type { Sender } from './senders'
 import { stepIndex } from './setup'
+import { machineName } from './setupNames'
 import { countTargetIps, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
@@ -81,8 +81,12 @@ interface Scope {
    * that has one in scope sits.
    */
   senders: Record<SenderKind, { total: number; at: number[] }>
-  /** The targets that hold no device, in the order they were typed. */
-  separateNetworks: SeparateNetwork[]
+  /**
+   * The targets that hold no device, as typed, in the order they were typed. The note for each is made
+   * with the view (discoveryView), because it names the setup's machine and setups with the same
+   * ranges share this scope.
+   */
+  separateNetworks: string[]
 }
 
 // The address of each inventory device as a number, in inventory order. The inventory never
@@ -96,21 +100,23 @@ function addressesOfInventory(): number[] {
   return inventoryAddresses
 }
 
-const separateNetworkMessage = (text: string): string =>
-  `${text} didn't answer from ${FIRST_MACHINE.name}. It looks like a separate network. ` +
+// What to tell the customer about a target that nothing answers in. `machine` is the setup's first
+// machine, the one the scan runs from (machineName).
+const separateNetworkMessage = (text: string, machine: string): string =>
+  `${text} didn't answer from ${machine}. It looks like a separate network. ` +
   'Install an agent inside it.'
 
 // The targets that hold no device of the inventory: nothing in them answers from the agent's
 // machine, so they look like a separate network that needs an agent of its own. A line that the
 // never-scan list takes off whole is not scanned, so it can't be one. A line typed twice is told once.
-function separateNetworksIn(targets: TargetEntry[], neverScan: TargetEntry[]): SeparateNetwork[] {
+function separateNetworksIn(targets: TargetEntry[], neverScan: TargetEntry[]): string[] {
   const addresses = addressesOfInventory()
-  const networks: SeparateNetwork[] = []
+  const networks: string[] = []
   for (const entry of targets) {
     const hasDevice = addresses.some((address) => address >= entry.start && address <= entry.end)
     if (hasDevice || countTargetIps([entry], neverScan) === 0) continue
-    if (networks.some((network) => network.text === entry.text)) continue
-    networks.push({ text: entry.text, message: separateNetworkMessage(entry.text) })
+    if (networks.includes(entry.text)) continue
+    networks.push(entry.text)
   }
   return networks
 }
@@ -552,7 +558,12 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     recent: recentDevices(scope, found, s.drafts),
     found,
     // A target that nothing answers in is called out once a quarter of the scan is done.
-    separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
+    separateNetworks:
+      made * 4 >= total
+        ? scope.separateNetworks.map((text) => ({
+            text, message: separateNetworkMessage(text, machineName(s, 1)),
+          }))
+        : [],
     senders: senderCounts(snapshot, scope, found),
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
