@@ -1684,6 +1684,16 @@ const DECIDED: ScheduledState['decisions'] = { 'dev-9871': 'added', 'dev-9880': 
 // A last discovery that is not the default, to show that the one saved is the one that loads.
 const RAN: ScheduledState['lastRun'] = { kind: 'manual', time: '10:42', found: 5 }
 
+// What a run in progress stands on: monitoring has started and the first discovery is done, so there is
+// a snapshot to look at again. A save without them loads with no run (stopRunWithoutStartOrSnapshot in
+// normalize.ts, tested after the reload test below), so the saves in this part that hold a run are live.
+const LIVE_BASE: Pick<NetworkAgentState, 'golive' | 'discovery'> = {
+  golive: { started: true, collectors: {}, baseline: null },
+  discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null },
+}
+const liveScheduledOf = (scheduled: unknown) =>
+  loadSaved(JSON.stringify({ ...LIVE_BASE, scheduled })).scheduled
+
 test('accepts the decisions added and ignored', () => {
   expect(SCHEDULED_DECISIONS).toEqual(['added', 'ignored'])
 })
@@ -1792,8 +1802,8 @@ test('scheduled is repaired field by field', () => {
 test('keeps only the fields that are known', () => {
   const saved = { found: true, decisions: DECIDED, lastRun: RAN, running: 3, nextRun: 'in 3 hours' }
 
-  expect(scheduledOf(saved)).toEqual({ found: true, decisions: DECIDED, lastRun: RAN, running: 3 })
-  expect(Object.keys(scheduledOf(saved)).sort()).toEqual(['decisions', 'found', 'lastRun', 'running'])
+  expect(liveScheduledOf(saved)).toEqual({ found: true, decisions: DECIDED, lastRun: RAN, running: 3 })
+  expect(Object.keys(liveScheduledOf(saved)).sort()).toEqual(['decisions', 'found', 'lastRun', 'running'])
 })
 
 // A save that is valid already has to come back as it went in, and so does what comes back.
@@ -1812,7 +1822,7 @@ test.each<[string, ScheduledState]>([
     found: true, decisions: ALL_DECIDED, lastRun: RAN, running: 9,
   }],
 ])('keeps valid scheduled state as it is: %s', (_name, scheduled) => {
-  const saved = { ...initialState(), scheduled }
+  const saved = { ...initialState(), ...LIVE_BASE, scheduled }
   const loaded = loadSaved(JSON.stringify(saved))
 
   expect(loaded).toEqual(saved)
@@ -1840,7 +1850,7 @@ test('a save made before scheduled discovery loads it at the default and keeps t
 // a reload gives them back.
 test('the decisions, the last discovery and the run in progress survive a reload', () => {
   const scheduled: ScheduledState = { found: true, decisions: DECIDED, lastRun: RAN, running: 6 }
-  updateState((s) => ({ ...s, scheduled }))
+  updateState((s) => ({ ...s, ...LIVE_BASE, scheduled }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -1851,6 +1861,36 @@ test('the decisions, the last discovery and the run in progress survive a reload
   expect(reloaded).not.toBe(saved)
   expect(reloaded.scheduled).toEqual(scheduled)
   expect(reloaded).toEqual(saved)
+})
+
+// A run of discovery the customer started can't be in progress before monitoring has started, nor with
+// no snapshot of a discovery to look at again, because Run discovery now works only once both hold
+// (canRunDiscoveryNow). Neither slice sees the other, so the normalizer decides it after all are
+// repaired: a save that holds a run in progress without them, or whose `started` was damaged and so
+// loads as not started, loads with no run, and the rest of the scheduled part is kept. A save with both
+// keeps its run, and a state that comes back loads again as it is.
+test('a run in progress needs monitoring started and a snapshot, or the save loads with no run', () => {
+  const scheduled: ScheduledState = { found: true, decisions: DECIDED, lastRun: RAN, running: 4 }
+  const notStarted = { ...LIVE_BASE.golive, started: false }
+  const noSnapshot = { ...LIVE_BASE.discovery, snapshot: null }
+
+  for (const [what, base, keepsRun] of [
+    ['monitoring started and a snapshot', {}, true],
+    ['monitoring not started', { golive: notStarted }, false],
+    ['started saved as text, which loads as not started', { golive: { ...notStarted, started: 'yes' } }, false],
+    ['no snapshot of a discovery', { discovery: noSnapshot }, false],
+    ['neither', { golive: notStarted, discovery: noSnapshot }, false],
+  ] as const) {
+    const loaded = loadSaved(JSON.stringify({ ...LIVE_BASE, ...base, scheduled }))
+
+    expect(loaded.scheduled, what).toEqual({ ...scheduled, running: keepsRun ? 4 : null })
+    expect(loadSaved(JSON.stringify(loaded)), what).toEqual(loaded)
+  }
+  // Only the run goes: the snapshot and the start beside it are as they were saved.
+  expect(loadSaved(JSON.stringify({ ...LIVE_BASE, golive: notStarted, scheduled })).discovery)
+    .toEqual(LIVE_BASE.discovery)
+  expect(loadSaved(JSON.stringify({ ...LIVE_BASE, discovery: noSnapshot, scheduled })).golive)
+    .toEqual(LIVE_BASE.golive)
 })
 
 // Step 6's choices: whether the customer pressed Start monitoring, and how far each collector that

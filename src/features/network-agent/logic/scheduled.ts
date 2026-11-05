@@ -74,21 +74,17 @@ export function advanceDiscoveryRun(s: NetworkAgentState): NetworkAgentState {
 
 // The Demo menu's "Trigger a scheduled discovery": the discovery that runs every 24 hours on its own
 // happens now, at the time of day of the discovery before it. The first finds the event's 14 new
-// devices (see eventDevices in data/scheduled.ts for which of them a discovery reaches), and one that
-// comes after finds nothing new, which moves the line on and nothing else. It works once monitoring
-// has started, which is when the customer has pressed "Start monitoring" in step 6 (`golive.started`;
-// the status says only that setup is over). It needs the snapshot of a discovery too, because it looks
-// again at that snapshot's ranges: with none it would find nothing, so the state comes back as it is
-// and the event is kept for later. It waits while a run the customer started is in progress, because
-// one discovery runs at a time. When it would change nothing, which is when the last discovery was
-// this very one, the state comes back as it is, and that turns the Demo's button off. No device is
-// decided about yet: they wait in the review list.
+// devices (see eventDevices in data/scheduled.ts for which of them a discovery reaches). One that comes
+// after finds what a run the customer starts finds then (waitingAfterLooking): the devices still
+// waiting for a decision, and nothing new once every one is decided. It waits on the same things as
+// Run discovery now (canRunDiscoveryNow), so when a run could not start the state comes back as it is,
+// and with no snapshot to look at the event is kept for later. When it would change nothing, which is
+// when the last discovery was this very one, the state comes back as it is too, and that turns the
+// Demo's button off. No device is decided about yet: they wait in the review list.
 export function triggerScheduledDiscovery(s: NetworkAgentState): NetworkAgentState {
-  const { found, lastRun, running } = s.scheduled
-  if (!s.golive.started || s.discovery.snapshot === null || running !== null) return s
-  const run: DiscoveryRun = {
-    kind: 'scheduled', time: lastRun.time, found: found ? 0 : waitingAfterLooking(s),
-  }
+  if (!canRunDiscoveryNow(s)) return s
+  const { found, lastRun } = s.scheduled
+  const run: DiscoveryRun = { kind: 'scheduled', time: lastRun.time, found: waitingAfterLooking(s) }
   const same = lastRun.kind === run.kind && lastRun.time === run.time && lastRun.found === run.found
   return found && same ? s : discovered(s, run)
 }

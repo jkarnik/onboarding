@@ -19,7 +19,7 @@ beforeEach(() => localStorage.clear())
 
 const INTRO =
   'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
-  'exclusion rules, profiles, the deployment plan and the discovery schedule.'
+  'exclusion rules, profiles and the deployment plan.'
 const SWITCH = 'Share with New Relic Support'
 const SWITCH_NOTE = 'Gives New Relic Support read-only access to your saved setup.'
 const NO_VERSIONS = 'No versions are saved yet.'

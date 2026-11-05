@@ -19,6 +19,7 @@ import {
   scheduledAlert, triggerScheduledDiscovery,
 } from './scheduled'
 import { startSetup } from './setup'
+import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver } from './testStates'
 
@@ -546,6 +547,7 @@ const runToEnd = (s: NetworkAgentState): NetworkAgentState =>
 
 test('a run takes 10 ticks, which is 5 seconds', () => {
   expect(DISCOVERY_RUN_TICKS).toBe(10)
+  expect(DISCOVERY_RUN_TICKS * TICK_MS).toBe(5000) // the ticker's 500 ms a tick, so the title is true
 })
 
 test('before any run the line says during setup', () => {
@@ -563,16 +565,17 @@ test('a scheduled run moves the line on', () => {
 })
 
 // A scheduled run happens 24 hours after the last discovery, whoever started that one, so it is at the
-// time of day of the one before it.
+// time of day of the one before it. The run by the customer left the 14 waiting for a decision, so the
+// scheduled run finds those 14 again.
 test('a scheduled run is at the time of day of the discovery before it', () => {
   const byYou = runToEnd(liveOver())
 
   expect(byYou.scheduled.lastRun.time).toBe('10:42')
   expect(triggerScheduledDiscovery(byYou).scheduled.lastRun).toEqual({
-    kind: 'scheduled', time: '10:42', found: 0,
+    kind: 'scheduled', time: '10:42', found: 14,
   })
   expect(discoveryLine(triggerScheduledDiscovery(byYou))).toBe(
-    'Last discovery: today at 10:42 (scheduled) · nothing new · Next: tomorrow at 10:42',
+    'Last discovery: today at 10:42 (scheduled) · 14 new devices · Next: tomorrow at 10:42',
   )
 })
 
@@ -716,26 +719,78 @@ test('the trigger waits while a run is in progress, and works again once it has 
   expect(triggerScheduledDiscovery(half)).toBe(half)
   expect(half.scheduled.found).toBe(false) // the event is still to happen, by the run or by the trigger
 
-  // The run found the devices, so the trigger that follows it finds nothing new.
+  // The run found the devices and nobody has decided about them, so the trigger that follows it finds
+  // those 14 again, as another run would.
   const over = tickRun(half, DISCOVERY_RUN_TICKS - 3)
   expect(triggerScheduledDiscovery(over).scheduled.lastRun).toEqual({
-    kind: 'scheduled', time: '10:42', found: 0,
+    kind: 'scheduled', time: '10:42', found: 14,
   })
 })
 
-// The trigger no longer happens once only: after the event it is a scheduled discovery that finds
-// nothing new, which moves the line on. Doing it again changes nothing, so the Demo's button goes off.
-test('a second scheduled discovery finds nothing new, and a third changes nothing', () => {
-  const first = triggerScheduledDiscovery(liveOver())
-  const second = triggerScheduledDiscovery(first)
+// The trigger and Run discovery now wait on the same three things (canRunDiscoveryNow): monitoring
+// started, a snapshot of a discovery to look at again, and no run in progress. The event is still to
+// happen in each of these demos, so the trigger would change something in every one it works in, and it
+// gives back the very state exactly when a run could not start.
+test.each<[string, boolean, boolean, number | null]>([
+  ['all three hold', true, true, null],
+  ['monitoring not started', false, true, null],
+  ['no snapshot of a discovery', true, false, null],
+  ['a run in progress', true, true, 3],
+  ['monitoring not started and no snapshot', false, false, null],
+  ['monitoring not started and a run in progress', false, true, 3],
+  ['no snapshot and a run in progress', true, false, 3],
+  ['none of the three holds', false, false, 3],
+])('the trigger works exactly when Run discovery now could start: %s', (_name, started, snapshot, running) => {
+  const live = liveOver()
+  const s: NetworkAgentState = {
+    ...live,
+    golive: started ? live.golive : NOT_STARTED,
+    discovery: snapshot ? live.discovery : initialState().discovery,
+    scheduled: { ...live.scheduled, running },
+  }
 
-  expect(second.scheduled.lastRun).toEqual({ kind: 'scheduled', time: '02:14', found: 0 })
+  expect(canRunDiscoveryNow(s)).toBe(started && snapshot && running === null)
+  expect(triggerScheduledDiscovery(s) === s).toBe(!canRunDiscoveryNow(s))
+})
+
+// The trigger does not happen once only: after the event it is a discovery like a run the customer
+// starts, so it finds what a run finds, which is the devices of the 14 that nobody has decided about.
+// While those are what the last discovery found, doing it again changes nothing, so the Demo's button
+// goes off.
+test('a second scheduled discovery finds the same 14 still waiting, so it changes nothing', () => {
+  const first = triggerScheduledDiscovery(liveOver())
+
+  expect(first.scheduled.lastRun).toEqual({ kind: 'scheduled', time: '02:14', found: 14 })
+  expect(triggerScheduledDiscovery(first)).toBe(first)
+})
+
+// Deciding about some of the 14 changes what a discovery finds, so the trigger has something to do once
+// more, and after that nothing again.
+test('a scheduled discovery after some devices are decided finds the ones still waiting', () => {
+  const decided = addScheduled(triggerScheduledDiscovery(liveOver()), DC_IDS) // 9 added, 5 wait
+  const second = triggerScheduledDiscovery(decided)
+
+  expect(second.scheduled.lastRun).toEqual({ kind: 'scheduled', time: '02:14', found: 5 })
   expect(discoveryLine(second)).toBe(
-    'Last discovery: today at 02:14 (scheduled) · nothing new · Next: tomorrow at 02:14',
+    'Last discovery: today at 02:14 (scheduled) · 5 new devices · Next: tomorrow at 02:14',
   )
-  expect(second.scheduled.decisions).toEqual({})
-  expect(scheduledAlert(second)).toBe(scheduledAlert(first)) // the 14 are still waiting for a decision
+  expect(scheduledAlert(second)).toBe('Scheduled discovery found 5 new devices in 2 ranges')
+  expect(second.scheduled.decisions).toEqual(decided.scheduled.decisions) // what was decided stays
   expect(triggerScheduledDiscovery(second)).toBe(second)
+})
+
+// The trigger and Run discovery now start the same discovery, so over the same state they find the
+// same devices: the ones nobody has decided about, and none once every device is decided.
+test.each<[string, () => NetworkAgentState, number]>([
+  ['the 14 waiting after a run by the customer', () => runToEnd(liveOver()), 14],
+  ['9 added and 5 waiting', () => addScheduled(eventFound(), DC_IDS), 5],
+  ['the 2 Linkwave routers ignored and 12 waiting', () => ignoreScheduled(eventFound(), LINKWAVE_IDS), 12],
+  ['every device decided', () => addScheduled(eventFound(), SCHEDULED_DEVICE_IDS), 0],
+])('after the event the trigger finds what a run finds: %s', (_name, make, waiting) => {
+  const s = make()
+
+  expect(runToEnd(s).scheduled.lastRun.found).toBe(waiting)
+  expect(triggerScheduledDiscovery(s).scheduled.lastRun.found).toBe(waiting)
 })
 
 test('the trigger after every device is decided says nothing new, and raises no alert', () => {
