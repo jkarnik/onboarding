@@ -159,3 +159,24 @@ stopped by 20:07, so none could be resumed by id). Re-dispatched fresh: reviews 
 review to `task-N-review.md` beside the brief and reply in under 15 lines
 (`/tmp/na-r2/review-reply.md`); takeovers follow `/tmp/na-r2/takeover.md`. Agent ids are in each
 lane's ledger.
+
+**2026-11-05 21:00 — lanes widened** (user: "nothing else to parallelize?"). Tasks whose inputs are
+already built now run early on side branches: 04 T6, 06a T3 ∥ T4, 06b T1, 08c T6, 09 T5 and T8, 11 T5.
+Done since the move: 04 T5b (8f245e1), 06a T2 (4a81b20), 07a T7 (reviewed clean), 08a T1 (reviewed clean),
+09 T3 (reviewed clean; T4 merged in at 954b5f3). Lanes now:
+| Worktree | Branch | Running | Then |
+|---|---|---|---|
+| steps23 | -steps23 | reviews of 04 T5, T5b | fixes; T7 (step 2 fixes); merge T6; phase end |
+| notes-t5 | -steps23-t6 | 04 T6 | merge into -steps23 |
+| ex | -ex | 05 T5 | merge T6; phase end; into main; then -disc2 into main |
+| golive-t3 | -ex-t6 | 05 T6 | merge into -ex |
+| poll | -poll | review of 06a T2; 06a T3 | merge T4; phase end |
+| poll2 (new) | -poll-t4 | 06a T4 | merge into -poll |
+| review (new) | -review-t1 | 06b T1 | 06b T2 after 06a T4, then T3; T4 last |
+| orch | -orch | 07a T8 | review; merge into main again |
+| golive | -golive | 07b T4 (takeover) | review; T5 after 07a's merge; phase end |
+| nm | -fleet | 08a T2 | T4, T5; then T6–T13 in main |
+| disc | -summary-t6 | 08c T6 | merge into main (after -disc2) |
+| notes | -setups | — | 09 T6, T7, T9–T12 after 05, 06a, 07a, 08c |
+| nav, notes-t4 | -setups-t5, -setups-t8 | 09 T5, T8 | merge into -setups |
+| polish (new) | -polish-t5 | 11 T5 | merge into main |
