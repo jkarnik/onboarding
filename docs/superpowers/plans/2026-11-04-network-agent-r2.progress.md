@@ -212,3 +212,15 @@ done (T7 = the table fits with notes on), T7 in review, then phase end. 06a: T1�
 (ba21ffd; 167 / 3963). 06b: T1 done, T2 running. 07b: T4 done; T5 running (finishes the merge of main,
 live figures, provision table width). 08a: T1–T3 done; main merged into the fleet branch (6a23cfd; one
 settling rule; 173 / 4181); T4 running. 08c T6 and 09 T5/T8 merged (main 79d3e09; setups 88cf9ac).
+
+**23:56** — five agents hit API stream timeouts at once (06b T3, the 06b T2 review, the 05 and 06a phase reviews, 04 T8); all five resumed by message.
+
+**01:10 — VPN block again** ("418 Your IP has been blocked! Ensure you are connected to the VPN").
+Phase 05 merged into main (f61b668, no conflicts; suite running). 07b's tasks done (T5 reviewed clean) →
+its phase review next. Agents to resume by name once the VPN is back ("the API was blocked; continue
+where you stopped"): r04-t8 (phase 04's held-scan fix; it was writing the failing tests), and any of
+r06b-t3, r06a-phase-review, r08a-t4-review, r08a-t5, r06b-t2 (fix round 1 on branch
+network-agent-r2-review-t2fix) that stopped. Then: 04 T9 (merge main into the steps branch), 07b phase
+review, -disc2 into main.
+
+**02:13 — resumed (user: "try now").** Six agents resumed by name; main green again (d627089: 04 T5b's note-role test fix cherry-picked); 07b phase review dispatched.
