@@ -39,13 +39,13 @@ const NOTE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 // blocks going live. The tabs are ReviewTabs: which one is open is in the address (`?tab=`) and not
 // in storage, so a visit with none opens Devices and a link with `?tab=profiles` opens Profiles. That
 // link is how the profile editor, opened from a row of the Profiles table, comes back to the tab the
-// customer left. Flow is there only while flow is turned on, which is step 2's answer to "Collect
-// flow?" (the saved one once live, listenersInForce): with flow off there is nothing to keep or
-// drop. The footer, Back and Continue with "Do this later", stays in view at the bottom. Continue is
-// always on, so it gives no reason, and Back only opens the step before and saves nothing.
-// "Do this later", and the note that goes with it, are for a setup in progress: once monitoring has
-// started this step is opened from the setup summary, there is nothing to put off, and the setup
-// frame's link back to the summary stands where the way out was.
+// customer left. Flow is there only while flow is turned on, which is the flow answer in force
+// (listenersInForce): the saved one once the first discovery is done, live or not. With flow off there
+// is nothing to keep or drop. The footer, Back and Continue with "Do this later", stays in view at the
+// bottom. Continue is always on, so it gives no reason, and Back only opens the step before and saves
+// nothing. "Do this later", and the note that goes with it, are for a setup in progress: once
+// monitoring has started this step is opened from the setup summary, there is nothing to put off, and
+// the setup frame's link back to the summary stands where the way out was.
 export function StepReview({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const flowOn = listenersInForce(state).flow
