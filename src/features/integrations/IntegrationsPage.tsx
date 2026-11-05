@@ -12,7 +12,9 @@ import { NetworkAgentRow } from './components/NetworkAgentRow'
 import { NetworkAgentDeleteDialog } from './components/NetworkAgentDeleteDialog'
 import { CATALOG, WIZARD_SUPPORTED_TYPES } from './data/fixtures'
 import { SetupComingSoon } from './catalog/SetupComingSoon'
-import { resetNetworkAgent, useNetworkAgent } from '../network-agent/data/networkAgentStore'
+import { resetNetworkAgent, updateAccount, useNetworkAgent } from '../network-agent/data/networkAgentStore'
+import { SETUP_STEPS, setupPath } from '../network-agent/logic/setup'
+import { startNewSetup } from '../network-agent/logic/setups'
 import { agentIntegration } from '../network-agent/logic/summary'
 
 type View =
@@ -38,10 +40,13 @@ export function IntegrationsPage() {
 
   const selectFromCatalog = (type: string) => {
     if (type === 'network-agent') {
-      // The Network Agent has its own area instead of a wizard here. Its overview offers to start
-      // the setup, resumes one in progress, or shows the fleet once it is live.
+      // The Network Agent has its own area instead of a wizard here. As the Meraki and Mist tiles do,
+      // this tile always starts a new setup: the account's first when it has none yet, otherwise
+      // another one, which becomes the picked setup. It is saved before the router moves, because
+      // a step of a setup that has not started sends the customer back to the Overview.
+      updateAccount(startNewSetup)
       setView({ mode: 'list' })
-      navigate('/network-agent')
+      navigate(setupPath(SETUP_STEPS[0].key))
       return
     }
     setView(WIZARD_SUPPORTED_TYPES.has(type) ? { mode: 'wizard', type } : { mode: 'placeholder', type })

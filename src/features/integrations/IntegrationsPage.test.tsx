@@ -4,7 +4,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { IntegrationsPage } from './IntegrationsPage'
 import { createIntegration } from './data/integrationsStore'
-import { getState, initialState, updateState } from '../network-agent/data/networkAgentStore'
+import { getAccount, getState, initialState, updateState } from '../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../network-agent/logic/discovery'
 import { connectAgentNow } from '../network-agent/logic/install'
@@ -94,13 +94,50 @@ test('edit opens the wizard on the Review step prefilled', async () => {
   expect(screen.getByText(/Live Demo Org/)).toBeInTheDocument() // shown in review summary
 })
 
-test('the tile opens the Network Agent', async () => {
-  renderPage()
-  expect(screen.queryByText('Network Agent page')).not.toBeInTheDocument()
+const STEP_1 = '/network-agent/setup/install'
+
+// Opens the catalog and chooses the Network Agent tile.
+async function chooseTheTile() {
   await userEvent.click(screen.getByRole('button', { name: /add integration/i }))
   await userEvent.click(screen.getByRole('button', { name: /^network agent/i }))
-  expect(screen.getByText('Network Agent page')).toBeInTheDocument()
+}
+
+test('on an empty account the tile opens step 1', async () => {
+  renderPage()
+  await chooseTheTile()
+
+  expect(screen.getByTestId('where')).toHaveTextContent(STEP_1)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument() // the catalog closed, no placeholder
+  // The account's one setup is the one started, not a second beside it.
+  expect(getAccount().setups).toHaveLength(1)
+  expect(getState()).toMatchObject({ id: 'setup-1', status: 'setup', currentStep: 'install' })
+})
+
+test('with a setup the tile adds a second and opens its step 1', async () => {
+  updateState(() => live())
+  renderPage()
+  await chooseTheTile()
+
+  expect(screen.getByTestId('where')).toHaveTextContent(STEP_1)
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  const account = getAccount()
+  expect(account.setups.map((s) => s.name)).toEqual(['Acme Retail – Production', 'Acme Retail – Lab'])
+  expect(account.setups[0].status).toBe('live') // the first setup is left as it was
+  expect(account.pickedId).toBe('setup-2') // and the new one is the one the pages show
+  expect(getState()).toMatchObject({ name: 'Acme Retail – Lab', status: 'setup', currentStep: 'install' })
+})
+
+// The tile never resumes a setup in progress: it only ever starts one.
+test('a setup still in progress does not stop the tile adding another', async () => {
+  updateState(() => settingUp())
+  renderPage()
+  await chooseTheTile()
+
+  expect(screen.getByTestId('where')).toHaveTextContent(STEP_1)
+  const account = getAccount()
+  expect(account.setups.map((s) => s.name)).toEqual(['Acme Retail – Production', 'Acme Retail – Lab'])
+  expect(account.setups[0].status).toBe('setup')
+  expect(account.pickedId).toBe('setup-2')
 })
 
 test('selecting an available integration without a wizard shows the coming-soon placeholder', async () => {
