@@ -217,15 +217,14 @@ test('area empty state offers to resume setup', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Resume setup' }))
 
-  // The button leads to the overview, which shows the pitch and has a Resume setup of its own.
-  expect(where()).toBe('PUSH /network-agent')
-  expect(screen.getByText(INTRO)).toBeInTheDocument()
-  expect(screen.queryByText('setup step: monitor')).not.toBeInTheDocument()
-
-  await user.click(screen.getByRole('button', { name: 'Resume setup' }))
-
+  // One press opens the step setup is on. It does not go by way of the overview, whose own Resume
+  // setup would be a second press for the same thing.
   expect(screen.getByText('setup step: monitor')).toBeInTheDocument()
   expect(where()).toBe('PUSH /network-agent/setup/monitor')
+  expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
+  // Opening the step saves nothing: the progress stays where it was.
+  expect(getState().status).toBe('setup')
+  expect(getState().currentStep).toBe('monitor')
 })
 
 test('area empty state follows the demo as it changes', () => {

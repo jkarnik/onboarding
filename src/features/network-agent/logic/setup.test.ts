@@ -119,9 +119,9 @@ test('the setup summary has an address of its own, outside the steps', () => {
 })
 
 // The Overview: where Back from the first step leads, where a visit to the setup summary or to a step of
-// an empty demo is sent, and what Devices and Profiles lead to. The pages that go there take the address
-// from this one constant, so they cannot drift apart. The area is rooted at it, so the setup steps and the
-// summary stand under it.
+// an empty demo is sent, and where Devices and Profiles lead a demo that has not started setup. The pages
+// that go there take the address from this one constant, so they cannot drift apart. The area is rooted at
+// it, so the setup steps and the summary stand under it.
 test('the Overview is the root of the area, and the setup pages stand under it', () => {
   expect(OVERVIEW_PATH).toBe('/network-agent')
   for (const path of [SETUP_SUMMARY_PATH, ...SETUP_STEPS.map(({ key }) => setupPath(key))]) {
