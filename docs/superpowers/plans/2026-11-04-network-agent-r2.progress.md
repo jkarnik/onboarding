@@ -8,25 +8,27 @@ Spec: `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (revi
 Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 test files /
 3,513 tests, type check and build clean.
 
-## Status (2026-11-05, afternoon)
+## Status (2026-11-05, ~14:40)
 
 | Phase | Plan | State | Where | Notes |
 |---|---|---|---|---|
-| 01 groundwork | 1d8aefc | **done**, phase review "ready" | main (b929253..1d11b58) | |
-| 02 notes | f5c3051 | merged into main (c92d44b); phase review "with fixes" → Task 6 running | worktree `onboarding-r2-notes` | merge the fixes after their re-review |
-| 03 navigation | c86d329 | T1–T6 built (T6 cdb3071, review next) | main | then the phase end |
-| 04 steps 2–3 | 11a6fa9 | T1, T3 merged (c64f344); T2 running | worktree `onboarding-r2-steps23` | T4–T6 follow |
-| 05 exclude | 20d2909 | T1 running | worktree `onboarding-r2-ex` | |
-| 06a / 06b | 20d2909 | plans written | — | 06a after 05 T1 |
-| 07a orchestration | 7a2d0fc | T1–T5 built (T5 review running); T6 running | worktree `onboarding-r2-orch` | |
-| 07b step 6 screen | a1304ef | T1 running | worktree `onboarding-r2-golive` | T3; T2 after 07a T5; T4 after 07a T6 |
-| 08a running fleet | (writing) | plan being written | — | after 07a |
-| 08b discovery after go live | 20d2909 | T1, T1b merged (bc7bd82) | main | T2 after 08a, T3 after 05 T1 |
-| 08c, 09, 11 | — | not written | — | |
-| 10 Network management | 41aa156 | T1–T4 done; phase review "with fixes" → Task 5 running | worktree `onboarding-r2-nm` | then merge into main |
+| 01 groundwork | 1d8aefc | **done** | main | |
+| 02 notes | f5c3051 | **done**: phase-review fixes merged (8ebb3fe) | main | |
+| 03 navigation | c86d329 | T1–T7 done; phase review running | main | |
+| 04 steps 2–3 | 11a6fa9 | T1–T4 done (T4 review running); T5 running (opus) | `onboarding-r2-steps23` | T6, T7 (step 2 minors) next |
+| 05 exclude | 20d2909 | T1 done; T2 review running; T3 running | `onboarding-r2-ex` | T4 after 04 T4 merges; T5 |
+| 06a polling and profiles | 20d2909 | T1 running | `onboarding-r2-poll` (from 05 T1) | T2–T4 |
+| 06b review screens | 20d2909 | plan written | — | after 06a |
+| 07a orchestration | 7a2d0fc | T1–T6 done (T6 review running) | `onboarding-r2-orch` | phase review, then merge |
+| 07b step 6 screen | a1304ef | T1 done; T2 review running; T3 running | `onboarding-r2-golive`, `-golive-t3` | T4 after 07a merges into main |
+| 08a running fleet | 6279376 | T1 (opus) and T3 running | `onboarding-r2-nm` (branch `-fleet`), `onboarding-r2-nav` (branch `-fleet-t3`) | T2, T4, T5 follow T1; T6–T13 in main |
+| 08b discovery after go live | 20d2909 | T1, T1b done; T3 running | `onboarding-r2-disc` (branch `-disc2`, from 05 T2) | T2 after 08a |
+| 08c, 09, 11 | — | not written | — | 08c next |
+| 10 Network management | 41aa156 | **done**: merged (acc82cd) | main | |
 
-Main branch `network-agent-deployment` at cdb3071: last full run 165 files / 3,967 tests, build
-clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`.
+Main branch `network-agent-deployment` at 6279376: last full run 165 files / 3,942 tests, tsc
+clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`; lanes whose brief
+lives in main (07b, 08a, 08b) keep their ledger in main's `.superpowers/sdd/`.
 
 ## How to resume
 
@@ -114,3 +116,8 @@ All five were resumed by id with SendMessage.
 Main: 165 files / 3,952 tests, tsc clean. Lanes now: main (03 T6), steps23 (04 T2…, main merged in
 at 0cc9f5f), ex (new worktree `onboarding-r2-ex`, branch `network-agent-r2-ex`, from c92d44b: 05
 T1…), orch (07a T5, then T6), nm (phase review, then merge). The 02 phase review is still running.
+
+**2026-11-05 ~14:40.** Merged into main: 10 Network management (acc82cd, after its phase-review fixes
+and a browser width check at 1190–1440 px), 02's phase-review fixes (8ebb3fe; NM tests now find cards
+by the `note` role). Lanes reused: the merged NM and nav worktrees now carry 08a's logic lanes, the
+merged disc worktree carries 08b Task 3. Plan 08a written and committed (6279376).
