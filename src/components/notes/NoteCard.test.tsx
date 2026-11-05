@@ -28,8 +28,7 @@ const JOINING: Note = {
 test('shows the number, title and every part in order', () => {
   render(<NoteCard note={COPY} number={2} />)
 
-  const card = screen.getByRole('complementary', { name: 'Note 2: Copy' })
-  expect(card.tagName).toBe('ASIDE')
+  const card = screen.getByRole('note', { name: 'Note 2: Copy' })
   // The title carries the number. Each label is a piece of its own, with its colon.
   expect(within(card).getByText('2 · Copy')).toBeInTheDocument()
   expect(within(card).getByText('What happens:')).toBeInTheDocument()
@@ -43,6 +42,20 @@ test('shows the number, title and every part in order', () => {
   ])
 })
 
+test('a card is a note and not a landmark, even inside a named region', () => {
+  render(
+    <section aria-label="Setup">
+      <NoteCard note={COPY} number={1} />
+    </section>,
+  )
+
+  // A card sits under its element, which is often inside a region the page has named. As a landmark
+  // it would be one inside another, listed with the landmarks of the page itself.
+  const region = screen.getByRole('region', { name: 'Setup' })
+  expect(within(region).getByRole('note', { name: 'Note 1: Copy' })).toBeInTheDocument()
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+})
+
 test('behaviour and engineering notes look different', () => {
   render(
     <>
@@ -54,11 +67,11 @@ test('behaviour and engineering notes look different', () => {
   // Amber for a note about one element, blue for a note about the backend: the left edge and the tint.
   // jsdom computes no border-left from a value with a var() in it, so the edge is read off the card's
   // own style.
-  const behaviour = screen.getByRole('complementary', { name: 'Note 1: Copy' })
+  const behaviour = screen.getByRole('note', { name: 'Note 1: Copy' })
   expect(behaviour.style.borderLeft).toBe('4px solid var(--amber)')
   expect(behaviour).toHaveStyle({ background: 'rgba(217, 119, 6, 0.12)' })
 
-  const engineering = screen.getByRole('complementary', { name: 'Note 2: Joining an account' })
+  const engineering = screen.getByRole('note', { name: 'Note 2: Joining an account' })
   expect(engineering.style.borderLeft).toBe('4px solid var(--blue)')
   expect(engineering).toHaveStyle({ background: 'rgba(59, 130, 246, 0.12)' })
 })
@@ -88,7 +101,7 @@ test('the badge is a 20px circle with a 12px bold number, in the colours of its 
 test('sets the card in a padded 13px box with a bold title and bold labels', () => {
   render(<NoteCard note={COPY} number={2} />)
 
-  const card = screen.getByRole('complementary')
+  const card = screen.getByRole('note')
   expect(card).toHaveStyle({ padding: '10px 12px', fontSize: '13px', lineHeight: '1.45', borderRadius: '4px' })
   expect(within(card).getByText('2 · Copy')).toHaveStyle({ fontWeight: '700' })
   expect(within(card).getByText('What happens:')).toHaveStyle({ fontWeight: '700' })
