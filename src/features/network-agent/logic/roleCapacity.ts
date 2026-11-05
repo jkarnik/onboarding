@@ -7,11 +7,13 @@ import { countOf } from './targets'
 
 // Step 7, "Fleet view": what the Overview warns about when a role is nearly full, and the Demo's
 // "Raise flow volume", which fills flow. A role's use is the load it carries over what the machines
-// that hold it and are connected take at one core each, which is all they have and not the 85% the
-// plan fills them to, so a machine that has stopped responding takes nothing. A role alerts at 90%
-// or more, and also whenever the plan needs more machines for it than hold it, even under 90%.
-// Nothing here is saved: the alerts are worked out from the state each time, and there are none
-// before monitoring has started. Every function here is pure.
+// that hold it take at one core each, which is all they have and not the 85% the plan fills them
+// to. Every machine that holds the role counts, whatever its status: a machine that has stopped
+// responding keeps its slot until a failover machine or a replacement takes its work, and a failure
+// is the recovery banner's to say, so it raises no alert here. A role alerts at 90% or more, and
+// also whenever the plan needs more machines for it than hold it, even under 90%. Nothing here is
+// saved: the alerts are worked out from the state each time, and there are none before monitoring
+// has started. Every function here is pure.
 
 // The roles that carry a load. The failover machine carries none until it stands in for another, so
 // it has no use to be full.
@@ -42,15 +44,6 @@ export interface RoleCapacityAlert {
   pollLessText?: string
 }
 
-// How many machines hold the role and are connected. A machine that has stopped responding keeps
-// its slot (settleRoles) but takes no work.
-function connectedIn(s: NetworkAgentState, role: WorkRole): number {
-  const up = new Set(
-    s.machines.filter(({ status }) => status === 'connected').map(({ name }) => name),
-  )
-  return s.fleet.roles[role].filter((name) => up.has(name)).length
-}
-
 // What one machine of the role takes at one core: devices for SNMP polling, which follow the
 // polling settings (1,030 at the defaults), and records or messages a second for flow and syslog
 // (2,000).
@@ -75,20 +68,21 @@ function alertWith(
   }
 }
 
-// The alert of one role, or null when it has none. With no machine connected there is no use to
-// work out, so a role that needs a machine says it has none, at 100%. Otherwise the role alerts at
-// ALERT_AT, or when the plan needs more machines for it than hold it, a gap that a machine joining
-// fills. A load of null, a Yes whose volume can't be read, counts as none.
+// The alert of one role, or null when it has none. Every machine that holds the role counts,
+// whatever its status. With none holding it there is no use to work out, so a role that needs
+// machines says it has none yet, at 100%. Otherwise the role alerts at ALERT_AT, or when the plan
+// needs more machines for it than hold it, a gap that a machine joining fills. A load of null, a
+// Yes whose volume can't be read, counts as none.
 function alertOf(s: NetworkAgentState, role: WorkRole): RoleCapacityAlert | null {
   const need = roleNeeds(s)[role]
-  const machines = connectedIn(s, role)
+  const machines = s.fleet.roles[role].length
   if (machines === 0) {
-    const none = `${ROLE_NAMES[role]} has no machine connected`
+    const none = `${ROLE_NAMES[role]} has no machines yet`
     return need === 0 ? null : alertWith(s, role, 100, none)
   }
   const load = roleLoads(s)[role] ?? 0
   const percent = Math.round((100 * load) / (machines * takesOne(s, role)))
-  const short = need > s.fleet.roles[role].length
+  const short = need > machines
   if (percent < ALERT_AT && !short) return null
   const verb = machines === 1 ? 'takes' : 'take'
   const text = `${ROLE_NAMES[role]} is at ${percent}% of what its ${countOf(machines, 'machine')}`
