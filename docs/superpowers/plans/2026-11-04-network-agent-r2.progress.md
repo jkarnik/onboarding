@@ -180,3 +180,19 @@ Done since the move: 04 T5b (8f245e1), 06a T2 (4a81b20), 07a T7 (reviewed clean)
 | notes | -setups | — | 09 T6, T7, T9–T12 after 05, 06a, 07a, 08c |
 | nav, notes-t4 | -setups-t5, -setups-t8 | 09 T5, T8 | merge into -setups |
 | polish (new) | -polish-t5 | 11 T5 | merge into main |
+
+Ruling (~21:30): four agents hit API stream timeouts (08a T2, the 04 T5 review, 08c T6, 06a T4), each early in its run; each was resumed by message. No more lanes are added for now: a lane gets only its next task when it frees up — why: the timeouts may come from load — cost if wrong: some wall-clock time.
+
+**Paused ~21:20 by the network:** every running agent stopped on "API Error: 418 Your IP has been
+blocked! Ensure you are connected to the VPN." (four earlier "stream idle timeout" errors were likely
+the same cause). Each keeps its context and its partial work in its tree: once the VPN is back,
+resume each by name with SendMessage ("the API was blocked; continue where you stopped"):
+`r07b-t4` (07b T4 takeover: build passed, final checks), `r04-t6`, `r04-t5-rereview1`, `r08c-t6`,
+`r06a-t3`, `r06a-t4`, `r05-t6-review`, `r11-t5` (its before-review notes.ts fix), `r06b-t1`.
+Controller actions waiting: send `r08a-t2` back with the ruling in 08a's ledger (the roll stalls on a
+covered failure), then review it; dispatch reviews of 05 T5 (82d3065..3573d5c) and 07a T8
+(d8623c5..b00ae42); 04 T7 after 04 T5's re-review; 05 T7 (table width) after 05 T5–T6 merge.
+Done since the lane table: 04 T5b, 06a T2, 09 T5 and T8 (both merged into -setups: 88cf9ac).
+Implementers now run the full suite with `--maxWorkers=3` (the machine reached load ~200 on 14 cores).
+If the agents can't be resumed (for example after a reload), re-dispatch each from its brief with
+`/tmp/na-r2/takeover.md`.
