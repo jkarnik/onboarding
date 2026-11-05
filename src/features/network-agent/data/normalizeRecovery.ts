@@ -53,9 +53,13 @@ function normalizeReplaced(saved: unknown): string[] {
 // its own, so one that is damaged is left out and the others are kept, in their order: one that is
 // not an object, whose failed machine or failover machine is not a name, whose role is not one with
 // work to take over (a failover machine has none), or whose slot is not a whole number from 0 up. A
-// failed machine is taken over once, so a name listed again is kept where it first is. Only the four
+// failed machine is taken over once, so a name listed again is kept where it first is. Only the six
 // fields are kept, and what was saved is none taken over when it is not a list. The role is checked
 // when the normalizer runs (isMachineRole), not when its module loads, as normalizeFleet.ts does.
+// The version the work was restored from is a whole number from 1 up and when it was saved is text
+// that is not empty. One without the other can't be told, so with either one damaged, or both
+// missing as in a save made before they were kept, the takeover loads with neither, and its banner
+// cites the latest saved version (logic/failover.ts).
 function normalizeTakeovers(saved: unknown): RecoveryState['takeovers'] {
   if (!Array.isArray(saved)) return []
   const seen = new Set<string>()
@@ -67,7 +71,10 @@ function normalizeTakeovers(saved: unknown): RecoveryState['takeovers'] {
     const slot = tickCountOr(entry.slot, -1)
     if (!isMachineRole(role) || role === 'failover' || slot < 0 || seen.has(failed)) continue
     seen.add(failed)
-    kept.push({ failed, by, role, slot })
+    const version = versionOrNull(entry.version)
+    const when = typeof entry.when === 'string' && entry.when !== '' ? entry.when : null
+    const cited = version !== null && when !== null
+    kept.push({ failed, by, role, slot, version: cited ? version : null, when: cited ? when : null })
   }
   return kept
 }

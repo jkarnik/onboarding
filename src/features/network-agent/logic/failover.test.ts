@@ -58,10 +58,12 @@ test('a failure with a failover machine moves the work', () => {
   expect(s.fleet.roles.failover).toEqual([TWO])
   expect(statusOf(s, TWO)).toBe('offline')
   expect(s.recovery.failed).toEqual([TWO])
-  expect(s.recovery.takeovers).toEqual([{ failed: TWO, by: FAILOVER, role: 'snmp', slot: 1 }])
-
-  // The banner cites the latest saved version, the fleet's 26th (-23 joining), saved 2 days ago.
+  // The work is restored from the latest saved version, the fleet's 26th (-23 joining), saved 2 days
+  // ago, and the takeover keeps it.
   expect(savedSetup(s)).toBe('your saved setup (version 26, saved 2 days ago)')
+  expect(s.recovery.takeovers).toEqual([
+    { failed: TWO, by: FAILOVER, role: 'snmp', slot: 1, version: 26, when: '2 days ago' },
+  ])
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
       'restored from your saved setup (version 26, saved 2 days ago). No re-discovery needed.',
@@ -130,17 +132,32 @@ test('a replacement without a takeover takes its work back', () => {
   expect(s.recovery.takeovers).toEqual(both.recovery.takeovers)
   expect(containerStatus(s, FIVE)).toBe('starting')
   expect(restoredText(s)).toBe(`Restored from ${savedSetup(both)}. No re-discovery needed.`)
-  // The banner cites the latest saved version, which is now the replacement's, saved today.
-  expect(failureBanners(s)).toEqual([
+  expect(failureBanners(s)).toEqual([failureBanners(both)[0]])
+})
+
+test('a takeover keeps the version it was restored from', () => {
+  // -23 takes over -02's work, restored from version 26, saved 2 days ago. Replacing -05 later saves
+  // version 27, today, and the banner about -02 still cites version 26.
+  const taken = failMachine(up(), TWO)
+  const later = replaced(advance(failMachine(taken, FIVE)), FIVE)
+
+  expect(savedSetup(later)).toBe('your saved setup (version 27, saved today)')
+  expect(failureBanners(later)).toEqual([
     'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
-      'restored from your saved setup (version 27, saved today). No re-discovery needed.',
+      'restored from your saved setup (version 26, saved 2 days ago). No re-discovery needed.',
   ])
+
+  // A takeover that has no version, as a damaged one loads, cites the latest saved version.
+  const takeovers = later.recovery.takeovers.map((t) => ({ ...t, version: null, when: null }))
+  const unknown = { ...later, recovery: { ...later.recovery, takeovers } }
+  expect(failureBanners(unknown)[0]).toContain(`, restored from ${savedSetup(later)}. `)
 })
 
 test('a failover machine that comes back takes the waiting work', () => {
   // -02 is taken over and -05's work waits. -02's replacement joins in the failover list, free, so
   // it takes -05's slot at once and -05 waits in the failover list. The one banner left is -05's,
-  // taken over by -02, and the latest saved version is now the replacement's, saved today.
+  // taken over by -02, restored from the version the replacement is restored from: the newest saved
+  // before it joined, and not the replacement's own.
   const both = failMachine(failMachine(up(), TWO), FIVE)
   const s = replaced(both, TWO)
 
@@ -149,10 +166,13 @@ test('a failover machine that comes back takes the waiting work', () => {
   expect(s.fleet.roles.snmp[1]).toBe(FAILOVER)
   expect(s.fleet.roles.failover).toEqual([FIVE])
   expect(s.recovery.failed).toEqual([FIVE])
-  expect(s.recovery.takeovers).toEqual([{ failed: FIVE, by: TWO, role: 'snmp', slot: 4 }])
+  expect(s.recovery.takeovers).toEqual([
+    { failed: FIVE, by: TWO, role: 'snmp', slot: 4, version: 26, when: '2 days ago' },
+  ])
+  expect(restoredText(s)).toBe(`Restored from ${savedSetup(both)}. No re-discovery needed.`)
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-05 stopped responding. nyc-netagent-02 took over its SNMP polling (868 devices), ' +
-      'restored from your saved setup (version 27, saved today). No re-discovery needed.',
+      'restored from your saved setup (version 26, saved 2 days ago). No re-discovery needed.',
   ])
 })
 
@@ -254,4 +274,37 @@ test('the failover machine itself fails: it had no work to move, and its replace
   expect(back.fleet.roles).toEqual(up().fleet.roles)
   expect(containerStatus(back, FAILOVER)).toBe('standby')
   expect(failureBanners(back)).toEqual([])
+})
+
+test('a machine that joins while work waits takes it at once', () => {
+  // -23 takes over -02's work, so -05's waits. The next machine to join, -24, has no gap to fill, so
+  // it is a failover machine, and a free one: in the same join it takes -05's slot, restored from the
+  // newest version saved before it joined, and -05 waits at the end of the failover list.
+  const both = failMachine(failMachine(up(), TWO), FIVE)
+  const s = joinMachine(both)
+
+  expect(roleOf(s, nameOf(24))).toEqual({ role: 'snmp', slot: 4 })
+  expect(s.fleet.roles.failover).toEqual([TWO, FIVE])
+  expect(s.recovery.takeovers[1]).toEqual({
+    failed: FIVE, by: nameOf(24), role: 'snmp', slot: 4, version: 26, when: '2 days ago',
+  })
+  expect(failureBanners(s)[1]).toBe(
+    'nyc-netagent-05 stopped responding. nyc-netagent-24 took over its SNMP polling (868 devices), ' +
+      'restored from your saved setup (version 26, saved 2 days ago). No re-discovery needed.',
+  )
+})
+
+test('a failover machine the plan lets go takes the waiting work in the same tick', () => {
+  // -23 takes over -02's work, so -05's waits in SNMP slot 4. Polling every device every 120 s needs
+  // 6 SNMP machines: slot 4 stays, and the six the plan no longer needs join the failover list after
+  // -02. The tick that settles them hands -05's slot to the first of them, -07, and -05 waits at the
+  // end of the list.
+  const both = failMachine(failMachine(up(), TWO), FIVE)
+  const slowed = advance(setPolling(both, idsOf(foundDevices(both)), 120))
+
+  expect(roleOf(slowed, nameOf(7))).toEqual({ role: 'snmp', slot: 4 })
+  expect(slowed.fleet.roles.failover).toEqual([TWO, ...[8, 9, 10, 11, 12].map(nameOf), FIVE])
+  expect(failureBanners(slowed)[1]).toMatch(
+    /^nyc-netagent-05 stopped responding\. nyc-netagent-07 took over its SNMP polling \(/,
+  )
 })

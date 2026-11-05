@@ -1,4 +1,4 @@
-import type { MachineRole, NetworkAgentState } from '../types'
+import type { MachineRole, NetworkAgentState, RecoveryState } from '../types'
 import { machineShare } from './containers'
 import { setupHistory } from './history'
 import { isMachineFailed } from './machines'
@@ -10,7 +10,8 @@ import { addresses } from './routing'
 // container, the share of the work and any address the slot holds, so no device is pointed anywhere
 // new. The failed machine waits, offline, in the failover list. Without a free failover machine the
 // failed machine keeps its slot and its work waits, for its replacement (recovery.ts), which takes the
-// slot back when it joins, or for a failover machine that comes back free. Settling the roles
+// slot back when it joins, or for a free failover machine: one that comes back, joins, or is let go
+// by the plan. Settling the roles
 // (settleRoles) never gives an offline machine a slot it did not hold, nor fills a gap with one, and
 // takes one out of its slot only when the plan drops that slot, and then nothing of it waits. What
 // is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and the
@@ -51,13 +52,31 @@ function waitingWork(s: NetworkAgentState): string[] {
   })
 }
 
+// A saved version of the setup as a banner cites it: its number and when it was saved.
+interface CitedVersion {
+  version: number
+  when: string
+}
+
+// The newest saved version of the setup and when it was saved, as the history gives them, which are
+// the figures of the line a replacement shows (restoredText, recovery.ts), or null for a history
+// with no version.
+function latestSaved(s: NetworkAgentState): CitedVersion | null {
+  const versions = setupHistory(s)
+  if (versions.length === 0) return null
+  const { version, when } = versions[versions.length - 1]
+  return { version, when }
+}
+
 // A failover machine takes over the work of a failed machine: it takes the failed machine's role and
 // slot, and the failed machine goes to the end of the failover list, after the failover machines that
 // are connected, to wait offline for its replacement. The takeover is recorded, in place of any the
-// failed machine had. The container is keyed by the slot, so the failover machine's starts as the
-// slot's (containers.ts), and the first slot of flow or syslog holds its kind's address
-// (addressHolder).
-function takeOver(s: NetworkAgentState, failed: string, by: string): NetworkAgentState {
+// failed machine had, with the saved version the work is restored from (`saved`), which it keeps. The
+// container is keyed by the slot, so the failover machine's starts as the slot's (containers.ts), and
+// the first slot of flow or syslog holds its kind's address (addressHolder).
+function takeOver(
+  s: NetworkAgentState, failed: string, by: string, saved: CitedVersion | null,
+): NetworkAgentState {
   const held = roleOf(s, failed)
   if (held === null || !isWorkRole(held.role)) return s
   const { role, slot } = held
@@ -66,20 +85,28 @@ function takeOver(s: NetworkAgentState, failed: string, by: string): NetworkAgen
   roles.failover = [...roles.failover.filter((name) => name !== by), failed]
   const takeovers = [
     ...s.recovery.takeovers.filter((takeover) => takeover.failed !== failed),
-    { failed, by, role, slot },
+    { failed, by, role, slot, version: saved?.version ?? null, when: saved?.when ?? null },
   ]
   return { ...s, fleet: { ...s.fleet, roles }, recovery: { ...s.recovery, takeovers } }
 }
 
-// Whenever a failover machine is free while a failed machine's work waits, after a failure or a
-// replacement, it takes the oldest waiting work at once, and the next free one the next oldest, until
-// one or the other runs out. With nothing to take over the same state comes back.
-export function takeWaitingWork(s: NetworkAgentState): NetworkAgentState {
+// Whenever a failover machine is free while a failed machine's work waits, it takes the oldest waiting
+// work at once, and the next free one the next oldest, until one or the other runs out: after a
+// failure, after a replacement or a machine joins, and on every tick once the roles are settled, so a
+// failover machine the plan lets go takes it too. The work is restored from the newest version saved
+// before the change, which is the state `before` it: a join's own version is saved after it. With
+// nothing to take over the same state comes back.
+export function takeWaitingWork(
+  s: NetworkAgentState, before: NetworkAgentState = s,
+): NetworkAgentState {
+  const waiting = waitingWork(s)
+  if (waiting.length === 0) return s
+  const saved = latestSaved(before)
   let now = s
-  for (const failed of waitingWork(s)) {
+  for (const failed of waiting) {
     const by = freeFailover(now)
     if (by === null) break
-    now = takeOver(now, failed, by)
+    now = takeOver(now, failed, by, saved)
   }
   return now
 }
@@ -125,14 +152,14 @@ function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string
   return held === null ? '' : ` and the ${role} address ${held.address.split(' ')[0]}`
 }
 
-// ", restored from your saved setup (version 26, saved 2 days ago)": the latest saved version and
-// when it was saved, as the history gives them, which are the figures of the line a replacement shows
-// (restoredText, recovery.ts). A history with no version has none to cite.
-function restoredFrom(s: NetworkAgentState): string {
-  const versions = setupHistory(s)
-  if (versions.length === 0) return ''
-  const { version, when } = versions[versions.length - 1]
-  return `, restored from your saved setup (version ${version}, saved ${when})`
+// ", restored from your saved setup (version 26, saved 2 days ago)": the version the takeover kept,
+// so a version saved later changes nothing here. A takeover without one, as a damaged save loads,
+// cites the latest saved version, and with no version at all there is none to cite.
+function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers'][number]): string {
+  const { version, when } = takeover
+  const saved = version !== null && when !== null ? { version, when } : latestSaved(s)
+  if (saved === null) return ''
+  return `, restored from your saved setup (version ${saved.version}, saved ${saved.when})`
 }
 
 // The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
@@ -146,7 +173,7 @@ function failureBanner(s: NetworkAgentState, name: string): string {
   const takeover = s.recovery.takeovers.find(({ failed }) => failed === name)
   if (takeover !== undefined && isWorkRole(takeover.role)) {
     const { by, role, slot } = takeover
-    const work = `${workText(s, role, slot)}${addressText(s, role, slot)}${restoredFrom(s)}`
+    const work = `${workText(s, role, slot)}${addressText(s, role, slot)}${restoredFrom(s, takeover)}`
     return `${name} stopped responding. ${by} took over its ${work}. No re-discovery needed.`
   }
   const held = roleOf(s, name)

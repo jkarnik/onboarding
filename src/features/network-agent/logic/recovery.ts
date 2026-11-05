@@ -88,7 +88,8 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 // On the roles it comes back where the failed machine was. After a takeover that is the failover list,
 // so it is the new failover machine, and the record of the takeover goes. Without one it is the
 // machine's own slot, whose work waited for it. A failover machine that comes back free takes any work
-// still waiting at once (takeWaitingWork, failover.ts).
+// still waiting at once (takeWaitingWork, failover.ts), restored from the version the replacement is
+// restored from: the newest one saved before the join.
 // A replacement for a name that no machine has joined under, which only a save edited by hand has, has
 // nobody to take the place of: it ends and nothing else changes. With no replacement waiting the same
 // state comes back.
@@ -111,7 +112,7 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
       replaced: [...s.recovery.replaced, replacing.name],
       takeovers: s.recovery.takeovers.filter(({ failed }) => failed !== replacing.name),
     },
-  })
+  }, s)
 }
 
 // One tick of the replacement that is waiting: one more tick of its wait, and at REPLACE_WAIT_TICKS the

@@ -2,6 +2,7 @@ import type { NetworkAgentState } from '../types'
 import { advanceContainers } from './containers'
 import { advanceDiscovery, advanceExtraScan } from './discovery'
 import { advanceDrafts } from './drafts'
+import { takeWaitingWork } from './failover'
 import { advanceGoLive } from './golive'
 import { advanceInstall } from './install'
 import { advanceJoining } from './joining'
@@ -22,12 +23,13 @@ export const TICK_MS = 500
 // collectors' tick saves them under their new keys on the next one. Step 6's orchestration comes
 // last, on the state all of those leave. The queue joins its next machine (advanceJoining). The
 // roles are settled again (settleRoles), because a step before may have changed the plan in this
-// tick, say a discovery that has just ended, and the roles follow the plan. The containers are
-// counted at the very end (advanceContainers), from the roles as this tick leaves them, so a
-// machine whose role moved has its container under the new key in the same tick. Later phases
-// chain their own steps in here the same way.
+// tick, say a discovery that has just ended, and the roles follow the plan. A failover machine the
+// settling leaves free while a failed machine's work waits, say one the plan has just let go, takes
+// the work (takeWaitingWork). The containers are counted at the very end (advanceContainers), from
+// the roles as this tick leaves them, so a machine whose role moved has its container under the new
+// key in the same tick. Later phases chain their own steps in here the same way.
 export function advance(s: NetworkAgentState): NetworkAgentState {
   const discovered = advanceExtraScan(advanceDiscovery(advanceInstall(s)))
   const stepped = advanceReplacement(advanceUpgrade(advanceGoLive(advanceDrafts(discovered))))
-  return advanceContainers(settleRoles(advanceJoining(stepped)))
+  return advanceContainers(takeWaitingWork(settleRoles(advanceJoining(stepped))))
 }

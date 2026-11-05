@@ -458,7 +458,10 @@ test('keeps valid saved state as it is', () => {
       shareWithSupport: true,
       restored: { version: 14, machine: 'nyc-netagent-02' },
       replaced: ['nyc-netagent-02', 'nyc-netagent-02'],
-      takeovers: [{ failed: 'nyc-netagent-04', by: 'nyc-netagent-03', role: 'syslog', slot: 0 }],
+      takeovers: [{
+        failed: 'nyc-netagent-04', by: 'nyc-netagent-03', role: 'syslog', slot: 0, version: 12,
+        when: '3 days ago',
+      }],
     },
   }
   const versioned: NetworkAgentState = {
@@ -2440,7 +2443,9 @@ const NO_RECOVERY: RecoveryState = {
 }
 const REPLACING_02 = { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 2 }
 const RESTORED_02 = { version: 14, machine: NYC_02 }
-const TAKEOVER_04 = { failed: NYC_04, by: NYC_03, role: 'flow' as const, slot: 0 }
+const TAKEOVER_04 = {
+  failed: NYC_04, by: NYC_03, role: 'flow' as const, slot: 0, version: 14, when: '2 days ago',
+}
 const RECOVERING: RecoveryState = {
   failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
   replaced: [NYC_02, NYC_02], takeovers: [TAKEOVER_04],
@@ -2532,11 +2537,12 @@ test('a recovery saved before replaced existed loads with none replaced, and the
 })
 
 // The takeovers: for each failed machine whose work a failover machine took over, the machine that
-// took it (`by`) and the role and slot it took. Each entry is kept or dropped on its own, and a value
-// that is not a list has none, as a save made before takeovers existed has. An entry needs both
-// names, a role with work to take over (a failover machine has none) and a slot that is a whole
-// number from 0 up. A failed machine is taken over once, so a name listed again is kept where it
-// first is. Only the four fields are kept.
+// took it (`by`), the role and slot it took, and the saved version it was restored from with when
+// that version was saved. Each entry is kept or dropped on its own, and a value that is not a list
+// has none, as a save made before takeovers existed has. An entry needs both names, a role with work
+// to take over (a failover machine has none) and a slot that is a whole number from 0 up. A failed
+// machine is taken over once, so a name listed again is kept where it first is. Only the six fields
+// are kept.
 test.each([undefined, 'x', 5, true, null, {}])('takeovers saved as %j load as none', (takeovers) => {
   expect(recoveryOf({ ...RECOVERING, takeovers })).toEqual({ ...RECOVERING, takeovers: [] })
 })
@@ -2563,16 +2569,33 @@ test.each<[string, unknown[], RecoveryState['takeovers']]>([
     [TAKEOVER_04, { failed: NYC_04, by: NYC_01, role: 'snmp', slot: 3 }],
     [TAKEOVER_04],
   ],
-  ['only the four fields are kept', [{ ...TAKEOVER_04, ticks: 3 }], [TAKEOVER_04]],
+  ['only the six fields are kept', [{ ...TAKEOVER_04, ticks: 3 }], [TAKEOVER_04]],
   ['every role with work is kept', [
-    { failed: NYC_01, by: NYC_02, role: 'snmp', slot: 11 },
-    { failed: NYC_03, by: NYC_02, role: 'syslog', slot: 1 },
+    { ...TAKEOVER_04, failed: NYC_01, role: 'snmp', slot: 11 },
+    { ...TAKEOVER_04, failed: NYC_02, role: 'syslog', slot: 1 },
   ], [
-    { failed: NYC_01, by: NYC_02, role: 'snmp', slot: 11 },
-    { failed: NYC_03, by: NYC_02, role: 'syslog', slot: 1 },
+    { ...TAKEOVER_04, failed: NYC_01, role: 'snmp', slot: 11 },
+    { ...TAKEOVER_04, failed: NYC_02, role: 'syslog', slot: 1 },
   ]],
 ])('takeovers are repaired: %s', (_what, takeovers, expected) => {
   expect(recoveryOf({ ...RECOVERING, takeovers }).takeovers).toEqual(expected)
+})
+
+// The version is a whole number from 1 up and when it was saved is text. One without the other can't
+// be told, so a takeover with either one damaged, or saved before they were kept, loads with neither,
+// and its banner cites the latest saved version (failover.ts).
+test.each<[string, Record<string, unknown>]>([
+  ['version 0', { version: 0 }],
+  ['a version that is not whole', { version: 1.5 }],
+  ['a version as text', { version: '14' }],
+  ['no time', { when: '' }],
+  ['a time that is not text', { when: 5 }],
+  ['neither, as before they were kept', { version: undefined, when: undefined }],
+])('a takeover saved with %s loads with no version', (_what, damage) => {
+  const takeovers = [{ ...TAKEOVER_04, ...damage }]
+  expect(recoveryOf({ ...RECOVERING, takeovers }).takeovers).toEqual([
+    { ...TAKEOVER_04, version: null, when: null },
+  ])
 })
 
 // A replacement is the name of the failed machine it takes the place of, with a token and the ticks
@@ -2752,7 +2775,7 @@ test.each<[string, unknown]>([
   ['restored with no machine', { ...RECOVERING, restored: { version: 14, machine: '' } }],
   ['replaced as text', { ...RECOVERING, replaced: 'x' }],
   ['replaced with names that are not names', { ...RECOVERING, replaced: [NYC_03, 7, '', NYC_03, null] }],
-  ['damaged takeovers', { ...RECOVERING, takeovers: [7, { ...TAKEOVER_04, slot: -1 }, TAKEOVER_04] }],
+  ['damaged takeovers', { ...RECOVERING, takeovers: [7, { ...TAKEOVER_04, version: 0 }] }],
 ])('recovery saved with %s loads the same when it is loaded again', (_what, recovery) => {
   const first = recoveryOf(recovery)
 
@@ -2771,7 +2794,8 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
       '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true,' +
       '"restored":{"version":3,"machine":"hasOwnProperty","extra":1},' +
       '"replaced":["__proto__","constructor","constructor"],' +
-      '"takeovers":[{"failed":"__proto__","by":"constructor","role":"snmp","slot":0,"extra":1}]}}',
+      '"takeovers":[{"failed":"__proto__","by":"constructor","role":"snmp","slot":0,"version":3,' +
+      '"when":"today","extra":1}]}}',
   )
 
   expect(state.recovery).toEqual({
@@ -2780,7 +2804,9 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
     shareWithSupport: true,
     restored: { version: 3, machine: 'hasOwnProperty' },
     replaced: ['__proto__', 'constructor', 'constructor'],
-    takeovers: [{ failed: '__proto__', by: 'constructor', role: 'snmp', slot: 0 }],
+    takeovers: [
+      { failed: '__proto__', by: 'constructor', role: 'snmp', slot: 0, version: 3, when: 'today' },
+    ],
   })
 })
 
