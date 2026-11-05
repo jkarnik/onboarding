@@ -1,5 +1,5 @@
 import { defaultSetupName, setupId } from '../logic/setupNames'
-import type { DraftProgress, NetworkAgentState } from '../types'
+import type { DraftProgress, NetworkAgentAccount, NetworkAgentState } from '../types'
 
 // A model whose pipeline has not started. A fresh object each time, so no state shares one.
 const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
@@ -72,4 +72,11 @@ export function initialState(): NetworkAgentState {
       flowRaised: false,
     },
   }
+}
+
+// The account before the customer has done anything: the one fresh setup, which is the one picked,
+// and no profile of theirs yet. setup-1 is taken, so the next setup added is the second.
+export function initialAccount(): NetworkAgentAccount {
+  const setup = initialState()
+  return { setups: [setup], pickedId: setup.id, nextSetupSeq: 2, localProfiles: {} }
 }

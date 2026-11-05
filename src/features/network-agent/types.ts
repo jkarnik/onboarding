@@ -346,3 +346,18 @@ export interface NetworkAgentState {
   history: HistoryState
   fleet: FleetState
 }
+
+// Everything the customer has saved about Network Agent: their setups, and what the setups share.
+// `setups` is never empty and is in the order they were added. `pickedId` is the id of the setup the
+// customer is working in, and it is always one of them. `nextSetupSeq` is the N of the next setup's
+// id, always past every id in use, so a new setup never takes an id that is taken. `localProfiles`
+// holds the profiles the customer has changed in the profile editor, keyed by profile id as
+// ProfilesState.customized is. They belong to the account, so a profile made in one setup can be used
+// in the others, and each setup keeps its own `profiles.customized` empty. Each setup still sets its
+// own intervals (`profiles.polling`).
+export interface NetworkAgentAccount {
+  setups: NetworkAgentState[]
+  pickedId: string
+  nextSetupSeq: number
+  localProfiles: Record<string, CustomizedProfile>
+}

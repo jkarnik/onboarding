@@ -1,6 +1,6 @@
 import { MACHINE_ROLES } from '../logic/roles'
 import { isSetupStepKey, stepIndex } from '../logic/setup'
-import { setupIdNumber } from '../logic/setupNames'
+import { hasText, setupIdNumber } from '../logic/setupNames'
 import type { AgentStatus, NetworkAgentState } from '../types'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
@@ -110,13 +110,13 @@ function dropRoleNamesOfUnsavedMachines(state: NetworkAgentState): NetworkAgentS
 // A setup's id is kept when it reads as `setup-N`, and its name when it is text with something in it
 // besides spaces. Anything else comes out at the default. The name is kept as it was typed, spaces
 // and all, because what is valid has to come back unchanged. This looks at one setup alone: whether
-// another setup has the same id or name is for the account to check.
+// another setup has the same id or name is for the account to check (normalizeAccount.ts).
 function setupIdOr(saved: unknown, fallback: string): string {
   return typeof saved === 'string' && setupIdNumber(saved) !== null ? saved : fallback
 }
 
 function setupNameOr(saved: unknown, fallback: string): string {
-  return typeof saved === 'string' && saved.trim() !== '' ? saved : fallback
+  return hasText(saved) ? saved : fallback
 }
 
 // The normalizer the store runs on a saved object. `initial` is initialState(), so a field that is

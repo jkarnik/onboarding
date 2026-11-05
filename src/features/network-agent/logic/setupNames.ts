@@ -22,6 +22,13 @@ export function setupIdNumber(id: unknown): number | null {
   return match === null ? null : Number(match[1])
 }
 
+// Whether a value is text with something in it besides spaces, which is what a setup's name has to
+// be. It takes `unknown`, because a saved name can be anything. It only checks: the text itself is
+// kept as it was typed, spaces and all.
+export function hasText(v: unknown): v is string {
+  return typeof v === 'string' && v.trim() !== ''
+}
+
 // The name a setup is given until the customer types another: the first is the production one, the
 // second the lab, and the rest are numbered. The dash is an en dash with a space either side.
 export function defaultSetupName(seq: number): string {
