@@ -8,24 +8,25 @@ Spec: `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (revi
 Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 test files /
 3,513 tests, type check and build clean.
 
-## Status (2026-11-05, after the session reload)
+## Status (2026-11-05, afternoon)
 
 | Phase | Plan | State | Where | Notes |
 |---|---|---|---|---|
 | 01 groundwork | 1d8aefc | **done**, phase review "ready" | main (b929253..1d11b58) | |
-| 02 notes | f5c3051 | all tasks done; phase review running | worktree `onboarding-r2-notes` (head 72ff9d8) | merge into main after 03 T5 |
-| 03 navigation | c86d329 | T1–T4 done and merged (a6107a3); T5 running in main; T6 after 02 merges | main | ledger copied to main's `.superpowers/sdd/…-03-navigation/` |
-| 04 steps 2–3 | 11a6fa9 | T1 done; T3 built (5ca17f8), review running; T2, T4–T6 after 02/03 in main | worktree `onboarding-r2-steps23` | |
-| 05 exclude | 20d2909 | plan written | — | after 04 |
-| 06a / 06b | 20d2909 | plans written | — | after 05 |
-| 07a orchestration | 7a2d0fc | T1–T3 done; T4 running | worktree `onboarding-r2-orch` (from 04 T1) | |
-| 07b step 6 screen | a1304ef | plan written | — | after 07a and 06b |
-| 08a, 08c, 09, 11 | — | not written | — | write from the code once their inputs land |
-| 08b discovery after go live | 20d2909 | T1, T1b done and merged (bc7bd82) | main | T2 after 08a, T3 after 05 |
-| 10 Network management | 41aa156 | T1–T3 done; T4 built (91c6a41), review running; app check passed | worktree `onboarding-r2-nm` | then phase review and merge |
+| 02 notes | f5c3051 | merged into main (c92d44b); phase review "with fixes" → Task 6 running | worktree `onboarding-r2-notes` | merge the fixes after their re-review |
+| 03 navigation | c86d329 | T1–T6 built (T6 cdb3071, review next) | main | then the phase end |
+| 04 steps 2–3 | 11a6fa9 | T1, T3 merged (c64f344); T2 running | worktree `onboarding-r2-steps23` | T4–T6 follow |
+| 05 exclude | 20d2909 | T1 running | worktree `onboarding-r2-ex` | |
+| 06a / 06b | 20d2909 | plans written | — | 06a after 05 T1 |
+| 07a orchestration | 7a2d0fc | T1–T5 built (T5 review running); T6 running | worktree `onboarding-r2-orch` | |
+| 07b step 6 screen | a1304ef | T1 running | worktree `onboarding-r2-golive` | T3; T2 after 07a T5; T4 after 07a T6 |
+| 08a running fleet | (writing) | plan being written | — | after 07a |
+| 08b discovery after go live | 20d2909 | T1, T1b merged (bc7bd82) | main | T2 after 08a, T3 after 05 T1 |
+| 08c, 09, 11 | — | not written | — | |
+| 10 Network management | 41aa156 | T1–T4 done; phase review "with fixes" → Task 5 running | worktree `onboarding-r2-nm` | then merge into main |
 
-Main branch `network-agent-deployment` at 19db879 (+ 03 T5 uncommitted work): last full run 157
-files / 3,815 tests, tsc clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`.
+Main branch `network-agent-deployment` at cdb3071: last full run 165 files / 3,967 tests, build
+clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`.
 
 ## How to resume
 
@@ -62,6 +63,8 @@ Lanes, each a git worktree with its own SDD ledger under `.superpowers/sdd/<plan
 | `onboarding-r2-steps23` | `network-agent-r2-steps23` | 04 T1, T3 (logic and data) | main; 04 T2, T4–T6 after 02 and 03 |
 | `onboarding-r2-disc` | `network-agent-r2-disc` | 08b T1, T1b — **merged into main at bc7bd82** | T2 (after 08a) and T3 (after 05) run in main |
 | `onboarding-r2-orch` | `network-agent-r2-orch` (from c12a68c = 04 T1) | 07a T1–T6 | main, after 04 |
+| `onboarding-r2-ex` | `network-agent-r2-ex` (from c92d44b) | 05 T1–T5 | main |
+| `onboarding-r2-golive` | `network-agent-r2-golive` (from 8bd1b01 = 07a T1–T4) | 07b T1, T3 now; T2 after 07a T5; T4 after 07a T6 + main | main |
 Notes T3 was split into 3a/3b/3c after an API timeout (ledger ruling). Plans written ahead and not
 yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/06b and 08c keeps
 only the summary and Integrations. Next lane to open: 07a (orchestration) in a worktree branched
@@ -94,7 +97,20 @@ from `network-agent-r2-steps23` once 04 T1 is reviewed. Implementers read `/tmp/
   narrow layout the card goes under its element, inside the cell); pin a table's note on its
   caption, heading or the line above it; don't re-sort noted blocks in place; unmount hidden noted
   blocks.
+  From the 02 phase review: notes in a page's header (e.g. the setup picker) go inside the page's
+  `NotesLayout` — wrap the title row too — or they're numbered 1 again and their card drops into
+  the header; don't wrap a flex or grid child whose size depends on being the item (wrap the row,
+  or note the control `inline`); a control at a block's top right is better noted `inline` (the
+  corner pin covers that corner); pass the note constants, not objects built in render; tests that
+  check note numbers render inside a `NotesLayout`; tests not about notes scope their queries or
+  call `setNotesOn(false)` (notes are on by default and their text can match). Cards are found by
+  label (`Note N: Title`), pins by `role="img"` name `Note N`.
 
 **2026-11-05, session reloaded mid-run.** Five agents were cut off: 03 T5 (main, partial work kept),
 07a T4 (orch, partial work kept), and three read-only reviews (04 T3, the 02 phase review, 10 T4).
 All five were resumed by id with SendMessage.
+
+**2026-11-05 ~13:40.** Merged into main: 03 T1–T4 (a6107a3), 04 T1/T3 (c64f344), 02 notes (c92d44b).
+Main: 165 files / 3,952 tests, tsc clean. Lanes now: main (03 T6), steps23 (04 T2…, main merged in
+at 0cc9f5f), ex (new worktree `onboarding-r2-ex`, branch `network-agent-r2-ex`, from c92d44b: 05
+T1…), orch (07a T5, then T6), nm (phase review, then merge). The 02 phase review is still running.

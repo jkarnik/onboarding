@@ -394,13 +394,13 @@ function reloaded(s: NetworkAgentState): NetworkAgentState {
 }
 
 // A saved live edit leaves the discovery done with every tick its new snapshot needs, which is what
-// loading a done discovery makes of it, so a reload gives the same state back.
+// loading a done discovery makes of it, so a reload gives the same state back. The extra flow listener
+// turned on is not among the edits: a load keeps it off, so it could not come back as it was.
 test.each<[string, (s: NetworkAgentState) => NetworkAgentState]>([
   ['a range added', (s) => withRange(s, '10.20.0.0/16')],
   ['a range taken out', (s) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16')],
   ['an entry put on the never-scan list', (s) => setNeverScanText(s, '10.64.60.0/24')],
   ['flow turned off', (s) => setFlow(s, false)],
-  ['the extra flow listener turned on', (s) => setExtraFlowListener(s, true)],
   [
     'a credential changed in place',
     (s) => replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'changed' }),

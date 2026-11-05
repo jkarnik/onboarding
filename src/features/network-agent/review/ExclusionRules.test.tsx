@@ -1,8 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
-import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -356,4 +356,52 @@ test("lists the sample's three rules, each with what it removes", () => {
     'Range 10.10.30.0/24 · removes 64 devices',
   ])
   expect(getState().review.nextRuleSeq).toBe(4)
+})
+
+// Until discovery is done there is nothing to count, and the devices found so far would only give a
+// number that grows while the scan runs. So a rule says that it applies as devices are found, and so
+// does the add row for a rule that could be added, in place of "Removes 0 devices". When discovery is
+// done the lines turn to counts.
+const APPLIES = 'Applies as devices are found'
+const ruleLines = () =>
+  within(screen.getByRole('list')).getAllByRole('listitem')
+    .map((item) => item.querySelector('span')?.textContent)
+
+test('until discovery is done a rule applies as devices are found, and then it counts', async () => {
+  const user = userEvent.setup()
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  render(<ExclusionRules />)
+
+  expect(ruleLines()).toEqual([
+    `Hostname contains printer · ${APPLIES}`,
+    `MAC vendor Axis Communications · ${APPLIES}`,
+    `Range 10.10.30.0/24 · ${APPLIES}`,
+  ])
+
+  // A rule that could be added says the same, and is added the same.
+  await enter(user, screen.getByLabelText('Range'), RANGE)
+  expect(screen.getByText(APPLIES)).toHaveAttribute('aria-live', 'polite')
+  expect(screen.queryByText(/^Removes /)).not.toBeInTheDocument()
+  await user.click(addButton())
+  expect(ruleLines()).toHaveLength(4)
+  expect(ruleLines()[3]).toBe(`Range ${RANGE} · ${APPLIES}`)
+
+  // A scan under way is not done: some devices are found, and the lines still do not count them.
+  act(() => { updateState(startDiscovery) })
+  act(() => { for (let i = 0; i < 30; i++) updateState(advanceDiscovery) })
+  expect(getState().discovery.status).toBe('running')
+  expect(foundDevices(getState()).length).toBeGreaterThan(0)
+  expect(ruleLines()).toHaveLength(4)
+  expect(ruleLines().every((line) => line?.endsWith(`· ${APPLIES}`))).toBe(true)
+
+  act(() => { updateState(skipDiscovery) })
+  expect(ruleLines().slice(0, 3)).toEqual([
+    'Hostname contains printer · removes 38 devices',
+    'MAC vendor Axis Communications · removes 242 devices',
+    'Range 10.10.30.0/24 · removes 64 devices',
+  ])
+  expect(ruleLines()[3]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices$/)
+  expect(screen.queryByText(APPLIES)).not.toBeInTheDocument()
 })

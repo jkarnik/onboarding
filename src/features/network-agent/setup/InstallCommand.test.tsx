@@ -5,6 +5,7 @@ import { updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import { InstallCommand } from './InstallCommand'
 
 beforeEach(() => localStorage.clear())
@@ -39,6 +40,25 @@ test('a press of Copy is told to the page that asked to hear of it', async () =>
   await user.click(screen.getByRole('button', { name: 'Copy' }))
 
   expect(onCopy).toHaveBeenCalledTimes(1)
+})
+
+// Step 1 pins its note on the Copy button: the pin comes right after the button. With no notes layout
+// around it the pin is number 1, and the card follows under the button.
+test('a note that is given is pinned to the Copy button', () => {
+  render(<InstallCommand note={SETUP_NOTES.installCopy} />)
+
+  const copy = screen.getByRole('button', { name: 'Copy' })
+  expect(copy.nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 1' }))
+  expect(screen.getByLabelText('Note 1: Copy')).toBeInTheDocument()
+})
+
+// Step 3's callout and the setup summary show the same command and ask for no note.
+test('with no note given nothing is pinned', () => {
+  render(<InstallCommand />)
+
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: /^Note \d+$/ })).not.toBeInTheDocument()
+  expect(screen.queryAllByLabelText(/^Note \d+: /)).toHaveLength(0)
 })
 
 test('sets the command in a box that scrolls sideways on a narrow screen', () => {
