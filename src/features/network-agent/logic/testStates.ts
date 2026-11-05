@@ -113,27 +113,30 @@ export function joined(live: NetworkAgentState, machines: number): NetworkAgentS
   return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
 }
 
-// The live demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and the
-// baseline monitoring started with hold the same listener answers and the same expected volumes, as
-// if step 2 had said so before monitoring started. Outside step 2 the listeners run as the snapshot
-// has them (listenersInForce) and the plan is sized by the volumes it has (expectedVolumes), so a
-// draft of step 2 alone would change nothing there.
+// The demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and, once
+// monitoring has started, the baseline it started with hold the same listener answers and the same
+// expected volumes, as if step 2 had said so before monitoring started. Outside step 2 the listeners
+// run as the snapshot has them (listenersInForce) and the plan is sized by the volumes it has
+// (expectedVolumes), so a draft of step 2 alone would change nothing there. The demo's first discovery
+// is done, and monitoring may or may not have started: the baseline is only kept once it has. It also
+// saves what step 2's button would refuse, a Yes with no volume that can be read, which only a save
+// from before volumes were asked for leaves in force.
 export function savedAs(
-  live: NetworkAgentState,
+  demo: NetworkAgentState,
   monitor: Partial<MonitorState>,
 ): NetworkAgentState {
-  const step2 = { ...live.monitor, ...monitor }
-  const { snapshot } = live.discovery
-  if (snapshot === null) throw new Error('a live demo has a snapshot')
+  const step2 = { ...demo.monitor, ...monitor }
+  const { snapshot } = demo.discovery
+  if (snapshot === null) throw new Error('a demo with a discovery done has a snapshot')
   const { flow, syslog, flowRate, syslogRate } = step2
   const kept = {
     ...snapshot, flow, syslog, flowRate, syslogRate, extraFlowListener: extraFlowListenerOn(step2),
   }
   return {
-    ...live,
+    ...demo,
     monitor: step2,
-    discovery: { ...live.discovery, snapshot: kept },
-    golive: { ...live.golive, baseline: kept },
+    discovery: { ...demo.discovery, snapshot: kept },
+    golive: demo.golive.started ? { ...demo.golive, baseline: kept } : demo.golive,
   }
 }
 

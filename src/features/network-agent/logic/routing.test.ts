@@ -1,11 +1,12 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { Machine, NetworkAgentState } from '../types'
 import { canStartRoles, machineShare, startRoles } from './containers'
+import { applyLiveMonitor } from './discovery'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog } from './monitor'
 import { settleRoles } from './roles'
 import { addresses, routing } from './routing'
-import { discovered, sampleReady } from './testStates'
+import { discovered, sampleReady, savedAs } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -14,7 +15,9 @@ beforeEach(() => localStorage.clear())
 // the state. The tests run on the presenter's sample with discovery done, whose plan asks for 23
 // machines: 12 SNMP polling, 8 flow (-13 holds 10.20.0.21 UDP 9995), 2 syslog (-21 holds
 // 10.20.0.22 UDP 514) and 1 failover. Machines join in order, as in the Demo, each given its role
-// as it joins.
+// as it joins. With discovery done an answer of step 2 counts once step 2 is saved, so a test that
+// changes one saves it as step 2's button does (applyLiveMonitor), or with savedAs for the one answer
+// the button refuses: a Yes with no number.
 
 const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 
@@ -89,7 +92,7 @@ test('the start and the addresses agree on who holds one', () => {
   for (const kind of ['flow', 'syslog'] as const) {
     const roles = { snmp: [], flow: [], syslog: [], failover: [], [kind]: [nameOf(1), nameOf(2)] }
     const holder = { ...base, fleet: { ...base.fleet, roles } }
-    const off = kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false)
+    const off = applyLiveMonitor(kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false))
     const cases: Array<[what: string, s: NetworkAgentState, starts: boolean]> = [
       ['connected', holder, true],
       ['the holder down', withStatus(holder, 1, 'offline'), false],
@@ -133,8 +136,8 @@ test('two syslog machines are drawn one by one', () => {
 
 test('more than three machines make a group, and three do not', () => {
   // 5,100 records a second is three machines' worth at 1,700, and one more record makes four.
-  const three = routing(setFlowRate(joined(13), '5,100'), 'flow')
-  const four = routing(setFlowRate(joined(13), '5,101'), 'flow')
+  const three = routing(applyLiveMonitor(setFlowRate(joined(13), '5,100')), 'flow')
+  const four = routing(applyLiveMonitor(setFlowRate(joined(13), '5,101')), 'flow')
 
   expect(three?.group).toBeNull()
   expect(three?.machines).toHaveLength(3)
@@ -160,7 +163,7 @@ test('the next machine is dashed with the volume it joins at', () => {
 })
 
 test('a kind that is off has no address and no diagram', () => {
-  const noFlow = setFlow(joined(23), false)
+  const noFlow = applyLiveMonitor(setFlow(joined(23), false))
   expect(addresses(noFlow).flow).toBeNull()
   expect(routing(noFlow, 'flow')).toBeNull()
   // Syslog is as it was.
@@ -168,7 +171,7 @@ test('a kind that is off has no address and no diagram', () => {
   expect(routing(noFlow, 'syslog')).toEqual(routing(joined(23), 'syslog'))
 
   // Both off: neither has one, though the roles still list the machines until they are settled.
-  const none = setSyslog(noFlow, false)
+  const none = applyLiveMonitor(setSyslog(noFlow, false))
   expect(none.fleet.roles.flow).toHaveLength(8)
   expect(addresses(none)).toEqual({ flow: null, syslog: null })
   expect(routing(none, 'flow')).toBeNull()
@@ -228,8 +231,9 @@ test('a group has a box for each machine that has joined, and none for those to 
 })
 
 test('a Yes whose volume cannot be read says so and still has its address', () => {
-  // One machine holds the address, but there is no number to split among machines.
-  const unread = setFlowRate(joined(13), '')
+  // One machine holds the address, but there is no number to split among machines. Step 2 does not
+  // save such a Yes, so it is put in force as a save from before volumes were asked for left it.
+  const unread = savedAs(joined(13), { flowRate: '' })
 
   expect(routing(unread, 'flow')).toEqual({
     total: 'volume not entered',
@@ -284,7 +288,7 @@ test('an answer of step 2 that is not saved yet moves nothing once live', () => 
 test('a volume far past any fleet does not list its machines', () => {
   // 17 million records a second plans 10,000 machines. The group line says so, and the machines
   // are only the 8 that have joined, so a mistyped volume can't make the list as long as the plan.
-  const huge = routing(setFlowRate(joined(20), '17,000,000'), 'flow')
+  const huge = routing(applyLiveMonitor(setFlowRate(joined(20), '17,000,000')), 'flow')
 
   expect(huge?.total).toBe('17,000,000 records a second')
   expect(huge?.group).toBe('10,000 machines · ~1,700 records a second each')

@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../types'
 import { setPolling } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { setFlow } from './monitor'
 import { MACHINE_ROLES, isMachineRole, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
@@ -244,14 +244,15 @@ test('roleOf gives the role and slot of a machine, or null when it has none', ()
 
 test('turning flow off releases its machines to failover, and on takes them back', () => {
   // The flow machines wait behind -23 as failover machines, so nothing holds the flow address. With
-  // flow on again they go back to their slots, in the order they had.
-  const off = settleRoles(setFlow(acme(), false))
+  // flow on again they go back to their slots, in the order they had. Discovery is done, so each
+  // answer counts once step 2 is saved (applyLiveMonitor).
+  const off = settleRoles(applyLiveMonitor(setFlow(acme(), false)))
 
   expect(roleNeeds(off).flow).toBe(0)
   expect(off.fleet.roles).toEqual({
     ...ACME_ROLES, flow: [], failover: [nameOf(23), ...named(13, 20)],
   })
-  expect(settleRoles(setFlow(off, true)).fleet.roles).toEqual(ACME_ROLES)
+  expect(settleRoles(applyLiveMonitor(setFlow(off, true))).fleet.roles).toEqual(ACME_ROLES)
 })
 
 test('a machine nothing needs waits as failover, and fills a gap when one opens', () => {

@@ -9,12 +9,14 @@ import {
   FLOW_PER_MACHINE, MACHINE_SIZE, PER_CORE, RAISED_FLOW, SYSLOG_PER_MACHINE, provisionHeader,
   provisionRows, roleLoads, roleNeeds, sizingText, snmpPerMachine, totalNeeded,
 } from './sizing'
-import { discovered, idsOf, liveOver, sampleReady } from './testStates'
+import { discovered, idsOf, liveOver, sampleReady, savedAs } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
 // need, from New Relic's figures per CPU core filled to about 85%, and the words the screen uses
 // for it. The tests run on the presenter's sample with discovery done: 9,870 devices in 12 blocks
-// of ranges, 12,000 flow records and 3,000 syslog messages a second expected.
+// of ranges, 12,000 flow records and 3,000 syslog messages a second expected. With discovery done an
+// answer of step 2 counts once step 2 is saved, so a test that changes one saves it as step 2's button
+// does (applyLiveMonitor), or with savedAs for the one answer the button refuses: a Yes with no number.
 
 beforeEach(() => localStorage.clear())
 
@@ -24,9 +26,10 @@ const raised = (s: NetworkAgentState): NetworkAgentState => ({
   fleet: { ...s.fleet, flowRaised: true },
 })
 
-// The sample with other volumes expected, as typed in step 2.
+// The sample with other volumes expected, as typed in step 2 and saved. They are numbers: step 2 does
+// not save a Yes without one, so the tests that need that use savedAs.
 const expecting = (flow: string, syslog: string): NetworkAgentState =>
-  setSyslogRate(setFlowRate(discovered(), flow), syslog)
+  applyLiveMonitor(setSyslogRate(setFlowRate(discovered(), flow), syslog))
 
 // A demo that scanned only `range`, with discovery run to the end.
 const scanned = (range: string): NetworkAgentState =>
@@ -57,9 +60,9 @@ test('a machine takes 875 SNMP devices, 1,700 flow records or 1,700 syslog messa
 test('the loads are the devices monitored and the volumes as entered', () => {
   expect(roleLoads(discovered())).toEqual({ snmp: 9870, flow: 12000, syslog: 3000 })
   // A kind answered No has no load, whatever its box still holds.
-  const noFlow = roleLoads(setFlow(discovered(), false))
+  const noFlow = roleLoads(applyLiveMonitor(setFlow(discovered(), false)))
   expect(noFlow).toEqual({ snmp: 9870, flow: null, syslog: 3000 })
-  const noSyslog = roleLoads(setSyslog(discovered(), false))
+  const noSyslog = roleLoads(applyLiveMonitor(setSyslog(discovered(), false)))
   expect(noSyslog).toEqual({ snmp: 9870, flow: 12000, syslog: null })
 })
 
@@ -103,13 +106,13 @@ const rolesOf = (s: NetworkAgentState): string[] => provisionRows(s).map(({ role
 test('a role that is off is left out', () => {
   // Syslog answered No: no Syslog row and no syslog machines, and the failover machine is still
   // needed because the rest need machines.
-  const noSyslog = setSyslog(discovered(), false)
+  const noSyslog = applyLiveMonitor(setSyslog(discovered(), false))
   expect(roleNeeds(noSyslog)).toEqual({ snmp: 12, flow: 8, syslog: 0, failover: 1 })
   expect(totalNeeded(noSyslog)).toBe(21)
   expect(rolesOf(noSyslog)).toEqual(['snmp', 'flow', 'failover'])
   expect(provisionHeader(noSyslog)).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
   // With flow off as well only SNMP polling and failover are left.
-  const neither = setFlow(noSyslog, false)
+  const neither = applyLiveMonitor(setFlow(noSyslog, false))
   expect(roleNeeds(neither)).toEqual({ snmp: 12, flow: 0, syslog: 0, failover: 1 })
   expect(rolesOf(neither)).toEqual(['snmp', 'failover'])
 })
@@ -117,7 +120,7 @@ test('a role that is off is left out', () => {
 test('a No leaves its kind out whatever its volume box holds', () => {
   // The box keeps what was typed when the answer goes back to No, and an empty one is not "volume
   // not entered": that is for a Yes.
-  const off = setFlow(setFlowRate(discovered(), ''), false)
+  const off = applyLiveMonitor(setFlow(setFlowRate(discovered(), ''), false))
   expect(roleNeeds(off).flow).toBe(0)
   expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
 })
@@ -126,8 +129,9 @@ test.each(['', '0', '12.5', '1e4', 'plenty'])(
   'flow on with the volume %j needs one machine, which holds the address',
   (text) => {
     // The answer is Yes but there is no number to size by: the box is empty, or the save is from
-    // before volumes were asked for. The address still needs a machine.
-    const unread = setFlowRate(discovered(), text)
+    // before volumes were asked for. The address still needs a machine. Step 2 does not save such a
+    // Yes, so it is put in force as that older save left it.
+    const unread = savedAs(discovered(), { flowRate: text })
     expect(roleLoads(unread).flow).toBeNull()
     expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 1, syslog: 2, failover: 1 })
     expect(provisionRows(unread)[1]).toEqual({
@@ -138,7 +142,7 @@ test.each(['', '0', '12.5', '1e4', 'plenty'])(
 )
 
 test('syslog on with no volume entered needs one machine too', () => {
-  const unread = setSyslogRate(discovered(), '')
+  const unread = savedAs(discovered(), { syslogRate: '' })
   expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 8, syslog: 1, failover: 1 })
   expect(provisionRows(unread)[2]).toEqual({
     role: 'syslog', label: 'Syslog', load: 'volume not entered', takes: '~1,700',
@@ -162,11 +166,11 @@ test('raising flow volume only raises', () => {
   // turn it on. A Yes with no readable volume is raised to 15,000 like any other.
   expect(roleLoads(raised(expecting('20,000', '3,000'))).flow).toBe(20000)
   expect(roleNeeds(raised(expecting('20,000', '3,000'))).flow).toBe(12)
-  const off = raised(setFlow(discovered(), false))
+  const off = raised(applyLiveMonitor(setFlow(discovered(), false)))
   expect(roleLoads(off).flow).toBeNull()
   expect(roleNeeds(off).flow).toBe(0)
   expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
-  expect(roleLoads(raised(expecting('', '3,000'))).flow).toBe(15000)
+  expect(roleLoads(raised(savedAs(discovered(), { flowRate: '' }))).flow).toBe(15000)
 })
 
 // A machine is full at its figure and one more record or message a second asks for another. The
@@ -248,7 +252,7 @@ test('failover is needed only while another role needs a machine', () => {
   expect(roleNeeds(none)).toEqual({ snmp: 0, flow: 8, syslog: 2, failover: 1 })
   expect(sizingText(none)).toHaveLength(4)
   // With both of those off as well nothing is needed, not even the machine that stands in.
-  const idle = setSyslog(setFlow(none, false), false)
+  const idle = applyLiveMonitor(setSyslog(setFlow(none, false), false))
   expect(roleNeeds(idle)).toEqual({ snmp: 0, flow: 0, syslog: 0, failover: 0 })
   expect(totalNeeded(idle)).toBe(0)
   expect(provisionHeader(idle)).toBe('Provision 0 machines · 1 vCPU / 1 GB each')

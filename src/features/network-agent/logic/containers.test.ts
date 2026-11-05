@@ -7,12 +7,12 @@ import {
   containerStatus, fitsNow, machineShare, startRoles, startRolesLabel,
 } from './containers'
 import { setPolling } from './devices'
-import { foundDevices, startDiscovery } from './discovery'
+import { applyLiveMonitor, foundDevices, startDiscovery } from './discovery'
 import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
-import { setFlow, setFlowRate, setSyslog, setTargetsText } from './monitor'
+import { setFlow, setSyslog, setTargetsText } from './monitor'
 import { roleOf, settleRoles } from './roles'
-import { discovered, idsOf, sampleReady, withoutRoles } from './testStates'
+import { discovered, idsOf, sampleReady, savedAs, withoutRoles } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -21,6 +21,9 @@ beforeEach(() => localStorage.clear())
 // joins later starts on its own. The tests run on the presenter's sample with discovery done, whose
 // plan asks for 23 machines: 12 SNMP polling (-01 takes 10.10.0.0/21, 710 devices), 8 flow, 2
 // syslog and 1 failover. Machines join in order, as in the Demo, each given its role as it joins.
+// With discovery done an answer of step 2 counts once step 2 is saved, so a test that changes one
+// saves it as step 2's button does (applyLiveMonitor), or with savedAs for the one answer the button
+// refuses: a Yes with no number.
 
 const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 
@@ -212,7 +215,7 @@ test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', 
   // Another machine of the kind is not: the address is on the first.
   expect(canStartRoles(withStatus(holder, 1, 'offline'))).toBe(false)
   // And a kind that is turned off has no address, so its machines are no reason to start.
-  const off = kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false)
+  const off = applyLiveMonitor(kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false))
   expect(canStartRoles(off)).toBe(false)
 })
 
@@ -227,7 +230,7 @@ test('the address holder is the first machine of a kind that is on', () => {
   // Syslog's address is on -21, the first syslog machine.
   expect(addressHolder(joined(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
   // A kind that is off has no address, and so no holder, whatever its roles still list.
-  const off = setFlow(joined(13), false)
+  const off = applyLiveMonitor(setFlow(joined(13), false))
   expect(off.fleet.roles.flow).toEqual([nameOf(13)])
   expect(addressHolder(off, 'flow')).toBeNull()
   expect(addressHolder(off, 'syslog')).toEqual({ name: null, connected: false })
@@ -396,8 +399,9 @@ test('a flow or syslog machine takes its share of the load whatever has connecte
 
 test('a flow machine has no share to give while the volume is not entered', () => {
   // A Yes whose number can't be read still needs one machine for the address, but has no load to
-  // split.
-  const cleared = setFlowRate(joined(13), '')
+  // split. Step 2 does not save such a Yes, so it is put in force as a save from before volumes were
+  // asked for left it.
+  const cleared = savedAs(joined(13), { flowRate: '' })
 
   expect(machineShare(cleared, nameOf(13))).toEqual({
     role: 'flow', slot: 0, text: 'volume not entered',
