@@ -75,17 +75,23 @@ export function ruleKey(kind: ExclusionRuleKind, value: string): string {
 
 // What is wrong with a rule about to be added, or null when it can be added. The kind is checked
 // first: the type says what it should be, but a picker can hand over anything, and a value cannot
-// be judged for a kind that does not exist. Then the shape, then a rule already in the list.
+// be judged for a kind that does not exist. Then the shape, then a rule already in the list. A rule
+// about to take the place of another is judged with the id of that rule in `replacing`: the rule it
+// replaces does not count as a rule in the list, as a rule is not the same rule as itself, so a
+// rule can be saved as it is or written another way.
 export function exclusionRuleProblem(
   s: NetworkAgentState,
   kind: ExclusionRuleKind,
   value: string,
+  replacing?: string,
 ): string | null {
   if (!EXCLUSION_RULE_KINDS.includes(kind)) return CHOOSE_A_KIND
   const shape = ruleShapeProblem(kind, value)
   if (shape !== null) return shape
   const key = ruleKey(kind, value)
-  const taken = s.review.rules.some((rule) => ruleKey(rule.kind, rule.value) === key)
+  const taken = s.review.rules.some(
+    (rule) => rule.id !== replacing && ruleKey(rule.kind, rule.value) === key,
+  )
   return taken ? ALREADY_IN_LIST : null
 }
 
@@ -109,6 +115,25 @@ export function removeExclusionRule(s: NetworkAgentState, id: string): NetworkAg
   const { rules } = s.review
   if (!rules.some((rule) => rule.id === id)) return s
   return { ...s, review: { ...s.review, rules: rules.filter((rule) => rule.id !== id) } }
+}
+
+// "Save" on a rule being edited: the rule with this id becomes this kind and value, less the spaces
+// around it, and keeps its id and its place in the list, so the rules before and after it keep
+// theirs. What the rules remove is worked out again from the new list. The very state comes back
+// for an id that no rule has, for a rule with a problem, and for a rule that would not change.
+export function replaceExclusionRule(
+  s: NetworkAgentState,
+  id: string,
+  kind: ExclusionRuleKind,
+  value: string,
+): NetworkAgentState {
+  const { rules } = s.review
+  const index = rules.findIndex((rule) => rule.id === id)
+  if (index < 0 || exclusionRuleProblem(s, kind, value, id) !== null) return s
+  const edited: ExclusionRule = { id, kind, value: value.trim() }
+  if (rules[index].kind === edited.kind && rules[index].value === edited.value) return s
+  const next = rules.map((rule, i) => (i === index ? edited : rule))
+  return { ...s, review: { ...s.review, rules: next } }
 }
 
 // What each kind of rule is called, which is also the words a rule's label starts with. The screen

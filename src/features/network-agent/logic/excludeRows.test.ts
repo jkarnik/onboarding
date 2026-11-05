@@ -21,6 +21,13 @@ const sampleReady = (): NetworkAgentState =>
 // excluded by the sample's three rules.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
+// The same demo 30 ticks into discovery: the offices and data centers are found, not the stores.
+function midway(): NetworkAgentState {
+  let s = startDiscovery(sampleReady())
+  for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
+  return s
+}
+
 // A device each of the sample's rules excludes: the first of the 38 printers, of the 242 Axis
 // cameras and of the lab's 64 devices. The first device found is one nothing excludes.
 const ROUTER = 'dev-1'
@@ -67,9 +74,8 @@ test('lists only the devices found so far, none before discovery starts', () => 
   expect(excludeRows(before, '', 'all')).toEqual([])
   expect(excludeShowCounts(before)).toEqual({ all: 0, monitored: 0, excluded: 0 })
 
-  // 30 ticks into discovery: the offices and data centers are found, not the stores.
-  let s = startDiscovery(sampleReady())
-  for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
+  // Part of the way in, some devices are found and discovery is not done.
+  const s = midway()
   const found = foundDevices(s)
   expect(found.length).toBeGreaterThan(0)
   expect(found.length).toBeLessThan(10214)
@@ -176,7 +182,8 @@ test('Show keeps monitored or excluded rows', () => {
   // devices excluded by you are three more out, and one printer included is one back.
   const changed = includeDevice(excludeDevices(s, [ROUTER, 'dev-2', 'dev-3']), PRINTER)
   expect(excludeShowCounts(changed)).toEqual({ all: 10214, monitored: 9868, excluded: 346 })
-  for (const state of [s, changed]) {
+  // That holds for a device a rule excludes that you excluded as well, and for a scan under way.
+  for (const state of [s, changed, excludeDevices(s, [PRINTER]), midway()]) {
     const { found, monitored: toMonitor, excluded: out } = excludeCounts(state)
     expect(excludeShowCounts(state)).toEqual({ all: found, monitored: toMonitor, excluded: out })
   }

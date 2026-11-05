@@ -2,6 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
+import { MAC_VENDORS } from '../logic/devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
@@ -13,16 +14,21 @@ beforeEach(() => localStorage.clear())
 
 const RANGE = '10.64.60.0/24'
 
-// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
-// are found. Most of these tests are of the list as a customer builds it, rule by rule, so they start
-// from a list of none: the three rules the sample's fill sets are left out, and so is the counter that
-// moved past their ids. Without them the 8 cameras in the range below are monitored like the rest, and
-// the range holds 240 devices. The sample's own rules have a test at the end.
-function discovered(sampleRules = false) {
+// A demo with the presenter's sample in step 2, before any discovery. Most of these tests are of the
+// list as a customer builds it, rule by rule, so they start from a list of none: the three rules the
+// sample's fill sets are left out, and so is the counter that moved past their ids. Without them the 8
+// cameras in the range below are monitored like the rest, and the range holds 240 devices. The sample's
+// own rules have a test at the end.
+function filled(sampleRules = false) {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
   if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
+}
+
+// The same demo with discovery run to the end, so all 10,214 devices are found.
+function discovered(sampleRules = false) {
+  filled(sampleRules)
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }
@@ -294,7 +300,10 @@ test('every rule can be removed with the Enter key alone', async () => {
   threeRules()
   render(<ExclusionRules />)
 
-  // Tab reaches the first Remove. Each Enter takes its rule away and leaves the focus on the next.
+  // Tab reaches the Edit of the first rule and then its Remove. Each Enter on a Remove takes its rule
+  // away and leaves the focus on the next one.
+  await user.tab()
+  expect(screen.getByRole('button', { name: `Edit ${RANGE_RULE}` })).toHaveFocus()
   await user.tab()
   expect(removeButton(RANGE_RULE)).toHaveFocus()
   await user.keyboard('{Enter}')
@@ -403,5 +412,304 @@ test('until discovery is done a rule applies as devices are found, and then it c
     'Range 10.10.30.0/24 · removes 64 devices',
   ])
   expect(ruleLines()[3]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices$/)
-  expect(screen.queryByText(APPLIES)).not.toBeInTheDocument()
+  // A line is the rule and then what it does, so no line is just the words: look inside each.
+  expect(ruleLines().some((line) => line?.includes(APPLIES))).toBe(false)
+})
+
+// Step 2 shows this card before any discovery, when nothing is found and so no vendor could be
+// counted. The vendors to choose from are then every vendor a discovery can find, by name, with no
+// count, and a rule on one of them applies as devices are found. When discovery is done the list
+// counts the devices found with each vendor.
+const vendorPicker = () => screen.getByLabelText('MAC vendor')
+
+test('before discovery the vendors to choose from are every vendor a discovery can find', async () => {
+  const user = userEvent.setup()
+  filled()
+  render(<ExclusionRules />)
+
+  await user.selectOptions(kindPicker(), 'MAC vendor')
+  const options = optionsOf(vendorPicker())
+  // The line that asks for a choice, then each owner of a MAC address block once, in alphabetical
+  // order and with no count.
+  const vendors = [...new Set(Object.values(MAC_VENDORS))].sort((a, b) => a.localeCompare(b, 'en'))
+  expect(options).toEqual(['Choose a vendor', ...vendors])
+  expect(options).toEqual(expect.arrayContaining(['Axis Communications', 'Polycom']))
+  expect(options.some((option) => option?.includes('('))).toBe(false)
+
+  // Axis Communications can be chosen and added, and the rule says when it applies.
+  await user.selectOptions(vendorPicker(), 'Axis Communications')
+  expect(screen.getByText(APPLIES)).toHaveAttribute('aria-live', 'polite')
+  expect(addButton()).toBeEnabled()
+  await user.click(addButton())
+  expect(ruleLines()).toEqual([`MAC vendor Axis Communications · ${APPLIES}`])
+  expect(getState().review.rules).toEqual([
+    { id: 'rule-1', kind: 'mac-vendor', value: 'Axis Communications' },
+  ])
+})
+
+test('the vendors have no counts until discovery is done, and then they have', async () => {
+  const user = userEvent.setup()
+  filled()
+  render(<ExclusionRules />)
+  await user.selectOptions(kindPicker(), 'MAC vendor')
+
+  // A scan under way has found some of the devices, and a count would only grow.
+  act(() => { updateState(startDiscovery) })
+  act(() => { for (let i = 0; i < 30; i++) updateState(advanceDiscovery) })
+  expect(getState().discovery.status).toBe('running')
+  expect(optionsOf(vendorPicker())).toContain('Polycom')
+  expect(optionsOf(vendorPicker()).some((option) => option?.includes('('))).toBe(false)
+
+  // When it is done only the vendors with a device found are listed, each with how many.
+  act(() => { updateState(skipDiscovery) })
+  const counted = optionsOf(vendorPicker())
+  expect(counted).toContain('Polycom (5,030)')
+  expect(counted).toContain('Axis Communications (242)')
+  expect(counted).toEqual(['Choose a vendor', ...macVendorChoices(getState()).map(
+    ({ vendor, devices }) => `${vendor} (${devices.toLocaleString('en-US')})`,
+  )])
+  expect(counted.some((option) => option?.startsWith('Linkwave'))).toBe(false)
+})
+
+// Editing a rule. Edit turns the line of a rule into the fields of the add row, filled in with the
+// rule, and Save and Cancel. The button and the form are named for the rule they are about, "Edit
+// Range 10.10.30.0/24", like the Remove beside it.
+const SAMPLE_LINES = [
+  'Hostname contains printer · removes 38 devices',
+  'MAC vendor Axis Communications · removes 242 devices',
+  'Range 10.10.30.0/24 · removes 64 devices',
+]
+const SAMPLE_RANGE = 'Range 10.10.30.0/24'
+const editButton = (rule: string) => screen.getByRole('button', { name: `Edit ${rule}` })
+const editForm = (rule: string) => screen.getByRole('form', { name: `Edit ${rule}` })
+const saveButton = (rule: string) => within(editForm(rule)).getByRole('button', { name: 'Save' })
+const cancelButton = (rule: string) => within(editForm(rule)).getByRole('button', { name: 'Cancel' })
+
+test('a rule is edited in place', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The line turns into the fields of the add row, with the rule in them and the focus on its value.
+  await user.click(editButton(SAMPLE_RANGE))
+  const form = editForm(SAMPLE_RANGE)
+  expect(within(form).getByLabelText('Rule type')).toHaveValue('range')
+  const range = within(form).getByLabelText('Range')
+  expect(range).toHaveValue('10.10.30.0/24')
+  expect(range).toHaveFocus()
+  expect(screen.queryByRole('button', { name: `Remove ${SAMPLE_RANGE}` })).not.toBeInTheDocument()
+
+  // Saved, the rule is the third still, as rule-3, with the count of its new range: none of the 10,214
+  // devices is in 10.10.31.0/24, so the 64 of the lab store are monitored again.
+  await enter(user, range, '10.10.31.0/24')
+  await user.click(saveButton(SAMPLE_RANGE))
+  expect(screen.queryByRole('form', { name: /^Edit / })).not.toBeInTheDocument()
+  expect(getState().review.rules).toEqual([
+    { id: 'rule-1', kind: 'hostname', value: 'printer' },
+    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
+    { id: 'rule-3', kind: 'range', value: '10.10.31.0/24' },
+  ])
+  expect(getState().review.nextRuleSeq).toBe(4)
+  expect(ruleLines()).toEqual([
+    ...SAMPLE_LINES.slice(0, 2), 'Range 10.10.31.0/24 · removes 0 devices',
+  ])
+})
+
+test('Save is off while the value has a problem', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The rule as it is has no problem, though it is in the list: it is not the same rule as itself.
+  await user.click(editButton(SAMPLE_RANGE))
+  const range = within(editForm(SAMPLE_RANGE)).getByLabelText('Range')
+  expect(saveButton(SAMPLE_RANGE)).toBeEnabled()
+  expect(within(editForm(SAMPLE_RANGE)).queryByText(/^This rule |^Enter /)).not.toBeInTheDocument()
+
+  // Text that is no range is named as it is for a rule being added, and Save is off.
+  await enter(user, range, 'banana')
+  const problem = within(editForm(SAMPLE_RANGE)).getByText('Enter a range like 10.64.60.0/24')
+  expect(problem).toHaveAttribute('aria-live', 'polite')
+  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+
+  // Enter in the box does nothing either, and the line stays a form with what was typed in it.
+  await user.keyboard('{Enter}')
+  expect(editForm(SAMPLE_RANGE)).toBeInTheDocument()
+  expect(range).toHaveValue('banana')
+  expect(getState().review.rules[2]).toEqual({ id: 'rule-3', kind: 'range', value: '10.10.30.0/24' })
+})
+
+test("Save is off for another rule's value and an empty box, and on for a good value", async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The sample's hostname rule is "printer": that is another rule's value, in any case.
+  await user.click(editButton(SAMPLE_RANGE))
+  const form = editForm(SAMPLE_RANGE)
+  await user.selectOptions(within(form).getByLabelText('Rule type'), 'Hostname contains')
+  await enter(user, within(form).getByLabelText('Hostname contains'), ' PRINTER')
+  expect(within(form).getByText('This rule is already in the list')).toBeInTheDocument()
+  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+
+  // An empty box is not wrong yet, as in the add row: no complaint, and Save is off all the same.
+  await user.clear(within(form).getByLabelText('Hostname contains'))
+  expect(within(form).queryByText(/^This rule |^Enter /)).not.toBeInTheDocument()
+  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+
+  await enter(user, within(form).getByLabelText('Hostname contains'), 'plotter')
+  expect(saveButton(SAMPLE_RANGE)).toBeEnabled()
+})
+
+test('Cancel leaves the rule as it was', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+  const before = getState()
+
+  await user.click(editButton(SAMPLE_RANGE))
+  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('Range'), '10.10.31.0/24')
+  await user.click(cancelButton(SAMPLE_RANGE))
+
+  // The line is a line again, as it was, and nothing was saved: the state is the very one it was.
+  expect(screen.queryByRole('form', { name: /^Edit / })).not.toBeInTheDocument()
+  expect(ruleLines()).toEqual(SAMPLE_LINES)
+  expect(getState()).toBe(before)
+
+  // What was typed is gone: the form opens again on the rule.
+  await user.click(editButton(SAMPLE_RANGE))
+  expect(within(editForm(SAMPLE_RANGE)).getByLabelText('Range')).toHaveValue('10.10.30.0/24')
+})
+
+test('Save on a rule that was not changed closes the form and saves nothing', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+  const before = getState()
+
+  await user.click(editButton(SAMPLE_RANGE))
+  await user.click(saveButton(SAMPLE_RANGE))
+  expect(screen.queryByRole('form', { name: /^Edit / })).not.toBeInTheDocument()
+  expect(getState()).toBe(before)
+  expect(editButton(SAMPLE_RANGE)).toHaveFocus()
+})
+
+test("the focus returns to the rule's Edit button after Save or Cancel", async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+  const printer = 'Hostname contains printer'
+
+  // Cancel: the button of the form is gone, and the focus is on the Edit of the same rule.
+  await user.click(editButton(printer))
+  await user.click(cancelButton(printer))
+  expect(editButton(printer)).toHaveFocus()
+
+  // Save by its button: the Edit is named for the rule as it is now.
+  await user.click(editButton(printer))
+  await enter(user, within(editForm(printer)).getByLabelText('Hostname contains'), 'plotter')
+  await user.click(saveButton(printer))
+  expect(editButton('Hostname contains plotter')).toHaveFocus()
+
+  // Save by Enter in the box, with the keyboard alone: the focus is on the Edit again.
+  await user.click(editButton('Hostname contains plotter'))
+  const form = editForm('Hostname contains plotter')
+  await enter(user, within(form).getByLabelText('Hostname contains'), 'copier')
+  await user.keyboard('{Enter}')
+  expect(getState().review.rules[0].value).toBe('copier')
+  expect(editButton('Hostname contains copier')).toHaveFocus()
+})
+
+test('a vendor rule is edited with the vendors found, and its own vendor is among them', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  // No device of Linkwave Technologies is found by this discovery, so the list of vendors found has
+  // not got it, and a rule on it has still to show it when it is edited.
+  updateState((s) => addExclusionRule(s, 'mac-vendor', 'Linkwave Technologies'))
+  render(<ExclusionRules />)
+  const axis = 'MAC vendor Axis Communications'
+  const linkwave = 'MAC vendor Linkwave Technologies'
+
+  await user.click(editButton(axis))
+  const vendors = within(editForm(axis)).getByLabelText('MAC vendor')
+  expect(vendors).toHaveValue('Axis Communications')
+  expect(optionsOf(vendors)).toContain('Polycom (5,030)')
+  expect(optionsOf(vendors)).not.toContain('Linkwave Technologies')
+  await user.selectOptions(vendors, 'Polycom (5,030)')
+  await user.click(saveButton(axis))
+  expect(ruleLines().slice(0, 3)).toEqual([
+    SAMPLE_LINES[0], 'MAC vendor Polycom · removes 5,030 devices', SAMPLE_LINES[2],
+  ])
+  expect(getState().review.rules[1]).toEqual({ id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' })
+
+  await user.click(editButton(linkwave))
+  expect(within(editForm(linkwave)).getByLabelText('MAC vendor')).toHaveValue('Linkwave Technologies')
+  expect(saveButton(linkwave)).toBeEnabled()
+})
+
+test('a new kind starts with no value in the form, as in the add row', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+
+  await user.click(editButton(SAMPLE_RANGE))
+  const form = editForm(SAMPLE_RANGE)
+  await user.selectOptions(within(form).getByLabelText('Rule type'), 'MAC vendor')
+  expect(within(form).queryByLabelText('Range')).not.toBeInTheDocument()
+  expect(within(form).getByLabelText('MAC vendor')).toHaveValue('')
+  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+
+  // The kind of the rule changes with its value, and the rule keeps its id and its place.
+  await user.selectOptions(within(form).getByLabelText('MAC vendor'), 'Cisco Systems (686)')
+  await user.click(saveButton(SAMPLE_RANGE))
+  expect(getState().review.rules[2]).toEqual({
+    id: 'rule-3', kind: 'mac-vendor', value: 'Cisco Systems',
+  })
+  expect(ruleLines()[2]).toBe('MAC vendor Cisco Systems · removes 686 devices')
+})
+
+test('before discovery an edited rule applies as devices are found, vendors by name', async () => {
+  const user = userEvent.setup()
+  filled(true)
+  render(<ExclusionRules />)
+  const axis = 'MAC vendor Axis Communications'
+
+  await user.click(editButton(axis))
+  const vendors = within(editForm(axis)).getByLabelText('MAC vendor')
+  expect(vendors).toHaveValue('Axis Communications')
+  expect(optionsOf(vendors)).toContain('Polycom')
+  await user.selectOptions(vendors, 'Polycom')
+  await user.click(saveButton(axis))
+
+  expect(getState().review.rules[1]).toEqual({ id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' })
+  expect(ruleLines()[1]).toBe(`MAC vendor Polycom · ${APPLIES}`)
+})
+
+test('one rule is edited at a time, and taking another away leaves the form as it is', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<ExclusionRules />)
+  const printer = 'Hostname contains printer'
+
+  // Editing a second rule puts the first line back as it was, and what was typed in it is not saved.
+  await user.click(editButton(printer))
+  await enter(user, within(editForm(printer)).getByLabelText('Hostname contains'), 'plotter')
+  await user.click(editButton(SAMPLE_RANGE))
+  expect(screen.getAllByRole('form', { name: /^Edit / })).toHaveLength(1)
+  expect(editButton(printer)).toBeInTheDocument()
+  expect(getState().review.rules[0].value).toBe('printer')
+
+  // Taking the first rule away leaves the form of the range, with what was typed in it, and the
+  // focus goes to the Remove beside the rule that went, as it does without a form.
+  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('Range'), '10.10.31.0/24')
+  await user.click(removeButton(printer))
+  expect(removeButton('MAC vendor Axis Communications')).toHaveFocus()
+  expect(within(editForm(SAMPLE_RANGE)).getByLabelText('Range')).toHaveValue('10.10.31.0/24')
+
+  // Saved, the rule is changed where it is now, the second of two.
+  await user.click(saveButton(SAMPLE_RANGE))
+  expect(getState().review.rules).toEqual([
+    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
+    { id: 'rule-3', kind: 'range', value: '10.10.31.0/24' },
+  ])
 })
