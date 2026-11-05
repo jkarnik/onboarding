@@ -61,7 +61,10 @@ setup picker note), §6 step 1 (the setup name).
   never replaced by a generated one.
 - **Machine names:** `machineName(s, n)` and `namePrefix(s)` move from `logic/joining.ts` to
   `logic/setupNames.ts` (setup-1 → `nyc`, setup-2 → `lab`, setup-N → `sN`, as 07a has them);
-  `logic/install.ts` names a setup's first machine `machineName(s, 1)`.
+  `logic/install.ts` names a setup's first machine `machineName(s, 1)`. Each setup has its own join
+  token (setup-1 keeps the sample's; another setup's token is the sample's with the setup's number
+  in place of its last digits), shown in its install command, so a machine joins the setup whose
+  token it ran.
 - **Picker:** with two or more setups, each Network Agent page's title row (Overview, Profiles, and
   the Devices/Flow page) has a `Select` labelled "Setup" listing the setups by name, the picked one
   selected, and an "Add a setup" button. Choosing a setup picks it and stays on the page. Add a setup
@@ -129,14 +132,15 @@ setup picker note), §6 step 1 (the setup name).
 - [ ] **Step 2–5:** run the data tests → FAIL; implement; `npm test` → PASS; commit
   `fix(network-agent): saved setup names keep what was typed`.
 
-### Task 3: Machine names per setup
+### Task 3: Machine names and join tokens per setup
 
 **Files:**
 - Modify: `src/features/network-agent/logic/setupNames.ts`, `logic/joining.ts`, `logic/install.ts`
   (+ their tests)
 
 - [ ] **Step 1: Write the failing tests:** `the Lab's first machine is lab-netagent-01` (install's
-  machine card and the first joined name); `the first setup keeps nyc-netagent-01`.
+  machine card and the first joined name); `the first setup keeps nyc-netagent-01`; `each setup's
+  install command carries its own token`.
 - [ ] **Step 2–5:** run the logic tests → FAIL; move `machineName` / `namePrefix`, use them in
   install.ts; `npm test` → PASS; commit `feat(network-agent): each setup names its own machines`.
 
