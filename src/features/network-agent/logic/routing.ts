@@ -15,11 +15,6 @@ import { countOf } from './targets'
 // Nothing here is saved: it all comes from the roles, the machines and the plan each time. Every
 // function here is pure.
 
-// The two kinds of data that have an address and machines of their own are named in sizing.ts
-// (DataKind). The type is exported from here too only because golive/RoutingDiagram.tsx still takes
-// it from this file: once that screen imports it from sizing.ts, this line can go.
-export type { DataKind } from './sizing'
-
 // What sets the two kinds apart: the last number of the address and the port devices send to, and
 // how many records or messages a second one machine takes.
 const KINDS: Record<DataKind, { host: number; port: number; perMachine: number }> = {

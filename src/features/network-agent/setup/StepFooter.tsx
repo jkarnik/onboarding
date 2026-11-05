@@ -17,6 +17,16 @@ const ONWARD: CSSProperties = {
   marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
 }
 
+// The two rows when Continue carries a note, as step 6's start does. With the notes on and the cards
+// under their elements (a narrow page), the card is in the box of the note, with the button. Its words
+// would make Continue's side as wide as the row, so that the side went under Back, and as tall as the
+// card, so that a row that centres put Back and the reason level with the middle of the card. So the
+// row keeps Back and the side on one line, the side narrowing to the room beside Back (the reason then
+// goes under the button, on the left), and both rows line up on the button's line, its baseline. With
+// room to spare the side is pushed to the right as it always is.
+const FOOTER_NOTED: CSSProperties = { ...FOOTER, flexWrap: 'nowrap', alignItems: 'baseline' }
+const ONWARD_NOTED: CSSProperties = { ...ONWARD, alignItems: 'baseline' }
+
 // The reason or the note beside Continue, in the same quiet words as the line beside Start discovery
 // in step 2.
 const MESSAGE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
@@ -62,6 +72,7 @@ export function StepFooter({
   const backLabel = useContext(BackLabelContext)
   const message = reason || note
   const off = Boolean(reason)
+  const noted = Boolean(onContinue && continueNote)
   const button = (
     <Button
       disabled={off && !holdFocus}
@@ -74,10 +85,10 @@ export function StepFooter({
   )
 
   return (
-    <div style={FOOTER}>
+    <div style={noted ? FOOTER_NOTED : FOOTER}>
       <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
       {(onContinue || extra) && (
-        <div style={ONWARD}>
+        <div style={noted ? ONWARD_NOTED : ONWARD}>
           {onContinue && (
             <>
               {continueNote ? <Noted note={continueNote} inline>{button}</Noted> : button}

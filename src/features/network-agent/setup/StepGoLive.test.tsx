@@ -358,10 +358,11 @@ test('machines joining turn their cards Connected in order, and the start grows 
   expect(within(cardOf('nyc-netagent-02')).getByText(/devices$/)).toBeInTheDocument()
 
   // -13 is the first flow machine, so it holds the flow address: the card says so, and the diagram
-  // shows the address with its Copy and the tip. Syslog has no machine yet.
+  // shows the address with its Copy and the tip. Until the next flow machine joins it takes all
+  // 12,000 records a second. Syslog has no machine yet.
   tick(11)
   expect(screen.getByRole('heading', { level: 3, name: connectedCount(13) })).toBeInTheDocument()
-  expect(within(cardOf('nyc-netagent-13')).getByText('1,500 records a second')).toBeInTheDocument()
+  expect(within(cardOf('nyc-netagent-13')).getByText('12,000 records a second')).toBeInTheDocument()
   expect(within(cardOf('nyc-netagent-13')).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
   expect(within(diagram('flow')).getByRole('button', { name: COPY_FLOW })).toBeInTheDocument()
   expect(within(diagram('flow')).getByText(TIP)).toBeInTheDocument()

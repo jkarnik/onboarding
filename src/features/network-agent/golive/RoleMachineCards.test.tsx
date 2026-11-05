@@ -157,15 +157,20 @@ test('the machine that holds an address shows it once it connects', () => {
 
   expect(cards('Flow · 1 of 8')[0]).toBe(holder)
   expect(within(holder).getByText(nameOf(13))).toBeInTheDocument()
-  expect(within(holder).getByText('1,500 records a second')).toBeInTheDocument()
+  // -13 is the only flow machine in, so for now it takes all 12,000 records a second.
+  expect(within(holder).getByText('12,000 records a second')).toBeInTheDocument()
   expect(within(holder).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
 
-  // The flow machine after it holds no address.
+  // The flow machine after it holds no address. The two share the load, so -13's share falls on
+  // its card as the role fills.
   act(() => updateState(joinMachine))
   expect(cards('Flow · 2 of 8')[1]).toBe(other)
   expect(within(other).getByText(nameOf(14))).toBeInTheDocument()
   expect(within(other).queryByText(/^holds /)).not.toBeInTheDocument()
   expect(screen.getAllByText(/^holds /)).toHaveLength(1)
+  for (const card of [holder, other]) {
+    expect(within(card).getByText('6,000 records a second')).toBeInTheDocument()
+  }
 })
 
 // The containers' ticks, one at a time with the cards on the page.

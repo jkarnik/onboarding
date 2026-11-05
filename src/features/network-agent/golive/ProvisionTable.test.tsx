@@ -66,6 +66,15 @@ test('lists the four roles with their load, what one machine takes and how many'
   ])
 })
 
+// With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px. The table
+// fits in 560 px, a longer cell going onto a second line, so it does not scroll there and "8 (one
+// holds the address)" is never cut off. Only a column narrower than that scrolls it.
+test('fits a column of 560 px', () => {
+  renderWith(discovered())
+
+  expect(provisionTable()).toHaveStyle({ minWidth: '560px', tableLayout: 'fixed' })
+})
+
 test('explains the sizing in plain words', () => {
   renderWith(discovered())
 

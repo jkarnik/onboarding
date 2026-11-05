@@ -2,23 +2,27 @@ import type { CSSProperties } from 'react'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { routing } from '../logic/routing'
-import type { DataKind, RoutedMachine } from '../logic/routing'
+import type { RoutedMachine } from '../logic/routing'
 import { NO_VOLUME } from '../logic/sizing'
+import type { DataKind } from '../logic/sizing'
+import { countOf } from '../logic/targets'
 
 // Step 6's diagram of one kind of data: the devices send it to one address, held by the first
 // machine of the kind, which forwards each device's data to the machine that handles it, and the
 // machines send it on to New Relic. The component works nothing out. The load, the address and who
-// holds it, each machine's share, the one line for many machines together and the volume at which
-// one more would join all come from the saved demo through the logic (routing, logic/routing.ts),
-// so the picture follows a machine that joins without being drawn again. A kind that is off draws
-// nothing.
+// holds it, each machine's share, the one line for many machines together, how many machines are
+// still missing and the volume at which one more would join all come from the saved demo through
+// the logic (routing, logic/routing.ts), so the picture follows a machine that joins without being
+// drawn again. A kind that is off draws nothing.
 
-// What sets the two kinds apart in the words of the diagram: what a device sends, and what the
-// machines that handle it are called.
-const WORDS: Record<DataKind, { sends: string; role: string }> = {
-  flow: { sends: 'records', role: 'Flow' },
-  syslog: { sends: 'messages', role: 'Syslog' },
-}
+// What a device sends of each kind, in the words of the diagram.
+const SENDS: Record<DataKind, string> = { flow: 'records', syslog: 'messages' }
+
+// The most boxes the diagram draws for machines the plan needs now. A volume typed with a few zeros
+// too many needs thousands of machines, and a box for each would freeze the page, so past this many
+// one box says how many more there are. It is the most dashed cards the machine cards draw of a
+// role (MOST_WAITING, RoleMachineCards.tsx), so the two say the same count of the rest.
+const MOST_NEEDED = 24
 
 const DNS_TIP =
   'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
@@ -47,8 +51,8 @@ const BOX: CSSProperties = {
   borderWidth: 1, borderStyle: 'solid', borderColor: 'var(--border)',
 }
 
-// A machine that is not here: one still to join, or one that would join only if volume grew. It has
-// a dashed border, no fill and quiet words.
+// A machine that is not here: one the plan needs now that has not joined, or one that would join
+// only if volume grew. It has a dashed border, no fill and quiet words.
 const NOT_HERE: CSSProperties = {
   background: 'transparent', borderStyle: 'dashed', color: 'var(--muted)',
 }
@@ -88,30 +92,38 @@ function Arrow() {
 // number to be about.
 const aboutShare = (share: string): string => (share === NO_VOLUME ? share : `~${share}`)
 
-// One machine of the kind. One that has joined runs one container and takes its share. One still to
-// join is dashed and waiting, with the share it will take once it is in, because every machine of a
-// kind takes the same share whether it has joined or not.
-function MachineBox({ machine, kind }: { machine: RoutedMachine; kind: DataKind }) {
-  const share = aboutShare(machine.share)
-  if (machine.name === null) {
-    const waiting = `${WORDS[kind].role} machine · Waiting · ${share}`
-    return <li style={{ ...BOX, ...NOT_HERE }}>{waiting}</li>
+// One slot of the kind's plan. The machine that holds it runs one container and takes its share. A
+// slot the plan needs now that no machine holds yet is dashed and says so, with no share, because
+// it takes none of the load until its machine is in. Either way it is this box, so the machine that
+// joins takes the box where it stands.
+function SlotBox({ kind, machine }: { kind: DataKind; machine: RoutedMachine | null }) {
+  if (machine === null) {
+    return <li style={{ ...BOX, ...NOT_HERE }}>{`Another ${kind} machine · needed now`}</li>
   }
-  return <li style={BOX}>{`${machine.name} · 1 container · ${share}`}</li>
+  return <li style={BOX}>{`${machine.name} · 1 container · ${aboutShare(machine.share)}`}</li>
 }
 
 // The diagram of one kind of data, and under it, once the machine that holds the address is
 // connected, the address with Copy and the tip. That is when the kind starts to be received, so it
 // is when devices can be pointed at it. Copy says which address it copies ("Copy the flow
 // address"), because step 6 has three Copy buttons: this one, the other kind's and the command's.
-// The machines are one line when there are many, and otherwise a box each. The last box is the
-// machine that would join only if volume grew.
+// The machines that hold the kind's slots are one line when the plan has many, and otherwise a box
+// each. A dashed box follows for each machine the plan needs now that has not joined, up to
+// MOST_NEEDED, and the last box is the machine that would join only if volume grew. A slot keeps
+// its key whether a machine holds it or not, so a machine that joins fills its slot's box in place.
 export function RoutingDiagram({ kind }: { kind: DataKind }) {
   const state = useNetworkAgent()
   const drawn = routing(state, kind)
   if (drawn === null) return null
-  const { total, address, machines, group, next } = drawn
+  const { total, address, machines, group, missing, next } = drawn
   const heldBy = address.holder ?? `the first ${kind} machine to join`
+  const held = group === null
+    ? machines.map((machine, slot) => <SlotBox key={slot} kind={kind} machine={machine} />)
+    : [<li key="group" style={BOX}>{group}</li>]
+  const needed = Array.from({ length: Math.min(missing, MOST_NEEDED) }, (_, i) => (
+    <SlotBox key={machines.length + i} kind={kind} machine={null} />
+  ))
+  const more = missing - needed.length
 
   return (
     <section aria-label={`How ${kind} reaches New Relic`} style={ROOT}>
@@ -125,13 +137,16 @@ export function RoutingDiagram({ kind }: { kind: DataKind }) {
         <div style={BOX}>
           <code style={ADDRESS}>{address.address}</code>
           <div style={QUIET}>{`on ${heldBy}`}</div>
-          <div style={QUIET}>{`forwards each device's ${WORDS[kind].sends}`}</div>
+          <div style={QUIET}>{`forwards each device's ${SENDS[kind]}`}</div>
         </div>
         <Arrow />
         <ul style={MACHINES}>
-          {group === null
-            ? machines.map((m, slot) => <MachineBox key={slot} machine={m} kind={kind} />)
-            : <li style={BOX}>{group}</li>}
+          {[...held, ...needed]}
+          {more > 0 && (
+            <li style={{ ...BOX, ...NOT_HERE }}>
+              {`${countOf(more, `more ${kind} machine`)} · needed now`}
+            </li>
+          )}
           <li style={{ ...BOX, ...NOT_HERE }}>
             <div>{`Another ${kind} machine`}</div>
             <div>{next}</div>

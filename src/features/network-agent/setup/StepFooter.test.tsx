@@ -208,6 +208,28 @@ test('notes off leave the same Continue with no pin and no card', () => {
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
 })
 
+// With the notes on and the cards under their elements (a narrow page), Continue's card is in the box
+// of its note, with the button. Its words would make Continue's side as wide as the row, which would
+// push it under Back, and as tall as the card, so that a row that centres would put Back and the
+// reason level with the middle of the card. So the row keeps Back and the side on one line, and both
+// rows line up on the button's line. The side is still pushed to the right when there is room.
+test('with a note on Continue, Back and the reason stay on the line of the button', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />)
+
+  const row = back().parentElement as HTMLElement
+  const side = screen.getByText(REASON).parentElement as HTMLElement
+  expect(row).toHaveStyle({ flexWrap: 'nowrap', alignItems: 'baseline' })
+  expect(side).toContainElement(next())
+  expect(side).toHaveStyle({ alignItems: 'baseline', marginLeft: 'auto' })
+})
+
+test('a footer whose Continue has no note wraps and centres as before', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} />)
+
+  expect(back().parentElement).toHaveStyle({ flexWrap: 'wrap', alignItems: 'center' })
+  expect(screen.getByText(REASON).parentElement).toHaveStyle({ alignItems: 'center' })
+})
+
 test('a step with no Continue has nothing for its note to pin to', () => {
   render(<StepFooter onBack={() => {}} continueNote={NOTE} />)
 
