@@ -11,11 +11,12 @@ import {
 import { countOf, formatCount } from '../logic/targets'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 
-// Step 4's exclusion rules: the rules that take devices out of monitoring, each with the number of
-// devices it removes, and a row to add another. Before a rule is added, the row says how many
-// devices it would remove, or what is wrong with it. Which devices a rule removes is worked out by
-// the logic; this card only shows it. The rules are saved with the demo. What is picked and typed
-// in the add row is not, and is gone when the card leaves the screen. The card works from the
+// The exclusion rules: the rules that take devices out of monitoring, each with the number of
+// devices it removes, and a row to add another. Step 2 shows the card under Never scan and step 4
+// shows it again, and both read and change the one saved list. Before a rule is added, the row says
+// how many devices it would remove, or what is wrong with it. Which devices a rule removes is worked
+// out by the logic; this card only shows it. The rules are saved with the demo. What is picked and
+// typed in the add row is not, and is gone when the card leaves the screen. The card works from the
 // keyboard: Enter in the box adds the rule, and after a rule is added or removed the focus goes to
 // where the next step is, instead of being left on a button that is off or gone.
 
@@ -69,6 +70,13 @@ const KIND_OPTIONS = EXCLUSION_RULE_KINDS.map((kind) => ({
 // A range and a hostname are typed, and show an example until they are. A vendor is chosen.
 const EXAMPLES = { range: 'e.g. 10.64.60.0/24', hostname: 'e.g. _Printer' }
 
+// What a rule says in place of a count until discovery is done. The devices found so far are only some
+// of the devices there will be, so a count would still be growing. The line says when the rule works.
+const APPLIES_AS_FOUND = 'Applies as devices are found'
+
+// Whether the rules can be counted: discovery is done, so every device is found.
+const discoveryDone = (s: NetworkAgentState) => s.discovery.status === 'done'
+
 // The kind that a picker's value names, or undefined if it names none. A picker only gives back
 // one of its own options, so this is a check for the types, not a filter.
 const kindNamed = (value: string) => EXCLUSION_RULE_KINDS.find((kind) => kind === value)
@@ -86,21 +94,27 @@ function vendorOptions(s: NetworkAgentState) {
 
 // What the line under the add row says: how many devices the rule would remove, or what is wrong
 // with it. A box with nothing in it is not wrong yet, so the line waits for something to be typed.
-function previewLine(removes: number | null, problem: string | null, value: string) {
-  if (removes !== null) return `Removes ${countOf(removes, 'device')}`
+// Until discovery is done a rule that could be added says when it applies, like the rules in the list.
+function previewLine(removes: number | null, problem: string | null, value: string, done: boolean) {
+  if (removes !== null) return done ? `Removes ${countOf(removes, 'device')}` : APPLIES_AS_FOUND
   return value.trim() === '' ? null : problem
 }
 
-// One rule in the list: what it is and how many devices it removes, and the button that takes it
-// away. The button is named for its rule, like "Remove Range 10.64.60.0/24", so a screen reader
-// can tell the buttons apart. What taking the rule away does is up to the list.
-function RuleRow(
-  { rule, removes, onRemove }: { rule: ExclusionRule; removes: number; onRemove: () => void },
-) {
+// One rule in the list: what it is and how many devices it removes, or that it applies as devices
+// are found while there is no count yet, and the button that takes it away. The button is named for
+// its rule, like "Remove Range 10.64.60.0/24", so a screen reader can tell the buttons apart. What
+// taking the rule away does is up to the list.
+function RuleRow({ rule, removes, done, onRemove }: {
+  rule: ExclusionRule
+  removes: number
+  done: boolean
+  onRemove: () => void
+}) {
   const label = ruleLabel(rule)
+  const says = done ? `removes ${countOf(removes, 'device')}` : APPLIES_AS_FOUND
   return (
     <li style={RULE}>
-      <span style={RULE_TEXT}>{`${label} · removes ${countOf(removes, 'device')}`}</span>
+      <span style={RULE_TEXT}>{`${label} · ${says}`}</span>
       <Button type="button" variant="ghost" aria-label={`Remove ${label}`} onClick={onRemove}>
         Remove
       </Button>
@@ -115,7 +129,9 @@ function RuleRow(
 // or else, as no rule is left, to the "Rule type" picker that starts the row for adding one. Each
 // of these is on the screen already and stays, so the focus can be moved before the rule goes.
 function RuleList({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
-  const previews = rulePreviews(useNetworkAgent())
+  const state = useNetworkAgent()
+  const previews = rulePreviews(state)
+  const done = discoveryDone(state)
   const list = useRef<HTMLUListElement>(null)
   if (previews.length === 0) return null
 
@@ -134,6 +150,7 @@ function RuleList({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
           key={rule.id}
           rule={rule}
           removes={removes}
+          done={done}
           onRemove={() => remove(index, rule.id)}
         />
       ))}
@@ -204,17 +221,18 @@ function AddRule({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
         </div>
       </form>
       <p aria-live="polite" style={removes === null ? PROBLEM_LINE : LIVE_LINE}>
-        {previewLine(removes, problem, value)}
+        {previewLine(removes, problem, value, discoveryDone(state))}
       </p>
     </div>
   )
 }
 
-// The card at the top of the Devices tab: the rules so far, each with the devices it removes, and
-// the row to add one. The rules are read from the saved demo and changed there, so a rule added
-// here is the one the table of devices goes by. Only the add row holds anything of its own. The
-// "Rule type" picker is reached by the list as well as the row, as that is where the focus goes
-// when the last rule is removed, so the card keeps the way to it.
+// The card at the top of the Devices tab and under Never scan in step 2: the rules so far, each with
+// the devices it removes, and the row to add one. The rules are read from the saved demo and changed
+// there, so a rule added here is the one the table of devices goes by, and the one the other screen
+// with this card lists. Only the add row holds anything of its own. The "Rule type" picker is
+// reached by the list as well as the row, as that is where the focus goes when the last rule is
+// removed, so the card keeps the way to it.
 export function ExclusionRules() {
   const kindField = useRef<HTMLDivElement>(null)
   return (
