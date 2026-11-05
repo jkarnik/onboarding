@@ -1,5 +1,51 @@
 import type { AcmeSite } from '../../../sample/acmeRetail'
 import { compileRegex } from '../../integrations/logic/tagging'
+import { SUGGESTED_NAMES, siteTags } from '../data/sdwanTags'
+
+// A site's name, and where it came from. `namedFrom` says so in words, for the sites list.
+export interface SiteName {
+  name: string
+  nameSource: 'you' | 'tag' | 'suggested' | 'entity-id'
+  namedFrom: string
+}
+
+// The name a site shows, the first of these that applies: the customer's own rename, an SD-WAN tag
+// that is a name, a name suggested from the tags' parts (a city and a store number), and last the
+// site's entity ID, when nothing can be worked out.
+export function siteNameOf(renames: Readonly<Record<string, string>>, site: Readonly<AcmeSite>): SiteName {
+  // A blank rename is never saved (see normalizeRenames), so a name found here is the customer's.
+  const renamed = renames[site.id]
+  if (renamed) return { name: renamed, nameSource: 'you', namedFrom: 'Renamed by you' }
+
+  const tags = siteTags(site)
+  if ('site_name' in tags) {
+    return { name: tags.site_name, nameSource: 'tag', namedFrom: 'SD-WAN tag site_name' }
+  }
+
+  // In the mock the suggestion is fixed text, so only the stores that carry just their parts have one.
+  const suggested = SUGGESTED_NAMES[site.id]
+  if (suggested && 'city' in tags && 'store' in tags) {
+    return {
+      name: suggested,
+      nameSource: 'suggested',
+      namedFrom: `SD-WAN tags city=${tags.city} store=${tags.store}`,
+    }
+  }
+
+  return {
+    name: site.id,
+    nameSource: 'entity-id',
+    namedFrom: 'No name in its SD-WAN tags · showing the site entity ID',
+  }
+}
+
+// The devices at a site from every source: the Network Agent, Cisco Meraki and Juniper Mist.
+export function siteDevices(site: AcmeSite): number {
+  return site.naDevices + site.merakiDevices + site.mistDevices
+}
+
+// The hostname rule below no longer names any site. The naming-rule editor and the saved `naming`
+// field still use it, so it stays until they go.
 
 // How a site is named from the hostname of one of its devices: take some of the parts the hostname
 // splits into (counted from 1, both ends included), or read the name out with a regular expression.
@@ -54,11 +100,6 @@ export function siteNameFromHostname(rule: NamingRule, hostname: string): string
   if (namingRuleProblem(rule)) return null
   const name = rule.mode === 'parts' ? nameFromParts(rule, hostname) : nameFromPattern(rule, hostname)
   return name === null || name.trim() === '' ? null : name
-}
-
-// The devices at a site from every source: the Network Agent, Cisco Meraki and Juniper Mist.
-export function siteDevices(site: AcmeSite): number {
-  return site.naDevices + site.merakiDevices + site.mistDevices
 }
 
 // Runs the rule over each site's example hostname, in the order of the sites. `devices` counts the

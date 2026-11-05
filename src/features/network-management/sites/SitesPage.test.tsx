@@ -13,7 +13,7 @@ const RUNNING = 'Running… combining Network Agent, Cisco Meraki and Juniper Mi
 const renderPage = () => render(<SitesPage />)
 
 // The sites list only. The naming editor's preview is a table of a few sites too, so a lookup of a
-// site's row or a count of "Needs a name" notes has to stay inside the list.
+// site's row has to stay inside the list.
 const sitesList = () => within(screen.getByRole('table', { name: 'Sites' }))
 
 // One tick of the job's clock. The ticker is not mounted in these tests, so they drive it by hand.
@@ -92,7 +92,7 @@ test('lists HQ with 652 devices and its sources', () => {
   finishRun()
   renderPage()
 
-  const hq = within(sitesList().getByRole('row', { name: /NY-NYC-HQ01/ }))
+  const hq = within(sitesList().getByRole('row', { name: /New York HQ/ }))
   expect(hq.getByText('652')).toBeInTheDocument() // 640 Network Agent and 12 Cisco Meraki
   expect(hq.getByText('Network Agent · Cisco Meraki')).toBeInTheDocument()
   expect(hq.getByText('Just now')).toBeInTheDocument()
@@ -102,34 +102,33 @@ test('writes device counts with a thousands separator', () => {
   finishRun()
   renderPage()
 
-  const dataCenter = within(sitesList().getByRole('row', { name: /TX-DAL-DC01/ }))
+  const dataCenter = within(sitesList().getByRole('row', { name: /Dallas Data Center/ }))
   expect(dataCenter.getByText('1,420')).toBeInTheDocument()
   expect(dataCenter.getByText('Network Agent')).toBeInTheDocument()
 })
 
-test('shows the two sites that need a name', () => {
+test('shows the two sites with no tags by their entity ID, not "Needs a name"', () => {
   finishRun()
   renderPage()
 
-  const unnamed = sitesList().getAllByText('Needs a name')
-  expect(unnamed).toHaveLength(2)
-  unnamed.forEach((note) => expect(note).toHaveStyle({ color: 'var(--amber)' }))
-  // A site the rule names shows its name, not the note.
-  const hq = within(sitesList().getByRole('row', { name: /NY-NYC-HQ01/ }))
-  expect(hq.queryByText('Needs a name')).not.toBeInTheDocument()
+  expect(sitesList().getByText('site-str214')).toBeInTheDocument()
+  expect(sitesList().getByText('site-str215')).toBeInTheDocument()
+  expect(sitesList().queryByText('Needs a name')).not.toBeInTheDocument()
 })
 
-test('lists the two sites that need a name at the top, then the rest in order', () => {
+test('lists the two entity-ID sites at the top, then the rest in order', () => {
   finishRun()
   renderPage()
 
-  // Row 0 is the header. The two sites that need a name are rows 1 and 2, then the HQ and the data
-  // centers, as the sample list has them.
+  // Row 0 is the header. The two sites that show their entity ID are rows 1 and 2, then the HQ and
+  // the data centers, as the sample list has them.
   const firstCells = sitesList()
     .getAllByRole('row')
     .slice(1, 6)
     .map((row) => within(row).getAllByRole('cell')[0].textContent)
-  expect(firstCells).toEqual(['Needs a name', 'Needs a name', 'NY-NYC-HQ01', 'TX-DAL-DC01', 'NJ-SEC-DC02'])
+  expect(firstCells).toEqual([
+    'site-str214', 'site-str215', 'New York HQ', 'Dallas Data Center', 'Secaucus Data Center',
+  ])
 })
 
 test('scrolls the list inside a box, so the status strip stays in view', () => {
@@ -223,26 +222,4 @@ test('folds the site names editor to one row, so the status strip and the list s
   await user.click(screen.getByRole('button', { name: 'Done' }))
   expect(screen.queryByRole('table', { name: 'Site name preview' })).not.toBeInTheDocument()
   expect(sitesList().getAllByRole('row')).toHaveLength(1 + 123)
-})
-
-test('a new naming rule renames the sites in the list, and a rule with a problem keeps the names', async () => {
-  const user = userEvent.setup()
-  finishRun()
-  renderPage()
-  // The HQ is the fourth row: after the header and the two sites that need a name, which come first.
-  const hqName = () => within(sitesList().getAllByRole('row')[3]).getAllByRole('cell')[0].textContent
-  expect(hqName()).toBe('NY-NYC-HQ01')
-  await user.click(screen.getByRole('button', { name: 'Edit naming rule' }))
-
-  // Parts 1 to 2 name the HQ site NY-NYC.
-  await user.clear(screen.getByLabelText('To part'))
-  await user.type(screen.getByLabelText('To part'), '2')
-  expect(hqName()).toBe('NY-NYC')
-
-  // With no separator the rule can't work. It isn't saved, so the list keeps the names it had.
-  await user.clear(screen.getByLabelText('Separator'))
-  expect(screen.getByText('Enter a separator.')).toBeInTheDocument()
-  expect(hqName()).toBe('NY-NYC')
-  expect(sitesList().getAllByText('Needs a name')).toHaveLength(2)
-  expect(screen.getByText('123 sites')).toBeInTheDocument()
 })
