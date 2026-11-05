@@ -10,15 +10,19 @@ import {
   listeners,
   monitorTargets,
   moveCredential,
+  parseVolume,
   removeCredential,
   replaceCredential,
   seqPast,
   setExtraFlowListener,
   setFlow,
+  setFlowRate,
   setNeverScanText,
   setSyslog,
+  setSyslogRate,
   setTargetsText,
   startDiscoveryProblem,
+  volumeProblem,
 } from './monitor'
 import { startSetup } from './setup'
 
@@ -133,6 +137,23 @@ test('syslog is its own yes or no and does not touch flow', () => {
   expect(setFlow(on, false).monitor.syslog).toBe(true)
 })
 
+test('the two volumes are saved as typed, each on its own; the same text changes nothing', () => {
+  expect(empty.monitor).toMatchObject({ flowRate: '', syslogRate: '' })
+
+  const flow = setFlowRate(empty, '12,0')
+  expect(flow.monitor).toEqual({ ...empty.monitor, flowRate: '12,0' }) // half typed is kept as it is
+  expect(setFlowRate(flow, '12,0')).toBe(flow)
+  expect(empty.monitor.flowRate).toBe('') // the state that went in is not changed
+
+  const both = setSyslogRate(flow, ' 3000 ')
+  expect(both.monitor).toEqual({ ...flow.monitor, syslogRate: ' 3000 ' })
+  expect(setSyslogRate(both, ' 3000 ')).toBe(both)
+
+  // A volume is not tied to its answer: turning the answer off and on again finds the number there.
+  const roundTrip = setFlow(setFlow(setFlowRate(setFlow(empty, true), '12,000'), false), true)
+  expect(roundTrip.monitor.flowRate).toBe('12,000')
+})
+
 test('fills the sample values during setup, and only then', () => {
   const filled = fillSampleMonitor(started)
   expect(filled.monitor).toEqual({
@@ -143,6 +164,8 @@ test('fills the sample values during setup, and only then', () => {
     flow: true,
     syslog: true,
     extraFlowListener: false,
+    flowRate: '12,000',
+    syslogRate: '3,000',
   })
   expect(filled.status).toBe('setup')
   expect(started.monitor).toEqual(initialState().monitor) // the state that went in is not changed
@@ -157,8 +180,9 @@ test('fills the sample values during setup, and only then', () => {
 })
 
 test('filling replaces what was typed, and the next credential still gets a new id', () => {
-  // Flow and its extra listener are on, syslog is off, and both text boxes have something in them.
-  const typed = setExtraFlowListener(setFlow(three, true), true)
+  // Flow and its extra listener are on with a volume typed, syslog is off with another typed, and both
+  // text boxes have something in them.
+  const typed = setSyslogRate(setFlowRate(setExtraFlowListener(setFlow(three, true), true), '500'), '40')
   const filled = fillSampleMonitor(setNeverScanText(setTargetsText(typed, '192.168.0.0/24'), '192.168.0.9'))
 
   expect(filled.monitor).toEqual({
@@ -169,11 +193,23 @@ test('filling replaces what was typed, and the next credential still gets a new 
     flow: true,
     syslog: true,
     extraFlowListener: false,
+    flowRate: '12,000',
+    syslogRate: '3,000',
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
 
   // From a fresh start the counter is moved past the sample's two ids.
   expect(idsOf(addCredential(fillSampleMonitor(started), 'v2c'))).toEqual(['cred-1', 'cred-2', 'cred-3'])
+})
+
+test('the fill sets 12,000 and 3,000', () => {
+  const { monitor } = fillSampleMonitor(started)
+
+  expect(monitor).toMatchObject({ flowRate: '12,000', syslogRate: '3,000' })
+  // Both are good numbers, so the filled step 2 can start a discovery.
+  expect(volumeProblem(monitor.flowRate)).toBeNull()
+  expect(volumeProblem(monitor.syslogRate)).toBeNull()
+  expect(startDiscoveryProblem(fillSampleMonitor(started))).toBeNull()
 })
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'
@@ -359,4 +395,76 @@ test('Start discovery opens with a target and one complete credential', () => {
   expect(startDiscoveryProblem(typed('10.10.5.20', [unfinished, v2c]))).toBeNull()
   // A never-scan list that leaves something to scan does not block.
   expect(startDiscoveryProblem(typed('10.10.0.0/16', [v2c], '10.10.5.0/24'))).toBeNull()
+})
+
+const NEED_FLOW_VOLUME = 'Enter the flow records you expect each second.'
+const NEED_SYSLOG_VOLUME = 'Enter the syslog messages you expect each second.'
+
+// Step 2 as the sample leaves it, with both answers a Yes and these volumes typed.
+const withVolumes = (flowRate: string, syslogRate: string): NetworkAgentState =>
+  setSyslogRate(setFlowRate(fillSampleMonitor(started), flowRate), syslogRate)
+
+test('a Yes needs its volume before discovery', () => {
+  expect(startDiscoveryProblem(withVolumes('12,000', '3,000'))).toBeNull()
+  expect(startDiscoveryProblem(withVolumes('', '3,000'))).toBe(NEED_FLOW_VOLUME)
+  expect(startDiscoveryProblem(withVolumes('12,000', ''))).toBe(NEED_SYSLOG_VOLUME)
+  // Flow comes first when neither has its number.
+  expect(startDiscoveryProblem(withVolumes('', ''))).toBe(NEED_FLOW_VOLUME)
+  // Anything but a whole number above 0 is no number, so it holds discovery back like a blank box.
+  for (const bad of ['0', '-3', '12.5', '1e4', '12,00', 'lots']) {
+    expect(startDiscoveryProblem(withVolumes(bad, '3,000'))).toBe(NEED_FLOW_VOLUME)
+    expect(startDiscoveryProblem(withVolumes('12,000', bad))).toBe(NEED_SYSLOG_VOLUME)
+  }
+
+  // A No needs no number, so a volume left in the box after turning an answer off is not asked about.
+  const flowOff = setFlow(withVolumes('', '3,000'), false)
+  expect(startDiscoveryProblem(flowOff)).toBeNull()
+  expect(startDiscoveryProblem(setSyslog(flowOff, false))).toBeNull()
+  expect(startDiscoveryProblem(setSyslog(setFlow(withVolumes('x', 'y'), false), false))).toBeNull()
+  // With one No, the other Yes still needs its own.
+  expect(startDiscoveryProblem(setSyslog(withVolumes('12,000', ''), false))).toBeNull()
+  expect(startDiscoveryProblem(setFlow(withVolumes('12,000', ''), false))).toBe(NEED_SYSLOG_VOLUME)
+})
+
+test('the volumes are asked for last: a target, red lines and a credential come first', () => {
+  const yes = (s: NetworkAgentState) => setSyslog(setFlow(s, true), true)
+
+  expect(startDiscoveryProblem(yes(typed('', [v2c])))).toBe(NEED_TARGET)
+  expect(startDiscoveryProblem(yes(typed('10.10.5.20\nbanana', [v2c])))).toBe(FIX_LINES)
+  expect(startDiscoveryProblem(yes(typed('10.10.5.20')))).toBe(NEED_CREDENTIAL)
+  // Once those are settled the volume is what is left.
+  expect(startDiscoveryProblem(yes(typed('10.10.5.20', [v2c])))).toBe(NEED_FLOW_VOLUME)
+})
+
+const NEED_NUMBER = 'Enter a whole number above 0.'
+
+test('volumeProblem accepts whole numbers above 0', () => {
+  // Digits, with commas as thousands separators if the customer likes, and spaces round them.
+  for (const text of ['12000', '12,000', ' 3000 ', '1', '999,999', '1,234,567', '007']) {
+    expect(volumeProblem(text)).toBeNull()
+  }
+
+  // Nothing, zero, a sign, a fraction, an exponent, commas in the wrong places, a unit and a number too
+  // big to count on all get the same plain message.
+  const refused = [
+    '', '   ', '0', '00', '-3', '+3', '12.5', '1e4', '12,00', '1,2345', ',000', '12,', '12,,000', '1 000',
+    '12k', 'twelve', '9'.repeat(20),
+  ]
+  for (const text of refused) expect(volumeProblem(text)).toBe(NEED_NUMBER)
+})
+
+test('parseVolume gives the number a volume stands for, and null for text that is not one', () => {
+  expect(parseVolume('12000')).toBe(12000)
+  expect(parseVolume('12,000')).toBe(12000)
+  expect(parseVolume(' 3,000 ')).toBe(3000)
+  expect(parseVolume('1,234,567')).toBe(1234567)
+  expect(parseVolume('007')).toBe(7)
+
+  for (const text of ['', '0', '-3', '12.5', '1e4', '12,00', '9'.repeat(20)]) {
+    expect(parseVolume(text)).toBeNull()
+  }
+  // Whenever it gives a number, volumeProblem has nothing to say, and the other way round.
+  for (const text of ['12,000', '5', '', '0', 'x', '1,0']) {
+    expect(parseVolume(text) === null).toBe(volumeProblem(text) !== null)
+  }
 })

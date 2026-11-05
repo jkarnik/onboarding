@@ -84,6 +84,8 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       syslog: true,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
       extraFlowListener: false,
+      flowRate: '12,000',
+      syslogRate: '3,000',
     },
     extraScan: null,
   })
@@ -954,7 +956,7 @@ test('only the progress is saved, not the devices found', () => {
 
   expect(saved).not.toContain('NY-NYC-HQ01') // no hostnames
   expect(saved).not.toContain('Cisco') // no models
-  expect(saved.length).toBeLessThan(300)
+  expect(saved.length).toBeLessThan(350) // a few hundred characters, where the devices would be megabytes
 })
 
 test('foundDevices lists the devices found so far, in the order they were found', () => {

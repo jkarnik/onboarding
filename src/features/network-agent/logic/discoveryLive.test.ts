@@ -5,15 +5,16 @@ import {
 import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import {
-  EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, discoveryView, extraScanView, foundDevices,
-  liveMonitorAction, skipDiscovery, snapshotTicks, startDiscovery,
+  EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, discoveryView, expectedVolumes, extraScanView,
+  foundDevices, liveMonitorAction, skipDiscovery, snapshotTicks, startDiscovery,
 } from './discovery'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import { placement } from './machines'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setExtraFlowListener, setFlow, setNeverScanText, setSyslog, setTargetsText,
+  setExtraFlowListener, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
+  setTargetsText,
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
@@ -501,6 +502,107 @@ test('in setup, pressing Start discovery again takes in a credential or listener
   const started = startMonitoring(again)
   expect(started.status).toBe('live')
   expect(liveMonitorAction(started)).toBe('none')
+})
+
+// The expected volumes are step 2's answers like flow and syslog: a changed one is saved at once, it
+// scans nothing, and the plan is sized by the saved one.
+test('a changed volume is a change to save once live, and nothing is scanned', () => {
+  const before = live()
+  const edited = setFlowRate(before, '20,000')
+  expect(liveMonitorAction(edited)).toBe('save')
+
+  const after = applyLiveMonitor(edited)
+  expect(after.discovery.snapshot).toEqual({ ...before.discovery.snapshot, flowRate: '20,000' })
+  expect(after.discovery.extraScan).toBeNull()
+  // Only the discovery slice of the state changed, and the same devices are found.
+  expect({ ...after, discovery: edited.discovery }).toEqual(edited)
+  expect(foundDevices(after)).toEqual(foundDevices(before))
+  expect(liveMonitorAction(after)).toBe('none')
+
+  // Syslog is the same, and putting a volume back is a change to save too.
+  const syslog = applyLiveMonitor(setSyslogRate(before, '4,500'))
+  expect(syslog.discovery.snapshot).toEqual({ ...before.discovery.snapshot, syslogRate: '4,500' })
+  const back = setFlowRate(after, '12,000')
+  expect(liveMonitorAction(back)).toBe('save')
+  expect(applyLiveMonitor(back).discovery).toEqual(before.discovery)
+})
+
+test('the same number typed another way is no change, and nor is a volume left under a No', () => {
+  const before = live()
+  expect(liveMonitorAction(setFlowRate(before, '12000'))).toBe('none')
+  expect(liveMonitorAction(setSyslogRate(before, ' 3,000 '))).toBe('none')
+  // Text that is not a number can't be saved, so there is nothing to save.
+  const broken = setFlowRate(before, '12.5')
+  expect(liveMonitorAction(broken)).toBe('none')
+  expect(applyLiveMonitor(broken)).toBe(broken)
+
+  // Flow saved as No: the number left in its box matters to nothing until the answer is Yes again.
+  const flowOff = applyLiveMonitor(setFlow(before, false))
+  expect(liveMonitorAction(setFlowRate(flowOff, '20,000'))).toBe('none')
+  expect(liveMonitorAction(setFlow(setFlowRate(flowOff, '20,000'), true))).toBe('save')
+})
+
+test('a snapshot made before the volumes were kept compares as unchanged in them', () => {
+  const before = live()
+  const kept = before.discovery.snapshot
+  if (kept === null) throw new Error('a live demo has a snapshot')
+  const { flowRate: _flow, syslogRate: _syslog, ...old } = kept
+  const oldSave = { ...before, discovery: { ...before.discovery, snapshot: old } }
+  expect(liveMonitorAction(oldSave)).toBe('none')
+
+  // It can't tell what the volumes were, so another one is not offered as a change, and the plan is
+  // sized by step 2's own.
+  const edited = setFlowRate(oldSave, '20,000')
+  expect(liveMonitorAction(edited)).toBe('none')
+  expect(expectedVolumes(edited)).toEqual({ flow: 20000, syslog: 3000 })
+  // What it can tell apart still is a change, and that save writes the volumes along with it.
+  const saved = applyLiveMonitor(setSyslog(edited, false))
+  expect(saved.discovery.snapshot).toMatchObject({ syslog: false, flowRate: '20,000', syslogRate: '3,000' })
+  expect(liveMonitorAction(setFlowRate(saved, '25,000'))).toBe('save')
+})
+
+test("expectedVolumes is step 2's before go live and the saved one after", () => {
+  const ready = fillSampleMonitor(startSetup(initialState()))
+  expect(expectedVolumes(ready)).toEqual({ flow: 12000, syslog: 3000 })
+  // Nothing is saved yet, so a volume counts as soon as it is typed.
+  expect(expectedVolumes(setFlowRate(ready, '20,000'))).toEqual({ flow: 20000, syslog: 3000 })
+  // A kind that is off has no volume, and neither has a Yes with no number to read yet.
+  expect(expectedVolumes(setFlow(ready, false))).toEqual({ flow: null, syslog: 3000 })
+  expect(expectedVolumes(setSyslog(ready, false))).toEqual({ flow: 12000, syslog: null })
+  expect(expectedVolumes(setSyslogRate(setFlowRate(ready, ''), '3.5'))).toEqual({ flow: null, syslog: null })
+
+  // Once live the saved volumes count, and an edit waits for its save.
+  const before = live()
+  expect(expectedVolumes(before)).toEqual({ flow: 12000, syslog: 3000 })
+  const edited = setSyslogRate(setFlowRate(before, '20,000'), '4,500')
+  expect(expectedVolumes(edited)).toEqual({ flow: 12000, syslog: 3000 })
+  expect(expectedVolumes(applyLiveMonitor(edited))).toEqual({ flow: 20000, syslog: 4500 })
+
+  // A saved No has no volume, though the number stays in the box for when the answer is Yes again.
+  const flowOff = applyLiveMonitor(setFlow(before, false))
+  expect(flowOff.monitor.flowRate).toBe('12,000')
+  expect(expectedVolumes(flowOff)).toEqual({ flow: null, syslog: 3000 })
+})
+
+test('in setup, pressing Start discovery again takes in a volume edit, and so does Start monitoring', () => {
+  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const discovered = skipDiscovery(startDiscovery(ready))
+  const edited = setSyslogRate(setFlowRate(discovered, '20,000'), '4,500')
+
+  const again = startDiscovery(edited)
+  expect(again.discovery.status).toBe('done') // the discovery is not started again
+  expect(again.discovery.ticks).toBe(discovered.discovery.ticks)
+  expect(again.discovery.snapshot).toMatchObject({ flowRate: '20,000', syslogRate: '4,500' })
+  expect(startDiscovery(again)).toBe(again)
+  // Monitoring starts from step 2 as it is, and the live step 2 has nothing to save.
+  const started = startMonitoring(again)
+  expect(liveMonitorAction(started)).toBe('none')
+  expect(expectedVolumes(started)).toEqual({ flow: 20000, syslog: 4500 })
+
+  // Start monitoring takes the edit in by itself too, as it does a listener answer.
+  const direct = startMonitoring(edited)
+  expect(direct.discovery.snapshot).toMatchObject({ flowRate: '20,000', syslogRate: '4,500' })
+  expect(liveMonitorAction(direct)).toBe('none')
 })
 
 test('the Discover screen counts what is found, so it leaves out the devices of a scan under way', () => {
