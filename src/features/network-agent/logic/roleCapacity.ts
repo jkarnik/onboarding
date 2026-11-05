@@ -17,7 +17,7 @@ import { countOf } from './targets'
 
 // The roles that carry a load. The failover machine carries none until it stands in for another, so
 // it has no use to be full.
-type WorkRole = Exclude<MachineRole, 'failover'>
+export type WorkRole = Exclude<MachineRole, 'failover'>
 
 const WORK_ROLES = MACHINE_ROLES.filter((role): role is WorkRole => role !== 'failover')
 
@@ -46,8 +46,9 @@ export interface RoleCapacityAlert {
 
 // What one machine of the role takes at one core: devices for SNMP polling, which follow the
 // polling settings (1,030 at the defaults), and records or messages a second for flow and syslog
-// (2,000).
-function takesOne(s: NetworkAgentState, role: WorkRole): number {
+// (2,000). The rows of the machines divide a machine's share by it too (machineRows.ts), so a row's
+// load and the alert of its role are the same figure.
+export function takesOne(s: NetworkAgentState, role: WorkRole): number {
   return role === 'snmp' ? capacityAtSettings(s) : PER_CORE[role]
 }
 

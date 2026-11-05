@@ -3,14 +3,15 @@ import { listenersInForce } from './discovery'
 import { collectorStatuses } from './golive'
 import type { CollectorStatus } from './golive'
 import {
-  COLLECTOR_SIZE, isMachineFailed, listenerSize, placement, shareOf, sumOf,
-} from './machines'
+  CPU_WHEN_FULL, DISK_BASE, DISK_PER_CONTAINER, KB_PER_DEVICE, KB_PER_FLOW, KB_PER_MESSAGE,
+  MEMORY_WHEN_FULL, OUT_PER_IN, megabytesPerSecond, percentOf, pollFigures,
+} from './machineRows'
+import { COLLECTOR_SIZE, isMachineFailed, listenerSize, placement, sumOf } from './machines'
 import type { Size } from './machines'
 import { oncePerState } from './memo'
 import { collectorPlan } from './plan'
-import type { PlannedCollector } from './plan'
 import { buildSenders } from './senders'
-import { formatCount, parseTargets } from './targets'
+import { formatCount } from './targets'
 import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion } from './upgrade'
 
 // Step 7, "Fleet view": the rows the Overview shows for the machines, the collectors and the
@@ -71,14 +72,10 @@ export interface ListenerRow {
   readonly rate: string
 }
 
-// The store (a /26) where devices don't answer their polls, and how many devices that is. The
-// collector with a range that holds the store is the one with the problem, whatever its number is
-// in the plan.
-export const PROBLEM_RANGE = '10.64.21.0/26'
-export const PROBLEM_DEVICES = 6
-
-// A number with one decimal place, a 0 too: 2.34 reads "2.3" and 100 reads "100.0".
-const oneDecimal = (n: number): string => (Math.round(n * 10) / 10).toFixed(1)
+// The store where devices don't answer their polls is machineRows.ts's now, with the figures of the
+// polls and of a host that these rows are made with. fleetAlerts.ts reads the range from here until
+// these rows go.
+export { PROBLEM_RANGE } from './machineRows'
 
 // How much each sender sends every second: a flow sender 120 flows, a syslog sender 2 messages.
 const FLOWS_PER_SENDER = 120
@@ -148,30 +145,17 @@ function buildListenerRows(s: NetworkAgentState): ReadonlyArray<Readonly<Listene
 // the state, so they are read-only.
 export const listenerRows = oncePerState(buildListenerRows)
 
-// How the demo makes up a machine's numbers. Its CPU and memory are the share of what it has that
-// its collectors and listeners take (the sizes of machines.ts), where a full machine reads 80% of
-// CPU and 90% of memory: the system and the agent keep the rest. Its disk is 18% for the system and
-// the agent, and 2% more for the data of each collector. Network in is 0.8 kB/s for each device its
-// collectors poll, and the machine with the listeners takes in 0.1 kB/s more for each flow a second
-// and 0.3 kB/s more for each syslog message a second, except while the listeners are paused.
-// Network out is 15% of network in.
-const CPU_WHEN_FULL = 80
-const MEMORY_WHEN_FULL = 90
-const DISK_BASE = 18
-const DISK_PER_COLLECTOR = 2
-const KB_PER_DEVICE = 0.8
-const KB_PER_FLOW = 0.1
-const KB_PER_MESSAGE = 0.3
-const OUT_PER_IN = 0.15
+// How the demo makes up a machine's numbers: the rules and their constants are machineRows.ts's.
+// Here its CPU and memory are the share of what it has that its collectors and listeners take (the
+// sizes of machines.ts), its disk grows with each collector, and its network in is for the devices
+// its collectors poll, and on the machine with the listeners the flows and messages it hears too,
+// except while the listeners are paused.
 
 // What a machine takes of itself when it runs no listeners.
 const NOTHING: Size = { vcpu: 0, memoryGb: 0 }
 
 // What the row of a machine that is being upgraded says.
 const UPGRADING: MachineStatus = `Upgrading to ${UPGRADE_VERSION}`
-
-// A rate of kB/s written in MB/s, as in "2.3 MB/s".
-const megabytesPerSecond = (kilobytes: number): string => `${oneDecimal(kilobytes / 1000)} MB/s`
 
 // The row of a machine that has stopped responding. It reports nothing, so it has no figures: its
 // CPU, memory, disk and network are null, not 0. It runs no collector, because its collectors went
@@ -190,13 +174,6 @@ function offlineRow(s: NetworkAgentState, name: string): MachineRow {
     collectors: 0,
   }
 }
-
-// A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
-// all of it reads as `whenFull`. The share is the one the machine's planned load is worked out from
-// (shareOf, machines.ts), so a machine that has none of it is full as soon as anything is asked of
-// it, and idle while nothing is, and a saved machine of no size reads as a number and not as NaN.
-const percentOf = (takes: number, has: number, whenFull: number): number =>
-  Math.round(whenFull * shareOf(takes, has))
 
 // The rows of the machines that have joined, in the order they joined. A machine's numbers are
 // those of the collectors it runs right now (`machineOf`), which are not always the ones the plan
@@ -229,7 +206,7 @@ function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineR
       memory: percentOf(
         own.memoryGb + mine.length * COLLECTOR_SIZE.memoryGb, machine.memoryGb, MEMORY_WHEN_FULL,
       ),
-      disk: DISK_BASE + DISK_PER_COLLECTOR * mine.length,
+      disk: DISK_BASE + DISK_PER_CONTAINER * mine.length,
       networkIn: megabytesPerSecond(kilobytesIn),
       networkOut: megabytesPerSecond(OUT_PER_IN * kilobytesIn),
       collectors: mine.length,
@@ -241,29 +218,14 @@ function buildMachineRows(s: NetworkAgentState): ReadonlyArray<Readonly<MachineR
 // The rows are shared by everyone who asks about the state, so they are read-only.
 export const machineRows = oncePerState(buildMachineRows)
 
-// How long a collector takes to answer a poll: 18 ms, and 41 ms for the one with the problem.
-const RESPONSE_MS = 18
-const PROBLEM_RESPONSE_MS = 41
-
-// The store with the problem, as the first and last address it covers.
-const [PROBLEM_STORE] = parseTargets(PROBLEM_RANGE).entries
-
-// Whether a collector polls the store with the problem: one of its ranges holds all of the store.
-function pollsProblemStore(collector: Readonly<PlannedCollector>): boolean {
-  return collector.ranges.some(({ cidr }) => {
-    const [range] = parseTargets(cidr).entries
-    return range.start <= PROBLEM_STORE.start && PROBLEM_STORE.end <= range.end
-  })
-}
-
 // How long ago the collector in place `place` of the plan, counting from 1, last polled: 5 seconds
 // and (its place × 7) mod 50 more, so that the collectors do not all show the same moment.
 const lastPollOf = (place: number): string => `${5 + ((place * 7) % 50)} s ago`
 
 // The rows of the collectors of the plan, in the order of the plan. A collector that is running
-// answers every poll, in 18 ms, except the one with the problem: 6 of its devices (PROBLEM_DEVICES,
-// or all of them if it has fewer) don't answer, and each of those is a timeout. Its success rate is
-// the share of its devices that do. Any other collector has no numbers yet.
+// has polled, and how its polls go is the same rule as a machine's (pollFigures, machineRows.ts):
+// all answer, except where its ranges hold the store with the problem. Any other collector has no
+// numbers yet.
 function buildCollectorRows(s: NetworkAgentState): ReadonlyArray<Readonly<CollectorRow>> {
   if (!s.golive.started) return []
   const { machineOf } = placement(s)
@@ -281,15 +243,8 @@ function buildCollectorRows(s: NetworkAgentState): ReadonlyArray<Readonly<Collec
     if (status !== 'running') {
       return { ...row, successRate: null, timeouts: null, responseMs: null, lastPoll: null }
     }
-    const problem = pollsProblemStore(collector)
-    const timeouts = problem ? Math.min(PROBLEM_DEVICES, collector.devices) : 0
-    return {
-      ...row,
-      successRate: `${oneDecimal((100 * (collector.devices - timeouts)) / collector.devices)}%`,
-      timeouts,
-      responseMs: problem ? PROBLEM_RESPONSE_MS : RESPONSE_MS,
-      lastPoll: lastPollOf(i + 1),
-    }
+    const ranges = collector.ranges.map(({ cidr }) => cidr)
+    return { ...row, ...pollFigures(collector.devices, ranges), lastPoll: lastPollOf(i + 1) }
   })
 }
 

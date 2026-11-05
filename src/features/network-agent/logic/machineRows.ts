@@ -1,0 +1,266 @@
+import type { MachineRole, NetworkAgentState } from '../types'
+import { containerStatus, machineShare } from './containers'
+import type { MachineShare } from './containers'
+import { isMachineFailed, shareOf } from './machines'
+import { oncePerState } from './memo'
+import { takesOne } from './roleCapacity'
+import type { WorkRole } from './roleCapacity'
+import { roleOf } from './roles'
+import { addresses } from './routing'
+import { ROLE_LABELS } from './sizing'
+import { parseTargets } from './targets'
+import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion, standsInFor } from './upgrade'
+
+// Step 7, "Fleet view": the rows of the Overview's table of machines, one for each machine that has
+// joined, in the order they joined. A row says the role the machine holds, whether it is online,
+// upgrading, standing in for another or not responding, the version it runs, the share of the work
+// its one container takes, how full that makes it, the figures of its host and, for a machine that
+// polls SNMP, how its polls go. Nothing here is saved. Every row is worked out from the roles, the
+// plan and the upgrade each time. The figures are the demo's own, from fixed rules with no
+// randomness and no dates, so the same state always gives the same numbers. There is nothing to
+// show before monitoring has started, and until then the list is empty. Every function here is
+// pure. The rows of a state are worked out once and kept for as long as the state lives.
+//
+// The rules for the figures are round 1's. fleet.ts made its rows of machines, collectors and
+// listeners with them and still does, until those rows go, so they live here and both ask the same
+// code. Every machine is the same host, so a machine's figures follow how much of one core its
+// container takes.
+
+// A number with one decimal place, a 0 too: 2.34 reads "2.3" and 100 reads "100.0".
+const oneDecimal = (n: number): string => (Math.round(n * 10) / 10).toFixed(1)
+
+// How the demo makes up a host's numbers. Its CPU and memory are the share of what it has that its
+// work takes, where a full machine reads 80% of CPU and 90% of memory: the system and the agent
+// keep the rest. Its disk is 18% for the system and the agent, and 2% more for the data of each
+// container that runs on it. Network in is 0.8 kB/s for each device it polls, 0.1 kB/s for each
+// flow record a second it takes and 0.3 kB/s for each syslog message a second. Network out is 15%
+// of network in.
+export const CPU_WHEN_FULL = 80
+export const MEMORY_WHEN_FULL = 90
+export const DISK_BASE = 18
+export const DISK_PER_CONTAINER = 2
+export const KB_PER_DEVICE = 0.8
+export const KB_PER_FLOW = 0.1
+export const KB_PER_MESSAGE = 0.3
+export const OUT_PER_IN = 0.15
+
+// A rate of kB/s written in MB/s, as in "2.3 MB/s".
+export const megabytesPerSecond = (kilobytes: number): string =>
+  `${oneDecimal(kilobytes / 1000)} MB/s`
+
+// A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
+// all of it reads as `whenFull`. The share is the one the machine's planned load is worked out
+// from (shareOf, machines.ts), so a machine that has none of it is full as soon as anything is
+// asked of it, and idle while nothing is, and a saved machine of no size reads as a number and not
+// as NaN.
+export const percentOf = (takes: number, has: number, whenFull: number): number =>
+  Math.round(whenFull * shareOf(takes, has))
+
+// The store (a /26) where devices don't answer their polls, and how many devices that is. The
+// machine with a range that holds the store is the one with the problem, whatever its number is.
+export const PROBLEM_RANGE = '10.64.21.0/26'
+export const PROBLEM_DEVICES = 6
+
+// How long a machine takes to answer a poll: 18 ms, and 41 ms for the one with the problem.
+const RESPONSE_MS = 18
+const PROBLEM_RESPONSE_MS = 41
+
+// The store with the problem, as the first and last address it covers.
+const [PROBLEM_STORE] = parseTargets(PROBLEM_RANGE).entries
+
+// Whether one of these ranges (CIDRs, as the plan gives them) holds all of the store with the
+// problem.
+function holdsProblemStore(ranges: ReadonlyArray<string>): boolean {
+  return ranges.some((cidr) => {
+    const [range] = parseTargets(cidr).entries
+    return range.start <= PROBLEM_STORE.start && PROBLEM_STORE.end <= range.end
+  })
+}
+
+// How the polls of `devices` devices in these ranges go: all answer, in 18 ms, except where the
+// ranges hold the store with the problem. There 6 of the devices (PROBLEM_DEVICES, or all of them
+// if there are fewer) don't answer, each of those is a timeout, and the polls take 41 ms. The
+// success rate is the share of the devices that do answer, written "99.3%". It needs at least one
+// device: with none there is nothing to poll and no rate, so a caller leaves such a machine out.
+export interface PollFigures {
+  successRate: string
+  timeouts: number
+  responseMs: number
+}
+
+export function pollFigures(devices: number, ranges: ReadonlyArray<string>): PollFigures {
+  const problem = holdsProblemStore(ranges)
+  const timeouts = problem ? Math.min(PROBLEM_DEVICES, devices) : 0
+  return {
+    successRate: `${oneDecimal((100 * (devices - timeouts)) / devices)}%`,
+    timeouts,
+    responseMs: problem ? PROBLEM_RESPONSE_MS : RESPONSE_MS,
+  }
+}
+
+// What a machine's row says it is doing: running, taking the new version of the Network Agent,
+// standing in for a machine that is, or not responding.
+export type FleetMachineStatus =
+  | 'Online'
+  | 'Offline'
+  | `Upgrading to ${typeof UPGRADE_VERSION}`
+  | `Standing in for ${string}`
+
+// One machine of the fleet. `role` is the role it holds in words, with the address it holds if any
+// ("Flow · holds 10.20.0.21 UDP 9995"). `share` is what its one container takes: an SNMP machine's
+// devices and the ranges they sit in ("710 devices · 10.10.0.0/21"), a flow or syslog machine's
+// records or messages a second, "none; stands in for any machine" for the failover machine, and
+// PAUSED_FOR_UPGRADE while the machine upgrades with no failover machine to stand in for it. `load`
+// is that share as a whole percent of what one core takes (takesOne, roleCapacity.ts), null where
+// there is none to measure: the failover machine, and a volume that can't be read. `cpu`, `memory`
+// and `disk` are whole percents of what the machine has, and `networkIn` and `networkOut` are
+// written as "2.3 MB/s". A machine that has stopped responding reports nothing, so all its figures
+// are null: no figure, which a table shows as a dash, since a 0 would read as an idle machine that
+// is up. `successRate` ("99.3%"), `timeouts` and `responseMs` are the polls of a machine whose
+// SNMP container is running, and null on any other.
+export interface FleetMachineRow {
+  readonly name: string
+  readonly role: string
+  readonly status: FleetMachineStatus
+  readonly version: string
+  readonly share: string
+  readonly load: number | null
+  readonly cpu: number | null
+  readonly memory: number | null
+  readonly disk: number | null
+  readonly networkIn: string | null
+  readonly networkOut: string | null
+  readonly successRate: string | null
+  readonly timeouts: number | null
+  readonly responseMs: number | null
+}
+
+// What the share of a machine says while its work is paused for its own upgrade.
+export const PAUSED_FOR_UPGRADE = 'paused for its upgrade'
+
+// What the row of a machine that holds no role says, which only a saved fleet can have.
+const NO_ROLE = 'No role yet'
+const NO_SHARE = 'none'
+
+// The figures of a machine that has stopped responding: none.
+const NO_FIGURES = {
+  load: null, cpu: null, memory: null, disk: null, networkIn: null, networkOut: null,
+  successRate: null, timeouts: null, responseMs: null,
+}
+
+// The role in words: its name, and the address if the machine holds the address of flow or of
+// syslog. The machine that holds an address is the one the addresses name (addresses, routing.ts).
+function roleText(
+  role: MachineRole | null, held: ReturnType<typeof addresses>, name: string,
+): string {
+  if (role === null) return NO_ROLE
+  const address = role === 'flow' || role === 'syslog' ? held[role] : null
+  const label = ROLE_LABELS[role]
+  return address !== null && address.holder === name ? `${label} · holds ${address.address}` : label
+}
+
+// The share in words: the cards' words for it, and for an SNMP machine the ranges its devices sit
+// in, after a dot.
+function shareText(share: MachineShare | null): string {
+  if (share === null) return NO_SHARE
+  const { ranges } = share
+  return ranges === undefined || ranges.length === 0
+    ? share.text
+    : `${share.text} · ${ranges.join(', ')}`
+}
+
+// What a machine's container works on, in the unit of its role: devices for SNMP polling, records
+// or messages a second for flow and syslog. `amount` is null where the volume can't be read, a Yes
+// with no number. The failover machine and a machine with no role have no work.
+interface Work {
+  role: WorkRole
+  amount: number | null
+}
+
+function workOf(share: MachineShare | null): Work | null {
+  if (share === null || share.role === 'failover') return null
+  const amount = share.role === 'snmp' ? share.devices : share.perSecond
+  return { role: share.role, amount: amount ?? null }
+}
+
+// How much network a unit of each role's work brings in, in kB/s.
+const KB_PER_UNIT: Record<WorkRole, number> = {
+  snmp: KB_PER_DEVICE, flow: KB_PER_FLOW, syslog: KB_PER_MESSAGE,
+}
+
+// The polls of a machine, or null when it has none. Only an SNMP machine whose container is running
+// has polled, so there are none while it starts, and one with no devices has nothing to poll.
+function pollsOf(
+  s: NetworkAgentState, name: string, share: MachineShare | null,
+): PollFigures | null {
+  if (share?.role !== 'snmp' || containerStatus(s, name) !== 'running') return null
+  const devices = share.devices ?? 0
+  return devices === 0 ? null : pollFigures(devices, share.ranges ?? [])
+}
+
+// The figures of a machine that responds, from what its container takes of its one core right now:
+// its share, or nothing while its work is paused for its upgrade (`paused`) or when it has no work.
+// The host counts for the container as soon as the machine holds the slot, starting or running:
+// only the polls wait for it to run. A machine with nothing to do is idle, not dashed: the system
+// and the agent are on it.
+function figuresOf(
+  s: NetworkAgentState, name: string, share: MachineShare | null, paused: boolean,
+): Omit<FleetMachineRow, 'name' | 'role' | 'status' | 'version' | 'share'> {
+  const work = workOf(share)
+  const taken = paused || work === null ? 0 : work.amount ?? 0
+  const core = work === null ? 1 : takesOne(s, work.role)
+  const kilobytesIn = (work === null ? 0 : KB_PER_UNIT[work.role]) * taken
+  const polls = paused ? null : pollsOf(s, name, share)
+  return {
+    load: work === null || work.amount === null ? null : percentOf(taken, core, 100),
+    cpu: percentOf(taken, core, CPU_WHEN_FULL),
+    memory: percentOf(taken, core, MEMORY_WHEN_FULL),
+    disk: DISK_BASE + (work === null || paused ? 0 : DISK_PER_CONTAINER),
+    networkIn: megabytesPerSecond(kilobytesIn),
+    networkOut: megabytesPerSecond(OUT_PER_IN * kilobytesIn),
+    successRate: polls?.successRate ?? null,
+    timeouts: polls?.timeouts ?? null,
+    responseMs: polls?.responseMs ?? null,
+  }
+}
+
+// What the row of a machine says it is doing. A machine that has stopped responding is offline
+// whatever else it was doing. One that is being upgraded says so, the failover machine in its own
+// turn too, and the failover machine that stands in for it says for which machine (standsInFor).
+function statusOf(
+  s: NetworkAgentState, name: string, offline: boolean, standIn: ReturnType<typeof standsInFor>,
+): FleetMachineStatus {
+  if (offline) return 'Offline'
+  if (machineUpgradeStatus(s, name) === 'upgrading') return `Upgrading to ${UPGRADE_VERSION}`
+  return standIn !== null && standIn.by === name ? `Standing in for ${standIn.for}` : 'Online'
+}
+
+// The rows of the machines that have joined, in the order they joined. A machine that has stopped
+// responding is offline whether or not its work has moved, and has no figures. A machine that holds
+// work is paused for its upgrade when it is the one upgrading and no failover machine stands in for
+// it (standsInFor, upgrade.ts). With one, its share keeps running: its row reads as before, only
+// its status changes, and the failover machine's row says which machine it stands in for.
+function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<FleetMachineRow>> {
+  if (!s.golive.started) return []
+  const held = addresses(s)
+  const standIn = standsInFor(s)
+  return s.machines.map((machine): FleetMachineRow => {
+    const { name } = machine
+    const share = machineShare(s, name)
+    const offline = machine.status === 'offline' || isMachineFailed(s, name)
+    const upgrading = machineUpgradeStatus(s, name) === 'upgrading'
+    const paused = !offline && upgrading && standIn === null && workOf(share) !== null
+    return {
+      name,
+      role: roleText(roleOf(s, name)?.role ?? null, held, name),
+      status: statusOf(s, name, offline, standIn),
+      version: machineVersion(s, name),
+      share: paused ? PAUSED_FOR_UPGRADE : shareText(share),
+      ...(offline ? NO_FIGURES : figuresOf(s, name, share, paused)),
+    }
+  })
+}
+
+// The machines of a state, once monitoring has started. They are worked out once for each state.
+// The rows are shared by everyone who asks about the state, so they are read-only.
+export const fleetMachineRows = oncePerState(buildRows)
