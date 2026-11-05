@@ -4,7 +4,7 @@ import { Noted } from '../../../components/notes/Noted'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { PING_CHOICES, SNMP_CHOICES, setDefault } from '../logic/polling'
+import { BOTH_OFF, PING_CHOICES, SNMP_CHOICES, intervalWords, setDefault } from '../logic/polling'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { PollKind, PollSetting } from '../types'
 
@@ -48,15 +48,6 @@ const INTERVAL_BOX: CSSProperties = { flex: '0 0 110px' }
 const HINT: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
 const NAMES: Record<PollKind, string> = { ping: 'Ping', snmp: 'SNMP' }
-
-// What the customer reads when the box of the last kind that is on is locked. It is the same sentence
-// as pollingProblem gives for a profile whose override would leave it with both off.
-const KEEP_ONE = 'Keep Ping or SNMP on.'
-
-// An interval in the words of the lists: seconds below a minute, minutes from there.
-function intervalWords(seconds: number): string {
-  return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`
-}
 
 // The intervals of a kind as its list offers them, shortest first. The value is the number of seconds.
 const optionsFor = (choices: readonly number[]) =>
@@ -102,7 +93,7 @@ function DefaultRow({ kind, setting, locked }: { kind: PollKind; setting: PollSe
             updateState((s) => setDefault(s, kind, { on: s.polling.defaults[kind].on, seconds: Number(value) }))}
         />
       </div>
-      <span id={hintId} aria-live="polite" style={HINT}>{locked ? KEEP_ONE : null}</span>
+      <span id={hintId} aria-live="polite" style={HINT}>{locked ? BOTH_OFF : null}</span>
     </div>
   )
 }
