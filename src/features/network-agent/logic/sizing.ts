@@ -46,7 +46,7 @@ export function snmpPerMachine(s: NetworkAgentState): number {
 }
 
 // The two kinds of data that have an address and machines of their own.
-type DataKind = 'flow' | 'syslog'
+export type DataKind = 'flow' | 'syslog'
 
 // Whether the customer wants this kind of data: the answer in force (listenersInForce). The volume
 // can't say, because a Yes whose number can't be read has none either (see roleLoads).
@@ -97,6 +97,15 @@ export function totalNeeded(s: NetworkAgentState): number {
   return snmp + flow + syslog + failover
 }
 
+// What each role is called on the screen. The provision table reads it, and it is exported for the
+// other screens that name a role, so that none keeps a copy of its own.
+export const ROLE_LABELS: Readonly<Record<MachineRole, string>> = {
+  snmp: 'SNMP polling',
+  flow: 'Flow',
+  syslog: 'Syslog',
+  failover: 'Failover',
+}
+
 // One row of the "What to provision" table, all text but the role: the role's name, the load it
 // has, what one machine takes of it, and how many machines it needs.
 export interface ProvisionRow {
@@ -111,20 +120,19 @@ export interface ProvisionRow {
 // machine that is meant to take that volume says (machineShare, containers.ts).
 export const NO_VOLUME = 'volume not entered'
 
-// A load of flow or syslog as a row says it: "12,000 records a second", or NO_VOLUME.
-function volumeText(load: number | null, noun: string): string {
+// A volume of flow or syslog as the screen says it: "12,000 records a second", or NO_VOLUME. A row
+// of the table, a machine's card and a diagram all say it this way, so all three use this.
+export function volumeText(load: number | null, noun: string): string {
   return load === null ? NO_VOLUME : `${countOf(load, noun)} a second`
 }
 
 // The row of a kind of data. One of its machines holds the address, and a kind that has one
 // machine says that machine does.
-function dataRow(
-  role: DataKind, label: string, load: string, perMachine: number, machines: number,
-): ProvisionRow {
+function dataRow(role: DataKind, load: string, perMachine: number, machines: number): ProvisionRow {
   const held = machines === 1 ? 'holds the address' : 'one holds the address'
   return {
     role,
-    label,
+    label: ROLE_LABELS[role],
     load,
     takes: `~${formatCount(perMachine)}`,
     machines: `${formatCount(machines)} (${held})`,
@@ -140,22 +148,22 @@ export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
   const needs = roleNeeds(s)
   const rows: ProvisionRow[] = [{
     role: 'snmp',
-    label: 'SNMP polling',
+    label: ROLE_LABELS.snmp,
     load: countOf(loads.snmp, 'device'),
     takes: `~${formatCount(snmpPerMachine(s))}`,
     machines: formatCount(needs.snmp),
   }]
   if (isOn(s, 'flow')) {
     const load = volumeText(loads.flow, 'record')
-    rows.push(dataRow('flow', 'Flow', load, FLOW_PER_MACHINE, needs.flow))
+    rows.push(dataRow('flow', load, FLOW_PER_MACHINE, needs.flow))
   }
   if (isOn(s, 'syslog')) {
     const load = volumeText(loads.syslog, 'message')
-    rows.push(dataRow('syslog', 'Syslog', load, SYSLOG_PER_MACHINE, needs.syslog))
+    rows.push(dataRow('syslog', load, SYSLOG_PER_MACHINE, needs.syslog))
   }
   rows.push({
     role: 'failover',
-    label: 'Failover',
+    label: ROLE_LABELS.failover,
     load: 'stands in for any machine',
     takes: 'nothing until needed',
     machines: formatCount(needs.failover),
@@ -163,8 +171,9 @@ export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
   return rows
 }
 
-// How big a machine is, as the screen says it: "1 vCPU / 1 GB".
-const MACHINE_SIZE_TEXT =
+// How big a machine is, as the screen says it: "1 vCPU / 1 GB". The table's header and the sizing
+// text use it, and it is exported for the other screens that say a machine's size.
+export const MACHINE_SIZE_TEXT =
   `${formatCount(MACHINE_SIZE.vcpu)} vCPU / ${formatCount(MACHINE_SIZE.memoryGb)} GB`
 
 // The line over the table: "Provision 23 machines · 1 vCPU / 1 GB each".

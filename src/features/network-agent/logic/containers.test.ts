@@ -4,7 +4,7 @@ import { normalizeFleet } from '../data/normalizeFleet'
 import type { FleetState, Machine, NetworkAgentState } from '../types'
 import {
   CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
-  containerStatus, fitsNow, machineShare, startRoles, startRolesLabel,
+  containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
 import { setPolling } from './devices'
 import { foundDevices, startDiscovery } from './discovery'
@@ -43,6 +43,11 @@ const withStatus = (
   s: NetworkAgentState, n: number, status: Machine['status'],
 ): NetworkAgentState => ({
   ...s, machines: s.machines.map((m) => (m.name === nameOf(n) ? { ...m, status } : m)),
+})
+
+// The Demo's "Raise flow volume": 15,000 records a second, more than eight flow machines take.
+const raised = (s: NetworkAgentState): NetworkAgentState => ({
+  ...s, fleet: { ...s.fleet, flowRaised: true },
 })
 
 // The state with the roles set by hand, every role empty but the ones given, for a state the rules
@@ -378,20 +383,44 @@ test('shares follow the plan', () => {
   expect(devices.reduce((sum, count) => sum + count, 0)).toBe(9870)
 })
 
-test('a flow or syslog machine takes its share of the load whatever has connected', () => {
-  // Only -13 of the 8 flow machines is in, and it still takes 1,500 records a second: 12,000 over
-  // the 8 the plan needs, not the whole load.
+test('a flow or syslog machine takes the load over the machines that hold its role', () => {
+  // Only -13 of the 8 flow machines is in, so it takes all 12,000 records a second. Each machine
+  // that joins takes a share off the others, down to 1,500 with all 8 in.
   expect(machineShare(joined(13), nameOf(13))).toMatchObject({
+    perSecond: 12000, text: '12,000 records a second',
+  })
+  expect(machineShare(joined(14), nameOf(14))).toMatchObject({ perSecond: 6000 })
+  expect(machineShare(joined(20), nameOf(13))).toMatchObject({
     perSecond: 1500, text: '1,500 records a second',
   })
-  // Raised to 15,000 the plan needs 9 flow machines, so each takes 1,667, the ninth not being in.
-  const full = joined(23)
-  const raised = { ...full, fleet: { ...full.fleet, flowRaised: true } }
-  expect(machineShare(raised, nameOf(13))).toMatchObject({
+  // Syslog is 3,000 over the 2 syslog machines, or all of it for the first while it is alone.
+  expect(machineShare(joined(21), nameOf(21))).toMatchObject({ perSecond: 3000 })
+  expect(machineShare(joined(22), nameOf(21))).toMatchObject({ perSecond: 1500 })
+})
+
+test('raised flow is 1,875 a machine until the ninth flow machine joins, then 1,667', () => {
+  // Raised to 15,000 the plan needs 9 flow machines and 8 are in, so each of the 8 takes 1,875.
+  const up = raised(joined(23))
+  expect(machineShare(up, nameOf(13))).toMatchObject({
+    perSecond: 1875, text: '1,875 records a second',
+  })
+  // When the ninth (-24) joins, the load is split 9 ways, and it takes its share too.
+  const ninth = joinMachine(up)
+  expect(machineShare(ninth, nameOf(13))).toMatchObject({
     perSecond: 1667, text: '1,667 records a second',
   })
-  // Syslog is 3,000 over 2.
-  expect(machineShare(raised, nameOf(22))).toMatchObject({ perSecond: 1500 })
+  expect(machineShare(ninth, nameOf(24))).toMatchObject({ role: 'flow', slot: 8, perSecond: 1667 })
+  // Syslog is as it was.
+  expect(machineShare(up, nameOf(22))).toMatchObject({ perSecond: 1500 })
+})
+
+test("a machine that is down keeps its slot, and the others don't take up its share", () => {
+  // -15 is offline but still holds its flow slot, so the load is split 8 ways as before and its
+  // share waits for it, until another machine takes over or replaces it.
+  const down = withStatus(joined(20), 15, 'offline')
+
+  expect(machineShare(down, nameOf(13))).toMatchObject({ perSecond: 1500 })
+  expect(machineShare(down, nameOf(15))).toMatchObject({ perSecond: 1500 })
 })
 
 test('a flow machine has no share to give while the volume is not entered', () => {
@@ -402,6 +431,22 @@ test('a flow machine has no share to give while the volume is not entered', () =
   expect(machineShare(cleared, nameOf(13))).toEqual({
     role: 'flow', slot: 0, text: 'volume not entered',
   })
+})
+
+test('the live share of a kind is its load over the machines that hold its slots', () => {
+  const full = joined(23)
+
+  expect(liveShare(full, 'flow')).toEqual({ perSecond: 1500, text: '1,500 records a second' })
+  expect(liveShare(full, 'syslog')).toEqual({ perSecond: 1500, text: '1,500 messages a second' })
+  expect(liveShare(raised(full), 'flow')).toEqual({
+    perSecond: 1875, text: '1,875 records a second',
+  })
+  // The first 12 machines poll SNMP, so no machine holds a flow slot yet and there is no one to
+  // split the load over. A volume that can't be read has no number to split, and a No has no load.
+  const none = { perSecond: null, text: 'volume not entered' }
+  expect(liveShare(joined(12), 'flow')).toEqual(none)
+  expect(liveShare(setFlowRate(joined(13), ''), 'flow')).toEqual(none)
+  expect(liveShare(setFlow(full, false), 'flow')).toEqual(none)
 })
 
 test('an SNMP machine the plan has no block for has nothing to poll', () => {

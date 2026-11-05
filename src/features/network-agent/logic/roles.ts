@@ -37,6 +37,39 @@ export function roleOf(
   return null
 }
 
+// How full one role is: `need` is the machines the plan asks of it (roleNeeds), `held` the machines
+// that hold its slots, `connected` those of them that are connected, and `missing` the slots that
+// no machine holds yet.
+export interface RoleFill {
+  need: number
+  held: number
+  connected: number
+  missing: number
+}
+
+// How full each role is. A role's slots are the first `need` places of its list: a machine past
+// them, which the next settling gives up, holds none. A machine that is down keeps its slot, so it
+// counts as held and not as connected. The needs are the ones roleNeeds gives, so SNMP polling's
+// means something only once discovery is done.
+export function roleFill(s: NetworkAgentState): Record<MachineRole, RoleFill> {
+  const need = roleNeeds(s)
+  const up = new Set(
+    s.machines.filter(({ status }) => status === 'connected').map(({ name }) => name),
+  )
+  const fill = (role: MachineRole): RoleFill => {
+    const holders = s.fleet.roles[role].slice(0, need[role])
+    return {
+      need: need[role],
+      held: holders.length,
+      connected: holders.filter((name) => up.has(name)).length,
+      missing: need[role] - holders.length,
+    }
+  }
+  return {
+    snmp: fill('snmp'), flow: fill('flow'), syslog: fill('syslog'), failover: fill('failover'),
+  }
+}
+
 // The roles a number of machines is needed for, in the order they are given. Failover has no number
 // of its own: it is where the machines nothing needs wait, and it stands in for any machine.
 const WORK_ROLES: readonly MachineRole[] = MACHINE_ROLES.filter((role) => role !== 'failover')

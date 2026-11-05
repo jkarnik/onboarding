@@ -657,8 +657,12 @@ test('the tick joins queued machines, settles roles and starts containers', () =
   expect(machineShare(s, nameOf(13))).toMatchObject({ perSecond: 1500 })
   expect(machineShare(s, nameOf(21))).toMatchObject({ perSecond: 1500 })
   expect(addresses(s)).toEqual({
-    flow: { address: '10.20.0.21 UDP 9995', holder: nameOf(13), live: true },
-    syslog: { address: '10.20.0.22 UDP 514', holder: nameOf(21), live: true },
+    flow: {
+      address: '10.20.0.21 UDP 9995', ip: '10.20.0.21', port: 9995, holder: nameOf(13), live: true,
+    },
+    syslog: {
+      address: '10.20.0.22 UDP 514', ip: '10.20.0.22', port: 514, holder: nameOf(21), live: true,
+    },
   })
 
   // Nothing runs before the start: the machines that do work are ready, and the ticks start

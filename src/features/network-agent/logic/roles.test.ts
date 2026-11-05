@@ -3,7 +3,7 @@ import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../typ
 import { setPolling } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { setFlow } from './monitor'
-import { MACHINE_ROLES, isMachineRole, roleOf, settleRoles } from './roles'
+import { MACHINE_ROLES, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
 import { discovered, idsOf, sampleReady, withoutRoles } from './testStates'
 
@@ -319,4 +319,48 @@ test('machines go to a gap in the order they joined, whatever role they come fro
     flow: [...named(13, 20), nameOf(24)],
     failover: [nameOf(23), nameOf(30), ...named(25, 29)],
   })
+})
+
+// How full each role is: what the plan needs of it, the machines that hold its slots, those of them
+// that are connected, and the slots no machine holds yet.
+test('roleFill counts the machines of each role against what the plan needs', () => {
+  expect(roleFill(acme())).toEqual({
+    snmp: { need: 12, held: 12, connected: 12, missing: 0 },
+    flow: { need: 8, held: 8, connected: 8, missing: 0 },
+    syslog: { need: 2, held: 2, connected: 2, missing: 0 },
+    failover: { need: 1, held: 1, connected: 1, missing: 0 },
+  })
+  // Only the first machine is in: it holds the first SNMP slot, and every other slot is missing.
+  expect(roleFill(settleRoles(sampleWith(1)))).toEqual({
+    snmp: { need: 12, held: 1, connected: 1, missing: 11 },
+    flow: { need: 8, held: 0, connected: 0, missing: 8 },
+    syslog: { need: 2, held: 0, connected: 0, missing: 2 },
+    failover: { need: 1, held: 0, connected: 0, missing: 1 },
+  })
+})
+
+test('roleFill counts a machine that is down as holding its slot but not as connected', () => {
+  // -15 keeps its flow slot while it is offline, so the slot is held and none is missing.
+  expect(roleFill(withStatus(acme(), 15, 'offline')).flow).toEqual({
+    need: 8, held: 8, connected: 7, missing: 0,
+  })
+})
+
+test('roleFill shows the ninth flow machine missing until it joins', () => {
+  // Raised to 15,000 records a second, flow needs 9. The failover machine is not taken for the
+  // slot, so 8 hold slots and one is missing, until a machine joins and takes it.
+  expect(roleFill(raised(acme())).flow).toEqual({ need: 9, held: 8, connected: 8, missing: 1 })
+  const ninth = settleRoles(raised(joinOne(acme())))
+  expect(roleFill(ninth).flow).toEqual({ need: 9, held: 9, connected: 9, missing: 0 })
+})
+
+test('roleFill counts only the slots the plan needs, and never a negative number missing', () => {
+  // Flow turned off needs none, though the roles list its 8 machines until they are settled.
+  const off = setFlow(acme(), false)
+  expect(off.fleet.roles.flow).toHaveLength(8)
+  expect(roleFill(off).flow).toEqual({ need: 0, held: 0, connected: 0, missing: 0 })
+  // Polling half as often needs 6 SNMP machines. The 6 after them hold no slot of the plan.
+  const slow = setPolling(acme(), idsOf(foundDevices(acme())), 120)
+  expect(slow.fleet.roles.snmp).toHaveLength(12)
+  expect(roleFill(slow).snmp).toEqual({ need: 6, held: 6, connected: 6, missing: 0 })
 })
