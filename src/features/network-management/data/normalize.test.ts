@@ -282,19 +282,16 @@ test.each<[string, unknown]>([
 // The first round saved a hostname naming rule beside the renames. Sites are named from their SD-WAN
 // tags now and the rule is gone, so a save that holds one still loads: the rule is left out like any
 // other key that is not part of the state, and the renames beside it are kept.
-test('a save with a naming rule still loads, without it', () => {
+test.each<[string, unknown]>([
+  ['a parts rule', { mode: 'parts', from: 2, to: 2, separator: '_' }],
+  ['a regex rule', { mode: 'regex', pattern: '^(?<site>.+)-SW1$' }],
+  ['a rule that was never valid', { mode: 'glob', pattern: '*' }], // ignored just the same
+  ['null', null],
+])('a save with %s as its naming rule still loads, without it', (_name, naming) => {
   const renames = { 'site-hq01': 'New York HQ', 'site-str233': 'Atlanta flagship' }
-  const namingRules = [
-    { mode: 'parts', from: 2, to: 2, separator: '_' },
-    { mode: 'regex', pattern: '^(?<site>.+)-SW1$' },
-    { mode: 'glob', pattern: '*' }, // a rule that was never valid is ignored just the same
-    null,
-  ]
-  for (const naming of namingRules) {
-    const state = loadSaved(JSON.stringify({ ...initialNmState(), naming, renames }))
-    expect(Object.keys(state)).not.toContain('naming')
-    expect(state).toEqual({ ...initialNmState(), renames })
-  }
+  const state = loadSaved(JSON.stringify({ ...initialNmState(), naming, renames }))
+  expect(Object.keys(state)).not.toContain('naming')
+  expect(state).toEqual({ ...initialNmState(), renames })
 })
 
 test.each(['null', '[]', '"x"', '5', 'true'])(

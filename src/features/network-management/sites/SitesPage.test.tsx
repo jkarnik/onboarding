@@ -84,8 +84,9 @@ test('lists the sites with where each name came from', () => {
 
   const table = screen.getByRole('table', { name: 'Sites' })
   const headers = within(table).getAllByRole('columnheader')
+  // The Named from heading ends with the number on the pin of its note.
   expect(headers.map((header) => header.textContent)).toEqual(
-    ['Site', 'Named from', 'Devices', 'Sources', 'Last updated'],
+    ['Site', 'Named from1', 'Devices', 'Sources', 'Last updated'],
   )
   const rows = within(table).getAllByRole('row')
   expect(rows).toHaveLength(1 + 123) // the header row and every site
@@ -219,6 +220,13 @@ test("the summary replaces the rule's", () => {
   expect(strip.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(summary.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
+  // The count is part of that line, so the "123 sites" label that stood above the list is gone: the
+  // summary is the only text that starts with it.
+  expect(screen.queryByText('123 sites')).not.toBeInTheDocument()
+  const counts = screen.getAllByText(/^123 sites/)
+  expect(counts).toHaveLength(1)
+  expect(counts[0]).toBe(summary)
+
   // The hostname naming rule is gone, with its summary, its editor and its preview.
   expect(screen.queryByText(/named by the rule/)).not.toBeInTheDocument()
   expect(screen.queryByText(/need a name/)).not.toBeInTheDocument()
@@ -242,4 +250,68 @@ test('the summary follows a rename, and clearing it brings the suggestion back',
   act(() => nmStore.update((s) => renameSite(s, 'site-str233', '')))
   expect(screen.getByText(SUMMARY)).toBeInTheDocument()
   expect(sitesList().getByText('SD-WAN tags city=ATL store=233')).toBeInTheDocument()
+})
+
+// The notes on the page: a pin is an image named "Note N" and a card is an aside named "Note N: Title".
+const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
+
+test('Sites pins the naming note on the Named from heading', () => {
+  finishRun()
+  renderPage()
+
+  // The pin is in the heading and nowhere else in the table. The card is in the rail beside the page,
+  // not in the heading, which stays in view above the rows.
+  const heading = screen.getByRole('columnheader', { name: /^Named from/ })
+  expect(within(heading).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(sitesList().getAllByRole('img')).toHaveLength(1)
+  expect(within(heading).queryByRole('complementary')).not.toBeInTheDocument()
+  expect(
+    within(screen.getByLabelText('Notes')).getByRole('complementary', { name: 'Note 1: Site names' }),
+  ).toBeInTheDocument()
+  expect(screen.getAllByRole('complementary')).toHaveLength(1)
+})
+
+test('the naming note comes with the list and goes with it', async () => {
+  const user = userEvent.setup()
+  renderPage()
+
+  // Before the first run there is no heading to pin the note to, so there is no note. The title row
+  // has its switch all the same.
+  expect(screen.getByRole('button', { name: 'Notes: On' })).toBeInTheDocument()
+  expect(pins()).toHaveLength(0)
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+
+  await user.click(screen.getAllByRole('button', { name: 'Run now' })[0])
+  for (let i = 0; i < TOPOLOGY_RUN_TICKS; i++) tick()
+  expect(screen.getByRole('complementary', { name: 'Note 1: Site names' })).toBeInTheDocument()
+
+  act(() => resetNetworkManagement())
+  expect(pins()).toHaveLength(0)
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+})
+
+test('has the Notes switch in its title row, and off hides the note', async () => {
+  const user = userEvent.setup()
+  finishRun()
+  renderPage()
+
+  // The switch is in the row with the title, after it.
+  const title = screen.getByRole('heading', { level: 1, name: 'Sites & topology' })
+  const notesSwitch = screen.getByRole('button', { name: 'Notes: On' })
+  expect(notesSwitch).toHaveAttribute('aria-pressed', 'true')
+  expect(title.parentElement).toContainElement(notesSwitch)
+  expect(title.compareDocumentPosition(notesSwitch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  // Off: no pin, no card, no rail. The heading reads as it did and the list is still there.
+  await user.click(notesSwitch)
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  expect(pins()).toHaveLength(0)
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Named from' })).toBeInTheDocument()
+  expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+
+  // On again: the note is back.
+  await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
+  expect(screen.getByRole('complementary', { name: 'Note 1: Site names' })).toBeInTheDocument()
 })
