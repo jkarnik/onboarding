@@ -225,8 +225,9 @@ export interface ProfilesState {
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
-// collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
-// no decision is still waiting in the review list.
+// collector for its subnet, monitored with the defaults, and `ignored` excludes it, as the customer's
+// own exclusion in step 4 (`review.excluded`), where it can be included again. A device with no
+// decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
 // Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one

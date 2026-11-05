@@ -11,7 +11,7 @@ import {
 } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
-import { triggerScheduledDiscovery } from './scheduled'
+import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import { MONITORING_STARTED, decided } from './testStates'
@@ -565,8 +565,10 @@ test('a Linkwave router is a new device type to step 5 only once the customer ha
   expect(typesOf(decided(finished, { 'dev-9871': 'added', 'dev-9880': 'added' }))).toEqual([RUCKUS, LTE, PDU])
 })
 
+// Ignoring excludes the routers (see ignoreScheduled), so they are found, and still, while the ignore
+// stands, they make no new type. The state is built by the reducer, which excludes them, and not laid in.
 test('ignoring both Linkwave routers leaves their draft to finish, with no card for it', () => {
-  const ignored = decided(eventStarted(), { 'dev-9883': 'ignored', 'dev-9884': 'ignored' })
+  const ignored = ignoreScheduled(eventStarted(), ['dev-9883', 'dev-9884'])
   const finished = ticks(ignored, 12)
 
   expect(finished.drafts[LINKWAVE]).toEqual(progress('monitoring'))

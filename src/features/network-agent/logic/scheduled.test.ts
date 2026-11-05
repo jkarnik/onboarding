@@ -8,11 +8,15 @@ import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/s
 import type { NetworkAgentState } from '../types'
 import { isDeviceId } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import {
+  addExclusionRule, exclusionOf, includeDevice, removeExclusionRule, rulePreviews,
+} from './exclusions'
 import { startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
+import { placement } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
-import { unitCidrOf } from './plan'
+import { collectorPlan, unitCidrOf } from './plan'
 import {
   DISCOVERY_RUN_TICKS, UNEXPECTED_TEXT, addScheduled, advanceDiscoveryRun, canRunDiscoveryNow,
   discoveryLine, discoveryRunFraction, ignoreScheduled, pendingDevices, runDiscoveryNow,
@@ -21,7 +25,7 @@ import {
 import { startSetup } from './setup'
 import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver } from './testStates'
+import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver, running } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
 // way of telling a decision about one of them from any other key, so they must follow the last of the
@@ -270,9 +274,9 @@ test('once monitoring has started the trigger makes the event find its devices, 
   expect(live.scheduled.found).toBe(false) // the state it was given is left alone
 })
 
-// The event happens once. A scheduled discovery after it finds nothing new, and moves the line on
-// (see the tests of the line below), but the devices found before and what was decided about them
-// stay as they were.
+// The event happens once. A scheduled discovery after it finds again the devices nobody has decided
+// about, and moves the line on (see the tests of the line below), but the devices found before and
+// what was decided about them stay as they were.
 test('the event happens only once: a second trigger leaves the devices found and the decisions alone', () => {
   const first = addScheduled(triggerScheduledDiscovery(liveOver()), DC_IDS)
   const second = triggerScheduledDiscovery(first)
@@ -440,7 +444,8 @@ test('the review list holds the devices the discovery reaches and no others', ()
 
 // Add and Ignore: the customer's decision about devices in the review list. A device that is decided
 // leaves the list. "Add" puts it among the devices found, monitored with the defaults, and "Ignore"
-// leaves it out. Only a device that is waiting in the list can be decided about, once.
+// puts it there too, excluded by the customer as step 4's Exclude does, so it is never monitored. Only
+// a device that is waiting in the list can be decided about, once.
 test('adding devices takes them out of the review list and puts them among the devices found', () => {
   const before = eventFound()
   const s = addScheduled(before, HQ_IDS)
@@ -452,13 +457,98 @@ test('adding devices takes them out of the review list and puts them among the d
   expect(before.scheduled.decisions).toEqual({}) // the state it was given is left alone
 })
 
-test('ignoring devices takes them out of the review list and leaves them out of the devices found', () => {
+test('ignoring a new device excludes it', () => {
   const before = eventFound()
   const s = ignoreScheduled(before, LINKWAVE_IDS)
 
   expect(s.scheduled.decisions).toEqual({ 'dev-9883': 'ignored', 'dev-9884': 'ignored' })
   expect(pendingIds(s)).toEqual([...DC_IDS, ...HQ_IDS])
-  expect(foundDevices(s)).toEqual(foundDevices(before)) // an ignored device is never monitored
+  expect(s.review.excluded).toEqual(LINKWAVE_IDS)
+  // They are found now, after the devices of discovery, and excluded by the customer.
+  expect(idsOf(foundDevices(s).slice(-2))).toEqual(LINKWAVE_IDS)
+  expect(foundDevices(s)).toHaveLength(foundDevices(before).length + 2)
+  for (const device of foundDevices(s).slice(-2)) expect(exclusionOf(s, device)).toEqual({ kind: 'you' })
+  // None of them is monitored, so the plan has no more devices than it had.
+  expect(collectorPlan(s).devices).toBe(collectorPlan(before).devices)
+  expect(before.scheduled.decisions).toEqual({}) // the state it was given is left alone
+  expect(before.review.excluded).toEqual([])
+})
+
+test('ignoring excludes only the devices it decides, and not one that was added', () => {
+  const s = ignoreScheduled(addScheduled(eventFound(), DC_IDS), [...DC_IDS, ...HQ_IDS])
+
+  expect(s.review.excluded).toEqual(HQ_IDS)
+  for (const device of DC_SWITCHES) expect(exclusionOf(s, device)).toEqual({ kind: 'monitored' })
+})
+
+test('ignoring changes only the decisions and the devices the customer excluded', () => {
+  const before = eventFound()
+  const s = ignoreScheduled(before, [DC_IDS[0]])
+
+  expect(s.scheduled).toEqual({ ...before.scheduled, decisions: { 'dev-9871': 'ignored' } })
+  expect(s.review).toEqual({ ...before.review, excluded: ['dev-9871'] })
+  expect({ ...s, scheduled: before.scheduled, review: before.review }).toEqual(before)
+})
+
+// What the customer decided comes before the rules: an ignored device that a rule excludes too is the
+// customer's exclusion, so it stays out when the rule goes, and it is not the rule's to count.
+test('an ignored device that a rule excludes too stays excluded when the rule goes', () => {
+  const ruled = addExclusionRule(eventFound(), 'hostname', 'lw-ax3000')
+  const ruleId = ruled.review.rules[ruled.review.rules.length - 1].id
+  const removedBy = (state: NetworkAgentState) =>
+    rulePreviews(state).find(({ rule }) => rule.id === ruleId)?.removes
+  const s = ignoreScheduled(ruled, LINKWAVE_IDS)
+
+  for (const device of LINKWAVE_ROUTERS) expect(exclusionOf(s, device)).toEqual({ kind: 'you' })
+  expect(removedBy(s)).toBe(0)
+  const without = removeExclusionRule(s, ruleId)
+  for (const device of LINKWAVE_ROUTERS) expect(exclusionOf(without, device)).toEqual({ kind: 'you' })
+  // Added instead, the same routers are left to the rule.
+  const added = addScheduled(ruled, LINKWAVE_IDS)
+  for (const device of LINKWAVE_ROUTERS) expect(exclusionOf(added, device).kind).toBe('rule')
+  expect(removedBy(added)).toBe(2)
+})
+
+// Step 4 can include an ignored device again. It is monitored then, and the decision stands, so the
+// device does not come back to the review list, nor when a discovery looks again.
+test('an ignored device included in step 4 is monitored and stays out of the review list', () => {
+  const ignored = ignoreScheduled(eventFound(), LINKWAVE_IDS)
+  const [first, second] = LINKWAVE_ROUTERS
+  const s = includeDevice(ignored, first.id)
+
+  expect(exclusionOf(s, first)).toEqual({ kind: 'monitored' })
+  expect(exclusionOf(s, second)).toEqual({ kind: 'you' }) // the other router is still excluded
+  expect(s.review.excluded).toEqual([second.id])
+  expect(collectorPlan(s).devices).toBe(collectorPlan(ignored).devices + 1)
+  // It is still decided about, so it is not waiting: it is not in the list, and not in the alert.
+  expect(s.scheduled.decisions).toEqual(ignored.scheduled.decisions)
+  expect(pendingIds(s)).toEqual([...DC_IDS, ...HQ_IDS])
+  expect(scheduledAlert(s)).toBe('Scheduled discovery found 12 new devices in 2 ranges')
+  // A decision is final, and a discovery that looks again finds the 12 that wait and not this one.
+  expect(ignoreScheduled(s, [first.id])).toBe(s)
+  expect(addScheduled(s, [first.id])).toBe(s)
+  const again = triggerScheduledDiscovery(s)
+  expect(again.scheduled.lastRun.found).toBe(12)
+  expect(pendingIds(again)).toEqual([...DC_IDS, ...HQ_IDS])
+})
+
+// An added device is monitored with the defaults, and the plan keeps it with the others of its subnet:
+// the nine switches of data center 2 join the collector that polls 10.10.16.0/21, which stays on the
+// machine it runs on.
+test('added devices are monitored and go to the SNMP machine for their subnet', () => {
+  const before = triggerScheduledDiscovery(running())
+  const s = addScheduled(before, DC_IDS)
+  const pollingDc = (state: NetworkAgentState) =>
+    collectorPlan(state).collectors.find(({ ranges }) => ranges.some(({ cidr }) => cidr === DC_RANGE))
+  const [was, now] = [pollingDc(before), pollingDc(s)]
+  if (was === undefined || now === undefined) throw new Error('a collector polls data center 2')
+
+  for (const device of DC_SWITCHES) expect(exclusionOf(s, device)).toEqual({ kind: 'monitored' })
+  expect(collectorPlan(s).devices).toBe(collectorPlan(before).devices + 9)
+  expect(now.devices).toBe(was.devices + 9)
+  const machine = placement(before).machineOf[was.id]
+  expect(typeof machine).toBe('string') // it runs on a machine that has joined
+  expect(placement(s).machineOf[now.id]).toBe(machine)
 })
 
 test('a decision changes only the decisions of the devices it names', () => {

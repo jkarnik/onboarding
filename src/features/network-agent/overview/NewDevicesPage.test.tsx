@@ -7,6 +7,8 @@ import type { NewRule } from '../../network-management/types'
 import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import { foundDevices } from '../logic/discovery'
+import { excludeRows, excludeShowCounts } from '../logic/excludeRows'
+import { includeDevice } from '../logic/exclusions'
 import { collectorPlan } from '../logic/plan'
 import { UNEXPECTED_TEXT, addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
 import { DC_IDS, HQ_IDS, eventFound, liveOver, settle } from '../logic/testStates'
@@ -235,7 +237,7 @@ test('Add on a row decides that device: the alert counts 13, the row stays and t
   expect(within(screen.getByRole('table', { name: 'Devices' })).getByText('NJ-SEC-DC02-SW421')).toBeInTheDocument()
 })
 
-test('Ignore on a row decides that device: the row stays, and it is not among the devices found', async () => {
+test('Ignore on a row excludes that device: the row stays, and step 4 lists it as Excluded by you', async () => {
   const user = userEvent.setup()
   triggered()
   const [planned, found] = [collectorPlan(getState()).devices, foundDevices(getState()).length]
@@ -246,7 +248,12 @@ test('Ignore on a row decides that device: the row stays, and it is not among th
   expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES)
   expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual({ [HQ_IDS[1]]: 'ignored' })
-  expect(foundDevices(getState())).toHaveLength(found)
+  expect(getState().review.excluded).toEqual([HQ_IDS[1]])
+  // It is among the devices found now, and not monitored, so the plan has no more devices than it had.
+  expect(foundDevices(getState())).toHaveLength(found + 1)
+  expect(excludeRows(getState(), 'NY-NYC-HQ01-AP82', 'all')).toMatchObject([
+    { id: HQ_IDS[1], status: 'you', statusText: 'Excluded by you' },
+  ])
   expect(collectorPlan(getState()).devices).toBe(planned)
 })
 
@@ -398,7 +405,10 @@ test('Ignore all ignores every device still waiting: all 14 rows read "Ignored" 
   expect(wordsOfAll()).toEqual(Array(14).fill('Ignored'))
   expect(screen.getByText(NOTHING)).toBeInTheDocument()
   expect(getState().scheduled.decisions).toEqual(allDecided('ignored'))
-  expect(foundDevices(getState())).toHaveLength(found)
+  // All 14 are excluded by the customer: found, in step 4's list, and out of the plan.
+  expect(getState().review.excluded).toEqual(SCHEDULED_DEVICE_IDS)
+  expect(foundDevices(getState())).toHaveLength(found + 14)
+  expect(excludeShowCounts(getState())).toEqual({ all: found + 14, monitored: 9870, excluded: 344 + 14 })
   expect(collectorPlan(getState()).devices).toBe(planned)
 })
 
@@ -635,6 +645,26 @@ test('lists only the devices that wait when it opens, not those decided about be
   expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES.slice(9))
   for (const row of bodyRows()) expect(within(row).getAllByRole('button')).toHaveLength(2)
   expect(screen.getByText('Scheduled discovery found 5 new devices in 2 ranges')).toBeInTheDocument()
+})
+
+// Step 4 can include an ignored device again. The decision stands, so the page that opens next lists
+// only the 13 that still wait, and the device is monitored.
+test('a device ignored and then included in step 4 does not come back to the list', async () => {
+  const user = userEvent.setup()
+  triggered()
+  const planned = collectorPlan(getState()).devices
+  const open = renderPage()
+
+  await user.click(buttonIn('NY-NYC-HQ01-AP82', 'Ignore'))
+  act(() => updateState((s) => includeDevice(s, HQ_IDS[1])))
+
+  expect(actionsOf(rowOf('NY-NYC-HQ01-AP82')).textContent).toBe('Ignored') // the open page keeps its row
+  expect(collectorPlan(getState()).devices).toBe(planned + 1)
+  open.unmount()
+  renderPage()
+
+  expect(hostnamesOf(bodyRows())).toEqual(ALL_HOSTNAMES.filter((name) => name !== 'NY-NYC-HQ01-AP82'))
+  expect(screen.getByText('Scheduled discovery found 13 new devices in 3 ranges')).toBeInTheDocument()
 })
 
 test('a decision saved while the page is open shows on its row, which stays', () => {

@@ -1,6 +1,7 @@
 import { DRAFT_MODELS } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
 import type { DiscoveryRun, NetworkAgentState, ScheduledDecision } from '../types'
+import { excludeDevices } from './exclusions'
 import type { Device } from './inventory'
 import { unitCidrOf } from './plan'
 import { countOf } from './targets'
@@ -160,17 +161,22 @@ export function scheduledAlert(s: NetworkAgentState): string | null {
   return `Scheduled discovery found ${countOf(pending.length, 'new device')} in ${countOf(ranges.size, 'range')}`
 }
 
-// Lays `decision` over each device of `ids` that is waiting in the review list. An id that is not in
+// The devices of `ids` that are waiting in the review list, in the order given. An id that is not in
 // the list is passed over: a device that is decided about already (a decision is made once, and
 // deciding again changes nothing), one that the discovery does not reach, and any other id, which
-// is no device of the event. When none applies the very state comes back, so the store skips the save.
+// is no device of the event.
+function waitingAmong(s: NetworkAgentState, ids: readonly string[]): string[] {
+  const waiting = new Set(pendingDevices(s).map(({ device }) => device.id))
+  return ids.filter((id) => waiting.has(id))
+}
+
+// Lays `decision` over each of these devices, which are waiting in the review list (see waitingAmong).
+// When there is none the very state comes back, so the store skips the save.
 function decide(
   s: NetworkAgentState,
-  ids: readonly string[],
+  open: readonly string[],
   decision: ScheduledDecision,
 ): NetworkAgentState {
-  const waiting = new Set(pendingDevices(s).map(({ device }) => device.id))
-  const open = ids.filter((id) => waiting.has(id))
   if (open.length === 0) return s
   const decisions = { ...s.scheduled.decisions }
   for (const id of open) decisions[id] = decision
@@ -182,10 +188,16 @@ function decide(
 // The plan is worked out from the devices found, so that collector is re-sized, and it starts again
 // if it took a new range (see collectorStatuses in golive.ts).
 export function addScheduled(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
-  return decide(s, ids, 'added')
+  return decide(s, waitingAmong(s, ids), 'added')
 }
 
-// "Ignore": each of these devices in the review list is skipped, so it is never monitored.
+// "Ignore": each of these devices in the review list is excluded, the way step 4's Exclude excludes a
+// device (excludeDevices). It is among the devices found, so step 4's list has a row for it that says
+// "Excluded by you", and it is never monitored unless the customer includes it there. The decision
+// stays when it is included, so the device does not come back to the review list. The devices are
+// decided about first, because a device is among the devices found only once it is decided about, and
+// excludeDevices passes over a device that is not found. When none is waiting the very state comes back.
 export function ignoreScheduled(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
-  return decide(s, ids, 'ignored')
+  const open = waitingAmong(s, ids)
+  return excludeDevices(decide(s, open, 'ignored'), open)
 }
