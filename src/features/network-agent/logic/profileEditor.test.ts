@@ -556,14 +556,13 @@ test('the way back is never a climb out of the Network Agent with a dot segment'
 })
 
 test('the back link names the page it leads back to', () => {
-  // Step 5 and step 4 are named, with the query of the address or without one.
-  expect(backLabelFor('/network-agent/setup/unrecognized')).toBe('Back to Unrecognized devices')
-  expect(backLabelFor('/network-agent/setup/unrecognized?filter=new')).toBe('Back to Unrecognized devices')
+  // Review and customize is named, with the query of the address or without one.
   expect(backLabelFor('/network-agent/setup/review')).toBe('Back to Review and customize')
   expect(backLabelFor('/network-agent/setup/review?tab=profiles')).toBe('Back to Review and customize')
   // Profiles, with its tab or without, and every other page of the Network Agent, are "profiles".
   for (const path of ['/network-agent/profiles', '/network-agent/profiles?tab=profiles', '/network-agent/devices',
-    '/network-agent/setup/install', '/network-agent/setup/discover', '/network-agent/setup/go-live', '/network-agent', '']) {
+    '/network-agent/setup/install', '/network-agent/setup/discover', '/network-agent/setup/exclude',
+    '/network-agent/setup/go-live', '/network-agent', '']) {
     expect(backLabelFor(path), path).toBe('Back to profiles')
   }
 })
@@ -571,7 +570,6 @@ test('the back link names the page it leads back to', () => {
 test('the back link is named for the address the page will follow, not the one it was asked for', () => {
   const labelFor = (back: string | null) => backLabelFor(backPathFrom(back))
 
-  expect(labelFor('/network-agent/setup/unrecognized')).toBe('Back to Unrecognized devices')
   expect(labelFor('/network-agent/setup/review?tab=profiles')).toBe('Back to Review and customize')
   // No address, one outside the Network Agent and one that climbs out of it all lead to Profiles.
   expect(labelFor(null)).toBe('Back to profiles')

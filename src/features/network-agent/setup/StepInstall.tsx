@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Button } from '../../../components/ui/Button'
 import { Select } from '../../../components/ui/Select'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { ACCOUNTS, REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
@@ -9,6 +8,7 @@ import type { Machine } from '../types'
 import { InstallCommand } from './InstallCommand'
 import { PreflightList } from './PreflightList'
 import type { StepProps } from './SetupPage'
+import { StepFooter } from './StepFooter'
 
 const PREREQUISITES = [
   'A machine that runs Docker',
@@ -19,6 +19,10 @@ const PREREQUISITES = [
 // What the step says once every check has its result, depending on whether the clock still warns.
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
+
+// What Continue says beside it while it is off. Not the panel's "Waiting for the agent to connect…".
+const NOT_CONNECTED = 'Waiting for the agent to connect.'
+const CHECKS_RUNNING = 'The checks are still running.'
 
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
@@ -47,8 +51,9 @@ function MachineCard({ machine }: { machine: Machine }) {
 
 // Step 1: what the machine needs, where the data goes, and the one command that installs the
 // agent. Once the agent connects, the preflight checks run under its machine card, and Continue
-// unlocks when they have all run.
-export function StepInstall({ onContinue }: StepProps) {
+// unlocks when they have all run. Until then it says what it is waiting for, first the connection
+// and then the checks.
+export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   // The account and region are picked on screen only; neither choice is saved.
   const [account, setAccount] = useState(ACCOUNTS[0])
@@ -56,6 +61,7 @@ export function StepInstall({ onContinue }: StepProps) {
   const connected = isAgentConnected(state)
   // Continue needs the agent connected and every check finished. A warning does not hold it back.
   const canContinue = connected && preflightDone(state)
+  const reason = canContinue ? null : connected ? CHECKS_RUNNING : NOT_CONNECTED
   const hasWarning = Object.values(state.install.preflight).includes('warn')
 
   return (
@@ -88,9 +94,7 @@ export function StepInstall({ onContinue }: StepProps) {
           {hasWarning ? ONE_WARNING : ALL_PASSED}
         </p>
       )}
-      <div style={{ marginTop: 20 }}>
-        <Button disabled={!canContinue} onClick={onContinue}>Continue</Button>
-      </div>
+      <StepFooter onBack={onBack} onContinue={onContinue} reason={reason} />
     </section>
   )
 }

@@ -150,9 +150,10 @@ function droppedInterfaces(s: NetworkAgentState): number {
   return dropped
 }
 
-// The devices found and what the customer decided about them, in one line, the numbers of step 4's
-// tabs: the devices monitored (the Devices tab's SNMP and Ping only), its exclusion rules, the profiles
-// the Profiles tab says are the customer's own, and the interfaces dropped on the Flow tab.
+// The devices found and what the customer decided about them, in one line, the numbers of the tabs of
+// Review and customize: the devices monitored (the Devices tab's SNMP and Ping only), its exclusion
+// rules, the profiles the Profiles tab says are the customer's own, and the interfaces dropped on the
+// Flow tab.
 function devicesLine(s: NetworkAgentState): string {
   const customized = profileRows(s).filter(({ source }) => source === 'customized').length
   return [
@@ -169,15 +170,14 @@ const LIVE_DEVICES_PATH = '/network-agent/devices'
 const LIVE_PROFILES_PATH = '/network-agent/profiles'
 const LIVE_FLOW_PATH = `${LIVE_DEVICES_PATH}?tab=flow`
 
-// A tab of step 4, Review and customize, which `?tab=` opens.
+// A tab of Review and customize, which `?tab=` opens.
 const reviewTab = (tab: 'devices' | 'profiles' | 'flow'): string => `${setupPath('review')}?tab=${tab}`
 
 // The links of Devices, profiles and flow. Once live, Edit devices, Edit profiles and Edit flow open the
 // live pages, so the customer is not taken into the setup's steps, whose buttons lead on through them.
 // Edit flow opens the Flow tab of Devices, which is there while flow is saved on (the saved answer, as in
 // the lines above it, and not an edit of step 2 that is not saved). Before monitoring has started there
-// are no live pages to open, so all three open the tabs of step 4. The unrecognized devices keep
-// their step.
+// are no live pages to open, so all three open the tabs of Review and customize.
 function deviceLinks(s: NetworkAgentState): SummarySection['links'] {
   const live = s.golive.started
   const flow = { label: 'Edit flow', to: live ? LIVE_FLOW_PATH : reviewTab('flow') }
@@ -185,7 +185,6 @@ function deviceLinks(s: NetworkAgentState): SummarySection['links'] {
     { label: 'Edit devices', to: live ? LIVE_DEVICES_PATH : reviewTab('devices') },
     { label: 'Edit profiles', to: live ? LIVE_PROFILES_PATH : reviewTab('profiles') },
     ...(answersOf(s).flow ? [flow] : []),
-    { label: 'Unrecognized devices', to: setupPath('unrecognized') },
   ]
 }
 

@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -82,6 +83,21 @@ test('the first step shows the install view', () => {
   expect(screen.getByRole('status')).toHaveTextContent('Waiting for the agent to connect…')
 })
 
+// Step 4 is Exclude devices, which took the place of Unrecognized devices. The indicator lists the six
+// steps in their order, and has no step of the old name.
+test('step 4 shows Exclude devices', () => {
+  startAt('exclude')
+  renderAt('exclude')
+
+  expect(screen.getByText('Step 4 of 6 · About 5 min')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Exclude devices' })).toBeInTheDocument()
+  expect(stepItems().map((li) => li.textContent)).toEqual([
+    '1Install', '2What to monitor', '3Discover', '4Exclude devices', '5Review and customize', '6Go live',
+  ])
+  expect(stepItem('Exclude devices')).toHaveAttribute('data-active', 'true')
+  expect(where()).toBe('POP /network-agent/setup/exclude')
+})
+
 test('redirects an unreached or unknown step to the current step', () => {
   startAt('monitor')
 
@@ -112,18 +128,69 @@ test('continue moves to the next step and remembers it', async () => {
 
 test('continue on an earlier step opens the next step and keeps the saved progress', async () => {
   const user = userEvent.setup()
-  startAt('unrecognized')
+  startAt('review')
   // Step 3 continues from its banner, which shows once a discovery has run to the end.
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   renderAt('discover')
 
-  await user.click(screen.getByRole('button', { name: 'Continue to Review and customize' }))
+  await user.click(screen.getByRole('button', { name: 'Continue to Exclude devices' }))
 
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/exclude')
+  expect(getState().currentStep).toBe('review')
+})
+
+// Step 4 has nothing to wait for, so its Continue is on. It saves Review and customize as the step
+// reached, which is what the next visit resumes on.
+test('Continue on step 4 opens Review and customize and saves it as the step reached', async () => {
+  const user = userEvent.setup()
+  startAt('exclude')
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt('exclude')
+
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
   expect(where()).toBe('PUSH /network-agent/setup/review')
-  expect(getState().currentStep).toBe('unrecognized')
+  expect(getState().currentStep).toBe('review')
+})
+
+// Back only opens the step: it saves nothing, so the steps reached stay open.
+test('Back opens the step before', async () => {
+  const user = userEvent.setup()
+  startAt('review')
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderAt('discover')
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/monitor')
+  expect(getState().currentStep).toBe('review')
+  // What was entered in step 2 is still there.
+  expect(screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })).toHaveValue(
+    SAMPLE_TARGETS_TEXT,
+  )
+})
+
+// Step 1 has no step before it. Back opens the Overview, and the setup stays as it was.
+test('Back on step 1 opens the Overview', async () => {
+  const user = userEvent.setup()
+  startAt('install')
+  renderAt('install')
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText('overview')).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent')
+  expect(getState()).toMatchObject({ status: 'setup', currentStep: 'install' })
 })
 
 test('clicking a reached step in the progress indicator opens it; unreached steps do nothing', async () => {
@@ -213,6 +280,24 @@ test('treats a saved step that is not a step as the first step', async () => {
   expect(getState().currentStep).toBe('monitor')
 })
 
+// A demo that an older version saved on its step "Unrecognized devices", which no longer exists. Review
+// and customize is the fifth step now, so both the old address and the saved step lead there. The save
+// has a finished discovery, as a step past step 2 needs.
+test('a save left on the old Unrecognized devices step opens Review and customize', () => {
+  startAt('review')
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ ...getState(), currentStep: 'unrecognized' }))
+
+  renderAt('unrecognized')
+
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
+  expect(where()).toBe('REPLACE /network-agent/setup/review')
+  expect(getState().currentStep).toBe('review')
+})
+
 // A demo whose monitoring has started, as the customer left it at the last step: the saved step is Go
 // live, so every step opens, as it does from the setup summary's links.
 function startLive() {
@@ -220,7 +305,7 @@ function startLive() {
 }
 
 const BACK = 'Back to setup summary'
-const BACK_STEPS = ['install', 'monitor', 'discover', 'review', 'unrecognized', 'go-live'] as const
+const BACK_STEPS = ['install', 'monitor', 'discover', 'exclude', 'review', 'go-live'] as const
 
 test.each(BACK_STEPS)('once live, step %s has a way back to the setup summary above its content', async (step) => {
   const user = userEvent.setup()
@@ -250,4 +335,18 @@ test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summar
 
   expect(screen.getByText(/^Step \d of 6/)).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
+})
+
+// Once live, step 2's footer is a plain Continue while nothing is waiting to be saved. Like any earlier
+// step it opens the next one and leaves the saved step at Go live.
+test('once live, Continue on step 2 opens step 3 and keeps the saved progress', async () => {
+  const user = userEvent.setup()
+  startLive()
+  renderAt('monitor')
+
+  await user.click(screen.getByRole('button', { name: 'Continue' }))
+
+  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/discover')
+  expect(getState().currentStep).toBe('go-live')
 })

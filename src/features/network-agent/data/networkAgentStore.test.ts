@@ -3253,8 +3253,8 @@ test('a save that is not started but has nothing under way loads as it is', () =
 // whole counts as none. The steps after step 2 come from the setup steps themselves.
 const PAST_STEP_2 = SETUP_STEPS.slice(stepIndex('monitor') + 1).map(({ key }) => key)
 
-test('the steps after step 2 are discover, review, unrecognized and go-live', () => {
-  expect(PAST_STEP_2).toEqual(['discover', 'review', 'unrecognized', 'go-live'])
+test('the steps after step 2 are discover, exclude, review and go-live', () => {
+  expect(PAST_STEP_2).toEqual(['discover', 'exclude', 'review', 'go-live'])
 })
 
 test.each(PAST_STEP_2)('an old save on %s without a snapshot reopens on step 2', (step) => {
@@ -3273,6 +3273,31 @@ test('the state an old save reopens as is valid, so loading it again changes not
 
   expect(repaired.currentStep).toBe('monitor')
   expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
+})
+
+// An older version had a fifth step, "Unrecognized devices", between Review and customize and Go live.
+// It is gone, and Review and customize is the fifth step now. A save left on the old step loads on
+// Review and customize, with the rest of the save kept.
+test('a save on the Unrecognized devices step loads on Review and customize', () => {
+  const discovery = { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null }
+  const state = loadSaved(JSON.stringify({
+    status: 'setup', currentStep: 'unrecognized', monitor: FILLED_MONITOR, discovery,
+  }))
+
+  expect(state.currentStep).toBe('review')
+  expect(state.status).toBe('setup')
+  expect(state.monitor).toEqual(FILLED_MONITOR)
+  expect(state.discovery).toEqual(discovery)
+  // What it loads as is a real step, so loading it again changes nothing.
+  expect(loadSaved(JSON.stringify(state))).toEqual(state)
+})
+
+// The old step is past step 2 like the step it becomes, so it reopens on step 2 as that one does when
+// the save has no discovery snapshot to stand on.
+test('a save on the Unrecognized devices step without a snapshot reopens on step 2', () => {
+  const state = loadSaved(JSON.stringify({ status: 'setup', currentStep: 'unrecognized' }))
+
+  expect(state.currentStep).toBe('monitor')
 })
 
 // What a save holds under `discovery` when there is no usable snapshot in it. JSON.stringify leaves
