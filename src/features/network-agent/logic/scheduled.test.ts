@@ -24,18 +24,18 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
-// way of telling a decision about one of them from any other key, so they must follow the
-// inventory's last device and never be the id of a device the first discovery finds.
-test('the 14 new devices are numbered right after the 9,870 of the inventory', () => {
+// way of telling a decision about one of them from any other key, so they must follow the last of the
+// inventory's first 9,870 devices and never be the id of a device the first discovery finds. The 344
+// devices the inventory has after those 9,870 are numbered on past the event's.
+test('the 14 new devices are numbered right after the first 9,870 of the inventory', () => {
   const inventory = buildInventory()
   const ids = new Set(inventory.map(({ id }) => id))
 
   expect(SCHEDULED_DEVICE_IDS).toHaveLength(14)
   expect(SCHEDULED_DEVICE_IDS[0]).toBe('dev-9871')
   expect(SCHEDULED_DEVICE_IDS[13]).toBe('dev-9884')
-  expect(SCHEDULED_DEVICE_IDS).toEqual(
-    Array.from({ length: 14 }, (_, i) => `dev-${inventory.length + 1 + i}`),
-  )
+  expect(SCHEDULED_DEVICE_IDS).toEqual(Array.from({ length: 14 }, (_, i) => `dev-${9870 + 1 + i}`))
+  expect([inventory[9869].id, inventory[9870].id]).toEqual(['dev-9870', 'dev-9885'])
   expect(SCHEDULED_DEVICE_IDS.every((id) => isDeviceId(id))).toBe(true)
   expect(SCHEDULED_DEVICE_IDS.some((id) => ids.has(id))).toBe(false)
 })
@@ -88,16 +88,21 @@ test.each(['id', 'ip', 'hostname'] as const)(
   },
 )
 
-// The highest address of a site's devices in the inventory, as a number.
+// The devices the sites' own layouts give, the first 9,870 of the inventory: the event's devices go on
+// from the last of these. The 344 after them (the HQ's printers, the cameras and the lab) are not
+// part of the layouts, and sit at addresses and under names of their own.
+const LAID_OUT = buildInventory().slice(0, 9870)
+
+// The highest address of a site's devices in the layouts, as a number.
 function highestAddress(siteId: string): number {
-  const inSite = buildInventory().filter((device) => device.siteId === siteId)
+  const inSite = LAID_OUT.filter((device) => device.siteId === siteId)
   return Math.max(...inSite.map((device) => ipToNumber(device.ip) ?? -1))
 }
 
 // The highest number in the hostnames of a site's devices of one type: 420 for NJ-SEC-DC02-SW420.
 function highestNumber(siteId: string, type: string): number {
   const ending = new RegExp(`-${type}(\\d+)$`)
-  const numbers = buildInventory()
+  const numbers = LAID_OUT
     .filter((device) => device.siteId === siteId)
     .flatMap(({ hostname }) => {
       const match = ending.exec(hostname)
@@ -136,7 +141,7 @@ const SITE_HOSTNAME = /^[A-Z]{2}-[A-Z]{3}-[A-Z]{2}\d{2}-[A-Z]{2,3}\d+$/
 
 test('the hostnames of the 12 follow STATE-CITY-SITE-TYPE## and the two Linkwave routers break it', () => {
   const named = ['site-dc02', 'site-hq01']
-  const inventory = buildInventory().filter((device) => named.includes(device.siteId))
+  const inventory = LAID_OUT.filter((device) => named.includes(device.siteId))
 
   expect(inventory.every(({ hostname }) => SITE_HOSTNAME.test(hostname))).toBe(true) // the pattern is theirs
   expect(SCHEDULED_DEVICES.slice(0, 12).every(({ hostname }) => SITE_HOSTNAME.test(hostname))).toBe(true)

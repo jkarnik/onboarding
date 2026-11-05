@@ -34,6 +34,16 @@ test('37 flow and 120 syslog senders', () => {
   expect(SENDERS).toHaveLength(157)
 })
 
+test('none of the 344 devices after the first 9,870 sends, the lab included', () => {
+  const extra = DEVICES.slice(9870)
+  expect(extra).toHaveLength(344)
+  // The lab has 8 routers and 16 firewalls in the HQ's site, which would be taken for the HQ's own.
+  const labRouters = extra.filter((d) => d.siteId === 'site-hq01' && /-LAB-(RTR|FW)/.test(d.hostname))
+  expect(labRouters).toHaveLength(24)
+  const ids = new Set(extra.map((device) => device.id))
+  expect(SENDERS.filter((sender) => sender.deviceId !== null && ids.has(sender.deviceId))).toEqual([])
+})
+
 test("every sender with a device has that device's IP", () => {
   const withDevice = SENDERS.filter((sender) => sender.deviceId !== null)
   // 37 flow senders and 118 syslog senders: only the two 10.200 senders have no device.

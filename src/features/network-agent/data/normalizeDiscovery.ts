@@ -24,14 +24,15 @@ const FINGERPRINT = /^[0-9a-f]{1,8}$/
 // The snapshot a saved value stands for, built again from its known fields, or null when the value
 // has no targets text to work from. The other fields come out at their defaults when they are
 // missing or of the wrong kind: nothing never scanned, no credentials, and flow and syslog off. The
-// credentials fingerprint and the extra flow listener answer have no default: a snapshot made before
-// they were kept has neither, and the live step 2 reads a snapshot without one as unchanged in that
-// respect, so one that is missing or damaged is left out and not made up. Fields that are not part of
-// a snapshot are not kept. The go-live normalizer repairs its baseline with this too, because the
-// baseline is a snapshot.
+// credentials fingerprint, the extra flow listener answer and the two expected volumes have no
+// default: a snapshot made before they were kept has none of them, and the live step 2 reads a
+// snapshot without one as unchanged in that respect, so one that is missing or damaged is left out and
+// not made up. A volume is text as typed, so any text is kept, whether or not it is a number. Fields
+// that are not part of a snapshot are not kept. The go-live normalizer repairs its baseline with this
+// too, because the baseline is a snapshot.
 export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   if (!isRecord(saved) || typeof saved.targetsText !== 'string') return null
-  const { credentialIds, credentialsFingerprint, extraFlowListener } = saved
+  const { credentialIds, credentialsFingerprint, extraFlowListener, flowRate, syslogRate } = saved
   const snapshot: DiscoverySnapshot = {
     targetsText: saved.targetsText,
     neverScanText: stringOr(saved.neverScanText, ''),
@@ -45,6 +46,8 @@ export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
     snapshot.credentialsFingerprint = credentialsFingerprint
   }
   if (typeof extraFlowListener === 'boolean') snapshot.extraFlowListener = extraFlowListener
+  if (typeof flowRate === 'string') snapshot.flowRate = flowRate
+  if (typeof syslogRate === 'string') snapshot.syslogRate = syslogRate
   return snapshot
 }
 

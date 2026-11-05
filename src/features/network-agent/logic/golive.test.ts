@@ -33,7 +33,8 @@ import { readyToStart, recorded, settle, withMachines } from './testStates'
 const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 9,870 devices are found, in 12 collectors.
+// The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored,
+// in 12 collectors.
 // The install and the drafts are still to tick.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
@@ -203,6 +204,8 @@ test('starting monitoring saves the snapshot it started with as the baseline', (
     syslog: true,
     credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
     extraFlowListener: false,
+    flowRate: '12,000',
+    syslogRate: '3,000',
   })
   expect(started.golive.baseline).toEqual(before.discovery.snapshot)
   // The collectors ticking leave it alone, and so does a change saved to step 2 after the start.

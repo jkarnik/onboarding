@@ -34,7 +34,10 @@ export interface InstallState {
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
 // "yes" starts a listener. The extra flow listener is for Cisco ASA, NBAR and Palo Alto flow and
-// can only be on while flow is.
+// can only be on while flow is. A "yes" also asks how much to expect: `flowRate` is the flow records
+// a second and `syslogRate` the syslog messages a second, each the text as typed (a whole number
+// above 0, commas allowed, so "12,000"), and '' until something is typed. The text is kept when its
+// answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -43,6 +46,8 @@ export interface MonitorState {
   flow: boolean
   syslog: boolean
   extraFlowListener: boolean
+  flowRate: string
+  syslogRate: string
 }
 
 // The three answers of step 2 about the listeners. Once live, the rest of the app reads the ones in
@@ -55,12 +60,13 @@ export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowL
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
 // yes/no answers, because they decide which senders the discovery screen counts.
 //
-// The last two tell apart what the ids and answers above cannot, for the step 2 that is edited after
+// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited after
 // go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
 // changes when any complete credential is edited in place (its community string, say) or the list is
 // reordered, so the secrets are not kept twice. `extraFlowListener` is whether the extra flow listener
-// was on, which it can only be with flow. A save made before they were kept has neither, and a snapshot
-// without one compares as unchanged in that respect.
+// was on, which it can only be with flow. `flowRate` and `syslogRate` are the expected volumes as typed,
+// which the plan is sized by once live (expectedVolumes, logic/discovery.ts). A save made before they
+// were kept has none of them, and a snapshot without one compares as unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -69,6 +75,8 @@ export interface DiscoverySnapshot {
   syslog: boolean
   credentialsFingerprint?: string
   extraFlowListener?: boolean
+  flowRate?: string
+  syslogRate?: string
 }
 
 // The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
@@ -130,7 +138,7 @@ export interface ExclusionRule {
 // What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
 // table of devices is worked out from the devices found and these choices. `settings` is keyed by
 // device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
-// stays small beside 9,870 devices. That makes it partial: a device the customer has not changed
+// stays small beside 10,214 devices. That makes it partial: a device the customer has not changed
 // has no entry, so read a device's setting with `settingOf`, which gives the default for it, rather
 // than by indexing `settings`. `rules` are the exclusion rules in the order they were added,
 // and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind

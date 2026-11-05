@@ -63,5 +63,9 @@ export function normalizeMonitor(saved: unknown, initial: MonitorState): Monitor
     syslog: booleanOr(saved.syslog, initial.syslog),
     // The extra flow listener runs beside the flow one, so it can't be on while flow is off.
     extraFlowListener: flow && booleanOr(saved.extraFlowListener, initial.extraFlowListener),
+    // The expected volumes are text as typed. They are kept as they are, even when they are not a
+    // number: step 2 says what is wrong with one, which is better than the load dropping it.
+    flowRate: stringOr(saved.flowRate, initial.flowRate),
+    syslogRate: stringOr(saved.syslogRate, initial.syslogRate),
   }
 }

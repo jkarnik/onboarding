@@ -8,7 +8,9 @@ import {
   setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
-import { ALL_DEVICES, fullJourney, liveOver, readyToStart, recorded, settleRecorded } from './testStates'
+import {
+  ALL_DEVICES, SAMPLE_RULE_VERSIONS, fullJourney, liveOver, readyToStart, recorded, settleRecorded,
+} from './testStates'
 import type { Change } from './testStates'
 
 // Step 2 edited after monitoring has started: each change that is saved is a version of its own, saved
@@ -18,7 +20,7 @@ import type { Change } from './testStates'
 // change here is made as step 2's button makes it, with step 2's setters and then applyLiveMonitor, and
 // goes through the recorder as the store does.
 
-// The sample as the app saves it from the press of Start monitoring: the log holds the seven versions
+// The sample as the app saves it from the press of Start monitoring: the log holds the ten versions
 // up to "Started monitoring", which is the newest.
 const started = (): NetworkAgentState => recorded(readyToStart(), startMonitoring)
 
@@ -77,10 +79,10 @@ test('a range added, syslog turned off and a range removed are three versions, t
     'Stopped monitoring 10.200.0.0/16',
   ])
   expect(setupHistory(edited).slice(-3).map(({ version, when }) => [version, when])).toEqual([
-    [8, 'today'], [9, 'today'], [10, 'today'],
+    [11, 'today'], [12, 'today'], [13, 'today'],
   ])
   // The versions before them keep their numbers, texts and days.
-  expect(setupHistory(edited).slice(0, 7)).toEqual(setupHistory(live))
+  expect(setupHistory(edited).slice(0, 10)).toEqual(setupHistory(live))
 })
 
 test('one save with several changes is ordered by meaning: ranges, listeners, credentials, never-scan', () => {
@@ -97,7 +99,7 @@ test('one save with several changes is ordered by meaning: ranges, listeners, cr
     'Changed the SNMP credentials',
     'Stopped scanning 10.64.60.0/24',
   ])
-  expect(saved.history.versions.slice(7).every(({ today }) => today)).toBe(true)
+  expect(saved.history.versions.slice(10).every(({ today }) => today)).toBe(true)
 })
 
 test('turning syslog back on keeps the version that stopped it and adds one that started it', () => {
@@ -107,7 +109,7 @@ test('turning syslog back on keeps the version that stopped it and adds one that
   expect(afterStart(off)).toEqual(['Stopped the syslog listener'])
   expect(afterStart(on)).toEqual(['Stopped the syslog listener', 'Started the syslog listener'])
   expect(on.history.versions.slice(0, off.history.versions.length)).toEqual(off.history.versions)
-  expect(newest(on)).toEqual({ version: 9, what: 'Started the syslog listener', when: 'today' })
+  expect(newest(on)).toEqual({ version: 12, what: 'Started the syslog listener', when: 'today' })
   // Off again: the baseline has it on, so the net difference has a syslog item again and the log goes on.
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
     'Stopped the syslog listener', 'Started the syslog listener', 'Stopped the syslog listener',
@@ -137,7 +139,7 @@ test.each([
   const edited = recorded(started(), save(edit))
 
   expect(afterStart(edited)).toEqual([said])
-  expect(newest(edited)).toEqual({ version: 8, what: said, when: 'today' })
+  expect(newest(edited)).toEqual({ version: 11, what: said, when: 'today' })
 })
 
 test('a range added and taken out, or removed and put back, is a version each time', () => {
@@ -224,7 +226,7 @@ test.each<[string, Change]>([
   const edited = recorded(started(), save(edit))
 
   expect(afterStart(edited)).toEqual(['Changed the SNMP credentials'])
-  expect(newest(edited)).toEqual({ version: 8, what: 'Changed the SNMP credentials', when: 'today' })
+  expect(newest(edited)).toEqual({ version: 11, what: 'Changed the SNMP credentials', when: 'today' })
 })
 
 test('a credential that is not finished is not tried, so adding one is no version', () => {
@@ -264,9 +266,9 @@ test('a credential added and then removed is two versions of "Changed the SNMP c
   // The credentials are as monitoring started, and the second save is still a saved change.
   expect(removed.discovery.snapshot?.credentialIds).toEqual(started().discovery.snapshot?.credentialIds)
   expect(afterStart(removed)).toEqual(Array(2).fill('Changed the SNMP credentials'))
-  expect(removed.history.versions.slice(7)).toEqual([entry, entry])
+  expect(removed.history.versions.slice(10)).toEqual([entry, entry])
   expect(setupHistory(removed).slice(-2).map(({ version, when }) => [version, when])).toEqual([
-    [8, 'today'], [9, 'today'],
+    [11, 'today'], [12, 'today'],
   ])
   // And the same again: added once more, it is a version, and removed again, one more.
   const again = recorded(
@@ -329,7 +331,7 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   ))
   const entry = (key: string, what: string) => ({ step: 'liveEdits', key, what, today: true })
 
-  expect(edited.history.versions.slice(7)).toEqual([
+  expect(edited.history.versions.slice(10)).toEqual([
     entry('range:10.20.0.0/16', "Added 10.20.0.0/16 to what's monitored"),
     entry('range:10.200.0.0/16', 'Stopped monitoring 10.200.0.0/16'),
     entry('syslog', 'Stopped the syslog listener'),
@@ -338,16 +340,16 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   ])
 })
 
-test('after the full journey the edits are versions 15 and on, today, and version 14 keeps its day', () => {
+test('after the full journey the edits are versions 18 and on, today, and version 17 keeps its day', () => {
   const full = fullJourney()
   const edited = recorded(full, save(addRange('10.20.0.0/16')), save(syslog(false)))
 
   expect(setupHistory(edited).slice(-3)).toEqual([
-    { version: 14, what: 'Upgraded to 2.4.1', when: '2 days ago' },
-    { version: 15, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
-    { version: 16, what: 'Stopped the syslog listener', when: 'today' },
+    { version: 17, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 18, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
+    { version: 19, what: 'Stopped the syslog listener', when: 'today' },
   ])
-  expect(setupHistory(edited).slice(0, 14)).toEqual(setupHistory(full))
+  expect(setupHistory(edited).slice(0, 17)).toEqual(setupHistory(full))
 })
 
 // What the customer decided about the scheduled discovery's 14 devices is one version for good. What
@@ -360,8 +362,8 @@ test('after the event was decided, a range taken out and put back saves no secon
   const back = recorded(out, save(addRange('10.10.0.0/16')))
 
   expect(whats(full)).toContain('Added 14 devices')
-  expect(whats(out).slice(14)).toEqual(['Stopped monitoring 10.10.0.0/16'])
-  expect(whats(back).slice(14)).toEqual([
+  expect(whats(out).slice(17)).toEqual(['Stopped monitoring 10.10.0.0/16'])
+  expect(whats(back).slice(17)).toEqual([
     'Stopped monitoring 10.10.0.0/16', "Added 10.10.0.0/16 to what's monitored",
   ])
 })
@@ -372,10 +374,10 @@ test('and so is putting back only the range of data center 2, and then the whole
   const some = recorded(out, save(addRange('10.10.16.0/21')))
   const all = recorded(some, save(addRange('10.10.0.0/16')))
 
-  expect(whats(some).slice(14)).toEqual([
+  expect(whats(some).slice(17)).toEqual([
     'Stopped monitoring 10.10.0.0/16', "Added 10.10.16.0/21 to what's monitored",
   ])
-  expect(whats(all).slice(14, 16)).toEqual(whats(some).slice(14))
+  expect(whats(all).slice(17, 19)).toEqual(whats(some).slice(17))
   expect(whats(all).filter((what) => /^Added \d+ devices?$/.test(what))).toEqual(['Added 14 devices'])
 })
 
@@ -411,7 +413,8 @@ test('a live demo with no log starts it from the versions worked out, and the ed
   expect(old.history.versions).toEqual([])
   expect(whats(edited)).toEqual([
     'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
-    'Discovered 9,870 devices',
+    'Discovered 10,214 devices',
+    ...SAMPLE_RULE_VERSIONS,
     'Started monitoring',
     'Stopped the syslog listener',
   ])

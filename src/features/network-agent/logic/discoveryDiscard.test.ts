@@ -7,7 +7,8 @@ import {
 } from './discovery'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setExtraFlowListener, setFlow, setNeverScanText, setSyslog, setTargetsText,
+  setExtraFlowListener, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
+  setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
 import { liveOver, running } from './testStates'
@@ -82,6 +83,8 @@ test.each([
   ['flow is turned off', (s: NetworkAgentState) => setFlow(s, false)],
   ['syslog is turned off', (s: NetworkAgentState) => setSyslog(s, false)],
   ['the extra flow listener is turned on', (s: NetworkAgentState) => setExtraFlowListener(s, true)],
+  ['the expected flow volume is changed', (s: NetworkAgentState) => setFlowRate(s, '20,000')],
+  ['the expected syslog volume is changed', (s: NetworkAgentState) => setSyslogRate(s, '4,500')],
 ])('when %s, step 2 goes back to the saved answers and nothing else moves', (_change, change) => {
   const before = live()
   const edited = change(before)
@@ -203,4 +206,25 @@ test('the saved answers are what the snapshot keeps, laid over step 2', () => {
   // With flow off there is no extra flow listener, whatever step 2 holds.
   const flowOff = { ...oldSave, discovery: { ...oldSave.discovery, snapshot: { ...older, flow: false } } }
   expect(savedMonitor(setExtraFlowListener(flowOff, true))?.extraFlowListener).toBe(false)
+})
+
+test('a volume that is not a number can be dropped too, and the saved one comes back', () => {
+  const before = live()
+  const typed = setSyslogRate(setFlowRate(before, '12.5'), '')
+  // Nothing is offered to save, but the volumes are not the saved ones.
+  expect(liveMonitorAction(typed)).toBe('none')
+
+  expect(discardLiveMonitor(typed)).toEqual(before)
+})
+
+test('a snapshot made before the volumes were kept leaves them as step 2 has them', () => {
+  const before = running()
+  const { snapshot } = before.discovery
+  if (snapshot === null) throw new Error('a live demo has a snapshot')
+  const { flowRate: _flow, syslogRate: _syslog, ...older } = snapshot
+  const oldSave = { ...before, discovery: { ...before.discovery, snapshot: older } }
+  const edited = setSyslogRate(setFlowRate(oldSave, '20,000'), '4,500')
+
+  expect(savedMonitor(edited)).toEqual(edited.monitor)
+  expect(discardLiveMonitor(edited)).toBe(edited)
 })

@@ -35,9 +35,9 @@ const CUSTOMIZED: CustomizedProfile = {
   customMetrics: 3,
 }
 
-// The sample journey, ten versions: the install, step 2, the discovery, a Polycom rule, the Ruckus ICX
-// profile customized, the Ruckus 8200's pull request merged, the start, two more machines and the 14
-// devices of a scheduled discovery added. The presenter's three machines are already running, so the
+// The sample journey, thirteen versions: the install, step 2, the discovery, the sample's three rules,
+// a Polycom rule, the Ruckus ICX profile customized, the Ruckus 8200's pull request merged, the start,
+// two more machines and the 14 devices of a scheduled discovery added. The presenter's three machines are already running, so the
 // versions that are facts of the state (a rule, a profile, a merge) fall in their place in the list.
 function journey() {
   const ruled = addExclusionRule(running(), 'mac-vendor', 'Polycom')
@@ -83,16 +83,19 @@ test('lists the versions newest first', () => {
   render(<SavedSetup />)
 
   expect(versions()).toEqual([
-    'Version 10 · Added 14 devices · 2 days ago',
-    'Version 9 · nyc-netagent-03 joined · 3 days ago',
-    'Version 8 · nyc-netagent-02 joined · 4 days ago',
-    'Version 7 · Started monitoring · 5 days ago',
-    'Version 6 · PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile · 6 days ago',
-    'Version 5 · Customized the Ruckus ICX profile · 7 days ago',
-    'Version 4 · Excluded phones by MAC vendor Polycom · 8 days ago',
-    'Version 3 · Discovered 9,870 devices · 9 days ago',
-    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 10 days ago',
-    'Version 1 · Installed the agent on nyc-netagent-01 · 11 days ago',
+    'Version 13 · Added 14 devices · 2 days ago',
+    'Version 12 · nyc-netagent-03 joined · 3 days ago',
+    'Version 11 · nyc-netagent-02 joined · 4 days ago',
+    'Version 10 · Started monitoring · 5 days ago',
+    'Version 9 · PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile · 6 days ago',
+    'Version 8 · Customized the Ruckus ICX profile · 7 days ago',
+    'Version 7 · Excluded phones by MAC vendor Polycom · 8 days ago',
+    'Version 6 · Excluded devices by range 10.10.30.0/24 · 9 days ago',
+    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 10 days ago',
+    'Version 4 · Excluded printers with hostnames containing printer · 11 days ago',
+    'Version 3 · Discovered 10,214 devices · 12 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 13 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 14 days ago',
   ])
 })
 
@@ -106,7 +109,7 @@ test('turns the list around on a copy, so the history stays oldest first for eve
 
   expect(versions()).toEqual(newestFirst)
   expect(setupHistory(getState()).map(({ version }) => version)).toEqual(
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
   )
 })
 
@@ -169,11 +172,11 @@ test('a replacement is the newest version, saved today, and the version it resto
   render(<SavedSetup />)
 
   const [newest, below] = versions()
-  expect(newest).toBe('Version 7 · Replaced nyc-netagent-02 · today')
-  expect(below).toBe('Version 6 · nyc-netagent-03 joined · 2 days ago')
-  // The screen says it restored version 6, saved 2 days ago: the same line as the list has.
+  expect(newest).toBe('Version 10 · Replaced nyc-netagent-02 · today')
+  expect(below).toBe('Version 9 · nyc-netagent-03 joined · 2 days ago')
+  // The screen says it restored version 9, saved 2 days ago: the same line as the list has.
   expect(restoredText(getState())).toBe(
-    'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.',
+    'Restored from your saved setup (version 9, saved 2 days ago). No re-discovery needed.',
   )
 })
 

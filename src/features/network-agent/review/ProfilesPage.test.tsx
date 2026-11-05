@@ -30,8 +30,8 @@ function discovering() {
   updateState(startDiscovery)
 }
 
-// The same demo with discovery run to the end, so all 9,870 devices are found, and the 31 profiles
-// they use.
+// The same demo with discovery run to the end, so all 10,214 devices are found, and the 31 profiles
+// the 9,870 the sample's rules leave use.
 function discovered() {
   discovering()
   updateState(skipDiscovery)

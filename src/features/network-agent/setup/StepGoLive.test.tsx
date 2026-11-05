@@ -56,8 +56,8 @@ function reachStep6() {
   }
 }
 
-// A demo on step 6 with discovery run to the end, so all 9,870 devices are found, in 12 collectors,
-// and only the first machine has joined.
+// A demo on step 6 with discovery run to the end, so all 10,214 devices are found and the 9,870 the
+// sample's rules leave are monitored, in 12 collectors, and only the first machine has joined.
 function atGoLive() {
   discovering()
   updateState(skipDiscovery)

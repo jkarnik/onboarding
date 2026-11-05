@@ -47,9 +47,9 @@ test('shows the five running counts', () => {
   render(<DiscoveryProgress />)
 
   expect(countOf('IPs scanned')).toBe('98,304 of 196,608')
-  expect(countOf('Responding')).toBe('5,206')
-  expect(countOf('Reachable over SNMP')).toBe('4,935')
-  expect(countOf('Identified')).toBe('4,865')
+  expect(countOf('Responding')).toBe('5,378')
+  expect(countOf('Reachable over SNMP')).toBe('5,107')
+  expect(countOf('Identified')).toBe('5,037')
   expect(countOf('Unrecognized')).toBe('70')
 })
 
@@ -67,7 +67,7 @@ test('lists the newest devices first', () => {
   render(<DiscoveryProgress />)
 
   expect(screen.getByRole('heading', { level: 3, name: 'Found so far' })).toBeInTheDocument()
-  expect(screen.getByText('4,935 devices')).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.getByText('5,107 devices')).toHaveStyle({ color: 'var(--muted)' })
   const columns = within(devicesTable()).getAllByRole('columnheader')
   expect(columns.map((column) => column.textContent)).toEqual(['Name', 'IP', 'Vendor / model', 'Profile'])
 
@@ -75,7 +75,7 @@ test('lists the newest devices first', () => {
   expect(rows).toHaveLength(8)
   const cells = cellsOf(rows[0])
   expect(cells.map((cell) => cell.textContent)).toEqual([
-    'OR-PDX-STR129-AP4', '10.64.9.88', 'RUCKUS R650', 'Ruckus R-series access points',
+    'TX-DAL-STR132-PRN1', '10.64.10.27', 'Zebra ZT411', 'Zebra ZT label printers',
   ])
   // A profile that is known is not flagged.
   expect(cells[3]).not.toHaveStyle({ color: 'var(--amber)' })
@@ -96,13 +96,14 @@ test('heads the list Found so far while it runs and Found once it is done', () =
 })
 
 test('marks a profile still being built', () => {
-  // Only discovery ticks, so no draft has moved: the router's profile is still being built.
-  discovering(22)
+  // Only discovery ticks, so no draft has moved: the PDU's profile is still being built. The 15th
+  // tick is the one that ends on a device with no profile.
+  discovering(15)
   render(<DiscoveryProgress />)
 
   const cells = cellsOf(bodyRows()[0])
   expect(cells.map((cell) => cell.textContent)).toEqual([
-    'CA-SFO-STR105-LTE1', '10.64.3.5', 'Northlink LTE-200', 'Building a profile automatically',
+    'NJ-SEC-DC02-PDU3', '10.10.17.237', 'Voltrix PDU-24', 'Building a profile automatically',
   ])
   expect(cells[3]).toHaveStyle({ color: 'var(--amber)' })
 })
@@ -114,7 +115,7 @@ test('keeps every body cell on one line, with its full text in the title', () =>
   render(<DiscoveryProgress />)
 
   expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
-    'TX-DAL-DC01-PDU185', '10.10.9.39', 'Server Technology Switched PRO2 PDU', 'Server Technology PRO2 PDUs',
+    'TX-DAL-DC01-PDU242', '10.10.9.96', 'Server Technology Switched PRO2 PDU', 'Server Technology PRO2 PDUs',
   ])
   for (const row of bodyRows()) {
     for (const cell of cellsOf(row)) {
@@ -142,7 +143,7 @@ test('sets the numbers that tick in tabular figures so they do not shift', () =>
     expect(screen.getByText(label).nextElementSibling).toHaveStyle(tabular)
   }
   expect(screen.getByText('About 45 min left · 96 workers in use')).toHaveStyle(tabular)
-  expect(screen.getByText('4,935 devices')).toHaveStyle(tabular)
+  expect(screen.getByText('5,107 devices')).toHaveStyle(tabular)
 })
 
 test('says Finished at the end', () => {
@@ -155,12 +156,12 @@ test('says Finished at the end', () => {
   expect(screen.queryByText(/workers in use/)).not.toBeInTheDocument()
   expect(bar()).toHaveAttribute('aria-valuenow', '100')
   expect(countOf('IPs scanned')).toBe('196,608 of 196,608')
-  expect(countOf('Responding')).toBe('10,412')
-  expect(countOf('Reachable over SNMP')).toBe('9,870')
-  expect(countOf('Identified')).toBe('9,752')
+  expect(countOf('Responding')).toBe('10,756')
+  expect(countOf('Reachable over SNMP')).toBe('10,214')
+  expect(countOf('Identified')).toBe('10,096')
   expect(countOf('Unrecognized')).toBe('118')
   expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
-    'lab_phone_42', '10.64.60.250', 'Poly VVX 450', 'Poly VVX phones',
+    'NY-NYC-LAB-AP16', '10.10.30.64', 'Aruba AP-515', 'Aruba 500 series access points',
   ])
 })
 
@@ -204,7 +205,7 @@ test('moves along as the simulation ticks', () => {
   })
 
   expect(bar()).toHaveAttribute('aria-valuenow', '50')
-  expect(countOf('Responding')).toBe('5,206')
+  expect(countOf('Responding')).toBe('5,378')
   expect(bodyRows()).toHaveLength(8)
 })
 

@@ -13,12 +13,16 @@ beforeEach(() => localStorage.clear())
 
 const RANGE = '10.64.60.0/24'
 
-// A demo with the presenter's sample in step 2 and discovery run to the end, so all 9,870 devices
-// are found.
-function discovered() {
+// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
+// are found. Most of these tests are of the list as a customer builds it, rule by rule, so they start
+// from a list of none: the three rules the sample's fill sets are left out, and so is the counter that
+// moved past their ids. Without them the 8 cameras in the range below are monitored like the rest, and
+// the range holds 240 devices. The sample's own rules have a test at the end.
+function discovered(sampleRules = false) {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
+  if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }
@@ -44,12 +48,12 @@ async function enter(user: User, field: HTMLElement, text: string) {
 // order, as the list shows them.
 const RANGE_RULE = 'Range 10.64.60.0/24'
 const VENDOR_RULE = 'MAC vendor Polycom'
-const HOSTNAME_RULE = 'Hostname contains _Printer'
+const HOSTNAME_RULE = 'Hostname contains _prt'
 
 function threeRules() {
   updateState((s) => addExclusionRule(s, 'range', RANGE))
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
-  updateState((s) => addExclusionRule(s, 'hostname', '_Printer'))
+  updateState((s) => addExclusionRule(s, 'hostname', '_prt'))
 }
 
 // The button that takes a rule away is named for the rule: "Remove Range 10.64.60.0/24".
@@ -79,7 +83,7 @@ test('previews a rule before adding it', async () => {
 
   // A range says how many devices it would remove before it is added, and can be added.
   await enter(user, range, RANGE)
-  const preview = screen.getByText('Removes 232 devices')
+  const preview = screen.getByText('Removes 240 devices')
   expect(preview).toHaveAttribute('aria-live', 'polite')
   expect(addButton()).toBeEnabled()
 
@@ -105,7 +109,7 @@ test('adds and removes rules', async () => {
   // The range is the first rule. Adding empties the box and keeps the kind.
   await enter(user, screen.getByLabelText('Range'), RANGE)
   await user.click(addButton())
-  expect(screen.getByText('Range 10.64.60.0/24 · removes 232 devices')).toBeInTheDocument()
+  expect(screen.getByText('Range 10.64.60.0/24 · removes 240 devices')).toBeInTheDocument()
   expect(screen.getByLabelText('Range')).toHaveValue('')
   expect(kindPicker()).toHaveValue('range')
   expect(addButton()).toBeDisabled()
@@ -117,7 +121,7 @@ test('adds and removes rules', async () => {
   expect(screen.getByText('Removes 4,862 devices')).toBeInTheDocument()
   await user.click(addButton())
   const [range, polycom] = within(screen.getByRole('list')).getAllByRole('listitem')
-  expect(range).toHaveTextContent('Range 10.64.60.0/24 · removes 232 devices')
+  expect(range).toHaveTextContent('Range 10.64.60.0/24 · removes 240 devices')
   expect(polycom).toHaveTextContent('MAC vendor Polycom · removes 4,862 devices')
 
   // The kind stays and the vendor goes, and a rule in the list cannot be added twice.
@@ -172,12 +176,12 @@ test('matches hostnames', async () => {
   expect(screen.getByLabelText('Hostname contains')).toHaveValue('')
   expect(screen.queryByText(/^Enter /)).not.toBeInTheDocument()
 
-  // Part of a name is enough.
-  await enter(user, screen.getByLabelText('Hostname contains'), '_Printer')
+  // Part of a name is enough: the lab store's three printers are lab_prt_01 to 03.
+  await enter(user, screen.getByLabelText('Hostname contains'), '_prt')
   expect(screen.getByText('Removes 3 devices')).toBeInTheDocument()
   await user.click(addButton())
-  expect(screen.getByText('Hostname contains _Printer · removes 3 devices')).toBeInTheDocument()
-  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'hostname', value: '_Printer' }])
+  expect(screen.getByText('Hostname contains _prt · removes 3 devices')).toBeInTheDocument()
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'hostname', value: '_prt' }])
 })
 
 test('Enter in the box adds a rule that can be added, without loading a page', async () => {
@@ -190,7 +194,7 @@ test('Enter in the box adds a rule that can be added, without loading a page', a
   await user.keyboard('{Enter}')
 
   // The rule is in the list as if the button had been pressed, and the box is ready for the next.
-  expect(screen.getByText('Range 10.64.60.0/24 · removes 232 devices')).toBeInTheDocument()
+  expect(screen.getByText('Range 10.64.60.0/24 · removes 240 devices')).toBeInTheDocument()
   expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: RANGE }])
   expect(screen.getByLabelText('Range')).toHaveValue('')
   expect(screen.getByLabelText('Range')).toHaveFocus()
@@ -240,7 +244,7 @@ test('the focus goes back to the value after the button adds a rule', async () =
 
   // The same when the button is reached by Tab and pressed with the space bar.
   await user.selectOptions(kindPicker(), 'Hostname contains')
-  await enter(user, screen.getByLabelText('Hostname contains'), '_Printer')
+  await enter(user, screen.getByLabelText('Hostname contains'), '_prt')
   await user.tab()
   expect(addButton()).toHaveFocus()
   await user.keyboard(' ')
@@ -318,10 +322,10 @@ test('a box of spaces shows no problem and cannot be added', async () => {
   expect(getState().review.rules).toEqual([])
 
   // A name with spaces around it is a rule, and the spaces are not part of it.
-  await enter(user, hostname, '  _Printer  ')
+  await enter(user, hostname, '  _prt  ')
   expect(screen.getByText('Removes 3 devices')).toBeInTheDocument()
   await user.click(addButton())
-  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'hostname', value: '_Printer' }])
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'hostname', value: '_prt' }])
 })
 
 test('a range with no device found in it removes none and can still be added', async () => {
@@ -337,4 +341,19 @@ test('a range with no device found in it removes none and can still be added', a
   await user.click(addButton())
   expect(screen.getByText('Range 10.250.0.0/24 · removes 0 devices')).toBeInTheDocument()
   expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.250.0.0/24' }])
+})
+
+// The rules the sample's fill sets, as the list shows them once discovery is done: each with the devices
+// it removes, which add up to the 344 of the 10,214 found that are not monitored.
+test("lists the sample's three rules, each with what it removes", () => {
+  discovered(true)
+  render(<ExclusionRules />)
+
+  const items = within(screen.getByRole('list')).getAllByRole('listitem')
+  expect(items.map((item) => item.querySelector('span')?.textContent)).toEqual([
+    'Hostname contains printer · removes 38 devices',
+    'MAC vendor Axis Communications · removes 242 devices',
+    'Range 10.10.30.0/24 · removes 64 devices',
+  ])
+  expect(getState().review.nextRuleSeq).toBe(4)
 })

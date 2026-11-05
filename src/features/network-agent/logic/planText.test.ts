@@ -19,7 +19,8 @@ import { withMachines } from './testStates'
 const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 9,870 devices are found, in 12 collectors.
+// The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored,
+// in 12 collectors.
 // One machine has joined.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 

@@ -9,7 +9,7 @@ import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
-import { extraFlowListenerOn, startDiscoveryProblem } from './monitor'
+import { extraFlowListenerOn, parseVolume, startDiscoveryProblem } from './monitor'
 import { buildSenders } from './senders'
 import type { Sender } from './senders'
 import { stepIndex } from './setup'
@@ -36,7 +36,7 @@ const MAX_TICKS = 120
 // across workers this way.
 const IPS_PER_WORKER = 1024
 const MAX_WORKERS = 96
-// Devices that answer a ping but not SNMP: the sample has 542 more of them than the 9,870 that do.
+// Devices that answer a ping but not SNMP: the sample has 542 more of them than the 10,214 that do.
 const PING_ONLY_DEVICES = 542
 // The devices listed as just found, newest first.
 const RECENT_COUNT = 8
@@ -215,12 +215,13 @@ function credentialParts(c: SnmpCredential): string[] {
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
-// of those credentials, which changes when one is edited in place, and whether the extra flow listener
-// is on. It is what a discovery runs over (startDiscovery), and what saving step 2 after go live takes
-// as the one in force (applyLiveMonitor). Once live, the difference between it and the snapshot in
-// force is what step 2's button would save (liveSaveLine in history.ts words it).
+// of those credentials, which changes when one is edited in place, whether the extra flow listener is
+// on, and the two expected volumes as typed. It is what a discovery runs over (startDiscovery), and
+// what saving step 2 after go live takes as the one in force (applyLiveMonitor). Once live, the
+// difference between it and the snapshot in force is what step 2's button would save (liveSaveLine in
+// history.ts words it).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
-  const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
+  const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
     targetsText,
@@ -230,6 +231,8 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     syslog,
     credentialsFingerprint: fingerprintOf(JSON.stringify(complete.map(credentialParts))),
     extraFlowListener: extraFlowListenerOn(s.monitor),
+    flowRate,
+    syslogRate,
   }
 }
 
@@ -239,8 +242,9 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 // the order they are tried in. Pressing it again is the customer coming back to the step. If step 2
 // is as it was (the same lines in another order, or with blank lines or spaces, are as it was), a
 // discovery that is under way or done is left alone. If only the flow or syslog answer changed, or the
-// extra flow listener, or a credential was edited in place, the discovery goes on as it was and the
-// snapshot takes the new answers, because listeners scan nothing and the same credentials are tried.
+// extra flow listener, or an expected volume, or a credential was edited in place, the discovery goes on
+// as it was and the snapshot takes the new answers, because listeners scan nothing and the same
+// credentials are tried.
 // If the ranges, the never-scan list or the credentials listed changed, a new discovery starts from
 // the new snapshot, and a setup that had moved past Discover goes back to it, so that what follows
 // reviews this discovery's results. The drafts are not touched: profiles already built stay built.
@@ -261,32 +265,37 @@ export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
 }
 
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
-// `current`, the snapshot in force: the flow and syslog answers, the extra flow listener and the
-// fingerprint of the credentials. `snapshot` scans what `current` does (sameScan). If `current` has
-// them already, the same state comes back.
+// `current`, the snapshot in force: the flow and syslog answers, the extra flow listener, the
+// fingerprint of the credentials and the expected volumes as typed. `snapshot` scans what `current`
+// does (sameScan). If `current` has them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
   snapshot: DiscoverySnapshot,
 ): NetworkAgentState {
-  const { flow, syslog, credentialsFingerprint, extraFlowListener } = snapshot
+  const { flow, syslog, credentialsFingerprint, extraFlowListener, flowRate, syslogRate } = snapshot
   const same =
     current.flow === flow &&
     current.syslog === syslog &&
     current.credentialsFingerprint === credentialsFingerprint &&
-    current.extraFlowListener === extraFlowListener
+    current.extraFlowListener === extraFlowListener &&
+    current.flowRate === flowRate &&
+    current.syslogRate === syslogRate
   if (same) return s
-  const taken = { ...current, flow, syslog, credentialsFingerprint, extraFlowListener }
+  const taken = {
+    ...current, flow, syslog, credentialsFingerprint, extraFlowListener, flowRate, syslogRate,
+  }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
 }
 
 // What pressing Start discovery again would do for a step 2 that scans what the snapshot does, and
-// nothing else: the snapshot takes step 2's flow and syslog answers, extra flow listener and credentials
-// fingerprint (takeUnscanned). Start monitoring does it first (golive.ts). A customer who turns a
-// listener on or off has no reason to press a button called Start discovery, and the setup's stepper
-// reaches step 6 without it, so without this the collectors would start on the answers the customer had
-// taken back, with the new ones waiting to be saved. The same state comes back with no snapshot, for a
-// step 2 that can't start a discovery, and for one that scans something else.
+// nothing else: the snapshot takes step 2's flow and syslog answers, extra flow listener, expected
+// volumes and credentials fingerprint (takeUnscanned). Start monitoring does it first (golive.ts). A
+// customer who turns a listener on or off, or changes a volume, has no reason to press a button called
+// Start discovery, and the setup's stepper reaches step 6 without it, so without this the collectors
+// would start on the answers the customer had taken back, with the new ones waiting to be saved. The
+// same state comes back with no snapshot, for a step 2 that can't start a discovery, and for one that
+// scans something else.
 export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
   const current = s.discovery.snapshot
   if (current === null || startDiscoveryProblem(s) !== null) return s
@@ -666,9 +675,16 @@ function sameLines(a: string, b: string): boolean {
 const sameOrUnknown = <T>(kept: T | undefined, now: T | undefined): boolean =>
   kept === undefined || kept === now
 
+// Whether an expected volume the snapshot kept is still the volume. It is compared as the number step 2
+// reads, so "12000" is "12,000", and only while the answer is Yes: a number left in the box of a No
+// sizes nothing, so changing it is no change to save. A snapshot made before volumes were kept has
+// none to compare, and that counts as the same.
+const sameVolume = (yes: boolean, kept: string | undefined, now: string | undefined): boolean =>
+  !yes || kept === undefined || now === undefined || parseVolume(kept) === parseVolume(now)
+
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
-// turning a listener off is a change to save, and so do the extra flow listener and a credential
-// edited in place.
+// turning a listener off is a change to save, and so do the extra flow listener, a credential edited
+// in place and an expected volume.
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
@@ -678,7 +694,9 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
     a.flow === b.flow &&
     a.syslog === b.syslog &&
     sameOrUnknown(a.credentialsFingerprint, b.credentialsFingerprint) &&
-    sameOrUnknown(a.extraFlowListener, b.extraFlowListener)
+    sameOrUnknown(a.extraFlowListener, b.extraFlowListener) &&
+    sameVolume(a.flow, a.flowRate, b.flowRate) &&
+    sameVolume(a.syslog, a.syslogRate, b.syslogRate)
   )
 }
 
@@ -744,16 +762,16 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 }
 
 // Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
-// never-scan list as typed, flow, syslog and the extra flow listener (which is only on with flow), and
-// the credentials the snapshot lists, in its order. A snapshot keeps a credential as an id and a
-// fingerprint, so a credential added since is not among them, but one edited in place stays as edited
-// and one removed is not brought back. The id counter is not moved back, and a snapshot made before the
-// extra flow listener was kept leaves that answer as step 2 has it. Null before monitoring has started
-// or with no snapshot.
+// never-scan list as typed, flow, syslog and the extra flow listener (which is only on with flow), the
+// two expected volumes as typed, and the credentials the snapshot lists, in its order. A snapshot keeps
+// a credential as an id and a fingerprint, so a credential added since is not among them, but one
+// edited in place stays as edited and one removed is not brought back. The id counter is not moved
+// back, and a snapshot made before the extra flow listener or the volumes were kept leaves those
+// answers as step 2 has them. Null before monitoring has started or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
   if (s.status !== 'live' || saved === null) return null
-  const { credentials, extraFlowListener } = s.monitor
+  const { credentials, extraFlowListener, flowRate, syslogRate } = s.monitor
   return {
     ...s.monitor,
     targetsText: saved.targetsText,
@@ -762,6 +780,8 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
     flow: saved.flow,
     syslog: saved.syslog,
     extraFlowListener: saved.flow && (saved.extraFlowListener ?? extraFlowListener),
+    flowRate: saved.flowRate ?? flowRate,
+    syslogRate: saved.syslogRate ?? syslogRate,
   }
 }
 
@@ -777,6 +797,26 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
 export function listenersInForce(s: NetworkAgentState): ListenerAnswers {
   const { flow, syslog, extraFlowListener } = savedMonitor(s) ?? s.monitor
   return { flow, syslog, extraFlowListener }
+}
+
+// What the customer expects each second, as numbers: `flow` records and `syslog` messages, or null for
+// a kind with none.
+export interface ExpectedVolumes {
+  flow: number | null
+  syslog: number | null
+}
+
+// The expected volumes in force, which is what sizing reads. A kind answered No has none, and so does
+// a Yes whose volume is not a number (parseVolume), which can't have started a discovery. Like the
+// listeners, they are the saved ones once live (savedMonitor), so an edit of step 2 that is not saved
+// yet moves nothing, and step 2's own before go live. It lives here beside listenersInForce because
+// savedMonitor does, and discovery.ts already depends on monitor.ts and not the other way round.
+export function expectedVolumes(s: NetworkAgentState): ExpectedVolumes {
+  const { flow, syslog, flowRate, syslogRate } = savedMonitor(s) ?? s.monitor
+  return {
+    flow: flow ? parseVolume(flowRate) : null,
+    syslog: syslog ? parseVolume(syslogRate) : null,
+  }
 }
 
 // Drops an edit of step 2 once monitoring has started: step 2 goes back to savedMonitor, and the discovery,

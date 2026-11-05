@@ -42,6 +42,8 @@ export function initialState(): NetworkAgentState {
       flow: false,
       syslog: false,
       extraFlowListener: false,
+      flowRate: '',
+      syslogRate: '',
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No device has a choice of its own yet, so every one is monitored with SNMP, and no rule

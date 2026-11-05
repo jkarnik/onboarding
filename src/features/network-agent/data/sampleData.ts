@@ -1,5 +1,5 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { Machine } from '../types'
+import type { ExclusionRule, Machine } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
@@ -59,4 +59,15 @@ export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
     privProtocol: 'AES-256',
     privPassphrase: 'Acme-priv-2026',
   },
+]
+
+// The exclusion rules the presenter's sample control sets along with step 2: three rules that take 344
+// of the 10,214 devices discovery finds out of monitoring, and leave the 9,870 the rest of the sample
+// is built on. A hostname containing "printer" is the HQ's 38 printers, the MAC vendor Axis
+// Communications is 242 cameras, and 10.10.30.0/24 is a lab of 64 devices. Their ids, rule-1 to
+// rule-3, are the first three the rule counter hands out.
+export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
+  { id: 'rule-1', kind: 'hostname', value: 'printer' },
+  { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
+  { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
 ]

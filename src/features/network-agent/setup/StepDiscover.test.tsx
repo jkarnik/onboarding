@@ -20,8 +20,8 @@ const CONTINUE = 'Continue to Exclude devices'
 const STILL_RUNNING = 'Discovery is still running.'
 const START_FIRST = 'Start discovery in step 2 first.'
 const BUILDING_SUMMARY =
-  'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically'
-const BUILT_SUMMARY = 'Discovery finished: 9,870 devices. 3 new device types got profiles automatically'
+  'Discovery finished: 10,214 devices. 3 new device types are getting profiles automatically'
+const BUILT_SUMMARY = 'Discovery finished: 10,214 devices. 3 new device types got profiles automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
 
 const MODELS: DraftModelId[] = ['ruckus-icx-8200-48pf', 'northlink-lte-200', 'voltrix-pdu-24']

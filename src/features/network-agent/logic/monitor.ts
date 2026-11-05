@@ -1,5 +1,6 @@
 import {
-  EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
+  EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES,
+  SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
 } from '../data/sampleData'
 import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
@@ -107,13 +108,29 @@ export function setExtraFlowListener(s: NetworkAgentState, on: boolean): Network
   return patchMonitor(s, { extraFlowListener: on })
 }
 
+// "Expected flow records per second" and "Expected syslog messages per second": the text as typed,
+// whatever it says, so half a number stays on the screen while the customer types. Whether it is a
+// number is volumeProblem's to say, and startDiscoveryProblem holds discovery back on it. The text
+// stays when its answer goes back to No, so the number is there if the customer says Yes again.
+export function setFlowRate(s: NetworkAgentState, text: string): NetworkAgentState {
+  return patchMonitor(s, { flowRate: text })
+}
+
+export function setSyslogRate(s: NetworkAgentState, text: string): NetworkAgentState {
+  return patchMonitor(s, { syslogRate: text })
+}
+
 // The presenter's shortcut: fills step 2 with the sample ranges and credentials, flow and syslog
-// on and the extra flow listener off, in place of whatever was there. It only works during
-// setup, and on a step 2 that is already filled in it changes nothing.
+// on with 12,000 flow records and 3,000 syslog messages a second expected, and the extra flow
+// listener off, in place of whatever was there. The three exclusion rules of the sample are set
+// along with them, in place of the rules there were: they live in the review slice, where step 4
+// has them too, and take 344 of the devices discovery finds out of monitoring. It only works during
+// setup, and on a step 2 that is already filled in, rules included, it changes nothing.
 export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
   // Copies, so the saved state never shares an object with the sample data.
   const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const rules = SAMPLE_EXCLUSION_RULES.map((rule) => ({ ...rule }))
   const monitor: MonitorState = {
     targetsText: SAMPLE_TARGETS_TEXT,
     neverScanText: '',
@@ -123,8 +140,13 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     flow: true,
     syslog: true,
     extraFlowListener: false,
+    flowRate: '12,000',
+    syslogRate: '3,000',
   }
-  return sameJson(monitor, s.monitor) ? s : { ...s, monitor }
+  // The rule counter has to be past the sample's ids too, and it never moves back.
+  const nextRuleSeq = Math.max(s.review.nextRuleSeq, seqPastIds(rules.map(({ id }) => id), 'rule'))
+  const review = { ...s.review, rules, nextRuleSeq }
+  return sameJson(monitor, s.monitor) && sameJson(review, s.review) ? s : { ...s, monitor, review }
 }
 
 // What step 2 knows about the ranges typed so far. `entries` and `problems` are the lines of the
@@ -151,15 +173,39 @@ export function monitorTargets(s: NetworkAgentState): MonitorTargets {
   return { entries, problems, excluded, ipCount, skipped, estimate: discoveryEstimate(ipCount) }
 }
 
+// What an expected volume is written as: digits, or digits in threes with commas between them, as in
+// "12000" and "12,000". Nothing else is a volume, so "12,00", "12.5" and "1e4" are not.
+const VOLUME_TEXT = /^(\d+|\d{1,3}(,\d{3})+)$/
+
+// The number a typed volume stands for, or null when it isn't one: a whole number above 0, written
+// with digits, commas allowed and spaces round it. A number too big to count on isn't one either.
+// What sizing reads (expectedVolumes, discovery.ts) and what volumeProblem checks are both this.
+export function parseVolume(text: string): number | null {
+  const typed = text.trim()
+  if (!VOLUME_TEXT.test(typed)) return null
+  const volume = Number(typed.replace(/,/g, ''))
+  return Number.isSafeInteger(volume) && volume > 0 ? volume : null
+}
+
+// What to tell the customer under a volume box that holds something wrong, or null when it holds a
+// volume. An empty box is wrong too, but whether a Yes without a number holds discovery back is for
+// startDiscoveryProblem to say.
+export function volumeProblem(text: string): string | null {
+  return parseVolume(text) === null ? 'Enter a whole number above 0.' : null
+}
+
 const NEED_TARGET = 'Add at least one IP range or address.'
 const ALL_NEVER_SCAN = 'Every address you listed is on the never-scan list.'
 const FIX_LINES = 'Fix the lines marked in red.'
 const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
+const NEED_FLOW_VOLUME = 'Enter the flow records you expect each second.'
+const NEED_SYSLOG_VOLUME = 'Enter the syslog messages you expect each second.'
 
 // Why Start discovery can't be pressed yet, worded for the customer, or null when it can. Only the
 // first problem is returned, in the order the customer meets them: something to scan, then lines
-// to correct in either box, then a credential. One complete credential is enough, so an unfinished
-// one beside it does not hold this back.
+// to correct in either box, then a credential, then a Yes without its volume (flow first). One
+// complete credential is enough, so an unfinished one beside it does not hold this back. A No needs
+// no volume, whatever its box still holds.
 export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   const { entries, problems, excluded, ipCount } = monitorTargets(s)
   // Nothing to scan. Either nothing is typed in the targets box, or the never-scan list takes off
@@ -170,6 +216,9 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   }
   if (problems.length > 0 || excluded.problems.length > 0) return FIX_LINES
   if (!s.monitor.credentials.some((c) => credentialProblem(c) === null)) return NEED_CREDENTIAL
+  const { flow, flowRate, syslog, syslogRate } = s.monitor
+  if (flow && parseVolume(flowRate) === null) return NEED_FLOW_VOLUME
+  if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME
   return null
 }
 

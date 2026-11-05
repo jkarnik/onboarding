@@ -72,6 +72,8 @@ test('initialState is empty, on the install step, with every check pending, the 
       flow: false,
       syslog: false,
       extraFlowListener: false,
+      flowRate: '',
+      syslogRate: '',
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
@@ -343,7 +345,8 @@ test('accepts the preflight statuses pending, running, pass and warn', () => {
   expect(PREFLIGHT_STATUSES).toEqual(['pending', 'running', 'pass', 'warn'])
 })
 
-// Step 2 filled in: two credentials, flow and syslog on, and the extra flow listener on too.
+// Step 2 filled in: two credentials, flow and syslog on with their expected volumes, and the extra flow
+// listener on too.
 const FILLED_MONITOR: MonitorState = {
   targetsText: SAMPLE_TARGETS_TEXT,
   neverScanText: '10.10.250.0/24',
@@ -352,6 +355,8 @@ const FILLED_MONITOR: MonitorState = {
   flow: true,
   syslog: true,
   extraFlowListener: true,
+  flowRate: '12,000',
+  syslogRate: '3,000',
 }
 
 // Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses
@@ -713,6 +718,37 @@ test('turns the extra flow listener off in a save where flow is off', () => {
   })
 })
 
+// The expected volumes are text the customer typed, so a save keeps them as they are, even half typed
+// or not a number: step 2 says what is wrong with one, and a volume that is not text is the only thing
+// the load puts right.
+test('keeps the volumes as typed', () => {
+  const volumesOf = (json: string) => {
+    const { flowRate, syslogRate } = loadSaved(json).monitor
+    return { flowRate, syslogRate }
+  }
+
+  expect(volumesOf('{"monitor":{"flowRate":"12,000","syslogRate":" 3000 "}}')).toEqual({
+    flowRate: '12,000', syslogRate: ' 3000 ',
+  })
+  expect(volumesOf('{"monitor":{"flowRate":"12,0","syslogRate":"-3"}}')).toEqual({
+    flowRate: '12,0', syslogRate: '-3',
+  })
+  // They are kept with the answers around them, and with the answer off too.
+  expect(loadSaved('{"monitor":{"flow":false,"syslog":true,"flowRate":"500","syslogRate":"40"}}').monitor)
+    .toMatchObject({ flow: false, syslog: true, flowRate: '500', syslogRate: '40' })
+  // A save made before the volumes were asked for has none typed.
+  expect(volumesOf('{"monitor":{"flow":true,"syslog":true}}')).toEqual({ flowRate: '', syslogRate: '' })
+})
+
+test.each<[string, string]>([['a number', '7'], ['null', 'null'], ['a list', '[]'], ['an object', '{}']])(
+  'loads the volumes saved as %s as empty text',
+  (_name, value) => {
+    const state = loadSaved(`{"monitor":{"flowRate":${value},"syslogRate":${value}}}`)
+
+    expect(state.monitor).toMatchObject({ flowRate: '', syslogRate: '' })
+  },
+)
+
 // Step 3's progress is repaired on its own, field by field, like every other slice. These tests
 // read the discovery slice back from a save, with step 2 and the current step left at their defaults.
 const discoveryOf = (discovery: unknown) => loadSaved(JSON.stringify({ discovery })).discovery
@@ -819,6 +855,34 @@ test.each<[string, unknown]>([
 ])('an extra flow listener answer saved as %s is left out, and the rest is kept', (_name, answer) => {
   expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: answer })).toStrictEqual({
     ...SNAPSHOT, credentialsFingerprint: FINGERPRINT,
+  })
+})
+
+// The expected volumes are kept in a snapshot the same way, as typed. One saved before they were kept
+// has neither, and is not given one.
+const WITH_VOLUMES = { ...SNAPSHOT, flowRate: '12,000', syslogRate: '3,000' }
+
+test('keeps the expected volumes of a snapshot as typed', () => {
+  expect(snapshotOf(WITH_VOLUMES)).toStrictEqual(WITH_VOLUMES)
+  expect(snapshotOf({ ...WITH_VOLUMES, flowRate: ' 12000 ', syslogRate: 'lots' })).toStrictEqual({
+    ...SNAPSHOT, flowRate: ' 12000 ', syslogRate: 'lots',
+  })
+  // Each is kept on its own, and beside the other two answers a snapshot may hold.
+  expect(snapshotOf({ ...SNAPSHOT, flowRate: '5' })).toStrictEqual({ ...SNAPSHOT, flowRate: '5' })
+  expect(snapshotOf({ ...WITH_BOTH, ...WITH_VOLUMES })).toStrictEqual({ ...WITH_BOTH, ...WITH_VOLUMES })
+})
+
+test.each<[string, unknown]>([
+  ['a number', 12000],
+  ['null', null],
+  ['a list', ['12,000']],
+  ['an object', {}],
+])('an expected volume saved as %s is left out, and the rest is kept', (_name, volume) => {
+  expect(snapshotOf({ ...WITH_VOLUMES, flowRate: volume })).toStrictEqual({
+    ...SNAPSHOT, syslogRate: '3,000',
+  })
+  expect(snapshotOf({ ...WITH_VOLUMES, syslogRate: volume })).toStrictEqual({
+    ...SNAPSHOT, flowRate: '12,000',
   })
 })
 
@@ -1407,16 +1471,16 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so all 9,870 devices are found.
+// the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
 
 // All of step 4 at the size of the sample. The reducers each take every id at once, so the state is
-// built in a few calls and not in 9,870, and it is read back from its saved text as a reload does.
+// built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
 test("keeps every device's choice through a reload at full scale", () => {
   const found = discovered()
   const ids = foundDevices(found).map(({ id }) => id)
-  expect(ids).toHaveLength(9870)
+  expect(ids).toHaveLength(10214)
 
   let s = setMonitorMode(found, ids, 'ping') // Ping only on every device
   s = setPolling(s, ids.filter((_id, i) => i % 10 === 9), 120) // 120 s on every tenth
@@ -1428,14 +1492,17 @@ test("keeps every device's choice through a reload at full scale", () => {
 
   // The state is the size it should be, and the choices overlap as they were made.
   const { settings } = s.review
-  expect(Object.keys(settings)).toHaveLength(9870)
+  expect(Object.keys(settings)).toHaveLength(10214)
   const slow = Object.values(settings).filter((setting) => setting?.pollingSeconds === 120)
-  expect(slow).toHaveLength(987)
+  expect(slow).toHaveLength(1021)
   expect(settings[ids[0]]).toEqual({ mode: 'ignored', pollingSeconds: null })
   expect(settings[ids[9]]).toEqual({ mode: 'ignored', pollingSeconds: 120 })
   expect(settings[ids[100]]).toEqual(PING_ONLY)
   expect(settings[ids[109]]).toEqual({ mode: 'ping', pollingSeconds: 120 })
-  expect(s.review.rules.map(({ kind }) => kind)).toEqual(['range', 'mac-vendor', 'hostname'])
+  // The sample's three rules, hostname, MAC vendor and range, and the three added here.
+  expect(s.review.rules.map(({ kind }) => kind)).toEqual([
+    'hostname', 'mac-vendor', 'range', 'range', 'mac-vendor', 'hostname',
+  ])
   expect(s.review.droppedInterfaces).toHaveLength(37)
 
   updateState(() => s)
@@ -2960,7 +3027,10 @@ function startMonitoringInTheStore(): void {
 test('a change saved while live adds its version to the log, and the versions before it stay', () => {
   startMonitoringInTheStore()
   const before = getState().history.versions
-  expect(before.map(({ step }) => step)).toEqual(['installed', 'chose', 'discovered', 'started'])
+  // The sample's three rules are versions too, between the discovery and the start.
+  expect(before.map(({ step }) => step)).toEqual([
+    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'excluded', 'started',
+  ])
 
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
 
@@ -3004,7 +3074,7 @@ test('an update that changes nothing leaves the very state, and one that makes n
 test('Reset empties the log the store recorded, and the next go live starts it again', () => {
   startMonitoringInTheStore()
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
-  expect(getState().history.versions).toHaveLength(5)
+  expect(getState().history.versions).toHaveLength(8)
 
   resetNetworkAgent()
   expect(getState().history.versions).toEqual([])
@@ -3012,7 +3082,7 @@ test('Reset empties the log the store recorded, and the next go live starts it a
 
   startMonitoringInTheStore()
   expect(getState().history.versions.map(({ step }) => step)).toEqual([
-    'installed', 'chose', 'discovered', 'started',
+    'installed', 'chose', 'discovered', 'excluded', 'excluded', 'excluded', 'started',
   ])
 })
 

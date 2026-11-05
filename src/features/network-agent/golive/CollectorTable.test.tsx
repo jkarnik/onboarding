@@ -13,8 +13,8 @@ import { CollectorTable } from './CollectorTable'
 
 beforeEach(() => localStorage.clear())
 
-// A demo with the presenter's sample in step 2 and discovery run to the end, so all 9,870 devices
-// are found, in 12 collectors. The first machine has joined, and it runs the first three.
+// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
+// are found, 9,870 of them monitored, in 12 collectors. The first machine has joined, and it runs the first three.
 function discovered() {
   updateState(startSetup)
   updateState(connectAgentNow)
