@@ -164,10 +164,17 @@ test('there is no reason to give for an id that is no profile, or a value that i
   const s = setOverride(initialState(), POLY, 'snmp', 'off')
   expect(pollingProblem(s, POLY, 'ping', 'off')).toBe(BOTH_OFF)
 
-  // The same asked of something that is no profile's id has no reason, whatever the name.
+  // The same asked of something that is no profile's id has no reason, whatever the name. It is asked
+  // with the other kind's default off, so that Off for the kind asked would leave a profile with both
+  // off: Poly gets the sentence, and an id that is no profile's gets null only because it is none. With
+  // both defaults on, null comes back for any id at all, and the guard would go untested.
+  const noSnmp = setDefault(initialState(), 'snmp', { on: false, seconds: 60 })
+  const noPing = setDefault(initialState(), 'ping', { on: false, seconds: 60 })
+  expect(pollingProblem(noSnmp, POLY, 'ping', 'off')).toBe(BOTH_OFF)
+  expect(pollingProblem(noPing, POLY, 'snmp', 'off')).toBe(BOTH_OFF)
   for (const id of ['', 'no-such-profile', 'constructor', '__proto__', 'toString']) {
-    expect(pollingProblem(s, id, 'ping', 'off')).toBeNull()
-    expect(pollingProblem(s, id, 'snmp', 'off')).toBeNull()
+    expect(pollingProblem(noSnmp, id, 'ping', 'off')).toBeNull()
+    expect(pollingProblem(noPing, id, 'snmp', 'off')).toBeNull()
   }
 
   // And so is a value that setOverride would pass over for a reason of its own: a number that is no
