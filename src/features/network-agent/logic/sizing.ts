@@ -1,6 +1,6 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { expectedVolumes, listenersInForce } from './discovery'
-import { COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, capacityAtSettings } from './load'
+import { FILL, capacityAtSettings, filledDevices } from './load'
 import { collectorPlan } from './plan'
 import { countOf, formatCount } from './targets'
 
@@ -36,16 +36,13 @@ export const SYSLOG_PER_MACHINE = Math.floor(PER_CORE.syslog * FILL)
 // ~13,600 that eight flow machines take, so the plan needs a ninth.
 export const RAISED_FLOW = 15000
 
-// How many SNMP devices one machine takes at the settings now: a collector's limit of 875 scaled
-// with what a collector can poll (capacityAtSettings, 1,030 at the defaults). Polling twice as
-// often halves it, and polling half as often doubles it: 875 at the defaults, 1,750 at 120 s and
-// 442 at 30 s. It is the one figure the screen gives, in the provision table and in the sizing
-// text, and the one round 1's plan notes give ("up to about 1,750 devices", planText.ts), so the
-// three cannot disagree. It is not the capacity filled to 85% as it is, because the capacity is
-// counted to the nearest 10: at 120 s polling it is 2,060, and 85% of that is 1,751, one over what
-// the notes say.
+// How many SNMP devices one machine takes at the settings now: what a collector is filled to
+// (filledDevices) at the capacity these settings give it (capacityAtSettings). That is 875 at the
+// defaults, 1,750 at 120 s and 442 at 30 s. It is the one figure the screen gives, in the provision
+// table and in the sizing text, and the one round 1's plan notes give ("up to about 1,750 devices",
+// planText.ts), which ask for it the same way, so the three cannot disagree.
 export function snmpPerMachine(s: NetworkAgentState): number {
-  return Math.round((COLLECTOR_LIMIT * capacityAtSettings(s)) / COLLECTOR_CAPACITY)
+  return filledDevices(capacityAtSettings(s))
 }
 
 // The two kinds of data that have an address and machines of their own.
