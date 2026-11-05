@@ -785,6 +785,62 @@ test('the Discover screen counts what is found, so it leaves out the devices of 
   expect(view.summary).toContain('Discovery finished: 10,214 devices found. 3 device models')
 })
 
+// The ranges the Discover screen calls out as separate networks, as typed, in the order it lists them.
+const calledOut = (s: NetworkAgentState): string[] =>
+  discoveryView(s).separateNetworks.map(({ text }) => text)
+
+// A scan of added ranges has found and concluded nothing until it ends, so until then the screen's counts and
+// callouts are the first discovery's: that one covered two /16 ranges, 131,072 addresses, and nothing
+// answers in 10.200.0.0/16, which the screen calls out.
+test.each([
+  ['an empty range', '10.11.0.0/16', ['10.200.0.0/16', '10.11.0.0/16']],
+  ['a range with devices', '10.64.0.0/16', ['10.200.0.0/16']],
+])('the Discover screen holds back %s until its scan has ended', (_, range, ended) => {
+  const before = liveOver('10.10.0.0/16\n10.200.0.0/16')
+  expect(discoveryView(before)).toMatchObject({ ipCount: 131072, ipsScanned: 131072 })
+  expect(calledOut(before)).toEqual(['10.200.0.0/16'])
+
+  let s = applyLiveMonitor(withRange(before, range))
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    expect(discoveryView(s)).toMatchObject({ ipCount: 131072, ipsScanned: 131072 })
+    expect(calledOut(s)).toEqual(['10.200.0.0/16'])
+    s = advanceExtraScan(s)
+  }
+
+  // On the tick that ends it the range's 65,536 addresses are scanned, and an empty one is called out.
+  expect(discoveryView(s)).toMatchObject({ ipCount: 196608, ipsScanned: 196608 })
+  expect(calledOut(s)).toEqual(ended)
+})
+
+test('a range widened to cover more is called out only once the scan of what it gained has ended', () => {
+  // 10.200.0.0/16, which nothing answers in, becomes the /15: the scan is of 10.201.0.0/16, and the /15 is
+  // only half scanned until it ends, so it is not said not to answer yet.
+  const before = liveOver('10.10.0.0/16\n10.200.0.0/16')
+  let s = applyLiveMonitor(setTargetsText(before, '10.10.0.0/16\n10.200.0.0/15'))
+  expect(s.discovery.extraScan).toEqual({ ranges: ['10.201.0.0-10.201.255.255'], ticks: 0 })
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
+    expect(discoveryView(s)).toMatchObject({ ipCount: 131072, ipsScanned: 131072 })
+    expect(calledOut(s)).toEqual([])
+    s = advanceExtraScan(s)
+  }
+
+  expect(discoveryView(s)).toMatchObject({ ipCount: 196608, ipsScanned: 196608 })
+  expect(calledOut(s)).toEqual(['10.200.0.0/15'])
+})
+
+test('a range partly taken out while it is scanned holds back only the addresses still scanned', () => {
+  // The sample's three /16 ranges are 196,608 addresses. 10.20.0.0/16 is added, and its lower half is
+  // taken out while it is scanned: the scan's 32,768 addresses left are held back, and the rest are
+  // the first discovery's.
+  const scanning = scanTicks(applyLiveMonitor(withRange(live(), '10.20.0.0/16')), 2)
+  const saved = applyLiveMonitor(setNeverScanText(scanning, '10.20.0.0/17'))
+  expect(saved.discovery.extraScan).toEqual({ ranges: ['10.20.0.0/16'], ticks: 2 })
+  expect(discoveryView(saved)).toMatchObject({ ipCount: 196608, ipsScanned: 196608 })
+
+  const ended = scanTicks(saved, EXTRA_SCAN_TICKS - 2)
+  expect(discoveryView(ended)).toMatchObject({ ipCount: 229376, ipsScanned: 229376 })
+})
+
 test('a change saved during a scan drops the scan ranges that it no longer scans', () => {
   const both = withRange(withRange(live(), '10.20.0.0/16'), '10.30.0.0/16')
   const scanning = scanTicks(applyLiveMonitor(both), 2)

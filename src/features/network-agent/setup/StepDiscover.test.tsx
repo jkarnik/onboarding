@@ -6,7 +6,7 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
 import {
-  EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, skipDiscovery, startDiscovery,
+  EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, skipDiscovery, startDiscovery,
 } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
@@ -429,6 +429,39 @@ test('after finishing and going on, an added range is scanned on its own and ste
   expect(screen.getAllByRole('status')).toEqual([status])
   expect(status).toHaveTextContent('Discovery finished: 7,445 devices found')
   expect(within(status).getByText('Found 255 new devices in 10.10.24.0/24.')).toBeInTheDocument()
+})
+
+// A scan of an added range has found and concluded nothing until it ends, so until then step 3 counts the
+// addresses and calls out the ranges of the first discovery only, which covered two /16 ranges here.
+test('an added range is neither counted nor called out until its scan has ended', () => {
+  const answer = (range: string) =>
+    `${range} didn't answer from nyc-netagent-01. It looks like a separate network. ` +
+    'Install an agent inside it.'
+  discovering(10, '10.64.0.0/16\n10.200.0.0/16')
+  renderStep()
+  act(() => updateState(skipDiscovery))
+  expect(screen.getByText('131,072 of 131,072')).toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(1)
+  expect(screen.getByText(answer('10.200.0.0/16'))).toBeInTheDocument()
+
+  // 10.11.0.0/16 holds no device. While it is scanned the panel and the callouts stay as they were.
+  act(() => {
+    updateState((s) => applyLiveMonitor(setTargetsText(s, '10.64.0.0/16\n10.200.0.0/16\n10.11.0.0/16')))
+  })
+  const status = screen.getByRole('status')
+  expect(within(status).getByText('Discovering new devices in 10.11.0.0/16…')).toBeInTheDocument()
+  expect(screen.getByText('131,072 of 131,072')).toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(1)
+  expect(screen.queryByText(answer('10.11.0.0/16'))).not.toBeInTheDocument()
+
+  // When the scan ends the range's addresses are counted, and nothing in it answered.
+  act(() => {
+    for (let i = 0; i < EXTRA_SCAN_TICKS; i++) updateState(advanceExtraScan)
+  })
+  expect(within(status).getByText('No new devices in 10.11.0.0/16.')).toBeInTheDocument()
+  expect(screen.getByText('196,608 of 196,608')).toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(2)
+  expect(screen.getByText(answer('10.11.0.0/16'))).toBeInTheDocument()
 })
 
 // The notes of step 3, in the notes layout the setup page puts the step in. jsdom does no layout and the layout

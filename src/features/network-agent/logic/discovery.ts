@@ -481,8 +481,9 @@ function timeLeftText(done: boolean, made: number, scope: Scope): string {
 // that is done has made them all. Whole numbers throughout: a count multiplies before it divides,
 // which is exact for numbers this small, where a fraction multiplied back up could land just under
 // a whole number. Null before discovery starts. While a scan of added ranges is under way, the scope
-// here is without the devices it has not found yet (withoutHeldDevices), so that what is found, and
-// every number worked out from it, is the same for every reader.
+// here is without what that scan has not found out yet (withoutHeldBack): its devices, its addresses and
+// the separate networks among its ranges. So what is found, and every number and callout worked out from
+// it, is the same for every reader.
 interface Progress {
   scope: Scope
   done: boolean
@@ -493,7 +494,7 @@ interface Progress {
 function progressOf(s: NetworkAgentState): Progress | null {
   const { status, ticks, snapshot } = s.discovery
   if (status === 'idle' || snapshot === null) return null
-  const scope = withoutHeldDevices(scopeOf(snapshot), s.discovery.extraScan)
+  const scope = withoutHeldBack(scopeOf(snapshot), snapshot, s.discovery.extraScan)
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
@@ -523,7 +524,9 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 // step 2 changes nothing here until Start discovery is pressed. Once it is done, saving step 2
 // (applyLiveMonitor) takes a new snapshot, and everything here follows it, and a scan of added ranges
 // that is still under way is not counted yet: the numbers are those of the devices found, the same as
-// foundDevices lists. Once that scan has ended, its devices are the newest in `recent`.
+// foundDevices lists, over the addresses the first discovery scanned, and the ranges called out are the
+// first discovery's. Once that scan has ended, its addresses count, a range of it that nothing answers in
+// is called out, and its devices are the newest in `recent`.
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
@@ -542,7 +545,8 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     unrecognized,
     recent: recentDevices(scope, found, s.drafts, s.discovery.extraScan),
     found,
-    // A target that nothing answers in is called out once a quarter of the scan is done.
+    // A target that nothing answers in is called out once a quarter of the scan is done. One in the ranges
+    // of a scan of added ranges that is still under way is not in the scope yet (withoutHeldBack).
     separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
@@ -550,9 +554,12 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
 
 // Whether the banner of a finished discovery says its device models got profiles drafted, and no longer that
 // they are getting them: the discovery is done, it met at least one model with no profile, and the draft of
-// every model in the scan is monitoring. It is the rule summaryLine words the banner by, kept in one place
-// so that step 3's other line about the drafts, which says they are being drafted, can go when the banner
-// says they got drafted (newTypesLine in drafts.ts).
+// every model in the scan is monitoring. summaryLine words the banner by the same three conditions without
+// calling this: it is only asked once the discovery is done, it leaves the models out when the scan met
+// none, and it asks draftsMonitoring of the same models, which is the piece the two share. Step 3's other
+// line about the drafts, which says they are being drafted (newTypesLine in drafts.ts), goes when this is
+// true, so that it never disagrees with the banner. A change to one of the two rules wants the same change
+// to the other, and the tests of both hold them together (drafts.test.ts, StepDiscover.test.tsx).
 export function profilesDrafted(s: NetworkAgentState): boolean {
   const progress = progressOf(s)
   if (progress === null || !progress.done) return false
@@ -851,22 +858,39 @@ function insideLines(lines: readonly string[]): (device: Readonly<Device>) => bo
   return (device) => inTargets(entries, ipToNumber(device.ip) ?? -1)
 }
 
-// The last scope worked out without the devices a scan holds back, and what it was worked out from. The
-// readers of one state ask for it again and again, and the scope of a snapshot is the same object each
-// time (scopeOf), so one is kept, as scopeOf keeps its own.
+// The last scope worked out without what a scan holds back, and what it was worked out from. The readers
+// of one state ask for it again and again, and the scope of a snapshot is the same object each time
+// (scopeOf), so one is kept, as scopeOf keeps its own. The snapshot's addresses follow from the same two
+// texts as the scope, so the scope and the scan's ranges are all it depends on.
 let heldBack: { scope: Scope; ranges: string; result: Scope } | null = null
 
-// The scope without the devices inside the ranges of a scan of added ranges that has not ended: that
-// scan has not found them yet. What follows from the devices is worked out again for the ones left, so
-// the list of devices found and every number the Discover screen shows agree. With no scan, or one that
-// has ended, the scope comes back as it is.
-function withoutHeldDevices(scope: Scope, extraScan: ExtraScan | null): Scope {
+// How many addresses these runs hold.
+const sizeOfRuns = (runs: readonly Run[]): number =>
+  runs.reduce((sum, [first, last]) => sum + (last - first + 1), 0)
+
+// The scope without what a scan of added ranges that has not ended has not found out yet, which leaves it
+// as the first discovery had it. The devices inside the scan's ranges are not found, and what follows from
+// the devices is worked out again for the ones left. The addresses inside its ranges are not counted as
+// scanned, only those the snapshot still scans (a never-scan entry may have taken part of a range since).
+// A range of step 2 that overlaps them is not called out as a separate network yet, because it is only
+// part scanned, and nothing is said of it until the whole has been tried. So the list of devices found
+// and every number and callout the Discover screen shows agree, and none says what the scan has not yet
+// found or concluded. With no scan, or one that has ended, the scope comes back as it is.
+function withoutHeldBack(scope: Scope, snapshot: DiscoverySnapshot, extraScan: ExtraScan | null): Scope {
   const scan = scanUnderway(extraScan)
   if (scan === null) return scope
   const ranges = scan.ranges.join('\n')
   if (heldBack !== null && heldBack.scope === scope && heldBack.ranges === ranges) return heldBack.result
   const held = insideLines(scan.ranges)
-  const result = { ...scope, ...devicesPart(scope.devices.filter((device) => !held(device))) }
+  const heldRuns = runsOf(parseTargets(ranges).entries)
+  const result = {
+    ...scope,
+    ...devicesPart(scope.devices.filter((device) => !held(device))),
+    ipCount: sizeOfRuns(minusRuns(scopeRuns(snapshot), heldRuns)),
+    separateNetworks: scope.separateNetworks.filter(
+      ({ text }) => intersectRuns(runsOf(parseTargets(text).entries), heldRuns).length === 0,
+    ),
+  }
   heldBack = { scope, ranges, result }
   return result
 }
