@@ -130,10 +130,14 @@ function placeCards(
 // The cards are measured in a layout effect, so they are in place before the page is painted. They
 // are measured again when the notes change (the effect runs anew, as the cards are other cards) and
 // when anything that can move an element or change a card's height changes size: the content column
-// (the elements move with it), each card (its text wraps again when the rail gets narrower) and the
-// window. The effect's dependencies are the notes and the column, not what it puts in the state, so
-// its own update does not run it again, and the state is only set to a place it does not have yet,
-// so a measurement that finds nothing changed renders nothing.
+// (the elements move with it), each noted element (when one grows, those below it move, and the
+// column need not change if something beside it is taller still), each card (its text wraps again
+// when the rail gets narrower) and the window. The effect's dependencies are the notes and the
+// column, not what it puts in the state, so its own update does not run it again, and the state is
+// only set to a place it does not have yet, so a measurement that finds nothing changed renders
+// nothing. Placing the cards moves no element and resizes no card. It can make the column taller,
+// when the rail reaches further down than the content does; that measures once more and finds the
+// same places.
 function NotesRail({ notes, column }: {
   notes: readonly Pinned[]
   column: RefObject<HTMLElement>
@@ -156,6 +160,7 @@ function NotesRail({ notes, column }: {
     // jsdom has no ResizeObserver: a test resizes the window, or calls the observer itself.
     const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
     watcher?.observe(columnEl)
+    notes.forEach((p) => watcher?.observe(p.el))
     slots.forEach((slot) => watcher?.observe(slot))
     return () => {
       window.removeEventListener('resize', measure)

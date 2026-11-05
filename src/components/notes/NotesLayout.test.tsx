@@ -71,8 +71,10 @@ function widthOf(width: number): DOMRect {
   }
 }
 
-// The ResizeObserver that jsdom lacks. It keeps its callback so that a test can say "the layout was
-// just resized", and it notes whether it has been let go.
+// The ResizeObserver that jsdom lacks. It keeps its callback so that a test can say "this was just
+// resized", and it notes whether it has been let go. Like a browser's, it only hears of what it
+// watches: `resized(el)` does nothing for an element that it does not watch, and `resized()` says
+// that everything it watches was resized.
 class FakeResizeObserver {
   static made: FakeResizeObserver[] = []
   watching: Element[] = []
@@ -81,7 +83,10 @@ class FakeResizeObserver {
   observe(el: Element) { this.watching.push(el) }
   unobserve() {}
   disconnect() { this.disconnected = true }
-  resized() { act(() => this.callback()) }
+  resized(el?: Element) {
+    if (el && !this.watching.includes(el)) return
+    act(() => this.callback())
+  }
 }
 
 // The observer that is still watching `el`: one that has not been let go. There is exactly one.
@@ -503,33 +508,53 @@ test('the cards are placed again when the content column or a card changes size'
   const move = layOut({ tops: [0, 200], heights: [50, 40] })
   render(<Page />)
 
-  // One observer watches the content column and each card.
+  // One observer watches the content column, each noted element and each card.
   const column = boxOf('First block').parentElement!
   const watcher = watcherOf(column)
-  expect(watcher.watching).toEqual([column, slotOf('Note 1: First'), slotOf('Note 2: Second')])
+  expect(watcher.watching).toEqual([
+    column, boxOf('First block'), boxOf('Second block'),
+    slotOf('Note 1: First'), slotOf('Note 2: Second'),
+  ])
 
   // Something above the second block grew, so the column is taller and the block is further down.
   move({ tops: [0, 300], heights: [50, 40] })
-  watcher.resized()
+  watcher.resized(column)
   expect(slotOf('Note 2: Second').style.top).toBe('300px')
   // The first card wrapped onto more lines, so it is taller and pushes the second one down.
   move({ tops: [0, 300], heights: [320, 40] })
-  watcher.resized()
+  watcher.resized(slotOf('Note 1: First'))
   expect(slotOf('Note 2: Second').style.top).toBe('332px')
 })
 
-test('the observers follow the cards, and go with the layout', () => {
+test('the cards are placed again when a noted element changes size', () => {
+  FakeResizeObserver.made = []
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+  const move = layOut({ tops: [0, 200], heights: [50, 40] })
+  render(<Page />)
+  const watcher = watcherOf(boxOf('First block').parentElement!)
+
+  // The first block grew by 100 px, which moved the second one down. The content column need not be
+  // any taller, if something beside the blocks is taller still, so the block is the only one to say
+  // that anything changed.
+  move({ tops: [0, 300], heights: [50, 40] })
+  watcher.resized(boxOf('First block'))
+  expect(slotOf('Note 2: Second').style.top).toBe('300px')
+})
+
+test('the observers follow the notes, and go with the layout', () => {
   FakeResizeObserver.made = []
   vi.stubGlobal('ResizeObserver', FakeResizeObserver)
   const { rerender, unmount } = render(<Page />)
   const column = boxOf('First block').parentElement!
   const before = watcherOf(column)
 
-  // The first note goes. The observer of the two cards is let go, and a new one watches the card
-  // that is left.
+  // The first note goes. The observer of the two notes is let go, and a new one watches the note
+  // that is left: its element and its card.
   rerender(<Page first={false} />)
   expect(before.disconnected).toBe(true)
-  expect(watcherOf(column).watching).toEqual([column, slotOf('Note 1: Second')])
+  expect(watcherOf(column).watching).toEqual([
+    column, boxOf('Second block'), slotOf('Note 1: Second'),
+  ])
 
   unmount()
   expect(FakeResizeObserver.made.every((w) => w.disconnected)).toBe(true)
