@@ -3,6 +3,7 @@ import type { NetworkAgentState } from '../types'
 import { listenerRows } from './fleet'
 import { CAPACITY_ALERT_AT, capacityAlerts, problems } from './fleetAlerts'
 import { collectorPlan } from './plan'
+import { setDefault } from './polling'
 import { failMachine } from './recovery'
 import { advance } from './simulation'
 import { joined, liveOver, running, savedAs, settle, upgrading } from './testStates'
@@ -500,6 +501,17 @@ const stillAlertOf = (machine: string, load: number, needs: string, after: numbe
   text: `${machine} is at ${load}% planned load`,
   effect:
     `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
+})
+
+// A device that is only pinged loads the same whatever its interval, so with SNMP off for every
+// profile, by the default, polling half as often saves no collector: the sample's 9,870 devices need 2
+// either way, and a machine of 1.5 vCPU and 3 GB is full with them. The effect says "still need", as
+// the notes under the plan do, and that the machine stays as full as it is.
+test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
+  const s = setDefault(onlyMachine(1.5, 3), 'snmp', { on: false, seconds: 60 })
+  expect(collectorPlan(s).collectors).toHaveLength(2)
+  expect(collectorPlan(s).whatIf.collectors).toBe(2)
+  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '2 collectors', 100)])
 })
 
 // One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in

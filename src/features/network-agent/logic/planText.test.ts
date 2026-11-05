@@ -11,7 +11,7 @@ import {
   FAILOVER_TEXT, FAILOVER_TITLE, FIRST_DATA, STATUS_TEXT, machineLoadText, machineSizeText,
   machineTitle, planHeader, rangeText, sizingNotes, startLabel,
 } from './planText'
-import { setOverride } from './polling'
+import { setDefault, setOverride } from './polling'
 import { startSetup } from './setup'
 import { pollEvery, withMachines } from './testStates'
 
@@ -228,6 +228,16 @@ test('the shared collector is the first one whose ranges are whole subnets', () 
   )
 })
 
+test('with no collector of whole ranges, the first with several ranges is the shared one', () => {
+  // Every profile polled every 30 s cuts the ranges that are too big, and no collector that takes
+  // several ranges has only whole ones. Collector 2 is the first with several, a part of the data center
+  // and a part of the HQ.
+  const fast = pollEvery(discovered(), 30)
+  expect(sizingNotes(fast)[2]).toBe(
+    'Devices on the same subnet stay together on one collector, and several subnets can share one: Collector 2 polls 10.10.1.0/24 (data center) and 10.10.26.0/23 (HQ).',
+  )
+})
+
 test('a collector with more than two ranges lists them all', () => {
   // Four stores of four different blocks, scanned alone, are four small ranges, so one collector
   // takes all.
@@ -313,6 +323,21 @@ test('when devices load a collector differently, what it can poll is an average'
   )
   const fullest = Math.max(...collectorPlan(phones).collectors.map(({ devices }) => devices))
   expect(fullest).toBeGreaterThan(1478)
+})
+
+test('when doubling the interval saves nothing, the line says the devices still need the same', () => {
+  // A device that is only pinged loads a flat 0.1 whatever its interval, so with SNMP off for every
+  // profile, by the default, polling half as often changes nothing: 2 collectors still, and one
+  // collector takes the same 10,300 devices. Every device loads the same, so the first two notes keep
+  // their counts.
+  const notes = sizingNotes(setDefault(discovered(), 'snmp', { on: false, seconds: 60 }))
+  expect(notes[0]).toBe('At your current settings, one collector can poll about 10,300 devices.')
+  expect(notes[1]).toBe(
+    'Each collector is filled to about 85% (up to about 8,750 devices), leaving room for devices that later discoveries find.',
+  )
+  expect(notes[4]).toBe(
+    'Doubling the polling interval would let one collector poll about 10,300 devices, so these devices would still need 2 collectors.',
+  )
 })
 
 test('everything fits', () => {

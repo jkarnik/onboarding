@@ -355,12 +355,14 @@ test('the devices line with several of each', () => {
   )
 })
 
-test('the devices monitored are those that are not excluded, by a rule or by the customer', () => {
+test('the devices monitored are those on SNMP or Ping only: not the ones excluded', () => {
   const base = running()
   const ids = idsOf(foundDevices(base))
   const monitored = (s: NetworkAgentState) => devicesLine(s).split(' · ')[0]
   expect(monitored(excludeDevices(base, ids.slice(0, 3)))).toBe('9,867 devices monitored')
   expect(monitored(excludeDevices(base, ids))).toBe('0 devices monitored')
+  // The Poly phones with SNMP off are only pinged, which is still monitoring, so all 9,870 count.
+  expect(monitored(setOverride(base, 'poly-vvx', 'snmp', 'off'))).toBe('9,870 devices monitored')
   // The 10.10 range holds 3,024 devices, 104 of them excluded by the sample's rules already, and a rule
   // for it takes the other 2,920 out.
   expect(monitored(addExclusionRule(base, 'range', '10.10.0.0/16'))).toBe('6,950 devices monitored')

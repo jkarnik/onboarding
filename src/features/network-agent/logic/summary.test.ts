@@ -8,6 +8,7 @@ import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { uncoveredFailures } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { setOverride } from './polling'
 import { REPLACEMENT_TOKEN, failMachine, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
 import {
@@ -173,6 +174,16 @@ test('devices the customer excluded are found but not monitored, so they are not
   expect(agentIntegration(excluded)?.summary).toBe('9,860 devices · 1 machine · flow + syslog')
   expect(agentIntegration(live(excluded))?.deleteMessage).toBe(
     'This stops monitoring 9,860 devices and disconnects 1 machine. The saved setup and its history are deleted.',
+  )
+})
+
+test('devices that are only pinged are monitored, so they are counted', () => {
+  // The Poly phones, 5,030 of the 9,870 devices, with SNMP off for their profile: Ping only is still
+  // monitoring, so all 9,870 count.
+  const phones = setOverride(discovered(), 'poly-vvx', 'snmp', 'off')
+  expect(agentIntegration(phones)?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(phones))?.deleteMessage).toBe(
+    'This stops monitoring 9,870 devices and disconnects 1 machine. The saved setup and its history are deleted.',
   )
 })
 
