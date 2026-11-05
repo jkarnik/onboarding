@@ -150,3 +150,12 @@ Merges waiting: `-fleet-t3` → `-fleet` (after 08a T1's fix), `-setups-t4` → 
 **Resumed 2026-11-05 (user: continue).** The six stopped implementers were resumed by id
 (06a T2, 07a T7, 07b T4, 08a T1's fix round, 09 T3, 04 T5b, the last with the note-role test fixes
 added); the reviews of 04 T5 and 05 T4 were re-dispatched fresh.
+
+**Moved to a new window 2026-11-05 ~20:30** (the old window hit a token limit; every agent had
+stopped by 20:07, so none could be resumed by id). Re-dispatched fresh: reviews of 04 T5, 07a T7,
+08a T1 and 09 T3 (its fix 0bc2785 included); 05 T5 and T6, 07a T8 and 08a T2 from their briefs
+(nothing had been written); takeovers that keep the partial work of 04 T5b (2 commits + 1 test),
+06a T2 (~26 files) and 07b T4 (16 files) — opus for the last two. Reviewers now write the full
+review to `task-N-review.md` beside the brief and reply in under 15 lines
+(`/tmp/na-r2/review-reply.md`); takeovers follow `/tmp/na-r2/takeover.md`. Agent ids are in each
+lane's ledger.
