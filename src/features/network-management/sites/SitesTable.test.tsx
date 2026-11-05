@@ -81,6 +81,28 @@ test('says where each name came from, and marks a suggested name', () => {
   expect(hq.getByText('SD-WAN tag site_name')).not.toHaveStyle({ color: 'var(--amber)' })
 })
 
+// With no space, the words and the badge are one run of about 140 px that cannot break, and it holds
+// the Named from column to 162 px or more. The space is a plain one: a non-breaking space would not
+// let the line break there either.
+test('a space comes between the words of a suggested name and its badge', () => {
+  finishRun()
+  render(<MiniPage />)
+
+  const cell = rowOf(renameButton(ATLANTA)).getByText('Suggested').closest('td')
+  expect(cell?.textContent).toBe(`${ATLANTA_FROM} Suggested`)
+})
+
+// A name that cannot wrap adds about 167 px to the table's narrowest width. A name of several words
+// may take two lines in a narrow window, so the table can fit beside the notes rail.
+test('a site name may wrap at its spaces', () => {
+  finishRun()
+  render(<MiniPage />)
+
+  const cell = rowOf(renameButton('New York HQ')).getAllByRole('cell')[0]
+  expect(cell).toHaveTextContent('New York HQ') // the Site cell
+  expect(cell).not.toHaveStyle({ whiteSpace: 'nowrap' })
+})
+
 test('renames a site and keeps it after another run', async () => {
   const user = userEvent.setup()
   finishRun()

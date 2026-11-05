@@ -17,9 +17,6 @@ const headerStyle: CSSProperties = {
   fontWeight: 600,
 }
 
-// A site name is one identifier, so a narrow window never breaks it across two lines.
-const nameStyle: CSSProperties = { ...cellStyle, whiteSpace: 'nowrap' }
-
 // Counts line up on their right edge.
 const numberStyle: CSSProperties = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
 
@@ -30,9 +27,10 @@ const entityIdStyle: CSSProperties = { fontFamily: 'ui-monospace, SFMono-Regular
 // customer.
 const noNameStyle: CSSProperties = { color: 'var(--amber)' }
 
-// The badge after the words of a name that was suggested, so the customer knows to check it.
+// The badge after the words of a name that was suggested, so the customer knows to check it. A space
+// comes before it, so the margin only adds to that gap.
 const suggestedStyle: CSSProperties = {
-  marginLeft: 8, padding: '0 6px', border: '1px solid var(--amber)', borderRadius: 999,
+  marginLeft: 4, padding: '0 6px', border: '1px solid var(--amber)', borderRadius: 999,
   color: 'var(--amber)', fontSize: 11,
 }
 
@@ -49,12 +47,14 @@ function NameCell({ row }: { row: SiteRow }) {
   return <>{row.name}</>
 }
 
-// Where the name came from, in words. A name suggested from the tags' parts carries a badge.
+// Where the name came from, in words. A name suggested from the tags' parts carries a badge. The badge
+// follows the words after a space, so a narrow column can break the line there instead of holding the
+// words and the badge on one line.
 function NamedFromCell({ row }: { row: SiteRow }) {
   return (
     <>
       {row.nameSource === 'entity-id' ? <span style={noNameStyle}>{row.namedFrom}</span> : row.namedFrom}
-      {row.nameSource === 'suggested' && <span style={suggestedStyle}>Suggested</span>}
+      {row.nameSource === 'suggested' && <>{' '}<span style={suggestedStyle}>Suggested</span></>}
     </>
   )
 }
@@ -123,7 +123,9 @@ function SiteTableRow({ row }: { row: SiteRow }) {
 
   return (
     <tr>
-      <td style={nameStyle}>
+      {/* A name of several words may wrap at its spaces and take two lines in a narrow window, so the
+          table fits beside the notes rail. An entity ID has no spaces to wrap at. */}
+      <td style={cellStyle}>
         {renaming ? (
           <NameEditor
             initial={showsEntityId ? '' : row.name}
