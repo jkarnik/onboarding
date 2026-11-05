@@ -1,0 +1,191 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { BackLabelContext, StepFooter } from './StepFooter'
+
+beforeEach(() => localStorage.clear())
+
+const REASON = 'Waiting for the agent to connect.'
+
+const back = () => screen.getByRole('button', { name: 'Back' })
+const next = () => screen.getByRole('button', { name: 'Continue' })
+
+test('is a row under a line, with Back on the left and Continue on the right', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} />)
+
+  // Back is the ghost look and Continue the solid one, and Back comes first.
+  expect(back()).toHaveStyle({ background: 'transparent', border: '1px solid var(--border)' })
+  expect(next()).toHaveStyle({ background: 'var(--blue)' })
+  expect(back().compareDocumentPosition(next()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // The row sits under a line with room above and below it, and Continue's side is pushed to the right.
+  const row = back().parentElement as HTMLElement
+  expect(row).toHaveStyle({ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border)' })
+  expect(next().parentElement).toHaveStyle({ marginLeft: 'auto' })
+})
+
+test('Back and Continue do what they are given', async () => {
+  const user = userEvent.setup()
+  const onBack = vi.fn()
+  const onContinue = vi.fn()
+  render(<StepFooter onBack={onBack} onContinue={onContinue} />)
+
+  await user.click(back())
+  expect(onBack).toHaveBeenCalledTimes(1)
+  expect(onContinue).not.toHaveBeenCalled()
+
+  await user.click(next())
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+test('Continue is off with the reason beside it', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  render(<StepFooter onBack={() => {}} onContinue={onContinue} reason={REASON} />)
+
+  expect(next()).toBeDisabled()
+  // The reason is quiet words in the same box as the button, and the button points to it.
+  expect(screen.getByText(REASON)).toHaveStyle({ color: 'var(--muted)', fontSize: '13px' })
+  expect(screen.getByText(REASON).parentElement).toBe(next().parentElement)
+  expect(next()).toHaveAccessibleDescription(REASON)
+  await user.click(next())
+  expect(onContinue).not.toHaveBeenCalled()
+  // Back is never held back.
+  expect(back()).toBeEnabled()
+})
+
+test('with no reason Continue is on and nothing is said beside it', () => {
+  const { rerender } = render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} />)
+  expect(next()).toBeDisabled()
+
+  // Null is what a step passes once its requirements are met.
+  rerender(<StepFooter onBack={() => {}} onContinue={() => {}} reason={null} />)
+
+  expect(next()).toBeEnabled()
+  expect(screen.queryByText(REASON)).not.toBeInTheDocument()
+  expect(next()).not.toHaveAttribute('aria-describedby')
+})
+
+test('the step can name the button for its main action', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  render(<StepFooter onBack={() => {}} onContinue={onContinue} continueLabel="Start discovery" />)
+
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Start discovery' }))
+
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+test('a note shows beside Continue while it is on, and the reason takes its place while it is off', () => {
+  const note = 'Applies at once.'
+  const { rerender } = render(<StepFooter onBack={() => {}} onContinue={() => {}} note={note} />)
+
+  expect(next()).toBeEnabled()
+  expect(screen.getByText(note)).toHaveStyle({ color: 'var(--muted)', fontSize: '13px' })
+  expect(next()).toHaveAccessibleDescription(note)
+
+  // Both given: only the reason shows, because it is what is wrong.
+  rerender(<StepFooter onBack={() => {}} onContinue={() => {}} note={note} reason={REASON} />)
+
+  expect(next()).toBeDisabled()
+  expect(screen.getByText(REASON)).toBeInTheDocument()
+  expect(screen.queryByText(note)).not.toBeInTheDocument()
+})
+
+test('extra buttons come after Continue and the words beside it', () => {
+  render(
+    <StepFooter
+      onBack={() => {}}
+      onContinue={() => {}}
+      reason={REASON}
+      extra={<button>Do this later</button>}
+    />,
+  )
+
+  const follows = (first: HTMLElement, second: HTMLElement) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+  expect(follows(next(), screen.getByText(REASON))).toBe(true)
+  expect(follows(screen.getByText(REASON), screen.getByRole('button', { name: 'Do this later' }))).toBe(true)
+  // The extra button is in Continue's side of the row, and does not take on its description.
+  expect(screen.getByRole('button', { name: 'Do this later' }).parentElement).toBe(next().parentElement)
+  expect(screen.getByRole('button', { name: 'Do this later' })).not.toHaveAccessibleDescription(REASON)
+})
+
+// A step with nothing after it and no main action: the last step, once monitoring has started.
+test('without onContinue there is no Continue', () => {
+  render(<StepFooter onBack={() => {}} />)
+
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+  expect(back()).toBeEnabled()
+  // Back is all there is in the row.
+  expect(screen.getAllByRole('button')).toHaveLength(1)
+  expect((back().parentElement as HTMLElement).children).toHaveLength(1)
+})
+
+// Step 6 gives a link in its reason: with no devices to monitor, the way out is to choose again in step 5.
+test('a reason can have a link in it, and Continue points to all of it', () => {
+  const reason = <>There are no devices. Choose what to monitor in <a href="/review">Review</a>.</>
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={reason} />)
+
+  expect(next()).toBeDisabled()
+  // Read from the attribute and not from the accessible description, because jsdom puts a space after a
+  // link when it works one out, which a browser does not.
+  const words = document.getElementById(next().getAttribute('aria-describedby') ?? '') as HTMLElement
+  expect(words).toHaveTextContent('There are no devices. Choose what to monitor in Review.')
+  expect(within(words).getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/review')
+})
+
+test('an off Continue is disabled and cannot take the focus', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} />)
+
+  next().focus()
+
+  expect(next()).not.toHaveFocus()
+  expect(next()).not.toHaveAttribute('aria-disabled')
+})
+
+// A step that hands the focus to Continue, such as step 2 when Discard changes takes itself away, needs it
+// to hold the focus while it is off.
+test('a step can keep an off Continue able to hold the focus, and a press then does nothing', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  const { rerender } = render(<StepFooter onBack={() => {}} onContinue={onContinue} reason={REASON} holdFocus />)
+
+  // Off and dimmed, with aria-disabled and not the disabled attribute, so the focus can rest on it.
+  expect(next()).toHaveAttribute('aria-disabled', 'true')
+  expect(next()).not.toBeDisabled()
+  expect(next()).toHaveStyle({ opacity: '0.5' })
+  expect(next()).toHaveAccessibleDescription(REASON)
+  next().focus()
+  expect(next()).toHaveFocus()
+  await user.click(next())
+  await user.keyboard('{Enter}')
+  expect(onContinue).not.toHaveBeenCalled()
+
+  // The same button once the reason goes: it keeps the focus, is on, and a press goes through.
+  const held = next()
+  rerender(<StepFooter onBack={() => {}} onContinue={onContinue} reason={null} holdFocus />)
+  expect(next()).toBe(held)
+  expect(next()).toHaveFocus()
+  expect(next()).not.toHaveAttribute('aria-disabled')
+  expect(next()).toHaveStyle({ opacity: '1' })
+  await user.click(next())
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+// The page names the Back button, because where it goes is the page's to say: once monitoring has started it
+// returns to the setup summary. A footer with no page around it says plain "Back" (every test above).
+test('Back is named by the page around the footer, and does what it is given', async () => {
+  const user = userEvent.setup()
+  const onBack = vi.fn()
+  render(
+    <BackLabelContext.Provider value="Back to setup summary">
+      <StepFooter onBack={onBack} onContinue={() => {}} />
+    </BackLabelContext.Provider>,
+  )
+
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Back to setup summary' }))
+
+  expect(onBack).toHaveBeenCalledTimes(1)
+})

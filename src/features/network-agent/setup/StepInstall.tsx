@@ -1,14 +1,20 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
-import { Button } from '../../../components/ui/Button'
+import { Noted } from '../../../components/notes/Noted'
 import { Select } from '../../../components/ui/Select'
-import { useNetworkAgent } from '../data/networkAgentStore'
+import { TextField } from '../../../components/ui/TextField'
+import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { ACCOUNTS, REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
-import { isAgentConnected, machineSummary, preflightDone } from '../logic/install'
+import {
+  isAgentConnected, machineSummary, markCopied, preflightDone, setInstallAccount, setInstallRegion,
+} from '../logic/install'
+import { renameSetup, setupNameProblem } from '../logic/setups'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
 import { InstallCommand } from './InstallCommand'
 import { PreflightList } from './PreflightList'
 import type { StepProps } from './SetupPage'
+import { StepFooter } from './StepFooter'
 
 const PREREQUISITES = [
   'A machine that runs Docker',
@@ -19,6 +25,12 @@ const PREREQUISITES = [
 // What the step says once every check has its result, depending on whether the clock still warns.
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
+
+// What Continue says beside it while it is off, once the name is fine (a name that will not do has its
+// own words, from setupNameProblem). The first is not the panel's "Waiting for the agent to
+// connect…": that would repeat it, and this is there before the panel is.
+const NOT_CONNECTED = "The agent hasn't connected yet."
+const CHECKS_RUNNING = 'The checks are still running.'
 
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
@@ -45,52 +57,90 @@ function MachineCard({ machine }: { machine: Machine }) {
   )
 }
 
-// Step 1: what the machine needs, where the data goes, and the one command that installs the
-// agent. Once the agent connects, the preflight checks run under its machine card, and Continue
-// unlocks when they have all run.
-export function StepInstall({ onContinue }: StepProps) {
+// Step 1: the setup's name, what the machine needs, where the data goes, and the one command that
+// installs the agent. The agent is waited for from the press of Copy, and the connection panel is
+// there from then, or from the moment a machine has connected if that comes first (the Demo can connect
+// one at once). Once the agent connects, the preflight checks run under its machine card, and Continue
+// unlocks when they have all run. Until then it says what it is waiting for, first a name that will
+// not do, then the connection and then the checks. The name, the account and the region are saved as
+// they are chosen. The step has two notes, one on the Copy button and one on the connection panel. The
+// panel is one box, from the waiting line through the machine card to the checks, so its note stays on it
+// as the waiting line gives way to the card. Before there is a panel the box is not rendered, and its
+// note is not on the page.
+export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
-  // The account and region are picked on screen only; neither choice is saved.
-  const [account, setAccount] = useState(ACCOUNTS[0])
-  const [region, setRegion] = useState(REGIONS[0])
+  const agentAccount = useNetworkAgentAccount()
+  // What the customer has typed in the name field, and the setup it was typed for, so that a different
+  // setup shows its own name. Until something is typed the field shows the saved name.
+  const [typed, setTyped] = useState<{ id: string; text: string } | null>(null)
+  const name = typed !== null && typed.id === state.id ? typed.text : state.name
+  const nameProblem = setupNameProblem(agentAccount, state.id, name)
+  // The name is saved as typed, spaces and all, once the setup may have it. A name with a problem is
+  // left in the field with the problem under it and is not saved: a save of it would load back as
+  // another name, so the setup keeps the last good one until the field is put right.
+  const changeName = (text: string) => {
+    setTyped({ id: state.id, text })
+    if (setupNameProblem(agentAccount, state.id, text) === null) updateState((s) => renameSetup(s, text))
+  }
   const connected = isAgentConnected(state)
-  // Continue needs the agent connected and every check finished. A warning does not hold it back.
-  const canContinue = connected && preflightDone(state)
+  const showPanel = state.install.copied || connected
+  // The checks are done when the agent has connected and every check has finished. A warning does not
+  // hold Continue back.
+  const checksDone = connected && preflightDone(state)
+  const reason = nameProblem ?? (checksDone ? null : connected ? CHECKS_RUNNING : NOT_CONNECTED)
   const hasWarning = Object.values(state.install.preflight).includes('warn')
 
   return (
     <section style={{ maxWidth: 640 }}>
       <h2 style={{ margin: '0 0 16px' }}>Install the agent</h2>
+      <TextField
+        label="Setup name"
+        value={name}
+        onChange={changeName}
+        error={nameProblem ?? undefined}
+      />
       <div style={PANEL}>
         <h3 style={SUBHEADING}>Before you start</h3>
         <ul style={{ margin: 0, paddingLeft: 20, color: 'var(--muted)' }}>
           {PREREQUISITES.map((item) => <li key={item} style={{ padding: '2px 0' }}>{item}</li>)}
         </ul>
       </div>
-      <Select label="Account" value={account} onChange={setAccount} options={toOptions(ACCOUNTS)} />
-      <Select label="Data region" value={region} onChange={setRegion} options={toOptions(REGIONS)} />
+      <Select
+        label="Account"
+        value={state.install.account}
+        onChange={(account) => updateState((s) => setInstallAccount(s, account))}
+        options={toOptions(ACCOUNTS)}
+      />
+      <Select
+        label="Data region"
+        value={state.install.region}
+        onChange={(region) => updateState((s) => setInstallRegion(s, region))}
+        options={toOptions(REGIONS)}
+      />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
-      <InstallCommand />
+      <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />
       <p style={NOTE}>
         {`Registration token expires in ${TOKEN_EXPIRY}. Use the same command for every machine you add.`}
       </p>
       <p style={{ ...NOTE, margin: '4px 0 0' }}>
         That's the only command. Everything after it happens here, with no config files.
       </p>
-      {connected ? (
-        <MachineCard machine={state.machines[0]} />
-      ) : (
-        <p role="status" style={{ ...NOTE, margin: '20px 0 0' }}>Waiting for the agent to connect…</p>
+      {showPanel && (
+        <Noted note={SETUP_NOTES.installConnect}>
+          {connected ? (
+            <MachineCard machine={state.machines[0]} />
+          ) : (
+            <p role="status" style={{ ...NOTE, margin: '20px 0 0' }}>Waiting for the agent to connect…</p>
+          )}
+          <PreflightList />
+          {checksDone && (
+            <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
+              {hasWarning ? ONE_WARNING : ALL_PASSED}
+            </p>
+          )}
+        </Noted>
       )}
-      <PreflightList />
-      {canContinue && (
-        <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
-          {hasWarning ? ONE_WARNING : ALL_PASSED}
-        </p>
-      )}
-      <div style={{ marginTop: 20 }}>
-        <Button disabled={!canContinue} onClick={onContinue}>Continue</Button>
-      </div>
+      <StepFooter onBack={onBack} onContinue={onContinue} reason={reason} />
     </section>
   )
 }

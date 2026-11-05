@@ -15,10 +15,13 @@ beforeEach(() => localStorage.clear())
 const LEAD = 'Finding the devices in your ranges and matching each one to a profile.'
 const RUNNING_NOTE = 'Discovery keeps running if you leave this page. Come back any time to see where it is.'
 const NOT_STARTED = "Discovery hasn't started yet."
-const CONTINUE = 'Continue to Review and customize'
+const CONTINUE = 'Continue to Exclude devices'
+// What the footer says beside its Continue while it is off.
+const STILL_RUNNING = 'Discovery is still running.'
+const START_FIRST = 'Start discovery in step 2 first.'
 const BUILDING_SUMMARY =
-  'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically'
-const BUILT_SUMMARY = 'Discovery finished: 9,870 devices. 3 new device types got profiles automatically'
+  'Discovery finished: 10,214 devices. 3 new device types are getting profiles automatically'
+const BUILT_SUMMARY = 'Discovery finished: 10,214 devices. 3 new device types got profiles automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
 
 const MODELS: DraftModelId[] = ['ruckus-icx-8200-48pf', 'northlink-lte-200', 'voltrix-pdu-24']
@@ -67,7 +70,10 @@ function reload() {
 }
 
 const bar = () => screen.queryByRole('progressbar', { name: 'Discovery progress' })
+// The banner's way on, which only a finished discovery has, and the footer's Continue, which is
+// always there.
 const continueButton = () => screen.queryByRole('button', { name: CONTINUE })
+const footerContinue = () => screen.getByRole('button', { name: 'Continue' })
 const heading = (name: string) => screen.queryByRole('heading', { level: 3, name })
 
 // An item of the progress indicator, found by its data-active marker because the steps have lists of
@@ -149,7 +155,42 @@ test('shows the banner and moves on to step 4', async () => {
   await user.click(screen.getByRole('button', { name: CONTINUE }))
 
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('review')
+  expect(screen.getByRole('heading', { level: 2, name: 'Exclude devices' })).toBeInTheDocument()
+  expect(getState().currentStep).toBe('exclude')
+})
+
+// The footer's Continue is the second way on to step 4, beside the banner's. It waits for the
+// discovery to finish, and says so.
+test('Continue waits for discovery', async () => {
+  const user = userEvent.setup()
+  discovering(10)
+  renderStep()
+
+  expect(footerContinue()).toBeDisabled()
+  expect(screen.getByText(STILL_RUNNING)).toBeInTheDocument()
+  expect(footerContinue()).toHaveAccessibleDescription(STILL_RUNNING)
+  expect(continueButton()).not.toBeInTheDocument()
+
+  act(() => updateState(skipDiscovery))
+
+  expect(footerContinue()).toBeEnabled()
+  expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
+  // The banner still has its own button, and the footer's does the same.
+  expect(continueButton()).toBeInTheDocument()
+  await user.click(footerContinue())
+
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(getState().currentStep).toBe('exclude')
+})
+
+test('before discovery has started, Continue says to start it in step 2', () => {
+  updateState(startSetup)
+  updateState((s) => ({ ...s, currentStep: 'discover' }))
+  renderStep()
+
+  expect(footerContinue()).toBeDisabled()
+  expect(screen.getByText(START_FIRST)).toBeInTheDocument()
+  expect(screen.queryByText(STILL_RUNNING)).not.toBeInTheDocument()
 })
 
 test('calls out a separate network once a quarter is scanned', () => {
@@ -188,7 +229,7 @@ test('shows a scan that found nothing', async () => {
   await user.click(screen.getByRole('button', { name: CONTINUE }))
 
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('review')
+  expect(getState().currentStep).toBe('exclude')
 })
 
 test('sends an idle discovery back to step 2', async () => {
@@ -203,8 +244,9 @@ test('sends an idle discovery back to step 2', async () => {
   expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
   expect(screen.getByText(LEAD)).toBeInTheDocument()
   expect(screen.getByText(NOT_STARTED)).toBeInTheDocument()
-  // Zeros would be misleading, so no panel shows, and nothing offers to move on. The live list's
-  // heading reads "Found so far" while the scan runs and "Found" once it is done.
+  // Zeros would be misleading, so no panel shows, and there is no banner with a way on (the footer's
+  // Continue is off). The live list's heading reads "Found so far" while the scan runs and "Found" once
+  // it is done.
   expect(bar()).not.toBeInTheDocument()
   expect(heading('Found so far')).not.toBeInTheDocument()
   expect(heading('Found')).not.toBeInTheDocument()
@@ -263,7 +305,7 @@ test('after finishing and going on, a changed scan brings step 3 back to a runni
   // Continue opens step 4 and saves it as the place to resume.
   await user.click(screen.getByRole('button', { name: CONTINUE }))
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('review')
+  expect(getState().currentStep).toBe('exclude')
 
   // Step 2 opens from the progress steps. Other ranges make it a new scan, and Start discovery
   // starts it.
@@ -281,7 +323,7 @@ test('after finishing and going on, a changed scan brings step 3 back to a runni
   expect(continueButton()).not.toBeInTheDocument()
 
   // Step 4 is shut again until this scan finishes.
-  await user.click(stepItem('Review and customize'))
+  await user.click(stepItem('Exclude devices'))
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
   expect(getState().currentStep).toBe('discover')
 })

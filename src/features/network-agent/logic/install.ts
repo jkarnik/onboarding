@@ -2,7 +2,8 @@ import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState, PreflightCheckId, PreflightStatus } from '../types'
 import { joinReplacement } from './recovery'
 
-// How many ticks the demo waits for the agent before its first machine shows up.
+// How many ticks the demo waits for the agent before its first machine shows up, counted from the press
+// of Copy: the agent is not being installed until the command has been copied.
 export const CONNECT_AFTER_TICKS = 12
 
 // A machine's size as "4 vCPU / 8 GB", the way the machine summary and the resources check show it.
@@ -31,8 +32,27 @@ export function isAgentConnected(s: NetworkAgentState): boolean {
   return s.machines.length > 0
 }
 
+// Copy was pressed on the install command. From then on the agent is waited for: the ticks count it,
+// and step 1 shows the connection panel. It is remembered. A press after the first has nothing to add,
+// so the same state comes back and the store has nothing to write.
+export function markCopied(s: NetworkAgentState): NetworkAgentState {
+  if (s.install.copied) return s
+  return { ...s, install: { ...s.install, copied: true } }
+}
+
+// The account and the data region chosen in step 1. Choosing what is chosen already has nothing to save.
+export function setInstallAccount(s: NetworkAgentState, account: string): NetworkAgentState {
+  if (account === s.install.account) return s
+  return { ...s, install: { ...s.install, account } }
+}
+
+export function setInstallRegion(s: NetworkAgentState, region: string): NetworkAgentState {
+  if (region === s.install.region) return s
+  return { ...s, install: { ...s.install, region } }
+}
+
 // Adds the first machine. Waiting out the ticks and skipping the wait both end here, so both
-// leave the same state behind.
+// leave the same state behind, and neither changes whether Copy was pressed.
 function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
   return {
     ...s,
@@ -43,7 +63,8 @@ function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
 }
 
 // Skips the wait for the agent: the Demo's "Connect the agent now". A demo in setup that has not
-// connected yet gets its first machine. A replacement machine that is waiting to take the place of a
+// connected yet gets its first machine, whether or not Copy was pressed, and step 1 shows the panel
+// for the machine that is there. A replacement machine that is waiting to take the place of a
 // failed one (step 8) joins at once, and leaves the state that waiting out its ticks leaves. For any
 // other demo the same state comes back.
 export function connectAgentNow(s: NetworkAgentState): NetworkAgentState {
@@ -64,12 +85,15 @@ function resultOf(id: PreflightCheckId, clockRechecked: boolean): PreflightStatu
 }
 
 // One tick of the install step, and only while setup is running. Until the agent connects, a
-// tick counts the wait. After that, a tick moves the checklist along one line: the first check
-// that is not finished goes from waiting to "Checking…", then to its result.
+// tick counts the wait, once Copy has been pressed: before that nothing is being installed, so no tick
+// counts and the state comes back as it is. After the agent has connected, a tick moves the checklist
+// along one line: the first check that is not finished goes from waiting to "Checking…", then to its
+// result.
 export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
 
   if (!isAgentConnected(s)) {
+    if (!s.install.copied) return s
     const waitTicks = s.install.waitTicks + 1
     if (waitTicks >= CONNECT_AFTER_TICKS) return addFirstMachine(s)
     return { ...s, install: { ...s.install, waitTicks } }

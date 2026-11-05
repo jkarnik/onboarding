@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
-import type { NetworkAgentState } from '../types'
+import { SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import type { ExclusionRule, NetworkAgentState } from '../types'
 import { newCredential, type SnmpCredential } from './credentials'
 import {
   addCredential,
@@ -210,6 +210,41 @@ test('the fill sets 12,000 and 3,000', () => {
   expect(volumeProblem(monitor.flowRate)).toBeNull()
   expect(volumeProblem(monitor.syslogRate)).toBeNull()
   expect(startDiscoveryProblem(fillSampleMonitor(started))).toBeNull()
+})
+
+test('the fill sets the three sample exclusion rules, and the rule counter moves past them', () => {
+  const filled = fillSampleMonitor(started)
+
+  expect(filled.review.rules).toEqual([
+    { id: 'rule-1', kind: 'hostname', value: 'printer' },
+    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
+    { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
+  ])
+  expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect(filled.review.nextRuleSeq).toBe(4)
+  expect(started.review.rules).toEqual([]) // the state that went in is not changed
+  // The state holds its own copies, so changing it can never change the sample data.
+  expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[0])
+  expect(filled.review.rules[2]).not.toBe(SAMPLE_EXCLUSION_RULES[2])
+  // Only the rules are set in step 4's part: what the customer chose for devices stays as it is.
+  expect(filled.review).toEqual({ ...started.review, rules: SAMPLE_EXCLUSION_RULES, nextRuleSeq: 4 })
+})
+
+test('filling replaces the rules that were there; the counter does not move back', () => {
+  const typed: ExclusionRule[] = [
+    { id: 'rule-1', kind: 'range', value: '192.168.0.0/24' },
+    { id: 'rule-6', kind: 'hostname', value: 'lab' },
+  ]
+  const ruled: NetworkAgentState = { ...started, review: { ...started.review, rules: typed, nextRuleSeq: 7 } }
+  const filled = fillSampleMonitor(ruled)
+
+  expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect(filled.review.nextRuleSeq).toBe(7) // the counter was already past the sample's ids
+  expect(ruled.review.rules).toEqual(typed) // the state that went in is not changed
+  // Step 2 filled in already, but with other rules: the fill sets the rules and nothing else changes.
+  const sameStep2 = fillSampleMonitor({ ...fillSampleMonitor(started), review: ruled.review })
+  expect(sameStep2.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect(sameStep2.monitor).toEqual(filled.monitor)
 })
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'

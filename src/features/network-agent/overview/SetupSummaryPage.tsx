@@ -5,6 +5,7 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { isMachineFailed } from '../logic/machines'
 import { joinToken } from '../logic/recovery'
+import { OVERVIEW_PATH } from '../logic/setup'
 import { setupSummary } from '../logic/setupSummary'
 import type { NetworkAgentState } from '../types'
 import { InstallCommand } from '../setup/InstallCommand'
@@ -20,17 +21,14 @@ import { RecoveryPanel } from './RecoveryPanel'
 // page or step that changes it. The page keeps nothing of its own and works nothing out. The sections, their
 // lines and their links come from the saved demo through the logic (setupSummary), so the page follows an
 // edit, the scan of an added range, a machine that fails and the one that replaces it. Before monitoring
-// has started there is nothing to summarize, so a visit goes to the Overview, which shows the pitch or
-// resumes the step setup is on.
+// has started there is nothing to summarize, so a visit goes to the Overview, which shows the pitch, with
+// a way to start setup or to resume it at the step it is on.
 //
 // Under the heading a ghost link goes back to the Overview. A save made in step 2 opens this page with the
 // router state { focus: 'monitor' }, and the page then moves the focus, once, to the heading of What to
 // monitor: the button that was pressed has left the page with the focus, and the change shows in that
 // section. The scan of added ranges and the note about changes that are not saved sit in a live region of
 // that section (see Lines), so a screen reader says them as their words change.
-
-// The Overview: where a visit before go live is sent, and where the link under the heading goes back to.
-const OVERVIEW_PATH = '/network-agent'
 
 // The words of the button under the machines and of the line above the command it copies. The command
 // adds a machine, with the token that works now (joinToken): the first install's until a replacement is

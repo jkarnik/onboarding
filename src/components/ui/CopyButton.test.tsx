@@ -50,6 +50,41 @@ test('stays quiet when the browser refuses the copy', async () => {
   expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
 })
 
+// A page can ask to hear about the press (step 1 shows what comes next once the command was copied).
+// It hears about it before the clipboard is written, and on every press.
+test('tells the page about every press, before the clipboard is written', async () => {
+  const order: string[] = []
+  const writeText = vi.fn(async () => { order.push('clipboard') })
+  setClipboard({ writeText })
+  const onCopy = vi.fn(() => { order.push('press') })
+  render(<CopyButton text="docker run hello" onCopy={onCopy} />)
+  const press = () => act(async () => { fireEvent.click(screen.getByRole('button')) })
+
+  await press()
+  expect(order).toEqual(['press', 'clipboard'])
+
+  await press()
+  expect(onCopy).toHaveBeenCalledTimes(2)
+})
+
+// The press is what counts. A browser that says no, or has no clipboard, does not change that the
+// customer pressed Copy, and the button still says nothing was copied.
+test.each<[string, unknown]>([
+  ['the browser refuses the copy', { writeText: vi.fn().mockRejectedValue(new Error('denied')) }],
+  ['there is no clipboard API', undefined],
+])('a press is told to the page even when %s', async (_case, clipboard) => {
+  setClipboard(clipboard)
+  const onCopy = vi.fn()
+  render(<CopyButton text="docker run hello" onCopy={onCopy} />)
+
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+  await act(async () => {})
+
+  expect(onCopy).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.queryByText('Copied')).not.toBeInTheDocument()
+})
+
 test('uses the label it is given until the copy is confirmed', async () => {
   setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) })
   render(<CopyButton text="10.0.0.5:2055" label="Copy address" />)

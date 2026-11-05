@@ -398,7 +398,7 @@ test('keeps listing a router that an exclusion rule removed or Ignore turned off
   // device is monitored with SNMP. The flow list is the devices that send flow, so both stay.
   act(() => updateState((s) => addExclusionRule(s, 'range', '10.10.24.1')))
   act(() => updateState((s) => setMonitorMode(s, ['dev-2'], 'ignored')))
-  expect(rulePreviews(getState()).map(({ removes }) => removes)).toEqual([1])
+  expect(rulePreviews(getState()).map(({ removes }) => removes)).toEqual([38, 242, 64, 1]) // after the sample's three
   expect(settingOf(getState(), 'dev-2').mode).toBe('ignored')
 
   expect(screen.getAllByRole('group')).toHaveLength(37)

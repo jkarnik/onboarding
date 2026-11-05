@@ -20,7 +20,7 @@ import { ipToNumber } from './targets'
 const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 9,870 devices are found.
+// The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 // The sample's DC01 range, which holds 1,420 devices in two halves of 710.
@@ -232,10 +232,10 @@ test('a unit is labelled by the stores that have monitored devices in it', () =>
   expect(labels(loadsOfStores(2))).toEqual([['10.64.0.0/25', '2 stores']])
   // A store with every device ignored is not counted.
   const first = devicesInRange(base, stores[0].subnet) ?? []
-  expect(first.length).toBeGreaterThan(0)
+  expect(first).toHaveLength(stores[0].naDevices + 2) // its devices and its 2 cameras, which are found but not monitored
   const left = planUnits(setMonitorMode(base, first, 'ignored'))
   expect(left.find(({ cidr }) => cidr === '10.64.0.0/22')).toEqual(
-    sampleUnit('10.64.0.0/22', 868 - first.length, '14 stores'),
+    sampleUnit('10.64.0.0/22', 868 - stores[0].naDevices, '14 stores'),
   )
 })
 

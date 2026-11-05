@@ -9,10 +9,11 @@ import { failMachine } from '../logic/failover'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
-import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
+import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { joined, liveOver, running } from '../logic/testStates'
+import { joined, liveOver, running, savedAs, settle, withoutRules } from '../logic/testStates'
+import type { NetworkAgentState } from '../types'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
 import { FleetOverview } from './FleetOverview'
 
@@ -90,46 +91,28 @@ test('Edit setup, beside the heading, opens the setup summary', async () => {
   expect(screen.queryByRole('heading', { name: 'Network Agent' })).not.toBeInTheDocument()
 })
 
-const picker = () => screen.getByRole('combobox', { name: 'Discovery schedule' })
-
-test('the schedule is every 6 hours until the customer chooses another', () => {
+// Discovery runs every 24 hours on its own, so there is no schedule to choose. The section keeps its
+// heading and its hint.
+test('there is no discovery schedule to choose', () => {
   updateState(threeMachines)
   renderOverview()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' })).toBeInTheDocument()
-  expect(picker()).toHaveDisplayValue('Every 6 hours')
-  const choices = within(picker()).getAllByRole('option').map((option) => option.textContent)
-  expect(choices).toEqual(['Every hour', 'Every 6 hours', 'Every day'])
   expect(screen.getByText('Scheduled discovery checks your ranges for new devices.')).toBeInTheDocument()
-})
-
-test('choosing another schedule saves it', async () => {
-  const user = userEvent.setup()
-  updateState(threeMachines)
-  renderOverview()
-
-  await user.selectOptions(picker(), 'Every day')
-
-  expect(getState().scheduled.schedule).toBe('daily')
-  expect(picker()).toHaveDisplayValue('Every day')
-})
-
-test('the schedule shows the one saved, also when it is changed elsewhere', () => {
-  updateState(() => setSchedule(threeMachines(), 'hourly'))
-  renderOverview()
-  expect(picker()).toHaveDisplayValue('Every hour')
-
-  act(() => updateState((s) => setSchedule(s, 'daily')))
-
-  expect(picker()).toHaveDisplayValue('Every day')
+  expect(screen.queryByRole('combobox', { name: 'Discovery schedule' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'Every hour' })).not.toBeInTheDocument()
 })
 
 const REMINDER =
   'You left Review and customize for later. Your devices are monitored with the defaults until you review them.'
 
+// Step 4 left for later by a customer who has changed nothing that steps 4 and 5 save, which is what
+// the reminder is for: the sample's three exclusion rules are taken away first, as a rule is one of those.
+const leftForLater = (s: NetworkAgentState): NetworkAgentState => setReviewDeferred(withoutRules(s), true)
+
 test('a customer who left step 4 for later is reminded, with a link to it', async () => {
   const user = userEvent.setup()
-  updateState(() => setReviewDeferred(threeMachines(), true))
+  updateState(() => leftForLater(threeMachines()))
   renderOverview()
 
   expect(screen.getByText(REMINDER)).toBeInTheDocument()
@@ -150,7 +133,7 @@ test('there is no reminder when step 4 was not left for later', () => {
 })
 
 test('the reminder comes and goes with the choice', () => {
-  updateState(threeMachines)
+  updateState(() => withoutRules(threeMachines()))
   renderOverview()
 
   act(() => updateState((s) => setReviewDeferred(s, true)))
@@ -278,16 +261,17 @@ test('when the roll ends with the focus on another control, it stays there', asy
   updateState(() => offerUpgrade(running()))
   renderOverview()
   await user.click(screen.getByRole('button', { name: 'Upgrade all' }))
-  act(() => picker().focus())
+  const other = screen.getByRole('link', { name: 'Edit setup' })
+  act(() => other.focus())
 
   tick(3 * UPGRADE_TICKS)
 
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(picker()).toHaveFocus()
+  expect(other).toHaveFocus()
 })
 
 test('the upgrade banner comes before the reminder', () => {
-  updateState(() => setReviewDeferred(offerUpgrade(running()), true))
+  updateState(() => leftForLater(offerUpgrade(running())))
   renderOverview()
 
   const banner = screen.getByText(UPGRADE_BANNER)
@@ -335,7 +319,7 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 test('a problem is an alert: above the upgrade banner, the reminder and the tables', () => {
-  updateState(() => setReviewDeferred(offerUpgrade(running()), true))
+  updateState(() => leftForLater(offerUpgrade(running())))
   renderOverview()
 
   const [problem] = problems(getState())
@@ -358,7 +342,7 @@ test('with one machine, the alert and the collectors table both say that collect
 // The presenter's three machines with every kind of alert at once: the second machine at 94% planned
 // load, the new version on offer, the 14 devices of a scheduled discovery waiting and step 4 left for
 // later. The first discovery's timed-out devices are a problem as well.
-const everyAlert = () => setReviewDeferred(triggerScheduledDiscovery(offerUpgrade(running())), true)
+const everyAlert = () => leftForLater(triggerScheduledDiscovery(offerUpgrade(running())))
 
 const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 
@@ -440,7 +424,7 @@ const WAITING = 'Waiting for the new machine…'
 const WAITS =
   'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const RESTORED =
-  'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 9, saved 2 days ago). No re-discovery needed.'
 
 test('offline: the row reads Offline, and Replace machine opens the box with the command', async () => {
   const user = userEvent.setup()
@@ -500,8 +484,17 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
   expect(screen.getByText(RESTORED)).toHaveFocus()
 })
 
+// The fleet of a customer who took the sample's exclusion rules away before monitoring started, which
+// the reminder needs: all 10,214 devices found are monitored, in 14 collectors. It takes five machines
+// for the second one's collectors to find room on the others when it fails, and the banner reads as it
+// does for the sample's four.
+const rulelessFleet = (machines: number) =>
+  settle(joined(savedAs(withoutRules(liveOver()), {}), machines))
+
 test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
-  updateState(() => advance(failMachine(setReviewDeferred(offerUpgrade(running(4)), true), 'nyc-netagent-02')))
+  updateState(() => advance(failMachine(
+    setReviewDeferred(offerUpgrade(rulelessFleet(5)), true), 'nyc-netagent-02',
+  )))
   renderOverview()
 
   // The upgrade banner is a status too, and a status has no name to find it by, so the recovery panel's
@@ -519,7 +512,7 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
 
 const SAVED_INTRO =
   'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
-  'exclusion rules, profiles, the deployment plan and the discovery schedule.'
+  'exclusion rules, profiles and the deployment plan.'
 
 // The saved setup's section, found by its heading, and the versions it lists as their text.
 const savedSetup = () =>
@@ -539,12 +532,15 @@ test('the saved setup is the last section: what is saved, the versions newest fi
   expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' }), heading)).toBe(true)
   expect(within(savedSetup()).getByText(SAVED_INTRO)).toBeInTheDocument()
   expect(savedVersions()).toEqual([
-    'Version 6 · nyc-netagent-03 joined · 2 days ago',
-    'Version 5 · nyc-netagent-02 joined · 3 days ago',
-    'Version 4 · Started monitoring · 4 days ago',
-    'Version 3 · Discovered 9,870 devices · 5 days ago',
-    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 6 days ago',
-    'Version 1 · Installed the agent on nyc-netagent-01 · 7 days ago',
+    'Version 9 · nyc-netagent-03 joined · 2 days ago',
+    'Version 8 · nyc-netagent-02 joined · 3 days ago',
+    'Version 7 · Started monitoring · 4 days ago',
+    'Version 6 · Excluded devices by range 10.10.30.0/24 · 5 days ago',
+    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 6 days ago',
+    'Version 4 · Excluded printers with hostnames containing printer · 7 days ago',
+    'Version 3 · Discovered 10,214 devices · 8 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 9 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 10 days ago',
   ])
   expect(supportSwitch()).not.toBeChecked()
   expect(
@@ -567,14 +563,14 @@ test('after a replacement, the version the page restored from is in the saved se
   const user = userEvent.setup()
   updateState(() => failedTwo(3))
   renderOverview()
-  expect(savedVersions()[0]).toBe('Version 6 · nyc-netagent-03 joined · 2 days ago')
+  expect(savedVersions()[0]).toBe('Version 9 · nyc-netagent-03 joined · 2 days ago')
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
   tick(REPLACE_WAIT_TICKS)
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()
   expect(savedVersions().slice(0, 2)).toEqual([
-    'Version 7 · Replaced nyc-netagent-02 · today',
-    'Version 6 · nyc-netagent-03 joined · 2 days ago',
+    'Version 10 · Replaced nyc-netagent-02 · today',
+    'Version 9 · nyc-netagent-03 joined · 2 days ago',
   ])
 })

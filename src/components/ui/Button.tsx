@@ -27,8 +27,12 @@ export function buttonLinkStyle(variant: ButtonVariant = 'primary'): CSSProperti
   return { ...STYLES[variant], ...BOX, display: 'inline-block', textDecoration: 'none' }
 }
 
-// A button in one of the looks above, primary unless it says otherwise. It dims when it is off.
+// A button in one of the looks above, primary unless it says otherwise. It dims when it is off. A button
+// that has to keep the focus while it is off is marked aria-disabled and not disabled, because the disabled
+// attribute takes the focus away, and it dims all the same.
 export function Button({ variant = 'primary', children, disabled, ...rest }: Props) {
+  const ariaDisabled = rest['aria-disabled']
+  const off = disabled || ariaDisabled === true || ariaDisabled === 'true'
   return (
     <button
       {...rest}
@@ -36,7 +40,7 @@ export function Button({ variant = 'primary', children, disabled, ...rest }: Pro
       style={{
         ...STYLES[variant],
         ...BOX,
-        opacity: disabled ? 0.5 : 1,
+        opacity: off ? 0.5 : 1,
       }}
     >
       {children}

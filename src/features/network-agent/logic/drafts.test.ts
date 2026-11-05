@@ -343,7 +343,7 @@ test('only the progress of each model is saved', () => {
   updateState(startDiscovery)
   for (let i = 0; i < 20; i++) updateState(advance)
 
-  const saved = JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}')
+  const saved = JSON.parse(localStorage.getItem(NETWORK_AGENT_KEY) ?? '{}').setups[0]
 
   expect(Object.keys(saved.drafts).sort()).toEqual([LINKWAVE, LTE, RUCKUS, PDU]) // in alphabetical order
   for (const progressOfModel of Object.values<object>(saved.drafts)) {

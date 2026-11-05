@@ -10,7 +10,7 @@ import { collectorPlan } from './plan'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf } from './roles'
 import { roleNeeds } from './sizing'
-import { discovered, idsOf, settle, startedFleet } from './testStates'
+import { discovered, idsOf, nameOf, settle, startedFleet } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
 // presenter's sample with its whole plan joined and started: 23 machines, with 9,870 devices over
@@ -18,8 +18,6 @@ import { discovered, idsOf, settle, startedFleet } from './testStates'
 // 2,000 each takes) and 3,000 syslog messages a second over 2 (75%).
 
 beforeEach(() => localStorage.clear())
-
-const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 
 // The same demo with these machines not responding. Their roles stay, as a failed machine's does
 // while no failover machine has taken its work.

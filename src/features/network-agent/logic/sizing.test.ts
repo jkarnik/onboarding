@@ -6,10 +6,11 @@ import { flowDevices, setDeviceKept } from './flowSources'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
 import { sizingNotes } from './planText'
 import {
-  FLOW_PER_MACHINE, MACHINE_SIZE, PER_CORE, RAISED_FLOW, SYSLOG_PER_MACHINE, provisionHeader,
-  provisionRows, roleLoads, roleNeeds, sizingText, snmpPerMachine, totalNeeded,
+  FLOW_PER_MACHINE, MACHINE_SIZE, MACHINE_SIZE_TEXT, NO_VOLUME, PER_CORE, RAISED_FLOW, ROLE_LABELS,
+  SYSLOG_PER_MACHINE, provisionHeader, provisionRows, roleLoads, roleNeeds, sizingText,
+  snmpPerMachine, totalNeeded, volumeText,
 } from './sizing'
-import { discovered, idsOf, liveOver, sampleReady } from './testStates'
+import { discovered, idsOf, liveOver, raised, sampleReady } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
 // need, from New Relic's figures per CPU core filled to about 85%, and the words the screen uses
@@ -17,12 +18,6 @@ import { discovered, idsOf, liveOver, sampleReady } from './testStates'
 // of ranges, 12,000 flow records and 3,000 syslog messages a second expected.
 
 beforeEach(() => localStorage.clear())
-
-// The sample with the Demo's "Raise flow volume" on. Nothing sets it yet, so it is set by hand.
-const raised = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s,
-  fleet: { ...s.fleet, flowRaised: true },
-})
 
 // The sample with other volumes expected, as typed in step 2.
 const expecting = (flow: string, syslog: string): NetworkAgentState =>
@@ -83,6 +78,25 @@ test("the provision table reads as the spec's", () => {
 
 test('the header asks for 23 machines of 1 vCPU / 1 GB', () => {
   expect(provisionHeader(discovered())).toBe('Provision 23 machines · 1 vCPU / 1 GB each')
+})
+
+test('a volume is said as a count a second, or as not entered', () => {
+  // The words of the table, of the machine cards and of the diagrams: one function says them.
+  expect(volumeText(12000, 'record')).toBe('12,000 records a second')
+  expect(volumeText(1, 'message')).toBe('1 message a second')
+  expect(volumeText(0, 'record')).toBe('0 records a second')
+  expect(volumeText(null, 'record')).toBe(NO_VOLUME)
+  expect(NO_VOLUME).toBe('volume not entered')
+})
+
+test("the role names and the size of a machine are the screen's words", () => {
+  // Exported so the cards and the diagrams say them as the table does.
+  expect(ROLE_LABELS).toEqual({
+    snmp: 'SNMP polling', flow: 'Flow', syslog: 'Syslog', failover: 'Failover',
+  })
+  expect(MACHINE_SIZE_TEXT).toBe('1 vCPU / 1 GB')
+  // The table takes its row names from the same list.
+  for (const { role, label } of provisionRows(discovered())) expect(label).toBe(ROLE_LABELS[role])
 })
 
 test('the sizing text names the figures, the fill, one container, subnets and the half-polling saving', () => {

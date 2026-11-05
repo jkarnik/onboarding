@@ -21,7 +21,8 @@ const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
 const LTE: DraftModelId = 'northlink-lte-200'
 const PDU: DraftModelId = 'voltrix-pdu-24'
 
-const STEP_5 = '/network-agent/setup/unrecognized'
+// The page the list is on in these tests: the Profiles page, which is where the list lives.
+const LIST_PAGE = '/network-agent/profiles'
 
 // The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
 // this many, every model discovery found is monitoring with its draft.
@@ -83,7 +84,7 @@ function EditorStandIn() {
 // The list on `at`, any address of the Network Agent, or one with the state the router carries to it,
 // with a marker where the editor would be. `props` are the list's own, for the test that sets any.
 function renderList(
-  at: string | Partial<Location> = STEP_5,
+  at: string | Partial<Location> = LIST_PAGE,
   props: ComponentProps<typeof UnrecognizedList> = {},
 ) {
   return render(
@@ -229,7 +230,7 @@ test('the PR link goes nowhere', () => {
     expect(fireEvent.click(link)).toBe(false)
   }
   expect(window.location.href).toBe(before)
-  expect(where()).toBe(STEP_5)
+  expect(where()).toBe(LIST_PAGE)
   expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
 })
 
@@ -245,7 +246,7 @@ test('View draft opens the editor', async () => {
   await userEvent.click(within(cardOf(RUCKUS_NAME)).getByRole('button', { name: 'View draft' }))
 
   expect(where()).toBe(
-    '/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=%2Fnetwork-agent%2Fsetup%2Funrecognized',
+    '/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=%2Fnetwork-agent%2Fprofiles',
   )
   expect(screen.getByText('The editor')).toBeInTheDocument()
   expect(screen.queryByRole('region')).not.toBeInTheDocument() // the list has made way for it
@@ -285,7 +286,7 @@ test('the button waits for the draft', async () => {
     expect(viewOf(name)).toHaveAttribute('title', BUILDING)
   }
   await userEvent.click(viewOf(RUCKUS_NAME))
-  expect(where()).toBe(STEP_5) // the click went nowhere
+  expect(where()).toBe(LIST_PAGE) // the click went nowhere
   expect(namesListed()).toEqual([RUCKUS_NAME, LTE_NAME, PDU_NAME])
 
   // Still so through the walk and the draft, up to the tick before the models are monitoring.
@@ -300,7 +301,7 @@ test('the button waits for the draft', async () => {
   }
 
   await userEvent.click(viewOf(RUCKUS_NAME))
-  expect(where()).toBe(editorFor(RUCKUS, STEP_5))
+  expect(where()).toBe(editorFor(RUCKUS, LIST_PAGE))
   expect(screen.getByText('The editor')).toBeInTheDocument()
 })
 
@@ -338,7 +339,7 @@ test('a merged model\'s card says so, and its button opens the profile', async (
 
   await userEvent.click(screen.getByRole('button', { name: 'View profile' }))
 
-  expect(where()).toBe(editorFor(RUCKUS, STEP_5))
+  expect(where()).toBe(editorFor(RUCKUS, LIST_PAGE))
 })
 
 test('the notice says the drafts were removed once every pull request has merged', () => {
@@ -438,9 +439,9 @@ test('nothing to do with no model', () => {
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
-// The editor sends the customer back to step 5 with this in the router's state after a save.
+// The editor sends the customer back to the page with this in the router's state after a save.
 const SAVED = 'Saved to your account'
-const SAVED_ENTRY = { pathname: STEP_5, state: { notice: SAVED } }
+const SAVED_ENTRY = { pathname: LIST_PAGE, state: { notice: SAVED } }
 
 test('shows the saved notice above the list', () => {
   discovered(ALL_MONITORING)
@@ -470,7 +471,7 @@ test('has no saved notice unless the router carries one as text', () => {
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
   unmount()
 
-  renderList({ pathname: STEP_5, state: { notice: 42 } })
+  renderList({ pathname: LIST_PAGE, state: { notice: 42 } })
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
@@ -491,8 +492,8 @@ test('the saved notice shows once: not after a reload, nor after the editor and 
   // It shows, and the history entry no longer holds it. The address is as it was.
   expect(screen.getByRole('status')).toHaveTextContent(/^Saved to your account$/)
   expect(carried()).toBe('null')
-  expect(where()).toBe(STEP_5)
-  const entry = { pathname: STEP_5, state: JSON.parse(carried() as string) }
+  expect(where()).toBe(LIST_PAGE)
+  const entry = { pathname: LIST_PAGE, state: JSON.parse(carried() as string) }
 
   // The editor is a page of its own, so the list is gone from the page, and its notice with it. Back
   // leads to the same entry, which no longer has the notice.

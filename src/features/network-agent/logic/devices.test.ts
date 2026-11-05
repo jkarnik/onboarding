@@ -16,7 +16,7 @@ import { startSetup } from './setup'
 const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 9,870 devices are found.
+// The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 const PING: DeviceSetting = { mode: 'ping', pollingSeconds: null }
@@ -107,7 +107,7 @@ test('reads a value of a polling list back as the interval it stands for', () =>
 test('selects found devices by range', () => {
   const done = discovered()
   const subnet = devicesInRange(done, '10.64.60.0/24')
-  expect(subnet).toHaveLength(232)
+  expect(subnet).toHaveLength(240) // the 4 stores' 232 devices and their 8 cameras
   // The same devices a plain look at their addresses finds, in the order they were found.
   expect(subnet).toEqual(
     foundDevices(done).filter((d) => d.ip.startsWith('10.64.60.')).map((d) => d.id),
@@ -146,8 +146,18 @@ test.each<[vendor: string, owner: string]>([
   ['Eaton', 'Eaton'], ['Vertiv', 'Vertiv'], ['Raritan', 'Raritan'],
   ['Server Technology', 'Server Technology'], ['Cradlepoint', 'Cradlepoint'],
   ['Northlink', 'Northlink Systems'], ['Voltrix', 'Voltrix Power'], ['Linkwave', 'Linkwave Technologies'],
+  ['Axis', 'Axis Communications'],
 ])('a %s device has the MAC vendor %s', (vendor, owner) => {
   expect(macVendorOf({ vendor })).toBe(owner)
+})
+
+test("Axis cameras' MAC vendor is Axis Communications", () => {
+  const cameras = buildInventory().filter((device) => device.category === 'camera')
+  expect(cameras).toHaveLength(242)
+  expect(cameras.every((device) => macVendorOf(device) === 'Axis Communications')).toBe(true)
+  // No other device has it, so a rule on it takes the cameras and nothing else.
+  const owned = buildInventory().filter((device) => macVendorOf(device) === 'Axis Communications')
+  expect(owned).toEqual(cameras)
 })
 
 test("names each device's MAC vendor", () => {

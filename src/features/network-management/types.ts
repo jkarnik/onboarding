@@ -1,5 +1,3 @@
-import type { NamingRule } from './logic/siteNaming'
-
 export type SourceId = 'network-agent' | 'cisco-meraki' | 'juniper-mist'
 
 export type SourceFilter = 'all' | SourceId
@@ -57,9 +55,7 @@ export interface NetworkManagementState {
   rules: NmRule[]
   nextRuleSeq: number
   topology: TopologyState
-  // How a site with no rename of its own is named from its devices' hostnames.
-  naming: NamingRule
-  // The customer's own site names, by site id. A rename wins over the naming rule, and later
-  // topology runs keep it.
+  // The customer's own site names, by site id. A rename wins over every other way a site is named
+  // (see siteNameOf), and later topology runs keep it.
   renames: Record<string, string>
 }

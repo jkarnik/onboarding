@@ -12,6 +12,7 @@ import {
   standardNameOf, startDiscovery,
 } from './discovery'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
+import { markCopied } from './install'
 import { buildInventory } from './inventory'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -211,11 +212,11 @@ const savedAt = (s: NetworkAgentState, currentStep: SetupStepKey): NetworkAgentS
   ...s, currentStep,
 })
 
-// Steps 4 to 6 review the results of the discovery that was run. When the scan changes and a new
-// discovery starts, setup goes back to Discover so that what follows reviews the new results. The
+// Steps 4 to 6 work from the results of the discovery that was run. When the scan changes and a new
+// discovery starts, setup goes back to Discover so that what follows works from the new results. The
 // drafts already built stay built.
 test('a changed scan pressed from a later step goes back to Discover', () => {
-  for (const step of ['review', 'unrecognized', 'go-live'] as const) {
+  for (const step of ['exclude', 'review', 'go-live'] as const) {
     const later = savedAt(skipDiscovery(started()), step)
     const restarted = startDiscovery(setTargetsText(later, '10.64.0.0/16'))
 
@@ -327,7 +328,8 @@ test('a tick does not read the snapshot ranges again once they are worked out', 
 })
 
 test('the ticker runs a tick of discovery along with the install step', () => {
-  const s = started()
+  // The install step counts its wait from the press of Copy.
+  const s = markCopied(started())
   const one = advance(s)
 
   expect(one.install.waitTicks).toBe(1)
@@ -341,8 +343,9 @@ test('the ticker runs a tick of discovery along with the install step', () => {
 
 // The view: every number and line the Discover screen shows, worked out from the snapshot and the
 // tick. The sample's three /16 ranges hold the whole inventory, in inventory order, except
-// 10.200.0.0/16, which holds no device.
-const SAMPLE_DEVICES = 9870
+// 10.200.0.0/16, which holds no device. The sample's exclusion rules take devices out of monitoring
+// and not out of what is found, so the counts here are those of the 10,214 devices found.
+const SAMPLE_DEVICES = 10214
 
 test('the view is empty before discovery starts', () => {
   expect(discoveryView(sampleReady())).toEqual({
@@ -363,7 +366,7 @@ test('the view is empty before discovery starts', () => {
   })
 })
 
-test('the sample at the end: 9,870 devices found, 9,752 identified and 118 unrecognized', () => {
+test('the sample at the end: 10,214 devices found, 10,096 identified and 118 unrecognized', () => {
   const view = discoveryView(tick(started(), 60))
 
   expect(view).toMatchObject({
@@ -371,14 +374,14 @@ test('the sample at the end: 9,870 devices found, 9,752 identified and 118 unrec
     timeLeft: 'Finished',
     found: SAMPLE_DEVICES,
     snmpReachable: SAMPLE_DEVICES,
-    identified: 9752,
+    identified: 10096,
     unrecognized: 118,
-    responding: 10412, // 542 more answer a ping than answer SNMP
+    responding: 10756, // 542 more answer a ping than answer SNMP
     workers: 96,
     ipCount: 196608,
     ipsScanned: 196608,
     // `tick` makes the discovery's ticks and no more, so no draft has started yet.
-    summary: 'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically',
+    summary: 'Discovery finished: 10,214 devices. 3 new device types are getting profiles automatically',
     senders: { flow: { total: 37, matched: 37 }, syslog: { total: 120, matched: 118 } },
   })
   expect(view.separateNetworks).toEqual([
@@ -406,19 +409,19 @@ test('the sample at the start has scanned and found nothing yet', () => {
 
 test('half way through the sample, half of everything is found', () => {
   const view = discoveryView(tick(started(), 30))
-  // The first 4,935 devices in inventory order; some of them are of the three unrecognized models.
-  const found = buildInventory().slice(0, 4935)
+  // The first 5,107 devices in inventory order; some of them are of the three unrecognized models.
+  const found = buildInventory().slice(0, 5107)
   const unrecognized = found.filter((device) => device.draftModelId !== null).length
 
   expect(unrecognized).toBe(70) // pins the inventory's order: 70 of the 118 come before the half way mark
   expect(view).toMatchObject({
     fraction: 0.5,
-    found: 4935,
+    found: 5107,
     ipsScanned: 98304,
-    snmpReachable: 4935,
-    responding: 5206, // 4,935 found and 271 more that answer a ping
+    snmpReachable: 5107,
+    responding: 5378, // 5,107 found and 271 more that answer a ping
     unrecognized,
-    identified: 4935 - unrecognized,
+    identified: 5107 - unrecognized,
     workers: 96,
     ipCount: 196608,
   })
@@ -643,15 +646,15 @@ test('the list of devices just found has the newest first, and fewer than 8 whil
 })
 
 test('the list of devices just found holds the last 8 found, newest first', () => {
-  // After one tick of the sample, 164 of the 9,870 devices are found: dev-164 is the newest.
+  // After one tick of the sample, 170 of the 10,214 devices are found: dev-170 is the newest.
   const view = discoveryView(tick(started(), 1))
   const inventory = buildInventory()
 
-  expect(view.found).toBe(164)
+  expect(view.found).toBe(170)
   expect(view.recent).toHaveLength(8)
-  expect(view.recent.map((d) => d.ip)).toEqual(inventory.slice(156, 164).reverse().map((d) => d.ip))
+  expect(view.recent.map((d) => d.ip)).toEqual(inventory.slice(162, 170).reverse().map((d) => d.ip))
   expect(view.recent.map((d) => d.hostname)).toEqual(
-    inventory.slice(156, 164).reverse().map((d) => d.hostname),
+    inventory.slice(162, 170).reverse().map((d) => d.hostname),
   )
 })
 
@@ -679,15 +682,15 @@ test('without 10.200.0.0/16 among the targets nothing is flagged', () => {
   expect(endOf(scanOf('10.10.0.0/16\n10.64.0.0/16')).separateNetworks).toEqual([])
 })
 
-test('with only 10.64.0.0/16, only its 6,950 devices are found and nothing is flagged', () => {
+test('with only 10.64.0.0/16, only its 7,190 devices are found and nothing is flagged', () => {
   const view = endOf(scanOf('10.64.0.0/16'))
 
   expect(view).toMatchObject({
-    found: 6950,
+    found: 7190, // the stores' 6,950 and their 240 cameras
     unrecognized: 78, // the 30 Northlink LTE-200 and the 48 RUCKUS ICX 8200-48PF are in the stores
-    identified: 6872,
-    snmpReachable: 6950,
-    responding: 7332, // 6,950 found and 382 more that answer a ping
+    identified: 7112,
+    snmpReachable: 7190,
+    responding: 7572, // 7,190 found and 382 more that answer a ping
     ipCount: 65536,
     ipsScanned: 65536,
     workers: 64,
@@ -713,19 +716,22 @@ test('a target that the never-scan list takes off whole is not scanned, so it is
   expect(endOf(startDiscovery(setNeverScanText(sample, '10.200.0.0/17'))).separateNetworks).toHaveLength(1)
 })
 
-// The sample's never-scan box is empty. With the stores' /16 in it, the 6,950 devices in that range
-// are out of scope: not found, not listed, not counted and not waiting for a draft profile.
+// The sample's never-scan box is empty. With the stores' /16 in it, the 7,190 devices in that range
+// (the stores' 6,950 and their 240 cameras) are out of scope: not found, not listed, not counted and
+// not waiting for a draft profile.
 test('never-scan takes devices out of scope', () => {
   const sample = setNeverScanText(sampleReady(), '10.64.0.0/16')
   const done = skipDiscovery(startDiscovery(sample))
   const view = discoveryView(done)
 
-  expect(view.found).toBe(SAMPLE_DEVICES - 6950) // 2,920: the HQ and the two data centres
-  // The inventory ends with the stores, so these would be store devices if the stores were in scope.
+  // 3,024: the HQ and the two data centres, 2,920, and the HQ's 38 printers, 2 cameras and lab of 64.
+  expect(view.found).toBe(SAMPLE_DEVICES - 7190)
+  // The newest are the lab's, last in the inventory. No store device is among them, and none would
+  // be listed if it were in scope, since the stores come before the lab.
   expect(view.recent).toHaveLength(8)
   expect(view.recent.filter((device) => device.ip.startsWith('10.64.'))).toEqual([])
   // The drafts are all still waiting, so only the start of the banner is the same at every stage.
-  expect(view.summary).toMatch(/^Discovery finished: 2,920 devices/)
+  expect(view.summary).toMatch(/^Discovery finished: 3,024 devices/)
   // Of the three models with no profile, only the data centre's 40 PDUs are left in scope.
   expect(view.unrecognized).toBe(40)
   expect(newDeviceTypes(done).map(({ id }) => id)).toEqual(['voltrix-pdu-24'])
@@ -745,8 +751,8 @@ test('senders are all there from the start, and each matches as its device is fo
     syslog: { total: 120, matched: 0 },
   })
 
-  // Half way, the senders matched are the ones whose device is among the first 4,935 found.
-  const foundIds = new Set(buildInventory().slice(0, 4935).map((device) => device.id))
+  // Half way, the senders matched are the ones whose device is among the first 5,107 found.
+  const foundIds = new Set(buildInventory().slice(0, 5107).map((device) => device.id))
   const matched = (kind: 'flow' | 'syslog') =>
     buildSenders().filter((s) => s.kind === kind && s.deviceId !== null && foundIds.has(s.deviceId)).length
   const { senders } = discoveryView(tick(started(), 30))
@@ -804,16 +810,16 @@ test('once discovery is done the summary gives the devices and the new device ty
   // Before it is done, drafts that are monitoring change nothing.
   expect(discoveryView(allMonitoring(tick(started(), 59))).summary).toBe('')
   expect(discoveryView(allMonitoring(skipDiscovery(started()))).summary).toBe(
-    'Discovery finished: 9,870 devices. 3 new device types got profiles automatically',
+    'Discovery finished: 10,214 devices. 3 new device types got profiles automatically',
   )
 })
 
 // The counts come from what the snapshot covers: the stores hold two of the three unrecognized
 // models and the data centres one (the PDUs), and the HQ none.
 test.each<[string, string, string]>([
-  ['the stores', '10.64.0.0/16', 'Discovery finished: 6,950 devices. 2 new device types got profiles automatically'],
-  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 2,920 devices. 1 new device type got a profile automatically'],
-  ['the HQ', '10.10.24.0/22', 'Discovery finished: 640 devices'],
+  ['the stores', '10.64.0.0/16', 'Discovery finished: 7,190 devices. 2 new device types got profiles automatically'],
+  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 3,024 devices. 1 new device type got a profile automatically'],
+  ['the HQ', '10.10.24.0/22', 'Discovery finished: 680 devices'],
   ['one device', '10.10.24.1', 'Discovery finished: 1 device'],
   ['no device', '10.200.0.0/16', 'Discovery finished: 0 devices'],
 ])('the summary for %s (%s) reads "%s" once the drafts are monitoring', (_name, targetsText, summary) => {
@@ -822,13 +828,13 @@ test.each<[string, string, string]>([
 
 test('a scan that meets no new device type has nothing to wait for', () => {
   // The HQ holds none, and the drafts are all still waiting.
-  expect(endOf(scanOf('10.10.24.0/22')).summary).toBe('Discovery finished: 640 devices')
+  expect(endOf(scanOf('10.10.24.0/22')).summary).toBe('Discovery finished: 680 devices')
 })
 
 test('says the new types are getting profiles until their drafts monitor', () => {
   const done = skipDiscovery(started())
   const summaryOf = (s: NetworkAgentState) => discoveryView(s).summary
-  const getting = 'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically'
+  const getting = 'Discovery finished: 10,214 devices. 3 new device types are getting profiles automatically'
 
   expect(summaryOf(done)).toBe(getting) // right after the skip, all three drafts are waiting
 
@@ -841,7 +847,7 @@ test('says the new types are getting profiles until their drafts monitor', () =>
   }
 
   expect(summaryOf(allMonitoring(done))).toBe(
-    'Discovery finished: 9,870 devices. 3 new device types got profiles automatically',
+    'Discovery finished: 10,214 devices. 3 new device types got profiles automatically',
   )
 })
 
@@ -862,17 +868,17 @@ test('a short scan waits for its one model', () => {
   expect(finished.discovery.ticks).toBe(20)
   expect(finished.drafts[pdu].stage).not.toBe('monitoring')
   expect(discoveryView(finished).summary).toBe(
-    'Discovery finished: 2,920 devices. 1 new device type is getting a profile automatically',
+    'Discovery finished: 3,024 devices. 1 new device type is getting a profile automatically',
   )
 
   // The line changes on the tick the draft reaches monitoring, not before.
   const lastTickBefore = advanceUntil(finished, (s) => advance(s).drafts[pdu].stage === 'monitoring')
   expect(lastTickBefore.drafts[pdu].stage).not.toBe('monitoring')
   expect(discoveryView(lastTickBefore).summary).toBe(
-    'Discovery finished: 2,920 devices. 1 new device type is getting a profile automatically',
+    'Discovery finished: 3,024 devices. 1 new device type is getting a profile automatically',
   )
   expect(discoveryView(advance(lastTickBefore)).summary).toBe(
-    'Discovery finished: 2,920 devices. 1 new device type got a profile automatically',
+    'Discovery finished: 3,024 devices. 1 new device type got a profile automatically',
   )
 })
 
@@ -885,13 +891,13 @@ test("a model outside the scan doesn't hold the banner back", () => {
   // The two models in the scan are monitoring, and the PDU's draft is at any stage.
   for (const stage of ['waiting', 'walk', 'draft'] as const) {
     expect(summaryOf(withStage(withMonitoring(stores, inScope), 'voltrix-pdu-24', stage))).toBe(
-      'Discovery finished: 6,950 devices. 2 new device types got profiles automatically',
+      'Discovery finished: 7,190 devices. 2 new device types got profiles automatically',
     )
   }
 
   // And the PDU monitoring doesn't make up for the two that are not.
   expect(summaryOf(withMonitoring(stores, ['voltrix-pdu-24']))).toBe(
-    'Discovery finished: 6,950 devices. 2 new device types are getting profiles automatically',
+    'Discovery finished: 7,190 devices. 2 new device types are getting profiles automatically',
   )
 })
 
@@ -932,7 +938,7 @@ test('a reload after discovery is done keeps it done', () => {
   expect(reload().discovery).toMatchObject({ status: 'done', ticks: 60 })
   // A skip makes no tick of the drafts, so they are still waiting.
   expect(discoveryView(getState()).summary).toBe(
-    'Discovery finished: 9,870 devices. 3 new device types are getting profiles automatically',
+    'Discovery finished: 10,214 devices. 3 new device types are getting profiles automatically',
   )
 })
 
@@ -965,19 +971,19 @@ test('foundDevices lists the devices found so far, in the order they were found'
   expect(foundDevices(started())).toEqual([])
 
   const half = foundDevices(tick(started(), 30))
-  expect(half).toHaveLength(4935)
+  expect(half).toHaveLength(5107)
   expect(half[0]).toBe(inventory[0])
-  expect(half[4934]).toBe(inventory[4934])
-  expect(foundDevices(skipDiscovery(started()))).toHaveLength(9870)
+  expect(half[5106]).toBe(inventory[5106])
+  expect(foundDevices(skipDiscovery(started()))).toHaveLength(10214)
 
-  // With only the stores in scope, every device found is a store device, and all 6,950 of them are.
+  // With only the stores in scope, every device found is a store device, and all 7,190 of them are.
   const stores = foundDevices(skipDiscovery(scanOf('10.64.0.0/16')))
-  expect(stores).toHaveLength(6950)
+  expect(stores).toHaveLength(7190)
   expect(stores.every((device) => device.ip.startsWith('10.64.'))).toBe(true)
 })
 
 // The devices a scheduled discovery finds. Monitoring has started, the first discovery has run to its
-// end over the sample's ranges and found the 9,870 devices of the inventory (`liveOver()`), and the
+// end over the sample's ranges and found the 10,214 devices of the inventory (`liveOver()`), and the
 // scheduled discovery has found its 14 new devices (`eventFound()`). Until the customer decides about
 // one, it is only in the review list and not among the devices found.
 
@@ -985,7 +991,7 @@ test('devices the event found and nobody has decided about are not among the dev
   const found = foundDevices(eventFound())
   const inventory = buildInventory()
 
-  expect(found).toHaveLength(9870)
+  expect(found).toHaveLength(10214)
   expect(found.every((device, i) => device === inventory[i])).toBe(true)
 })
 
@@ -994,32 +1000,32 @@ test('an added device joins the devices found after those of discovery, in the o
   // Decided in the opposite order to the data: the order they were found in is the data's.
   const found = foundDevices(decided(eventFound(), { 'dev-9883': 'added', 'dev-9881': 'added' }))
 
-  expect(found).toHaveLength(9872)
-  expect(found.slice(0, 9870).every((device, i) => device === inventory[i])).toBe(true)
-  expect(idsOf(found.slice(9870))).toEqual(['dev-9881', 'dev-9883'])
-  expect(found[9870]).toBe(SCHEDULED_DEVICES[10]) // the device of the data, not a copy
+  expect(found).toHaveLength(10216)
+  expect(found.slice(0, 10214).every((device, i) => device === inventory[i])).toBe(true)
+  expect(idsOf(found.slice(10214))).toEqual(['dev-9881', 'dev-9883'])
+  expect(found[10214]).toBe(SCHEDULED_DEVICES[10]) // the device of the data, not a copy
 })
 
 test('an ignored device is not among the devices found, and nor is one with no decision', () => {
   const found = foundDevices(decided(eventFound(), { 'dev-9871': 'ignored', 'dev-9872': 'added' }))
 
-  expect(found).toHaveLength(9871)
-  expect(idsOf(found.slice(9870))).toEqual(['dev-9872'])
+  expect(found).toHaveLength(10215)
+  expect(idsOf(found.slice(10214))).toEqual(['dev-9872'])
 })
 
-test('all 14 added make 9,884 devices found, the 14 last and in the order of the data', () => {
+test('all 14 added make 10,228 devices found, the 14 last and in the order of the data', () => {
   const all = Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, 'added' as const]))
   const found = foundDevices(decided(eventFound(), all))
 
-  expect(found).toHaveLength(9884)
-  expect(idsOf(found.slice(9870))).toEqual(SCHEDULED_DEVICE_IDS)
+  expect(found).toHaveLength(10228)
+  expect(idsOf(found.slice(10214))).toEqual(SCHEDULED_DEVICE_IDS)
 })
 
 // A decision is about a device the event has found, so one in a state where it has not happened, or
 // where there is no discovery to have found it in, adds nothing.
 test('a decision counts only once the event has found the devices, inside a discovery', () => {
   const notYet = decided(liveOver(), { 'dev-9871': 'added' })
-  expect(foundDevices(notYet)).toHaveLength(9870)
+  expect(foundDevices(notYet)).toHaveLength(10214)
 
   const idle = decided({ ...initialState(), scheduled: { ...initialState().scheduled, found: true } }, {
     'dev-9871': 'added',
@@ -1042,13 +1048,13 @@ test('a restarted discovery keeps the decisions, and the added devices are neith
   const underway = tick(restarted, 10)
   const found = foundDevices(underway)
   expect(found.length).toBeGreaterThan(2)
-  expect(found.length).toBeLessThan(9872)
+  expect(found.length).toBeLessThan(10216)
   expect(idsOf(found.slice(-2))).toEqual(['dev-9871', 'dev-9883'])
   expect(new Set(idsOf(found)).size).toBe(found.length)
 
   const done = skipDiscovery(underway)
-  expect(foundDevices(done)).toHaveLength(9872)
-  expect(new Set(idsOf(foundDevices(done))).size).toBe(9872)
+  expect(foundDevices(done)).toHaveLength(10216)
+  expect(new Set(idsOf(foundDevices(done))).size).toBe(10216)
   expect(done.scheduled).toBe(s.scheduled)
   // The 11 devices nobody has decided about are still waiting in the list.
   const waiting = eventDevices(done).filter(({ id }) => done.scheduled.decisions[id] === undefined)
@@ -1059,12 +1065,12 @@ test('a discovery over ranges that do not hold the added devices leaves them out
   const s = decided(eventFound(), { 'dev-9871': 'added', 'dev-9883': 'added' })
 
   const stores = skipDiscovery(startDiscovery(setTargetsText(s, '10.64.0.0/16')))
-  expect(foundDevices(stores)).toHaveLength(6950) // the stores, and none of the 14 is among them
+  expect(foundDevices(stores)).toHaveLength(7190) // the stores, and none of the 14 is among them
   expect(stores.scheduled).toBe(s.scheduled) // but what was decided is kept
 
   const back = skipDiscovery(startDiscovery(setTargetsText(stores, SAMPLE_TARGETS_TEXT)))
-  expect(idsOf(foundDevices(back).slice(9870))).toEqual(['dev-9871', 'dev-9883'])
-  expect(foundDevices(back)).toHaveLength(9872)
+  expect(idsOf(foundDevices(back).slice(10214))).toEqual(['dev-9871', 'dev-9883'])
+  expect(foundDevices(back)).toHaveLength(10216)
 })
 
 // The Discover screen is about the first discovery: its numbers do not change when the customer adds
@@ -1073,7 +1079,7 @@ test('the Discover screen counts the devices of the first discovery only', () =>
   const added = decided(eventFound(), { 'dev-9871': 'added', 'dev-9883': 'added' })
 
   expect(discoveryView(added)).toEqual(discoveryView(liveOver()))
-  expect(discoveryView(added).found).toBe(9870)
+  expect(discoveryView(added).found).toBe(10214)
 })
 
 // The snapshot a discovery was started with.
@@ -1090,7 +1096,7 @@ test('snapshotDevices lists every device the discovery will find, before it has 
   const all = snapshotDevices(snapshotOf(running))
 
   expect(foundDevices(running)).toEqual([])
-  expect(all).toHaveLength(9870)
+  expect(all).toHaveLength(10214)
   // The devices found at any point are the first of them, and at the end they are all of them.
   const half = foundDevices(tick(running, 30))
   expect(idsOf(all.slice(0, half.length))).toEqual(idsOf(half))
@@ -1101,11 +1107,11 @@ test('snapshotDevices keeps to the ranges of the snapshot, and leaves out its ne
   const stores = scanOf('10.64.0.0/16')
   const quiet = startDiscovery(setNeverScanText(setTargetsText(sampleReady(), '10.64.0.0/16'), '10.64.1.0/24'))
 
-  expect(snapshotDevices(snapshotOf(stores))).toHaveLength(6950)
+  expect(snapshotDevices(snapshotOf(stores))).toHaveLength(7190)
   expect(snapshotDevices(snapshotOf(stores)).every((device) => device.ip.startsWith('10.64.'))).toBe(true)
   const withoutOne = snapshotDevices(snapshotOf(quiet))
   expect(withoutOne.length).toBeGreaterThan(0)
-  expect(withoutOne.length).toBeLessThan(6950)
+  expect(withoutOne.length).toBeLessThan(7190)
   expect(withoutOne.some((device) => device.ip.startsWith('10.64.1.'))).toBe(false)
 })
 
@@ -1113,6 +1119,6 @@ test('snapshotDevices holds none of the devices a scheduled discovery found and 
   const all = Object.fromEntries(SCHEDULED_DEVICE_IDS.map((id) => [id, 'added' as const]))
   const added = decided(eventFound(), all)
 
-  expect(foundDevices(added)).toHaveLength(9884)
-  expect(snapshotDevices(snapshotOf(added))).toHaveLength(9870)
+  expect(foundDevices(added)).toHaveLength(10228)
+  expect(snapshotDevices(snapshotOf(added))).toHaveLength(10214)
 })

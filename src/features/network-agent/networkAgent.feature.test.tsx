@@ -89,7 +89,7 @@ test('/network-agent/setup/:step shows the setup page', () => {
 })
 
 // A trimmed address, or a bookmark of one, must not be a blank page: it goes to the overview, which
-// shows the empty state or resumes the step the customer is on.
+// shows the empty state, with Resume setup once setup has started.
 test('/network-agent/setup with no step lands on the overview', () => {
   renderAt('/network-agent/setup')
 
@@ -97,12 +97,37 @@ test('/network-agent/setup with no step lands on the overview', () => {
   expect(screen.getByRole('button', { name: 'Start setup' })).toBeInTheDocument()
 })
 
-test('/network-agent/setup with no step resumes the step setup is on', () => {
+test('/network-agent/setup with no step lands on the overview, which offers to resume setup', async () => {
+  const user = userEvent.setup()
   updateState((s) => ({ ...s, status: 'setup', currentStep: 'monitor' }))
   renderAt('/network-agent/setup')
 
-  expect(screen.getByText('Step 2 of 6 · About 3 min')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
+  expect(screen.queryByText('Step 2 of 6 · About 3 min')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Resume setup' }))
+
+  expect(screen.getByText('Step 2 of 6 · About 3 min')).toBeInTheDocument()
+})
+
+// Back on the first step leaves setup for the overview, which now has Resume setup in place of Start
+// setup, and Resume setup opens the first step again. The pages have tests of their own with the other
+// one stood in for; this is the two together.
+test('Back on step 1 lands on the overview, and Resume setup opens step 1 again', async () => {
+  const user = userEvent.setup()
+  renderAt('/network-agent')
+  await user.click(screen.getByRole('button', { name: 'Start setup' }))
+  expect(screen.getByText('Step 1 of 6 · About 2 min')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.queryByText('Step 1 of 6 · About 2 min')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Resume setup' }))
+
+  expect(screen.getByText('Step 1 of 6 · About 2 min')).toBeInTheDocument()
 })
 
 test.each([
@@ -215,10 +240,11 @@ test('the journey of an edit: the summary, Edit, a range added, Discover it now,
 
   await user.click(screen.getByRole('link', { name: 'Edit what to monitor' }))
 
-  // Step 2 opens in the setup frame, with the saved answers in its boxes and nothing yet to save.
+  // Step 2 opens in the setup frame, with the saved answers in its boxes and nothing yet to save, so the
+  // footer's button is plain Continue.
   expect(screen.getByText('Step 2 of 6 · About 3 min')).toBeInTheDocument()
-  // The button is off but can take the focus (aria-disabled), so a press does nothing.
-  expect(screen.getByRole('button', { name: 'Save changes' })).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
   const ranges = screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })
   await user.clear(ranges)
   await user.click(ranges)

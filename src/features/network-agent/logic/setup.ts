@@ -6,8 +6,8 @@ export const SETUP_STEPS: Array<{ key: SetupStepKey; label: string; target: stri
   { key: 'install', label: 'Install', target: 'About 2 min' },
   { key: 'monitor', label: 'What to monitor', target: 'About 3 min' },
   { key: 'discover', label: 'Discover', target: 'Up to 2 hours, in the background' },
-  { key: 'review', label: 'Review and customize', target: 'About 20 min' },
-  { key: 'unrecognized', label: 'Unrecognized devices', target: 'Automatic, nothing to do' },
+  { key: 'exclude', label: 'Exclude devices', target: 'About 5 min' },
+  { key: 'review', label: 'Review and customize', target: 'About 10 min' },
   { key: 'go-live', label: 'Go live', target: 'About 2 min, plus about 2 min per extra machine' },
 ]
 
@@ -21,10 +21,23 @@ export function stepIndex(key: SetupStepKey): number {
   return SETUP_STEPS.findIndex((step) => step.key === key)
 }
 
+// The step before `key`, which Back on a step opens. Install, the first, has none, and neither has a key
+// that is not a step. Where Back goes from Install is for the page to decide.
+export function previousStep(key: SetupStepKey): SetupStepKey | null {
+  const i = stepIndex(key)
+  return i > 0 ? SETUP_STEPS[i - 1].key : null
+}
+
 // The address of a step's page, which the route /network-agent/setup/:step opens.
 export function setupPath(key: SetupStepKey): string {
   return `/network-agent/setup/${key}`
 }
+
+// The address of the Overview, the front door of the area. Back from the first step, the redirect from a
+// page that has nothing to show yet (a step of an empty demo, the setup summary before go live) and the
+// button of the empty Devices and Profiles pages, for a demo that has not started setup, all lead here.
+// They take the address from this one constant, so they cannot drift apart.
+export const OVERVIEW_PATH = '/network-agent'
 
 // The address of the setup summary, the page behind Edit once the agent is live. It stands beside the
 // setup steps' addresses and not under them, because the route of a step reads whatever follows

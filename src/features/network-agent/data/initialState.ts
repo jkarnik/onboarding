@@ -1,5 +1,6 @@
 import { defaultSetupName, setupId } from '../logic/setupNames'
-import type { DraftProgress, NetworkAgentState } from '../types'
+import type { DraftProgress, NetworkAgentAccount, NetworkAgentState } from '../types'
+import { ACCOUNTS, REGIONS } from './sampleData'
 
 // A model whose pipeline has not started. A fresh object each time, so no state shares one.
 const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
@@ -27,6 +28,11 @@ export function initialState(): NetworkAgentState {
         clock: 'pending',
       },
       clockRechecked: false,
+      // The command has not been copied, so the agent is not being waited for yet, and step 1 offers
+      // the first account and region until the customer chooses another.
+      copied: false,
+      account: ACCOUNTS[0],
+      region: REGIONS[0],
     },
     monitor: {
       targetsText: '',
@@ -59,9 +65,16 @@ export function initialState(): NetworkAgentState {
     golive: { started: false, collectors: {}, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
-    // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
-    // has not happened yet, so it has found no devices and there is nothing to decide.
-    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    // Discovery runs every 24 hours on its own once monitoring has started. The last one was the
+    // discovery of setup, at 02:14 in the sample, so the next is tomorrow at 02:14. Its one event has
+    // not happened yet, so it has found no devices and there is nothing to decide, and no run the
+    // customer started is in progress.
+    scheduled: {
+      found: false,
+      decisions: {},
+      lastRun: { kind: 'setup', time: '02:14', found: 0 },
+      running: null,
+    },
     // No machine has failed, so none is being replaced, none has been replaced, no setup has been
     // restored and no work has been taken over. New Relic Support cannot read the saved setup until
     // the customer turns sharing on.
@@ -79,4 +92,11 @@ export function initialState(): NetworkAgentState {
       containers: {},
     },
   }
+}
+
+// The account before the customer has done anything: the one fresh setup, which is the one picked,
+// and no profile of theirs yet. setup-1 is taken, so the next setup added is the second.
+export function initialAccount(): NetworkAgentAccount {
+  const setup = initialState()
+  return { setups: [setup], pickedId: setup.id, nextSetupSeq: 2, localProfiles: {} }
 }

@@ -8,38 +8,37 @@ Spec: `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (revi
 Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 test files /
 3,513 tests, type check and build clean.
 
-## Status
+## Status (2026-11-05, ~15:10)
 
-| Phase | Plan | Built | Commit(s) | Notes |
+| Phase | Plan | State | Where | Notes |
 |---|---|---|---|---|
-| 00 index | 1d8aefc | — | — | 14 phases; cross-phase decisions |
-| 01 groundwork | 1d8aefc | paused (T1–T2 done) | T1 b929253, T2 77bfcf0 | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
-| 02 notes | f5c3051 | paused (T1–T2 done) | T1 d1f47f7, T2 50eef2c–5f2ddd8 | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
-| 03 navigation | c86d329 | — | | plan written |
-| 04 steps 2–3 | (uncommitted) | — | | plan written |
-| 10 Network management | 41aa156 | paused (T1 done) | T1 b420dc5 | worktree `/Users/jkarnik/Code/onboarding-r2-nm` (branch `network-agent-r2-nm`, from 11a6fa9); Tasks 1–3 now, merge `network-agent-r2-notes` in before Task 4 |
-| 07a orchestration | (uncommitted) | — | | plan written; will run in a worktree beside 05–06 once 04 is merged |
+| 01 groundwork | 1d8aefc | **done** | main | |
+| 02 notes | f5c3051 | **done** | main | |
+| 03 navigation | c86d329 | **done** (phase review "ready"); T8 (live Back → summary) running | `onboarding-r2-notes-t5` (branch `-nav2`) | merge T8 into main |
+| 04 steps 2–3 | 11a6fa9 | T1–T4 done; T5 running (opus) | `onboarding-r2-steps23` | T7 (step 2 fixes), T6, phase end |
+| 05 exclude | 20d2909 | T1–T3 done; T4 running | `onboarding-r2-ex` (has 04 T1–T4) | T5, phase end |
+| 06a polling and profiles | 20d2909 | T1 running | `onboarding-r2-poll` | T2–T4 |
+| 06b review screens | 20d2909 | plan written (4 tasks) | — | after 06a |
+| 07a orchestration | 7a2d0fc | **merged into main (0f4e528)**; fixes T7 running, T8 next | `onboarding-r2-orch` | merge the fixes again |
+| 07b step 6 screen | a1304ef | T1–T3 done; T4 running | `onboarding-r2-golive` (has main) | T5 (missing slots) after 07a T7 |
+| 08a running fleet | 6279376 | T1 running (opus); T3 done, review running | `onboarding-r2-nm` (`-fleet`), `onboarding-r2-nav` (`-fleet-t3`) | T2, T4, T5; T6–T13 in main |
+| 08b discovery after go live | 20d2909 | T1, T1b done; T3 fix round running | `onboarding-r2-disc` (`-disc2`) | T2 after 08a |
+| 08c summary and Integrations | 669094b | plan written (7 tasks) | — | after 05, 06a, 08a, 08b |
+| 09 several setups | 88ee4b4 | T1, T2 done | `onboarding-r2-notes` (`-setups`) | T3 after 07a; T4–T12 later |
+| 10 Network management | 41aa156 | **done** | main | |
+| 11 Demo and polish | 20c23d0 | plan written (7 tasks) | — | last |
 
-## In progress
+Main branch `network-agent-deployment` at 0f4e528: last full run 170 files / 4,098 tests, tsc and
+build clean. Every lane's ledger: `<worktree>/.superpowers/sdd/<plan>/progress.md`; lanes whose brief
+lives in main (03 T8, 07b, 08a, 08b, 09) keep their ledger in main's `.superpowers/sdd/`.
 
-- Phase 01 (groundwork): Task 1 built (b929253), in review. Each SDD ledger says where each task is.
-- Phase 02 (notes): Task 1 complete (d1f47f7), Task 2 dispatched.
-- Phase 10 (Network management) started early in its own worktree (user asked about more
-  parallelism, 2026-11-05): Task 1 dispatched.
-- Plans for 03, 04, 07a and 10 are written ahead (07a not committed yet). Later plans (05, 06,
-  07b, 08a–c, 09, 11) are written once the code they build on exists.
-- Estimate given to the user: ~75 tasks; ~11–13 hours with three lanes plus ~1 hour at the end.
+## How to resume
 
-## Next
-
-- Merge 02 into the main branch after both finish; then 03 in the main tree and 10 (Network
-  management) in a new worktree `/Users/jkarnik/Code/onboarding-r2-nm`.
-- Tools: `/tmp/na-r2/make-brief.sh PLAN N` (run from the tree's root) builds a brief with the
-  plan's constraints and the rules appended; `/tmp/na-r2/task-reviewer.md` holds the reviewer's
-  instructions (dispatch gives BRIEF, REPORT, BASE, HEAD, DIFF); `/tmp/na-r2/driver.mjs` drives
-  headless Chrome (copied from round 1). If /tmp was wiped, rebuild them from the skill's
-  templates.
-- Don't commit in a tree while its implementer is running (the commit lands in its review range).
+Read each ledger's last lines. A task whose last line is "dispatched" or "review dispatched" may be
+running; after a reload, check the tree (`git status`, `git log`) and resume the agent by id with
+SendMessage (ids are in the ledger), or re-dispatch from its brief. Tools in `/tmp/na-r2/`:
+`make-brief.sh`, `implementer.md`, `task-reviewer.md`, `re-reviewer.md`, `phase-reviewer.md`,
+`driver.mjs` (headless Chrome on port 9222). Dev servers: main on :5180, NM worktree on :5174.
 
 ## Log
 
@@ -54,3 +53,154 @@ anything; all three trees are clean:
 To resume: re-dispatch each of those three tasks fresh from its brief (each ledger says so, with
 its BASE and carry-overs), then carry on task by task. Done so far: 01 T1–T2, 02 T1–T2, 10 T1, all
 reviewed clean. Estimate given: ~75 tasks; ~11–13 hours with three to four lanes.
+
+**Resumed 2026-11-05** (user: run every conflict-free task in parallel; token use is no concern).
+Lanes, each a git worktree with its own SDD ledger under `.superpowers/sdd/<plan>/progress.md`:
+| Worktree | Branch | Work | Merges into |
+|---|---|---|---|
+| `onboarding` (main) | `network-agent-deployment` | 01 T3–T5 | — |
+| `onboarding-r2-notes` | `network-agent-r2-notes` | 02 T3, then phase end | main, after 01 |
+| `onboarding-r2-notes-t4` | `network-agent-r2-notes-t4` | 02 T4 (setup note text) | `network-agent-r2-notes` |
+| `onboarding-r2-notes-t5` | `network-agent-r2-notes-t5` | 02 T5 (live and NM note text) | `network-agent-r2-notes` |
+| `onboarding-r2-nm` | `network-agent-r2-nm` | 10 T2–T3; T4 after the notes branch is merged in | main |
+| `onboarding-r2-nav` | `network-agent-r2-nav` | 03 T1–T4 | main; 03 T5–T6 then run in main after 01 and 02 |
+| `onboarding-r2-steps23` | `network-agent-r2-steps23` | 04 T1, T3 (logic and data) | main; 04 T2, T4–T6 after 02 and 03 |
+| `onboarding-r2-disc` | `network-agent-r2-disc` | 08b T1, T1b — **merged into main at bc7bd82** | T2 (after 08a) and T3 (after 05) run in main |
+| `onboarding-r2-orch` | `network-agent-r2-orch` (from c12a68c = 04 T1) | 07a T1–T6 | main, after 04 |
+| `onboarding-r2-ex` | `network-agent-r2-ex` (from c92d44b) | 05 T1–T5 | main |
+| `onboarding-r2-golive` | `network-agent-r2-golive` (from 8bd1b01 = 07a T1–T4) | 07b T1, T3 now; T2 after 07a T5; T4 after 07a T6 + main | main |
+Notes T3 was split into 3a/3b/3c after an API timeout (ledger ruling). Plans written ahead and not
+yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/06b and 08c keeps
+only the summary and Integrations. Next lane to open: 07a (orchestration) in a worktree branched
+from `network-agent-r2-steps23` once 04 T1 is reviewed. Implementers read `/tmp/na-r2/implementer.md` (standing instructions).
+
+## Carry-forwards (from phase reviews; put each into the named plan when it is written)
+
+- **03 Task 5:** `NetworkAgentRuntime.test.tsx` "ticks every setup, not only the picked one"
+  connects both setups without Copy and will fail once install counts only after Copy — mark both
+  copied, keep its point. Also fix the stale `normalizeNetworkAgent` comment in `data/normalize.ts`
+  (the store now runs `normalizeAccount`). Step 1's footer reason duplicates the panel's
+  "Waiting for the agent to connect…" — reword the reason.
+- **09 (several setups), before a second setup ticks:** memoize each setup's view by the stored
+  setup object (reuse while `profiles.customized === localProfiles`) so the picked view survives
+  other setups' changes; repair names in two passes (keep typed names first, then generate) so a
+  typed name is never replaced by a generated one; reword the store comment on fresh states
+  (`fn` must build on the view); a test that a tick in an unpicked live setup records history in
+  that setup; Integrations' per-row Delete uses `deleteSetup` (today it calls
+  `resetNetworkAgent`); export a store `updateSetup(id, fn)`; the first machine of each setup is
+  `machineName(s, 1)` (install.ts names every setup's first machine `nyc-netagent-01`) — move
+  `machineName`/`namePrefix` into `logic/setupNames.ts` first (joining.ts imports install.ts, so
+  install.ts can't import joining.ts).
+- **08c (summary and history):** one "joined" history version per machine (22 for one queue) —
+  group them; volumes are a new kind of change (versions); SavedSetup wording done in 08b T1b.
+- **11 (polish):** ~35 comments still number Review and customize as step 4; step 2's footer wraps
+  to three rows at 640 px with a pending live change; React Router future-flag warnings across
+  MemoryRouter tests.
+- **Screen rules for every brief that pins notes:** wrap blocks, buttons or headings with
+  `Noted` — never a word inside a sentence or a `<p>`, and never anything inside a table cell (on a
+  narrow layout the card goes under its element, inside the cell); pin a table's note on its
+  caption, heading or the line above it; don't re-sort noted blocks in place; unmount hidden noted
+  blocks.
+  From the 02 phase review: notes in a page's header (e.g. the setup picker) go inside the page's
+  `NotesLayout` — wrap the title row too — or they're numbered 1 again and their card drops into
+  the header; don't wrap a flex or grid child whose size depends on being the item (wrap the row,
+  or note the control `inline`); a control at a block's top right is better noted `inline` (the
+  corner pin covers that corner); pass the note constants, not objects built in render; tests that
+  check note numbers render inside a `NotesLayout`; tests not about notes scope their queries or
+  call `setNotesOn(false)` (notes are on by default and their text can match). Cards are found by
+  label (`Note N: Title`), pins by `role="img"` name `Note N`.
+
+**2026-11-05, session reloaded mid-run.** Five agents were cut off: 03 T5 (main, partial work kept),
+07a T4 (orch, partial work kept), and three read-only reviews (04 T3, the 02 phase review, 10 T4).
+All five were resumed by id with SendMessage.
+
+**2026-11-05 ~13:40.** Merged into main: 03 T1–T4 (a6107a3), 04 T1/T3 (c64f344), 02 notes (c92d44b).
+Main: 165 files / 3,952 tests, tsc clean. Lanes now: main (03 T6), steps23 (04 T2…, main merged in
+at 0cc9f5f), ex (new worktree `onboarding-r2-ex`, branch `network-agent-r2-ex`, from c92d44b: 05
+T1…), orch (07a T5, then T6), nm (phase review, then merge). The 02 phase review is still running.
+
+**2026-11-05 ~14:40.** Merged into main: 10 Network management (acc82cd, after its phase-review fixes
+and a browser width check at 1190–1440 px), 02's phase-review fixes (8ebb3fe; NM tests now find cards
+by the `note` role). Lanes reused: the merged NM and nav worktrees now carry 08a's logic lanes, the
+merged disc worktree carries 08b Task 3. Plan 08a written and committed (6279376).
+
+**2026-11-05 ~15:10.** All plans written (08a 6279376, 08c 669094b, 09 88ee4b4, 11 20c23d0). 07a merged
+into main ahead of its phase-review fixes (ruled: step 6 and the Overview wait on it; no screen read
+it yet). Estimate given to the user: about 9–10 more hours (critical path: 08a's Overview tasks on
+main, then 08c, 09, 11 and the end steps).
+
+**Paused 2026-11-05 ~15:45 at the user's request.** Eight agents were stopped. To resume, send each
+stopped implementer "continue where you stopped" by its id (SendMessage keeps its context and its
+partial work in the tree); re-dispatch the two stopped reviewers fresh from their dispatch text in
+the ledgers. Trees with partial, uncommitted work:
+| Lane (worktree) | Task | Agent | Partial work |
+|---|---|---|---|
+| `onboarding-r2-poll` | 06a T2 polling defaults | a87a4149ad7f8f343 | 8 modified, 4 new |
+| `onboarding-r2-orch` | 07a T7 live figures | aa6fe205d41f4102f | 9 modified |
+| `onboarding-r2-golive` | 07b T4 step 6 rebuilt | a76e959ecc8366467 | 5 modified |
+| `onboarding-r2-nm` (`-fleet`) | 08a T1 fix round (version on takeover, joiner takes waiting work) | a7eaf1093848af9b2 | 2 modified |
+| `onboarding-r2-notes` (`-setups`) | 09 T3 machine names and tokens (about to run the suite and commit) | a152c97d069222809 | 9 modified |
+| `onboarding-r2-steps23` | 04 T5b 07a's tests apply step 2 edits | a67d985876f49bddc | none yet (also fix the `complementary` card lookups the merge broke) |
+Stopped reviews (re-dispatch): 04 T5 (review-659570c..baff658.diff), 05 T4 (review-f73c49a..82d3065.diff).
+Done just before the pause: 03 T8 merged (main fcc3bf4: 170 files / 4,100 tests); 08b T3 complete
+(754b1e8); 09 T4 complete (be33cfa); 08a T3 complete (d5e0423); 06a T1 reviewed ✅ (carries below).
+Merges waiting: `-fleet-t3` → `-fleet` (after 08a T1's fix), `-setups-t4` → `-setups` (after 09 T3),
+`-disc2` → main (after the exclude lane merges, since it carries 05 T1–T2).
+
+**Resumed 2026-11-05 (user: continue).** The six stopped implementers were resumed by id
+(06a T2, 07a T7, 07b T4, 08a T1's fix round, 09 T3, 04 T5b, the last with the note-role test fixes
+added); the reviews of 04 T5 and 05 T4 were re-dispatched fresh.
+
+**Moved to a new window 2026-11-05 ~20:30** (the old window hit a token limit; every agent had
+stopped by 20:07, so none could be resumed by id). Re-dispatched fresh: reviews of 04 T5, 07a T7,
+08a T1 and 09 T3 (its fix 0bc2785 included); 05 T5 and T6, 07a T8 and 08a T2 from their briefs
+(nothing had been written); takeovers that keep the partial work of 04 T5b (2 commits + 1 test),
+06a T2 (~26 files) and 07b T4 (16 files) — opus for the last two. Reviewers now write the full
+review to `task-N-review.md` beside the brief and reply in under 15 lines
+(`/tmp/na-r2/review-reply.md`); takeovers follow `/tmp/na-r2/takeover.md`. Agent ids are in each
+lane's ledger.
+
+**2026-11-05 21:00 — lanes widened** (user: "nothing else to parallelize?"). Tasks whose inputs are
+already built now run early on side branches: 04 T6, 06a T3 ∥ T4, 06b T1, 08c T6, 09 T5 and T8, 11 T5.
+Done since the move: 04 T5b (8f245e1), 06a T2 (4a81b20), 07a T7 (reviewed clean), 08a T1 (reviewed clean),
+09 T3 (reviewed clean; T4 merged in at 954b5f3). Lanes now:
+| Worktree | Branch | Running | Then |
+|---|---|---|---|
+| steps23 | -steps23 | reviews of 04 T5, T5b | fixes; T7 (step 2 fixes); merge T6; phase end |
+| notes-t5 | -steps23-t6 | 04 T6 | merge into -steps23 |
+| ex | -ex | 05 T5 | merge T6; phase end; into main; then -disc2 into main |
+| golive-t3 | -ex-t6 | 05 T6 | merge into -ex |
+| poll | -poll | review of 06a T2; 06a T3 | merge T4; phase end |
+| poll2 (new) | -poll-t4 | 06a T4 | merge into -poll |
+| review (new) | -review-t1 | 06b T1 | 06b T2 after 06a T4, then T3; T4 last |
+| orch | -orch | 07a T8 | review; merge into main again |
+| golive | -golive | 07b T4 (takeover) | review; T5 after 07a's merge; phase end |
+| nm | -fleet | 08a T2 | T4, T5; then T6–T13 in main |
+| disc | -summary-t6 | 08c T6 | merge into main (after -disc2) |
+| notes | -setups | — | 09 T6, T7, T9–T12 after 05, 06a, 07a, 08c |
+| nav, notes-t4 | -setups-t5, -setups-t8 | 09 T5, T8 | merge into -setups |
+| polish (new) | -polish-t5 | 11 T5 | merge into main |
+
+Ruling (~21:30): four agents hit API stream timeouts (08a T2, the 04 T5 review, 08c T6, 06a T4), each early in its run; each was resumed by message. No more lanes are added for now: a lane gets only its next task when it frees up — why: the timeouts may come from load — cost if wrong: some wall-clock time.
+
+**Paused ~21:20 by the network:** every running agent stopped on "API Error: 418 Your IP has been
+blocked! Ensure you are connected to the VPN." (four earlier "stream idle timeout" errors were likely
+the same cause). Each keeps its context and its partial work in its tree: once the VPN is back,
+resume each by name with SendMessage ("the API was blocked; continue where you stopped"):
+`r07b-t4` (07b T4 takeover: build passed, final checks), `r04-t6`, `r04-t5-rereview1`, `r08c-t6`,
+`r06a-t3`, `r06a-t4`, `r05-t6-review`, `r11-t5` (its before-review notes.ts fix), `r06b-t1`.
+Controller actions waiting: send `r08a-t2` back with the ruling in 08a's ledger (the roll stalls on a
+covered failure), then review it; dispatch reviews of 05 T5 (82d3065..3573d5c) and 07a T8
+(d8623c5..b00ae42); 04 T7 after 04 T5's re-review; 05 T7 (table width) after 05 T5–T6 merge.
+Done since the lane table: 04 T5b, 06a T2, 09 T5 and T8 (both merged into -setups: 88cf9ac).
+Implementers now run the full suite with `--maxWorkers=3` (the machine reached load ~200 on 14 cores).
+If the agents can't be resumed (for example after a reload), re-dispatch each from its brief with
+`/tmp/na-r2/takeover.md`.
+
+**Resumed 21:57 (user: "Try again?").** The nine stopped agents were resumed by name; 08a T2 was sent back with the stall ruling; reviews of 05 T5 and 07a T8 dispatched.
+
+**22:13.** Merged into main: 07a Tasks 7–8 (b4338e2; phase 07a done) and 11 Task 5 (74825d9);
+main 170 files / 4112 tests, tsc clean. Reviewed clean since the resume: 05 T5 and T6 (merged in the
+exclude branch, 9114e66), 07a T8, 11 T5. In flight: 04 T5 re-review 2, 04 T6, 05 T7 (table width),
+06a T3 and T4, 06b T1 review, 07b T4 review (opus), 08a T2 fix (stalled roll), 08c T6 review.
+Next: main into the golive branch, then 07b T5 (brief written); 04 T7 (brief written) after 04 T5 closes.

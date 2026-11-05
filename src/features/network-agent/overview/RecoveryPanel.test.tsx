@@ -40,7 +40,7 @@ const CREDENTIALS =
   'Credentials come from your New Relic account, stored encrypted, so the new machine gets them ' +
   'automatically. Nothing needs re-entering.'
 const RESTORED =
-  'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 9, saved 2 days ago). No re-discovery needed.'
 const NEW_TOKEN = 'The command has a new token; the old one no longer works.'
 const LEAD_IN = /^Replacing nyc-netagent-02\./
 

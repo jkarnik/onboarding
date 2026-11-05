@@ -13,7 +13,7 @@ import { roleOf } from './roles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import {
-  MONITORING_STARTED, discovered, running, settle, startedFleet, withMachines,
+  MONITORING_STARTED, discovered, nameOf, running, settle, startedFleet, withMachines,
 } from './testStates'
 import {
   UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, standsInFor,
@@ -69,7 +69,6 @@ function tickDemo(s: NetworkAgentState, count: number): NetworkAgentState {
 
 // The presenter's whole fleet, started: 23 machines, -01 to -12 poll SNMP, -13 to -20 take flow,
 // -21 and -22 syslog, and -23 is the failover machine (startedFleet, testStates.ts).
-const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 const FAILOVER = nameOf(23)
 
 // -01 to -22 in the order they joined: the machines that upgrade after the failover machine.

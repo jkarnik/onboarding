@@ -22,16 +22,16 @@ const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices 
 const ROUTER = 'NY-NYC-HQ01-RTR1'
 const NEXT_ROUTER = 'NY-NYC-HQ01-RTR2'
 
-// A demo on step 4: the presenter's sample in step 2 (flow on) and discovery run to the end, so all
-// 9,870 devices and 37 flow senders are found, and the saved step moved up to Review as the three
-// Continue buttons before it would leave it.
+// A demo on step 5, Review and customize: the presenter's sample in step 2 (flow on) and discovery run
+// to the end, so all 10,214 devices and 37 flow senders are found, and the saved step moved up to Review
+// as the four Continue buttons before it would leave it.
 function atReview() {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   updateState(skipDiscovery)
-  for (const step of ['install', 'monitor', 'discover'] as const) {
+  for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
     updateState((s) => completeStep(s, step))
   }
 }
@@ -42,8 +42,8 @@ function Address() {
   return <p data-testid="address">{`${pathname}${search}`}</p>
 }
 
-// Step 4 at its address, or at another: with a tab named in the query, say. The editor's page is in
-// the routes too, for the test that starts in it and comes back.
+// Review and customize at its address, or at another: with a tab named in the query, say. The editor's
+// page is in the routes too, for the test that starts in it and comes back.
 function renderStep(path = '/network-agent/setup/review') {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -97,7 +97,7 @@ test('opens on the Devices tab with three tabs', () => {
   atReview()
   renderStep()
 
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
   expect(screen.getByText(LEAD)).toHaveStyle({ color: 'var(--muted)' })
 
@@ -113,7 +113,7 @@ test('opens on the Devices tab with three tabs', () => {
   expect(panel).toHaveAttribute('id', 'panel-review-devices')
   expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
   expect(within(panel).getByRole('table', { name: 'Devices' })).toBeInTheDocument()
-  expect(within(panel).getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(within(panel).getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
 
   // The other two panels are in the page, hidden, so each tab has the panel it points to.
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
@@ -123,34 +123,42 @@ test('opens on the Devices tab with three tabs', () => {
   }
 })
 
-test('has Continue as its one solid button, Do this later beside it and a note', () => {
+test('has Continue as its one solid button, with Back and Do this later as ghosts, and a note', () => {
   atReview()
   renderStep()
 
   const solid = screen.getAllByRole('button').filter((b) => b.style.background === 'var(--blue)')
   expect(solid).toEqual([screen.getByRole('button', { name: 'Continue' })])
+  expect(screen.getByRole('button', { name: 'Back' }).style.background).toBe('transparent')
   expect(screen.getByRole('button', { name: 'Do this later' }).style.background).toBe('transparent')
   expect(screen.getByText(LATER_NOTE)).toHaveStyle({ color: 'var(--muted)' })
 })
 
-// Continue, Do this later and the note are one bar that stays at the foot of the view, so they are
-// in reach however far down the table or the flow cards go.
+// The step's footer (Back, Continue, Do this later and the note) is one bar that stays at the foot of
+// the view, so it is in reach however far down the table or the flow cards go. The bar is the box
+// around the footer's row, which Back is a direct child of. Once live Back has another name, which the
+// test for that passes.
+const footerRow = (back = 'Back') => screen.getByRole('button', { name: back }).parentElement as HTMLElement
+const stuckBar = (back = 'Back') => footerRow(back).parentElement as HTMLElement
+
 test('keeps its footer stuck to the bottom of the view', () => {
   atReview()
   renderStep()
 
-  const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
-  expect(footer).toContainElement(screen.getByRole('button', { name: 'Do this later' }))
-  expect(footer).toContainElement(screen.getByText(LATER_NOTE))
-  expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  // The page's own background hides what scrolls under it, and a line above marks its top. The page
-  // has 24px of padding below the stuck bar that the background does not reach (rows were seen
-  // scrolling past in it), so a shadow of the same colour fills those 24px.
-  expect(footer.style.background).toBe('var(--bg)')
-  expect(footer.style.borderTop).toBe('1px solid var(--border)')
-  expect(footer.style.boxShadow).toBe('0 24px 0 var(--bg)')
+  const bar = stuckBar()
+  expect(bar).toContainElement(screen.getByRole('button', { name: 'Continue' }))
+  expect(bar).toContainElement(screen.getByRole('button', { name: 'Do this later' }))
+  expect(bar).toContainElement(screen.getByText(LATER_NOTE))
+  expect(bar).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  // The page's own background hides what scrolls under it. The page has 24px of padding below the
+  // stuck bar that the background does not reach (rows were seen scrolling past in it), so a shadow
+  // of the same colour fills those 24px.
+  expect(bar.style.background).toBe('var(--bg)')
+  expect(bar.style.boxShadow).toBe('0 24px 0 var(--bg)')
+  // The line above marks its top: it is the footer row's own, the same as on every other step.
+  expect(footerRow().style.borderTop).toBe('1px solid var(--border)')
   // It comes after the tabs and their panels, so at the end of the page it rests under them.
-  const followsTabs = screen.getByRole('tablist').compareDocumentPosition(footer)
+  const followsTabs = screen.getByRole('tablist').compareDocumentPosition(bar)
   expect(followsTabs & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
@@ -163,22 +171,25 @@ test('ties the note to Do this later, and only to that button', () => {
 })
 
 // "Do this later" is for a setup in progress. Once monitoring has started the customer got here from the
-// setup summary and has nothing to put off, so the step offers Continue alone, and the link back to
-// the summary (the setup frame's) takes the place of the way out. Its note goes with the button it
-// describes, and the saved "left for later" is not written by a button that is not there.
-test('once live, step 4 has no Do this later and no note for it, and a way back instead', () => {
+// setup summary and has nothing to put off, so the step offers Continue alone, and the footer's Back, which
+// returns to the summary, takes the place of the way out. Its note goes with the button it describes, and
+// the saved "left for later" is not written by a button that is not there.
+test('once live, Review and customize has no Do this later and no note for it, and a way back instead', () => {
   updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
   renderStep()
 
   expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Do this later' })).not.toBeInTheDocument()
   expect(screen.queryByText(LATER_NOTE)).not.toBeInTheDocument()
-  expect(screen.getByRole('link', { name: 'Back to setup summary' })).toHaveAttribute('href', '/network-agent/setup-summary')
+  // The way back is the footer's, and no link stands above the step.
+  expect(screen.queryByRole('link', { name: 'Back to setup summary' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
-  // The footer is the same bar, with Continue alone in it.
-  const footer = screen.getByRole('button', { name: 'Continue' }).parentElement as HTMLElement
-  expect(footer).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  expect(within(footer).getAllByRole('button')).toHaveLength(1)
+  // The footer is the same bar, with Back to the summary and Continue alone in it.
+  const bar = stuckBar('Back to setup summary')
+  expect(bar).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Back to setup summary', 'Continue',
+  ])
 })
 
 // Whether the Flow tab is there goes by the flow listener that runs: the saved answer once live, and not an
@@ -193,7 +204,7 @@ test('once live, the Flow tab follows the flow that is saved, not an unsaved edi
   expect(tabNames()).toEqual(['Devices', 'Profiles'])
 })
 
-test('during setup, step 4 still has Do this later and its note', () => {
+test('during setup, Review and customize still has Do this later and its note', () => {
   atReview()
   renderStep()
 
@@ -249,7 +260,7 @@ test('hides Flow when flow is off', () => {
   expect(openPanel()).toHaveAttribute('id', 'panel-review-devices')
 })
 
-test("step 4's Profiles tab lists the profiles", async () => {
+test('the Profiles tab lists the profiles', async () => {
   const user = userEvent.setup()
   atReview()
   renderStep()
@@ -277,8 +288,8 @@ test("step 4's Profiles tab lists the profiles", async () => {
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
-// The editor was opened from Profiles in step 4, and saving sends the customer back to the tab they
-// left, with the notice, rather than to Devices where a visit to the step opens.
+// The editor was opened from Profiles in Review and customize, and saving sends the customer back to
+// the tab they left, with the notice, rather than to Devices where a visit to the step opens.
 test('back from the editor reopens Profiles with the notice', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => DATA }) as Response))
   atReview()
@@ -292,7 +303,7 @@ test('back from the editor reopens Profiles with the notice', async () => {
   fromEditor(frame, { source: 'snmp-profile-editor', type: 'ready' })
   fromEditor(frame, { source: 'snmp-profile-editor', type: 'save', selection: SELECTION })
 
-  // Step 4, with Profiles the open tab and the notice over its table.
+  // Review and customize, with Profiles the open tab and the notice over its table.
   expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review?tab=profiles')
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
   expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
@@ -326,7 +337,7 @@ test("shows the Flow tab's devices", async () => {
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
-test('Continue moves on to step 5', async () => {
+test('Continue moves on to step 6', async () => {
   const user = userEvent.setup()
   atReview()
   // An earlier "Do this later" is cleared by coming back and pressing Continue.
@@ -335,9 +346,25 @@ test('Continue moves on to step 5', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
   expect(getState().review.deferred).toBe(false)
-  expect(getState().currentStep).toBe('unrecognized')
+  expect(getState().currentStep).toBe('go-live')
+})
+
+// Back only opens step 4. Unlike Continue and Do this later it saves nothing, so the saved step and
+// "left for later" stay as they were.
+test('Back opens step 4 and changes nothing that is saved', async () => {
+  const user = userEvent.setup()
+  atReview()
+  updateState((s) => setReviewDeferred(s, true))
+  renderStep()
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Exclude devices' })).toBeInTheDocument()
+  expect(getState().review.deferred).toBe(true)
+  expect(getState().currentStep).toBe('review')
 })
 
 test('Do this later moves on and remembers it', async () => {
@@ -347,9 +374,9 @@ test('Do this later moves on and remembers it', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Do this later' }))
 
-  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 6 of 6/)).toBeInTheDocument()
   expect(getState().review.deferred).toBe(true)
-  expect(getState().currentStep).toBe('unrecognized')
+  expect(getState().currentStep).toBe('go-live')
 })
 
 test("keeps each tab's work while another tab is open", async () => {

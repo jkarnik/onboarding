@@ -31,7 +31,7 @@ function countedFrom(modelId: string): { oidsAnswered: number; oidsPicked: numbe
   }
 }
 
-// The 28 standard profiles in catalog order: id, name and the kind of device each one monitors.
+// The 29 standard profiles in catalog order: id, name and the kind of device each one monitors.
 const STANDARD: ReadonlyArray<readonly [string, string, DeviceCategory]> = [
   ['ruckus-icx', 'Ruckus ICX switches', 'switch'],
   ['cisco-catalyst-9300', 'Cisco Catalyst 9300 switches', 'switch'],
@@ -61,14 +61,20 @@ const STANDARD: ReadonlyArray<readonly [string, string, DeviceCategory]> = [
   ['cisco-ip-phone-8800', 'Cisco IP Phone 8800 series', 'ip-phone'],
   ['zebra-zt', 'Zebra ZT label printers', 'printer'],
   ['hp-laserjet', 'HP LaserJet printers', 'printer'],
+  ['axis-q-series', 'Axis network cameras', 'camera'],
 ]
 
-test('lists 28 standard profiles with unique ids', () => {
-  expect(STANDARD_PROFILES).toHaveLength(28)
-  expect(new Set(STANDARD_PROFILES.map((p) => p.id)).size).toBe(28)
+test('lists 29 standard profiles with unique ids', () => {
+  expect(STANDARD_PROFILES).toHaveLength(29)
+  expect(new Set(STANDARD_PROFILES.map((p) => p.id)).size).toBe(29)
   expect(STANDARD_PROFILES.map((p) => [p.id, p.name, p.category])).toEqual(STANDARD)
   // The selector's 23 picked metrics and the 87 of its six applied base profiles.
   expect(STANDARD_PROFILES.find((p) => p.id === 'ruckus-icx')?.metrics).toBe(110)
+  // The cameras' profile, which the sample's rules leave no device on.
+  expect(STANDARD_PROFILES.find((p) => p.id === 'axis-q-series')).toEqual({
+    id: 'axis-q-series', name: 'Axis network cameras', vendor: 'Axis', model: 'Q3536-LVE',
+    category: 'camera', metrics: 48,
+  })
 })
 
 test('each standard profile has a vendor, a model and 20 to 120 metrics', () => {
@@ -145,7 +151,7 @@ test('lists the four draft models with their PRs, counts and who finds them', ()
       draftName: 'Linkwave AX3000 (draft)',
     },
   ])
-  // 118 devices have no standard profile, so 9,752 of the 9,870 are identified. The 2 Linkwave
+  // 118 devices have no standard profile, so 10,096 of the 10,214 are identified. The 2 Linkwave
   // routers are not among them: scheduled discovery finds them later.
   const found = (by: 'discovery' | 'scheduled') =>
     DRAFT_MODELS.filter((m) => m.foundBy === by).reduce((sum, m) => sum + m.devices, 0)
@@ -155,13 +161,15 @@ test('lists the four draft models with their PRs, counts and who finds them', ()
 
 test('31 profiles are in use', () => {
   expect(PROFILES_IN_USE).toBe(31)
-  // The 28 standard profiles and the 3 drafts discovery finds, with no id used twice. The Linkwave's
+  // The 29 standard profiles and the 3 drafts discovery finds, with no id used twice. The Linkwave's
   // draft is not in use until scheduled discovery finds a Linkwave router, but its id is still its own.
+  // The cameras' profile is not in use on the sample either: its rules exclude all 242 cameras.
   const found = DRAFT_MODELS.filter((m) => m.foundBy === 'discovery')
   const ids = [...STANDARD_PROFILES.map((p) => p.id), ...found.map((m) => m.id)]
   expect(found).toHaveLength(3)
-  expect(new Set(ids).size).toBe(31)
-  expect(new Set([...ids, ...DRAFT_MODELS.map((m) => m.id)]).size).toBe(32)
+  expect(new Set(ids).size).toBe(32)
+  expect(ids.filter((id) => id !== 'axis-q-series')).toHaveLength(PROFILES_IN_USE)
+  expect(new Set([...ids, ...DRAFT_MODELS.map((m) => m.id)]).size).toBe(33)
 })
 
 // The inventory is what the first discovery finds: all the devices of its three models, and none of the
@@ -175,7 +183,7 @@ test('the inventory holds the devices of every discovery model and none of the s
 
     expect(inInventory, model.id).toHaveLength(model.foundBy === 'discovery' ? model.devices : 0)
   }
-  expect(inventory).toHaveLength(9870)
+  expect(inventory).toHaveLength(10214)
 })
 
 // A model's counts are not typed in by hand: they are what its OID data file gives.
