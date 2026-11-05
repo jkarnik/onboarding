@@ -1,6 +1,6 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { expectedVolumes, listenersInForce } from './discovery'
-import { FILL, capacityAtSettings } from './load'
+import { COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, capacityAtSettings } from './load'
 import { collectorPlan } from './plan'
 import { countOf, formatCount } from './targets'
 
@@ -41,6 +41,15 @@ export const RAISED_FLOW = 15000
 // at the defaults. Polling twice as often halves the capacity, and so this.
 export function snmpPerMachine(s: NetworkAgentState): number {
   return Math.floor(capacityAtSettings(s) * FILL)
+}
+
+// What the provision table says one machine takes of SNMP devices. It is the figure round 1's plan
+// notes give ("up to about 1,750 devices", planText.ts): a collector's limit of 875 scaled with the
+// capacity. That is not quite snmpPerMachine, because the capacity is counted to the nearest 10: at
+// 120 s polling it is 2,060, and 85% of that is 1,751, one over what the notes say. At the defaults
+// both are 875.
+function snmpTakes(s: NetworkAgentState): number {
+  return Math.round((COLLECTOR_LIMIT * capacityAtSettings(s)) / COLLECTOR_CAPACITY)
 }
 
 // The two kinds of data that have an address and machines of their own.
@@ -137,7 +146,7 @@ export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
     role: 'snmp',
     label: 'SNMP polling',
     load: countOf(loads.snmp, 'device'),
-    takes: `~${formatCount(snmpPerMachine(s))}`,
+    takes: `~${formatCount(snmpTakes(s))}`,
     machines: formatCount(needs.snmp),
   }]
   if (isOn(s, 'flow')) {

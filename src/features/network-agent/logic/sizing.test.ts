@@ -4,6 +4,7 @@ import { devicesInRange, setMonitorMode, setPolling } from './devices'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { flowDevices, setDeviceKept } from './flowSources'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
+import { sizingNotes } from './planText'
 import {
   FLOW_PER_MACHINE, MACHINE_SIZE, PER_CORE, RAISED_FLOW, SYSLOG_PER_MACHINE, provisionHeader,
   provisionRows, roleLoads, roleNeeds, sizingText, snmpPerMachine, totalNeeded,
@@ -204,11 +205,30 @@ test('polling every device every 120 s halves the load, so 6 machines do the wor
   const slow = setPolling(base, idsOf(foundDevices(base)), 120)
   expect(snmpPerMachine(slow)).toBe(1751)
   expect(roleNeeds(slow)).toEqual({ snmp: 6, flow: 8, syslog: 2, failover: 1 })
-  expect(provisionRows(slow)[0]).toMatchObject({ takes: '~1,751', machines: '6' })
+  // The table says ~1,750 and not the exact 1,751, as round 1's plan notes do (the next test).
+  expect(provisionRows(slow)[0]).toMatchObject({ takes: '~1,750', machines: '6' })
   // No range is too big now, and polling half as often again would still save machines.
   const text = sizingText(slow)
   expect(text[1]).toContain('takes about 1,751 SNMP devices')
   expect(text.slice(4)).toEqual(['Polling half as often would need 3 SNMP machines instead of 6.'])
+})
+
+test("the table's SNMP figure is the one round 1's plan notes give", () => {
+  // At 120 s round 1 says "up to about 1,750 devices": its limit of 875 scaled with the capacity of
+  // 2,060. 85% of 2,060 is 1,751, which snmpPerMachine keeps, so the table does not use it as it is.
+  const base = discovered()
+  const everyDevice = (seconds: 30 | 120) => setPolling(base, idsOf(foundDevices(base)), seconds)
+  const cases: Array<[settings: string, s: NetworkAgentState, figure: string]> = [
+    ['the defaults', base, '875'],
+    ['every 120 s', everyDevice(120), '1,750'],
+    ['every 30 s', everyDevice(30), '442'],
+  ]
+  for (const [settings, s, figure] of cases) {
+    expect(provisionRows(s)[0].takes, settings).toBe(`~${figure}`)
+    expect(sizingNotes(s), settings).toContain(
+      `Each collector is filled to about 85% (up to about ${figure} devices), leaving room for devices that later discoveries find.`,
+    )
+  }
 })
 
 test('one block of stores is one SNMP machine, and polling less often saves none', () => {
