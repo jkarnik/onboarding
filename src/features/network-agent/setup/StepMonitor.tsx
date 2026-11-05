@@ -96,7 +96,9 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
 // resume. Pressing it again while the discovery runs, after changing the ranges, the never-scan list or the
 // credentials, starts it again; a changed flow or syslog answer or volume only updates the snapshot. Once the
 // first discovery is done the footer saves instead, and Start discovery is not offered again (see LiveFooter).
-// A live setup's footer saves whatever its save says of the discovery, so a running fleet never loses it.
+// `saves` picks the footer that saves: it is true once the first discovery is done, and also once monitoring
+// has started, even if the discovery is not marked done, because Start discovery would run the discovery over
+// again and a running fleet would lose the devices it monitors.
 export function StepMonitor({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const problem = startDiscoveryProblem(state)

@@ -27,9 +27,14 @@ const raised = (s: NetworkAgentState): NetworkAgentState => ({
 })
 
 // The sample with other volumes expected, as typed in step 2 and saved. They are numbers: step 2 does
-// not save a Yes without one, so the tests that need that use savedAs.
-const expecting = (flow: string, syslog: string): NetworkAgentState =>
-  applyLiveMonitor(setSyslogRate(setFlowRate(discovered(), flow), syslog))
+// not save a Yes without one, so the tests that need that use savedAs. A save that is refused hands the
+// state back as it was, still at the sample's 12,000 and 3,000, and a test that expects those would pass
+// without the edit ever applying, so the volumes are checked to be the ones in force.
+const expecting = (flow: string, syslog: string): NetworkAgentState => {
+  const saved = applyLiveMonitor(setSyslogRate(setFlowRate(discovered(), flow), syslog))
+  expect(saved.discovery.snapshot).toMatchObject({ flowRate: flow, syslogRate: syslog })
+  return saved
+}
 
 // A demo that scanned only `range`, with discovery run to the end.
 const scanned = (range: string): NetworkAgentState =>

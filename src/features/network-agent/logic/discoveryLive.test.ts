@@ -24,11 +24,11 @@ import { advance } from './simulation'
 import { monitoredDevices } from './summary'
 import { idsOf, joined, liveOver, running, savedAs, settle } from './testStates'
 
-// Step 2 edited after monitoring has started (see "Live editing of step 2" in discovery.ts): what the
-// edit is (nothing to save, a change to save, or a range to discover), what saving it does, and the
-// scan of the added ranges. The tests that need a plan use the sample on three machines, every
-// collector running. The ones about a range that holds devices use a demo that scans only some of the
-// sample's ranges, because no device sits in 10.20.0.0/16 and 10.200.0.0/16.
+// Step 2 edited once the first discovery is done, whether monitoring has started or not (see "Live
+// editing of step 2" in discovery.ts): what the edit is (nothing to save, a change to save, or a range to
+// discover), what saving it does, and the scan of the added ranges. The tests that need a plan use the
+// sample on three machines, every collector running. The ones about a range that holds devices use a demo
+// that scans only some of the sample's ranges, because no device sits in 10.20.0.0/16 and 10.200.0.0/16.
 
 beforeEach(() => localStorage.clear())
 

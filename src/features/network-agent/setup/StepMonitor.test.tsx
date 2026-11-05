@@ -292,6 +292,9 @@ test('a Yes needs its number before Start discovery, and the footer says which o
 
 test('step 2 asks for volumes and shows no listener card, address or flow-type question', async () => {
   const user = userEvent.setup()
+  // Notes are off: the card of a note can use these words too (the volumes note names the flow types),
+  // and it is the step that must not show them.
+  setNotesOn(false)
   updateState(fillSampleMonitor)
   renderStep()
 

@@ -187,9 +187,9 @@ export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Read
 
 // Whether two snapshots scan the same network the same way: the same ranges, the same never-scan
 // list and the same credentials in the same order. The ranges and the never-scan list are compared as
-// the lines step 2 reads (sameLines), as live step 2 compares them: in another order, with a line typed
-// twice, or with blank lines or spaces, they are the same. The flow and syslog answers are left out,
-// because listeners take in what devices send and scan nothing.
+// the lines step 2 reads (sameLines), as step 2 compares them once the first discovery is done: in
+// another order, with a line typed twice, or with blank lines or spaces, they are the same. The flow
+// and syslog answers are left out, because listeners take in what devices send and scan nothing.
 function sameScan(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
