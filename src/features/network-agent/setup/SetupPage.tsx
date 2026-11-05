@@ -1,5 +1,7 @@
-import type { ComponentType } from 'react'
+import type { ComponentType, CSSProperties } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
@@ -33,7 +35,16 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   'go-live': StepGoLive,
 }
 
-// The page at /network-agent/setup/:step: the progress indicator, then the view for that step.
+// The title row: the heading, and the Notes switch at its right. Like the Overview's heading row it
+// wraps, so on a narrow window the switch goes under the heading and not off the page.
+const TITLE_ROW: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  margin: '0 0 4px',
+}
+
+// The page at /network-agent/setup/:step: the title row with the Notes switch, the progress indicator,
+// then the view for that step. The view is inside the notes layout, which puts the step's notes in a
+// rail beside it; the title and the indicator are above the layout and keep the whole width.
 // A saved step is repaired when it loads and every updater writes a real step, so the redirects
 // below always lead to a real step and can't loop. Once monitoring has started, the setup summary
 // links into these steps and no step leads back to it, so every step has a ghost "Back to setup
@@ -78,7 +89,10 @@ export function SetupPage() {
 
   return (
     <div>
-      <h1 style={{ margin: '0 0 4px' }}>Deploy the Network Agent</h1>
+      <div style={TITLE_ROW}>
+        <h1 style={{ margin: 0 }}>Deploy the Network Agent</h1>
+        <NotesSwitch />
+      </div>
       <p style={{ margin: '0 0 16px', color: 'var(--muted)' }}>
         {`Step ${index + 1} of ${SETUP_STEPS.length} · ${SETUP_STEPS[index].target}`}
       </p>
@@ -97,7 +111,9 @@ export function SetupPage() {
             <Link to={SETUP_SUMMARY_PATH} style={buttonLinkStyle('ghost')}>Back to setup summary</Link>
           </div>
         )}
-        <View onBack={onBack} onContinue={onContinue} />
+        <NotesLayout>
+          <View onBack={onBack} onContinue={onContinue} />
+        </NotesLayout>
       </div>
     </div>
   )
