@@ -67,6 +67,7 @@ Lanes, each a git worktree with its own SDD ledger under `.superpowers/sdd/<plan
 | `onboarding-r2-nav` | `network-agent-r2-nav` | 03 T1–T4 | main; 03 T5–T6 then run in main after 01 and 02 |
 | `onboarding-r2-steps23` | `network-agent-r2-steps23` | 04 T1, T3 (logic and data) | main; 04 T2, T4–T6 after 02 and 03 |
 | `onboarding-r2-disc` | `network-agent-r2-disc` | 08b T1 (runs after go live, logic) | main; 08b T2 after 08a, T3 after 05 |
+| `onboarding-r2-orch` | `network-agent-r2-orch` (from c12a68c = 04 T1) | 07a T1–T6 | main, after 04 |
 Notes T3 was split into 3a/3b/3c after an API timeout (ledger ruling). Plans written ahead and not
 yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/06b and 08c keeps
 only the summary and Integrations. Next lane to open: 07a (orchestration) in a worktree branched
