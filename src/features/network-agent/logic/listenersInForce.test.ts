@@ -4,14 +4,14 @@ import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, listenersInForce, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { listenerRows, machineRows } from './fleet'
-import { capacityAlerts, problems } from './fleetAlerts'
+import { capacityAlerts } from './fleetAlerts'
 import { placement } from './machines'
 import { fillSampleMonitor, setExtraFlowListener, setFlow, setSyslog } from './monitor'
 import { planHeader } from './planText'
 import { listenerNote } from './recovery'
 import { startSetup } from './setup'
 import { agentIntegration, listenersDown } from './summary'
-import { running, settle, upgrading } from './testStates'
+import { running, settle } from './testStates'
 
 // Outside step 2, everything reads the listener answers in force: step 2's own while the setup is a
 // draft, and the saved ones (the snapshot's) once it is live, because a toggle of step 2 that is not
@@ -160,24 +160,6 @@ test('the row and the listener note go by the listeners saved, not by an unsaved
   })
   expect(listenerNote(saved)).toBeNull()
   expect(listenersDown(saved)).toEqual([])
-})
-
-// The words of the Overview's problems.
-const texts = (s: NetworkAgentState): string[] => problems(s).map(({ text }) => text)
-
-test('the problems about the listeners name the ones in force, not an unsaved edit', () => {
-  const upgrade = upgrading(running(), 'nyc-netagent-01')
-  expect(texts(upgrade)).toContain('Flow and syslog pause while nyc-netagent-01 upgrades.')
-  const edited = setFlow(upgrade, false)
-  expect(texts(edited)).toEqual(texts(upgrade))
-  expect(texts(applyLiveMonitor(edited))).toContain('Syslog pauses while nyc-netagent-01 upgrades.')
-
-  const down = failMachine(running(), 'nyc-netagent-01')
-  expect(texts(down)).toContain('Flow and syslog stop while nyc-netagent-01 is offline.')
-  expect(texts(setSyslog(down, false))).toEqual(texts(down))
-  expect(texts(applyLiveMonitor(setSyslog(down, false)))).toContain(
-    'Flow stops while nyc-netagent-01 is offline.',
-  )
 })
 
 // Two machines hold 8 of the 12 collectors beside the listeners. The second is at 94%, and polling

@@ -137,10 +137,8 @@ test('not covered: the machine reads Offline and the rest of its collectors wait
 
   expect(machinesOf(s, 4, 8)).toEqual([THREE, null, null, null, null])
   expect(machineRows(s).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
-  expect(problems(s)).toContainEqual({
-    kind: 'agent', label: 'Agent or machine issue',
-    text: 'nyc-netagent-02 is offline; 4 collectors are waiting.',
-  })
+  // The recovery banner tells of the failure; the problems have no line for it.
+  expect(problems(s)).toEqual([])
   expect(needsAttention(s)).toBe(true)
   expect(listenerNote(s)).toBeNull()
 })
@@ -222,10 +220,10 @@ test('twice: nothing runs on either machine, and neither failure is covered', ()
   expect(needsAttention(s)).toBe(true)
 })
 
-// One rule says whether a failed machine's collectors found room (uncoveredFailures, machines.ts).
-// The row and the problems both ask it, so they can't disagree about a failure: the problems have a
-// line for each uncovered failure and no other, and the row needs attention while there is one.
-test('the row and the problems agree on which failures are uncovered', () => {
+// One rule says whether a failed machine's collectors found room (uncoveredFailures, machines.ts),
+// and the row needs attention while there is an uncovered failure. The problems have no line for a
+// failure, covered or not: the recovery banner tells of it.
+test('the row needs attention while a failure is uncovered; the problems never mention one', () => {
   const states = [
     failMachine(running(), TWO),
     failMachine(running(4), TWO),
@@ -233,13 +231,10 @@ test('the row and the problems agree on which failures are uncovered', () => {
     failMachine(failMachine(running(4), ONE), TWO),
     failMachine(failMachine(running(5), 'nyc-netagent-05'), 'nyc-netagent-04'),
   ]
-  const joinOrder = (s: NetworkAgentState) => s.machines.map(({ name }) => name)
 
   for (const s of states) {
-    const uncovered = uncoveredFailures(s)
-    const lines = problems(s).flatMap(({ text }) => text.match(/^(\S+) is offline; /)?.[1] ?? [])
-    expect(lines).toEqual(joinOrder(s).filter((name) => uncovered.includes(name)))
-    expect(needsAttention(s)).toBe(uncovered.length > 0)
+    expect(problems(s)).toEqual([])
+    expect(needsAttention(s)).toBe(uncoveredFailures(s).length > 0)
   }
   expect(states.map((s) => uncoveredFailures(s).length)).toEqual([1, 0, 2, 1, 0])
 })

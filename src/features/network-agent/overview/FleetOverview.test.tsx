@@ -14,7 +14,7 @@ import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running, savedAs, settle, withoutRules } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
-import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
+import { UPGRADE_TICKS, offerUpgrade, upgradeMachine } from '../logic/upgrade'
 import { FleetOverview } from './FleetOverview'
 
 beforeEach(() => localStorage.clear())
@@ -318,36 +318,41 @@ test('the sections come in order: machines, collectors, listeners, the schedule,
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
+// With no failover machine, a machine that upgrades pauses its work, which is a problem. The banner
+// is in its rolling words while the machine upgrades.
 test('a problem is an alert: above the upgrade banner, the reminder and the tables', () => {
-  updateState(() => leftForLater(offerUpgrade(running())))
+  updateState(() => upgradeMachine(leftForLater(offerUpgrade(running())), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
   const chip = screen.getByText(problem.label)
   expect(within(chip.parentElement as HTMLElement).getByText(problem.text)).toBeInTheDocument()
-  expect(follows(chip, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(chip, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(chip, screen.getByText(REMINDER))).toBe(true)
   expect(follows(chip, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
-test('with one machine, the alert and the collectors table both say that collectors wait', () => {
+// The collectors table still says that collectors wait. The problems no longer do: a machine runs
+// one container, not collectors, and a role that is short of machines is for the capacity alert.
+test('with one machine, the collectors table says that collectors wait and no alert does', () => {
   updateState(() => running(1))
   renderOverview()
 
-  expect(screen.getByText('Agent or machine issue')).toBeInTheDocument()
-  expect(screen.getByText('9 collectors are waiting for a machine.')).toBeInTheDocument()
   expect(within(collectorsTable()).getAllByText('Waiting for machine')).toHaveLength(9)
+  expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
 })
 
 // The presenter's three machines with every kind of alert at once: the second machine at 94% planned
 // load, the new version on offer, the 14 devices of a scheduled discovery waiting and step 4 left for
-// later. The first discovery's timed-out devices are a problem as well.
+// later.
 const everyAlert = () => leftForLater(triggerScheduledDiscovery(offerUpgrade(running())))
 
 const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 
+// The problem comes with the upgrade of the second machine, which pauses its work: the banner is in
+// its rolling words, and the machine is still at 94% planned load.
 test('a machine at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
-  updateState(everyAlert)
+  updateState(() => upgradeMachine(everyAlert(), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
@@ -356,7 +361,7 @@ test('a machine at its limit is an alert: below the problem, above the upgrade b
   const effect = screen.getByText(capacity.effect)
   expect(follows(screen.getByText(problem.label), text)).toBe(true)
   expect(follows(text, effect)).toBe(true)
-  expect(follows(effect, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(effect, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(effect, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
@@ -434,9 +439,9 @@ test('offline: the row reads Offline, and Replace machine opens the box with the
   expect(machineRowsShown().map(([name, status]) => `${name}: ${status}`)).toEqual([
     'nyc-netagent-01: Online', 'nyc-netagent-02: Offline', 'nyc-netagent-03: Online',
   ])
-  // There is no failover machine, so the banner says the work waits, and the problems say how many
-  // collectors wait.
-  expect(screen.getByText('nyc-netagent-02 is offline; 4 collectors are waiting.')).toBeInTheDocument()
+  // There is no failover machine, so the banner says the work waits. The problems have no line for
+  // a machine that stopped responding.
+  expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(WAITS)
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
 
@@ -491,9 +496,12 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
 const rulelessFleet = (machines: number) =>
   settle(joined(savedAs(withoutRules(liveOver()), {}), machines))
 
+// The third machine is upgrading when the second fails, and with no failover machine its work
+// pauses, which is the problem on the page; the banner is in its rolling words.
 test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
   updateState(() => advance(failMachine(
-    setReviewDeferred(offerUpgrade(rulelessFleet(5)), true), 'nyc-netagent-02',
+    upgradeMachine(setReviewDeferred(offerUpgrade(rulelessFleet(5)), true), 'nyc-netagent-03'),
+    'nyc-netagent-02',
   )))
   renderOverview()
 
@@ -505,7 +513,7 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
   expect(banner).toHaveTextContent(WAITS)
   expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
   expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
-  expect(follows(banner, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(banner, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(banner, screen.getByText(REMINDER))).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
