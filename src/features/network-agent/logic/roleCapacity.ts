@@ -52,9 +52,14 @@ function takesOne(s: NetworkAgentState, role: WorkRole): number {
 }
 
 // What polling every device half as often would do about SNMP polling: the machines the plan would
-// then need, as its what-if works them out (6 for the 12 of the sample).
+// then need, as its what-if works them out (6 for the 12 of the sample). When that is as many as it
+// needs now it says "still", as round 1's capacity alerts did: devices on Ping only gain nothing
+// from polling less often.
 function pollLessText(s: NetworkAgentState): string {
-  return `would need ${countOf(collectorPlan(s).whatIf.collectors, 'machine')}`
+  const needed = collectorPlan(s).whatIf.collectors
+  const machines = countOf(needed, 'machine')
+  if (needed === roleNeeds(s).snmp) return `Polling every 2 min would still need ${machines}`
+  return `would need ${machines}`
 }
 
 // The alert of a role with its ways out: every role can have a machine added, and only SNMP polling

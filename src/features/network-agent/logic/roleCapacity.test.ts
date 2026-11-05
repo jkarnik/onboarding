@@ -1,14 +1,15 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
-import { devicesInRange, setPolling } from './devices'
-import { applyLiveMonitor } from './discovery'
+import { devicesInRange, setMonitorMode, setPolling } from './devices'
+import { applyLiveMonitor, foundDevices } from './discovery'
 import { addEveryMachine, joinMachine } from './joining'
-import { setSyslogRate } from './monitor'
+import { setSyslog, setSyslogRate } from './monitor'
+import { collectorPlan } from './plan'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf } from './roles'
 import { roleNeeds } from './sizing'
-import { discovered, settle, startedFleet } from './testStates'
+import { discovered, idsOf, settle, startedFleet } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
 // presenter's sample with its whole plan joined and started: 23 machines, with 9,870 devices over
@@ -101,6 +102,28 @@ test("SNMP's capacity follows the polling settings", () => {
   }])
 })
 
+test('polling less often says when it would save nothing', () => {
+  // Monitoring started on the first machine alone, where the plan asks for 12 SNMP machines:
+  // polling every 2 min would need 6, and the wording says that.
+  const first = startedWith(1)
+  const snmpAlert = (s: NetworkAgentState) =>
+    roleCapacityAlerts(s).find(({ role }) => role === 'snmp')
+  expect(snmpAlert(first)?.pollLessText).toBe('would need 6 machines')
+
+  // A device on Ping only loads the same whatever its interval, so with every device on it the
+  // 9,870 devices need 2 SNMP machines either way. The one machine is at 96% of the 10,300 it
+  // takes, and polling every 2 min would still need 2.
+  const ping = setMonitorMode(first, idsOf(foundDevices(first)), 'ping')
+  expect(collectorPlan(ping).whatIf.collectors).toBe(roleNeeds(ping).snmp)
+  expect(snmpAlert(ping)).toEqual({
+    role: 'snmp',
+    text: 'SNMP polling is at 96% of what its 1 machine takes',
+    percent: 96,
+    actions: ['add-machine', 'poll-less'],
+    pollLessText: 'Polling every 2 min would still need 2 machines',
+  })
+})
+
 test('raising twice changes nothing', () => {
   // Raising sets the flag and nothing else, and a second press comes back with the same state.
   const fleet = startedFleet()
@@ -152,6 +175,15 @@ test('a role with one machine, or none, says so', () => {
     },
     { role: 'syslog', text: 'Syslog has no machines yet', percent: 100, actions: ['add-machine'] },
   ])
+})
+
+test('a role that is off and holds no machine never alerts', () => {
+  // The customer turns syslog off once monitoring runs, and the two syslog machines are given up as
+  // failover machines. Syslog needs none and holds none, so it has no use and nothing to say.
+  const off = settle(applyLiveMonitor(setSyslog(startedFleet(), false)))
+  expect(roleNeeds(off).syslog).toBe(0)
+  expect(off.fleet.roles.syslog).toEqual([])
+  expect(roleCapacityAlerts(off)).toEqual([])
 })
 
 test('machines that stopped responding raise no alert', () => {
