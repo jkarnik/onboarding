@@ -1,20 +1,21 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, Ref } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { failureBanner, listenerNote, restoredText } from '../logic/recovery'
+import { failureBanners } from '../logic/failover'
+import { listenerNote, restoredText } from '../logic/recovery'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
 
 // What the Overview says about a machine that stopped responding and the machine that takes its place
 // (step 8), at the top of the alerts. From top to bottom, each only while it has something to say:
-// the banner for a failure whose collectors found room on the other machines ("nyc-netagent-02
-// stopped responding. Its 4 collectors moved to nyc-netagent-01 and nyc-netagent-03."); the note about
-// the address the devices send to, when the machine that holds the listeners is the one that is down;
-// the box for a replacement that has been asked for; and, once the new machine has joined, where it
-// was restored from. A machine whose collectors found no room is not told here: its row in the
-// Machines table reads Offline, with "Replace machine", and the problems list the collectors that
-// wait. The panel keeps nothing of its own and works nothing out. Every sentence comes from the saved
-// demo through the logic, so the panel follows the failure, the wait for the new machine and its join.
+// the banner of the oldest failure, which says who took over the machine's work or that the work
+// waits ("nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710
+// devices), …", failureBanners in failover.ts); the note about the address the devices send to, when
+// the machine that holds the listeners is the one that is down; the box for a replacement that has
+// been asked for; and, once the new machine has joined, where it was restored from. The failed
+// machine's row in the Machines table reads Offline, with "Replace machine". The panel keeps nothing
+// of its own and works nothing out. Every sentence comes from the saved demo through the logic, so
+// the panel follows the failure, the wait for the new machine and its join.
 //
 // "Replace machine" is a button in the Machines table that goes when it is pressed, and the box it opens
 // is up here, above that table, so the panel moves the focus itself and a keyboard user keeps their
@@ -72,7 +73,7 @@ function ReplacementBox({ name, token, leadIn }: {
 // whose machines all respond, and that has not just replaced one, has no row, so no room is taken.
 export function RecoveryPanel() {
   const state = useNetworkAgent()
-  const banner = failureBanner(state)
+  const banner = failureBanners(state)[0] ?? null
   const note = listenerNote(state)
   const restored = restoredText(state)
   const { replacing } = state.recovery

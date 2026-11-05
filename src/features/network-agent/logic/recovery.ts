@@ -1,21 +1,20 @@
 import { JOIN_TOKEN, LISTENER_IP } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { takeWaitingWork } from './failover'
 import { setupHistory } from './history'
-import { isMachineFailed, movedFrom, uncoveredFailures, upgradeOnJoin } from './machines'
+import { isMachineFailed, upgradeOnJoin } from './machines'
 import { listOf } from './planText'
 import { listenersDown } from './summary'
-import { countOf } from './targets'
 
 // Recovering from a machine that stops responding (step 8): the customer replaces it, and the new
-// machine takes over its collectors from the setup saved in their New Relic account. Only what the
-// customer did and how far it has come is saved (NetworkAgentState.recovery in types.ts); the rest is
-// worked out from that: which machine shows Offline, where its collectors went (the placement in
-// machines.ts, which treats a failed machine as one that can't run collectors) and what the screen
-// says about it. This file holds a machine failing and the sentences about it, the replacement that
-// takes its place and what the screen says once it has joined, the constants of the replacement, the
-// token that the install command for another machine carries (joinToken) and the Support switch. It
-// must not import the store or the normalizers: the normalizer of the
-// recovery state imports REPLACE_WAIT_TICKS and REPLACEMENT_TOKEN from here.
+// machine takes its place from the setup saved in their New Relic account. Only what the customer did
+// and how far it has come is saved (NetworkAgentState.recovery in types.ts); the rest is worked out
+// from that. A machine failing, the failover machine taking over its work and the banners about it
+// are in failover.ts. This file holds the replacement that takes a failed machine's place and what
+// the screen says once it has joined, the constants of the replacement, the token that the install
+// command for another machine carries (joinToken) and the Support switch. It must not import the
+// store or the normalizers: the normalizer of the recovery state imports REPLACE_WAIT_TICKS and
+// REPLACEMENT_TOKEN from here.
 
 // How many ticks the new machine takes to join once the customer has asked to replace a failed one.
 // A replacement is waiting for this many ticks and then joins, so the ticks of one that is waiting go
@@ -38,42 +37,6 @@ export const REPLACEMENT_TOKEN = 'nrjt-acme-2b6d90e4c1f7'
 export function joinToken(s: NetworkAgentState): string {
   const { replacing, replaced } = s.recovery
   return replacing !== null || replaced.length > 0 ? REPLACEMENT_TOKEN : JOIN_TOKEN
-}
-
-// The Demo's "Fail a machine": a machine stops responding. It works once monitoring has started, on
-// a machine that is connected and has not failed already, and its name goes to the end of `failed`,
-// which is the order the machines failed in. From then on the machine can't run collectors
-// (isMachineAvailable in machines.ts), its collectors move to the machines that have room, and its
-// row reads Offline. The last replacement that joined (the version it was restored from, and the
-// machine it replaced) is forgotten, because the message about it lasts until the next failure. The
-// list of the machines replaced stays, since the history keeps a version for each. The replacement
-// that is on its way, the other machines and the Support switch are not touched. For any other name,
-// or before the start, the same state comes back, so the store skips the save.
-export function failMachine(s: NetworkAgentState, name: string): NetworkAgentState {
-  const machine = s.machines.find((m) => m.name === name)
-  if (!s.golive.started || machine?.status !== 'connected' || isMachineFailed(s, name)) return s
-  return { ...s, recovery: { ...s.recovery, failed: [...s.recovery.failed, name], restored: null } }
-}
-
-// The banner for a machine that stopped responding while the others had room for all of its
-// collectors: "nyc-netagent-02 stopped responding. Its 3 collectors moved to nyc-netagent-03 and
-// nyc-netagent-04." The count and the names come from where the collectors run now: how many were
-// the machine's, and the machines they went to, in the order those joined. It is for the newest
-// failure whose collectors all found room (one that is not among the uncoveredFailures of
-// machines.ts), which is not always the newest failure. A machine that had no collector to move has
-// nothing to say. With no such failure, or before monitoring has started, there is no banner: when
-// a collector waits for lack of room the machine shows Offline and the Overview lists the problem
-// instead.
-export function failureBanner(s: NetworkAgentState): string | null {
-  if (!s.golive.started) return null
-  const uncovered = uncoveredFailures(s)
-  for (const name of [...s.recovery.failed].reverse()) {
-    const went = movedFrom(s, name)
-    if (went.length === 0 || uncovered.includes(name)) continue
-    const to = s.machines.map((machine) => machine.name).filter((machine) => went.includes(machine))
-    return `${name} stopped responding. Its ${countOf(went.length, 'collector')} moved to ${listOf(to)}.`
-  }
-  return null
 }
 
 // What the customer is told when the machine that holds the listeners has stopped responding:
@@ -122,6 +85,10 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 // version of the history of the state as it is before the join. The version for the replacement
 // itself, "Replaced nyc-netagent-02", is saved after it, by the store, so no later version moves the
 // one cited.
+// On the roles it comes back where the failed machine was. After a takeover that is the failover list,
+// so it is the new failover machine, and the record of the takeover goes. Without one it is the
+// machine's own slot, whose work waited for it. A failover machine that comes back free takes any work
+// still waiting at once (takeWaitingWork, failover.ts).
 // A replacement for a name that no machine has joined under, which only a save edited by hand has, has
 // nobody to take the place of: it ends and nothing else changes. With no replacement waiting the same
 // state comes back.
@@ -130,7 +97,7 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
   if (replacing === null) return s
   const at = s.machines.findIndex((machine) => machine.name === replacing.name)
   if (at === -1) return { ...s, recovery: { ...s.recovery, replacing: null } }
-  return {
+  return takeWaitingWork({
     ...s,
     machines: s.machines.map((machine, i) =>
       i === at ? { ...machine, status: 'connected' as const } : machine,
@@ -142,8 +109,9 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
       replacing: null,
       restored: { version: setupHistory(s).length, machine: replacing.name },
       replaced: [...s.recovery.replaced, replacing.name],
+      takeovers: s.recovery.takeovers.filter(({ failed }) => failed !== replacing.name),
     },
-  }
+  })
 }
 
 // One tick of the replacement that is waiting: one more tick of its wait, and at REPLACE_WAIT_TICKS the

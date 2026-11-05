@@ -5,10 +5,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationTyp
 import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
 import { setSyslog, setTargetsText } from '../logic/monitor'
-import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
-} from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, readyToStart, running, settle } from '../logic/testStates'
@@ -209,11 +208,11 @@ test('Replace machine asks for a new machine, as the Machines table does, and th
   expect(screen.getByText(/^Restored from your saved setup \(version \d+, saved .+\)\./)).toHaveFocus()
 })
 
-test('the failure of a machine whose collectors found room is told at the top, above the sections', () => {
+test('the failure of a machine is told at the top, above the sections', () => {
   updateState(() => advance(failMachine(running(4), TWO)))
   renderPage()
 
-  const banner = screen.getByText(/^nyc-netagent-02 stopped responding\. Its 3 collectors moved to /)
+  const banner = screen.getByText(/^nyc-netagent-02 stopped responding\. Its SNMP polling .* waits /)
   expect(follows(screen.getByRole('heading', { level: 1 }), banner)).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })

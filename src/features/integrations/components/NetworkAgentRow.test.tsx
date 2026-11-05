@@ -5,9 +5,10 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { getState, initialState, updateState, useNetworkAgent } from '../../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discovery'
+import { failMachine } from '../../network-agent/logic/failover'
 import { connectAgentNow } from '../../network-agent/logic/install'
 import { fillSampleMonitor } from '../../network-agent/logic/monitor'
-import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from '../../network-agent/logic/recovery'
+import { REPLACE_WAIT_TICKS, startReplacement } from '../../network-agent/logic/recovery'
 import {
   SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, startSetup,
 } from '../../network-agent/logic/setup'

@@ -5,11 +5,12 @@ import type { Machine, NetworkAgentState } from '../types'
 import { setMonitorMode } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule } from './exclusions'
+import { failMachine } from './failover'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { uncoveredFailures } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
-import { REPLACEMENT_TOKEN, failMachine, joinReplacement, startReplacement } from './recovery'
+import { REPLACEMENT_TOKEN, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
 import {
   agentIntegration, listenerNames, listenersDown, listenersPart, needsAttention,

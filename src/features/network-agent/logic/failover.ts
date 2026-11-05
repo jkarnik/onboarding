@@ -1,0 +1,165 @@
+import type { MachineRole, NetworkAgentState } from '../types'
+import { machineShare } from './containers'
+import { setupHistory } from './history'
+import { isMachineFailed } from './machines'
+import { roleOf } from './roles'
+import { addresses } from './routing'
+
+// A machine that stops responding (step 8), on the roles. While a failover machine is free it takes
+// over at once: in the roles it takes the failed machine's role and slot, and with the slot go the
+// container, the share of the work and any address the slot holds, so no device is pointed anywhere
+// new. The failed machine waits, offline, in the failover list. Without a free failover machine the
+// failed machine keeps its slot and its work waits, for its replacement (recovery.ts), which takes the
+// slot back when it joins, or for a failover machine that comes back free. Settling the roles
+// (settleRoles) never gives an offline machine a slot it did not hold, nor fills a gap with one, and
+// takes one out of its slot only when the plan drops that slot, and then nothing of it waits. What
+// is saved is the machine's status, the roles and the takeovers (RecoveryState in types.ts), and the
+// banners are worked out from them. It must not import the store or the normalizers: recovery.ts
+// imports it, and the normalizer of the recovery state imports recovery.ts. Every function here is
+// pure.
+
+// The roles whose machines do work, which a failover machine can take over.
+type WorkRole = Exclude<MachineRole, 'failover'>
+const isWorkRole = (role: MachineRole): role is WorkRole => role !== 'failover'
+
+// Whether a machine has joined and is connected, which is when it can do work.
+function isConnected(s: NetworkAgentState, name: string): boolean {
+  return s.machines.some((machine) => machine.name === name && machine.status === 'connected')
+}
+
+// Whether the Demo's "Fail a machine" can fail a machine now: monitoring has started, and the
+// machine has joined, is connected and has not failed already.
+export function canFailMachine(s: NetworkAgentState, name: string): boolean {
+  return s.golive.started && isConnected(s, name) && !isMachineFailed(s, name)
+}
+
+// The failover machine that takes over next: the first in the failover list that is connected and
+// has not failed, or null when none is free. A failed machine waits in the list offline, so it is
+// passed over.
+function freeFailover(s: NetworkAgentState): string | null {
+  const free = s.fleet.roles.failover.find((name) => isConnected(s, name) && !isMachineFailed(s, name))
+  return free ?? null
+}
+
+// The failed machines whose work waits, oldest first: the ones that still hold a slot of SNMP
+// polling, flow or syslog. One that holds no slot, the failover machine itself or one whose slot the
+// plan dropped, has no work waiting.
+function waitingWork(s: NetworkAgentState): string[] {
+  return s.recovery.failed.filter((name) => {
+    const held = roleOf(s, name)
+    return held !== null && isWorkRole(held.role)
+  })
+}
+
+// A failover machine takes over the work of a failed machine: it takes the failed machine's role and
+// slot, and the failed machine goes to the end of the failover list, after the failover machines that
+// are connected, to wait offline for its replacement. The takeover is recorded, in place of any the
+// failed machine had. The container is keyed by the slot, so the failover machine's starts as the
+// slot's (containers.ts), and the first slot of flow or syslog holds its kind's address
+// (addressHolder).
+function takeOver(s: NetworkAgentState, failed: string, by: string): NetworkAgentState {
+  const held = roleOf(s, failed)
+  if (held === null || !isWorkRole(held.role)) return s
+  const { role, slot } = held
+  const roles = { ...s.fleet.roles }
+  roles[role] = roles[role].map((name, i) => (i === slot ? by : name))
+  roles.failover = [...roles.failover.filter((name) => name !== by), failed]
+  const takeovers = [
+    ...s.recovery.takeovers.filter((takeover) => takeover.failed !== failed),
+    { failed, by, role, slot },
+  ]
+  return { ...s, fleet: { ...s.fleet, roles }, recovery: { ...s.recovery, takeovers } }
+}
+
+// Whenever a failover machine is free while a failed machine's work waits, after a failure or a
+// replacement, it takes the oldest waiting work at once, and the next free one the next oldest, until
+// one or the other runs out. With nothing to take over the same state comes back.
+export function takeWaitingWork(s: NetworkAgentState): NetworkAgentState {
+  let now = s
+  for (const failed of waitingWork(s)) {
+    const by = freeFailover(now)
+    if (by === null) break
+    now = takeOver(now, failed, by)
+  }
+  return now
+}
+
+// The Demo's "Fail a machine": a machine stops responding. It works once monitoring has started, on a
+// machine that is connected and has not failed already (canFailMachine). The machine goes offline,
+// its name goes to the end of `failed`, which is the order the machines failed in, and a free
+// failover machine takes over the oldest work that waits (takeWaitingWork): the machine's own, unless
+// older work was waiting. Without one the machine keeps its slot and its work waits. The last
+// replacement that joined is forgotten (`restored`), because the line about it lasts until the next
+// failure. Credentials, the saved setup and its history, the Support switch and a replacement on its
+// way are not touched. For any other name, or before the start, the same state comes back, so the
+// store skips the save.
+export function failMachine(s: NetworkAgentState, name: string): NetworkAgentState {
+  if (!canFailMachine(s, name)) return s
+  const machines = s.machines.map((machine) =>
+    machine.name === name ? { ...machine, status: 'offline' as const } : machine,
+  )
+  const recovery = { ...s.recovery, failed: [...s.recovery.failed, name], restored: null }
+  return takeWaitingWork({ ...s, machines, recovery })
+}
+
+// What the work of each role is called in a banner.
+const WORK_WORDS: Record<WorkRole, string> = {
+  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
+}
+
+// The work of a slot, with its share in the words of the machine cards: "SNMP polling (710
+// devices)". The share is the slot's, so it is read from the machine that holds the slot now
+// (machineShare), and a slot that no machine holds is named without one.
+function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
+  const holder = s.fleet.roles[role][slot]
+  const share = holder === undefined ? null : machineShare(s, holder)
+  return share === null ? WORK_WORDS[role] : `${WORK_WORDS[role]} (${share.text})`
+}
+
+// " and the flow address 10.20.0.21" for the slot that holds the address of flow or syslog, the first
+// of its kind while the kind is on, and nothing for any other. The banner gives the address without
+// its port.
+function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string {
+  if (role === 'snmp' || slot !== 0) return ''
+  const held = addresses(s)[role]
+  return held === null ? '' : ` and the ${role} address ${held.address.split(' ')[0]}`
+}
+
+// ", restored from your saved setup (version 26, saved 2 days ago)": the latest saved version and
+// when it was saved, as the history gives them, which are the figures of the line a replacement shows
+// (restoredText, recovery.ts). A history with no version has none to cite.
+function restoredFrom(s: NetworkAgentState): string {
+  const versions = setupHistory(s)
+  if (versions.length === 0) return ''
+  const { version, when } = versions[versions.length - 1]
+  return `, restored from your saved setup (version ${version}, saved ${when})`
+}
+
+// The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
+// responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
+// setup (version 26, saved 2 days ago). No re-discovery needed.", with " and the flow address
+// 10.20.0.21" after the share when the slot holds an address. Waiting in its slot: "nyc-netagent-01
+// stopped responding. Its SNMP polling (710 devices) waits for a replacement." A failed machine that
+// holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
+// waiting: "nyc-netagent-23 stopped responding. It had no work to move."
+function failureBanner(s: NetworkAgentState, name: string): string {
+  const takeover = s.recovery.takeovers.find(({ failed }) => failed === name)
+  if (takeover !== undefined && isWorkRole(takeover.role)) {
+    const { by, role, slot } = takeover
+    const work = `${workText(s, role, slot)}${addressText(s, role, slot)}${restoredFrom(s)}`
+    return `${name} stopped responding. ${by} took over its ${work}. No re-discovery needed.`
+  }
+  const held = roleOf(s, name)
+  if (held === null || !isWorkRole(held.role)) {
+    return `${name} stopped responding. It had no work to move.`
+  }
+  const work = workText(s, held.role, held.slot)
+  return `${name} stopped responding. Its ${work} waits for a replacement.`
+}
+
+// The banners about the machines that have stopped responding, one for each failed machine, oldest
+// first. Each is for a machine that Replace machine can replace (startReplacement, recovery.ts).
+// Before monitoring has started there is none.
+export function failureBanners(s: NetworkAgentState): string[] {
+  return s.golive.started ? s.recovery.failed.map((name) => failureBanner(s, name)) : []
+}

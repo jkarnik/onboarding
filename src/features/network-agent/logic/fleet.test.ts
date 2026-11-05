@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { failMachine } from './failover'
 import { collectorRows, listenerRows, machineRows, pausesListeners } from './fleet'
-import { failMachine, joinReplacement, startReplacement } from './recovery'
+import { joinReplacement, startReplacement } from './recovery'
 import { joined, liveOver, running, settle, upgrading } from './testStates'
 import { machineUpgradeStatus, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 

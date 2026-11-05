@@ -289,12 +289,18 @@ export interface UpgradeState {
 // because the message about it lasts until then. `replaced` holds the machines replaced so far, oldest
 // first, a name for each time its machine was replaced, so a machine replaced twice is listed twice.
 // A name that is not a joined machine is not removed from the save, and the logic ignores it.
+// `takeovers` holds, oldest first, each failed machine whose work a failover machine took over: the
+// machine that `failed`, the failover machine that took the work (`by`), and the `role` and `slot` it
+// took, which are the failed machine's (logic/failover.ts). A failed machine is in it once, and its
+// entry goes when its replacement joins. A failed machine without one keeps its own role and slot
+// while it is down, and the work of that slot waits.
 export interface RecoveryState {
   failed: string[]
   replacing: { name: string; token: string; ticks: number } | null
   shareWithSupport: boolean
   restored: { version: number; machine: string } | null
   replaced: string[]
+  takeovers: ReadonlyArray<{ failed: string; by: string; role: MachineRole; slot: number }>
 }
 
 // One version of the saved setup, as the history keeps it. `step` is the step of the journey that

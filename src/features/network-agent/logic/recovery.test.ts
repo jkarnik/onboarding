@@ -3,6 +3,7 @@ import { initialState } from '../data/networkAgentStore'
 import { JOIN_TOKEN } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
+import { failMachine, failureBanners } from './failover'
 import { machineRows } from './fleet'
 import { problems } from './fleetAlerts'
 import { STARTING_TICKS, collectorStatuses } from './golive'
@@ -12,12 +13,12 @@ import {
 } from './machines'
 import { resetProfile } from './profiles'
 import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, failMachine, failureBanner,
-  joinReplacement, joinToken, listenerNote, restoredText, setShareWithSupport, startReplacement,
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, joinReplacement, joinToken, listenerNote,
+  restoredText, setShareWithSupport, startReplacement,
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
-import { fullJourney, joined, liveOver, recorded, running, settle } from './testStates'
+import { fullJourney, recorded, running, settle } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
@@ -61,13 +62,14 @@ const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
 const noteFor = (what: string): string =>
   `Your devices send ${what} to 10.20.0.15. Give the new machine this IP or point your DNS name at it.`
 
-test('a connected machine fails once monitoring has started, and only the recovery part changes', () => {
+// Three machines poll SNMP and none is a failover machine, so no work moves to another (failover.ts).
+test('a machine that fails once monitoring has started goes offline, and the recovery part says so', () => {
   const s = running()
   const failed = failMachine(s, TWO)
 
   expect(failed.recovery.failed).toEqual([TWO])
-  expect({ ...failed, recovery: s.recovery }).toEqual(s)
-  expect(failed.machines).toBe(s.machines)
+  expect(failed.machines.map(({ status }) => status)).toEqual(['connected', 'offline', 'connected'])
+  expect({ ...failed, recovery: s.recovery, machines: s.machines }).toEqual(s)
   expect(s.recovery.failed).toEqual([])
 })
 
@@ -96,7 +98,7 @@ test('a failure ends the message about the last replacement, and keeps the rest'
   const s = running()
   const recovery = {
     failed: [], restored: { version: 7, machine: TWO }, shareWithSupport: true,
-    replacing: { name: TWO, token: REPLACEMENT_TOKEN, ticks: 3 }, replaced: [],
+    replacing: { name: TWO, token: REPLACEMENT_TOKEN, ticks: 3 }, replaced: [], takeovers: [],
   }
 
   expect(failMachine({ ...s, recovery }, THREE).recovery).toEqual({
@@ -106,14 +108,11 @@ test('a failure ends the message about the last replacement, and keeps the rest'
 
 // Covered: four machines share the collectors 3 / 3 / 3 / 3, and the third and the fourth hold five
 // each. When the second stops responding its three collectors find room, and data goes on.
-test('covered: the collectors of the failed machine move, and the banner says where', () => {
+test('covered: the collectors of the failed machine move', () => {
   const s = failMachine(running(4), TWO)
 
   expect(machinesOf(s, 4, 6)).toEqual([THREE, THREE, FOUR])
   expect(Object.values(placement(s).machineOf)).not.toContain(null)
-  expect(failureBanner(s)).toBe(
-    'nyc-netagent-02 stopped responding. Its 3 collectors moved to nyc-netagent-03 and nyc-netagent-04.',
-  )
   expect(needsAttention(s)).toBe(false)
   expect(listenerNote(s)).toBeNull()
 })
@@ -133,11 +132,10 @@ test('covered: the moved collectors start again, and the others run on', () => {
 
 // Not covered: three machines share them 3 / 5 / 4. When the second stops responding the first is
 // full and the third has room for one of its five.
-test('not covered: no banner, the machine reads Offline and the rest of its collectors wait', () => {
+test('not covered: the machine reads Offline and the rest of its collectors wait', () => {
   const s = failMachine(running(), TWO)
 
   expect(machinesOf(s, 4, 8)).toEqual([THREE, null, null, null, null])
-  expect(failureBanner(s)).toBeNull()
   expect(machineRows(s).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
   expect(problems(s)).toContainEqual({
     kind: 'agent', label: 'Agent or machine issue',
@@ -150,12 +148,10 @@ test('not covered: no banner, the machine reads Offline and the rest of its coll
 // A fourth machine that joins after the failure has room for what was waiting.
 test('adding a machine after a failure can cover it', () => {
   const s = failMachine(running(), TWO)
-  expect(failureBanner(s)).toBeNull()
+  expect(uncoveredFailures(s)).toEqual([TWO])
 
   const added = addMachine(s)
-  expect(failureBanner(added)).toBe(
-    'nyc-netagent-02 stopped responding. Its 3 collectors moved to nyc-netagent-03 and nyc-netagent-04.',
-  )
+  expect(uncoveredFailures(added)).toEqual([])
   expect(needsAttention(added)).toBe(false)
 })
 
@@ -191,13 +187,10 @@ test('another machine failing has no note, and nor has a fleet where none has fa
 // collectors of the first find room: Collectors 1 and 2 on the second, and 3 on the third. The
 // listeners can't move, though: the devices keep sending to the first machine's address, so the row
 // needs attention and the note asks the customer to move the IP or the DNS name.
-test('the first machine: with room on the others its collectors move and the banner comes too', () => {
+test('the first machine: with room on the others its collectors move', () => {
   const s = failMachine(running(4), ONE)
 
   expect(machinesOf(s, 1, 3)).toEqual([TWO, TWO, THREE])
-  expect(failureBanner(s)).toBe(
-    'nyc-netagent-01 stopped responding. Its 3 collectors moved to nyc-netagent-02 and nyc-netagent-03.',
-  )
   expect(listenerNote(s)).toBe(noteFor('flow and syslog'))
   expect(needsAttention(s)).toBe(true)
 })
@@ -206,23 +199,23 @@ test('the first machine: with room on the others its collectors move and the ban
 test('the first machine: with room on the others and no listener on, nothing needs attention', () => {
   const s = failMachine(running(4, { flow: false, syslog: false }), ONE)
 
-  expect(failureBanner(s)).not.toBeNull()
+  expect(uncoveredFailures(s)).toEqual([])
   expect(listenerNote(s)).toBeNull()
   expect(needsAttention(s)).toBe(false)
 })
 
 // Twice: with the second and then the third of four machines failed, only the fourth has room, for
-// two of their six collectors. Neither failure is covered any more, so there is no banner.
-test('twice: nothing runs on either machine, and there is no banner for either', () => {
+// two of their six collectors. Neither failure is covered any more.
+test('twice: nothing runs on either machine, and neither failure is covered', () => {
   const first = failMachine(running(4), TWO)
-  expect(failureBanner(first)).not.toBeNull()
+  expect(uncoveredFailures(first)).toEqual([])
 
   const s = failMachine(first, THREE)
   const placed = Object.values(placement(s).machineOf)
   expect(placed).not.toContain(TWO)
   expect(placed).not.toContain(THREE)
   expect(machinesOf(s, 4, 9)).toEqual([FOUR, FOUR, null, null, null, null])
-  expect(failureBanner(s)).toBeNull()
+  expect(uncoveredFailures(s)).toEqual([TWO, THREE])
   expect(machineRows(s).map(({ status }) => status)).toEqual([
     'Online', 'Offline', 'Offline', 'Online',
   ])
@@ -230,10 +223,9 @@ test('twice: nothing runs on either machine, and there is no banner for either',
 })
 
 // One rule says whether a failed machine's collectors found room (uncoveredFailures, machines.ts).
-// The banner, the row and the problems all ask it, so they can't disagree about a failure: the
-// problems have a line for each uncovered failure and no other, the banner is never for one, and
-// the row needs attention while there is one.
-test('the banner, the row and the problems agree on which failures are uncovered', () => {
+// The row and the problems both ask it, so they can't disagree about a failure: the problems have a
+// line for each uncovered failure and no other, and the row needs attention while there is one.
+test('the row and the problems agree on which failures are uncovered', () => {
   const states = [
     failMachine(running(), TWO),
     failMachine(running(4), TWO),
@@ -247,39 +239,19 @@ test('the banner, the row and the problems agree on which failures are uncovered
     const uncovered = uncoveredFailures(s)
     const lines = problems(s).flatMap(({ text }) => text.match(/^(\S+) is offline; /)?.[1] ?? [])
     expect(lines).toEqual(joinOrder(s).filter((name) => uncovered.includes(name)))
-    for (const name of uncovered) {
-      expect(failureBanner(s)?.startsWith(`${name} stopped responding`) ?? false).toBe(false)
-    }
     expect(needsAttention(s)).toBe(uncovered.length > 0)
   }
   expect(states.map((s) => uncoveredFailures(s).length)).toEqual([1, 0, 2, 1, 0])
 })
 
-// Five machines share the collectors 3 / 3 / 2 / 2 / 2. The fourth and the fifth can fail together
-// with room to spare on the second and the third: the fourth's two collectors go to the second
-// and the fifth's two to the third. Both failures are covered, and the banner is the newest one's.
-test('twice: the banner is for the newest failure that is covered', () => {
-  const both = (first: string, second: string) => failMachine(failMachine(running(5), first), second)
-
-  expect(failureBanner(both('nyc-netagent-05', 'nyc-netagent-04'))).toBe(
-    'nyc-netagent-04 stopped responding. Its 2 collectors moved to nyc-netagent-02.',
-  )
-  expect(failureBanner(both('nyc-netagent-04', 'nyc-netagent-05'))).toBe(
-    'nyc-netagent-05 stopped responding. Its 2 collectors moved to nyc-netagent-03.',
-  )
-  expect(needsAttention(both('nyc-netagent-04', 'nyc-netagent-05'))).toBe(false)
-})
-
 // Collectors move in the order of the plan, so the collectors of the first machine, which come
 // first, keep the room they find. When the second machine fails after it, only one of its three
-// collectors finds room, and it is not covered. The first still is, and its banner stays.
-test('twice: a newer failure that is not covered leaves the banner of an older one that is', () => {
+// collectors finds room, and it is not covered. The first still is.
+test('twice: a newer failure that is not covered leaves an older one covered', () => {
   const s = failMachine(failMachine(running(4), ONE), TWO)
 
   expect(machinesOf(s, 1, 6)).toEqual([THREE, THREE, FOUR, FOUR, null, null])
-  expect(failureBanner(s)).toBe(
-    'nyc-netagent-01 stopped responding. Its 3 collectors moved to nyc-netagent-03 and nyc-netagent-04.',
-  )
+  expect(uncoveredFailures(s)).toEqual([TWO])
   expect(needsAttention(s)).toBe(true)
 })
 
@@ -307,39 +279,8 @@ test('during an upgrade: the machine that fails stays unavailable, and the queue
   ])
 })
 
-// Five machines share the collectors 3 / 3 / 2 / 2 / 2, and the last three are small: they hold
-// three each, so each has room for one more. The three collectors of the second go one to each.
-test('a banner names three machines as "A, B and C"', () => {
-  const small = joined(liveOver(), 5)
-  const sized = {
-    ...small, machines: small.machines.map((m, i) => (i < 2 ? m : { ...m, vcpu: 2.25, memoryGb: 4.5 })),
-  }
-  const s = failMachine(settle(sized), TWO)
-
-  expect(machinesOf(s, 4, 6)).toEqual([THREE, FOUR, 'nyc-netagent-05'])
-  expect(failureBanner(s)).toBe(
-    'nyc-netagent-02 stopped responding. ' +
-      'Its 3 collectors moved to nyc-netagent-03, nyc-netagent-04 and nyc-netagent-05.',
-  )
-})
-
-// A narrow scan is one collector on the first machine, and the second machine is the spare.
-test('a banner counts one collector in the singular, and a machine with none has no banner', () => {
-  const narrow = settle(joined(liveOver('10.64.0.0/22'), 2))
-
-  expect(failureBanner(failMachine(narrow, ONE))).toBe(
-    'nyc-netagent-01 stopped responding. Its 1 collector moved to nyc-netagent-02.',
-  )
-  // The spare holds nothing, so nothing moved: there is nothing to say, and nothing to attend to.
-  const spare = failMachine(narrow, TWO)
-  expect(spare.recovery.failed).toEqual([TWO])
-  expect(failureBanner(spare)).toBeNull()
-  expect(needsAttention(spare)).toBe(false)
-})
-
 // A save that names a failed machine before the start can only be one that was edited by hand. The
-// same names after the start give a banner for the second machine, whose collectors find room on
-// four machines, and a note for the first.
+// same names after the start give a banner for the second machine and a note for the first.
 test('before monitoring has started there is nothing to say, whatever the save holds', () => {
   const live = running(4)
   const early = notStarted(live)
@@ -347,9 +288,9 @@ test('before monitoring has started there is nothing to say, whatever the save h
     ...s, recovery: { ...s.recovery, failed: [name] },
   })
 
-  expect(failureBanner(withFailed(live, TWO))).not.toBeNull()
+  expect(failureBanners(withFailed(live, TWO))).toHaveLength(1)
   expect(listenerNote(withFailed(live, ONE))).not.toBeNull()
-  expect(failureBanner(withFailed(early, TWO))).toBeNull()
+  expect(failureBanners(withFailed(early, TWO))).toEqual([])
   expect(listenerNote(withFailed(early, ONE))).toBeNull()
 })
 
@@ -365,6 +306,7 @@ const recovering = (): NetworkAgentState => ({
     shareWithSupport: false,
     restored: { version: 7, machine: 'nyc-netagent-02' },
     replaced: [],
+    takeovers: [],
   },
 })
 
@@ -532,7 +474,7 @@ test('replace: six ticks later the machine is back under its name, with its coll
   const back = advance(waiting)
   expect(back.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: TWO },
-    replaced: [TWO],
+    replaced: [TWO], takeovers: [],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
   expect(back.machines[1]).toEqual({ ...before.machines[1], status: 'connected' })
@@ -748,7 +690,7 @@ test('a machine added meanwhile is named as usual, and does not end the replacem
   const back = tick(added, REPLACE_WAIT_TICKS - 2)
   expect(back.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 7, machine: TWO },
-    replaced: [TWO],
+    replaced: [TWO], takeovers: [],
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE, FOUR])
 
@@ -795,11 +737,11 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
 // The machine with the listeners: when it is replaced the banner and the note about its address go.
 test('the first machine: when it is replaced the banner and the listener note go', () => {
   const failed = advance(failMachine(fourMachines(), ONE))
-  expect(failureBanner(failed)).not.toBeNull()
+  expect(failureBanners(failed)).toHaveLength(1)
   expect(listenerNote(failed)).not.toBeNull()
 
   const back = tick(startReplacement(failed, ONE), REPLACE_WAIT_TICKS)
-  expect(failureBanner(back)).toBeNull()
+  expect(failureBanners(back)).toEqual([])
   expect(listenerNote(back)).toBeNull()
   expect(machinesOf(back, 1, 3)).toEqual([ONE, ONE, ONE])
   expect(back.recovery.restored).toEqual({ version: 7, machine: ONE })

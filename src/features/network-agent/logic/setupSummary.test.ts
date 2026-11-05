@@ -7,13 +7,14 @@ import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
 import { addExclusionRule } from './exclusions'
+import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
 import {
   fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { setProfilePolling } from './profiles'
-import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
+import { REPLACE_WAIT_TICKS, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'

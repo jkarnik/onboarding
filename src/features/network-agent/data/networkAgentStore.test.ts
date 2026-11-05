@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { failMachine } from '../logic/failover'
 import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, subscribe, updateState, useNetworkAgent,
 } from './networkAgentStore'
@@ -22,9 +23,7 @@ import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows, setProfilePolling } from '../logic/profiles'
-import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
-} from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
@@ -84,7 +83,9 @@ test('initialState is empty, on the install step, with every check pending, noth
     golive: { started: false, collectors: {}, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
-    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
+    recovery: {
+      failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [], takeovers: [],
+    },
     history: { versions: [] },
     fleet: {
       roles: { snmp: [], flow: [], syslog: [], failover: [] },
@@ -457,6 +458,7 @@ test('keeps valid saved state as it is', () => {
       shareWithSupport: true,
       restored: { version: 14, machine: 'nyc-netagent-02' },
       replaced: ['nyc-netagent-02', 'nyc-netagent-02'],
+      takeovers: [{ failed: 'nyc-netagent-04', by: 'nyc-netagent-03', role: 'syslog', slot: 0 }],
     },
   }
   const versioned: NetworkAgentState = {
@@ -2429,18 +2431,19 @@ test('Reset empties it: nothing is offered and nobody is waiting, upgrading or d
 
 // Recovery from a machine that stops responding (step 8): which machines have failed, the
 // replacement that is waiting to join, whether Support may read the saved setup, the version of
-// it that the last replacement restored, with the machine it replaced, and the machines replaced so
-// far. The five fields are repaired on their own, and so is each name in the lists and each field of
-// the replacement.
+// it that the last replacement restored, with the machine it replaced, the machines replaced so far,
+// and the failed machines whose work a failover machine took over. The six fields are repaired on
+// their own, and so is each name in the lists, each field of the replacement and each takeover.
 const recoveryOf = (recovery: unknown) => loadSaved(JSON.stringify({ recovery })).recovery
 const NO_RECOVERY: RecoveryState = {
-  failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [],
+  failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [], takeovers: [],
 }
 const REPLACING_02 = { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 2 }
 const RESTORED_02 = { version: 14, machine: NYC_02 }
+const TAKEOVER_04 = { failed: NYC_04, by: NYC_03, role: 'flow' as const, slot: 0 }
 const RECOVERING: RecoveryState = {
   failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
-  replaced: [NYC_02, NYC_02],
+  replaced: [NYC_02, NYC_02], takeovers: [TAKEOVER_04],
 }
 
 test('a save without recovery loads at the default', () => {
@@ -2525,7 +2528,51 @@ test('a recovery saved before replaced existed loads with none replaced, and the
     failed: [NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
   }
 
-  expect(recoveryOf(saved)).toEqual({ ...saved, replaced: [] })
+  expect(recoveryOf(saved)).toEqual({ ...saved, replaced: [], takeovers: [] })
+})
+
+// The takeovers: for each failed machine whose work a failover machine took over, the machine that
+// took it (`by`) and the role and slot it took. Each entry is kept or dropped on its own, and a value
+// that is not a list has none, as a save made before takeovers existed has. An entry needs both
+// names, a role with work to take over (a failover machine has none) and a slot that is a whole
+// number from 0 up. A failed machine is taken over once, so a name listed again is kept where it
+// first is. Only the four fields are kept.
+test.each([undefined, 'x', 5, true, null, {}])('takeovers saved as %j load as none', (takeovers) => {
+  expect(recoveryOf({ ...RECOVERING, takeovers })).toEqual({ ...RECOVERING, takeovers: [] })
+})
+
+test.each<[string, unknown[], RecoveryState['takeovers']]>([
+  ['entries that are not objects are dropped', [7, 'x', null, [], TAKEOVER_04], [TAKEOVER_04]],
+  [
+    'an entry without both names is dropped',
+    [{ ...TAKEOVER_04, failed: '' }, { ...TAKEOVER_04, by: 7 }, { slot: 0 }, TAKEOVER_04],
+    [TAKEOVER_04],
+  ],
+  [
+    'an entry whose role has no work to take over is dropped',
+    [{ ...TAKEOVER_04, role: 'failover' }, { ...TAKEOVER_04, role: 'poller' }, TAKEOVER_04],
+    [TAKEOVER_04],
+  ],
+  [
+    'an entry whose slot is not a whole number from 0 up is dropped',
+    [{ ...TAKEOVER_04, slot: -1 }, { ...TAKEOVER_04, slot: 1.5 }, { ...TAKEOVER_04, slot: '0' }],
+    [],
+  ],
+  [
+    'a failed machine listed again is kept where it first is',
+    [TAKEOVER_04, { failed: NYC_04, by: NYC_01, role: 'snmp', slot: 3 }],
+    [TAKEOVER_04],
+  ],
+  ['only the four fields are kept', [{ ...TAKEOVER_04, ticks: 3 }], [TAKEOVER_04]],
+  ['every role with work is kept', [
+    { failed: NYC_01, by: NYC_02, role: 'snmp', slot: 11 },
+    { failed: NYC_03, by: NYC_02, role: 'syslog', slot: 1 },
+  ], [
+    { failed: NYC_01, by: NYC_02, role: 'snmp', slot: 11 },
+    { failed: NYC_03, by: NYC_02, role: 'syslog', slot: 1 },
+  ]],
+])('takeovers are repaired: %s', (_what, takeovers, expected) => {
+  expect(recoveryOf({ ...RECOVERING, takeovers }).takeovers).toEqual(expected)
 })
 
 // A replacement is the name of the failed machine it takes the place of, with a token and the ticks
@@ -2705,12 +2752,13 @@ test.each<[string, unknown]>([
   ['restored with no machine', { ...RECOVERING, restored: { version: 14, machine: '' } }],
   ['replaced as text', { ...RECOVERING, replaced: 'x' }],
   ['replaced with names that are not names', { ...RECOVERING, replaced: [NYC_03, 7, '', NYC_03, null] }],
+  ['damaged takeovers', { ...RECOVERING, takeovers: [7, { ...TAKEOVER_04, slot: -1 }, TAKEOVER_04] }],
 ])('recovery saved with %s loads the same when it is loaded again', (_what, recovery) => {
   const first = recoveryOf(recovery)
 
   // What loads first is a whole recovery state, so the second load has something to be compared with.
   expect(Object.keys(first).sort()).toEqual([
-    'failed', 'replaced', 'replacing', 'restored', 'shareWithSupport',
+    'failed', 'replaced', 'replacing', 'restored', 'shareWithSupport', 'takeovers',
   ])
   expect(recoveryOf(first)).toEqual(first)
 })
@@ -2722,7 +2770,8 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
     '{"recovery":{"extra":1,"failed":["__proto__","constructor","toString","constructor"],' +
       '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true,' +
       '"restored":{"version":3,"machine":"hasOwnProperty","extra":1},' +
-      '"replaced":["__proto__","constructor","constructor"]}}',
+      '"replaced":["__proto__","constructor","constructor"],' +
+      '"takeovers":[{"failed":"__proto__","by":"constructor","role":"snmp","slot":0,"extra":1}]}}',
   )
 
   expect(state.recovery).toEqual({
@@ -2731,6 +2780,7 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
     shareWithSupport: true,
     restored: { version: 3, machine: 'hasOwnProperty' },
     replaced: ['__proto__', 'constructor', 'constructor'],
+    takeovers: [{ failed: '__proto__', by: 'constructor', role: 'snmp', slot: 0 }],
   })
 })
 

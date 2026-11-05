@@ -5,9 +5,10 @@ import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { setReviewDeferred } from '../logic/devices'
+import { failMachine } from '../logic/failover'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
-import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { scheduledAlert, setSchedule, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
@@ -436,6 +437,8 @@ test('a fleet with room to spare and no discovery waiting shows neither alert', 
 const failedTwo = (machines: number) => advance(failMachine(running(machines), 'nyc-netagent-02'))
 
 const WAITING = 'Waiting for the new machine…'
+const WAITS =
+  'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const RESTORED =
   'Restored from your saved setup (version 6, saved 2 days ago). No re-discovery needed.'
 
@@ -447,9 +450,10 @@ test('offline: the row reads Offline, and Replace machine opens the box with the
   expect(machineRowsShown().map(([name, status]) => `${name}: ${status}`)).toEqual([
     'nyc-netagent-01: Online', 'nyc-netagent-02: Offline', 'nyc-netagent-03: Online',
   ])
-  // No room on the others, so there is no banner, and the problems say how many collectors wait.
+  // There is no failover machine, so the banner says the work waits, and the problems say how many
+  // collectors wait.
   expect(screen.getByText('nyc-netagent-02 is offline; 4 collectors are waiting.')).toBeInTheDocument()
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent(WAITS)
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
@@ -488,7 +492,7 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
 
   expect(screen.getByText(/^Replacing nyc-netagent-02\./)).toHaveFocus()
-  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(screen.getByText(WAITING)).toHaveAttribute('role', 'status')
   expect(screen.getByText('The command has a new token; the old one no longer works.')).toBeInTheDocument()
 
   tick(REPLACE_WAIT_TICKS)
@@ -505,7 +509,7 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
   const banner = screen
     .getByText(/^nyc-netagent-02 stopped responding\./)
     .closest('[role="status"]') as HTMLElement
-  expect(banner).toHaveTextContent('nyc-netagent-02 stopped responding. Its 3 collectors moved to')
+  expect(banner).toHaveTextContent(WAITS)
   expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
   expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
   expect(follows(banner, screen.getByText(UPGRADE_BANNER))).toBe(true)

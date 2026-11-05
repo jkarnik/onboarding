@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { failMachine } from './failover'
 import {
   CLOCK_FIX,
   CLOCK_WARNING,
@@ -14,7 +15,7 @@ import {
   preflightDone,
   recheckClock,
 } from './install'
-import { advanceReplacement, failMachine, startReplacement } from './recovery'
+import { advanceReplacement, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import { running } from './testStates'
@@ -162,7 +163,7 @@ test('connectAgentNow also joins a replacement that is waiting, at once', () => 
   expect(joined).not.toBe(waiting)
   expect(joined.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: SECOND },
-    replaced: [SECOND],
+    replaced: [SECOND], takeovers: [],
   })
   expect(joined.machines.map(({ name }) => name)).toEqual(waiting.machines.map(({ name }) => name))
   expect(joined.machines.map(({ status }) => status)).toEqual(['connected', 'connected', 'connected'])

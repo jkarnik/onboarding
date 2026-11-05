@@ -1,0 +1,257 @@
+import { beforeEach, expect, test } from 'vitest'
+import type { NetworkAgentState } from '../types'
+import { CONTAINER_START_TICKS, containerStatus, startRoles } from './containers'
+import { setPolling } from './devices'
+import { foundDevices } from './discovery'
+import { canFailMachine, failMachine, failureBanners } from './failover'
+import { setupHistory } from './history'
+import { addEveryMachine, joinMachine } from './joining'
+import { joinReplacement, restoredText, setShareWithSupport, startReplacement } from './recovery'
+import { roleOf, settleRoles } from './roles'
+import { addresses } from './routing'
+import { advance } from './simulation'
+import { discovered, idsOf, recorded, settle, startedFleet } from './testStates'
+
+beforeEach(() => localStorage.clear())
+
+// A machine of the started Acme fleet stops responding (step 8). While a failover machine is free it
+// takes over the failed machine's role and slot at once, with any address the slot holds, and the
+// failed machine waits at the end of the failover list. With none free, the work waits for a
+// replacement. The replacement joins under the failed machine's name: after a takeover it is the new
+// failover machine, and without one it takes its own work back. A failed machine that holds no slot
+// had no work to move. The fleet is -01 to -12 SNMP polling, -13 to -20 flow, -21 and -22 syslog and
+// -23 failover (startedFleet).
+
+const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
+const [ONE, TWO, FIVE, EIGHT, THIRTEEN, FAILOVER] = [1, 2, 5, 8, 13, 23].map(nameOf)
+
+// The started fleet, built on first use and shared: building it ticks through discovery and 22
+// joins, and no test changes a state in place.
+let built: NetworkAgentState | undefined
+function up(): NetworkAgentState {
+  if (built === undefined) built = startedFleet()
+  return built
+}
+
+// What a banner says the work was restored from: the latest saved version of the setup and when it
+// was saved, as the history gives them, which are the figures of the line a replacement shows
+// (restoredText).
+function savedSetup(s: NetworkAgentState): string {
+  const versions = setupHistory(s)
+  const { version, when } = versions[versions.length - 1]
+  return `your saved setup (version ${version}, saved ${when})`
+}
+
+// The status of a machine, by name.
+const statusOf = (s: NetworkAgentState, name: string): string | undefined =>
+  s.machines.find((machine) => machine.name === name)?.status
+
+// "Replace machine" for a failed machine, and its replacement joins at once.
+const replaced = (s: NetworkAgentState, name: string): NetworkAgentState =>
+  joinReplacement(startReplacement(s, name))
+
+test('a failure with a failover machine moves the work', () => {
+  const s = failMachine(up(), TWO)
+
+  // -23 takes -02's SNMP slot, and -02 waits in the failover list, offline.
+  expect(s.fleet.roles.snmp[1]).toBe(FAILOVER)
+  expect(s.fleet.roles.failover).toEqual([TWO])
+  expect(statusOf(s, TWO)).toBe('offline')
+  expect(s.recovery.failed).toEqual([TWO])
+  expect(s.recovery.takeovers).toEqual([{ failed: TWO, by: FAILOVER, role: 'snmp', slot: 1 }])
+
+  // The banner cites the latest saved version, the fleet's 26th (-23 joining), saved 2 days ago.
+  expect(savedSetup(s)).toBe('your saved setup (version 26, saved 2 days ago)')
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
+      'restored from your saved setup (version 26, saved 2 days ago). No re-discovery needed.',
+  ])
+})
+
+test('the address goes with the work', () => {
+  // -13 holds the flow address. -23 takes its flow slot 0 and the address with it, so no device is
+  // pointed anywhere new.
+  const s = failMachine(up(), THIRTEEN)
+
+  expect(s.fleet.roles.flow[0]).toBe(FAILOVER)
+  expect(addresses(s).flow).toEqual({ address: '10.20.0.21 UDP 9995', holder: FAILOVER, live: true })
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-13 stopped responding. nyc-netagent-23 took over its flow processing ' +
+      `(1,500 records a second) and the flow address 10.20.0.21, restored from ${savedSetup(s)}. ` +
+      'No re-discovery needed.',
+  ])
+})
+
+test('without a failover machine the work waits', () => {
+  // -23 has taken over -02's work, so when -01 stops responding no failover machine is free. -01
+  // keeps its slot, offline, and its work waits for a replacement. The banners come oldest first.
+  const first = failMachine(up(), TWO)
+  const s = failMachine(first, ONE)
+
+  expect(s.fleet.roles).toEqual(first.fleet.roles)
+  expect(roleOf(s, ONE)).toEqual({ role: 'snmp', slot: 0 })
+  expect(s.recovery.failed).toEqual([TWO, ONE])
+  expect(s.recovery.takeovers).toEqual(first.recovery.takeovers)
+  expect(containerStatus(s, ONE)).toBe('waiting')
+  expect(failureBanners(s)).toEqual([
+    failureBanners(first)[0],
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+  ])
+})
+
+test('the replacement becomes the new failover machine', () => {
+  // After the takeover -02 is in the failover list, so when its replacement joins under its name it
+  // is the failover machine, connected and standing by. -23 keeps the work it took over, the record
+  // of the takeover goes with its banner, and the screen says where -02 was restored from.
+  const s = replaced(failMachine(up(), TWO), TWO)
+
+  expect(statusOf(s, TWO)).toBe('connected')
+  expect(s.fleet.roles.failover).toEqual([TWO])
+  expect(s.fleet.roles.snmp[1]).toBe(FAILOVER)
+  expect(s.recovery.failed).toEqual([])
+  expect(s.recovery.takeovers).toEqual([])
+  expect(failureBanners(s)).toEqual([])
+  expect(containerStatus(s, TWO)).toBe('standby')
+  expect(restoredText(s)).toBe(`Restored from ${savedSetup(up())}. No re-discovery needed.`)
+})
+
+test('a replacement without a takeover takes its work back', () => {
+  // -23 takes over -02's work, so -05's waits in its slot when it fails, and the next tick drops the
+  // container of -05, which is down. Its replacement joins under its name, connected, in its own slot
+  // again, and its container starts again. Nothing else moves, -02's takeover stands, and its banner
+  // is the one left.
+  const both = advance(failMachine(failMachine(up(), TWO), FIVE))
+  const s = replaced(both, FIVE)
+
+  expect(statusOf(s, FIVE)).toBe('connected')
+  expect(roleOf(s, FIVE)).toEqual({ role: 'snmp', slot: 4 })
+  expect(s.fleet.roles).toEqual(both.fleet.roles)
+  expect(s.recovery.failed).toEqual([TWO])
+  expect(s.recovery.takeovers).toEqual(both.recovery.takeovers)
+  expect(containerStatus(s, FIVE)).toBe('starting')
+  expect(restoredText(s)).toBe(`Restored from ${savedSetup(both)}. No re-discovery needed.`)
+  // The banner cites the latest saved version, which is now the replacement's, saved today.
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
+      'restored from your saved setup (version 27, saved today). No re-discovery needed.',
+  ])
+})
+
+test('a failover machine that comes back takes the waiting work', () => {
+  // -02 is taken over and -05's work waits. -02's replacement joins in the failover list, free, so
+  // it takes -05's slot at once and -05 waits in the failover list. The one banner left is -05's,
+  // taken over by -02, and the latest saved version is now the replacement's, saved today.
+  const both = failMachine(failMachine(up(), TWO), FIVE)
+  const s = replaced(both, TWO)
+
+  expect(statusOf(s, TWO)).toBe('connected')
+  expect(roleOf(s, TWO)).toEqual({ role: 'snmp', slot: 4 })
+  expect(s.fleet.roles.snmp[1]).toBe(FAILOVER)
+  expect(s.fleet.roles.failover).toEqual([FIVE])
+  expect(s.recovery.failed).toEqual([FIVE])
+  expect(s.recovery.takeovers).toEqual([{ failed: FIVE, by: TWO, role: 'snmp', slot: 4 }])
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-05 stopped responding. nyc-netagent-02 took over its SNMP polling (868 devices), ' +
+      'restored from your saved setup (version 27, saved today). No re-discovery needed.',
+  ])
+})
+
+test("the failover machine's container starts again, then runs", () => {
+  // -23 stood by. Taking -02's slot gives it a container of SNMP polling, which is starting for
+  // CONTAINER_START_TICKS ticks, as any container is: the short gap before data goes on. -02, down,
+  // runs nothing.
+  let s = failMachine(up(), TWO)
+  expect(containerStatus(up(), FAILOVER)).toBe('standby')
+  expect(containerStatus(s, FAILOVER)).toBe('starting')
+  expect(containerStatus(s, TWO)).toBe('waiting')
+
+  for (let i = 0; i < CONTAINER_START_TICKS - 1; i++) s = advance(s)
+  expect(containerStatus(s, FAILOVER)).toBe('starting')
+  s = advance(s)
+  expect(containerStatus(s, FAILOVER)).toBe('running')
+  expect(containerStatus(s, TWO)).toBe('waiting')
+})
+
+test('a failure changes no credentials, history or Support access', () => {
+  // The fleet started as the store starts it, so its history is a log from the press of Start, and
+  // Support may read the saved setup. The failure, recorded as the store records every change, saves
+  // no version, and step 2's credentials, the saved setup and the switch are as they were.
+  const live = recorded(settle(addEveryMachine(discovered())), startRoles)
+  const shared = setShareWithSupport(live, true)
+  const s = recorded(shared, (x) => failMachine(x, TWO))
+
+  expect(s.recovery.failed).toEqual([TWO])
+  expect(shared.history.versions).toHaveLength(26)
+  expect(s.history).toBe(shared.history)
+  expect(s.monitor).toBe(shared.monitor)
+  expect(s.discovery).toBe(shared.discovery)
+  expect(s.profiles).toBe(shared.profiles)
+  expect(s.recovery.shareWithSupport).toBe(true)
+})
+
+test("settling never gives an offline machine a slot it didn't hold, and never fills a gap with one", () => {
+  // A 24th machine joins as a second failover machine. When -02 fails the first connected one, -23,
+  // takes over, and -02 goes to the end of the list, after -24, which is connected.
+  const s = failMachine(joinMachine(up()), TWO)
+  expect(s.fleet.roles.failover).toEqual([nameOf(24), TWO])
+
+  // Flow needs a ninth machine. -24 is now the first failover machine, which stands in for any and
+  // fills no gap, and -02 is down, so the gap waits for a machine that can do the work.
+  const raised = { ...s, fleet: { ...s.fleet, flowRaised: true } }
+  expect(settleRoles(raised)).toBe(raised)
+  expect(settle(raised).fleet.roles).toEqual(s.fleet.roles)
+})
+
+test('an offline machine leaves its slot only when the plan drops that slot', () => {
+  // -23 takes over -02's work, so -08's waits in SNMP slot 7 when it fails, and the ticks leave it
+  // there.
+  const s = failMachine(failMachine(up(), TWO), EIGHT)
+  expect(roleOf(s, EIGHT)).toEqual({ role: 'snmp', slot: 7 })
+  expect(settle(s).fleet.roles).toEqual(s.fleet.roles)
+
+  // Polling every device every 120 s needs 6 SNMP machines and not 12. The plan drops slot 7, so -08
+  // leaves it for the failover list with the machines no longer needed, and nothing of it waits.
+  const slowed = advance(setPolling(s, idsOf(foundDevices(s)), 120))
+  expect(roleOf(slowed, EIGHT)?.role).toBe('failover')
+  expect(failureBanners(slowed)).toHaveLength(2)
+  expect(failureBanners(slowed)[1]).toBe('nyc-netagent-08 stopped responding. It had no work to move.')
+})
+
+test('a machine can fail once, while it is connected and monitoring runs', () => {
+  const s = failMachine(up(), TWO)
+  const notStarted = { ...up(), golive: { ...up().golive, started: false } }
+
+  expect(canFailMachine(up(), TWO)).toBe(true)
+  expect(canFailMachine(up(), FAILOVER)).toBe(true)
+  // Failed already, no machine of that name, and before the start: the same state comes back.
+  expect(canFailMachine(s, TWO)).toBe(false)
+  expect(failMachine(s, TWO)).toBe(s)
+  expect(canFailMachine(up(), nameOf(24))).toBe(false)
+  expect(failMachine(up(), nameOf(24))).toBe(up())
+  expect(canFailMachine(notStarted, TWO)).toBe(false)
+  expect(failMachine(notStarted, TWO)).toBe(notStarted)
+})
+
+test('the failover machine itself fails: it had no work to move, and its replacement stands by', () => {
+  // -23 holds no slot, so nothing moves and nothing waits, and its banner says so.
+  const s = failMachine(up(), FAILOVER)
+
+  expect(statusOf(s, FAILOVER)).toBe('offline')
+  expect(s.fleet.roles).toEqual(up().fleet.roles)
+  expect(s.recovery.takeovers).toEqual([])
+  expect(failureBanners(s)).toEqual(['nyc-netagent-23 stopped responding. It had no work to move.'])
+
+  // It was the only failover machine, so the work of -02 waits when -02 fails.
+  expect(failureBanners(failMachine(s, TWO))[1]).toBe(
+    'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+  )
+
+  // Replace machine is offered for it as for any failed machine, and the replacement joins where it
+  // was, as the failover machine, standing by.
+  expect(startReplacement(s, FAILOVER).recovery.replacing?.name).toBe(FAILOVER)
+  const back = replaced(s, FAILOVER)
+  expect(statusOf(back, FAILOVER)).toBe('connected')
+  expect(back.fleet.roles).toEqual(up().fleet.roles)
+  expect(containerStatus(back, FAILOVER)).toBe('standby')
+  expect(failureBanners(back)).toEqual([])
+})

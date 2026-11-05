@@ -12,13 +12,14 @@ import {
   EXTRA_SCAN_TICKS, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
 import { collectorKey } from './collectorKeys'
+import { failMachine } from './failover'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, preflightDone } from './install'
 import { addEveryMachine } from './joining'
 import { addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement } from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
-import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
+import { REPLACE_WAIT_TICKS, startReplacement } from './recovery'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { addresses } from './routing'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
@@ -315,7 +316,7 @@ test('advance settles once the replacement has joined and its collectors are run
 
   expect(end.recovery).toEqual({
     failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: FLEET[1] },
-    replaced: [FLEET[1]],
+    replaced: [FLEET[1]], takeovers: [],
   })
   expect(allRunning(end)).toBe(true)
   // The replacement has the 4 collectors that waited for it. Collector 4 found room on the third

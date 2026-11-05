@@ -3,9 +3,9 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { failMachine, failureBanners } from '../logic/failover'
 import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, failureBanner, joinReplacement, restoredText,
-  startReplacement,
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, joinReplacement, restoredText, startReplacement,
 } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
@@ -34,7 +34,7 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 const BANNER =
-  'nyc-netagent-02 stopped responding. Its 3 collectors moved to nyc-netagent-03 and nyc-netagent-04.'
+  'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const WAITING = 'Waiting for the new machine…'
 const CREDENTIALS =
   'Credentials come from your New Relic account, stored encrypted, so the new machine gets them ' +
@@ -51,13 +51,13 @@ test('a fleet whose machines all respond shows nothing at all', () => {
   expect(container).toBeEmptyDOMElement()
 })
 
-test('covered failure: four machines and the second stops, the banner says where its collectors went', () => {
+test('four machines and the second stops: with no failover machine, its work waits', () => {
   updateState(() => failed(4, TWO))
   render(<RecoveryPanel />)
 
   // The banner is a status, so a screen reader says it when it comes.
   expect(screen.getByRole('status')).toHaveTextContent(BANNER)
-  expect(failureBanner(getState())).toBe(BANNER)
+  expect(failureBanners(getState())).toEqual([BANNER])
   // Nothing else to say: the machine has not been asked to be replaced, and the first machine, which
   // holds the listeners, still responds.
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
@@ -66,7 +66,7 @@ test('covered failure: four machines and the second stops, the banner says where
   expect(screen.queryByText(/Restored from/)).not.toBeInTheDocument()
 })
 
-test('covered failure: the banner stays while the machine is down, through the ticks', () => {
+test('the banner stays while the machine is down, through the ticks', () => {
   updateState(() => failed(4, TWO))
   render(<RecoveryPanel />)
 
@@ -191,8 +191,9 @@ test('the wait is a status, so a screen reader says it', () => {
   updateState(() => replacing(3, TWO))
   render(<RecoveryPanel />)
 
-  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
-  expect(screen.getByText(WAITING)).toBe(screen.getByRole('status'))
+  // Two statuses: the banner, then the wait inside the box.
+  expect(screen.getAllByRole('status')[1]).toHaveTextContent(WAITING)
+  expect(screen.getByText(WAITING)).toBe(screen.getAllByRole('status')[1])
 })
 
 test('the box keeps waiting until the last tick of the wait, and says nothing else meanwhile', () => {
@@ -234,7 +235,7 @@ test('restored: the message stays through the ticks, until the next failure take
   expect(screen.getByRole('status')).toHaveTextContent(`${THREE} stopped responding.`)
 })
 
-test('the first machine fails with room on the others: the banner, the note, then the box', () => {
+test('the first machine fails: the banner, the note, then the box', () => {
   updateState(() => replacing(4, ONE))
   render(<RecoveryPanel />)
 
@@ -242,7 +243,9 @@ test('the first machine fails with room on the others: the banner, the note, the
   const banner = screen.getAllByRole('status')[0]
   const note = screen.getByText(noteFor('flow and syslog'))
   const box = screen.getByText(WAITING)
-  expect(banner).toHaveTextContent('nyc-netagent-01 stopped responding. Its 3 collectors moved to')
+  expect(banner).toHaveTextContent(
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+  )
   expect(follows(banner, note)).toBe(true)
   expect(follows(note, box)).toBe(true)
 })

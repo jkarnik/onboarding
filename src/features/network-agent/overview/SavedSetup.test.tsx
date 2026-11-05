@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { mergeDraftPr } from '../logic/drafts'
 import { addExclusionRule } from '../logic/exclusions'
+import { failMachine } from '../logic/failover'
 import { setupHistory } from '../logic/history'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import {
-  failMachine, joinReplacement, restoredText, setShareWithSupport, startReplacement,
+  joinReplacement, restoredText, setShareWithSupport, startReplacement,
 } from '../logic/recovery'
 import { addScheduled, triggerScheduledDiscovery } from '../logic/scheduled'
 import { advance } from '../logic/simulation'
