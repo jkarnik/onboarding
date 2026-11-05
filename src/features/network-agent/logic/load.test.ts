@@ -9,7 +9,7 @@ import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
-  monitoredLoads, totalLoad,
+  filledDevices, monitoredLoads, totalLoad,
 } from './load'
 import { fillSampleMonitor } from './monitor'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
@@ -20,7 +20,8 @@ import { startSetup } from './setup'
 const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 9,870 devices are found.
+// The same demo with discovery run to the end, so all 10,214 devices are found. The sample's rules
+// exclude the last 344 of them, so 9,870 are monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 const RANGE = '10.64.60.0/24'
@@ -71,9 +72,11 @@ test('every sample device loads 1', () => {
 
   expect(loads).toHaveLength(9870)
   expect(loads.every(({ load }) => load === 1)).toBe(true)
-  // In the order the devices were found, each entry carrying the device itself.
-  expect(loads.map(({ device }) => device.id)).toEqual(foundDevices(s).map((d) => d.id))
-  expect(loads[0].device).toBe(foundDevices(s)[0])
+  // In the order the devices were found, each entry carrying the device itself. The 344 the sample's
+  // rules exclude are the last found, so these are the first 9,870 of them.
+  const monitored = foundDevices(s).slice(0, 9870)
+  expect(loads.map(({ device }) => device.id)).toEqual(monitored.map((d) => d.id))
+  expect(loads[0].device).toBe(monitored[0])
   expect(loads[0].device.id).toBe('dev-1')
 })
 
@@ -85,7 +88,7 @@ test('only the devices found so far have a load, none before discovery starts', 
   for (let i = 0; i < 30; i++) s = advanceDiscovery(s)
   const found = foundDevices(s)
   expect(found.length).toBeGreaterThan(0)
-  expect(found.length).toBeLessThan(9870)
+  expect(found.length).toBeLessThan(10214)
   expect(monitoredLoads(s).map(({ device }) => device.id)).toEqual(found.map((d) => d.id))
 })
 
@@ -206,19 +209,22 @@ test('ignored and excluded devices are left out', () => {
   expect(members.length).toBeGreaterThan(0)
   expect(members).not.toContain('dev-1')
   const idsOf = (s: NetworkAgentState) => monitoredLoads(s).map(({ device }) => device.id)
+  // The devices found that the sample's rules leave, the first 9,870, less `gone`.
   const without = (gone: readonly string[]) => {
     const out = new Set(gone)
-    return foundDevices(base).map((d) => d.id).filter((id) => !out.has(id))
+    return foundDevices(base).slice(0, 9870).map((d) => d.id).filter((id) => !out.has(id))
   }
 
-  // Two ignored devices, and a range that takes out the four stores at 10.64.60.0/24. Whatever is
-  // left stays in the order the devices were found.
+  // Two ignored devices, and a range that takes out the four stores at 10.64.60.0/24: their 232
+  // devices, and 8 cameras the sample's rules have excluded already. Whatever is left stays in the
+  // order the devices were found.
+  expect(members).toHaveLength(240)
   const ignored = setMonitorMode(base, ['dev-1', 'dev-2'], 'ignored')
   const ruled = addExclusionRule(ignored, 'range', RANGE)
   expect(idsOf(ignored)).toEqual(without(['dev-1', 'dev-2']))
   expect(idsOf(addExclusionRule(base, 'range', RANGE))).toEqual(without(members))
   expect(idsOf(ruled)).toEqual(without(['dev-1', 'dev-2', ...members]))
-  expect(monitoredLoads(ruled)).toHaveLength(9870 - 2 - members.length)
+  expect(monitoredLoads(ruled)).toHaveLength(9870 - 2 - 232)
 
   // A device that is ignored and removed by a rule is left out once. The choices made for a
   // device that is left out do not bring it back, and once it is monitored again it counts as chosen.
@@ -248,7 +254,8 @@ test('capacity at the settings', () => {
 
   // Only the devices that are monitored are averaged, not every device found. With half of them
   // ignored, the other half still load 1 each, so 1,030 stays; polled every 30 s they load 2 each,
-  // and it is 520. Dividing by all 9,870 devices found would give 2,060 and 1,030.
+  // and it is 520. Dividing by all 9,870 devices the rules leave, ignored ones too, would give 2,060
+  // and 1,030.
   const ignoredHalf = setMonitorMode(base, half, 'ignored')
   const otherHalf = all.filter((_, i) => i % 2 === 1)
   expect(monitoredLoads(ignoredHalf)).toHaveLength(4935)
@@ -275,6 +282,17 @@ test('capacity at any loads, not only those of a state', () => {
   // No devices, or devices that load nothing, leave nothing to divide by.
   expect(capacityAtLoads([])).toBe(1030)
   expect(capacityAtLoads(scaled(0))).toBe(1030)
+})
+
+test('a collector is filled to its limit scaled with its capacity', () => {
+  // At the sample's capacity this is the limit itself. Polling half as often doubles the capacity
+  // to 2,060 and this to 1,750. Polling twice as often halves the capacity to 520 (515 rounded up)
+  // and this to 875 × 520 / 1,030 = 441.7, which is 442.
+  expect(filledDevices(COLLECTOR_CAPACITY)).toBe(COLLECTOR_LIMIT)
+  expect(filledDevices(2060)).toBe(1750)
+  expect(filledDevices(520)).toBe(442)
+  // It follows the capacity of the state it is given.
+  expect(filledDevices(capacityAtSettings(discovered()))).toBe(875)
 })
 
 test('totalLoad adds up what the devices load', () => {

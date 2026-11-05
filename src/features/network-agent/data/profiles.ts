@@ -1,8 +1,9 @@
 // The SNMP profile catalog behind the Network Agent's discovery. Discovery matches every device it
 // finds to a profile, and a device whose model has no profile gets one drafted automatically. So
-// the profiles in use are the 28 standard ones plus the 3 draft models the first discovery finds:
-// 31 in all. A fourth model, found only by scheduled discovery once monitoring has started, joins
-// them when its devices are added.
+// the profiles in use are the 29 standard ones plus the 3 draft models the first discovery finds:
+// 32 in all, less the cameras' profile on the sample, whose rules exclude every camera (see
+// PROFILES_IN_USE). A fourth model, found only by scheduled discovery once monitoring has started,
+// joins them when its devices are added.
 // The data is fixed: no randomness and no dates.
 
 export type DeviceCategory =
@@ -15,6 +16,7 @@ export type DeviceCategory =
   | 'lte-router'
   | 'ip-phone'
   | 'printer'
+  | 'camera'
 
 export interface ProfileDef {
   id: string
@@ -34,7 +36,7 @@ export type DraftModelId =
   | 'linkwave-ax3000'
 
 // Which discovery finds a model's devices: the first one, which scans the customer's ranges and finds
-// the 9,870 devices of the inventory, or a scheduled one, which runs once monitoring has started and
+// the 10,214 devices of the inventory, or a scheduled one, which runs once monitoring has started and
 // finds devices that are not in the inventory.
 export type DraftFoundBy = 'discovery' | 'scheduled'
 
@@ -69,7 +71,7 @@ export interface DraftModelDef {
   draftName: string
 }
 
-// The 28 profiles that ship in the catalog, grouped by the kind of device they monitor. Shared by
+// The 29 profiles that ship in the catalog, grouped by the kind of device they monitor. Shared by
 // every consumer, so typed read-only.
 export const STANDARD_PROFILES: ReadonlyArray<Readonly<ProfileDef>> = [
   // Switches
@@ -146,6 +148,11 @@ export const STANDARD_PROFILES: ReadonlyArray<Readonly<ProfileDef>> = [
     model: 'ZT411', category: 'printer', metrics: 24 },
   { id: 'hp-laserjet', name: 'HP LaserJet printers', vendor: 'HP',
     model: 'LaserJet Enterprise M507', category: 'printer', metrics: 32 },
+
+  // Cameras. The sample's rules exclude all 242, so the Profiles table lists this one only when they
+  // are taken away.
+  { id: 'axis-q-series', name: 'Axis network cameras', vendor: 'Axis',
+    model: 'Q3536-LVE', category: 'camera', metrics: 48 },
 ]
 
 // The device models that match no standard profile. The first three are found by the first discovery:
@@ -220,8 +227,11 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
   },
 ]
 
-// The profiles in use: the standard ones and the draft models the first discovery finds, 28 + 3. The
-// Linkwave's draft is not counted. It is built only after scheduled discovery has found a Linkwave
-// router, and it is in use only if the customer adds one.
+// The profiles in use on the presenter's sample, which is what the Profiles table lists: the standard
+// ones and the draft models the first discovery finds, 28 + 3. The cameras' profile is not counted,
+// because the sample's rules exclude every camera and so no device uses it (taking the rules away
+// lists it, which is 32). The Linkwave's draft is not counted either. It is built only after scheduled
+// discovery has found a Linkwave router, and it is in use only if the customer adds one.
 export const PROFILES_IN_USE =
-  STANDARD_PROFILES.length + DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').length
+  STANDARD_PROFILES.filter(({ category }) => category !== 'camera').length +
+  DRAFT_MODELS.filter(({ foundBy }) => foundBy === 'discovery').length

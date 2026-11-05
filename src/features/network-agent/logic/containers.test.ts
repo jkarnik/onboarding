@@ -12,7 +12,7 @@ import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog, setTargetsText } from './monitor'
 import { roleOf, settleRoles } from './roles'
-import { discovered, idsOf, sampleReady } from './testStates'
+import { discovered, idsOf, sampleReady, withoutRoles } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -189,7 +189,7 @@ test('the start is off before discovery is done', () => {
 
 test('the start is off with nothing that fits', () => {
   // The first machine has joined and holds no role yet.
-  const bare = discovered()
+  const bare = withoutRoles(discovered())
   expect(fitsNow(bare)).toBe(0)
   expect(canStartRoles(bare)).toBe(false)
   expect(startRoles(bare)).toBe(bare)
@@ -240,7 +240,7 @@ test('before the start a container is ready, waiting or on standby', () => {
   expect(containerStatus(s, nameOf(13))).toBe('ready')
   expect(containerStatus(s, nameOf(23))).toBe('standby')
   // A machine with no role waits, and so does a name that is no machine.
-  expect(containerStatus(discovered(), nameOf(1))).toBe('waiting')
+  expect(containerStatus(withoutRoles(discovered()), nameOf(1))).toBe('waiting')
   expect(containerStatus(s, 'nyc-netagent-99')).toBe('waiting')
   // An offline machine waits, whatever role it holds.
   expect(containerStatus(withStatus(s, 1, 'offline'), nameOf(1))).toBe('waiting')
@@ -416,6 +416,6 @@ test('an SNMP machine the plan has no block for has nothing to poll', () => {
 })
 
 test('a machine with no role has no share', () => {
-  expect(machineShare(discovered(), nameOf(1))).toBeNull()
+  expect(machineShare(withoutRoles(discovered()), nameOf(1))).toBeNull()
   expect(machineShare(joined(3), 'nyc-netagent-99')).toBeNull()
 })

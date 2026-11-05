@@ -28,8 +28,9 @@ const REVIEW = '/network-agent/setup/review?tab=profiles'
 // is open.
 const ALL_MONITORING = 9
 
-// A demo with the presenter's sample in step 2 and discovery run to the end, so all 9,870 devices
-// are found, and with them the 31 profiles in use. Then `ticks` ticks of the ticker. With none, the
+// A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
+// are found, and with them the 31 profiles in use (the cameras' is not one: the sample's rules exclude
+// every camera). Then `ticks` ticks of the ticker. With none, the
 // three drafts have not started, and their rows say they are being built. After ALL_MONITORING they
 // exist, and each row names its pull request and has View draft.
 function discovered(ticks = 0) {

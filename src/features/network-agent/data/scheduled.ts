@@ -9,8 +9,9 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from './profiles'
 // that logic/discovery.ts and logic/drafts.ts can import it without an import loop.
 
 // The number of devices the event finds, and the number of the first one. The inventory of the first
-// discovery has 9,870 devices, `dev-1` to `dev-9870`, so the event's devices are numbered from the
-// next one, and none of them has the id of a device the first discovery finds.
+// discovery starts with 9,870 devices, `dev-1` to `dev-9870`, so the event's devices are numbered from
+// the next one, and the 344 devices the inventory has after them go on past the event's, from
+// `dev-9885`. None of the event's devices has the id of a device the first discovery finds.
 const EVENT_DEVICE_COUNT = 14
 const FIRST_EVENT_DEVICE_NUMBER = 9871
 

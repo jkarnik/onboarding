@@ -85,7 +85,7 @@ devices, three rules, volumes), §10 (Fill), §4 (step 2 and 3 notes).
 - **Editing after discovery.** `liveMonitorAction` and `applyLiveMonitor` work once the first
   discovery is done, live or not. Before go live the footer reads "Discover the new ranges" for
   `discover` and "Continue" otherwise; either applies the edit and opens step 3 (which shows the
-  new ranges' scan). After go live it reads "Discover the new ranges" or "Save changes" and stays.
+  new ranges' scan). After go live it reads "Discover the new ranges" or "Save changes" and, as round 1 does, opens the setup summary with its What to monitor section in focus (ruling, phase 03 Task 3).
   Pressing Start discovery again before the first one is done keeps today's rule (restart on a
   changed scan). A credentials change is a `save`: nothing is re-scanned in the mock.
 - **Step 3.** The new-types line counts the draft models found so far: "3 device models have no
@@ -235,13 +235,18 @@ Model: opus (the discovery's edit rules, before and after go live).
   apply` (excluded count follows at once); `a volume or flow answer is a save, not a discovery`;
   `step 2's footer reads Discover the new ranges, then Continue` (before go live: label after adding a
   range; pressing applies and opens step 3 showing the scan; after removing what was added the label
-  is "Continue"); `after go live the labels are Discover the new ranges and Save changes, and the
-  step stays`; `before the first discovery is done, Start discovery still restarts it on a changed
+  is "Continue"); `after go live the labels are Discover the new ranges and Save changes, and saving
+  opens the setup summary`; `before the first discovery is done, Start discovery still restarts it on a changed
   scan`; `a scan of new ranges before go live carries on after a reload` (save mid-scan, reload the
   store → the same ranges and ticks, and the tick moves it on).
 - [ ] **Step 2: Run** `npx vitest run src/features/network-agent 2>&1 | tail -n 40` → FAIL.
 - [ ] **Step 3: Implement.** Replace "monitoring has started" by "the first discovery is done" in
   these rules, and keep every comment that names the condition accurate.
+  Keep phase 03's live footer (`LiveFooter` in StepMonitor.tsx, `holdFocus`); find the main
+  button for Discard's focus hand-off by a `data-` attribute StepFooter puts on its Continue, not
+  by position (from phase 03 Task 3's review). Add volume items to `snapshotEdits` /
+  `liveSaveLine` ("Expected flow: 12,000 → 15,000 records a second") so a volume-only save has its
+  line (ruling, Task 1).
 - [ ] **Step 4: Run** `npm test 2>&1 | tail -n 40` → PASS.
 - [ ] **Step 5: Commit** `feat(network-agent): step 2 edits after discovery scan only what is new`.
 

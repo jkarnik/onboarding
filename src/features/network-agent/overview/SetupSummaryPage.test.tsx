@@ -73,7 +73,7 @@ test('lists the four sections, each with its lines and the links into its step',
     'Flow and syslog listeners on',
   ])
   expect(linesOf('Devices, profiles and flow')).toEqual([
-    '9,870 devices monitored · 0 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
+    '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
   ])
   expect(linesOf('Deployment plan')).toEqual([
     '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines',
@@ -87,13 +87,12 @@ test('the links of each section are the ones into its step', () => {
 
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
-  // Devices, profiles and flow open their live pages (flow is the Flow tab of Devices), and the
-  // unrecognized devices and the plan open the steps that have no page of their own.
+  // Devices, profiles and flow open their live pages (flow is the Flow tab of Devices), and the plan
+  // opens the step that has no page of its own.
   expect(linksOf('Devices, profiles and flow')).toEqual([
     ['Edit devices', '/network-agent/devices'],
     ['Edit profiles', '/network-agent/profiles'],
     ['Edit flow', '/network-agent/devices?tab=flow'],
-    ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
   expect(linksOf('Deployment plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
 })
@@ -105,7 +104,6 @@ test.each([
   ['Devices, profiles and flow', 'Edit devices', '/network-agent/devices'],
   ['Devices, profiles and flow', 'Edit profiles', '/network-agent/profiles'],
   ['Devices, profiles and flow', 'Edit flow', '/network-agent/devices?tab=flow'],
-  ['Devices, profiles and flow', 'Unrecognized devices', '/network-agent/setup/unrecognized'],
   ['Deployment plan', 'View plan', '/network-agent/setup/go-live'],
 ])('%s: the link %s opens %s', async (title, label, address) => {
   const user = userEvent.setup()
@@ -308,7 +306,8 @@ test('the scan of an added range shows while it runs, and says nothing was found
 })
 
 test('the devices a scan finds are counted when it ends, and the scan says how many', () => {
-  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 2,920 devices. 10.64.0.0/16 holds 6,950.
+  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 2,920 of them monitored.
+  // 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
   const base = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
   updateState(() => scanning(base, '10.64.0.0/16'))
   renderPage()
@@ -317,7 +316,7 @@ test('the devices a scan finds are counted when it ends, and the scan says how m
 
   tick(EXTRA_SCAN_TICKS)
 
-  expect(notesOf('What to monitor')).toEqual(['Found 6,950 new devices in 10.64.0.0/16.'])
+  expect(notesOf('What to monitor')).toEqual(['Found 7,190 new devices in 10.64.0.0/16.'])
   expect(devices()).toMatch(/^9,870 devices monitored · /)
 })
 
@@ -472,8 +471,8 @@ test('the link into What to monitor shows the word Edit and is named for what it
 })
 
 // A visit before monitoring has started, from a bookmark or an address typed in, goes to the Overview,
-// which shows the pitch or resumes the step the setup is on. It replaces the visit in the history, so
-// Back does not return to a page that only sends the visitor on again.
+// which shows the pitch, with a way to start setup or to resume it. It replaces the visit in the
+// history, so Back does not return to a page that only sends the visitor on again.
 test.each<[string, () => NetworkAgentState]>([
   ['nothing is set up', () => initialState()],
   ['setup has started', () => startSetup(initialState())],

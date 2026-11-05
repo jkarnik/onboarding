@@ -66,3 +66,24 @@ test('a link takes the look of the button of the same variant', () => {
 test('a link looks like a primary button unless it says otherwise, as a button does', () => {
   expect(buttonLinkStyle()).toEqual(buttonLinkStyle('primary'))
 })
+
+// A button that has to keep the focus while it is off is marked aria-disabled and not disabled, because the
+// disabled attribute takes the focus away. It dims all the same, as a disabled one does.
+test('dims when it is off, by the disabled attribute or by aria-disabled', () => {
+  render(
+    <>
+      <Button>On</Button>
+      <Button disabled>Disabled</Button>
+      <Button aria-disabled>Held</Button>
+      <Button aria-disabled="false">Not held</Button>
+    </>,
+  )
+
+  expect(button('On')).toHaveStyle({ opacity: '1' })
+  expect(button('Disabled')).toHaveStyle({ opacity: '0.5' })
+  expect(button('Held')).toHaveStyle({ opacity: '0.5' })
+  expect(button('Not held')).toHaveStyle({ opacity: '1' })
+  // Only the disabled attribute takes a button off the keyboard.
+  button('Held').focus()
+  expect(button('Held')).toHaveFocus()
+})

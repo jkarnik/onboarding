@@ -12,7 +12,7 @@ import { setProfilePolling } from './profiles'
 import { failMachine } from './recovery'
 import { advance } from './simulation'
 import {
-  customizedOf, idsOf, joined, liveOver, running, savedAs, settle, upgrading,
+  customizedOf, idsOf, joined, liveOver, running, savedAs, settle, upgrading, withoutRules,
 } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
@@ -603,10 +603,13 @@ const REMINDER =
   'You left Review and customize for later. ' +
   'Your devices are monitored with the defaults until you review them.'
 
-// The same demo with step 4's "Do this later" chosen or not.
-const left = (s: NetworkAgentState, deferred: boolean): NetworkAgentState => ({
-  ...s, review: { ...s.review, deferred },
-})
+// The same demo with step 4's "Do this later" chosen or not, and without the three exclusion rules the
+// sample's fill sets: the reminder is for a customer who has changed nothing that steps 4 and 5 save,
+// and a rule is one of those.
+const left = (s: NetworkAgentState, deferred: boolean): NetworkAgentState => {
+  const ruleless = withoutRules(s)
+  return { ...ruleless, review: { ...ruleless.review, deferred } }
+}
 
 test('the reminder: Review and customize was left for later and monitoring has started', () => {
   expect(deferredReminder(left(running(), true))).toBe(REMINDER)

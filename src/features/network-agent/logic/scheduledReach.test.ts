@@ -24,10 +24,10 @@ test('devices added from the event join the Devices table after the rows of disc
   const s = addScheduled(before, [DC_IDS[1], DC_IDS[0]]) // asked for in the opposite order to the data
 
   const rows = deviceRows(s, '', 'all')
-  expect(rows).toHaveLength(9872)
-  expect(rows.slice(9870).map(({ hostname }) => hostname)).toEqual(['NJ-SEC-DC02-SW421', 'NJ-SEC-DC02-SW422'])
-  expect(rows.slice(0, 9870)).toEqual(deviceRows(before, '', 'all')) // the rows of discovery are as they were
-  expect(deviceCounts(s)).toEqual({ ...deviceCounts(before), all: 9872, snmp: 9872 })
+  expect(rows).toHaveLength(10216)
+  expect(rows.slice(10214).map(({ hostname }) => hostname)).toEqual(['NJ-SEC-DC02-SW421', 'NJ-SEC-DC02-SW422'])
+  expect(rows.slice(0, 10214)).toEqual(deviceRows(before, '', 'all')) // the rows of discovery are as they were
+  expect(deviceCounts(s)).toEqual({ ...deviceCounts(before), all: 10216, snmp: 9872 })
 })
 
 // An added device is monitored with the defaults, so its row is the one a device that discovery found
@@ -51,10 +51,10 @@ test('of the devices of the event only the added ones have a row, not those wait
   const s = mixed()
 
   expect(eventHostnames(s)).toEqual(['NJ-SEC-DC02-SW421', 'NJ-SEC-DC02-SW422', 'LW-AX3000-7F2C'])
-  expect(deviceRows(s, '', 'all')).toHaveLength(9873)
+  expect(deviceRows(s, '', 'all')).toHaveLength(10217)
   // "Ignored" in this table is what the customer chose for a device that was found. A device ignored
   // in the review list was never found, so it is not one of them.
-  expect(deviceCounts(s)).toMatchObject({ all: 9873, snmp: 9873, ignored: 0, excluded: 0 })
+  expect(deviceCounts(s)).toMatchObject({ all: 10217, snmp: 9873, ignored: 0, excluded: 344 })
 })
 
 // A Linkwave router is of a model with no profile, so it is listed as "Building profile" until the
@@ -98,10 +98,10 @@ test('the standard profile of an added switch counts it: two switches make Aruba
   expect(others(s)).toEqual(others(before)) // no other profile changes, and none is added or lost
 })
 
-test('every added device is counted by a profile: all 14 added make 9,884 devices across the profiles', () => {
+test('every added device is counted by a profile: all 14 added make 9,884 monitored devices across the profiles', () => {
   const s = addScheduled(eventFound(), SCHEDULED_DEVICE_IDS)
 
-  expect(deviceRows(s, '', 'all')).toHaveLength(9884)
+  expect(deviceRows(s, '', 'all')).toHaveLength(10228) // and the 344 the sample's rules exclude
   expect(profileRows(s).reduce((sum, { devices }) => sum + devices, 0)).toBe(9884)
   expect(usedBy(s, CX)).toBe(209) // the 9 switches join the 200
   expect(usedBy(s, AP)).toBe(83) // and the 3 access points the 80

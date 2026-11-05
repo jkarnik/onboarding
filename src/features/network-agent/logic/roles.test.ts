@@ -5,7 +5,7 @@ import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { setFlow } from './monitor'
 import { MACHINE_ROLES, isMachineRole, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
-import { discovered, idsOf, sampleReady } from './testStates'
+import { discovered, idsOf, sampleReady, withoutRoles } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -58,7 +58,7 @@ const named = (from: number, to: number = from): string[] =>
 
 // The sample with machines 1 to `count` joined and no role given yet.
 const sampleWith = (count: number): NetworkAgentState => ({
-  ...discovered(),
+  ...withoutRoles(discovered()),
   machines: Array.from({ length: count }, (_, i) => machine(i + 1)),
 })
 

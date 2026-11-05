@@ -8,6 +8,7 @@ import { FlowTab } from '../review/FlowTab'
 import { ProfilesTab } from '../review/ProfilesTab'
 import { ReviewTabs } from '../review/ReviewTabs'
 import type { StepProps } from './SetupPage'
+import { StepFooter } from './StepFooter'
 
 const LEAD =
   'Check what discovery found and choose how each device is monitored. Every rule you set here also applies to future discoveries.'
@@ -19,16 +20,13 @@ const NOTE_ID = 'review-later-note'
 // The lead stops at a line length that reads well, while the tabs under it use the whole width.
 const LEAD_STYLE: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', maxWidth: 720 }
 
-// The way on: the two buttons and the note, side by side and wrapping on a narrow screen. The bar
-// stays in view at the bottom of the scrolling page, as the form's buttons do in the tagging rule
-// modal, so the buttons are in reach however far down the table or the flow cards go. The page's
-// own background hides what scrolls under it. The page keeps 24px of padding below the stuck bar,
-// which the background does not reach and the rows would show in, so the shadow fills it.
-const FOOTER: CSSProperties = {
-  position: 'sticky', bottom: 0,
-  display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
-  marginTop: 20, padding: '16px 0', background: 'var(--bg)', borderTop: '1px solid var(--border)',
-  boxShadow: '0 24px 0 var(--bg)',
+// The bar the footer stands in. It stays in view at the bottom of the scrolling page, as the form's
+// buttons do in the tagging rule modal, so the buttons are in reach however far down the table or the
+// flow cards go. The page's own background hides what scrolls under it. The page keeps 24px of
+// padding below the stuck bar, which the background does not reach and the rows would show in, so
+// the shadow fills it. The footer's own line and the room above its buttons are StepFooter's.
+const STUCK_BAR: CSSProperties = {
+  position: 'sticky', bottom: 0, paddingBottom: 16, background: 'var(--bg)', boxShadow: '0 24px 0 var(--bg)',
 }
 
 const NOTE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
@@ -43,11 +41,12 @@ const NOTE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 // link is how the profile editor, opened from a row of the Profiles table, comes back to the tab the
 // customer left. Flow is there only while flow is turned on, which is step 2's answer to "Collect
 // flow?" (the saved one once live, listenersInForce): with flow off there is nothing to keep or
-// drop. The footer stays in view at the bottom.
+// drop. The footer, Back and Continue with "Do this later", stays in view at the bottom. Continue is
+// always on, so it gives no reason, and Back only opens the step before and saves nothing.
 // "Do this later", and the note that goes with it, are for a setup in progress: once monitoring has
 // started this step is opened from the setup summary, there is nothing to put off, and the setup
 // frame's link back to the summary stands where the way out was.
-export function StepReview({ onContinue }: StepProps) {
+export function StepReview({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const flowOn = listenersInForce(state).flow
   const { golive } = state
@@ -75,16 +74,21 @@ export function StepReview({ onContinue }: StepProps) {
           flow: <FlowTab />,
         }}
       />
-      <div style={FOOTER}>
-        <Button onClick={() => leave(false)}>Continue</Button>
-        {!golive.started && (
-          <>
-            <Button variant="ghost" aria-describedby={NOTE_ID} onClick={() => leave(true)}>
-              Do this later
-            </Button>
-            <span id={NOTE_ID} style={NOTE}>{LATER_NOTE}</span>
-          </>
-        )}
+      <div style={STUCK_BAR}>
+        <StepFooter
+          onBack={onBack}
+          onContinue={() => leave(false)}
+          extra={
+            !golive.started && (
+              <>
+                <Button variant="ghost" aria-describedby={NOTE_ID} onClick={() => leave(true)}>
+                  Do this later
+                </Button>
+                <span id={NOTE_ID} style={NOTE}>{LATER_NOTE}</span>
+              </>
+            )
+          }
+        />
       </div>
     </section>
   )

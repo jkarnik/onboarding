@@ -135,7 +135,9 @@ function everyMachineIn(s: NetworkAgentState): boolean {
 
 // The label of the main button of step 6. While a machine that does work is still to join it says
 // that monitoring starts with what fits now, the devices of the machines that are in (710 with only
-// the first). Once every one is in it counts all the devices the plan monitors (9,870).
+// the first). Once every one is in it counts all the devices the plan monitors (9,870). The screen
+// asks canStartRoles first: until discovery is done the plan isn't known, so there is nothing true
+// for this to say.
 export function startRolesLabel(s: NetworkAgentState): string {
   if (everyMachineIn(s)) return `Start monitoring (${countOf(collectorPlan(s).devices, 'device')})`
   return `Start monitoring what fits now (${countOf(fitsNow(s), 'device')})`

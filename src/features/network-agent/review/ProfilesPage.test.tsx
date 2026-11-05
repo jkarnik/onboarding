@@ -30,8 +30,8 @@ function discovering() {
   updateState(startDiscovery)
 }
 
-// The same demo with discovery run to the end, so all 9,870 devices are found, and the 31 profiles
-// they use.
+// The same demo with discovery run to the end, so all 10,214 devices are found, and the 31 profiles
+// the 9,870 the sample's rules leave use.
 function discovered() {
   discovering()
   updateState(skipDiscovery)
@@ -47,11 +47,11 @@ function draftsBuilt() {
   for (let i = 0; i < ALL_MONITORING; i++) updateState(advance)
 }
 
-// A discovered demo with the saved step moved up to Review, as the three Continue buttons before it
-// would leave it, so that step 4 opens.
+// A discovered demo with the saved step moved up to Review, as the four Continue buttons before it
+// would leave it, so that Review and customize opens.
 function atReview() {
   discovered()
-  for (const step of ['install', 'monitor', 'discover'] as const) {
+  for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
     updateState((s) => completeStep(s, step))
   }
 }
@@ -79,7 +79,7 @@ function EditorStandIn() {
 }
 
 // The Profiles page at an address (a path, or a path with the state the router carries to it), with
-// step 4 and a stand-in for the editor at theirs, for the tests that leave the page.
+// the setup steps and a stand-in for the editor at theirs, for the tests that leave the page.
 function renderAt(entry: string | Partial<Location> = '/network-agent/profiles') {
   return render(
     <MemoryRouter initialEntries={[entry]}>
@@ -155,8 +155,8 @@ test('the Profiles page lists the unrecognized models', () => {
   draftsBuilt()
   renderAt()
 
-  // Step 5's list, reused: under the table and a heading of its own, the notice about the draft
-  // profiles and then a card for each of the three models, in the order of the catalog.
+  // The list of models with no profile, under the table and a heading of its own: the notice about the
+  // draft profiles and then a card for each of the three models, in the order of the catalog.
   const heading = screen.getByRole('heading', { level: 2, name: 'Unrecognized devices' })
   const notice = screen.getByRole('note')
   expect(follows(profilesTable(), heading)).toBeTruthy()
@@ -251,8 +251,7 @@ test('opens the editor and asks it to lead back to the page', async () => {
   expect(screen.getByText('The editor')).toBeInTheDocument()
 })
 
-// The list builds the editor's way back from the page it is on, so a card opened here leads back here
-// and not to step 5, where the same list also is.
+// The list builds the editor's way back from the page it is on, so a card opened here leads back here.
 test('View draft opens the draft in the editor, which leads back to the Profiles page', async () => {
   const user = userEvent.setup()
   draftsBuilt()

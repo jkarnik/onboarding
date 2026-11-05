@@ -19,7 +19,7 @@ import {
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
 import { advance } from './simulation'
-import { idsOf, joined, liveOver, running, settle } from './testStates'
+import { idsOf, joined, liveOver, running, savedAs, settle } from './testStates'
 
 // Step 2 edited after monitoring has started (see "Live editing of step 2" in discovery.ts): what the
 // edit is (nothing to save, a change to save, or a range to discover), what saving it does, and the
@@ -60,7 +60,7 @@ test('adding a range scans only it: the devices found stay as they are, and no c
   expect(extraScanView(applied)).toEqual({ ranges: ['10.20.0.0/16'], running: true, found: 0 })
 
   const found = idsOf(foundDevices(before))
-  expect(found).toHaveLength(9870)
+  expect(found).toHaveLength(10214)
   let s = applied
   for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
     expect(extraScanView(s)?.running).toBe(true)
@@ -82,9 +82,10 @@ test('adding a range scans only it: the devices found stay as they are, and no c
 })
 
 test('the devices inside an added range are found when its scan ends, and not before', () => {
-  // Scans the 10.10 range only (2,920 devices). The 10.64 range holds the other 6,950.
+  // Scans the 10.10 range only (3,024 devices: the HQ and the data centers' 2,920, and the HQ's printers,
+  // cameras and lab). The 10.64 range holds the other 7,190, the stores' 6,950 and their 240 cameras.
   const before = liveOver('10.10.0.0/16\n10.200.0.0/16')
-  expect(foundDevices(before)).toHaveLength(2920)
+  expect(foundDevices(before)).toHaveLength(3024)
   const first = idsOf(foundDevices(before))
 
   const edited = withRange(before, '10.64.0.0/16')
@@ -96,9 +97,11 @@ test('the devices inside an added range are found when its scan ends, and not be
     s = advanceExtraScan(s)
   }
 
-  expect(foundDevices(s)).toHaveLength(9870)
-  expect(idsOf(foundDevices(s)).slice(0, 2920)).toEqual(first)
-  expect(extraScanView(s)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 6950 })
+  expect(foundDevices(s)).toHaveLength(10214)
+  // The HQ and the data centers keep their place at the front. The HQ's printers, cameras and lab are
+  // last in the inventory, so they are found after the stores, and not in front of them.
+  expect(idsOf(foundDevices(s)).slice(0, 2920)).toEqual(first.slice(0, 2920))
+  expect(extraScanView(s)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 7190 })
 })
 
 test('removing a range is saved at once: its devices stop being monitored and the plan re-sizes', () => {
@@ -115,8 +118,9 @@ test('removing a range is saved at once: its devices stop being monitored and th
     extraScan: null,
   })
   expect(extraScanView(after)).toBeNull()
-  // No tick between: its 6,950 devices are gone from what is found, and the plan is for the 2,920.
-  expect(foundDevices(after)).toHaveLength(2920)
+  // No tick between: its 7,190 devices are gone from what is found, and the plan is for the 2,920 that
+  // are monitored of the 3,024 found: the HQ's printers, cameras and lab are excluded.
+  expect(foundDevices(after)).toHaveLength(3024)
   expect(foundDevices(after).some(({ ip }) => ip.startsWith('10.64.'))).toBe(false)
   expect(collectorPlan(after).devices).toBe(2920)
   expect(collectorPlan(after).collectors).toHaveLength(4)
@@ -212,7 +216,7 @@ test('before monitoring starts nothing is live, and startDiscovery works as it a
   const ready = fillSampleMonitor(startSetup(initialState()))
   const discovered = skipDiscovery(startDiscovery(ready))
   expect(discovered.status).toBe('setup')
-  expect(foundDevices(discovered)).toHaveLength(9870)
+  expect(foundDevices(discovered)).toHaveLength(10214)
   const edited = withRange(discovered, '10.20.0.0/16')
 
   expect(liveMonitorAction(edited)).toBe('none')
@@ -252,8 +256,8 @@ test('widening a range scans only what it gains, and nothing that was found is h
   // The 10.64 range is first scanned as a /20, which holds some of its devices, then made the whole /16.
   const before = liveOver('10.10.0.0/16\n10.64.0.0/20\n10.200.0.0/16')
   const known = idsOf(foundDevices(before))
-  expect(known.length).toBeGreaterThan(2920)
-  expect(known.length).toBeLessThan(9870)
+  expect(known.length).toBeGreaterThan(3024)
+  expect(known.length).toBeLessThan(10214)
   const edited = setTargetsText(before, '10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16')
   expect(liveMonitorAction(edited)).toBe('discover')
 
@@ -265,22 +269,22 @@ test('widening a range scans only what it gains, and nothing that was found is h
     s = advanceExtraScan(s)
   }
   // The gained devices are held back until the end, so the line read, and then they join.
-  expect(foundDevices(s)).toHaveLength(9870)
-  expect(extraScanView(s)).toEqual({ ranges: [gained], running: false, found: 9870 - known.length })
+  expect(foundDevices(s)).toHaveLength(10214)
+  expect(extraScanView(s)).toEqual({ ranges: [gained], running: false, found: 10214 - known.length })
 })
 
 test('a range taken out and put back is discovered again, and its devices return when that ends', () => {
   const removed = applyLiveMonitor(setTargetsText(live(), '10.10.0.0/16\n10.200.0.0/16'))
-  expect(foundDevices(removed)).toHaveLength(2920)
+  expect(foundDevices(removed)).toHaveLength(3024)
   const putBack = setTargetsText(removed, SAMPLE_TARGETS_TEXT)
   expect(liveMonitorAction(putBack)).toBe('discover')
 
   const applied = applyLiveMonitor(putBack)
-  expect(foundDevices(applied)).toHaveLength(2920)
+  expect(foundDevices(applied)).toHaveLength(3024)
   expect(extraScanView(applied)).toEqual({ ranges: ['10.64.0.0/16'], running: true, found: 0 })
   const done = scanTicks(applied, EXTRA_SCAN_TICKS)
-  expect(foundDevices(done)).toHaveLength(9870)
-  expect(extraScanView(done)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 6950 })
+  expect(foundDevices(done)).toHaveLength(10214)
+  expect(extraScanView(done)).toEqual({ ranges: ['10.64.0.0/16'], running: false, found: 7190 })
 })
 
 test('a range added while a scan runs is scanned with the first, both from the start', () => {
@@ -584,6 +588,20 @@ test("expectedVolumes is step 2's before go live and the saved one after", () =>
   expect(expectedVolumes(flowOff)).toEqual({ flow: null, syslog: 3000 })
 })
 
+test('savedAs carries the volumes into the snapshot and the baseline, as it does flow and syslog', () => {
+  const saved = savedAs(liveOver(), { flowRate: '20,000', syslogRate: '4,500' })
+  const { snapshot } = saved.discovery
+  expect(snapshot).toMatchObject({ flowRate: '20,000', syslogRate: '4,500' })
+  expect(saved.golive.baseline).toBe(snapshot)
+  expect(expectedVolumes(saved)).toEqual({ flow: 20000, syslog: 4500 })
+  // Saved as if step 2 had said so before monitoring started, so there is no edit left to save.
+  expect(liveMonitorAction(saved)).toBe('none')
+  // Volumes left out of the change stay what the demo had.
+  expect(savedAs(liveOver(), { flow: false }).discovery.snapshot).toMatchObject({
+    flowRate: '12,000', syslogRate: '3,000',
+  })
+})
+
 test('in setup, pressing Start discovery again takes in a volume edit, and so does Start monitoring', () => {
   const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
@@ -606,24 +624,24 @@ test('in setup, pressing Start discovery again takes in a volume edit, and so do
 })
 
 test('the Discover screen counts what is found, so it leaves out the devices of a scan under way', () => {
-  const before = liveOver('10.10.0.0/16\n10.200.0.0/16') // 2,920 devices; the PDU model is met here
-  let s = applyLiveMonitor(withRange(before, '10.64.0.0/16')) // 6,950 more, with two more new models
+  const before = liveOver('10.10.0.0/16\n10.200.0.0/16') // 3,024 devices; the PDU model is met here
+  let s = applyLiveMonitor(withRange(before, '10.64.0.0/16')) // 7,190 more, with two more new models
   for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
     const view = discoveryView(s)
     expect(view.found).toBe(foundDevices(s).length)
-    expect(view.found).toBe(2920)
-    expect(view.snmpReachable).toBe(2920)
-    expect(view.identified + view.unrecognized).toBe(2920)
+    expect(view.found).toBe(3024)
+    expect(view.snmpReachable).toBe(3024)
+    expect(view.identified + view.unrecognized).toBe(3024)
     expect(view.unrecognized).toBe(40)
-    expect(view.summary).toContain('Discovery finished: 2,920 devices. 1 new device type')
+    expect(view.summary).toContain('Discovery finished: 3,024 devices. 1 new device type')
     s = advanceExtraScan(s)
   }
 
   const view = discoveryView(s)
-  expect(view.found).toBe(9870)
+  expect(view.found).toBe(10214)
   expect(view.found).toBe(foundDevices(s).length)
   expect(view.unrecognized).toBe(118) // 40 PDUs, 30 LTE routers and 48 switches have no profile
-  expect(view.summary).toContain('Discovery finished: 9,870 devices. 3 new device types')
+  expect(view.summary).toContain('Discovery finished: 10,214 devices. 3 new device types')
 })
 
 test('a change saved during a scan drops the scan ranges that it no longer scans', () => {
@@ -654,19 +672,19 @@ test('a range added in the save that takes out the range being scanned replaces 
 test('taking out the range being scanned drops the scan, and its devices are not found at all', () => {
   const before = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const scanning = scanTicks(applyLiveMonitor(withRange(before, '10.64.0.0/16')), 2)
-  expect(foundDevices(scanning)).toHaveLength(2920) // held back while the scan runs
+  expect(foundDevices(scanning)).toHaveLength(3024) // held back while the scan runs
 
   const gone = applyLiveMonitor(setTargetsText(scanning, '10.10.0.0/16\n10.200.0.0/16'))
   expect(gone.discovery.extraScan).toBeNull()
-  expect(foundDevices(gone)).toHaveLength(2920)
-  expect(discoveryView(gone).found).toBe(2920)
+  expect(foundDevices(gone)).toHaveLength(3024)
+  expect(discoveryView(gone).found).toBe(3024)
 })
 
 test('an entry taken off the never-scan list is discovered, and its devices join at the end', () => {
   // 10.64.60.0/24 is never scanned, so its devices are not found.
   const before = liveOver(SAMPLE_TARGETS_TEXT, '10.64.60.0/24')
   const known = idsOf(foundDevices(before))
-  expect(known.length).toBeLessThan(9870)
+  expect(known.length).toBeLessThan(10214)
   const edited = setNeverScanText(before, '')
   expect(liveMonitorAction(edited)).toBe('discover')
 
@@ -678,9 +696,9 @@ test('an entry taken off the never-scan list is discovered, and its devices join
     expect(extraScanView(s)).toEqual({ ranges: ['10.64.60.0/24'], running: true, found: 0 })
     s = advanceExtraScan(s)
   }
-  expect(foundDevices(s)).toHaveLength(9870)
+  expect(foundDevices(s)).toHaveLength(10214)
   expect(extraScanView(s)).toEqual({
-    ranges: ['10.64.60.0/24'], running: false, found: 9870 - known.length,
+    ranges: ['10.64.60.0/24'], running: false, found: 10214 - known.length,
   })
 })
 

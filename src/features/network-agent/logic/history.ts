@@ -87,6 +87,7 @@ const KIND_NOUNS: Readonly<Record<DeviceCategory, string>> = {
   'lte-router': 'LTE routers',
   'ip-phone': 'phones',
   printer: 'printers',
+  camera: 'cameras',
 }
 
 // The nouns longest first, so that a profile ending with "LTE routers" loses both words and not only
@@ -131,7 +132,7 @@ function chose(s: NetworkAgentState): Item[] {
   return [{ key: 'chose', what: `Chose what to monitor: ${parts.join(', ')}` }]
 }
 
-// "Discovered 9,870 devices": what the latest discovery found, once it is done: the one the snapshot
+// "Discovered 10,214 devices": what the latest discovery found, once it is done: the one the snapshot
 // was taken for, which Start discovery replaces when step 2's ranges, never-scan list or credentials
 // have changed. The devices that a scheduled discovery found and the customer added later are not in
 // this count, because they have a version of their own, and a discovery that found nothing saves

@@ -55,7 +55,7 @@ const SHIPPED_METRICS: ReadonlyMap<string, number> = new Map<string, number>([
 // For each profile in use, by profile id, how the metrics it collects now compare with the metrics
 // it ships with: 1 for a profile as it ships, 2 for one saved with twice as many. What it collects
 // now is its row in the Profiles table, so a Customized profile counts what it was saved with. Each
-// profile is looked up once here, so the pass over the 9,870 devices does not search the table for
+// profile is looked up once here, so the pass over the 10,214 devices does not search the table for
 // every one.
 function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
   const factors = new Map<string, number>()
@@ -121,3 +121,16 @@ function buildCapacity(s: NetworkAgentState): number {
 
 // Worked out once for each state, like the loads it comes from.
 export const capacityAtSettings = oncePerState(buildCapacity)
+
+// How many devices a collector is filled to when it can take `capacity` devices (capacityAtSettings
+// gives the capacity now). The limit is counted in load units and the capacity is the same amount
+// counted in devices, so the limit is scaled the way the capacity is. At the sample's settings the
+// capacity is COLLECTOR_CAPACITY and this is the limit itself, 875. Polling twice as often halves
+// the capacity and this with it, and polling half as often doubles both: 1,750 at 120 s and 442 at
+// 30 s. It is not the capacity filled to 85% as it is, because the capacity is counted to the
+// nearest 10: at 120 s it is 2,060, and 85% of that is 1,751. Round 1's plan notes ("up to about
+// 1,750 devices") and step 6's provision table and sizing text all give this figure and all ask for
+// it here, so they cannot disagree.
+export function filledDevices(capacity: number): number {
+  return Math.round((COLLECTOR_LIMIT * capacity) / COLLECTOR_CAPACITY)
+}

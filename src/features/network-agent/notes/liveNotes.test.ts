@@ -1,0 +1,77 @@
+import { expect, test } from 'vitest'
+import { LIVE_NOTES } from './liveNotes'
+
+const entries = Object.entries(LIVE_NOTES)
+
+test('has a note for each element of the running screens', () => {
+  // Five on the Overview, one on the setup picker in the header and one on the setup summary.
+  // Sorted, so the order the file lists them in doesn't matter.
+  expect(Object.keys(LIVE_NOTES).sort()).toEqual([
+    'headerPicker',
+    'overviewCapacity',
+    'overviewDiscovery',
+    'overviewFailover',
+    'overviewMachines',
+    'overviewUpgrade',
+    'summaryEdit',
+  ])
+})
+
+test('each note is titled for its element', () => {
+  // The title is what names the note's card on the page, so a screen's test finds the card by it.
+  expect(Object.fromEntries(entries.map(([key, note]) => [key, note.title]))).toEqual({
+    overviewMachines: 'Machines',
+    overviewFailover: 'Failover and replacement',
+    overviewUpgrade: 'Upgrades',
+    overviewCapacity: 'Capacity alerts',
+    overviewDiscovery: 'Discovery',
+    headerPicker: 'Setups',
+    summaryEdit: 'Edit',
+  })
+})
+
+test("each note's id is its key and every part has text", () => {
+  // Both lists name the notes that fail, so a failure points at them.
+  const wrongId = entries.filter(([key, note]) => note.id !== key).map(([key]) => key)
+  const blank = entries
+    .filter(
+      ([, note]) =>
+        note.parts.length === 0 || note.parts.some((p) => !p.label.trim() || !p.text.trim()),
+    )
+    .map(([key]) => key)
+  expect(wrongId).toEqual([])
+  expect(blank).toEqual([])
+})
+
+test('behaviour notes start with What happens, then Backend', () => {
+  const behaviour = entries.filter(([, note]) => note.kind === 'behaviour')
+  expect(behaviour).toHaveLength(6)
+  for (const [key, note] of behaviour) {
+    // The key goes into both sides, so a failure names the note.
+    expect([key, note.parts.slice(0, 2).map((p) => p.label)]).toEqual([
+      key,
+      ['What happens', 'Backend'],
+    ])
+  }
+})
+
+test('overviewFailover is the only engineering note', () => {
+  expect(entries.filter(([, note]) => note.kind === 'engineering').map(([key]) => key)).toEqual([
+    'overviewFailover',
+  ])
+  // An engineering note says what is true today, what is new, how the backend does it and what is
+  // still open, with the labels written as the card shows them.
+  expect(LIVE_NOTES.overviewFailover.parts.map((p) => p.label)).toEqual([
+    'Today',
+    'New',
+    'Backend',
+    'Open questions',
+  ])
+})
+
+test('no note names Kentik', () => {
+  const everything = entries
+    .flatMap(([, note]) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])])
+    .join('\n')
+  expect(everything).not.toMatch(/kentik/i)
+})

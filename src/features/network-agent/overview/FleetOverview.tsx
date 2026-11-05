@@ -2,10 +2,8 @@ import { useRef } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { buttonLinkStyle } from '../../../components/ui/Button'
-import { Select } from '../../../components/ui/Select'
-import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { useNetworkAgent } from '../data/networkAgentStore'
 import { deferredReminder } from '../logic/fleetAlerts'
-import { SCHEDULE_CHOICES, isDiscoverySchedule, setSchedule } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH, setupPath } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { AlertRow } from './AlertRow'
@@ -43,15 +41,8 @@ const HEADING_ROW: CSSProperties = {
   margin: '0 0 8px',
 }
 
-// The picker is a narrow box, not the width of the page.
-const PICKER: CSSProperties = { maxWidth: 240 }
-
-// What scheduled discovery does, under the picker, in the grey of a hint.
+// What scheduled discovery does, under the section's heading, in the grey of a hint.
 const HINT: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }
-
-// The schedules as the picker takes them: a copy, because the choices are typed read-only and the
-// Select takes a plain array.
-const SCHEDULE_OPTIONS = [...SCHEDULE_CHOICES]
 
 // A part of the Overview: its heading, then what it shows. The headings are h2, under the page's h1. A
 // section given `headingRef` has a heading that can take the focus by script and is no stop on the Tab
@@ -102,38 +93,13 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   )
 }
 
-// Where the customer sets how often scheduled discovery looks for new devices on their ranges: every
-// hour, every 6 hours or every day. A choice is saved the moment it is made, and the picker shows the
-// saved one. Its name is not shown, because the heading over it says what it is for.
-function SchedulePicker() {
-  const { scheduled } = useNetworkAgent()
-  // The picker offers only schedules, so this check is for the type and never turns a choice away.
-  const choose = (value: string) => {
-    if (isDiscoverySchedule(value)) updateState((s) => setSchedule(s, value))
-  }
-  return (
-    <>
-      <div style={PICKER}>
-        <Select
-          label="Discovery schedule"
-          hideLabel
-          value={scheduled.schedule}
-          onChange={choose}
-          options={SCHEDULE_OPTIONS}
-        />
-      </div>
-      <p style={HINT}>Scheduled discovery checks your ranges for new devices.</p>
-    </>
-  )
-}
-
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading, with
 // Edit setup beside it (the link to the setup summary, which the Integrations row's Edit opens too),
 // and under it a line saying what the agent is monitoring (the Integrations page's line for it, left
 // out while there is nothing to say), the alerts, then a section each for the machines, the
-// collectors, the listeners, the discovery schedule and, last, the saved setup. The heading of the
-// machines takes the focus when the upgrade banner goes with the focus on it, which is when the roll
-// that the banner followed ends.
+// collectors, the listeners, the discovery (it runs every 24 hours on its own, so there is no
+// schedule to choose) and, last, the saved setup. The heading of the machines takes the focus when
+// the upgrade banner goes with the focus on it, which is when the roll that the banner followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   const machinesHeading = useRef<HTMLHeadingElement>(null)
@@ -155,7 +121,7 @@ export function FleetOverview() {
         <Listeners />
       </Section>
       <Section title="Discovery schedule">
-        <SchedulePicker />
+        <p style={HINT}>Scheduled discovery checks your ranges for new devices.</p>
       </Section>
       <Section title="Saved setup">
         <SavedSetup />

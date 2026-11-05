@@ -10,14 +10,19 @@ import { NewDeviceTypesPanel } from './NewDeviceTypesPanel'
 import { SendersPanel } from './SendersPanel'
 import { SeparateNetworkCallout } from './SeparateNetworkCallout'
 import type { StepProps } from './SetupPage'
+import { StepFooter } from './StepFooter'
 
 const LEAD = 'Finding the devices in your ranges and matching each one to a profile.'
 const RUNNING_NOTE = 'Discovery keeps running if you leave this page. Come back any time to see where it is.'
 const NOT_STARTED = "Discovery hasn't started yet."
 
+// What the footer's Continue says beside it until the discovery is done.
+const STILL_RUNNING = 'Discovery is still running.'
+const START_FIRST = 'Start discovery in step 2 first.'
+
 // A button names the step it leads to by that step's own label, so the words follow SETUP_STEPS.
 const labelOf = (key: SetupStepKey) => SETUP_STEPS[stepIndex(key)].label
-const CONTINUE = `Continue to ${labelOf('review')}`
+const CONTINUE = `Continue to ${labelOf('exclude')}`
 const BACK = `Back to ${labelOf('monitor')}`
 
 // The row that holds the status region and, once the discovery is done, the way on. While the scan
@@ -90,12 +95,14 @@ function NotStarted() {
 // the ranges to call out come from discoveryView, and each panel reads its own numbers. The app's
 // clock (NetworkAgentRuntime) ticks discovery, so the screen is a view of the saved ticks: leaving it
 // stops nothing, and coming back finds it where it got to. Step 4 is reached through the banner once
-// the discovery is done. With no discovery started, none of the panels would have anything but zeros
+// the discovery is done, and through the footer's Continue, which waits for the same thing and says
+// what it is waiting for. With no discovery started, none of the panels would have anything but zeros
 // to show, so the step offers the way back to step 2 instead.
-export function StepDiscover({ onContinue }: StepProps) {
+export function StepDiscover({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const { status } = state.discovery
   const { summary, separateNetworks } = discoveryView(state)
+  const reason = status === 'done' ? null : status === 'idle' ? START_FIRST : STILL_RUNNING
 
   return (
     <section style={{ maxWidth: 1040 }}>
@@ -122,6 +129,7 @@ export function StepDiscover({ onContinue }: StepProps) {
           </div>
         </>
       )}
+      <StepFooter onBack={onBack} onContinue={onContinue} reason={reason} />
     </section>
   )
 }

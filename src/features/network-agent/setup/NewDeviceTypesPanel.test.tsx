@@ -58,8 +58,8 @@ function linesOf(name: string) {
 const marksOf = (name: string) => linesOf(name).map((line) => line.mark.textContent)
 
 test('lists nothing before a model is found', () => {
-  // The first device with no profile is found on the 16th tick.
-  discovering(15)
+  // The first device with no profile is found on the 15th tick.
+  discovering(14)
   render(<NewDeviceTypesPanel />)
 
   expect(screen.getByRole('heading', { level: 3, name: 'New device types' })).toBeInTheDocument()

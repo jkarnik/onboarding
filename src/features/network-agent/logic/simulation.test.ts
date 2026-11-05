@@ -2,19 +2,31 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { NetworkAgentState } from '../types'
-import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
+import type { FleetState, NetworkAgentState } from '../types'
+import {
+  CONTAINER_START_TICKS, containerKey, containerStatus, machineShare, startRoles, startRolesLabel,
+} from './containers'
+import type { ContainerStatus } from './containers'
+import { setPolling } from './devices'
+import {
+  EXTRA_SCAN_TICKS, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
 import { collectorKey } from './collectorKeys'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
-import { advanceInstall, connectAgentNow, preflightDone } from './install'
+import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
+import { addEveryMachine } from './joining'
 import { addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement } from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
-import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
+import { MACHINE_ROLES, roleOf } from './roles'
+import { addresses } from './routing'
+import {
+  DISCOVERY_RUN_TICKS, addScheduled, ignoreScheduled, runDiscoveryNow, triggerScheduledDiscovery,
+} from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
-import { running, settle } from './testStates'
+import { discovered, idsOf, running, sampleReady, settle } from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
@@ -26,8 +38,11 @@ test('advance is a no-op when idle and ticks the install otherwise', () => {
   const live: NetworkAgentState = { ...initialState(), status: 'live' }
   expect(advance(live)).toBe(live)
 
-  // During setup each tick is one install tick.
-  const started = startSetup(empty)
+  // During setup each tick is one install tick, once Copy has been pressed. Before it there is nothing to
+  // wait for, so a tick has nothing to do and the store skips the write.
+  const waiting = startSetup(empty)
+  expect(advance(waiting)).toBe(waiting)
+  const started = markCopied(waiting)
   const one = advance(started)
   expect(one.install.waitTicks).toBe(1)
   expect(one).toEqual(advanceInstall(started))
@@ -268,7 +283,7 @@ test('advance counts a replacement along with everything else that ticks', () =>
   expect(tick(asked, REPLACE_WAIT_TICKS - 1).recovery.replacing).toMatchObject({ ticks: 5 })
   const back = tick(asked, REPLACE_WAIT_TICKS)
   expect(back.recovery).toMatchObject({ failed: [], replacing: null })
-  expect(back.recovery.restored).toEqual({ version: 6, machine: FLEET[1] })
+  expect(back.recovery.restored).toEqual({ version: 9, machine: FLEET[1] })
 })
 
 test('the replacement ticks last: collectors it takes over are saved on the tick after it', () => {
@@ -304,7 +319,7 @@ test('advance settles once the replacement has joined and its collectors are run
   const end = settle(askedForReplacement())
 
   expect(end.recovery).toEqual({
-    failed: [], replacing: null, shareWithSupport: false, restored: { version: 6, machine: FLEET[1] },
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 9, machine: FLEET[1] },
     replaced: [FLEET[1]],
   })
   expect(allRunning(end)).toBe(true)
@@ -505,6 +520,36 @@ test('advance ticks the scan of added ranges along with everything else that tic
   expect(advance(over)).toBe(over)
 })
 
+// A run of discovery the customer started ticks with the rest. It comes before the drafts, so the
+// model that only a scheduled discovery finds, the Linkwave routers', starts its walk on the tick the
+// run ends, as the models of the first discovery do.
+test('advance ticks a run of discovery along with everything else that ticks', () => {
+  const live = runningSample()
+  const started = runDiscoveryNow(live)
+  expect(live.drafts['linkwave-ax3000'].stage).toBe('waiting')
+
+  expect(advance(started).scheduled.running).toBe(1)
+  const last = tick(started, DISCOVERY_RUN_TICKS - 1)
+  expect(last.scheduled).toMatchObject({ found: false, running: DISCOVERY_RUN_TICKS - 1 })
+  expect(last.drafts['linkwave-ax3000'].stage).toBe('waiting')
+
+  const over = advance(last)
+  expect(over.scheduled).toMatchObject({ found: true, running: null })
+  expect(over.drafts['linkwave-ax3000']).toEqual({ stage: 'walk', ticksInStage: 0, merged: false })
+  // Nothing found is added until the customer says so, so the collectors go on as they were.
+  expect(over.golive.collectors).toEqual(live.golive.collectors)
+})
+
+test('advance settles once a run has ended and the models it found are drafted', () => {
+  const done = settle(runDiscoveryNow(runningSample()))
+
+  expect(done.scheduled.running).toBeNull()
+  expect(done.scheduled.lastRun).toEqual({ kind: 'manual', time: '10:42', found: 14 })
+  expect(done.drafts['linkwave-ax3000'].stage).toBe('monitoring')
+  expect(allRunning(done)).toBe(true)
+  expect(advance(done)).toBe(done)
+})
+
 // Machines that stop responding (step 8) and are replaced, on the presenter's sample: four machines
 // share its 12 collectors 3 / 3 / 3 / 3, and three share them 3 / 5 / 4. Where a collector that
 // moved off a machine settles when the machine is back is for the placement to say, so these ask
@@ -599,4 +644,133 @@ test('the roll waits while a failure is uncovered, and every collector runs once
   expect(allRunning(end)).toBe(true)
   expect(withinOne(loadOf(end), loadOf(before))).toBe(true)
   expect(advance(end)).toBe(end)
+})
+
+// Step 6's orchestration on the ticker. The machines that the Demo's "Add every machine the plan
+// needs" queues join one a tick, each given its role as it joins, and once monitoring has started
+// the container of each comes up. The tests run on the presenter's sample with discovery done and
+// only the first machine in, whose plan asks for 23 machines: 12 SNMP polling, 8 flow, 2 syslog and
+// 1 failover.
+
+const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
+
+// The names of machines `from` to `to`, as a role lists them.
+const named = (from: number, to: number): string[] =>
+  Array.from({ length: to - from + 1 }, (_, i) => nameOf(from + i))
+
+// The roles of the 23 machines: -01 to -12 SNMP polling, -13 to -20 flow, -21 and -22 syslog and
+// -23 failover.
+const ACME_ROLES: FleetState['roles'] = {
+  snmp: named(1, 12), flow: named(13, 20), syslog: named(21, 22), failover: named(23, 23),
+}
+
+// How far the containers of the 23 machines have come, in the order of the machines: the 22 that do
+// work are all at one status, and the failover machine stands by.
+const containersAt = (status: ContainerStatus): ContainerStatus[] =>
+  [...Array<ContainerStatus>(22).fill(status), 'standby']
+const statusesOf = (s: NetworkAgentState): ContainerStatus[] =>
+  s.machines.map(({ name }) => containerStatus(s, name))
+
+test('the tick joins queued machines, settles roles and starts containers', () => {
+  // 22 machines are queued. One joins on each tick and is given its role in the same tick, the one
+  // the table gives it by its place in the order.
+  let s = addEveryMachine(discovered())
+  expect(s.fleet.joining).toBe(22)
+  for (let n = 2; n <= 23; n++) {
+    s = advance(s)
+    expect(s.machines).toHaveLength(n)
+    expect(s.fleet.joining).toBe(23 - n)
+    const expected = MACHINE_ROLES.find((role) => ACME_ROLES[role].includes(nameOf(n)))
+    expect(roleOf(s, nameOf(n))?.role).toBe(expected)
+  }
+  expect(advance(s).machines).toHaveLength(23)
+
+  // The roles are the table's, the first SNMP machine has the first block of ranges and the first
+  // flow and syslog machines hold their addresses.
+  expect(s.fleet.roles).toEqual(ACME_ROLES)
+  expect(machineShare(s, nameOf(1))).toMatchObject({ devices: 710, ranges: ['10.10.0.0/21'] })
+  expect(machineShare(s, nameOf(13))).toMatchObject({ perSecond: 1500 })
+  expect(machineShare(s, nameOf(21))).toMatchObject({ perSecond: 1500 })
+  expect(addresses(s)).toEqual({
+    flow: { address: '10.20.0.21 UDP 9995', holder: nameOf(13), live: true },
+    syslog: { address: '10.20.0.22 UDP 514', holder: nameOf(21), live: true },
+  })
+
+  // Nothing runs before the start: the machines that do work are ready, and the ticks start
+  // nothing.
+  expect(statusesOf(s)).toEqual(containersAt('ready'))
+  expect(s.fleet.containers).toEqual({})
+
+  // Starting puts the container of each machine at no ticks. It is Starting for
+  // CONTAINER_START_TICKS ticks and then Running, and the failover machine's stands by.
+  expect(startRolesLabel(s)).toBe('Start monitoring (9,870 devices)')
+  const started = startRoles(s)
+  expect(Object.keys(started.fleet.containers)).toHaveLength(23)
+  expect(statusesOf(started)).toEqual(containersAt('starting'))
+  expect(statusesOf(tick(started, CONTAINER_START_TICKS - 1))).toEqual(containersAt('starting'))
+  const up = tick(started, CONTAINER_START_TICKS)
+  expect(statusesOf(up)).toEqual(containersAt('running'))
+  expect(Object.values(up.fleet.containers)).toEqual(Array(23).fill(CONTAINER_START_TICKS))
+})
+
+test("an idle setup's tick still returns the same state", () => {
+  // The first machine in, discovery done, its role given and nothing queued: nothing is left to
+  // tick, so the store skips the write.
+  const idle = discovered()
+  expect(advance(idle)).toBe(idle)
+
+  // A queue waits while the plan isn't known, because discovery isn't done, and the tick changes
+  // nothing: no machine joins and the queue keeps its count. The install has to be over first, or
+  // its own ticks would be the change.
+  const waiting = settle(sampleReady())
+  const queued = { ...waiting, fleet: { ...waiting.fleet, joining: 5 } }
+  expect(advance(queued)).toBe(queued)
+
+  // The whole fleet, started with every container running, has nothing left to tick either. The cap
+  // of settle is for a fleet that never settles, which fails the test and does not hang it.
+  const up = settle(startRoles(settle(addEveryMachine(idle))))
+  expect(statusesOf(up)).toEqual(containersAt('running'))
+  expect(advance(up)).toBe(up)
+})
+
+test('a machine that joins after the start starts its container on its own', () => {
+  // Monitoring starts with what fits now, the first machine, and the others join afterwards.
+  const first = discovered()
+  expect(startRolesLabel(first)).toBe('Start monitoring what fits now (710 devices)')
+  const started = startRoles(first)
+  expect(statusesOf(started)).toEqual(['starting'])
+
+  // One joins on each tick and its container is Starting from that tick on, while the first has
+  // long run. Within CONTAINER_START_TICKS ticks of the last to join every container runs.
+  const joined = tick(addEveryMachine(started), 22)
+  expect(joined.machines).toHaveLength(23)
+  expect(containerStatus(joined, nameOf(1))).toBe('running')
+  expect(containerStatus(joined, nameOf(22))).toBe('starting')
+  expect(statusesOf(tick(joined, CONTAINER_START_TICKS))).toEqual(containersAt('running'))
+})
+
+test('a tick that changes the plan gives the containers their new roles in the same tick', () => {
+  // The whole fleet runs. Polling every device every 120 s halves the SNMP machines the plan needs,
+  // 12 to 6, so the six it no longer needs wait as failover machines behind -23. The roles are
+  // settled before the containers are counted, so no container is saved under a role its machine
+  // has given up, and none lacks the one it has been given.
+  const up = settle(startRoles(settle(addEveryMachine(discovered()))))
+  const ids = idsOf(foundDevices(up))
+  const keysOf = (s: NetworkAgentState): string[] =>
+    MACHINE_ROLES.flatMap((role) =>
+      s.fleet.roles[role].map((name, slot) => containerKey(role, slot, name)),
+    ).sort()
+
+  const slowed = advance(setPolling(up, ids, 120))
+  expect(slowed.fleet.roles.snmp).toEqual(named(1, 6))
+  expect(slowed.fleet.roles.failover).toEqual([nameOf(23), ...named(7, 12)])
+  expect(Object.keys(slowed.fleet.containers).sort()).toEqual(keysOf(slowed))
+  expect(containerStatus(slowed, nameOf(1))).toBe('running')
+
+  // At 60 s again the six return to their SNMP slots, and their containers start again.
+  const back = advance(setPolling(slowed, ids, 60))
+  expect(back.fleet.roles).toEqual(ACME_ROLES)
+  expect(Object.keys(back.fleet.containers).sort()).toEqual(keysOf(back))
+  expect(containerStatus(back, nameOf(1))).toBe('running')
+  expect(containerStatus(back, nameOf(7))).toBe('starting')
 })

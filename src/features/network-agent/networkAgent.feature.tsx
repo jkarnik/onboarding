@@ -18,8 +18,8 @@ export const networkAgentFeature: FeatureManifest = {
   order: 10,
   routes: [
     { path: '/network-agent', element: <OverviewPage /> },
-    // Setup has no page of its own without a step. The overview shows the empty state, or
-    // resumes the step the customer is on.
+    // Setup has no page of its own without a step. The overview shows the empty state, with
+    // Resume setup once setup has started.
     { path: '/network-agent/setup', element: <Navigate to="/network-agent" replace /> },
     { path: '/network-agent/setup/:step', element: <SetupPage /> },
     // The review of the devices a scheduled discovery found, opened from the overview's alert. It has

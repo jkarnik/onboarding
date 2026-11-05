@@ -1,6 +1,9 @@
-// The fictional customer's 9,870 network devices: the ones discovery "finds". They are laid out on
-// the shared site list in src/sample/acmeRetail.ts, so every screen that shows a device (the
-// device tables, the collector plan, Network management) agrees on its name, address and profile.
+// The fictional customer's 10,214 network devices: the ones discovery "finds". The first 9,870 are
+// laid out on the shared site list in src/sample/acmeRetail.ts, so every screen that shows a device
+// (the device tables, the collector plan, Network management) agrees on its name, address and
+// profile. The 344 after them are the HQ's 38 printers, 242 Axis cameras and a lab of 64 devices:
+// the devices the sample's three exclusion rules take out of monitoring (SAMPLE_EXCLUSION_RULES), so
+// that with the rules on, everything the rest of the sample is built on is the 9,870.
 // The inventory comes from fixed rules: no randomness and no dates. It is generated data, so it is
 // never saved.
 
@@ -8,10 +11,15 @@ import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { AcmeSite } from '../../../sample/acmeRetail'
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory, DraftModelId } from '../data/profiles'
+import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import { ipToNumber } from './targets'
 
 export interface Device {
-  /** `dev-` and the device's place in the inventory, counting from 1. */
+  /**
+   * `dev-` and the device's place in the inventory, counting from 1: `dev-1` to `dev-9870`. The 344
+   * devices after them go on from `dev-9885`, because the 14 numbers between are the devices a
+   * scheduled discovery finds (data/scheduled.ts).
+   */
   id: string
   hostname: string
   ip: string
@@ -57,7 +65,7 @@ function catalogEntry(id: string): CatalogEntry {
 }
 
 // The kinds of device, as the codes that end a hostname.
-type DeviceType = 'RTR' | 'FW' | 'LTE' | 'SW' | 'UPS' | 'AP' | 'PRN' | 'PDU' | 'PH'
+type DeviceType = 'RTR' | 'FW' | 'LTE' | 'SW' | 'UPS' | 'AP' | 'PRN' | 'PDU' | 'PH' | 'CAM'
 
 // A group of devices of one type and model: the type, how many, and the id of a standard profile
 // or of a draft model. A site lists its groups in device order.
@@ -187,7 +195,9 @@ function fixedPlacement(site: Readonly<AcmeSite>): Placement {
   return { groups: layout.groups, addresses }
 }
 
-// The words a lab hostname uses for each type of device.
+// The words a lab hostname uses for each type of device. A printer is "prt" and not "printer", so that
+// the 38 printers of the HQ are the only devices with "printer" in their hostname, which is the whole
+// of the sample's hostname rule.
 const LAB_WORDS: Record<DeviceType, string> = {
   RTR: 'router',
   FW: 'firewall',
@@ -195,9 +205,10 @@ const LAB_WORDS: Record<DeviceType, string> = {
   SW: 'switch',
   UPS: 'ups',
   AP: 'ap',
-  PRN: 'printer',
+  PRN: 'prt',
   PDU: 'pdu',
   PH: 'phone',
+  CAM: 'camera',
 }
 
 // Names a device from its type, its number among the site's devices of that type (`n`) and its
@@ -213,6 +224,95 @@ function namerFor(site: Readonly<AcmeSite>): Namer {
     return (type, n) => `lab_${LAB_WORDS[type]}_${String(n).padStart(2, '0')}`
   }
   return (type, n) => `${site.state}-${site.city}-${site.code}-${type}${n}`
+}
+
+// A device of the 344 after the first 9,870, written down before it gets its id: where it sits, what
+// it is called, and the id of its standard profile.
+interface Extra {
+  hostname: string
+  ip: string
+  siteId: string
+  modelId: string
+}
+
+// The HQ's own addresses end at 10.10.26.128, so the 10.10.27.0/24 after them, still inside its /22,
+// holds the printers added to it (.1 to .38) and its two cameras (.61 and .62).
+const HQ_EXTRA_NETWORK = '10.10.27.0'
+const HQ_PRINTERS = 38
+
+// The two hosts of a /26 where a camera sits. A store's devices stop at .60 at the most (a store has
+// at most 60), so .61 and .62 are free in every one; .63 is the broadcast address.
+const CAMERA_HOSTS = [61, 62]
+
+// The lab, a range of its own, 10.10.30.0/24, that belongs to the HQ's site but sits outside its /22:
+// 16 Catalyst 9300 and 8 Ruckus ICX switches, 8 Juniper MX routers, 8 Palo Alto and 8 FortiGate
+// firewalls and 16 Aruba access points, from .1 up in this order. They are named NY-NYC-LAB-SW1 and so
+// on, counting each type from 1.
+const LAB_NETWORK = '10.10.30.0'
+const LAB_GROUPS: readonly Group[] = [
+  ['SW', 16, 'cisco-catalyst-9300'],
+  ['SW', 8, 'ruckus-icx'],
+  ['RTR', 8, 'juniper-mx'],
+  ['FW', 8, 'palo-alto-pa'],
+  ['FW', 8, 'fortinet-fortigate'],
+  ['AP', 16, 'aruba-ap-500'],
+]
+
+function hqSite(): Readonly<AcmeSite> {
+  const hq = ACME_SITES.find((site) => site.kind === 'hq')
+  if (!hq) throw new Error('No site is the HQ')
+  return hq
+}
+
+// The 38 printers the HQ got beyond its 30: printer-hq-01 to printer-hq-38, HP LaserJets.
+function hqPrinters(hq: Readonly<AcmeSite>): Extra[] {
+  const first = addressNumber(HQ_EXTRA_NETWORK) + 1
+  return Array.from({ length: HQ_PRINTERS }, (_, i) => ({
+    hostname: `printer-hq-${String(i + 1).padStart(2, '0')}`,
+    ip: ipFromNumber(first + i),
+    siteId: hq.id,
+    modelId: 'hp-laserjet',
+  }))
+}
+
+// Two Axis cameras at the HQ and two at each store, in site order. A store's are named like its other
+// devices, CAM1 and CAM2, or in its factory style: kiosk59 and kiosk60 (they come after its 58
+// devices), lab_camera_01 and lab_camera_02.
+function cameras(): Extra[] {
+  const extras: Extra[] = []
+  for (const site of ACME_SITES) {
+    if (site.kind === 'datacenter') continue
+    const network = addressNumber(site.kind === 'hq' ? HQ_EXTRA_NETWORK : site.subnet.split('/')[0])
+    const nameOf = namerFor(site)
+    CAMERA_HOSTS.forEach((host, i) => {
+      extras.push({
+        hostname: nameOf('CAM', i + 1, site.naDevices + i + 1),
+        ip: ipFromNumber(network + host),
+        siteId: site.id,
+        modelId: 'axis-q-series',
+      })
+    })
+  }
+  return extras
+}
+
+function labDevices(hq: Readonly<AcmeSite>): Extra[] {
+  const network = addressNumber(LAB_NETWORK)
+  const extras: Extra[] = []
+  const perType = new Map<DeviceType, number>()
+  for (const [type, count, modelId] of LAB_GROUPS) {
+    for (let i = 0; i < count; i++) {
+      const n = (perType.get(type) ?? 0) + 1
+      perType.set(type, n)
+      extras.push({
+        hostname: `${hq.state}-${hq.city}-LAB-${type}${n}`,
+        ip: ipFromNumber(network + extras.length + 1),
+        siteId: hq.id,
+        modelId,
+      })
+    }
+  }
+  return extras
 }
 
 function generate(): Device[] {
@@ -240,15 +340,22 @@ function generate(): Device[] {
       }
     }
   }
+  // The 344 go after the 9,870, the printers, then the cameras, then the lab. The scheduled
+  // discovery's devices take the 14 numbers right after the 9,870, so these go on past them.
+  const hq = hqSite()
+  const skipped = SCHEDULED_DEVICE_IDS.length
+  for (const { modelId, ...where } of [...hqPrinters(hq), ...cameras(), ...labDevices(hq)]) {
+    devices.push({ id: `dev-${devices.length + 1 + skipped}`, ...where, ...catalogEntry(modelId) })
+  }
   return devices
 }
 
 let inventory: ReadonlyArray<Readonly<Device>> | null = null
 
 /**
- * All 9,870 devices: sites in ACME_SITES order, each site's devices in the order its layout lists
- * them. Built on the first call; every call returns the same array, shared by every consumer, so
- * typed read-only: copy before sorting.
+ * All 10,214 devices: the first 9,870 by site, in ACME_SITES order, each site's devices in the order
+ * its layout lists them, and then the 344 the sample's rules exclude. Built on the first call; every
+ * call returns the same array, shared by every consumer, so typed read-only: copy before sorting.
  */
 export function buildInventory(): ReadonlyArray<Readonly<Device>> {
   if (inventory === null) inventory = generate()

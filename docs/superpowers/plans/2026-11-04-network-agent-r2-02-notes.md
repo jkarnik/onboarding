@@ -49,7 +49,7 @@ here is dark).
   pin and on the note card ("1 · Copy").
 - **Look.** Behaviour: background `rgba(217, 119, 6, 0.12)`, left border `4px solid var(--amber)`,
   pin `var(--amber)` with dark text. Engineering: `rgba(59, 130, 246, 0.12)`, `4px solid
-  var(--blue)`, pin `var(--blue)` with white text. Card: padding 10px 12px, font-size 13px,
+  var(--blue)`, pin `var(--blue)` with dark text (`var(--bg)`, 5.25:1; white was 3.68:1). Card: padding 10px 12px, font-size 13px,
   line-height 1.45, radius 4px; title bold; each part on its own line, its label bold followed by
   ": " (an "Open question(s)" part's label in `var(--amber)` on behaviour notes). Pin: 20 px circle,
   12 px bold number.

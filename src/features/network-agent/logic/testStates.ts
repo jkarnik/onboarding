@@ -1,11 +1,11 @@
 import { initialState } from '../data/networkAgentStore'
-import { FIRST_MACHINE, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { CustomizedProfile, MonitorState, NetworkAgentState } from '../types'
 import { setMonitorMode } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
-import { addExclusionRule } from './exclusions'
+import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
@@ -114,9 +114,10 @@ export function joined(live: NetworkAgentState, machines: number): NetworkAgentS
 }
 
 // The live demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and the
-// baseline monitoring started with hold the same listener answers, as if step 2 had said so before
-// monitoring started. Outside step 2 the listeners run as the snapshot has them (listenersInForce),
-// so a draft of step 2 alone would change nothing there.
+// baseline monitoring started with hold the same listener answers and the same expected volumes, as
+// if step 2 had said so before monitoring started. Outside step 2 the listeners run as the snapshot
+// has them (listenersInForce) and the plan is sized by the volumes it has (expectedVolumes), so a
+// draft of step 2 alone would change nothing there.
 export function savedAs(
   live: NetworkAgentState,
   monitor: Partial<MonitorState>,
@@ -124,8 +125,10 @@ export function savedAs(
   const step2 = { ...live.monitor, ...monitor }
   const { snapshot } = live.discovery
   if (snapshot === null) throw new Error('a live demo has a snapshot')
-  const { flow, syslog } = step2
-  const kept = { ...snapshot, flow, syslog, extraFlowListener: extraFlowListenerOn(step2) }
+  const { flow, syslog, flowRate, syslogRate } = step2
+  const kept = {
+    ...snapshot, flow, syslog, flowRate, syslogRate, extraFlowListener: extraFlowListenerOn(step2),
+  }
   return {
     ...live,
     monitor: step2,
@@ -149,9 +152,17 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
 export const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The sample with discovery run to the end and the drafts built, so a pull request can merge.
+// The sample with discovery run to the end and the drafts built, so a pull request can merge. The
+// ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).
 export const discovered = (): NetworkAgentState =>
   settle(skipDiscovery(startDiscovery(sampleReady())))
+
+// The same state with no role given, as it is before the control plane settles the roles: for the
+// tests of the logic that gives them, which need a machine that has none. The ticks give the first
+// machine its role as soon as discovery is done, so a test that needs it bare takes the roles away.
+export const withoutRoles = (s: NetworkAgentState): NetworkAgentState => ({
+  ...s, fleet: { ...s.fleet, roles: initialState().fleet.roles },
+})
 
 // A profile as the editor's save gives it. The counts are worked out when it is saved.
 export const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
@@ -163,22 +174,40 @@ export const customizedOf = (metrics: number, customMetrics: number): Customized
   customMetrics,
 })
 
-// The sample journey up to the press of Start monitoring: installed, step 2, discovery, a Polycom
-// rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request merged.
+// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the sample's
+// three rules, a Polycom rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request
+// merged.
 export function readyToStart(): NetworkAgentState {
   const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
   const customized = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(113, 3))
   return mergeDraftPr(customized, 'ruckus-icx-8200-48pf')
 }
 
+// The state with the three exclusion rules the sample's fill sets taken away, as a customer would take
+// them away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests
+// that need a customer who has made no rule, and every device found monitored, such as the ones that
+// word "1 exclusion rule" or look for the reminder that nothing in steps 4 and 5 was changed.
+export function withoutRules(s: NetworkAgentState): NetworkAgentState {
+  return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
+}
+
+// What the history says of the sample's three exclusion rules once the discovery has run, in the order
+// of the list: a version each, named for the devices it removes (the printers, the cameras, and the
+// lab's devices of several kinds).
+export const SAMPLE_RULE_VERSIONS = [
+  'Excluded printers with hostnames containing printer',
+  'Excluded cameras by MAC vendor Axis Communications',
+  'Excluded devices by range 10.10.30.0/24',
+]
+
 // The 14 devices of the scheduled discovery.
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, a rule, a choice for two devices, a customized profile, the pull
-// requests of the three models the discovery finds, the start, two more machines, the 14 devices of a
-// scheduled discovery added and the upgrade done. That is 14 versions, all dated: the newest is
-// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 15 days ago.
+// install, step 2, the discovery, the sample's three rules, a Polycom rule, a choice for two devices, a
+// customized profile, the pull requests of the three models the discovery finds, the start, two more
+// machines, the 14 devices of a scheduled discovery added and the upgrade done. That is 17 versions,
+// all dated: the newest is "Upgraded to 2.4.1", saved 2 days ago, and the oldest 18 days ago.
 export function fullJourney(): NetworkAgentState {
   const [a, b] = idsOf(foundDevices(discovered()))
   const chosen = setMonitorMode(readyToStart(), [a, b], 'ignored')

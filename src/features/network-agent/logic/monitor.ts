@@ -1,5 +1,6 @@
 import {
-  EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
+  EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES,
+  SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
 } from '../data/sampleData'
 import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
@@ -121,12 +122,15 @@ export function setSyslogRate(s: NetworkAgentState, text: string): NetworkAgentS
 
 // The presenter's shortcut: fills step 2 with the sample ranges and credentials, flow and syslog
 // on with 12,000 flow records and 3,000 syslog messages a second expected, and the extra flow
-// listener off, in place of whatever was there. It only works during setup, and on a step 2 that is
-// already filled in it changes nothing.
+// listener off, in place of whatever was there. The three exclusion rules of the sample are set
+// along with them, in place of the rules there were: they live in the review slice, where step 4
+// has them too, and take 344 of the devices discovery finds out of monitoring. It only works during
+// setup, and on a step 2 that is already filled in, rules included, it changes nothing.
 export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
   // Copies, so the saved state never shares an object with the sample data.
   const credentials = SAMPLE_CREDENTIALS.map((c) => ({ ...c }))
+  const rules = SAMPLE_EXCLUSION_RULES.map((rule) => ({ ...rule }))
   const monitor: MonitorState = {
     targetsText: SAMPLE_TARGETS_TEXT,
     neverScanText: '',
@@ -139,7 +143,10 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     flowRate: '12,000',
     syslogRate: '3,000',
   }
-  return sameJson(monitor, s.monitor) ? s : { ...s, monitor }
+  // The rule counter has to be past the sample's ids too, and it never moves back.
+  const nextRuleSeq = Math.max(s.review.nextRuleSeq, seqPastIds(rules.map(({ id }) => id), 'rule'))
+  const review = { ...s.review, rules, nextRuleSeq }
+  return sameJson(monitor, s.monitor) && sameJson(review, s.review) ? s : { ...s, monitor, review }
 }
 
 // What step 2 knows about the ranges typed so far. `entries` and `problems` are the lines of the

@@ -56,8 +56,9 @@ function normalizeCustomized(saved: unknown): CustomizedProfile | null {
 
 // The profiles the customer has changed. Each is repaired on its own, so one that is damaged is left
 // out and the others are kept. A profile that is left out is as it ships. `initial` is returned
-// when there is nothing to repair them from.
-function normalizeCustomizedProfiles(
+// when there is nothing to repair them from. It is exported because the account repairs the
+// profiles its setups share with it (normalizeAccount.ts).
+export function normalizeCustomizedProfiles(
   saved: unknown,
   initial: ProfilesState['customized'],
 ): ProfilesState['customized'] {

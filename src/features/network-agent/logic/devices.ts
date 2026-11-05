@@ -144,6 +144,7 @@ export const MAC_VENDORS: Readonly<Record<string, string>> = {
   Northlink: 'Northlink Systems',
   Voltrix: 'Voltrix Power',
   Linkwave: 'Linkwave Technologies',
+  Axis: 'Axis Communications',
 }
 
 // The MAC vendor of a device. A vendor with no entry is named as the catalog names it. Only the

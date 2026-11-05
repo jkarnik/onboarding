@@ -1,10 +1,12 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import { InstallCommand } from './InstallCommand'
 
 beforeEach(() => localStorage.clear())
@@ -27,6 +29,39 @@ test('copy puts the full command on the clipboard', async () => {
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   // The full token goes to the clipboard and stays off the screen.
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// Step 1 shows what comes next once the command has been copied, so the button's press is handed on.
+test('a press of Copy is told to the page that asked to hear of it', async () => {
+  const user = userEvent.setup()
+  const onCopy = vi.fn()
+  render(<InstallCommand onCopy={onCopy} />)
+  expect(onCopy).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(onCopy).toHaveBeenCalledTimes(1)
+})
+
+// Step 1 pins its note on the Copy button: the pin comes right after the button. The command is drawn
+// inside the notes layout, as the setup page does, and the layout numbers the pin 1. jsdom does no layout
+// and the layout counts a width it cannot measure as wide, so the card is listed in the rail and not
+// under the button, and it is still found by its label.
+test('a note that is given is pinned to the Copy button', () => {
+  render(<NotesLayout><InstallCommand note={SETUP_NOTES.installCopy} /></NotesLayout>)
+
+  const copy = screen.getByRole('button', { name: 'Copy' })
+  expect(copy.nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 1' }))
+  expect(screen.getByLabelText('Note 1: Copy')).toBeInTheDocument()
+})
+
+// Step 3's callout and the setup summary show the same command and ask for no note.
+test('with no note given nothing is pinned', () => {
+  render(<InstallCommand />)
+
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  expect(screen.queryByRole('img', { name: /^Note \d+$/ })).not.toBeInTheDocument()
+  expect(screen.queryAllByLabelText(/^Note \d+: /)).toHaveLength(0)
 })
 
 test('sets the command in a box that scrolls sideways on a narrow screen', () => {

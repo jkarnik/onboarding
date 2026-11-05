@@ -33,7 +33,8 @@ import { readyToStart, recorded, settle, withMachines } from './testStates'
 const sampleReady = (): NetworkAgentState =>
   fillSampleMonitor(connectAgentNow(startSetup(initialState())))
 
-// The same demo with discovery run to the end, so all 9,870 devices are found, in 12 collectors.
+// The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored,
+// in 12 collectors.
 // The install and the drafts are still to tick.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
@@ -437,7 +438,9 @@ test('a re-size to more collectors starts those with a machine and leaves the re
 })
 
 test('machines that join before the start leave the collectors ready', () => {
-  const two = withMachines(settled(), 2)
+  // The tick gives the two new machines their roles (settleRoles), which the collectors know
+  // nothing of. With that done there is nothing left to tick.
+  const two = settle(withMachines(settled(), 2))
   expect(statusList(two)).toEqual(runs(['ready', 12]))
   expect(advance(two)).toBe(two)
   expect(advanceGoLive(two)).toBe(two)
