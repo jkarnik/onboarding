@@ -345,8 +345,8 @@ test('accepts the preflight statuses pending, running, pass and warn', () => {
   expect(PREFLIGHT_STATUSES).toEqual(['pending', 'running', 'pass', 'warn'])
 })
 
-// Step 2 filled in: two credentials, flow and syslog on with their expected volumes, and the extra flow
-// listener on too.
+// Step 2 filled in: two credentials, flow and syslog on with their expected volumes. The extra flow
+// listener is off, which is the only way a load leaves it.
 const FILLED_MONITOR: MonitorState = {
   targetsText: SAMPLE_TARGETS_TEXT,
   neverScanText: '10.10.250.0/24',
@@ -354,7 +354,7 @@ const FILLED_MONITOR: MonitorState = {
   nextCredentialSeq: 3,
   flow: true,
   syslog: true,
-  extraFlowListener: true,
+  extraFlowListener: false,
   flowRate: '12,000',
   syslogRate: '3,000',
 }
@@ -705,7 +705,9 @@ test('keeps the credential counter past every saved cred-N id', () => {
   expect(loadSaved(saved(40)).monitor.nextCredentialSeq).toBe(40) // far past them, as after removals
 })
 
-test('turns the extra flow listener off in a save where flow is off', () => {
+// Step 2 no longer asks about the extra flow listener, so a save from before that, which may have it on,
+// loads with it off, with flow on or off.
+test('turns the extra flow listener off in every save', () => {
   const extraOf = (json: string) => loadSaved(json).monitor.extraFlowListener
 
   expect(extraOf('{"monitor":{"flow":false,"extraFlowListener":true}}')).toBe(false)
@@ -714,7 +716,7 @@ test('turns the extra flow listener off in a save where flow is off', () => {
     flow: false, extraFlowListener: false,
   })
   expect(loadSaved('{"monitor":{"flow":true,"extraFlowListener":true}}').monitor).toMatchObject({
-    flow: true, extraFlowListener: true,
+    flow: true, extraFlowListener: false,
   })
 })
 

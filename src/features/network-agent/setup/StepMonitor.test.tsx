@@ -32,6 +32,16 @@ function renderStep(onContinue: () => void = () => {}, onBack: () => void = () =
 // A box's hint sits inside its label, so the boxes are found by the start of their name.
 const targetsBox = () => screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })
 const neverScanBox = () => screen.getByRole('textbox', { name: /^Never scan/ })
+const flowBox = () => screen.getByRole('textbox', { name: /^Expected flow records per second/ })
+const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog messages per second/ })
+
+const FLOW_QUESTION = 'Collect flow from your devices?'
+const SYSLOG_QUESTION = 'Collect syslog from your devices?'
+
+// A question's Yes or No button. Both questions have the pair, so the group is found by its question.
+const answer = (question: string, name: 'Yes' | 'No') =>
+  within(screen.getByRole('group', { name: question })).getByRole('button', { name })
+
 const startButton = () => screen.getByRole('button', { name: 'Start discovery' })
 const backButton = () => screen.getByRole('button', { name: 'Back' })
 
@@ -238,6 +248,59 @@ test('removing it blocks again', async () => {
   expect(onContinue).not.toHaveBeenCalled()
 })
 
+test('a Yes needs its number before Start discovery, and the footer says which one', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  addCompleteCredential()
+  renderStep(onContinue)
+  await enter(user, targetsBox(), '10.10.0.0/16')
+  // Both answers open on No, which need no number.
+  expect(startButton()).toBeEnabled()
+
+  // A Yes with no number holds it back, flow first.
+  await user.click(answer(FLOW_QUESTION, 'Yes'))
+  await user.click(answer(SYSLOG_QUESTION, 'Yes'))
+  expect(startButton()).toBeDisabled()
+  expect(startButton().nextElementSibling).toHaveTextContent('Enter the flow records you expect each second.')
+
+  await enter(user, flowBox(), '12,000')
+  expect(startButton()).toBeDisabled()
+  expect(startButton().nextElementSibling).toHaveTextContent('Enter the syslog messages you expect each second.')
+
+  // Something that is not a number holds it back as well, and its box says what is wrong.
+  await enter(user, syslogBox(), '3.5')
+  expect(startButton()).toBeDisabled()
+  expect(syslogBox().nextElementSibling).toHaveTextContent('Enter a whole number above 0.')
+
+  await user.clear(syslogBox())
+  await enter(user, syslogBox(), '3,000')
+  expect(startButton()).toBeEnabled()
+  expect(startButton().nextElementSibling).toBeNull()
+
+  await user.click(startButton())
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(getState().discovery.snapshot).toMatchObject({ flowRate: '12,000', syslogRate: '3,000' })
+})
+
+test('step 2 asks for volumes and shows no listener card, address or flow-type question', async () => {
+  const user = userEvent.setup()
+  updateState(fillSampleMonitor)
+  renderStep()
+
+  expect(flowBox()).toHaveValue('12,000')
+  expect(syslogBox()).toHaveValue('3,000')
+  expect(
+    screen.getByText("You'll get the address to send to when its machine connects, in step 6."),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Running listeners' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/10\.20\.0\.15/)).not.toBeInTheDocument()
+  expect(screen.queryByText('Also sending Cisco ASA, NBAR or Palo Alto flow?')).not.toBeInTheDocument()
+
+  await user.click(answer(FLOW_QUESTION, 'No'))
+  expect(screen.queryByRole('textbox', { name: /^Expected flow records per second/ })).not.toBeInTheDocument()
+  expect(syslogBox()).toBeInTheDocument()
+})
+
 test('Start discovery starts discovery over what step 2 holds, before it moves on', async () => {
   const user = userEvent.setup()
   // What the discovery says at the moment the step is told to continue: the page saves the next
@@ -383,12 +446,9 @@ const ADD_RANGE = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n${N
 const ADD_IP = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n192.168.50.9`)
 const REMOVE_RANGE = (user: User) => typeTargets(user, '10.10.0.0/16\n10.64.0.0/16')
 const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '10.10.5.0/24')
-const FLOW_OFF = (user: User) =>
-  user.click(within(screen.getByRole('group', { name: 'Collect flow?' })).getByRole('button', { name: 'No' }))
-const SYSLOG_OFF = (user: User) =>
-  user.click(within(screen.getByRole('group', { name: 'Collect syslog?' })).getByRole('button', { name: 'No' }))
-const SYSLOG_ON = (user: User) =>
-  user.click(within(screen.getByRole('group', { name: 'Collect syslog?' })).getByRole('button', { name: 'Yes' }))
+const FLOW_OFF = (user: User) => user.click(answer(FLOW_QUESTION, 'No'))
+const SYSLOG_OFF = (user: User) => user.click(answer(SYSLOG_QUESTION, 'No'))
+const SYSLOG_ON = (user: User) => user.click(answer(SYSLOG_QUESTION, 'Yes'))
 
 test.each([
   ['a range is added', ADD_RANGE],
@@ -535,6 +595,32 @@ test('after go live, turning flow off is saved without a scan', async () => {
   expect(where()).toBe(SUMMARY)
 })
 
+// The volumes size the plan once live, so a new number in a box is a change to save, with no scan, and the
+// number put back is not.
+test('after go live, a changed volume is saved without a scan, and putting it back is no change', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  expect(flowBox()).toHaveValue('12,000')
+  expect(continueButton()).toBeEnabled()
+
+  await user.clear(flowBox())
+  await enter(user, flowBox(), '15,000')
+  expect(saveButton()).toBeEnabled()
+
+  await user.clear(flowBox())
+  await enter(user, flowBox(), '12,000')
+  expect(continueButton()).toBeEnabled()
+
+  await user.clear(syslogBox())
+  await enter(user, syslogBox(), '4,000')
+  await user.click(saveButton())
+
+  expect(getState().discovery.snapshot).toMatchObject({ flowRate: '12,000', syslogRate: '4,000' })
+  expect(getState().discovery.extraScan).toBeNull()
+  expect(getState().discovery.status).toBe('done')
+  expect(where()).toBe(SUMMARY)
+})
+
 // A save is not a Continue: it never opens step 3 (the page's Continue does that), and it opens the setup
 // summary, which the change came from.
 test('after go live a change is saved from the footer, with its line and Discard beside it, and not on to step 3', async () => {
@@ -612,9 +698,8 @@ test('Discard changes puts the saved ranges and listeners back, goes, and the fo
 
   expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
   expect(neverScanBox()).toHaveValue('')
-  for (const question of ['Collect flow?', 'Collect syslog?']) {
-    const yes = within(screen.getByRole('group', { name: question })).getByRole('button', { name: 'Yes' })
-    expect(yes).toHaveAttribute('aria-pressed', 'true')
+  for (const question of [FLOW_QUESTION, SYSLOG_QUESTION]) {
+    expect(answer(question, 'Yes')).toHaveAttribute('aria-pressed', 'true')
   }
   // Nothing was saved or recorded: the state is the one the step opened with.
   expect(getState()).toEqual(saved)

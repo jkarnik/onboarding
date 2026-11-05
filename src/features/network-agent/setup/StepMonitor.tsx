@@ -10,7 +10,7 @@ import { liveSaveLine } from '../logic/history'
 import { startDiscoveryProblem } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { CredentialsSection } from './CredentialsSection'
-import { ListenersSection } from './ListenersSection'
+import { FlowSyslogSection } from './FlowSyslogSection'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
 import { TargetsSection } from './TargetsSection'
@@ -74,13 +74,14 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
   )
 }
 
-// Step 2: what to scan, which credentials to try, and whether to collect flow and syslog. Its footer's
-// Continue is Start discovery, which unlocks when startDiscoveryProblem has nothing left to say, and until
-// then the footer shows that problem beside it. Pressing it starts discovery over a snapshot of this step,
-// and only then moves on, so the snapshot is saved before the page saves step 3 as the place to resume.
-// Pressing it again after changing the ranges, the never-scan list or the credentials starts a new
-// discovery and takes a setup that had moved past step 3 back to it; a changed flow or syslog answer only
-// updates the snapshot. Once monitoring has started the footer saves instead (see LiveFooter).
+// Step 2: what to scan, which credentials to try, and whether to collect flow and syslog, with how many of
+// each to expect. Its footer's Continue is Start discovery, which unlocks when startDiscoveryProblem has
+// nothing left to say, and until then the footer shows that problem beside it. Pressing it starts
+// discovery over a snapshot of this step, and only then moves on, so the snapshot is saved before the page
+// saves step 3 as the place to resume. Pressing it again after changing the ranges, the never-scan list or
+// the credentials starts a new discovery and takes a setup that had moved past step 3 back to it; a changed
+// flow or syslog answer or volume only updates the snapshot. Once monitoring has started the footer saves
+// instead (see LiveFooter).
 export function StepMonitor({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const problem = startDiscoveryProblem(state)
@@ -98,7 +99,7 @@ export function StepMonitor({ onBack, onContinue }: StepProps) {
       </p>
       <TargetsSection />
       <CredentialsSection />
-      <ListenersSection />
+      <FlowSyslogSection />
       {state.golive.started ? (
         <LiveFooter onBack={onBack} onContinue={onContinue} problem={problem} />
       ) : (
