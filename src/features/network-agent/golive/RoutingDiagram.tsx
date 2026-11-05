@@ -1,7 +1,7 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactElement } from 'react'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { routing } from '../logic/routing'
+import { MOST_DRAWN, routing } from '../logic/routing'
 import type { RoutedMachine } from '../logic/routing'
 import { NO_VOLUME } from '../logic/sizing'
 import type { DataKind } from '../logic/sizing'
@@ -17,12 +17,6 @@ import { countOf } from '../logic/targets'
 
 // What a device sends of each kind, in the words of the diagram.
 const SENDS: Record<DataKind, string> = { flow: 'records', syslog: 'messages' }
-
-// The most boxes the diagram draws for machines the plan needs now. A volume typed with a few zeros
-// too many needs thousands of machines, and a box for each would freeze the page, so past this many
-// one box says how many more there are. It is the most dashed cards the machine cards draw of a
-// role (MOST_WAITING, RoleMachineCards.tsx), so the two say the same count of the rest.
-const MOST_NEEDED = 24
 
 const DNS_TIP =
   'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
@@ -92,15 +86,33 @@ function Arrow() {
 // number to be about.
 const aboutShare = (share: string): string => (share === NO_VOLUME ? share : `~${share}`)
 
+// Machines the plan needs now that have not joined, in the words of their dashed box: "Another flow
+// machine · needed now" for one, and "7 more flow machines · needed now" for more.
+const neededText = (kind: DataKind, count: number): string =>
+  `${count === 1 ? `Another ${kind} machine` : countOf(count, `more ${kind} machine`)} · needed now`
+
 // One slot of the kind's plan. The machine that holds it runs one container and takes its share. A
 // slot the plan needs now that no machine holds yet is dashed and says so, with no share, because
 // it takes none of the load until its machine is in. Either way it is this box, so the machine that
 // joins takes the box where it stands.
 function SlotBox({ kind, machine }: { kind: DataKind; machine: RoutedMachine | null }) {
-  if (machine === null) {
-    return <li style={{ ...BOX, ...NOT_HERE }}>{`Another ${kind} machine · needed now`}</li>
-  }
+  if (machine === null) return <li style={{ ...BOX, ...NOT_HERE }}>{neededText(kind, 1)}</li>
   return <li style={BOX}>{`${machine.name} · 1 container · ${aboutShare(machine.share)}`}</li>
+}
+
+// The dashed boxes for the slots the plan needs now that no machine holds, after the `held` slots
+// that machines hold. A plan of up to MOST_DRAWN machines has a box for each slot, keyed by the
+// slot. A bigger one is summed up while it fills, as its group line sums up the machines that are
+// in: one box counts the machines still needed, however many, and keeps its key while the count
+// goes down, until the last joins.
+function neededBoxes(kind: DataKind, held: number, missing: number): ReactElement[] {
+  if (held + missing <= MOST_DRAWN) {
+    return Array.from({ length: missing }, (_, i) => (
+      <SlotBox key={held + i} kind={kind} machine={null} />
+    ))
+  }
+  if (missing === 0) return []
+  return [<li key="needed" style={{ ...BOX, ...NOT_HERE }}>{neededText(kind, missing)}</li>]
 }
 
 // The diagram of one kind of data, and under it, once the machine that holds the address is
@@ -108,9 +120,10 @@ function SlotBox({ kind, machine }: { kind: DataKind; machine: RoutedMachine | n
 // is when devices can be pointed at it. Copy says which address it copies ("Copy the flow
 // address"), because step 6 has three Copy buttons: this one, the other kind's and the command's.
 // The machines that hold the kind's slots are one line when the plan has many, and otherwise a box
-// each. A dashed box follows for each machine the plan needs now that has not joined, up to
-// MOST_NEEDED, and the last box is the machine that would join only if volume grew. A slot keeps
-// its key whether a machine holds it or not, so a machine that joins fills its slot's box in place.
+// each. The machines the plan needs now that have not joined follow, dashed (neededBoxes): one box
+// that counts them when the plan has many, and otherwise a box each. The last box is the machine
+// that would join only if volume grew. A box keeps its key while the plan fills, so a machine that
+// joins fills its slot's box in place, and a count goes down in its box.
 export function RoutingDiagram({ kind }: { kind: DataKind }) {
   const state = useNetworkAgent()
   const drawn = routing(state, kind)
@@ -120,10 +133,7 @@ export function RoutingDiagram({ kind }: { kind: DataKind }) {
   const held = group === null
     ? machines.map((machine, slot) => <SlotBox key={slot} kind={kind} machine={machine} />)
     : [<li key="group" style={BOX}>{group}</li>]
-  const needed = Array.from({ length: Math.min(missing, MOST_NEEDED) }, (_, i) => (
-    <SlotBox key={machines.length + i} kind={kind} machine={null} />
-  ))
-  const more = missing - needed.length
+  const needed = neededBoxes(kind, machines.length, missing)
 
   return (
     <section aria-label={`How ${kind} reaches New Relic`} style={ROOT}>
@@ -142,11 +152,6 @@ export function RoutingDiagram({ kind }: { kind: DataKind }) {
         <Arrow />
         <ul style={MACHINES}>
           {[...held, ...needed]}
-          {more > 0 && (
-            <li style={{ ...BOX, ...NOT_HERE }}>
-              {`${countOf(more, `more ${kind} machine`)} · needed now`}
-            </li>
-          )}
           <li style={{ ...BOX, ...NOT_HERE }}>
             <div>{`Another ${kind} machine`}</div>
             <div>{next}</div>

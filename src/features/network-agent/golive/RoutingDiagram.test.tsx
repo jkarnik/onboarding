@@ -111,9 +111,9 @@ test('the address shows with Copy and the tip once its machine connects', async 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
   expect(within(diagram).getAllByText(FLOW_ADDRESS)).toHaveLength(1)
   expect(within(diagram).getByText('on the first flow machine to join')).toBeInTheDocument()
-  // The plan is drawn before any of its machines is in: a dashed box for each of the 8 it needs now,
-  // and no share, because no machine takes any of the load yet.
-  expect(within(diagram).getAllByText(NEEDED_FLOW)).toHaveLength(8)
+  // The plan is drawn before any of its machines is in: one dashed box for the 8 it needs now, and
+  // no share, because no machine takes any of the load yet.
+  expect(within(diagram).getByText('8 more flow machines · needed now')).toBeInTheDocument()
   expect(within(diagram).queryByText(/ each$/)).not.toBeInTheDocument()
   // Nothing to copy yet: the diagram has no button at all.
   expect(within(diagram).queryByRole('button')).not.toBeInTheDocument()
@@ -126,7 +126,7 @@ test('the address shows with Copy and the tip once its machine connects', async 
   expect(
     within(diagram).getByText('1 machine · ~12,000 records a second each'),
   ).toBeInTheDocument()
-  expect(within(diagram).getAllByText(NEEDED_FLOW)).toHaveLength(7)
+  expect(within(diagram).getByText('7 more flow machines · needed now')).toBeInTheDocument()
   expect(within(diagram).getAllByText(FLOW_ADDRESS)).toHaveLength(2)
   expect(within(diagram).getByText(`on ${nameOf(13)}`)).toBeInTheDocument()
   expect(within(diagram).getByText(TIP)).toBeInTheDocument()
@@ -241,6 +241,40 @@ test('with the group line, a slot still needed follows it, dashed, until its mac
   expect(within(diagram).queryByText(NEEDED_FLOW)).not.toBeInTheDocument()
 })
 
+// A plan of more than three machines stays summed up while it fills: one line for the machines that
+// are in, and one dashed box that counts the ones still needed, down in place as they join.
+test('a big plan counts its machines still needed in one dashed box', () => {
+  // Twelve machines are in and all of them poll SNMP, so none of flow's 8 is in.
+  renderDiagram(joined(12), 'flow')
+
+  const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
+  const [needed, next] = machineItems(diagram)
+  expect(machineItems(diagram)).toHaveLength(2)
+  expect(needed).toHaveTextContent(/^8 more flow machines · needed now$/)
+  expect(needed).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
+  expect(within(next).getByText('Another flow machine')).toBeInTheDocument()
+
+  // -13 joins: the group line comes, and the same box counts one fewer.
+  act(() => updateState(joinMachine))
+  const [group, still] = machineItems(diagram)
+  expect(group).toHaveTextContent(/^1 machine · ~12,000 records a second each$/)
+  expect(still).toBe(needed)
+  expect(needed).toHaveTextContent(/^7 more flow machines · needed now$/)
+
+  // Six more join, so one is still needed, and the box says it as it says one machine.
+  for (let i = 0; i < 6; i++) act(() => updateState(joinMachine))
+  expect(group).toHaveTextContent(/^7 machines · ~1,714 records a second each$/)
+  expect(needed).toHaveTextContent(new RegExp(`^${NEEDED_FLOW}$`))
+
+  // The eighth joins and the box goes: the line, then the machine that would join if volume grew.
+  act(() => updateState(joinMachine))
+  const [line, last] = machineItems(diagram)
+  expect(machineItems(diagram)).toHaveLength(2)
+  expect(line).toBe(group)
+  expect(last).toBe(next)
+  expect(group).toHaveTextContent(/^8 machines · ~1,500 records a second each$/)
+})
+
 test('a volume that is not entered is said so and not drawn as a share', () => {
   // A Yes with no number: the one machine holds the address, but there is nothing to split.
   renderDiagram(setFlowRate(joined(13), ''), 'flow')
@@ -255,19 +289,19 @@ test('a volume that is not entered is said so and not drawn as a share', () => {
   expect(next).toHaveTextContent('joins when volume passes ~1,700 records a second')
 })
 
-// A volume typed with a few zeros too many plans thousands of machines, and a box for each would
-// freeze the page. The diagram draws as many as the machine cards draw dashed cards of a role, 24,
-// and one box for the rest.
-test('a volume far past any fleet draws a few slots still needed, and one box for the rest', () => {
+// A volume typed with a few zeros too many plans thousands of machines. It is a big plan, so the
+// machines still needed are one box however many they are, and the page never draws a box for each.
+test('a volume far past any fleet counts its machines still needed in one box', () => {
   // 17 million records a second plans 10,000 flow machines: the 8 that are in, and 9,992 missing.
   renderDiagram(setFlowRate(joined(20), '17,000,000'), 'flow')
 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
-  expect(within(diagram).getAllByText(NEEDED_FLOW)).toHaveLength(24)
-  const rest = within(diagram).getByText('9,968 more flow machines · needed now')
-  expect(rest).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
-  // The group line, the 24, the rest and the machine that would join if volume grew.
-  expect(machineItems(diagram)).toHaveLength(27)
+  const [group, needed, next] = machineItems(diagram)
+  expect(machineItems(diagram)).toHaveLength(3)
+  expect(group).toHaveTextContent(/^8 machines · ~2,125,000 records a second each$/)
+  expect(needed).toHaveTextContent(/^9,992 more flow machines · needed now$/)
+  expect(needed).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
+  expect(next).toHaveTextContent('joins when volume passes ~17,000,000 records a second')
 })
 
 test('is one element, whatever it draws, so a note can pin on it', () => {

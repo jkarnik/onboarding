@@ -28,7 +28,8 @@ const RESIZE_LABEL = 'Change polling or profiles'
 // With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px. There Role,
 // Load and One machine takes keep "SNMP polling", "3,000 messages a second", their heading and
 // "nothing until needed" on one line, and only the Machines of flow and syslog, "8 (one holds the
-// address)", go onto a second. A narrower table wraps more cells, and none is ever cut off.
+// address)", go onto a second. A narrower table wraps more cells, each onto two lines in an 800 px
+// window, and none is ever cut off.
 const COLUMNS = [
   { name: 'Role', width: '18%' },
   { name: 'Load', width: '32%' },
@@ -37,8 +38,9 @@ const COLUMNS = [
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell. It is a little
-// under step 6's column with the notes on, so the table fits there whole.
-const TABLE_MIN_WIDTH = 560
+// under step 6's column in an 800 px window (512 px, notes on or off), so the table fits there
+// whole, and in every wider window.
+const TABLE_MIN_WIDTH = 500
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
