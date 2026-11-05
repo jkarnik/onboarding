@@ -171,7 +171,7 @@ test('links back to the page it was asked to, when that is inside the Network Ag
   const { unmount } = renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
   await settle()
 
-  // From step 4 the link says so, and keeps the query of the page it goes back to.
+  // From Review and customize the link says so, and keeps the query of the page it goes back to.
   expect(screen.getByRole('link', { name: 'Back to Review and customize' }))
     .toHaveAttribute('href', '/network-agent/setup/review?tab=profiles')
   expect(screen.queryByRole('link', { name: 'Back to profiles' })).not.toBeInTheDocument()
@@ -180,19 +180,6 @@ test('links back to the page it was asked to, when that is inside the Network Ag
   renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent('https://example.com/network-agent/')}`)
   await settle()
   expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
-})
-
-test('names step 5 on the way back when it was opened from there', async () => {
-  answerWith(DATA)
-  const back = encodeURIComponent('/network-agent/setup/unrecognized')
-  renderAt(`/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=${back}`)
-  await settle()
-
-  const link = screen.getByRole('link', { name: 'Back to Unrecognized devices' })
-  expect(link).toHaveAttribute('href', '/network-agent/setup/unrecognized')
-  // The arrow stays in front of the words.
-  expect(link).toHaveTextContent('← Back to Unrecognized devices')
-  expect(screen.queryByRole('link', { name: 'Back to profiles' })).not.toBeInTheDocument()
 })
 
 // The pull request of the Ruckus draft has merged. A pull request is open only once the model is
@@ -207,7 +194,7 @@ function mergeRuckusDraft() {
 test('opens a draft whose pull request has merged as the standard profile', async () => {
   const fetchMock = answerWith(DATA)
   mergeRuckusDraft()
-  const back = encodeURIComponent('/network-agent/setup/unrecognized')
+  const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')
   renderAt(`/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=${back}`)
   const post = framePosts()
 

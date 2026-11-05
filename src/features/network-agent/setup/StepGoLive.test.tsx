@@ -51,7 +51,7 @@ function discovering() {
 // The five steps before this one finished as their Continue buttons would, so setup is saved on
 // step 6.
 function reachStep6() {
-  for (const step of ['install', 'monitor', 'discover', 'review', 'unrecognized'] as const) {
+  for (const step of ['install', 'monitor', 'discover', 'exclude', 'review'] as const) {
     updateState((s) => completeStep(s, step))
   }
 }
@@ -126,11 +126,11 @@ test('shows the plan', () => {
   expect(screen.getByRole('heading', { level: 3, name: 'Collectors' })).toBeInTheDocument()
   expect(bodyRows()).toHaveLength(12)
 
-  // There is nothing after this step to continue to.
+  // There is nothing after this step to continue to, so its Continue is the start, named for what it starts.
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
-test('lays the page out from the heading down to the actions', () => {
+test('lays the page out from the heading down to the footer', () => {
   atGoLive()
   renderStep6()
 
@@ -144,8 +144,9 @@ test('lays the page out from the heading down to the actions', () => {
     screen.getByRole('region', { name: 'nyc-netagent-01' }),
     screen.getByRole('heading', { level: 3, name: 'Collectors' }),
     collectorsTable(),
-    screen.getByRole('button', { name: START }),
     screen.getByRole('button', { name: COPY }),
+    screen.getByRole('button', { name: 'Back' }),
+    screen.getByRole('button', { name: START }),
   ]
   inOrder.slice(1).forEach((part, i) => {
     expect(inOrder[i].compareDocumentPosition(part) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -194,6 +195,51 @@ test('starts what fits now', async () => {
   }
 })
 
+// The start is the step's main action, so it stands where Continue stands on the other steps: in the footer,
+// after Back, worded by what it starts, and off with its reason beside it until it can start something.
+test("Start monitoring is the footer's Continue: after Back, off with its reason beside it", async () => {
+  const user = userEvent.setup()
+  discovering()
+  reachStep6()
+  renderStep6()
+
+  const back = screen.getByRole('button', { name: 'Back' })
+  const start = screen.getByRole('button', { name: startLabel(getState()) })
+  const footer = back.parentElement as HTMLElement
+  expect(within(footer).getAllByRole('button')).toEqual([back, start])
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+  // Discovery is still running, so the start is off and the reason is right after it. The button points to it.
+  expect(start).toBeDisabled()
+  expect(start.nextElementSibling).toHaveTextContent(STILL_RUNNING)
+  expect(start).toHaveAccessibleDescription(STILL_RUNNING)
+
+  // Back opens the step before and starts nothing.
+  await user.click(back)
+  expect(where()).toBe('/network-agent/setup/review')
+  expect(getState().golive.started).toBe(false)
+})
+
+// Nothing comes after the last step, so once monitoring has started the footer is Back and nothing else. The
+// ways on, the dashboard and copying the command for more machines, stay in the page above it.
+test('after go live step 6 has Back only', async () => {
+  const user = userEvent.setup()
+  atGoLive()
+  renderStep6()
+
+  await user.click(screen.getByRole('button', { name: START }))
+
+  const footer = screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
+  expect(footer.children).toHaveLength(1)
+  expect(within(footer).getAllByRole('button')).toHaveLength(1)
+  expect(footer).not.toContainElement(screen.getByRole('link', { name: DASHBOARD }))
+  expect(footer).not.toContainElement(screen.getByRole('button', { name: COPY }))
+  expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
+
+  // Back still opens the step before.
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+  expect(where()).toBe('/network-agent/setup/review')
+})
+
 // The link takes the look of the solid button it stands in for: the same colours, border, room around
 // the words and corners.
 test('the dashboard link looks like the Start button it replaces', async () => {
@@ -234,6 +280,8 @@ test('a demo that has started opens with its status and no start button', () => 
   expect(screen.getByRole('link', { name: DASHBOARD })).toHaveAttribute('href', '/')
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
+  // The footer is Back alone.
+  expect(screen.getByRole('button', { name: 'Back' }).parentElement?.children).toHaveLength(1)
 })
 
 // Start takes itself off the page when it is used, and the button that has the focus goes with it. The
@@ -293,7 +341,7 @@ test('copies the install command with the replacement\'s token once a replacemen
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
-test('the way to re-size the plan is the Profiles tab of step 4', async () => {
+test('the way to re-size the plan is the Profiles tab of Review and customize', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
@@ -304,7 +352,7 @@ test('the way to re-size the plan is the Profiles tab of step 4', async () => {
   await user.click(link)
 
   expect(where()).toBe('/network-agent/setup/review?tab=profiles')
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('tab', { name: 'Profiles' })).toHaveAttribute('aria-selected', 'true')
 })
 
@@ -348,19 +396,33 @@ test("can't start when every device is ignored", async () => {
   expect(screen.getByRole('list', { name: 'How this was sized' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
 
-  // The button says why, in a note under it that it points to. The way out is in the note: a link to
-  // step 4, where the customer chooses what to monitor. The pointing is checked on the attribute and
-  // not with toHaveAccessibleDescription, because jsdom puts a space after a link when it works out a
-  // description ("customize ."), which a browser does not.
+  // The button says why, in words beside it that it points to. The way out is in the words: a link to
+  // Review and customize, where the customer chooses what to monitor. The pointing is checked on the
+  // attribute and not with toHaveAccessibleDescription, because jsdom puts a space after a link when it
+  // works out a description ("customize ."), which a browser does not.
   const choose = screen.getByRole('link', { name: 'Review and customize' })
-  const note = choose.closest('p')!
+  const note = choose.parentElement!
   expect(note.textContent).toBe(NO_DEVICES)
   expect(note.id).not.toBe('')
   expect(start).toHaveAttribute('aria-describedby', note.id)
+  expect(start.nextElementSibling).toBe(note)
   expect(choose).toHaveAttribute('href', '/network-agent/setup/review')
   await user.click(choose)
   expect(where()).toBe('/network-agent/setup/review')
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+})
+
+// The footer turns Continue off only with a reason, so a start that can't happen for any other reason has
+// its own words: here devices are found and the plan has collectors, but no machine has joined to run one.
+test("can't start with no machine to run a collector, and says so", () => {
+  atGoLive()
+  updateState((s) => ({ ...s, machines: [] }))
+  renderStep6()
+
+  const start = screen.getByRole('button', { name: startLabel(getState()) })
+  expect(start).toBeDisabled()
+  expect(start.nextElementSibling).toHaveTextContent('No machine has joined to run the collectors yet.')
+  expect(start).toHaveAccessibleDescription('No machine has joined to run the collectors yet.')
 })
 
 // The note follows the plan: with a device monitored again it goes, and the button comes on.
@@ -383,7 +445,7 @@ test('the note about no devices goes when a device is monitored again', () => {
 const pollSlower = () =>
   act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
 
-test('a new polling interval in step 4 re-sizes the plan on the page', () => {
+test('a new polling interval in Review and customize re-sizes the plan on the page', () => {
   atGoLive()
   renderStep6()
   expect(bodyRows()).toHaveLength(12)

@@ -77,7 +77,6 @@ test('the sample, live on three machines: the four sections, their lines and the
         { label: 'Edit devices', to: '/network-agent/devices' },
         { label: 'Edit profiles', to: '/network-agent/profiles' },
         { label: 'Edit flow', to: '/network-agent/devices?tab=flow' },
-        { label: 'Unrecognized devices', to: '/network-agent/setup/unrecognized' },
       ],
     },
     {
@@ -102,7 +101,6 @@ test('live: Edit devices, Edit profiles and Edit flow open the live pages, the o
     ['Edit devices', '/network-agent/devices'],
     ['Edit profiles', '/network-agent/profiles'],
     ['Edit flow', '/network-agent/devices?tab=flow'],
-    ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
   expect(linksOf(running(), 'plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
 })
@@ -117,13 +115,13 @@ test('the link into What to monitor is named for what it edits, and shows only E
   }
 })
 
-// Step 4's Flow tab is there while flow is turned on, so the link is too: by what is saved, which is
-// what the agents run on, and not by an edit of step 2 that is not saved yet.
+// The Flow tab of Review and customize is there while flow is turned on, so the link is too: by what is
+// saved, which is what the agents run on, and not by an edit of step 2 that is not saved yet.
 test('Edit flow is offered while flow is saved on, and goes with the save that turns flow off', () => {
   const labels = (s: NetworkAgentState) => linksOf(s, 'devices').map(([label]) => label)
-  expect(labels(running())).toEqual(['Edit devices', 'Edit profiles', 'Edit flow', 'Unrecognized devices'])
+  expect(labels(running())).toEqual(['Edit devices', 'Edit profiles', 'Edit flow'])
   expect(labels(saved({ syslog: false }))).toContain('Edit flow')
-  expect(labels(saved({ flow: false }))).toEqual(['Edit devices', 'Edit profiles', 'Unrecognized devices'])
+  expect(labels(saved({ flow: false }))).toEqual(['Edit devices', 'Edit profiles'])
 })
 
 test('Edit flow follows what is saved, not an edit of step 2 that is not saved', () => {
@@ -133,15 +131,14 @@ test('Edit flow follows what is saved, not an edit of step 2 that is not saved',
 })
 
 // Before monitoring starts there are no live pages to open (they are empty until discovery is done),
-// so the links are step 4's tabs. The page is not reached then; the lines of the section are worked out
-// for any state, and so are its links.
-test('before monitoring has started, the links open the tabs of step 4', () => {
+// so the links are the tabs of Review and customize. The page is not reached then; the lines of the
+// section are worked out for any state, and so are its links.
+test('before monitoring has started, the links open the tabs of Review and customize', () => {
   const filled = fillSampleMonitor(startSetup(initialState()))
   expect(linksOf(filled, 'devices')).toEqual([
     ['Edit devices', '/network-agent/setup/review?tab=devices'],
     ['Edit profiles', '/network-agent/setup/review?tab=profiles'],
     ['Edit flow', '/network-agent/setup/review?tab=flow'],
-    ['Unrecognized devices', '/network-agent/setup/unrecognized'],
   ])
 })
 

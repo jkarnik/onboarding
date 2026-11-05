@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { FIRST_MACHINE } from '../data/sampleData'
+import { ACCOUNTS, FIRST_MACHINE, REGIONS } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import {
   CLOCK_FIX,
@@ -11,8 +11,11 @@ import {
   connectAgentNow,
   isAgentConnected,
   machineSummary,
+  markCopied,
   preflightDone,
   recheckClock,
+  setInstallAccount,
+  setInstallRegion,
 } from './install'
 import { advanceReplacement, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
@@ -20,6 +23,9 @@ import { advance } from './simulation'
 import { running } from './testStates'
 
 const started = startSetup(initialState())
+
+// The same setup once the install command has been copied, which is when the agent starts to connect.
+const copied = markCopied(started)
 
 // Applies `n` ticks in a row.
 function ticks(s: NetworkAgentState, n: number): NetworkAgentState {
@@ -34,10 +40,17 @@ const preflightOf = (s: NetworkAgentState) => PREFLIGHT_CHECKS.map(({ id }) => s
 // Ticks for the whole preflight list: one tick to show "Checking…", one for the result, per check.
 const PREFLIGHT_TICKS = PREFLIGHT_CHECKS.length * 2
 
-test('connects the first machine after CONNECT_AFTER_TICKS ticks', () => {
+test('the agent connects CONNECT_AFTER_TICKS ticks after Copy, not before', () => {
   expect(CONNECT_AFTER_TICKS).toBe(12)
 
-  const waiting = ticks(started, CONNECT_AFTER_TICKS - 1)
+  // Before Copy the agent is not being installed, so no tick counts, however many pass. Each one hands
+  // back the very state it was given, so the store has nothing to write.
+  const idle = ticks(started, CONNECT_AFTER_TICKS * 2)
+  expect(idle).toBe(started)
+  expect(idle.install.waitTicks).toBe(0)
+  expect(idle.machines).toEqual([])
+
+  const waiting = ticks(copied, CONNECT_AFTER_TICKS - 1)
   expect(waiting.machines).toEqual([])
   expect(waiting.install.waitTicks).toBe(11)
   expect(isAgentConnected(waiting)).toBe(false)
@@ -52,14 +65,29 @@ test('connects the first machine after CONNECT_AFTER_TICKS ticks', () => {
   expect(preflightOf(connected)).toEqual(Array(6).fill('pending'))
 
   // The inputs are not changed.
-  expect(started.machines).toEqual([])
-  expect(started.install.waitTicks).toBe(0)
+  expect(copied.machines).toEqual([])
+  expect(copied.install.waitTicks).toBe(0)
   expect(waiting.machines).toEqual([])
+})
+
+test('markCopied remembers that Copy was pressed and changes nothing else', () => {
+  expect(started.install.copied).toBe(false)
+
+  const pressed = markCopied(started)
+  expect(pressed.install.copied).toBe(true)
+  expect(pressed).toEqual({ ...started, install: { ...started.install, copied: true } })
+  expect(started.install.copied).toBe(false) // the input is not changed
+
+  // A second press has nothing to remember, so the store has nothing to write.
+  expect(markCopied(pressed)).toBe(pressed)
 })
 
 test('does nothing before setup starts', () => {
   const empty = initialState()
   expect(advanceInstall(empty)).toBe(empty)
+  // Nor does one with Copy remembered: the demo has to be in setup.
+  const pressed = markCopied(empty)
+  expect(advanceInstall(pressed)).toBe(pressed)
 
   // Nor once the demo is live: the install is over, so a saved install state stays as it was.
   const live: NetworkAgentState = { ...initialState(), status: 'live' }
@@ -67,7 +95,7 @@ test('does nothing before setup starts', () => {
 })
 
 test('runs preflight line by line and warns about the clock', () => {
-  const connected = ticks(started, CONNECT_AFTER_TICKS)
+  const connected = ticks(copied, CONNECT_AFTER_TICKS)
 
   // Each check shows "Checking…" for one tick, then its result, and the next check waits its turn.
   expect(preflightOf(ticks(connected, 1))).toEqual(['running', ...Array(5).fill('pending')])
@@ -96,7 +124,7 @@ test('runs preflight line by line and warns about the clock', () => {
 })
 
 test('re-check turns the clock green', () => {
-  const warned = ticks(started, CONNECT_AFTER_TICKS + PREFLIGHT_TICKS)
+  const warned = ticks(copied, CONNECT_AFTER_TICKS + PREFLIGHT_TICKS)
   expect(warned.install.preflight.clock).toBe('warn')
 
   const checking = recheckClock(warned)
@@ -113,8 +141,8 @@ test('re-check turns the clock green', () => {
 
 test('re-check changes nothing unless the clock is warning during setup', () => {
   // Before it has warned: waiting for the agent, before the first check, mid-check, or already green.
-  const connected = ticks(started, CONNECT_AFTER_TICKS)
-  for (const s of [started, connected, ticks(connected, PREFLIGHT_TICKS - 1)]) {
+  const connected = ticks(copied, CONNECT_AFTER_TICKS)
+  for (const s of [started, copied, connected, ticks(connected, PREFLIGHT_TICKS - 1)]) {
     expect(recheckClock(s)).toBe(s)
   }
   const green = advanceInstall(recheckClock(ticks(connected, PREFLIGHT_TICKS)))
@@ -127,14 +155,14 @@ test('re-check changes nothing unless the clock is warning during setup', () => 
 })
 
 test('connectAgentNow connects once, and only during setup', () => {
-  const connected = connectAgentNow(started)
+  const connected = connectAgentNow(copied)
   expect(connected.machines).toEqual([FIRST_MACHINE])
   expect(isAgentConnected(connected)).toBe(true)
-  expect(started.machines).toEqual([]) // the input is not changed
+  expect(copied.machines).toEqual([]) // the input is not changed
 
   // Skipping the wait leaves the same state as waiting it out, even partway through.
-  expect(connected).toEqual(ticks(started, CONNECT_AFTER_TICKS))
-  expect(connectAgentNow(ticks(started, 5))).toEqual(ticks(started, CONNECT_AFTER_TICKS))
+  expect(connected).toEqual(ticks(copied, CONNECT_AFTER_TICKS))
+  expect(connectAgentNow(ticks(copied, 5))).toEqual(ticks(copied, CONNECT_AFTER_TICKS))
   // The preflight list then starts on the next tick.
   expect(preflightOf(advanceInstall(connected))).toEqual(['running', ...Array(5).fill('pending')])
 
@@ -144,6 +172,31 @@ test('connectAgentNow connects once, and only during setup', () => {
   expect(connectAgentNow(empty)).toBe(empty)
   const live: NetworkAgentState = { ...initialState(), status: 'live' }
   expect(connectAgentNow(live)).toBe(live)
+})
+
+// The Demo's button does not wait for Copy: the machine is there, and step 1 shows it. Copy is left as
+// it was, because nobody pressed it.
+test('connectAgentNow connects a setup whose Copy was never pressed', () => {
+  const connected = connectAgentNow(started)
+
+  expect(connected.machines).toEqual([FIRST_MACHINE])
+  expect(connected.install.copied).toBe(false)
+  expect(preflightOf(advanceInstall(connected))).toEqual(['running', ...Array(5).fill('pending')])
+})
+
+test('the account and the data region are kept as they are chosen', () => {
+  expect(started.install).toMatchObject({ account: ACCOUNTS[0], region: REGIONS[0] })
+
+  const staging = setInstallAccount(started, ACCOUNTS[1])
+  expect(staging).toEqual({ ...started, install: { ...started.install, account: ACCOUNTS[1] } })
+  const europe = setInstallRegion(staging, REGIONS[1])
+  expect(europe).toEqual({ ...staging, install: { ...staging.install, region: REGIONS[1] } })
+  expect(started.install.account).toBe(ACCOUNTS[0]) // the inputs are not changed
+  expect(staging.install.region).toBe(REGIONS[0])
+
+  // Choosing what is chosen already has nothing to save.
+  expect(setInstallAccount(staging, ACCOUNTS[1])).toBe(staging)
+  expect(setInstallRegion(europe, REGIONS[1])).toBe(europe)
 })
 
 // The Demo's "Connect the agent now" also skips the wait for a replacement machine (step 8): the

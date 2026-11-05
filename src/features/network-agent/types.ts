@@ -1,7 +1,7 @@
 import type { DraftModelId } from './data/profiles'
 import type { SnmpCredential } from './logic/credentials'
 
-export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'review' | 'unrecognized' | 'go-live'
+export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'review' | 'go-live'
 
 export type AgentStatus = 'empty' | 'setup' | 'live'
 
@@ -17,10 +17,17 @@ export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' |
 
 export type PreflightStatus = 'pending' | 'running' | 'pass' | 'warn'
 
+// Step 1, "Install the agent". The agent is waited for from the press of Copy, and `waitTicks` counts
+// that wait: `copied` is whether Copy has been pressed, and it is kept, so coming back to the step or
+// reloading the page finds the wait where it was. The account and the data region are what the
+// customer chose on the step, each one of the lists in sampleData.ts.
 export interface InstallState {
   waitTicks: number
   preflight: Record<PreflightCheckId, PreflightStatus>
   clockRechecked: boolean
+  copied: boolean
+  account: string
+  region: string
 }
 
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
@@ -211,26 +218,40 @@ export interface ProfilesState {
   polling: Partial<Record<string, PollingSeconds>>
 }
 
-// How often scheduled discovery looks for new devices once monitoring has started: every hour, every
-// 6 hours (the one a customer gets until they choose another) or every day.
-export type DiscoverySchedule = 'hourly' | 'every-6-hours' | 'daily'
-
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
 // collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
 // no decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
-// What is saved about scheduled discovery, and nothing else: the 14 new devices it finds, their
-// profiles and the alert are all worked out from this and from fixed data. `schedule` is how often
-// it runs. `found` is whether its one simulated event has happened, which the Demo menu triggers once
-// monitoring has started. `decisions` is keyed by device id (`dev-9871`) and holds only the devices
-// the customer has added or ignored, so it is partial: a device with no entry is undecided. It holds
-// ids of the event's 14 devices only, and nothing at all until `found`, because there is nothing to
-// decide before the event finds the devices.
+// Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one
+// runs, `scheduled` is one that ran every 24 hours on its own, and `manual` is one the customer
+// started with "Run discovery now".
+export type DiscoveryRunKind = 'setup' | 'scheduled' | 'manual'
+
+// The last discovery, as the Overview describes it in a line. `time` is the time of day it ran, like
+// `02:14` (there is no clock, so it is fixed text), and the next one runs 24 hours after it, at the
+// same time of day. `found` is how many new devices it found, from 0 to the event's 14.
+export interface DiscoveryRun {
+  kind: DiscoveryRunKind
+  time: string
+  found: number
+}
+
+// What is saved about discovery after go live, and nothing else: the 14 new devices it finds, their
+// profiles, the alert and the line that describes the last discovery are all worked out from this and
+// from fixed data. Discovery runs every 24 hours on its own, so there is no schedule to save.
+// `found` is whether its one simulated event has happened, which the Demo menu triggers once
+// monitoring has started and which a run the customer starts brings about too. `decisions` is keyed
+// by device id (`dev-9871`) and holds only the devices the customer has added or ignored, so it is
+// partial: a device with no entry is undecided. It holds ids of the event's 14 devices only, and
+// nothing at all until `found`, because there is nothing to decide before the event finds the
+// devices. `lastRun` is the last discovery that ran. `running` is how many ticks a run the customer
+// started has made, from 0, and null when none is in progress: one runs at a time.
 export interface ScheduledState {
-  schedule: DiscoverySchedule
   found: boolean
   decisions: Partial<Record<string, ScheduledDecision>>
+  lastRun: DiscoveryRun
+  running: number | null
 }
 
 // What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan of
@@ -353,4 +374,19 @@ export interface NetworkAgentState {
   recovery: RecoveryState
   history: HistoryState
   fleet: FleetState
+}
+
+// Everything the customer has saved about Network Agent: their setups, and what the setups share.
+// `setups` is never empty and is in the order they were added. `pickedId` is the id of the setup the
+// customer is working in, and it is always one of them. `nextSetupSeq` is the N of the next setup's
+// id, always past every id in use, so a new setup never takes an id that is taken. `localProfiles`
+// holds the profiles the customer has changed in the profile editor, keyed by profile id as
+// ProfilesState.customized is. They belong to the account, so a profile made in one setup can be used
+// in the others, and each setup keeps its own `profiles.customized` empty. Each setup still sets its
+// own intervals (`profiles.polling`).
+export interface NetworkAgentAccount {
+  setups: NetworkAgentState[]
+  pickedId: string
+  nextSetupSeq: number
+  localProfiles: Record<string, CustomizedProfile>
 }

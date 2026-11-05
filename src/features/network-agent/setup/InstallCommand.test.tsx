@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { updateState } from '../data/networkAgentStore'
@@ -27,6 +27,18 @@ test('copy puts the full command on the clipboard', async () => {
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   // The full token goes to the clipboard and stays off the screen.
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// Step 1 shows what comes next once the command has been copied, so the button's press is handed on.
+test('a press of Copy is told to the page that asked to hear of it', async () => {
+  const user = userEvent.setup()
+  const onCopy = vi.fn()
+  render(<InstallCommand onCopy={onCopy} />)
+  expect(onCopy).not.toHaveBeenCalled()
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(onCopy).toHaveBeenCalledTimes(1)
 })
 
 test('sets the command in a box that scrolls sideways on a narrow screen', () => {

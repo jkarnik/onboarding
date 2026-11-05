@@ -5,7 +5,7 @@ import { normalizeNetworkAgent } from '../data/normalize'
 import { DRAFT_MODELS } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
-import type { DiscoverySchedule, NetworkAgentState } from '../types'
+import type { NetworkAgentState } from '../types'
 import { isDeviceId } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { startMonitoring } from './golive'
@@ -14,10 +14,12 @@ import { buildInventory } from './inventory'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { unitCidrOf } from './plan'
 import {
-  SCHEDULE_CHOICES, UNEXPECTED_TEXT, addScheduled, ignoreScheduled, isDiscoverySchedule,
-  pendingDevices, scheduledAlert, setSchedule, triggerScheduledDiscovery,
+  DISCOVERY_RUN_TICKS, UNEXPECTED_TEXT, addScheduled, advanceDiscoveryRun, canRunDiscoveryNow,
+  discoveryLine, discoveryRunFraction, ignoreScheduled, pendingDevices, runDiscoveryNow,
+  scheduledAlert, triggerScheduledDiscovery,
 } from './scheduled'
 import { startSetup } from './setup'
+import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver } from './testStates'
 
@@ -36,78 +38,6 @@ test('the 14 new devices are numbered right after the first 9,870 of the invento
   expect([inventory[9869].id, inventory[9870].id]).toEqual(['dev-9870', 'dev-9885'])
   expect(SCHEDULED_DEVICE_IDS.every((id) => isDeviceId(id))).toBe(true)
   expect(SCHEDULED_DEVICE_IDS.some((id) => ids.has(id))).toBe(false)
-})
-
-// The picker lists the schedules shortest first, and the labels are the words the screen shows.
-test('the schedules to choose from are every hour, every 6 hours and every day', () => {
-  expect(SCHEDULE_CHOICES).toEqual([
-    { value: 'hourly', label: 'Every hour' },
-    { value: 'every-6-hours', label: 'Every 6 hours' },
-    { value: 'daily', label: 'Every day' },
-  ])
-})
-
-test.each(['hourly', 'every-6-hours', 'daily'])('%s is a schedule', (value) => {
-  expect(isDiscoverySchedule(value)).toBe(true)
-})
-
-test.each<[string, unknown]>([
-  ['an unknown schedule', 'weekly'],
-  ['a schedule in another case', 'Daily'],
-  ['a label', 'Every day'],
-  ['the empty text', ''],
-  ['a number', 6],
-  ['null', null],
-  ['undefined', undefined],
-  ['a list', ['daily']],
-])('%s is not a schedule', (_name, value) => {
-  expect(isDiscoverySchedule(value)).toBe(false)
-})
-
-test('setSchedule sets the schedule and leaves the rest of the state alone', () => {
-  const base = initialState()
-  const daily = setSchedule(base, 'daily')
-
-  expect(daily).toEqual({ ...base, scheduled: { ...base.scheduled, schedule: 'daily' } })
-  expect(base.scheduled.schedule).toBe('every-6-hours') // the state it was given is left alone
-  expect(setSchedule(daily, 'hourly').scheduled.schedule).toBe('hourly')
-})
-
-// The event's decisions and whether it has found anything are not touched by a change of schedule.
-test('setSchedule keeps whether the event found devices and what was decided about them', () => {
-  const found: NetworkAgentState = {
-    ...initialState(),
-    scheduled: { schedule: 'hourly', found: true, decisions: { 'dev-9871': 'added', 'dev-9880': 'ignored' } },
-  }
-
-  expect(setSchedule(found, 'daily').scheduled).toEqual({
-    schedule: 'daily', found: true, decisions: { 'dev-9871': 'added', 'dev-9880': 'ignored' },
-  })
-})
-
-test('setSchedule gives back the very state when the schedule is already the one asked for', () => {
-  const base = initialState()
-  const daily = setSchedule(base, 'daily')
-
-  expect(setSchedule(base, 'every-6-hours')).toBe(base) // the default is set already
-  expect(setSchedule(daily, 'daily')).toBe(daily)
-})
-
-// A schedule that is not a choice could not be kept: the store would load it back as every 6 hours.
-test('setSchedule passes over a schedule that is not one of the choices', () => {
-  const base = initialState()
-
-  expect(setSchedule(base, 'weekly' as DiscoverySchedule)).toBe(base)
-  expect(setSchedule(base, undefined as unknown as DiscoverySchedule)).toBe(base)
-})
-
-// The store saves what a reducer gives and runs the normalizer over it on the next load, so a
-// state the reducer made has to come back from the normalizer unchanged.
-test.each(SCHEDULE_CHOICES)('the state setSchedule gives for $value loads back as it is', ({ value }) => {
-  const next = setSchedule(initialState(), value)
-  const reloaded = normalizeNetworkAgent(JSON.parse(JSON.stringify(next)), initialState())
-
-  expect(reloaded).toEqual(next)
 })
 
 // The 14 devices the scheduled discovery finds, in the order the saved state lists them: 9 switches
@@ -330,23 +260,27 @@ test('once monitoring has started the trigger makes the event find its devices, 
   const live = liveOver()
   const next = triggerScheduledDiscovery(live)
 
-  expect(next.scheduled).toEqual({ schedule: 'every-6-hours', found: true, decisions: {} })
+  expect(next.scheduled).toEqual({
+    found: true,
+    decisions: {},
+    lastRun: { kind: 'scheduled', time: '02:14', found: 14 },
+    running: null,
+  })
   expect({ ...next, scheduled: live.scheduled }).toEqual(live)
   expect(live.scheduled.found).toBe(false) // the state it was given is left alone
 })
 
-test('the event happens only once: the second trigger gives back the very state', () => {
-  const next = triggerScheduledDiscovery(liveOver())
+// The event happens once. A scheduled discovery after it finds nothing new, and moves the line on
+// (see the tests of the line below), but the devices found before and what was decided about them
+// stay as they were.
+test('the event happens only once: a second trigger leaves the devices found and the decisions alone', () => {
+  const first = addScheduled(triggerScheduledDiscovery(liveOver()), DC_IDS)
+  const second = triggerScheduledDiscovery(first)
 
-  expect(triggerScheduledDiscovery(next)).toBe(next)
-})
-
-test('the trigger keeps the schedule the customer chose', () => {
-  const daily = setSchedule(liveOver(), 'daily')
-
-  expect(triggerScheduledDiscovery(daily).scheduled).toEqual({
-    schedule: 'daily', found: true, decisions: {},
-  })
+  expect(second.scheduled.found).toBe(true)
+  expect(second.scheduled.decisions).toEqual(first.scheduled.decisions)
+  expect(pendingIds(second)).toEqual(pendingIds(first))
+  expect({ ...second, scheduled: first.scheduled }).toEqual(first)
 })
 
 test('the state the trigger gives loads back as it is', () => {
@@ -531,7 +465,7 @@ test('a decision changes only the decisions of the devices it names', () => {
   const before = eventFound()
   const s = addScheduled(before, [DC_IDS[0]])
 
-  expect(s.scheduled).toEqual({ schedule: 'every-6-hours', found: true, decisions: { 'dev-9871': 'added' } })
+  expect(s.scheduled).toEqual({ ...before.scheduled, decisions: { 'dev-9871': 'added' } })
   expect({ ...s, scheduled: before.scheduled }).toEqual(before)
 })
 
@@ -592,4 +526,301 @@ test('the state a decision gives loads back as it is', () => {
   const s = ignoreScheduled(addScheduled(eventFound(), DC_IDS), LINKWAVE_IDS)
 
   expect(normalizeNetworkAgent(JSON.parse(JSON.stringify(s)), initialState())).toEqual(s)
+})
+
+// Discovery after go live: every 24 hours on its own, or when the customer presses Run discovery now.
+// The last discovery is always described in one line, with when the next one runs. The sample's setup
+// discovery ran at 02:14, and the demo has no clock: a run by the customer is at 10:42, the demo's
+// fixed "now", and a scheduled one is at the time of day of the discovery before it.
+const SETUP_LINE = 'Last discovery: during setup · Next: tomorrow at 02:14'
+const SCHEDULED_LINE =
+  'Last discovery: today at 02:14 (scheduled) · 14 new devices · Next: tomorrow at 02:14'
+const RUN_LINE = 'Last discovery: today at 10:42 (run by you) · 14 new devices · Next: tomorrow at 10:42'
+const NOTHING_NEW_LINE =
+  'Last discovery: today at 10:42 (run by you) · nothing new · Next: tomorrow at 10:42'
+
+// The state after `count` ticks of a run of discovery, the way the ticker makes them.
+function tickRun(s: NetworkAgentState, count: number): NetworkAgentState {
+  let now = s
+  for (let i = 0; i < count; i++) now = advanceDiscoveryRun(now)
+  return now
+}
+
+// The state once a run the customer starts has gone on to its end.
+const runToEnd = (s: NetworkAgentState): NetworkAgentState =>
+  tickRun(runDiscoveryNow(s), DISCOVERY_RUN_TICKS)
+
+test('a run takes 10 ticks, which is 5 seconds', () => {
+  expect(DISCOVERY_RUN_TICKS).toBe(10)
+  expect(DISCOVERY_RUN_TICKS * TICK_MS).toBe(5000) // the ticker's 500 ms a tick, so the title is true
+})
+
+test('before any run the line says during setup', () => {
+  expect(initialState().scheduled.lastRun).toEqual({ kind: 'setup', time: '02:14', found: 0 })
+  expect(initialState().scheduled.running).toBeNull()
+  expect(discoveryLine(initialState())).toBe(SETUP_LINE)
+  expect(discoveryLine(liveOver())).toBe(SETUP_LINE) // monitoring has started, but no run has happened
+})
+
+test('a scheduled run moves the line on', () => {
+  const next = triggerScheduledDiscovery(liveOver())
+
+  expect(next.scheduled.lastRun).toEqual({ kind: 'scheduled', time: '02:14', found: 14 })
+  expect(discoveryLine(next)).toBe(SCHEDULED_LINE)
+})
+
+// A scheduled run happens 24 hours after the last discovery, whoever started that one, so it is at the
+// time of day of the one before it. The run by the customer left the 14 waiting for a decision, so the
+// scheduled run finds those 14 again.
+test('a scheduled run is at the time of day of the discovery before it', () => {
+  const byYou = runToEnd(liveOver())
+
+  expect(byYou.scheduled.lastRun.time).toBe('10:42')
+  expect(triggerScheduledDiscovery(byYou).scheduled.lastRun).toEqual({
+    kind: 'scheduled', time: '10:42', found: 14,
+  })
+  expect(discoveryLine(triggerScheduledDiscovery(byYou))).toBe(
+    'Last discovery: today at 10:42 (scheduled) · 14 new devices · Next: tomorrow at 10:42',
+  )
+})
+
+// Run discovery now: the run shows its progress for DISCOVERY_RUN_TICKS ticks, finds nothing while it
+// runs, and on its last tick finds the event's devices.
+test('Run discovery now runs for DISCOVERY_RUN_TICKS ticks, then finds the 14', () => {
+  const live = liveOver()
+  const started = runDiscoveryNow(live)
+
+  expect(started.scheduled.running).toBe(0)
+  expect(discoveryLine(started)).toBe('Discovering… 0%')
+  expect(live.scheduled.running).toBeNull() // the state it was given is left alone
+
+  // Each tick but the last moves the run on, and nothing is found yet.
+  let now = started
+  for (let tick = 1; tick < DISCOVERY_RUN_TICKS; tick++) {
+    now = advanceDiscoveryRun(now)
+    expect(now.scheduled.running).toBe(tick)
+    expect(now.scheduled.found).toBe(false)
+    expect(scheduledAlert(now)).toBeNull()
+  }
+  expect(discoveryLine(now)).toBe('Discovering… 90%')
+
+  const done = advanceDiscoveryRun(now)
+  expect(done.scheduled.running).toBeNull()
+  expect(done.scheduled.lastRun).toEqual({ kind: 'manual', time: '10:42', found: 14 })
+  expect(discoveryLine(done)).toBe(RUN_LINE)
+  expect(pendingIds(done)).toEqual(SCHEDULED_DEVICE_IDS)
+  expect(scheduledAlert(done)).toBe('Scheduled discovery found 14 new devices in 3 ranges')
+})
+
+test('the run shows how far it has come, as a fraction and as a percent', () => {
+  expect(discoveryRunFraction(liveOver())).toBeNull()
+  const started = runDiscoveryNow(liveOver())
+
+  expect(discoveryRunFraction(started)).toBe(0)
+  expect(discoveryRunFraction(tickRun(started, 4))).toBe(0.4)
+  expect(discoveryLine(tickRun(started, 4))).toBe('Discovering… 40%')
+  expect(discoveryRunFraction(tickRun(started, DISCOVERY_RUN_TICKS - 1))).toBe(0.9)
+  expect(discoveryRunFraction(runToEnd(liveOver()))).toBeNull() // and nothing once it is over
+})
+
+// Without a run in progress the tick has nothing to do, so the store skips the write.
+test('a tick with no run in progress gives back the very state', () => {
+  for (const s of [initialState(), liveOver(), eventFound(), runToEnd(liveOver())]) {
+    expect(advanceDiscoveryRun(s)).toBe(s)
+  }
+})
+
+// Two presses make one run: the second changes nothing, and the run goes on from the tick it is at.
+test('one run at a time', () => {
+  const started = runDiscoveryNow(liveOver())
+
+  expect(canRunDiscoveryNow(liveOver())).toBe(true)
+  expect(canRunDiscoveryNow(started)).toBe(false)
+  expect(runDiscoveryNow(started)).toBe(started)
+  const half = tickRun(started, 4)
+  expect(runDiscoveryNow(half)).toBe(half)
+  expect(half.scheduled.running).toBe(4)
+})
+
+test('Run discovery now waits for monitoring to start, and for a discovery to look at again', () => {
+  const live = liveOver()
+  const notStarted = { ...live, golive: NOT_STARTED }
+  const noSnapshot = { ...live, discovery: initialState().discovery }
+
+  for (const s of [initialState(), notStarted, noSnapshot]) {
+    expect(canRunDiscoveryNow(s)).toBe(false)
+    expect(runDiscoveryNow(s)).toBe(s)
+  }
+  expect(canRunDiscoveryNow(live)).toBe(true)
+})
+
+// What a run finds is the devices in the review list: those of the 14 the last discovery's ranges reach
+// that nobody has decided about. Once every one is decided there is nothing new, and no alert.
+test('a run finds nothing new once every device is decided', () => {
+  const decidedAll = addScheduled(ignoreScheduled(eventFound(), LINKWAVE_IDS), [...DC_IDS, ...HQ_IDS])
+  const done = runToEnd(decidedAll)
+
+  expect(done.scheduled.lastRun).toEqual({ kind: 'manual', time: '10:42', found: 0 })
+  expect(discoveryLine(done)).toBe(NOTHING_NEW_LINE)
+  expect(scheduledAlert(done)).toBeNull()
+  expect(done.scheduled.decisions).toEqual(decidedAll.scheduled.decisions) // what was decided stays
+})
+
+test('a run finds again the devices nobody has decided about yet, and only those', () => {
+  const done = runToEnd(addScheduled(eventFound(), DC_IDS))
+
+  expect(done.scheduled.lastRun).toEqual({ kind: 'manual', time: '10:42', found: 5 })
+  expect(discoveryLine(done)).toBe(
+    'Last discovery: today at 10:42 (run by you) · 5 new devices · Next: tomorrow at 10:42',
+  )
+  expect(scheduledAlert(done)).toBe('Scheduled discovery found 5 new devices in 2 ranges')
+  expect(pendingIds(done)).toEqual([...HQ_IDS, ...LINKWAVE_IDS])
+})
+
+test('one device found is spoken of in the singular', () => {
+  const done = runToEnd(ignoreScheduled(eventFound(), SCHEDULED_DEVICE_IDS.slice(1)))
+
+  expect(discoveryLine(done)).toBe(
+    'Last discovery: today at 10:42 (run by you) · 1 new device · Next: tomorrow at 10:42',
+  )
+})
+
+// The run looks at the ranges of the discovery's snapshot, as the event does, so it finds the devices
+// of the 14 inside them and not all 14.
+test('a run finds the devices of the event that the discovery reaches', () => {
+  const done = runToEnd(liveOver(DC_RANGE))
+
+  expect(done.scheduled.lastRun.found).toBe(9)
+  expect(discoveryLine(done)).toContain('· 9 new devices ·')
+  expect(pendingIds(done)).toEqual(DC_IDS)
+  expect(triggerScheduledDiscovery(liveOver(DC_RANGE)).scheduled.lastRun.found).toBe(9)
+})
+
+test('a run over ranges that reach none of the 14 finds nothing new', () => {
+  const done = runToEnd(liveOver('10.64.0.0/16'))
+
+  expect(done.scheduled.lastRun).toEqual({ kind: 'manual', time: '10:42', found: 0 })
+  expect(discoveryLine(done)).toBe(NOTHING_NEW_LINE)
+  expect(scheduledAlert(done)).toBeNull()
+})
+
+// A run changes only the scheduled part: its progress, what it found and the last discovery.
+test('a run changes nothing outside the scheduled part of the state', () => {
+  const live = liveOver()
+  const started = runDiscoveryNow(live)
+  const half = tickRun(started, 5)
+  const done = tickRun(half, DISCOVERY_RUN_TICKS - 5)
+
+  for (const s of [started, half, done]) expect({ ...s, scheduled: live.scheduled }).toEqual(live)
+})
+
+// The Demo's "Trigger a scheduled discovery" and a run the customer started are both discoveries, and
+// one runs at a time: the trigger does nothing until the run has ended.
+test('the trigger waits while a run is in progress, and works again once it has ended', () => {
+  const started = runDiscoveryNow(liveOver())
+  const half = tickRun(started, 3)
+
+  expect(triggerScheduledDiscovery(started)).toBe(started)
+  expect(triggerScheduledDiscovery(half)).toBe(half)
+  expect(half.scheduled.found).toBe(false) // the event is still to happen, by the run or by the trigger
+
+  // The run found the devices and nobody has decided about them, so the trigger that follows it finds
+  // those 14 again, as another run would.
+  const over = tickRun(half, DISCOVERY_RUN_TICKS - 3)
+  expect(triggerScheduledDiscovery(over).scheduled.lastRun).toEqual({
+    kind: 'scheduled', time: '10:42', found: 14,
+  })
+})
+
+// The trigger and Run discovery now wait on the same three things (canRunDiscoveryNow): monitoring
+// started, a snapshot of a discovery to look at again, and no run in progress. The event is still to
+// happen in each of these demos, so the trigger would change something in every one it works in, and it
+// gives back the very state exactly when a run could not start.
+test.each<[string, boolean, boolean, number | null]>([
+  ['all three hold', true, true, null],
+  ['monitoring not started', false, true, null],
+  ['no snapshot of a discovery', true, false, null],
+  ['a run in progress', true, true, 3],
+  ['monitoring not started and no snapshot', false, false, null],
+  ['monitoring not started and a run in progress', false, true, 3],
+  ['no snapshot and a run in progress', true, false, 3],
+  ['none of the three holds', false, false, 3],
+])('the trigger works exactly when Run discovery now could start: %s', (_name, started, snapshot, running) => {
+  const live = liveOver()
+  const s: NetworkAgentState = {
+    ...live,
+    golive: started ? live.golive : NOT_STARTED,
+    discovery: snapshot ? live.discovery : initialState().discovery,
+    scheduled: { ...live.scheduled, running },
+  }
+
+  expect(canRunDiscoveryNow(s)).toBe(started && snapshot && running === null)
+  expect(triggerScheduledDiscovery(s) === s).toBe(!canRunDiscoveryNow(s))
+})
+
+// The trigger does not happen once only: after the event it is a discovery like a run the customer
+// starts, so it finds what a run finds, which is the devices of the 14 that nobody has decided about.
+// While those are what the last discovery found, doing it again changes nothing, so the Demo's button
+// goes off.
+test('a second scheduled discovery finds the same 14 still waiting, so it changes nothing', () => {
+  const first = triggerScheduledDiscovery(liveOver())
+
+  expect(first.scheduled.lastRun).toEqual({ kind: 'scheduled', time: '02:14', found: 14 })
+  expect(triggerScheduledDiscovery(first)).toBe(first)
+})
+
+// Deciding about some of the 14 changes what a discovery finds, so the trigger has something to do once
+// more, and after that nothing again.
+test('a scheduled discovery after some devices are decided finds the ones still waiting', () => {
+  const decided = addScheduled(triggerScheduledDiscovery(liveOver()), DC_IDS) // 9 added, 5 wait
+  const second = triggerScheduledDiscovery(decided)
+
+  expect(second.scheduled.lastRun).toEqual({ kind: 'scheduled', time: '02:14', found: 5 })
+  expect(discoveryLine(second)).toBe(
+    'Last discovery: today at 02:14 (scheduled) · 5 new devices · Next: tomorrow at 02:14',
+  )
+  expect(scheduledAlert(second)).toBe('Scheduled discovery found 5 new devices in 2 ranges')
+  expect(second.scheduled.decisions).toEqual(decided.scheduled.decisions) // what was decided stays
+  expect(triggerScheduledDiscovery(second)).toBe(second)
+})
+
+// The trigger and Run discovery now start the same discovery, so over the same state they find the
+// same devices: the ones nobody has decided about, and none once every device is decided.
+test.each<[string, () => NetworkAgentState, number]>([
+  ['the 14 waiting after a run by the customer', () => runToEnd(liveOver()), 14],
+  ['9 added and 5 waiting', () => addScheduled(eventFound(), DC_IDS), 5],
+  ['the 2 Linkwave routers ignored and 12 waiting', () => ignoreScheduled(eventFound(), LINKWAVE_IDS), 12],
+  ['every device decided', () => addScheduled(eventFound(), SCHEDULED_DEVICE_IDS), 0],
+])('after the event the trigger finds what a run finds: %s', (_name, make, waiting) => {
+  const s = make()
+
+  expect(runToEnd(s).scheduled.lastRun.found).toBe(waiting)
+  expect(triggerScheduledDiscovery(s).scheduled.lastRun.found).toBe(waiting)
+})
+
+test('the trigger after every device is decided says nothing new, and raises no alert', () => {
+  const decidedAll = addScheduled(eventFound(), SCHEDULED_DEVICE_IDS)
+  const next = triggerScheduledDiscovery(decidedAll)
+
+  expect(discoveryLine(next)).toBe(
+    'Last discovery: today at 02:14 (scheduled) · nothing new · Next: tomorrow at 02:14',
+  )
+  expect(scheduledAlert(next)).toBeNull()
+})
+
+// The store saves what a reducer gives, and a reload runs the normalizer over it, so the state a run
+// gives has to come back unchanged, in the middle of the run too: it carries on from its tick.
+test('a reload in the middle of a run carries on from its tick', () => {
+  const half = tickRun(runDiscoveryNow(liveOver()), 4)
+  const reloaded = normalizeNetworkAgent(JSON.parse(JSON.stringify(half)), initialState())
+
+  expect(reloaded).toEqual(half)
+  expect(discoveryLine(reloaded)).toBe('Discovering… 40%')
+  expect(tickRun(reloaded, DISCOVERY_RUN_TICKS - 4)).toEqual(runToEnd(liveOver()))
+})
+
+test('the state a finished run, or a trigger, gives loads back as it is', () => {
+  for (const s of [runToEnd(liveOver()), runToEnd(eventFound()), eventFound(), triggerScheduledDiscovery(eventFound())]) {
+    expect(normalizeNetworkAgent(JSON.parse(JSON.stringify(s)), initialState())).toEqual(s)
+  }
 })

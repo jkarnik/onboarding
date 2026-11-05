@@ -74,13 +74,13 @@ test('before the agent connects there is nothing to say about machines, devices 
 test('after discovery', () => {
   const atStep4 = finished(discovered(), 3)
 
-  expect(atStep4.currentStep).toBe('review')
+  expect(atStep4.currentStep).toBe('exclude')
   expect(agentIntegration(atStep4)).toEqual({
     name: NAME,
     status: 'setup',
     statusLabel: 'Setting up · step 4 of 6',
     summary: '9,870 devices · 1 machine · flow + syslog',
-    resumeStep: 'review',
+    resumeStep: 'exclude',
     deleteMessage: SETUP_DELETE, // still a setup in progress, so it does not claim to stop monitoring
   })
 })

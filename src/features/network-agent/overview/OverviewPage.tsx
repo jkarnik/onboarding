@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { SETUP_STEPS, setupPath, startSetup } from '../logic/setup'
@@ -10,23 +10,26 @@ const STEP_LIST: CSSProperties = {
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
-// The Network Agent's front door. An empty demo gets the pitch and a way to start setup; a demo
-// in setup is sent on to the step it is on; a live demo gets the fleet overview.
+// The Network Agent's front door. A demo that has not started setup and one that has started but is not
+// live both get the pitch and the list of steps: the first with a way to start setup, the second with a
+// way to resume it at the step it is on, so Back from the first step has somewhere to land. A live
+// demo gets the fleet overview.
 export function OverviewPage() {
   const state = useNetworkAgent()
   const navigate = useNavigate()
 
-  // A saved step is repaired when it loads and every updater writes a real step, so this redirect
-  // and the setup page's can't loop.
-  if (state.status === 'setup') return <Navigate to={setupPath(state.currentStep)} replace />
   if (state.status === 'live') return <FleetOverview />
 
-  // Replaces the overview in the history: once setup has started the overview only redirects, so
-  // Back from the first step should leave the area rather than bounce off it.
+  // Pushes and does not replace, as Resume setup does, so the browser's Back from the first step returns
+  // to the Overview, which by then offers Resume setup.
   const start = () => {
     updateState(startSetup)
-    navigate(setupPath(SETUP_STEPS[0].key), { replace: true })
+    navigate(setupPath(SETUP_STEPS[0].key))
   }
+
+  // Pushes and does not replace, so the browser's Back from the step returns to the Overview. A saved
+  // step is repaired when it loads and every updater writes a real step, so this opens a real one.
+  const resume = () => navigate(setupPath(state.currentStep))
 
   return (
     <div style={{ maxWidth: 640 }}>
@@ -48,7 +51,9 @@ export function OverviewPage() {
       <p style={{ margin: '0 0 20px', color: 'var(--muted)' }}>
         Hands-on time to first data: about 30 minutes. Discovery runs in the background.
       </p>
-      <Button onClick={start}>Start setup</Button>
+      {state.status === 'setup'
+        ? <Button onClick={resume}>Resume setup</Button>
+        : <Button onClick={start}>Start setup</Button>}
     </div>
   )
 }

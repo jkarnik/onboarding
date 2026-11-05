@@ -12,6 +12,7 @@ import {
   standardNameOf, startDiscovery,
 } from './discovery'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
+import { markCopied } from './install'
 import { buildInventory } from './inventory'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -211,11 +212,11 @@ const savedAt = (s: NetworkAgentState, currentStep: SetupStepKey): NetworkAgentS
   ...s, currentStep,
 })
 
-// Steps 4 to 6 review the results of the discovery that was run. When the scan changes and a new
-// discovery starts, setup goes back to Discover so that what follows reviews the new results. The
+// Steps 4 to 6 work from the results of the discovery that was run. When the scan changes and a new
+// discovery starts, setup goes back to Discover so that what follows works from the new results. The
 // drafts already built stay built.
 test('a changed scan pressed from a later step goes back to Discover', () => {
-  for (const step of ['review', 'unrecognized', 'go-live'] as const) {
+  for (const step of ['exclude', 'review', 'go-live'] as const) {
     const later = savedAt(skipDiscovery(started()), step)
     const restarted = startDiscovery(setTargetsText(later, '10.64.0.0/16'))
 
@@ -327,7 +328,8 @@ test('a tick does not read the snapshot ranges again once they are worked out', 
 })
 
 test('the ticker runs a tick of discovery along with the install step', () => {
-  const s = started()
+  // The install step counts its wait from the press of Copy.
+  const s = markCopied(started())
   const one = advance(s)
 
   expect(one.install.waitTicks).toBe(1)
