@@ -253,7 +253,7 @@ test('the summary follows a rename, and clearing it brings the suggestion back',
   expect(sitesList().getByText('SD-WAN tags city=ATL store=233')).toBeInTheDocument()
 })
 
-// The notes on the page: a pin is an image named "Note N" and a card is an aside named "Note N: Title".
+// The notes on the page: a pin is an image named "Note N" and a card is a note named "Note N: Title".
 const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
 
 // What `getBoundingClientRect` says of an element that is `width` px wide. jsdom does no layout, so
@@ -272,14 +272,14 @@ test('Sites pins the naming note on the summary line', () => {
   const summary = screen.getByText(SUMMARY)
   expect(within(summary.parentElement!).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   expect(
-    within(screen.getByLabelText('Notes')).getByRole('complementary', { name: 'Note 1: Site names' }),
+    within(screen.getByLabelText('Notes')).getByRole('note', { name: 'Note 1: Site names' }),
   ).toBeInTheDocument()
   expect(pins()).toHaveLength(1)
-  expect(screen.getAllByRole('complementary')).toHaveLength(1)
+  expect(screen.getAllByRole('note')).toHaveLength(1)
 
   // Nothing in the table carries a note, so the heading stays one row and reads "Named from".
   expect(sitesList().queryByRole('img')).not.toBeInTheDocument()
-  expect(sitesList().queryByRole('complementary')).not.toBeInTheDocument()
+  expect(sitesList().queryByRole('note')).not.toBeInTheDocument()
   expect(sitesList().getByRole('columnheader', { name: 'Named from' })).toBeInTheDocument()
 })
 
@@ -292,13 +292,13 @@ test('in a narrow window the naming note sits between the summary and the table'
 
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   const summary = screen.getByText(SUMMARY)
-  const card = screen.getByRole('complementary', { name: 'Note 1: Site names' })
+  const card = screen.getByRole('note', { name: 'Note 1: Site names' })
   const list = screen.getByRole('region', { name: 'Sites list' })
   expect(summary.parentElement).toContainElement(card)
   expect(summary.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(card.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(screen.getAllByRole('complementary')).toHaveLength(1)
-  expect(sitesList().queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.getAllByRole('note')).toHaveLength(1)
+  expect(sitesList().queryByRole('note')).not.toBeInTheDocument()
   expect(sitesList().queryByRole('img')).not.toBeInTheDocument()
 })
 
@@ -310,15 +310,15 @@ test('the naming note comes with the list and goes with it', async () => {
   // row has its switch all the same.
   expect(screen.getByRole('button', { name: 'Notes: On' })).toBeInTheDocument()
   expect(pins()).toHaveLength(0)
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
 
   await user.click(screen.getAllByRole('button', { name: 'Run now' })[0])
   for (let i = 0; i < TOPOLOGY_RUN_TICKS; i++) tick()
-  expect(screen.getByRole('complementary', { name: 'Note 1: Site names' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 1: Site names' })).toBeInTheDocument()
 
   act(() => resetNetworkManagement())
   expect(pins()).toHaveLength(0)
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
 })
 
 test('has the Notes switch in its title row, and off hides the note', async () => {
@@ -337,12 +337,12 @@ test('has the Notes switch in its title row, and off hides the note', async () =
   await user.click(notesSwitch)
   expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
   expect(pins()).toHaveLength(0)
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.getByText(SUMMARY)).toBeInTheDocument()
   expect(screen.getByRole('region', { name: 'Sites list' })).toBeInTheDocument()
 
   // On again: the note is back.
   await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
-  expect(screen.getByRole('complementary', { name: 'Note 1: Site names' })).toBeInTheDocument()
+  expect(screen.getByRole('note', { name: 'Note 1: Site names' })).toBeInTheDocument()
 })
