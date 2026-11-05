@@ -50,3 +50,22 @@ test('still takes its name from a visible label', async () => {
   await user.click(box)
   expect(onChange).toHaveBeenCalledWith(false)
 })
+
+test('a disabled box keeps its state and cannot be changed', async () => {
+  const user = userEvent.setup()
+  const onChange = vi.fn()
+  const { rerender } = render(<Checkbox checked onChange={onChange} label="Keep SNMP" disabled />)
+
+  // Still shows what it is set to, and a click goes nowhere.
+  const box = screen.getByRole('checkbox', { name: 'Keep SNMP' })
+  expect(box).toBeDisabled()
+  expect(box).toBeChecked()
+  await user.click(box)
+  expect(onChange).not.toHaveBeenCalled()
+
+  // Without `disabled` it is a box like any other.
+  rerender(<Checkbox checked onChange={onChange} label="Keep SNMP" />)
+  expect(box).toBeEnabled()
+  await user.click(box)
+  expect(onChange).toHaveBeenCalledWith(false)
+})
