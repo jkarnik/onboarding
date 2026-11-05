@@ -219,7 +219,7 @@ test('pins the volumes note to the whole section, and notes off leave the sectio
   const pinned = section.parentElement as HTMLElement
   // The pin and the card sit in the box round the section, not inside it.
   const pin = within(pinned).getByRole('img', { name: 'Note 1' })
-  const card = within(pinned).getByRole('complementary', { name: 'Note 1: Expected flow and syslog volumes' })
+  const card = within(pinned).getByRole('note', { name: 'Note 1: Expected flow and syslog volumes' })
   expect(section).not.toContainElement(pin)
   expect(section).not.toContainElement(card)
   expect(card).toHaveTextContent("The two numbers size the plan in step 6. There's no question about flow types.")
@@ -227,7 +227,7 @@ test('pins the volumes note to the whole section, and notes off leave the sectio
   act(() => setNotesOn(false))
 
   expect(screen.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(answer(FLOW, 'No')).toBeInTheDocument()
   expect(answer(SYSLOG, 'No')).toBeInTheDocument()
 })
