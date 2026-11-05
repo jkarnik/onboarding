@@ -59,6 +59,22 @@ export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelD
   return DRAFT_MODELS.filter(({ id }) => found.has(id))
 }
 
+// The one line step 3 shows where it used to have a panel of new device types: how many device models
+// found so far have no profile, and that their profiles are being drafted and are to be found in step 5.
+// It counts the models newDeviceTypes lists, so a model joins the count as soon as a device of it is
+// found, whatever stage its draft is at. Null while there is none, when the step has nothing to say.
+export function newTypesLine(s: NetworkAgentState): string | null {
+  const models = newDeviceTypes(s).length
+  if (models === 0) return null
+  if (models === 1) {
+    return "1 device model has no profile. A profile is being drafted for it; you'll find it in step 5."
+  }
+  return (
+    `${models} device models have no profile. Profiles are being drafted for them; ` +
+    "you'll find them in step 5."
+  )
+}
+
 // One tick of one model. `deviceFound` is whether discovery has found a device of the model. A
 // model that is waiting starts its walk on the tick it is found, with none of the walk done yet; a
 // stage that takes time moves on once it has done all its ticks; and `merged` is carried through.

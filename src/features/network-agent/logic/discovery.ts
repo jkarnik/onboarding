@@ -10,8 +10,6 @@ import type { SnmpCredential } from './credentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { extraFlowListenerOn, parseVolume, startDiscoveryProblem } from './monitor'
-import { buildSenders } from './senders'
-import type { Sender } from './senders'
 import { stepIndex } from './setup'
 import { countTargetIps, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
@@ -56,8 +54,6 @@ export interface SeparateNetwork {
   message: string
 }
 
-type SenderKind = Sender['kind']
-
 // What a snapshot covers, worked out once and kept. The ranges are read once for the snapshot, not
 // on every tick. The cache is keyed by the snapshot's two texts, which are all the scan depends on,
 // and holds the last one used: a discovery runs over one snapshot at a time. Devices are found in
@@ -73,14 +69,9 @@ interface Scope {
   unrecognizedIn: Uint32Array
   /**
    * The different models with no profile that the devices are of, each once. Their number is how many
-   * new device types the scan meets, and their drafts are what the banner waits for.
+   * device models the banner counts, and their drafts are what it waits for.
    */
   newModels: ReadonlyArray<DraftModelId>
-  /**
-   * For each kind of sender: how many there are, and where in `devices` the device of each sender
-   * that has one in scope sits.
-   */
-  senders: Record<SenderKind, { total: number; at: number[] }>
   /** The targets that hold no device, in the order they were typed. */
   separateNetworks: SeparateNetwork[]
 }
@@ -115,25 +106,10 @@ function separateNetworksIn(targets: TargetEntry[], neverScan: TargetEntry[]): S
   return networks
 }
 
-// How many senders of each kind there are, and the place in `devices` of the device each one comes
-// from, for the senders whose device is in scope. A sender is matched once its device is found, so
-// it is the place in `devices` that counts: the device's number in the inventory says nothing about
-// how many in-scope devices come before it.
-function sendersIn(devices: ReadonlyArray<Readonly<Device>>): Scope['senders'] {
-  const place = new Map(devices.map((device, i) => [device.id, i] as const))
-  const senders: Scope['senders'] = { flow: { total: 0, at: [] }, syslog: { total: 0, at: [] } }
-  for (const { kind, deviceId } of buildSenders()) {
-    senders[kind].total++
-    const at = deviceId === null ? undefined : place.get(deviceId)
-    if (at !== undefined) senders[kind].at.push(at)
-  }
-  return senders
-}
-
 // The parts of a scope that follow from its devices alone: the devices, how many of the first n are of a
-// model with no profile, which models those are, and where the device of each sender sits. They are
-// worked out again for the devices that are left when a scan of added ranges holds some back.
-type DevicesPart = Pick<Scope, 'devices' | 'unrecognizedIn' | 'newModels' | 'senders'>
+// model with no profile, and which models those are. They are worked out again for the devices that are
+// left when a scan of added ranges holds some back.
+type DevicesPart = Pick<Scope, 'devices' | 'unrecognizedIn' | 'newModels'>
 
 function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
   const unrecognizedIn = new Uint32Array(devices.length + 1)
@@ -141,7 +117,7 @@ function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
     unrecognizedIn[i + 1] = unrecognizedIn[i] + (device.draftModelId === null ? 0 : 1)
   })
   const models = new Set(devices.map((device) => device.draftModelId).filter((id) => id !== null))
-  return { devices, unrecognizedIn, newModels: [...models], senders: sendersIn(devices) }
+  return { devices, unrecognizedIn, newModels: [...models] }
 }
 
 function buildScope(snapshot: DiscoverySnapshot): Scope {
@@ -329,18 +305,11 @@ export interface FoundDevice {
   profileName: string
 }
 
-// How many senders of one kind the listener has, and how many of them are matched to a device that
-// discovery has found.
-export interface SenderCount {
-  total: number
-  matched: number
-}
-
 // Everything the Discover screen shows. `fraction` runs from 0 to 1, `timeLeft` is a line like
 // "About 1 h 12 min left" ("" before discovery starts), `recent` is the last devices found, newest
 // first, and `summary` is the line for the banner once discovery is done ("" until then; it says
-// the profiles are still being built until the drafts of the new types are monitoring, see
-// summaryLine). Senders are counted only for the kinds whose listener was turned on in step 2.
+// the profiles are still being drafted until the drafts of the device models are monitoring, see
+// summaryLine). Nothing arrives from flow or syslog before go live, so the screen counts no senders.
 // Before discovery starts every number is 0 and every text and list is empty.
 export interface DiscoveryView {
   fraction: number
@@ -355,7 +324,6 @@ export interface DiscoveryView {
   recent: FoundDevice[]
   found: number
   separateNetworks: SeparateNetwork[]
-  senders: { flow: SenderCount; syslog: SenderCount }
   summary: string
 }
 
@@ -373,7 +341,6 @@ function emptyView(): DiscoveryView {
     recent: [],
     found: 0,
     separateNetworks: [],
-    senders: { flow: { total: 0, matched: 0 }, syslog: { total: 0, matched: 0 } },
     summary: '',
   }
 }
@@ -464,41 +431,25 @@ function recentDevices(
   }))
 }
 
-// The senders each listener has, and how many of them are matched to a device found by now. Only
-// the kinds whose listener was on in step 2 are counted. A sender is matched once its device is
-// among those found, so the senders of a device outside the targets are never matched.
-function senderCounts(
-  snapshot: DiscoverySnapshot,
-  scope: Scope,
-  found: number,
-): DiscoveryView['senders'] {
-  const count = (kind: SenderKind): SenderCount => {
-    if (!snapshot[kind]) return { total: 0, matched: 0 }
-    const { total, at } = scope.senders[kind]
-    return { total, matched: at.filter((place) => place < found).length }
-  }
-  return { flow: count('flow'), syslog: count('syslog') }
-}
-
-// The banner line for a discovery that is done: how many devices were found, and how many models
-// with no profile got one drafted for them. A scan that met none leaves that part out. The profiles
-// are still being built when the scan ends, so the line says the new types are getting them until the
-// draft of every model in the scan is monitoring. A model outside the scan is not waited for.
+// The banner line for a discovery that is done: how many devices were found, and how many device models
+// with no profile got one drafted for them. A scan that met none leaves that part out. The profiles are
+// still being drafted when the scan ends, so the line says the models are getting them until the draft
+// of every model in the scan is monitoring. A model outside the scan is not waited for.
 function summaryLine(
   found: number,
   newModels: ReadonlyArray<DraftModelId>,
   drafts: NetworkAgentState['drafts'],
 ): string {
-  const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'}`
-  const newTypes = newModels.length
-  if (newTypes === 0) return devices
+  const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'} found`
+  const models = newModels.length
+  if (models === 0) return devices
   const built = newModels.every((id) => drafts[id].stage === 'monitoring')
-  if (newTypes === 1) {
+  if (models === 1) {
     const result = built ? 'got a profile' : 'is getting a profile'
-    return `${devices}. 1 new device type ${result} automatically`
+    return `${devices}. 1 device model ${result} drafted automatically`
   }
   const results = built ? 'got profiles' : 'are getting profiles'
-  return `${devices}. ${newTypes} new device types ${results} automatically`
+  return `${devices}. ${models} device models ${results} drafted automatically`
 }
 
 // Minutes as the screen writes them: "45 min", "1 h" or "1 h 12 min".
@@ -527,7 +478,6 @@ function timeLeftText(done: boolean, made: number, scope: Scope): string {
 // here is without the devices it has not found yet (withoutHeldDevices), so that what is found, and
 // every number worked out from it, is the same for every reader.
 interface Progress {
-  snapshot: DiscoverySnapshot
   scope: Scope
   done: boolean
   made: number
@@ -541,7 +491,7 @@ function progressOf(s: NetworkAgentState): Progress | null {
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
-  return { snapshot, scope, done, made, found }
+  return { scope, done, made, found }
 }
 
 // The devices found so far. These are the first so many of the inventory devices in scope, in
@@ -571,7 +521,7 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
-  const { snapshot, scope, done, made, found } = progress
+  const { scope, done, made, found } = progress
   const total = scope.totalTicks
   const unrecognized = scope.unrecognizedIn[found]
   return {
@@ -588,7 +538,6 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     found,
     // A target that nothing answers in is called out once a quarter of the scan is done.
     separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
-    senders: senderCounts(snapshot, scope, found),
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
 }

@@ -58,7 +58,8 @@ export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowL
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
-// yes/no answers, because they decide which senders the discovery screen counts.
+// yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
+// logic/discovery.ts).
 //
 // The last four tell apart what the ids and answers above cannot, for the step 2 that is edited after
 // go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
