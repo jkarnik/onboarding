@@ -1,14 +1,15 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { FleetState, NetworkAgentState } from '../types'
-import { startDiscovery } from './discovery'
+import type { FleetState, Machine, NetworkAgentState } from '../types'
+import { setPolling } from './devices'
+import { foundDevices, startDiscovery } from './discovery'
 import { addEveryMachine, advanceJoining, joinMachine, machineName } from './joining'
 import { MAX_MACHINES } from './machines'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { startSetup } from './setup'
 import { MACHINE_SIZE, roleNeeds, totalNeeded } from './sizing'
-import { MONITORING_STARTED, discovered, sampleReady } from './testStates'
+import { MONITORING_STARTED, discovered, idsOf, sampleReady } from './testStates'
 import {
   AGENT_VERSION, UPGRADE_VERSION, machineUpgradeStatus, machineVersion, offerUpgrade, upgradeAll,
 } from './upgrade'
@@ -234,4 +235,73 @@ test('a machine that joins during an offered upgrade joins on the new version', 
   expect(machineUpgradeStatus(mid, nameOf(1))).toBe('upgrading')
   expect(machineUpgradeStatus(mid, nameOf(3))).toBe('queued')
   expect(machineUpgradeStatus(mid, nameOf(4))).toBe('current')
+})
+
+test('a machine joined by hand during the queue does not overshoot the plan', () => {
+  // The queue is a target: 22 machines are to join and the plan needs 23. After five ticks three
+  // more are joined by hand, so 14 are still needed, and the queue stops there and not at 17.
+  let s = addEveryMachine(first())
+  for (let tick = 0; tick < 5; tick++) s = advanceJoining(s)
+  s = grown(s, 3)
+  expect(s.machines).toHaveLength(9)
+  expect(s.fleet.joining).toBe(17)
+
+  for (let tick = 0; tick < 14; tick++) s = advanceJoining(s)
+  expect(s.machines).toHaveLength(23)
+  expect(s.fleet.joining).toBe(3)
+  // Nothing is needed now, so the next tick joins no one and empties the queue.
+  const done = advanceJoining(s)
+  expect(done.machines).toBe(s.machines)
+  expect(done.fleet.joining).toBe(0)
+  // The fleet is exactly what the plan asks for: no extra failover machine.
+  expect(done.fleet.roles).toEqual(ACME_ROLES)
+  expect(advanceJoining(done)).toBe(done)
+})
+
+test('the queue is emptied once the plan needs no more machines', () => {
+  const full = grown(first(), 22)
+  const stale = queued(full, 4)
+  const done = advanceJoining(stale)
+
+  expect(done.fleet.joining).toBe(0)
+  expect(done.machines).toBe(full.machines)
+  expect(done.fleet.roles).toBe(full.fleet.roles)
+})
+
+test('a plan that shrinks during the queue shortens it', () => {
+  // Polling every device every 120 s needs 6 SNMP machines and not 12: 17 machines in all. The
+  // queue was 22 long, and stops at the 17.
+  let s = addEveryMachine(first())
+  for (let tick = 0; tick < 3; tick++) s = advanceJoining(s)
+  expect(s.machines).toHaveLength(4)
+  let slow = setPolling(s, idsOf(foundDevices(s)), 120)
+  expect(totalNeeded(slow)).toBe(17)
+
+  for (let tick = 0; tick < 30; tick++) slow = advanceJoining(slow)
+  expect(slow.machines).toHaveLength(17)
+  expect(slow.fleet.joining).toBe(0)
+})
+
+test('the queue waits while discovery is not done', () => {
+  // The plan is not known until the devices are all found, so what it needs can't be counted.
+  const asked = addEveryMachine(first())
+  const scanning = { ...asked, discovery: { ...asked.discovery, status: 'running' as const } }
+
+  expect(scanning.fleet.joining).toBe(22)
+  expect(advanceJoining(scanning)).toBe(scanning)
+})
+
+test('a machine that is offline has joined, so the queue does not call for another', () => {
+  // An offline machine keeps its place and its replacement takes its name, so the plan needs no
+  // 24th machine for it. With all 23 in and one down, the queue is over.
+  const full = grown(first(), 22)
+  const offline = (m: Machine): Machine => ({ ...m, status: 'offline' })
+  const down = {
+    ...full, machines: full.machines.map((m) => (m.name === nameOf(5) ? offline(m) : m)),
+  }
+  const done = advanceJoining(queued(down, 4))
+
+  expect(done.machines).toBe(down.machines)
+  expect(done.fleet.joining).toBe(0)
+  expect(addEveryMachine(queued(down, 4)).fleet.joining).toBe(0)
 })

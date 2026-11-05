@@ -11,8 +11,10 @@ import { MACHINE_SIZE, totalNeeded } from './sizing'
 // place in the order the machines joined its setup, and the control plane gives it its role in the
 // same update (settleRoles), so a role is never saved without its machine. The Demo's "Add every
 // machine the plan needs" queues the rest (`fleet.joining`), and the ticker joins one machine a
-// tick. Round 1's "Add a machine" (addMachine, machines.ts) is not this: it adds a bigger host and
-// stops at MAX_MACHINES, and it stays for round 1's Overview. The machines here have no cap. Every
+// tick. The queue is a target and not a count: a machine joins only while the plan still needs
+// one, so a machine joined by hand, or a plan that shrinks, while the queue runs ends it early.
+// Round 1's "Add a machine" (addMachine, machines.ts) is not this: it adds a bigger host and stops
+// at MAX_MACHINES, and it stays for round 1's Overview. The machines here have no cap. Every
 // function here is pure.
 
 // What a setup's machines are named after: the first setup is the production one, the second the
@@ -60,6 +62,17 @@ export function joinMachine(s: NetworkAgentState): NetworkAgentState {
   return settleRoles({ ...s, machines: [...s.machines, machine], upgrade })
 }
 
+// Whether what the plan needs is known: the first machine has connected and discovery is done,
+// because before that the devices are not all found (roleNeeds).
+const planKnown = (s: NetworkAgentState): boolean =>
+  isAgentConnected(s) && s.discovery.status === 'done'
+
+// How many more machines the plan needs than have joined, failover included, and none when there
+// are enough. A machine that is offline has joined: it keeps its place and its replacement keeps
+// its name (recovery.ts), so the plan does not need another for it.
+const stillNeeded = (s: NetworkAgentState): number =>
+  Math.max(0, totalNeeded(s) - s.machines.length)
+
 // The Demo's "Add every machine the plan needs": queues the machines still to join, which are the
 // ones the plan needs (totalNeeded, the failover machine included) less the ones that have joined,
 // and none when there are enough. It sets the count and does not add to it, so pressing it again,
@@ -67,18 +80,21 @@ export function joinMachine(s: NetworkAgentState): NetworkAgentState {
 // has connected and discovery is done, because before that what the plan needs is not known. When
 // the count would not change, the same state comes back.
 export function addEveryMachine(s: NetworkAgentState): NetworkAgentState {
-  if (!isAgentConnected(s) || s.discovery.status !== 'done') return s
-  const joining = Math.max(0, totalNeeded(s) - s.machines.length)
+  if (!planKnown(s)) return s
+  const joining = stillNeeded(s)
   return joining === s.fleet.joining ? s : { ...s, fleet: { ...s.fleet, joining } }
 }
 
-// One tick of the queue: the next machine joins (joinMachine) and one fewer is still to join. With
-// nothing queued, and while the first machine has not connected (the queue waits for it), the same
-// state comes back, so the store skips the write.
+// One tick of the queue: the next machine joins (joinMachine) and one fewer is still to join, as
+// long as the plan still needs one. When it needs none, because machines were joined by hand or
+// the plan shrank, the queue is over: it goes to 0 and no machine joins, so the fleet ends with
+// what the plan needs and no more. With nothing queued, and while the plan is not known (the first
+// machine has not connected, or discovery is not done), the queue waits and the same state comes
+// back, so the store skips the write.
 export function advanceJoining(s: NetworkAgentState): NetworkAgentState {
   const { joining } = s.fleet
-  if (joining <= 0) return s
+  if (joining <= 0 || !planKnown(s)) return s
+  if (stillNeeded(s) === 0) return { ...s, fleet: { ...s.fleet, joining: 0 } }
   const joined = joinMachine(s)
-  if (joined === s) return s
   return { ...joined, fleet: { ...joined.fleet, joining: joining - 1 } }
 }
