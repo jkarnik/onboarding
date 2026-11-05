@@ -1,20 +1,73 @@
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import { useNetworkAgent } from '../data/networkAgentStore'
+import { excludeCounts } from '../logic/exclusions'
+import { countOf, formatCount } from '../logic/targets'
+import { SETUP_NOTES } from '../notes/setupNotes'
+import { ExclusionRules } from '../review/ExclusionRules'
+import type { NetworkAgentState } from '../types'
+import { ExcludeTable } from './ExcludeTable'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
 
-const LEAD = 'Excluded devices drop out of the profiles and the plan. Nothing is required here.'
+const LEAD =
+  "Exclude what you don't want monitored. Excluded devices stay excluded in later discoveries."
+const NOT_FOUND = "Discovery hasn't found any devices yet."
 
 // The lead stops at a line length that reads well, as the other steps' leads do.
 const LEAD_STYLE: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', maxWidth: 720 }
 
-// Step 4: taking devices out of monitoring. This is a stand-in until the step's own screen is built:
-// it says what excluding does, and that nothing is required, and has only the footer's Back and
-// Continue. Nothing here can hold the customer back, so Continue is always on, with no reason.
+// The count line is the first thing about the devices, so it is set in heavier type than the lead.
+const COUNT_STYLE: CSSProperties = { margin: '0 0 12px', fontWeight: 600 }
+
+// The heading over the table, at the size of the rules card's heading above it.
+const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
+
+// "Discovery found 10,214 devices · 9,870 to monitor · 344 excluded": the devices found, the ones that
+// stay monitored, and the ones a rule or the customer takes out. The last two add up to the first.
+function countLine(s: NetworkAgentState) {
+  const { found, monitored, excluded } = excludeCounts(s)
+  return (
+    `Discovery found ${countOf(found, 'device')} · ${formatCount(monitored)} to monitor · ` +
+    `${formatCount(excluded)} excluded`
+  )
+}
+
+// Step 4: taking out of monitoring what step 2's rules missed. It lays out the pieces and works nothing
+// out itself: the line of counts comes from excludeCounts, the rules are the card step 2 shows (one
+// saved list), and the table keeps its own search, selection and page. What is excluded or included is
+// saved with the setup, so the profiles and the plan follow it at once.
+// The count line is a polite live region, read whole. Exclude and Include move the focus on to another
+// control, which says nothing of what was done, so the new numbers are what confirm it to a screen
+// reader. It is one element throughout, even when its words change from the devices not yet found to
+// the counts, because a change is only announced in a region that was on the page before it.
+// Until discovery is done the line says so in place of the counts, and the table and its heading are
+// left off: the devices found so far are only some of them, and a list that grows under the customer's
+// hand is no list to choose from. The rules stay, since a rule can be written before the devices are
+// found, and says it applies as they are.
+// The step's note is pinned on the heading over the table and not on the table, because a card shown
+// under its element would land between the table's rows. With no table there is no heading, and so no
+// note yet. Nothing here is required, so Continue is always on, with no reason beside it.
 export function StepExclude({ onBack, onContinue }: StepProps) {
+  const state = useNetworkAgent()
+  const done = state.discovery.status === 'done'
+
   return (
     <section style={{ maxWidth: 1040 }}>
       <h2 style={{ margin: '0 0 8px' }}>Exclude devices</h2>
       <p style={LEAD_STYLE}>{LEAD}</p>
+      <p aria-live="polite" aria-atomic="true" style={COUNT_STYLE}>
+        {done ? countLine(state) : NOT_FOUND}
+      </p>
+      <ExclusionRules />
+      {done && (
+        <>
+          <Noted note={SETUP_NOTES.excludeDevices}>
+            <h3 style={SUBHEADING}>Devices found</h3>
+          </Noted>
+          <ExcludeTable />
+        </>
+      )}
       <StepFooter onBack={onBack} onContinue={onContinue} />
     </section>
   )
