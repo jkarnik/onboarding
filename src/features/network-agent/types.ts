@@ -203,26 +203,40 @@ export interface ProfilesState {
   polling: Partial<Record<string, PollingSeconds>>
 }
 
-// How often scheduled discovery looks for new devices once monitoring has started: every hour, every
-// 6 hours (the one a customer gets until they choose another) or every day.
-export type DiscoverySchedule = 'hourly' | 'every-6-hours' | 'daily'
-
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
 // collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
 // no decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
-// What is saved about scheduled discovery, and nothing else: the 14 new devices it finds, their
-// profiles and the alert are all worked out from this and from fixed data. `schedule` is how often
-// it runs. `found` is whether its one simulated event has happened, which the Demo menu triggers once
-// monitoring has started. `decisions` is keyed by device id (`dev-9871`) and holds only the devices
-// the customer has added or ignored, so it is partial: a device with no entry is undecided. It holds
-// ids of the event's 14 devices only, and nothing at all until `found`, because there is nothing to
-// decide before the event finds the devices.
+// Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one
+// runs, `scheduled` is one that ran every 24 hours on its own, and `manual` is one the customer
+// started with "Run discovery now".
+export type DiscoveryRunKind = 'setup' | 'scheduled' | 'manual'
+
+// The last discovery, as the Overview describes it in a line. `time` is the time of day it ran, like
+// `02:14` (there is no clock, so it is fixed text), and the next one runs 24 hours after it, at the
+// same time of day. `found` is how many new devices it found, from 0 to the event's 14.
+export interface DiscoveryRun {
+  kind: DiscoveryRunKind
+  time: string
+  found: number
+}
+
+// What is saved about discovery after go live, and nothing else: the 14 new devices it finds, their
+// profiles, the alert and the line that describes the last discovery are all worked out from this and
+// from fixed data. Discovery runs every 24 hours on its own, so there is no schedule to save.
+// `found` is whether its one simulated event has happened, which the Demo menu triggers once
+// monitoring has started and which a run the customer starts brings about too. `decisions` is keyed
+// by device id (`dev-9871`) and holds only the devices the customer has added or ignored, so it is
+// partial: a device with no entry is undecided. It holds ids of the event's 14 devices only, and
+// nothing at all until `found`, because there is nothing to decide before the event finds the
+// devices. `lastRun` is the last discovery that ran. `running` is how many ticks a run the customer
+// started has made, from 0, and null when none is in progress: one runs at a time.
 export interface ScheduledState {
-  schedule: DiscoverySchedule
   found: boolean
   decisions: Partial<Record<string, ScheduledDecision>>
+  lastRun: DiscoveryRun
+  running: number | null
 }
 
 // What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan of

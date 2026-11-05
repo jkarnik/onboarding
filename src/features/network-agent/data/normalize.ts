@@ -30,7 +30,7 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // normalizeDrafts.ts for the profiles drafted for step 5, normalizeProfiles.ts for the profiles the
 // customer has changed in the profile editor, normalizeGoLive.ts for step 6, whether monitoring has
 // started, normalizeUpgrade.ts for step 7, how far a rolling upgrade has come, and
-// normalizeScheduled.ts for the schedule of scheduled discovery and the devices it found,
+// normalizeScheduled.ts for the devices scheduled discovery found and the last discovery that ran,
 // normalizeRecovery.ts for the machines that have failed and the one being replaced, and
 // normalizeHistory.ts for the log of the versions of the saved setup, and normalizeFleet.ts for
 // which machine holds which role. A later slice adds its own file the same way, and the checks the
@@ -91,6 +91,20 @@ function stopUpgradeBeforeStart(state: NetworkAgentState): NetworkAgentState {
   return { ...state, upgrade: { ...state.upgrade, queue: [], current: null, ticks: 0 } }
 }
 
+// A run of discovery the customer started can't be in progress before monitoring has started, nor with
+// no snapshot of a discovery to look at again, because "Run discovery now" works only when both hold
+// (canRunDiscoveryNow in logic/scheduled.ts). A save that says monitoring has not started, or whose
+// `started` was damaged and so loads as not started, or that has no snapshot, can still hold a run, and
+// the ticker would carry it on to an end that finds devices nobody asked for. So it loads with no run.
+// Whether the event has happened, what was decided and the last discovery are kept. A save that has
+// both, or that has no run in progress, comes back as it is. This reads the go-live, discovery and
+// scheduled slices after all three are repaired.
+function stopRunWithoutStartOrSnapshot(state: NetworkAgentState): NetworkAgentState {
+  const { golive, discovery, scheduled } = state
+  if (scheduled.running === null || (golive.started && discovery.snapshot !== null)) return state
+  return { ...state, scheduled: { ...scheduled, running: null } }
+}
+
 // A machine holds a role, so every name in a role has to be a machine of the save. The fleet slice
 // can't check that, because it doesn't see the machines, so it is decided here once both are
 // repaired: a machine that was dropped for being damaged is not a saved machine, so its role goes
@@ -149,6 +163,6 @@ export function normalizeNetworkAgent(
     fleet: normalizeFleet(saved.fleet, initial.fleet),
   }
   return dropRoleNamesOfUnsavedMachines(
-    stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired)),
+    stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
   )
 }

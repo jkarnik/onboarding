@@ -57,9 +57,16 @@ export function initialState(): NetworkAgentState {
     golive: { started: false, collectors: {}, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
-    // Scheduled discovery runs every 6 hours until the customer sets another schedule. Its one event
-    // has not happened yet, so it has found no devices and there is nothing to decide.
-    scheduled: { schedule: 'every-6-hours', found: false, decisions: {} },
+    // Discovery runs every 24 hours on its own once monitoring has started. The last one was the
+    // discovery of setup, at 02:14 in the sample, so the next is tomorrow at 02:14. Its one event has
+    // not happened yet, so it has found no devices and there is nothing to decide, and no run the
+    // customer started is in progress.
+    scheduled: {
+      found: false,
+      decisions: {},
+      lastRun: { kind: 'setup', time: '02:14', found: 0 },
+      running: null,
+    },
     // No machine has failed, so none is being replaced, none has been replaced and no setup has been
     // restored. New Relic Support cannot read the saved setup until the customer turns sharing on.
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
