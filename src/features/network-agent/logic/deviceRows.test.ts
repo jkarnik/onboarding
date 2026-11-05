@@ -6,7 +6,9 @@ import { PAGE_SIZE, deviceCounts, deviceRows, effectiveMonitoring, pageOf } from
 import type { DeviceRow, DeviceShow } from './deviceRows'
 import { devicesInRange, setMonitorMode, setPolling } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
+import {
+  addExclusionRule, excludeDevices, includeDevice, removeExclusionRule, rulePreviews,
+} from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor } from './monitor'
@@ -174,6 +176,37 @@ test('says how a device is monitored once its choices and the rules are applied'
   const both = addExclusionRule(setMonitorMode(base, [member], 'ignored'), 'range', RANGE)
   expect(how(both, member)).toEqual(NOT_MONITORED)
   expect(how(removeExclusionRule(both, 'rule-4'), member)).toEqual(NOT_MONITORED)
+})
+
+test('a device the customer excluded is not monitored, and an exception to a rule is', () => {
+  const base = discovered()
+  const NOT_MONITORED = { mode: 'none', pollingSeconds: null }
+  const how = (s: NetworkAgentState, id: string) => effectiveMonitoring(s, deviceOf(s, id))
+  const counts = (s: NetworkAgentState) => deviceCounts(s)
+
+  // Excluded by hand, with an interval chosen for it: not monitored and not polled. The row says
+  // who excluded it, and the counts of the Show choices still add up to All.
+  const yours = excludeDevices(setPolling(base, ['dev-1'], 30), ['dev-1'])
+  expect(how(yours, 'dev-1')).toEqual(NOT_MONITORED)
+  expect(rowOf(yours, 'dev-1')).toMatchObject({
+    monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'you',
+  })
+  expect(counts(yours)).toMatchObject({ all: 10214, snmp: 9869, ignored: 0, excluded: 345 })
+  expect(deviceRows(yours, '', 'excluded')).toHaveLength(345)
+  // Included again, it is as chosen: the interval of 30 s was kept.
+  expect(how(includeDevice(yours, 'dev-1'), 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 30 })
+
+  // A printer the sample's rule excludes, included, is an exception: monitored, not Excluded.
+  const printer = foundDevices(base).find((d) => d.hostname.toLowerCase().includes('printer'))
+  if (printer === undefined) throw new Error('The sample has no printer')
+  expect(rowOf(base, printer.id)).toMatchObject({
+    status: 'Excluded', excludedBy: 'Hostname contains printer',
+  })
+  const included = includeDevice(base, printer.id)
+  expect(how(included, printer.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(rowOf(included, printer.id)).toMatchObject({ monitoring: 'SNMP', excludedBy: null })
+  expect(rowOf(included, printer.id).status).not.toBe('Excluded')
+  expect(counts(included)).toMatchObject({ all: 10214, snmp: 9871, excluded: 343 })
 })
 
 test("a device with no interval of its own polls at its profile's, if it is monitored at all", () => {

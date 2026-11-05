@@ -2,7 +2,7 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState, PollingSeconds } from '../types'
 import { POLLING_CHOICES, settingOf } from './devices'
 import { foundDevices, isMerged, standardNameOf } from './discovery'
-import { excludingRule } from './exclusions'
+import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { editorTargetFor, isProfileId, resetToStandard } from './profileEditor'
@@ -171,16 +171,19 @@ function rowFor(s: NetworkAgentState, profile: CatalogProfile, devices: number):
 
 // The rows of the Profiles table: every profile with a device it monitors, and every profile the
 // customer changed even if it monitors none now (a narrower scan, a rule that removes its devices or
-// the customer ignoring them, say), so that their changes do not drop out of sight. A profile is used
-// by the devices it monitors: those found that the customer has not ignored and no exclusion rule
-// removes, the same test `effectiveMonitoring` makes in deviceRows.ts (which imports this file, so it
-// is made here again). The profiles of the draft models come first, in the order of DRAFT_MODELS, and
-// stay there when their pull requests merge: a merge changes what the row says, and does not move
-// it. The standard profiles follow, the one used by the most devices first and a tie by name.
+// the customer ignoring or excluding them, say), so that their changes do not drop out of sight. A
+// profile is used by the devices it monitors: those found that the customer has not ignored and
+// nothing excludes, no rule and not the customer, the same test `effectiveMonitoring` makes in
+// deviceRows.ts (which imports this file, so it is made here again). The profiles of the draft
+// models come first, in the order of DRAFT_MODELS, and stay there when their pull requests merge: a
+// merge changes what the row says, and does not move it. The standard profiles follow, the one used
+// by the most devices first and a tie by name.
 function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
   const devicesOf = new Map<string, number>()
   for (const device of foundDevices(s)) {
-    if (settingOf(s, device.id).mode === 'ignored' || excludingRule(s, device) !== null) continue
+    if (settingOf(s, device.id).mode === 'ignored' || exclusionOf(s, device).kind !== 'monitored') {
+      continue
+    }
     const id = profileIdOf(device)
     devicesOf.set(id, (devicesOf.get(id) ?? 0) + 1)
   }

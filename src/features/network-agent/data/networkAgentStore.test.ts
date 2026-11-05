@@ -14,7 +14,10 @@ import {
 import { setMonitorMode, setPolling } from '../logic/devices'
 import { foundDevices, profileNameOf, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { draftStages, mergeDraftPr } from '../logic/drafts'
-import { addExclusionRule, removeExclusionRule } from '../logic/exclusions'
+import {
+  addExclusionRule, excludeCounts, excludeDevices, exclusionOf, includeDevice, removeExclusionRule,
+  ruleMatches,
+} from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
@@ -76,7 +79,10 @@ test('initialState is empty, on the install step, with every check pending, the 
       syslogRate: '',
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
-    review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
+    review: {
+      settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
+      deferred: false,
+    },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -1142,7 +1148,8 @@ test('a save from before step 4 loads with an empty review', () => {
   }))
 
   expect(state.review).toEqual({
-    settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false,
+    settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
+    deferred: false,
   })
   expect(state).toMatchObject({ currentStep: 'review', discovery: { status: 'done', ticks: 60 } })
 })
@@ -1157,6 +1164,8 @@ test('repairs a hand-edited review', () => {
     settings: { 'dev-3': { mode: 'ping', pollingSeconds: 120 } },
     rules: [],
     nextRuleSeq: 1,
+    excluded: [],
+    included: [],
     droppedInterfaces: [],
     deferred: false,
   })
@@ -1177,6 +1186,8 @@ test('keeps a valid review as it is', () => {
       { id: 'rule-4', kind: 'hostname', value: '_Printer' },
     ],
     nextRuleSeq: 5,
+    excluded: ['dev-10', 'dev-2', 'dev-9871'],
+    included: ['dev-1', 'dev-9999'],
     droppedInterfaces: ['dev-1:6', 'dev-2921:6', 'dev-641:2', 'dev-641:6'],
     deferred: true,
   }
@@ -1196,7 +1207,8 @@ test.each(['[]', '"x"', '5', 'true', 'null'])('loads no settings saved as %s, an
   const state = loadSaved(`{"review":{"settings":${value},"deferred":true}}`)
 
   expect(state.review).toEqual({
-    settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: true,
+    settings: {}, rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
+    deferred: true,
   })
 })
 
@@ -1207,6 +1219,8 @@ test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])
       settings: { 'dev-3': SNMP_AT_300 },
       rules: [],
       nextRuleSeq: 1,
+      excluded: [],
+      included: [],
       droppedInterfaces: [],
       deferred: false,
     })
@@ -1341,6 +1355,8 @@ test.each(['{}', '"x"', '5', 'true', 'null'])('loads no rules saved as %s, and k
     settings: { 'dev-3': PING_ONLY },
     rules: [],
     nextRuleSeq: 1,
+    excluded: [],
+    included: [],
     droppedInterfaces: [],
     deferred: false,
   })
@@ -1420,7 +1436,8 @@ test.each(['{}', '"x"', '5', 'true', 'null'])('loads no dropped interfaces saved
   const saved = `{"review":{"droppedInterfaces":${v},"deferred":true,"nextRuleSeq":4}}`
 
   expect(loadSaved(saved).review).toEqual({
-    settings: {}, rules: [], nextRuleSeq: 4, droppedInterfaces: [], deferred: true,
+    settings: {}, rules: [], nextRuleSeq: 4, excluded: [], included: [], droppedInterfaces: [],
+    deferred: true,
   })
 })
 
@@ -1429,6 +1446,8 @@ test('a review saved before the dropped interfaces were kept loads with none', (
     settings: { 'dev-3': PING_ONLY },
     rules: [],
     nextRuleSeq: 1,
+    excluded: [],
+    included: [],
     droppedInterfaces: [],
     deferred: true,
   })
@@ -1440,6 +1459,8 @@ test('repairs dropped interfaces without touching the settings and rules beside 
     settings: { 'dev-3': PING_ONLY },
     rules: [KIOSK_RULE],
     nextRuleSeq: 4,
+    excluded: ['dev-9'],
+    included: ['dev-8'],
     droppedInterfaces: ['dev-2:1', 5, 'dev-1:9', 'dev-1:3', 'dev-2:1'],
     deferred: true,
   }
@@ -1526,6 +1547,30 @@ test("keeps every device's choice through a reload at full scale", () => {
   expect(loadSaved(written).review.settings).toEqual({
     'dev-1': { mode: 'ignored', pollingSeconds: 30 },
   })
+})
+
+// Step 4's exclusions: devices the customer excluded, and exceptions to the rules. A reload with
+// devices excluded by the customer and an exception keeps both, and what they do to the counts.
+test('keeps the devices excluded by the customer, and the exceptions, through a reload', () => {
+  const found = discovered()
+  const [printer] = foundDevices(found).filter((d) => ruleMatches(found.review.rules[0], d))
+  let s = excludeDevices(found, ['dev-30', 'dev-4', 'dev-100'])
+  s = includeDevice(s, printer.id)
+  expect(s.review).toMatchObject({
+    excluded: ['dev-100', 'dev-30', 'dev-4'], included: [printer.id],
+  })
+
+  updateState(() => s)
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+
+  expect(reloaded).not.toBe(s)
+  expect(reloaded.review).toEqual(s.review)
+  expect(excludeCounts(reloaded)).toEqual({ found: 10214, monitored: 9868, excluded: 346 })
+  expect(exclusionOf(reloaded, printer)).toEqual({ kind: 'monitored' })
+  expect(exclusionOf(reloaded, foundDevices(reloaded)[29])).toEqual({ kind: 'you' }) // dev-30
 })
 
 // The Customized profiles: what the customer saved from the profile editor, keyed by profile id. A

@@ -1,19 +1,21 @@
-import type { ExclusionRule, MonitorMode, NetworkAgentState } from '../types'
+import type { MonitorMode, NetworkAgentState } from '../types'
 import { settingOf } from './devices'
 import { BUILDING_PROFILE, foundDevices, profileNameOf } from './discovery'
-import { excludingRule, ruleLabel } from './exclusions'
+import { exclusionOf, ruleLabel, type DeviceExclusion } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { profileIdOf, profilePolling } from './profiles'
 
 // Step 4's table of devices: a row for each device discovery has found, searched, filtered and
 // paged. Nothing here is saved. A row is worked out from the device, what the customer chose for
-// it, the exclusion rules and the drafts of the new device types, so the same state always gives
-// the same table. The rows of a state are built in one pass and kept for as long as the state
-// lives, and a search or a filter only reads them. Every function here is pure.
+// it, the exclusion rules and the devices the customer excluded or included, and the drafts of the
+// new device types, so the same state always gives the same table. The rows of a state are built in
+// one pass and kept for as long as the state lives, and a search or a filter only reads them. Every
+// function here is pure.
 
-// What a row says about a device, the first of these that applies: a rule removes it, the customer
-// ignores it, its profile is still being built, or none of that and it is ready.
+// What a row says about a device, the first of these that applies: a rule removes it or the
+// customer excluded it, the customer ignores it, its profile is still being built, or none of that
+// and it is ready.
 export type DeviceStatus = 'Excluded' | 'Ignored' | 'Building profile' | 'Ready'
 
 // One row of the table. A device that is excluded or ignored is not monitored, so its `monitoring`
@@ -21,7 +23,8 @@ export type DeviceStatus = 'Excluded' | 'Ignored' | 'Building profile' | 'Ready'
 // its profile, which is 60 s unless the customer set another for the profile in the Profiles table,
 // and "120 s · device" for one with an interval of its own. Both columns are written from
 // `effectiveMonitoring`. `excludedBy` is the label of the rule that removes the device, like
-// "Range 10.64.60.0/24", and null when no rule does.
+// "Range 10.64.60.0/24", "you" for a device the customer excluded in step 4, and null when neither
+// does.
 export interface DeviceRow {
   id: string
   hostname: string
@@ -39,11 +42,11 @@ export interface DeviceRow {
 // Excluded, which together are All, and Building profile is a part of SNMP and Ping only.
 export type DeviceShow = 'all' | 'snmp' | 'ping' | 'ignored' | 'excluded' | 'building'
 
-// How a device is monitored once the rules and the customer's choices are applied. `mode` is `none`
-// for a device that is not monitored, which is one a rule removes or the customer ignores, and its
-// `pollingSeconds` is null. Otherwise `mode` is the way the customer chose to monitor it, and
-// `pollingSeconds` the seconds between its polls: the interval chosen for the device, or else that
-// of its profile.
+// How a device is monitored once the rules and the customer's choices are applied. `mode` is
+// `none` for a device that is not monitored, which is one a rule removes, the customer excluded or
+// the customer ignores, and its `pollingSeconds` is null. Otherwise `mode` is the way the customer
+// chose to monitor it, and `pollingSeconds` the seconds between its polls: the interval chosen for
+// the device, or else that of its profile.
 export interface EffectiveMonitoring {
   mode: 'snmp' | 'ping' | 'none'
   pollingSeconds: number | null
@@ -61,16 +64,17 @@ const MONITORING_TEXT: Record<EffectiveMonitoring['mode'], DeviceRow['monitoring
 }
 
 // How a device is really monitored, and the one place that says so. A rule outranks the customer's
-// choice, and a device a rule removes or the customer ignores is not monitored, so it is not polled
-// either, whatever interval was chosen for it. Those choices are kept: with the rule gone, or the
-// device back on SNMP or Ping only, the device is monitored as they say. The table is written from
-// this, and whatever else needs to know what is polled should ask this and not work it out again.
+// choice, and a device a rule removes, the customer excluded (exclusionOf) or the customer ignores
+// is not monitored, so it is not polled either, whatever interval was chosen for it. Those choices
+// are kept: with the rule gone, or the device included again or back on SNMP or Ping only, the
+// device is monitored as they say. The table is written from this, and whatever else needs to know
+// what is polled should ask this and not work it out again.
 export function effectiveMonitoring(
   s: NetworkAgentState,
   device: Readonly<Device>,
 ): EffectiveMonitoring {
   const { mode, pollingSeconds } = settingOf(s, device.id)
-  if (mode === 'ignored' || excludingRule(s, device) !== null) {
+  if (mode === 'ignored' || exclusionOf(s, device).kind !== 'monitored') {
     return { mode: 'none', pollingSeconds: null }
   }
   return { mode, pollingSeconds: pollingSeconds ?? profilePolling(s, profileIdOf(device)) }
@@ -85,23 +89,37 @@ function pollingText(seconds: number | null, chosen: boolean): string {
   return chosen ? `${seconds} s · device` : `${seconds} s`
 }
 
-// The status of a device, the first of these that applies. A rule outranks the customer's choice to
-// ignore a device, so taking the rule away shows the device as ignored again. A device is building
-// its profile for as long as its profile reads "Building a profile automatically", which is how the
-// list of devices just found tells it too.
+// The status of a device, the first of these that applies. A rule, or the customer excluding the
+// device, outranks the customer's choice to ignore it, so taking the rule away, or including the
+// device again, shows the device as ignored again. A device is building its profile for as long as
+// its profile reads "Building a profile automatically", which is how the list of devices just found
+// tells it too.
 function statusOf(
-  rule: ExclusionRule | null,
+  exclusion: DeviceExclusion,
   mode: MonitorMode,
   profileName: string,
 ): DeviceStatus {
-  if (rule !== null) return 'Excluded'
+  if (exclusion.kind !== 'monitored') return 'Excluded'
   if (mode === 'ignored') return 'Ignored'
   return profileName === BUILDING_PROFILE ? 'Building profile' : 'Ready'
 }
 
+// Who excludes a device, as a row says it: the label of the rule, "you" for the customer, or null
+// for a device nobody excludes.
+function excludedByOf(exclusion: DeviceExclusion): string | null {
+  switch (exclusion.kind) {
+    case 'rule':
+      return ruleLabel(exclusion.rule)
+    case 'you':
+      return 'you'
+    case 'monitored':
+      return null
+  }
+}
+
 // The row of one device found.
 function rowOf(s: NetworkAgentState, device: Readonly<Device>): DeviceRow {
-  const rule = excludingRule(s, device)
+  const exclusion = exclusionOf(s, device)
   const { mode, pollingSeconds: chosen } = settingOf(s, device.id)
   const profileName = profileNameOf(device, s.drafts)
   const effective = effectiveMonitoring(s, device)
@@ -113,8 +131,8 @@ function rowOf(s: NetworkAgentState, device: Readonly<Device>): DeviceRow {
     profileName,
     monitoring: MONITORING_TEXT[effective.mode],
     polling: pollingText(effective.pollingSeconds, chosen !== null),
-    status: statusOf(rule, mode, profileName),
-    excludedBy: rule === null ? null : ruleLabel(rule),
+    status: statusOf(exclusion, mode, profileName),
+    excludedBy: excludedByOf(exclusion),
   }
 }
 

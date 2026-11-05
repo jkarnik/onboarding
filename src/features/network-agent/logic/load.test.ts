@@ -4,7 +4,7 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState } from '../types'
 import { devicesInRange, setMonitorMode, setPolling } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { addExclusionRule } from './exclusions'
+import { addExclusionRule, excludeDevices, includeDevice } from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import {
@@ -233,6 +233,27 @@ test('ignored and excluded devices are left out', () => {
   expect(idsOf(both)).toEqual(idsOf(ruled))
   expect(loadsById(setMonitorMode(both, ['dev-1'], 'snmp')).get('dev-1')).toBe(2)
   expect(loadsById(setMonitorMode(both, ['dev-1'], 'ping')).get('dev-1')).toBe(0.1)
+})
+
+test('devices the customer excluded are left out, and an exception to a rule is in', () => {
+  const base = discovered()
+  const idsOf = (s: NetworkAgentState) => monitoredLoads(s).map(({ device }) => device.id)
+  const monitored = foundDevices(base).slice(0, 9870).map((d) => d.id)
+
+  // Two devices excluded by hand are left out, and the rest stay in the order they were found.
+  const gone = new Set(['dev-1', 'dev-2'])
+  const excluded = excludeDevices(base, [...gone])
+  expect(idsOf(excluded)).toEqual(monitored.filter((id) => !gone.has(id)))
+
+  // A printer the sample's rule excludes, included, is monitored like any device: on SNMP, loading
+  // 1, last in the order found because the printers were found last.
+  const printer = foundDevices(base).find((d) => d.hostname.toLowerCase().includes('printer'))
+  if (printer === undefined) throw new Error('The sample has no printer')
+  const included = includeDevice(base, printer.id)
+  expect(idsOf(included)).toEqual([...monitored, printer.id])
+  expect(loadsById(included).get(printer.id)).toBe(1)
+  const loads = monitoredLoads(included)
+  expect(loads[loads.length - 1].mode).toBe('snmp')
 })
 
 test('capacity at the settings', () => {
