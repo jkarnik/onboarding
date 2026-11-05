@@ -224,26 +224,36 @@ test("another setup's addresses", () => {
   }
 })
 
-test('a machine still to join has no name', () => {
-  // A plan of up to three machines is drawn a box to a machine, the ones still to come included.
-  // With -13 the only flow machine in, none of the 2 syslog machines has joined, so none holds a
-  // slot to take the load and the shares have no volume to split.
-  const none = { name: null, share: 'volume not entered' }
-  expect(routing(joined(13), 'syslog')?.machines).toEqual([none, none])
-  // -21 joins and takes the first, and the second stays to come. The one that is in takes all
-  // 3,000 messages a second until it does.
-  const waiting = { name: null, share: '3,000 messages a second' }
-  expect(routing(joined(21), 'syslog')?.machines).toEqual([
-    { name: nameOf(21), share: '3,000 messages a second' }, waiting,
+test('a slot no machine holds is no box and has no share, and only missing counts it', () => {
+  // The machines are the ones that hold a slot, for a plan of up to three machines as for a bigger
+  // one. With -13 the only flow machine in, none of the 2 syslog machines has joined: no box, and
+  // 2 missing.
+  const syslog = (count: number) => routing(joined(count), 'syslog')
+  expect(syslog(13)?.machines).toEqual([])
+  expect(syslog(13)?.missing).toBe(2)
+  // -21 joins and takes the first slot, and all 3,000 messages a second until the second joins.
+  // The slot still to come is not a box with a share of its own, it is one missing.
+  expect(syslog(21)?.machines).toEqual([{ name: nameOf(21), share: '3,000 messages a second' }])
+  expect(syslog(21)?.missing).toBe(1)
+  // Both are in: each takes 1,500 and none is missing.
+  expect(syslog(22)?.machines).toEqual([
+    { name: nameOf(21), share: '1,500 messages a second' },
+    { name: nameOf(22), share: '1,500 messages a second' },
   ])
+  expect(syslog(22)?.missing).toBe(0)
+  // A plan of three, with one machine in, is the same: one box and two missing, and no group.
+  const three = routing(setFlowRate(joined(13), '5,100'), 'flow')
+  expect(three?.machines).toEqual([{ name: nameOf(13), share: '5,100 records a second' }])
+  expect(three).toMatchObject({ group: null, missing: 2 })
 })
 
 test('a group has a box for each machine that has joined, and none for those to come', () => {
   // Flow needs 8 machines, so it is a group however many are in. The group line counts the
   // machines that are in, with the load split among them, and the machines are those same ones.
-  // The ones still to come are counted as missing.
+  // The ones still to come are not in the list, they are counted as missing.
   const flow = (count: number) => routing(joined(count), 'flow')
   expect(flow(13)?.group).toBe('1 machine · ~12,000 records a second each')
+  expect(flow(13)?.machines).toEqual([{ name: nameOf(13), share: '12,000 records a second' }])
   expect(flow(15)?.group).toBe('3 machines · ~4,000 records a second each')
   expect(flow(15)?.missing).toBe(5)
   expect(flow(15)?.machines.map(({ name }) => name)).toEqual([nameOf(13), nameOf(14), nameOf(15)])
@@ -274,17 +284,21 @@ test('a Yes whose volume cannot be read says so and still has its address', () =
     missing: 0,
     next: 'joins when volume passes ~1,700 records a second',
   })
+  // With no machine in yet there is no box, only the one that is missing.
+  expect(routing(setFlowRate(joined(12), ''), 'flow')).toMatchObject({
+    total: 'volume not entered', machines: [], group: null, missing: 1,
+  })
 })
 
 test("each machine's share is the one its card gives", () => {
   // The same text as machineShare, for the volumes as entered, for machines that are only some of
   // those the plan needs, for the raised flow with 8 of the 9 in, and once the ninth flow machine
-  // (-24) has joined. A machine still to join has no card.
+  // (-24) has joined. Every machine listed holds a slot, so every one has a card.
   const states = [joined(23), joined(15), raised(joined(23)), joinMachine(raised(joined(23)))]
   for (const s of states) {
     for (const kind of ['flow', 'syslog'] as const) {
       for (const { name, share } of routing(s, kind)?.machines ?? []) {
-        if (name !== null) expect(machineShare(s, name)?.text).toBe(share)
+        expect(machineShare(s, name)?.text).toBe(share)
       }
     }
   }

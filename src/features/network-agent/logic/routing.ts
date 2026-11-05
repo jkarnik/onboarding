@@ -71,20 +71,21 @@ export function addresses(
   return { flow: addressOf(s, 'flow'), syslog: addressOf(s, 'syslog') }
 }
 
-// A machine in a diagram: its name, or null while the machine that will take its place has not
-// joined, and the share of the load, in the words its card uses (machineShare, containers.ts). It
-// is the live share of the kind, the same for every box, one still to join included.
+// A machine in a diagram: the machine that holds a slot of the kind, and the share of the load it
+// takes, in the words its card uses (machineShare, containers.ts). It is the live share of the
+// kind, the same for every machine. A slot that no machine holds yet is not a machine here and has
+// no share, because it takes no data: `missing` in Routing counts it.
 export interface RoutedMachine {
-  name: string | null
+  name: string
   share: string
 }
 
 // What the diagram of one kind of data draws, from the devices to New Relic: `address` and who
-// holds it, `machines` with their share, and `total`, the load they carry together. `group` is one
-// line for all the machines when there are many, to draw in place of a box for each. `missing` is
-// how many machines the plan needs that no machine holds yet, which the diagram draws as machines
-// needed now. `next` is the machine drawn dashed, which would join only if volume grew, and the
-// volume it joins at.
+// holds it, `machines`, the ones that hold the kind's slots, with their share, and `total`, the
+// load they carry together. `group` is one line for all the machines when the plan has many, to
+// draw in place of a box for each. `missing` is how many machines the plan needs that no machine
+// holds yet, which the diagram draws as machines needed now. `next` is the machine drawn dashed,
+// which would join only if volume grew, and the volume it joins at.
 export interface Routing {
   total: string
   address: AddressInfo
@@ -94,35 +95,32 @@ export interface Routing {
   next: string
 }
 
-// The most machines a diagram draws one by one: a kind that takes more is drawn as a group.
+// The most machines a plan can have and be drawn without a group line: a kind whose plan asks for
+// more is drawn by one line (`group`) for the machines that are in.
 const MOST_DRAWN = 3
 
 // What the diagram of a kind of data draws, or null for a kind that is off. It counts what is
-// there. Every machine shows the live share of its kind (liveShare, containers.ts): the load over
-// the machines that hold its slots, whichever of them are connected, so 1,500 for Acme's 8 flow
-// machines, and with flow raised it is 1,875 while the ninth is missing and 1,667 once it joins.
-// `machines` is one box for each machine of a plan of up to MOST_DRAWN, a machine still to join
-// having no name; a bigger plan is drawn by `group`, which counts the machines that hold slots, and
-// its `machines` are those, so the list is never as long as a mistyped volume could make the plan.
-// With no machine in there is no group, and `missing` is what is to join. A kind is sized by its
-// volume as entered, not by the devices found, so the diagram stands while a discovery runs. `next`
-// is the volume the machines now planned take, which is where one more joins.
+// there. `machines` are the ones that hold the kind's slots, for a plan of any size, each with the
+// live share of the kind (liveShare, containers.ts): the load over those machines, whichever of
+// them are connected, so 1,500 for Acme's 8 flow machines, and with flow raised it is 1,875 while
+// the ninth is missing and 1,667 once it joins. A slot no machine holds carries no share and is no
+// box: `missing` counts it, plans of up to MOST_DRAWN included, so the list is never as long as a
+// mistyped volume could make the plan. A bigger plan is also drawn by `group`, which counts the
+// machines that hold slots; with none in there is no group. A kind is sized by its volume as
+// entered, not by the devices found, so the diagram stands while a discovery runs. `next` is the
+// volume the machines now planned take, which is where one more joins.
 export function routing(s: NetworkAgentState, kind: DataKind): Routing | null {
   const address = addressOf(s, kind)
   if (address === null) return null
   const { noun, perMachine } = KINDS[kind]
   const { need, held, missing } = roleFill(s)[kind]
   const { perSecond, text } = liveShare(s, kind)
-  const joined = s.fleet.roles[kind].slice(0, need)
-  const grouped = need > MOST_DRAWN
-  const drawn = grouped ? held : need
+  const holders = s.fleet.roles[kind].slice(0, need)
   return {
     total: volumeText(roleLoads(s)[kind], noun),
     address,
-    machines: Array.from(
-      { length: drawn }, (_, slot) => ({ name: joined[slot] ?? null, share: text }),
-    ),
-    group: grouped && perSecond !== null
+    machines: holders.map((name) => ({ name, share: text })),
+    group: need > MOST_DRAWN && perSecond !== null
       ? `${countOf(held, 'machine')} · ~${countOf(perSecond, noun)} a second each`
       : null,
     missing,
