@@ -11,7 +11,7 @@ import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { planHeader, sizingNotes, startLabel } from '../logic/planText'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
-import { completeStep, startSetup } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
@@ -73,13 +73,15 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
-// The setup page at step 6, with the dashboard's address beside it for the link to land on.
+// The setup page at step 6, with the dashboard's address and the setup summary's beside it for the links
+// and Back to land on.
 function renderStep6() {
   return render(
     <MemoryRouter initialEntries={[STEP_6]}>
       <Routes>
         <Route path="/" element={<div>dashboard</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+        <Route path={SETUP_SUMMARY_PATH} element={<div>setup summary</div>} />
       </Routes>
       <Where />
     </MemoryRouter>,
@@ -228,16 +230,17 @@ test('after go live step 6 has Back only', async () => {
 
   await user.click(screen.getByRole('button', { name: START }))
 
-  const footer = screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
+  const footer = screen.getByRole('button', { name: 'Back to setup summary' }).parentElement as HTMLElement
   expect(footer.children).toHaveLength(1)
   expect(within(footer).getAllByRole('button')).toHaveLength(1)
   expect(footer).not.toContainElement(screen.getByRole('link', { name: DASHBOARD }))
   expect(footer).not.toContainElement(screen.getByRole('button', { name: COPY }))
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
 
-  // Back still opens the step before.
-  await user.click(screen.getByRole('button', { name: 'Back' }))
-  expect(where()).toBe('/network-agent/setup/review')
+  // Monitoring has started, so Back returns to the setup summary and not to the step before.
+  await user.click(screen.getByRole('button', { name: 'Back to setup summary' }))
+  expect(where()).toBe(SETUP_SUMMARY_PATH)
+  expect(screen.getByText('setup summary')).toBeInTheDocument()
 })
 
 // The link takes the look of the solid button it stands in for: the same colours, border, room around
@@ -280,8 +283,8 @@ test('a demo that has started opens with its status and no start button', () => 
   expect(screen.getByRole('link', { name: DASHBOARD })).toHaveAttribute('href', '/')
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
-  // The footer is Back alone.
-  expect(screen.getByRole('button', { name: 'Back' }).parentElement?.children).toHaveLength(1)
+  // The footer is Back alone, and Back returns to the setup summary.
+  expect(screen.getByRole('button', { name: 'Back to setup summary' }).parentElement?.children).toHaveLength(1)
 })
 
 // Start takes itself off the page when it is used, and the button that has the focus goes with it. The

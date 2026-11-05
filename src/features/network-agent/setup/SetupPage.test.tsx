@@ -309,26 +309,28 @@ function startLive() {
 const BACK = 'Back to setup summary'
 const BACK_STEPS = ['install', 'monitor', 'discover', 'exclude', 'review', 'go-live'] as const
 
-test.each(BACK_STEPS)('once live, step %s has a way back to the setup summary above its content', async (step) => {
+// Every step is opened from the setup summary once monitoring has started, so the Back at the foot of the
+// step returns there, and says so, in place of the step before. That is where step 1's Back led to the
+// Overview, step 2's to Install and step 6's to Review and customize. The page has no link above the step
+// for this any more: the footer's Back does the job, and saves nothing.
+test.each(BACK_STEPS)("once live, step %s's Back returns to the setup summary, and no link stands above", async (step) => {
   const user = userEvent.setup()
   startLive()
   renderAt(step)
 
-  const link = screen.getByRole('link', { name: BACK })
-  expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
-  // It is a ghost button's look: an outline on the page, in the text colour. The style the link was
-  // given is read, because jsdom works out no border for a link.
-  expect({ background: link.style.background, color: link.style.color, border: link.style.border }).toEqual({
-    background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)',
-  })
-  // It comes before the step's own content, whatever the step is.
+  expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
+  // The footer's Back is the one button of that name, and the plain "Back" is gone with it.
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  const back = screen.getByRole('button', { name: BACK })
+  // It stands after the step's own content, in the footer, whatever the step is.
   const firstHeading = screen.getAllByRole('heading', { level: 2 })[0]
-  expect(link.compareDocumentPosition(firstHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(screen.getAllByRole('link', { name: BACK })).toHaveLength(1)
+  expect(firstHeading.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-  await user.click(link)
+  await user.click(back)
+
   expect(screen.getByText('setup summary')).toBeInTheDocument()
   expect(where()).toBe(`PUSH ${SETUP_SUMMARY_PATH}`)
+  expect(getState().currentStep).toBe('go-live')
 })
 
 test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summary', (step) => {
@@ -337,6 +339,21 @@ test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summar
 
   expect(screen.getByText(/^Step \d of 6/)).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
+  // Back is plain Back until monitoring has started.
+  expect(screen.queryByRole('button', { name: BACK })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
+})
+
+// The summary is for a setup that is live. Before that, step 2's Back opens step 1 as it always did.
+test('before go live, Back on step 2 still opens step 1', async () => {
+  const user = userEvent.setup()
+  startAt('monitor')
+  renderAt('monitor')
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/install')
 })
 
 // Once live, step 2's footer is a plain Continue while nothing is waiting to be saved. Like any earlier
