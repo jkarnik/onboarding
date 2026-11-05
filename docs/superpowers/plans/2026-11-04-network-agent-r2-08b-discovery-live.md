@@ -51,7 +51,7 @@ note).
   devices are not found yet it finds them (`found: true`) and `lastRun` is `{ manual, '10:42', 14 }`;
   if they are found but some are still undecided, it finds those again (found = that many); else
   `found: 0`. `triggerScheduledDiscovery(s)` (Demo) also sets `lastRun` to `{ scheduled, <time>, 14 }`
-  (or 0 when the event is already found), and does nothing while a run is in progress.
+  (once the event is found: the devices still undecided, as Run discovery now finds them — ruling after Task 1's review), and does nothing while a run is in progress.
 - **The line.** `discoveryLine(s)`: "Last discovery: during setup · Next: tomorrow at 02:14" before
   any run after go live; then "Last discovery: today at 02:14 (scheduled) · 14 new devices · Next:
   tomorrow at 02:14" or "… today at 10:42 (run by you) · nothing new · Next: tomorrow at 10:42" ("1
