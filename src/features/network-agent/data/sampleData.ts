@@ -7,6 +7,8 @@ export const ACCOUNTS: string[] = ['Acme Retail â€“ Production', 'Acme Retail â€
 
 export const REGIONS: string[] = ['US', 'EU']
 
+// The first machine of the first setup. Another setup's first machine is this one under the name
+// that setup gives it (machineName in logic/setupNames.ts).
 export const FIRST_MACHINE: Machine = {
   name: 'nyc-netagent-01',
   vcpu: 4,
@@ -15,6 +17,7 @@ export const FIRST_MACHINE: Machine = {
   status: 'connected',
 }
 
+// The join token of the first setup. Another setup's is made from it (setupToken in logic/recovery.ts).
 export const JOIN_TOKEN = 'nrjt-acme-7f3a91c2e8d4'
 
 // A join token as the screen shows it: how every token starts, up to its first dash ("nrjt-"), and

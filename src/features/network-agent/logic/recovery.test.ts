@@ -896,3 +896,38 @@ test('the token that adds a machine stays the replacement\'s once the new machin
   // A machine added after that joins with the same token.
   expect(joinToken(addMachine(backTwo()))).toBe(REPLACEMENT_TOKEN)
 })
+
+// Each setup has a join token of its own, so a machine joins the setup whose command it ran. The
+// first setup keeps the sample's. Another has the sample's with its number, from two digits, in
+// place of the sample's last two characters, as a machine's name does in joining.ts. An id that
+// does not read as setup-N is the first setup's, as it is for the machines' names.
+test.each<[id: string, token: string]>([
+  ['setup-1', JOIN_TOKEN],
+  ['setup-2', 'nrjt-acme-7f3a91c2e802'],
+  ['setup-3', 'nrjt-acme-7f3a91c2e803'],
+  ['setup-4', 'nrjt-acme-7f3a91c2e804'],
+  ['setup-12', 'nrjt-acme-7f3a91c2e812'],
+  ['setup-123', 'nrjt-acme-7f3a91c2e8123'],
+  ['not-a-setup', JOIN_TOKEN],
+])('the token that adds a machine to %s is %s', (id, token) => {
+  expect(joinToken({ ...initialState(), id })).toBe(token)
+})
+
+// The sample's own last digit is 4, so a token made by swapping only the last character would give
+// setup-4 the first setup's. Two characters, and the number from two digits, keep every one apart.
+test('no two setups share a token, and none has the replacement\'s', () => {
+  const tokens = Array.from({ length: 150 }, (_, i) => joinToken({ ...initialState(), id: `setup-${i + 1}` }))
+
+  expect(new Set(tokens).size).toBe(150)
+  expect(tokens).not.toContain(REPLACEMENT_TOKEN)
+})
+
+// The mocks have one replacement token, whichever setup the machine is replaced in. Once one is asked
+// for, the setup's own token no longer works, as in the first setup.
+test('the replacement\'s token takes the place of the setup\'s own, in any setup', () => {
+  const lab = (s: NetworkAgentState): NetworkAgentState => ({ ...s, id: 'setup-2' })
+
+  expect(joinToken(lab(failedTwo()))).toBe('nrjt-acme-7f3a91c2e802')
+  expect(joinToken(lab(replacingTwo()))).toBe(REPLACEMENT_TOKEN)
+  expect(joinToken(lab(backTwo()))).toBe(REPLACEMENT_TOKEN)
+})
