@@ -104,13 +104,14 @@ Demo controls), §4 (Notes, the table "Notes to write"), §13.
   (`toEqual`); the acmeRetail.ts:15 comment says what the inventory reads; `npm test` → PASS;
   commit `fix(network-management): SD-WAN stays whole`.
 
-### Task 6: Step 2's footer at 640 px
+### Task 6: Step 2's live footer
 
 **Files:**
 - Modify: `src/features/network-agent/setup/StepFooter.tsx` or `setup/StepMonitor.tsx` (+ test)
 
-- [ ] **Step 1:** At 640 px with a pending live change, the footer takes three rows; make it two
-  (the reason under the buttons), checking in the browser.
+- [ ] **Step 1:** With a pending live change, step 2's footer takes three rows at every width (step
+  2's section is 640 px wide): Back, the main button with its line, Discard. Make it two: the line
+  under the buttons on Continue's side, right-aligned. Check in the browser at 1280 px.
 - [ ] **Step 2–4:** `npm test` → PASS; commit `fix(network-agent): step 2's footer at narrow widths`.
 
 ### Task 7: The remaining carried minors
