@@ -66,7 +66,7 @@ Lanes, each a git worktree with its own SDD ledger under `.superpowers/sdd/<plan
 | `onboarding-r2-nm` | `network-agent-r2-nm` | 10 T2–T3; T4 after the notes branch is merged in | main |
 | `onboarding-r2-nav` | `network-agent-r2-nav` | 03 T1–T4 | main; 03 T5–T6 then run in main after 01 and 02 |
 | `onboarding-r2-steps23` | `network-agent-r2-steps23` | 04 T1, T3 (logic and data) | main; 04 T2, T4–T6 after 02 and 03 |
-| `onboarding-r2-disc` | `network-agent-r2-disc` | 08b T1 (runs after go live, logic) | main; 08b T2 after 08a, T3 after 05 |
+| `onboarding-r2-disc` | `network-agent-r2-disc` | 08b T1, T1b — **merged into main at bc7bd82** | T2 (after 08a) and T3 (after 05) run in main |
 | `onboarding-r2-orch` | `network-agent-r2-orch` (from c12a68c = 04 T1) | 07a T1–T6 | main, after 04 |
 Notes T3 was split into 3a/3b/3c after an API timeout (ledger ruling). Plans written ahead and not
 yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/06b and 08c keeps
@@ -87,7 +87,9 @@ from `network-agent-r2-steps23` once 04 T1 is reviewed. Implementers read `/tmp/
   (`fn` must build on the view); a test that a tick in an unpicked live setup records history in
   that setup; Integrations' per-row Delete uses `deleteSetup` (today it calls
   `resetNetworkAgent`); export a store `updateSetup(id, fn)`; the first machine of each setup is
-  `machineName(s, 1)` (install.ts names every setup's first machine `nyc-netagent-01`).
+  `machineName(s, 1)` (install.ts names every setup's first machine `nyc-netagent-01`) — move
+  `machineName`/`namePrefix` into `logic/setupNames.ts` first (joining.ts imports install.ts, so
+  install.ts can't import joining.ts).
 - **08c (summary and history):** one "joined" history version per machine (22 for one queue) —
   group them; volumes are a new kind of change (versions); SavedSetup wording done in 08b T1b.
 - **11 (polish):** ~35 comments still number Review and customize as step 4; step 2's footer wraps
