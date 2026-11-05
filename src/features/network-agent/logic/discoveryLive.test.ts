@@ -774,7 +774,7 @@ test('the Discover screen counts what is found, so it leaves out the devices of 
     expect(view.snmpReachable).toBe(3024)
     expect(view.identified + view.unrecognized).toBe(3024)
     expect(view.unrecognized).toBe(40)
-    expect(view.summary).toContain('Discovery finished: 3,024 devices. 1 new device type')
+    expect(view.summary).toContain('Discovery finished: 3,024 devices found. 1 device model')
     s = advanceExtraScan(s)
   }
 
@@ -782,7 +782,7 @@ test('the Discover screen counts what is found, so it leaves out the devices of 
   expect(view.found).toBe(10214)
   expect(view.found).toBe(foundDevices(s).length)
   expect(view.unrecognized).toBe(118) // 40 PDUs, 30 LTE routers and 48 switches have no profile
-  expect(view.summary).toContain('Discovery finished: 10,214 devices. 3 new device types')
+  expect(view.summary).toContain('Discovery finished: 10,214 devices found. 3 device models')
 })
 
 test('a change saved during a scan drops the scan ranges that it no longer scans', () => {
