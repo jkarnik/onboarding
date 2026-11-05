@@ -1,22 +1,23 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelDef, ProfileDef } from '../data/profiles'
 import type { CustomizedProfile, NetworkAgentState } from '../types'
-import { foundDevices, isMerged, standardNameOf } from './discovery'
+import { foundDevices, standardNameOf } from './discovery'
 import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { overrideOf } from './polling'
-import { LOCAL_SUFFIX, editorTargetFor, resetToStandard } from './profileEditor'
+import { LOCAL_SUFFIX, draftTurnedStandard, editorTargetFor, resetToStandard } from './profileEditor'
 import { countOf } from './targets'
 
 // The profiles in use, in step 5, and the rows of the Profiles table. A profile is Standard, from New
 // Relic's public library, or Local, in the customer's account and used only by them. Customizing a
 // standard profile makes a Local one that extends it, and a profile drafted for a device model that had
-// none is Local until the library accepts it. How a profile polls is the setup's polling (polling.ts):
-// the defaults, and the overrides set on the profile's row, which are settings and do not make a
-// profile Local. Every function here is pure. A reducer takes the whole Network Agent state and gives
-// back the next one. When nothing would change it gives back the very state it was handed, so the store
-// can skip the save.
+// none is Local until the library accepts it, if the customer has not changed it (a draft they changed
+// stays Local, and a copy they save of one the library took customizes it, like any standard profile).
+// How a profile polls is the setup's polling (polling.ts): the defaults, and the overrides set on the
+// profile's row, which are settings and do not make a profile Local. Every function here is pure. A
+// reducer takes the whole Network Agent state and gives back the next one. When nothing would change it
+// gives back the very state it was handed, so the store can skip the save.
 
 // The id of the profile a device uses: its standard profile, or, for a device of a model that has
 // none yet, the id of its draft model, which stands for the profile being drafted. The inventory
@@ -113,7 +114,7 @@ function standardRow(
 // saved, and extends the standard profile with the ones they added. The greyed row has none of either.
 function customizedRows(
   s: NetworkAgentState,
-  profile: Readonly<ProfileDef>,
+  profile: Pick<ProfileDef, 'id' | 'name' | 'metrics'>,
   saved: CustomizedProfile,
   devices: number,
 ): [ProfileRow, ProfileRow] {
@@ -181,9 +182,10 @@ function draftRow(
 // is made here again). The Local profiles come first, the drafts in the order of DRAFT_MODELS and then
 // the ones made by customizing, the one used by the most devices first, each followed by the greyed row
 // of the standard profile it extends. The Standard profiles follow, the one used by the most devices
-// first and a tie by name. A draft is Local until the library accepts it, and an unchanged one is a
-// Standard profile like any other from then on: its row moves among the Standard ones, and a draft the
-// customer changed stays where it is.
+// first and a tie by name. A draft is Local until the library accepts it, and one the customer had not
+// changed is a Standard profile like any other from then on: its row moves among the Standard ones, and
+// a copy saved after that customizes it like any standard profile. A draft the customer had changed
+// stays a Local draft where it is, whatever is saved of it later (see draftTurnedStandard).
 function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
   const devicesOf = new Map<string, number>()
   for (const device of foundDevices(s)) {
@@ -200,12 +202,13 @@ function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<ProfileRow>> {
   for (const model of DRAFT_MODELS) {
     const saved: CustomizedProfile | undefined = s.profiles.customized[model.id]
     const devices = devicesOf.get(model.id) ?? 0
-    if (saved === undefined && isMerged(s.drafts[model.id])) {
-      const accepted = { id: model.id, name: standardNameOf(model.id), metrics: model.metrics }
-      if (devices > 0) standard.push(standardRow(s, accepted, devices))
-    } else if (saved !== undefined || devices > 0) {
-      drafts.push(draftRow(s, model, saved, devices))
+    if (!draftTurnedStandard(s, model.id)) {
+      if (saved !== undefined || devices > 0) drafts.push(draftRow(s, model, saved, devices))
+      continue
     }
+    const accepted = { id: model.id, name: standardNameOf(model.id), metrics: model.metrics }
+    if (saved !== undefined) customized.push(customizedRows(s, accepted, saved, devices))
+    else if (devices > 0) standard.push(standardRow(s, accepted, devices))
   }
   for (const profile of STANDARD_PROFILES) {
     const saved: CustomizedProfile | undefined = s.profiles.customized[profile.id]

@@ -159,10 +159,16 @@ export type DraftStage = 'waiting' | 'walk' | 'draft' | 'monitoring'
 // request are fixed data (DRAFT_MODELS), and what the stage lines say is worked out from the stage.
 // `ticksInStage` counts the ticks done in `walk` or `draft` and is 0 in the other two stages.
 // `merged` is whether its pull request has been merged. The ticks leave it as it is.
+// `changedAtMerge` is set by the merge, to true, when the customer had already changed the draft (saved
+// a copy of it): that draft stays their Local profile, with its pull request merged. A copy saved after
+// the merge is not that. It customizes the Standard profile the draft turned into, so the state keeps
+// the two apart here. It is absent for every other model, and in a save made before it was recorded,
+// which loads as a draft that was not changed at its merge.
 export interface DraftProgress {
   stage: DraftStage
   ticksInStage: number
   merged: boolean
+  changedAtMerge?: boolean
 }
 
 // One extra tag the customer added in the profile editor: a name and a value put on everything the

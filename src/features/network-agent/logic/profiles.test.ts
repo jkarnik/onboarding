@@ -494,6 +494,67 @@ test('a merged unchanged draft turns Standard; a changed one stays Local', () =>
   })
 })
 
+test('Customize on a merged draft makes a customized Standard profile, with Reset to standard', () => {
+  const base = built(discovered(), ...MODELS)
+  const [, lte] = DRAFT_MODELS
+  const accepted = merged(base, lte.id) // left as it was at the merge: the library's profile now
+  const saved = saveCustomizedProfile(accepted, lte.id, customizedOf(lte.metrics + 2, 2))
+  const rows = profileRows(saved)
+
+  // The copy came after the merge, so it customizes a Standard profile as for any other: the Local
+  // profile that extends it, with the metrics added, and the standard row greyed below it.
+  expect(rowOf(saved, lte.id)).toEqual({
+    id: 'northlink-lte-200', name: 'Northlink LTE-200 (Acme)', type: 'local',
+    detail: 'extends Northlink LTE-200 · +2 metrics', devices: 30, metrics: lte.metrics + 2,
+    customMetrics: 2, ping: 'Default', snmp: 'Default', greyed: false, action: 'edit', resettable: true,
+  })
+  expect(rows.filter((row) => row.greyed)).toEqual([{
+    id: 'northlink-lte-200:standard', name: 'Northlink LTE-200', type: 'standard',
+    detail: 'customized as Northlink LTE-200 (Acme)', devices: 0, metrics: lte.metrics, customMetrics: 0,
+    ping: '', snmp: '', greyed: true, action: null, resettable: false,
+  }])
+  // The drafts still being proposed come first, then the Local profile and its greyed row.
+  expect(rows).toHaveLength(32)
+  expect(rows.slice(0, 4).map((row) => row.name)).toEqual([
+    'RUCKUS ICX 8200-48PF', 'Voltrix PDU-24', 'Northlink LTE-200 (Acme)', 'Northlink LTE-200',
+  ])
+  // Reset to standard gives back the table as it was after the merge.
+  expect(profileRows(resetProfile(saved, lte.id))).toEqual(profileRows(accepted))
+})
+
+test('a draft changed before the merge stays a Local draft, saved again after it', () => {
+  const base = built(discovered(), ...MODELS)
+  const [, , pdu] = DRAFT_MODELS
+  const edited = saveCustomizedProfile(base, pdu.id, customizedOf(pdu.metrics + 2, 2))
+  const again = saveCustomizedProfile(merged(edited, pdu.id), pdu.id, customizedOf(pdu.metrics + 3, 3))
+
+  // The merge found the customer's copy there, so the draft is theirs to keep: saving it again changes
+  // the copy and nothing else. It does not become "(Acme)", and it has no greyed row.
+  expect(rowOf(again, pdu.id)).toEqual({
+    id: 'voltrix-pdu-24', name: 'Voltrix PDU-24', type: 'local',
+    detail: 'drafted for you from an SNMP walk · changed by you', devices: 40,
+    metrics: pdu.metrics + 3, customMetrics: 3, ping: 'Default', snmp: 'Default', greyed: false,
+    action: 'edit', resettable: false,
+  })
+  expect(profileRows(again).filter((row) => row.greyed)).toEqual([])
+})
+
+test("giving up a changed draft's copy makes the next copy a customization of the Standard profile", () => {
+  const base = built(discovered(), ...MODELS)
+  const [, , pdu] = DRAFT_MODELS
+  const edited = saveCustomizedProfile(base, pdu.id, customizedOf(pdu.metrics + 2, 2))
+  const reset = resetProfile(merged(edited, pdu.id), pdu.id)
+
+  // With no copy it is the library's profile, a Standard row. A copy saved now comes after the merge
+  // that kept the draft Local, so it is a customization like any other, and no longer the draft.
+  expect(rowOf(reset, pdu.id)).toMatchObject({ name: 'Voltrix PDU-24', type: 'standard', action: 'customize' })
+  const again = saveCustomizedProfile(reset, pdu.id, customizedOf(pdu.metrics + 2, 2))
+  expect(rowOf(again, pdu.id)).toMatchObject({
+    name: 'Voltrix PDU-24 (Acme)', type: 'local', detail: 'extends Voltrix PDU-24 · +2 metrics',
+    resettable: true,
+  })
+})
+
 test('keeps a Local profile with no device found', () => {
   // A scan of 10.10.0.0/16 alone finds 3,024 devices, 2,920 of them monitored, of 20 profiles. It finds
   // no Ruckus ICX switch that is monitored (the lab's 8 are excluded), no Poly phone, and no device of

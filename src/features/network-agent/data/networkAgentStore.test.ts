@@ -1100,6 +1100,38 @@ test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])
   },
 )
 
+// A merge records, in changedAtMerge, that the customer had changed the draft by then, which keeps it
+// their Local profile. A save made before it was recorded has none, and loads as a draft that was not
+// changed at its merge, with the shape it always had.
+test('keeps the record of a draft changed at its merge, and loads an older save without one', () => {
+  const plain = { stage: 'monitoring', ticksInStage: 0, merged: true }
+  const changed = { ...plain, changedAtMerge: true }
+
+  expect(draftsOf({ [LTE_ID]: changed })[LTE_ID]).toEqual(changed)
+  expect(draftsOf({ [LTE_ID]: plain })[LTE_ID]).toEqual(plain)
+  expect('changedAtMerge' in draftsOf({ [LTE_ID]: plain })[LTE_ID]).toBe(false)
+  // False is the same as none, so a draft that was not changed is saved the way it always was.
+  expect('changedAtMerge' in draftsOf({ [LTE_ID]: { ...plain, changedAtMerge: false } })[LTE_ID]).toBe(false)
+})
+
+test.each<[string, unknown]>([['text', 'yes'], ['a number', 1], ['null', null]])(
+  'a model saved with changedAtMerge as %s loads as not changed at its merge',
+  (_name, changedAtMerge) => {
+    const saved = { stage: 'monitoring', ticksInStage: 0, merged: true, changedAtMerge }
+
+    expect(draftsOf({ [LTE_ID]: saved })[LTE_ID]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+  },
+)
+
+test('a record of a change at the merge means nothing for a draft whose pull request has not merged', () => {
+  for (const progress of [
+    { stage: 'monitoring', ticksInStage: 0, merged: false },
+    { stage: 'draft', ticksInStage: 1, merged: true }, // a merged flag at an earlier stage is no merge
+  ]) {
+    expect(draftsOf({ [LTE_ID]: { ...progress, changedAtMerge: true } })[LTE_ID]).toEqual(progress)
+  }
+})
+
 test('keeps only the models and the fields that are known', () => {
   const drafts = draftsOf({
     [LTE_ID]: { stage: 'walk', ticksInStage: 1, merged: false, pr: 999 },
@@ -1754,6 +1786,44 @@ test('a merge survives a reload', () => {
   expect(profileRows(reloaded).find((row) => row.id === RUCKUS_DRAFT)).toMatchObject({
     name: 'RUCKUS ICX 8200-48PF', type: 'standard', detail: null, action: 'customize',
   })
+})
+
+// A draft the customer had changed when its pull request merged stays their Local profile, and the
+// merge saves that. A copy saved after the merge customizes the Standard profile instead, which is also
+// how a save made before the merge recorded anything loads.
+test('a draft changed at its merge stays Local through a reload, and an older save reads as a customization', () => {
+  const RUCKUS_DRAFT = 'ruckus-icx-8200-48pf'
+  const found = discovered()
+  updateState(() => ({
+    ...found,
+    drafts: { ...found.drafts, [RUCKUS_DRAFT]: { stage: 'monitoring', ticksInStage: 0, merged: false } },
+  }))
+  updateState((s) => saveCustomizedProfile(s, RUCKUS_DRAFT, GOOD_PROFILE))
+  updateState((s) => mergeDraftPr(s, RUCKUS_DRAFT))
+  const merged = getState()
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  const reloaded = loadSaved(raw)
+  const rowOf = (s: NetworkAgentState) => profileRows(s).find((row) => row.id === RUCKUS_DRAFT)
+
+  expect(reloaded.drafts[RUCKUS_DRAFT]).toEqual({
+    stage: 'monitoring', ticksInStage: 0, merged: true, changedAtMerge: true,
+  })
+  expect(reloaded).toEqual(merged)
+  expect(rowOf(reloaded)).toMatchObject({
+    name: 'RUCKUS ICX 8200-48PF', type: 'local', resettable: false,
+    detail: 'drafted for you from an SNMP walk · changed by you',
+  })
+
+  // The same save from before the merge recorded it: the copy is taken as saved after the merge. The
+  // account is what is saved, and each of its setups holds its own drafts.
+  const saved = JSON.parse(raw)
+  expect(saved.setups[0].drafts[RUCKUS_DRAFT].changedAtMerge).toBe(true)
+  for (const setup of saved.setups) delete setup.drafts[RUCKUS_DRAFT].changedAtMerge
+  const older = loadSaved(JSON.stringify(saved))
+  expect(older.drafts[RUCKUS_DRAFT]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true })
+  expect(rowOf(older)).toMatchObject({ name: 'RUCKUS ICX 8200-48PF (Acme)', type: 'local', resettable: true })
 })
 
 // Scheduled discovery: whether the one event it simulates has found its 14 new devices, what the

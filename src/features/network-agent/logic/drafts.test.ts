@@ -386,18 +386,33 @@ test('merges a monitoring draft', () => {
   expect(advanceDrafts(merged)).toBe(merged)
 })
 
-test("a merge leaves the customer's copy of the draft, so a draft they changed stays Local", () => {
+test("a merge leaves the customer's copy of the draft and records that they had changed it", () => {
   const monitoring = ticks(scanOf('10.64.21.14'), 12)
   const changed = saveCustomizedProfile(monitoring, RUCKUS, customizedOf(113, 3))
 
   const merged = mergeDraftPr(changed, RUCKUS)
 
-  // The pull request has merged and the copy is where it was. An unchanged draft has no copy, so
-  // nothing is left of it to remove; whether a draft turns Standard or stays Local is for the rows of
-  // the Profiles table to say, and they read it from the copy.
+  // The pull request has merged and the copy is where it was. A draft they had changed stays their
+  // Local profile, and the merge is where that is recorded: a copy saved later is another thing.
   expect(isMerged(merged.drafts[RUCKUS])).toBe(true)
+  expect(merged.drafts[RUCKUS]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true, changedAtMerge: true })
   expect(merged.profiles).toBe(changed.profiles)
   expect(merged.profiles.customized[RUCKUS]).toEqual(customizedOf(113, 3))
+  // The record is of that one model, and the ticks that follow carry it.
+  expect(merged.drafts[LTE]).toBe(changed.drafts[LTE])
+  expect(advanceDrafts(merged)).toBe(merged)
+})
+
+test('a draft with no copy at its merge records nothing, so a copy saved after it is a customization', () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+
+  const merged = mergeDraftPr(monitoring, RUCKUS)
+  const customized = saveCustomizedProfile(merged, RUCKUS, customizedOf(113, 3))
+
+  // Nothing was there to keep, so the model's progress is just merged, as it always was. Saving a copy
+  // afterwards leaves the drafts alone, and the rows read the order of the two from them.
+  expect('changedAtMerge' in merged.drafts[RUCKUS]).toBe(false)
+  expect(customized.drafts).toBe(merged.drafts)
 })
 
 test('a merge changes nothing for a model that is waiting, walking, drafting or already merged', () => {
