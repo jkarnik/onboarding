@@ -3,6 +3,7 @@ import type { DraftModelDef, DraftModelId } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { foundDevices, isMerged } from './discovery'
+import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 
 // Step 5, "Unrecognized devices": the automatic pipeline that gives a device model with no profile
@@ -49,14 +50,26 @@ function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
   return models
 }
 
+// The devices found that a new device type is made of: all of them but the new devices the customer
+// ignored in the review list and has not included again. An ignored device is found, excluded by the
+// customer, and while that stands it gives its model no card on step 5 and no pull request for the Demo
+// to merge. Included again in step 4 it counts like any device found. A device a rule excludes, or the
+// customer excluded in step 4 without ignoring it, still counts.
+export function foundForTypes(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
+  const { decisions } = s.scheduled
+  return foundDevices(s).filter(
+    (device) => decisions[device.id] !== 'ignored' || exclusionOf(s, device).kind !== 'you',
+  )
+}
+
 // The new device types discovery has found so far: the models with no profile that at least one
 // found device is of, in the order of DRAFT_MODELS and not in the order they were found. A device the
-// scheduled discovery found counts only once the customer has decided about it, which is when it is
-// among the devices found: added, or ignored, which excludes it and leaves it found. Its model's card
-// on step 5 waits for that, and its row in the Profiles table for a device that is monitored, although
-// the model's draft is built from the moment the device is found (see modelsFound).
+// scheduled discovery found counts only once the customer has added it, which is when it is among the
+// devices found. One they ignored is found too, but excluded by them, and does not count while the
+// ignore stands (see foundForTypes). Its model's card on step 5 and its row in the Profiles table wait
+// for that, although the model's draft is built from the moment the device is found (see modelsFound).
 export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
-  const found = modelsOf(foundDevices(s))
+  const found = modelsOf(foundForTypes(s))
   return DRAFT_MODELS.filter(({ id }) => found.has(id))
 }
 
