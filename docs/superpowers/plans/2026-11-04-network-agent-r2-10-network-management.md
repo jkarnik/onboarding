@@ -70,7 +70,8 @@ two Network management notes). Mockup: `sites-and-live.html`, upper half.
   ignored), `DEFAULT_NAMING_RULE`, `setNamingRule` and the hostname functions of `siteNaming.ts`
   (`siteDevices` stays).
 - **Notes.** Both pages put `NotesSwitch` at the right of their title row and their content in
-  `NotesLayout`. Sites pins `siteNames` on the summary line above the table (a block `Noted`; ruling: nothing is pinned inside a table cell);
+  `NotesLayout`. Sites pins `siteNames` on the summary line above the table (a block `Noted`;
+  ruling: nothing is pinned inside a table cell);
   Tagging rules pins `taggingOptics` on the card of the rule with id `rule-2` while it exists.
 
 ## Review Focus
@@ -83,7 +84,7 @@ two Network management notes). Mockup: `sites-and-live.html`, upper half.
   and after a reload (Task 2).
 - An entity-ID site renamed → it leaves the top of the list and the focus stays on its Rename
   button (Task 3: the existing focus test, adapted).
-- Notes off on Sites → no pin in the column heading and no gap beside the table (Task 4).
+- Notes off on Sites → no pin on the summary line and no gap beside the table (Task 4).
 
 ---
 
@@ -167,8 +168,7 @@ two Network management notes). Mockup: `sites-and-live.html`, upper half.
 ### Task 4: Notes on Tagging rules and Sites
 
 **Files:**
-- Modify: `src/features/network-management/sites/SitesPage.tsx`, `sites/SitesTable.tsx`,
-  `tagging/TaggingRulesPage.tsx`
+- Modify: `src/features/network-management/sites/SitesPage.tsx`, `tagging/TaggingRulesPage.tsx`
 - Test: `sites/SitesPage.test.tsx`, `tagging/TaggingRulesPage.test.tsx`
 
 **Interfaces:**
