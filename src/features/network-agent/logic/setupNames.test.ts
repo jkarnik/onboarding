@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { defaultSetupName, nameKey, setupId, setupIdNumber } from './setupNames'
+import { defaultSetupName, nameKey, setupId, setupIdNumber, unusedSetupName } from './setupNames'
 
 // The first setup is the production one, the second the lab, and the rest are numbered. The dash is
 // an en dash with a space either side, as in the account names.
@@ -53,4 +53,27 @@ test('nameKey ignores the case of the letters and the spaces round a name', () =
   expect(nameKey('ACME RETAIL – LAB')).toBe(nameKey('Acme Retail – Lab'))
   // The spaces inside a name still tell two names apart.
   expect(nameKey('Lab  bench')).not.toBe(nameKey('Lab bench'))
+})
+
+// A setup is given its default name unless another setup has that name. Then the setup's own id
+// goes after it, and goes after it again for as long as the name is still taken. `taken` holds the
+// nameKey of each name in use, so it does not matter in what letters and spaces one was typed.
+test('unusedSetupName gives the default name when no setup has it', () => {
+  expect(unusedSetupName(2, new Set())).toBe('Acme Retail – Lab')
+  // A name in use only matters when it is the default name of this setup.
+  expect(unusedSetupName(3, new Set([nameKey('Acme Retail – Lab')]))).toBe('Acme Retail – Setup 3')
+})
+
+test('unusedSetupName puts the id after a default name that is taken', () => {
+  const lab = new Set([nameKey('Acme Retail – Lab')])
+  const labInOtherLetters = new Set([nameKey('  acme RETAIL – lab')])
+
+  expect(unusedSetupName(2, lab)).toBe('Acme Retail – Lab (setup-2)')
+  expect(unusedSetupName(2, labInOtherLetters)).toBe('Acme Retail – Lab (setup-2)')
+})
+
+test('unusedSetupName adds the id again while the name is still taken', () => {
+  const taken = new Set(['Acme Retail – Lab', 'Acme Retail – Lab (setup-2)'].map(nameKey))
+
+  expect(unusedSetupName(2, taken)).toBe('Acme Retail – Lab (setup-2) (setup-2)')
 })

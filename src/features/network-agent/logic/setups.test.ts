@@ -185,6 +185,25 @@ test('startNewSetup starts an empty setup wherever it is, and picks it', () => {
   expect(a.setups[1].status).toBe('empty') // the account that went in is not changed
 })
 
+// The customer can name a setup what the next one would be called, and the check allows it. The
+// setup added then is not given that name too: it gets the default with its id after it, which is
+// also the name the account keeps for it when it loads.
+test.each(['Acme Retail – Lab', ' acme retail – LAB '])(
+  'startNewSetup never gives the new setup a name in use: the first is called %j',
+  (typed) => {
+    const first = startNewSetup(initialAccount())
+    const renamed = withSetup(first, renameSetup(setupView(first, first.setups[0]), typed))
+    const added = startNewSetup(renamed)
+
+    expect(added.setups.map(({ id, name }) => [id, name])).toEqual([
+      ['setup-1', typed],
+      ['setup-2', 'Acme Retail – Lab (setup-2)'],
+    ])
+    const loaded = normalizeAccount(JSON.parse(JSON.stringify(added)), initialAccount())
+    expect(loaded.setups.map(({ name }) => name)).toEqual(added.setups.map(({ name }) => name))
+  },
+)
+
 test('pickSetup picks a known setup and ignores an unknown one', () => {
   const a = twoSetups()
 

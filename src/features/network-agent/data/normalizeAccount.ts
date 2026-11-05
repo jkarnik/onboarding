@@ -1,4 +1,4 @@
-import { defaultSetupName, hasText, nameKey, setupId, setupIdNumber } from '../logic/setupNames'
+import { hasText, nameKey, setupId, setupIdNumber, unusedSetupName } from '../logic/setupNames'
 import type { NetworkAgentAccount } from '../types'
 import { initialState } from './initialState'
 import { normalizeNetworkAgent } from './normalize'
@@ -30,15 +30,12 @@ function idNumbers(records: Record<string, unknown>[]): number[] {
 }
 
 // The name a setup keeps. The saved name stays, as it was typed, when it has text in it and no setup
-// before it has the same name. Otherwise the setup is named for its own number (defaultSetupName),
-// with its id after that for as long as another setup has the name, so no two setups end up with the
-// same one. Whether a name is blank is decided from the saved text, because normalizeNetworkAgent
-// has already put the first setup's name in place of a blank one, and that is not this setup's.
+// before it has the same name. Otherwise the setup is named for its own number by unusedSetupName,
+// the rule that names a setup when it is added, so no two setups end up with the same name. Whether
+// a name is blank is decided from the saved text, because normalizeNetworkAgent has already put the
+// first setup's name in place of a blank one, and that is not this setup's.
 function keptName(saved: unknown, n: number, taken: ReadonlySet<string>): string {
-  if (hasText(saved) && !taken.has(nameKey(saved))) return saved
-  let name = defaultSetupName(n)
-  while (taken.has(nameKey(name))) name = `${name} (${setupId(n)})`
-  return name
+  return hasText(saved) && !taken.has(nameKey(saved)) ? saved : unusedSetupName(n, taken)
 }
 
 // The normalizer the store runs on a saved object. `initial` is initialAccount().

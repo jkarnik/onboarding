@@ -1,7 +1,7 @@
 import { initialAccount, initialState } from '../data/initialState'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { startSetup } from './setup'
-import { defaultSetupName, hasText, nameKey, setupId } from './setupNames'
+import { hasText, nameKey, setupId, unusedSetupName } from './setupNames'
 
 // The customer's setups: starting, picking, renaming and deleting them, and the view of one setup
 // that the rest of the app works on. The app was written for one setup, so it is given the picked
@@ -40,9 +40,10 @@ export function withSetup(a: NetworkAgentAccount, next: NetworkAgentState): Netw
 
 // "Add setup", and the button that starts the first. A setup that is still empty is started and
 // picked, rather than passed over: it is the one the account begins with, and a second is only
-// added once it has been started. Otherwise a new setup goes at the end, at step 1, named for its
-// number (defaultSetupName) and picked. Its id comes from the counter, which moves on, so no setup
-// added later has the same.
+// added once it has been started. Otherwise a new setup goes at the end, at step 1, and is picked.
+// Its id comes from the counter, which moves on, so no setup added later has the same. Its name is
+// the default for its number, but the customer may have renamed a setup to that, so unusedSetupName
+// puts the new setup's id after it in that case: two setups never share a name.
 export function startNewSetup(a: NetworkAgentAccount): NetworkAgentAccount {
   const empty = a.setups.find(({ status }) => status === 'empty')
   if (empty !== undefined) {
@@ -50,7 +51,9 @@ export function startNewSetup(a: NetworkAgentAccount): NetworkAgentAccount {
     return { ...a, setups: a.setups.map((s) => (s === empty ? started : s)), pickedId: started.id }
   }
   const seq = a.nextSetupSeq
-  const added = startSetup({ ...initialState(), id: setupId(seq), name: defaultSetupName(seq) })
+  const taken = new Set(a.setups.map(({ name }) => nameKey(name)))
+  const name = unusedSetupName(seq, taken)
+  const added = startSetup({ ...initialState(), id: setupId(seq), name })
   return { ...a, setups: [...a.setups, added], pickedId: added.id, nextSetupSeq: seq + 1 }
 }
 
