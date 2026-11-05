@@ -93,7 +93,8 @@ test('shows the empty state and starts setup', async () => {
   expect(getState().status).toBe('setup')
   expect(getState().currentStep).toBe('install')
   expect(screen.getByText('setup step: install')).toBeInTheDocument()
-  expect(where()).toBe('REPLACE /network-agent/setup/install')
+  // A push and not a replace, so the browser's Back returns to the Overview.
+  expect(where()).toBe('PUSH /network-agent/setup/install')
 })
 
 test('start setup opens the first step even when setup was already started elsewhere', async () => {
@@ -111,7 +112,7 @@ test('start setup opens the first step even when setup was already started elsew
   // take the customer to the first step.
   expect(getState().currentStep).toBe('monitor')
   expect(screen.getByText('setup step: install')).toBeInTheDocument()
-  expect(where()).toBe('REPLACE /network-agent/setup/install')
+  expect(where()).toBe('PUSH /network-agent/setup/install')
 })
 
 test('a started setup shows the empty state with Resume setup', async () => {

@@ -20,11 +20,11 @@ export function OverviewPage() {
 
   if (state.status === 'live') return <FleetOverview />
 
-  // Replaces the empty state in the history, so the browser's Back from the first step leaves the area.
-  // The Back at the bottom of the step is what opens the Overview again, and then it offers Resume setup.
+  // Pushes and does not replace, as Resume setup does, so the browser's Back from the first step returns
+  // to the Overview, which by then offers Resume setup.
   const start = () => {
     updateState(startSetup)
-    navigate(setupPath(SETUP_STEPS[0].key), { replace: true })
+    navigate(setupPath(SETUP_STEPS[0].key))
   }
 
   // Pushes and does not replace, so the browser's Back from the step returns to the Overview. A saved

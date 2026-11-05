@@ -470,8 +470,8 @@ test('the link into What to monitor shows the word Edit and is named for what it
 })
 
 // A visit before monitoring has started, from a bookmark or an address typed in, goes to the Overview,
-// which shows the pitch or resumes the step the setup is on. It replaces the visit in the history, so
-// Back does not return to a page that only sends the visitor on again.
+// which shows the pitch, with a way to start setup or to resume it. It replaces the visit in the
+// history, so Back does not return to a page that only sends the visitor on again.
 test.each<[string, () => NetworkAgentState]>([
   ['nothing is set up', () => initialState()],
   ['setup has started', () => startSetup(initialState())],
