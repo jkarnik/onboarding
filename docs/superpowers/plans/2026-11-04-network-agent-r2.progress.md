@@ -13,7 +13,7 @@ Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 tes
 | Phase | Plan | Built | Commit(s) | Notes |
 |---|---|---|---|---|
 | 00 index | 1d8aefc | — | — | 14 phases; cross-phase decisions |
-| 01 groundwork | 1d8aefc | paused (T1–T2 done) | T1 b929253, T2 77bfcf0 | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
+| 01 groundwork | 1d8aefc | **done** (phase review: ready) | b929253..1d11b58 | main tree; SDD ledger `.superpowers/sdd/2026-11-04-network-agent-r2-01-groundwork/progress.md` |
 | 02 notes | f5c3051 | paused (T1–T2 done) | T1 d1f47f7, T2 50eef2c–5f2ddd8 | worktree `/Users/jkarnik/Code/onboarding-r2-notes` (branch `network-agent-r2-notes`); its ledger is in that worktree's `.superpowers/sdd/` |
 | 03 navigation | c86d329 | — | | plan written |
 | 04 steps 2–3 | (uncommitted) | — | | plan written |
@@ -72,3 +72,27 @@ Notes T3 was split into 3a/3b/3c after an API timeout (ledger ruling). Plans wri
 yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/06b and 08c keeps
 only the summary and Integrations. Next lane to open: 07a (orchestration) in a worktree branched
 from `network-agent-r2-steps23` once 04 T1 is reviewed. Implementers read `/tmp/na-r2/implementer.md` (standing instructions).
+
+## Carry-forwards (from phase reviews; put each into the named plan when it is written)
+
+- **03 Task 5:** `NetworkAgentRuntime.test.tsx` "ticks every setup, not only the picked one"
+  connects both setups without Copy and will fail once install counts only after Copy — mark both
+  copied, keep its point. Also fix the stale `normalizeNetworkAgent` comment in `data/normalize.ts`
+  (the store now runs `normalizeAccount`). Step 1's footer reason duplicates the panel's
+  "Waiting for the agent to connect…" — reword the reason.
+- **09 (several setups), before a second setup ticks:** memoize each setup's view by the stored
+  setup object (reuse while `profiles.customized === localProfiles`) so the picked view survives
+  other setups' changes; repair names in two passes (keep typed names first, then generate) so a
+  typed name is never replaced by a generated one; reword the store comment on fresh states
+  (`fn` must build on the view); a test that a tick in an unpicked live setup records history in
+  that setup; Integrations' per-row Delete uses `deleteSetup` (today it calls
+  `resetNetworkAgent`); export a store `updateSetup(id, fn)`; the first machine of each setup is
+  `machineName(s, 1)` (install.ts names every setup's first machine `nyc-netagent-01`).
+- **08c (summary and history):** one "joined" history version per machine (22 for one queue) —
+  group them; volumes are a new kind of change (versions); SavedSetup wording done in 08b T1b.
+- **11 (polish):** ~35 comments still number Review and customize as step 4; step 2's footer wraps
+  to three rows at 640 px with a pending live change; React Router future-flag warnings across
+  MemoryRouter tests.
+- **Screen rules for every brief that pins notes:** wrap blocks, buttons or headings with
+  `Noted` — never a word inside a sentence or a `<p>`; don't re-sort noted blocks in place;
+  unmount hidden noted blocks.
