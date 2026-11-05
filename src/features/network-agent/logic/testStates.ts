@@ -2,6 +2,7 @@ import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type { CustomizedProfile, MonitorState, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { setMonitorMode } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -9,6 +10,7 @@ import { addExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
+import { addEveryMachine } from './joining'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
@@ -160,6 +162,12 @@ export const discovered = (): NetworkAgentState =>
 export const withoutRoles = (s: NetworkAgentState): NetworkAgentState => ({
   ...s, fleet: { ...s.fleet, roles: initialState().fleet.roles },
 })
+
+// The sample with the whole plan joined and monitoring started: the 23 machines Acme's plan asks
+// for (12 SNMP polling, 8 flow, 2 syslog and 1 failover), every container running and nothing left
+// to tick. The machines join one a tick, and the start comes once they are all in.
+export const startedFleet = (): NetworkAgentState =>
+  settle(startRoles(settle(addEveryMachine(discovered()))))
 
 // A profile as the editor's save gives it. The counts are worked out when it is saved.
 export const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
