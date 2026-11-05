@@ -10,7 +10,7 @@ import {
   SYSLOG_PER_MACHINE, provisionHeader, provisionRows, roleLoads, roleNeeds, sizingText,
   snmpPerMachine, totalNeeded, volumeText,
 } from './sizing'
-import { discovered, idsOf, liveOver, sampleReady } from './testStates'
+import { discovered, idsOf, liveOver, raised, sampleReady } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
 // need, from New Relic's figures per CPU core filled to about 85%, and the words the screen uses
@@ -18,12 +18,6 @@ import { discovered, idsOf, liveOver, sampleReady } from './testStates'
 // of ranges, 12,000 flow records and 3,000 syslog messages a second expected.
 
 beforeEach(() => localStorage.clear())
-
-// The sample with the Demo's "Raise flow volume" on. Nothing sets it yet, so it is set by hand.
-const raised = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s,
-  fleet: { ...s.fleet, flowRaised: true },
-})
 
 // The sample with other volumes expected, as typed in step 2.
 const expecting = (flow: string, syslog: string): NetworkAgentState =>

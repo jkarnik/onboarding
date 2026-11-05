@@ -2,7 +2,7 @@ import type { NetworkAgentState } from '../types'
 import { addressHolder, liveShare } from './containers'
 import { roleFill } from './roles'
 import { setupIdNumber } from './setupNames'
-import { FLOW_PER_MACHINE, SYSLOG_PER_MACHINE, roleLoads, volumeText } from './sizing'
+import { FLOW_PER_MACHINE, SYSLOG_PER_MACHINE, VOLUME_NOUN, roleLoads, volumeText } from './sizing'
 import type { DataKind } from './sizing'
 import { countOf } from './targets'
 
@@ -16,15 +16,15 @@ import { countOf } from './targets'
 // function here is pure.
 
 // The two kinds of data that have an address and machines of their own are named in sizing.ts
-// (DataKind). The type is exported from here too, so a screen that draws them takes it from the
-// file of the diagrams.
+// (DataKind). The type is exported from here too only because golive/RoutingDiagram.tsx still takes
+// it from this file: once that screen imports it from sizing.ts, this line can go.
 export type { DataKind } from './sizing'
 
-// What sets the two kinds apart: the last number of the address and the port devices send to, what
-// one unit of the load is called, and how many of them a second one machine takes.
-const KINDS: Record<DataKind, { host: number; port: number; noun: string; perMachine: number }> = {
-  flow: { host: 21, port: 9995, noun: 'record', perMachine: FLOW_PER_MACHINE },
-  syslog: { host: 22, port: 514, noun: 'message', perMachine: SYSLOG_PER_MACHINE },
+// What sets the two kinds apart: the last number of the address and the port devices send to, and
+// how many records or messages a second one machine takes.
+const KINDS: Record<DataKind, { host: number; port: number; perMachine: number }> = {
+  flow: { host: 21, port: 9995, perMachine: FLOW_PER_MACHINE },
+  syslog: { host: 22, port: 514, perMachine: SYSLOG_PER_MACHINE },
 }
 
 // Devices send both kinds over UDP.
@@ -112,10 +112,11 @@ const MOST_DRAWN = 3
 export function routing(s: NetworkAgentState, kind: DataKind): Routing | null {
   const address = addressOf(s, kind)
   if (address === null) return null
-  const { noun, perMachine } = KINDS[kind]
+  const { perMachine } = KINDS[kind]
+  const noun = VOLUME_NOUN[kind]
   const { need, held, missing } = roleFill(s)[kind]
   const { perSecond, text } = liveShare(s, kind)
-  const holders = s.fleet.roles[kind].slice(0, need)
+  const holders = s.fleet.roles[kind].slice(0, held)
   return {
     total: volumeText(roleLoads(s)[kind], noun),
     address,

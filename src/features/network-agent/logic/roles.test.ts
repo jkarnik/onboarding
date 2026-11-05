@@ -5,7 +5,9 @@ import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { setFlow } from './monitor'
 import { MACHINE_ROLES, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
-import { discovered, idsOf, sampleReady, withoutRoles } from './testStates'
+import {
+  ACME_ROLES, discovered, idsOf, nameOf, named, raised, sampleReady, withStatus, withoutRoles,
+} from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -46,27 +48,15 @@ test.each<[what: string, v: unknown]>([
 // failover, and give it machines of their own: plain 1 vCPU / 1 GB ones, named as the first is
 // (nyc-netagent-01, -02, …) and in the order they joined. Nothing but the logic gives them a role.
 
-const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
-
 const machine = (n: number, status: Machine['status'] = 'connected'): Machine => ({
   name: nameOf(n), vcpu: 1, memoryGb: 1, dockerVersion: '26.1', status,
 })
-
-// The names of machines `from` to `to`, as a role lists them.
-const named = (from: number, to: number = from): string[] =>
-  Array.from({ length: to - from + 1 }, (_, i) => nameOf(from + i))
 
 // The sample with machines 1 to `count` joined and no role given yet.
 const sampleWith = (count: number): NetworkAgentState => ({
   ...withoutRoles(discovered()),
   machines: Array.from({ length: count }, (_, i) => machine(i + 1)),
 })
-
-// The roles of the 23 machines the plan asks for: -01 to -12 SNMP polling, -13 to -20 flow, -21 and
-// -22 syslog and -23 failover.
-const ACME_ROLES: FleetState['roles'] = {
-  snmp: named(1, 12), flow: named(13, 20), syslog: named(21, 22), failover: named(23),
-}
 
 // The sample with all 23 machines joined and the roles given.
 const acme = (): NetworkAgentState => settleRoles(sampleWith(23))
@@ -81,11 +71,6 @@ const joinOne = (
 // The state with some roles set by hand, for a state the rules alone would not leave.
 const holding = (s: NetworkAgentState, roles: Partial<FleetState['roles']>): NetworkAgentState => ({
   ...s, fleet: { ...s.fleet, roles: { ...s.fleet.roles, ...roles } },
-})
-
-// The Demo's "Raise flow volume": 15,000 records a second, more than eight flow machines take.
-const raised = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s, fleet: { ...s.fleet, flowRaised: true },
 })
 
 // Where machine `n` lands when machines join in order.
@@ -161,12 +146,6 @@ test('the first gap is the first in the order the roles are given', () => {
 // A machine that stops responding keeps its role: it is only down, and its slot is not given to
 // another. A machine with no role is different, because a role given to a machine that is down
 // would leave the work undone.
-const withStatus = (
-  s: NetworkAgentState, n: number, status: Machine['status'],
-): NetworkAgentState => ({
-  ...s, machines: s.machines.map((m) => (m.name === nameOf(n) ? { ...m, status } : m)),
-})
-
 test('an offline machine keeps its slot', () => {
   const down = withStatus(acme(), 3, 'offline')
 
@@ -194,6 +173,19 @@ test('a failover machine that is offline is passed over for a gap and stays fail
   expect(settleRoles(s).fleet.roles).toEqual({
     ...ACME_ROLES, flow: [...named(13, 20), nameOf(25)], failover: [nameOf(23), nameOf(24)],
   })
+})
+
+test('the first failover machine that is connected never fills a gap, though one is down', () => {
+  // Flow needs a ninth machine. -23 is first in the failover list but is down and could not stand
+  // in for anything, so -24 is the failover machine that stands in: it stays, and the slot waits
+  // for a machine to join.
+  const s = withStatus(holding(raised(sampleWith(24)), {
+    ...ACME_ROLES, failover: [nameOf(23), nameOf(24)],
+  }), 23, 'offline')
+  const settled = settleRoles(s)
+
+  expect(settled.fleet.roles.flow).toEqual(named(13, 20))
+  expect(roleOf(settled, nameOf(24))).toEqual({ role: 'failover', slot: 1 })
 })
 
 test('an offline machine its role has too many of waits as failover', () => {

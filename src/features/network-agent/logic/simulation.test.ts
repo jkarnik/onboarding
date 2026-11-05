@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { FleetState, NetworkAgentState } from '../types'
+import type { NetworkAgentState } from '../types'
 import {
   CONTAINER_START_TICKS, containerKey, containerStatus, machineShare, startRoles, startRolesLabel,
 } from './containers'
@@ -24,7 +24,9 @@ import { addresses } from './routing'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
-import { discovered, idsOf, running, sampleReady, settle } from './testStates'
+import {
+  ACME_ROLES, discovered, idsOf, nameOf, named, running, sampleReady, settle,
+} from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
@@ -617,18 +619,6 @@ test('the roll waits while a failure is uncovered, and every collector runs once
 // only the first machine in, whose plan asks for 23 machines: 12 SNMP polling, 8 flow, 2 syslog and
 // 1 failover.
 
-const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
-
-// The names of machines `from` to `to`, as a role lists them.
-const named = (from: number, to: number): string[] =>
-  Array.from({ length: to - from + 1 }, (_, i) => nameOf(from + i))
-
-// The roles of the 23 machines: -01 to -12 SNMP polling, -13 to -20 flow, -21 and -22 syslog and
-// -23 failover.
-const ACME_ROLES: FleetState['roles'] = {
-  snmp: named(1, 12), flow: named(13, 20), syslog: named(21, 22), failover: named(23, 23),
-}
-
 // How far the containers of the 23 machines have come, in the order of the machines: the 22 that do
 // work are all at one status, and the failover machine stands by.
 const containersAt = (status: ContainerStatus): ContainerStatus[] =>
@@ -637,6 +627,9 @@ const statusesOf = (s: NetworkAgentState): ContainerStatus[] =>
   s.machines.map(({ name }) => containerStatus(s, name))
 
 test('the tick joins queued machines, settles roles and starts containers', () => {
+  // The ticks that took the sample through discovery gave the first machine its role: SNMP polling.
+  expect(roleOf(discovered(), nameOf(1))).toEqual({ role: 'snmp', slot: 0 })
+
   // 22 machines are queued. One joins on each tick and is given its role in the same tick, the one
   // the table gives it by its place in the order.
   let s = addEveryMachine(discovered())
@@ -670,16 +663,17 @@ test('the tick joins queued machines, settles roles and starts containers', () =
   expect(statusesOf(s)).toEqual(containersAt('ready'))
   expect(s.fleet.containers).toEqual({})
 
-  // Starting puts the container of each machine at no ticks. It is Starting for
-  // CONTAINER_START_TICKS ticks and then Running, and the failover machine's stands by.
+  // Starting puts the container of each machine that does work at no ticks. It is Starting for
+  // CONTAINER_START_TICKS ticks and then Running, and the failover machine, which has none, stands
+  // by.
   expect(startRolesLabel(s)).toBe('Start monitoring (9,870 devices)')
   const started = startRoles(s)
-  expect(Object.keys(started.fleet.containers)).toHaveLength(23)
+  expect(Object.keys(started.fleet.containers)).toHaveLength(22)
   expect(statusesOf(started)).toEqual(containersAt('starting'))
   expect(statusesOf(tick(started, CONTAINER_START_TICKS - 1))).toEqual(containersAt('starting'))
   const up = tick(started, CONTAINER_START_TICKS)
   expect(statusesOf(up)).toEqual(containersAt('running'))
-  expect(Object.values(up.fleet.containers)).toEqual(Array(23).fill(CONTAINER_START_TICKS))
+  expect(Object.values(up.fleet.containers)).toEqual(Array(22).fill(CONTAINER_START_TICKS))
 })
 
 test("an idle setup's tick still returns the same state", () => {
@@ -725,8 +719,9 @@ test('a tick that changes the plan gives the containers their new roles in the s
   // has given up, and none lacks the one it has been given.
   const up = settle(startRoles(settle(addEveryMachine(discovered()))))
   const ids = idsOf(foundDevices(up))
+  // The keys the roles ask for. The failover machines run nothing, so they have none.
   const keysOf = (s: NetworkAgentState): string[] =>
-    MACHINE_ROLES.flatMap((role) =>
+    MACHINE_ROLES.filter((role) => role !== 'failover').flatMap((role) =>
       s.fleet.roles[role].map((name, slot) => containerKey(role, slot, name)),
     ).sort()
 

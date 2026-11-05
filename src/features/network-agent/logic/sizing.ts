@@ -120,6 +120,14 @@ export interface ProvisionRow {
 // machine that is meant to take that volume says (machineShare, containers.ts).
 export const NO_VOLUME = 'volume not entered'
 
+// What a volume of each kind of data is counted in: flow in records, syslog in messages. This is
+// the one place the words are spelled: the table, the cards and the diagrams all take them from
+// here.
+export const VOLUME_NOUN: Readonly<Record<DataKind, string>> = {
+  flow: 'record',
+  syslog: 'message',
+}
+
 // A volume of flow or syslog as the screen says it: "12,000 records a second", or NO_VOLUME. A row
 // of the table, a machine's card and a diagram all say it this way, so all three use this.
 export function volumeText(load: number | null, noun: string): string {
@@ -154,11 +162,11 @@ export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
     machines: formatCount(needs.snmp),
   }]
   if (isOn(s, 'flow')) {
-    const load = volumeText(loads.flow, 'record')
+    const load = volumeText(loads.flow, VOLUME_NOUN.flow)
     rows.push(dataRow('flow', load, FLOW_PER_MACHINE, needs.flow))
   }
   if (isOn(s, 'syslog')) {
-    const load = volumeText(loads.syslog, 'message')
+    const load = volumeText(loads.syslog, VOLUME_NOUN.syslog)
     rows.push(dataRow('syslog', load, SYSLOG_PER_MACHINE, needs.syslog))
   }
   rows.push({
