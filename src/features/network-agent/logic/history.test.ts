@@ -21,7 +21,7 @@ import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './sche
 import { startSetup } from './setup'
 import {
   ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, customizedOf, discovered, fullJourney, idsOf, readyToStart,
-  recorded, sampleReady, settle, settleRecorded, withMachines,
+  recorded, sampleReady, settle, settleRecorded, withFailoverMachine, withMachines,
 } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
@@ -939,11 +939,15 @@ test('recording every tick of a rolling upgrade saves its one version, as record
 
 // A machine that stops responding during the roll is passed over, so it is not on the new version.
 // The upgrade is over, and saved, when its replacement joins, which is on the new version. That is
-// before "Replaced nyc-netagent-01": the journey puts the upgrade first.
+// before "Replaced nyc-netagent-01": the journey puts the upgrade first. The third machine stands by
+// as the failover machine here, so it goes first in the roll and then takes the work of the one that
+// failed, which covers the failure and lets the roll go on: with no failover machine it would wait.
 test('a machine that fails in the roll: the upgrade is saved when its replacement joins', () => {
-  const rolling = recorded(recordedJourney(), settle, (s) => upgradeAll(offerUpgrade(s)))
+  const rolling = recorded(
+    recordedJourney(), settle, withFailoverMachine, (s) => upgradeAll(offerUpgrade(s)),
+  )
   const rolled = settleRecorded(recorded(rolling, (s) => failMachine(s, 'nyc-netagent-01')))
-  expect(rolled.upgrade.done).toEqual(['nyc-netagent-02', 'nyc-netagent-03'])
+  expect(rolled.upgrade.done).toEqual(['nyc-netagent-03', 'nyc-netagent-02'])
   expect(whats(rolled)).not.toContain('Upgraded to 2.4.1')
 
   const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))
@@ -956,7 +960,9 @@ test('a machine that fails in the roll: the upgrade is saved when its replacemen
 // them, which keeps its day: the upgrade is not a dated version that comes after it and pushes it a
 // day further back, to "3 days ago".
 test('the join that ends a roll saves the upgrade and the replacement both today', () => {
-  const rolling = recorded(recordedJourney(), settle, (s) => upgradeAll(offerUpgrade(s)))
+  const rolling = recorded(
+    recordedJourney(), settle, withFailoverMachine, (s) => upgradeAll(offerUpgrade(s)),
+  )
   const rolled = settleRecorded(recorded(rolling, (s) => failMachine(s, 'nyc-netagent-01')))
   expect(setupHistory(rolled)).toHaveLength(10)
   const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))

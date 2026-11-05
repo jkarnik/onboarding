@@ -6,7 +6,7 @@ import { failMachine } from '../logic/failover'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { liveOver, running } from '../logic/testStates'
+import { liveOver, running, withFailoverMachine } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from '../logic/upgrade'
 import { MachinesTable } from './MachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
@@ -226,12 +226,12 @@ test('stays away for a machine that joins after the others were upgraded', () =>
 })
 
 // A machine that has stopped responding is passed over by the roll and can't be upgraded, so it is no
-// reason for the banner to stay once the others are done. Four machines share the collectors here, so
-// the others have room for the collectors of the one that failed: on the sample's three the roll waits
-// for such a failure to be covered, and does not end.
+// reason for the banner to stay once the others are done. The fourth machine stands by as the failover
+// machine here, so it takes the work of the one that failed and the failure is covered: with no
+// failover machine the roll waits for such a failure to be covered, and does not end.
 test('a machine that stopped responding does not keep the banner: it goes once the others are done', async () => {
   const user = userEvent.setup()
-  updateState(() => advance(failMachine(offerUpgrade(running(4)), TWO)))
+  updateState(() => advance(failMachine(offerUpgrade(withFailoverMachine(running(4))), TWO)))
   renderWithTable()
 
   // The other three can be upgraded, so the offer stands. Upgrade all rolls through those three.

@@ -163,6 +163,18 @@ export const withoutRoles = (s: NetworkAgentState): NetworkAgentState => ({
   ...s, fleet: { ...s.fleet, roles: initialState().fleet.roles },
 })
 
+// The same state with its last machine as the failover machine, in place of the role it was given. A
+// demo of a few machines has every one of them polling SNMP, because the plan needs more machines than
+// that, so a test of a failure that a failover machine covers (failover.ts) makes one by hand. The
+// roles stay as they are set: the first failover machine is never taken to fill a gap (settleRoles).
+export function withFailoverMachine(s: NetworkAgentState): NetworkAgentState {
+  const last = s.machines[s.machines.length - 1].name
+  const without = (names: string[]): string[] => names.filter((name) => name !== last)
+  const { snmp, flow, syslog } = s.fleet.roles
+  const roles = { snmp: without(snmp), flow: without(flow), syslog: without(syslog), failover: [last] }
+  return { ...s, fleet: { ...s.fleet, roles } }
+}
+
 // The whole Acme fleet, started: the sample with every machine its plan needs joined, 23 of them,
 // each given its role as it joined, then monitoring started and ticked until every container runs.
 // -01 to -12 poll SNMP, -13 to -20 take flow, -21 and -22 syslog, and -23 is the failover machine.

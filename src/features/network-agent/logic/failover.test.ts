@@ -333,20 +333,22 @@ test('a failure while the failover machine stands in for an upgrade waits', () =
     /^nyc-netagent-08 stopped responding\. Its SNMP polling \(\d+ devices\) waits for a replacement\.$/,
   )
 
-  // The roll goes on with -23 standing in for each machine in turn, and the work waits through it.
+  // The work waits for the rest of -05's turn, with -23 standing in for it.
   let mid = s
-  for (let i = 0; i < 3 * UPGRADE_TICKS; i++) mid = advance(mid)
-  expect(mid.upgrade.current).not.toBeNull()
+  for (let i = 0; i < UPGRADE_TICKS - 1; i++) mid = advance(mid)
+  expect(mid.upgrade).toMatchObject({ current: FIVE, ticks: UPGRADE_TICKS - 1 })
   expect(roleOf(mid, EIGHT)).toEqual({ role: 'snmp', slot: 7 })
 
-  // When the roll is over -23 is free again, and takes the work at once.
-  const end = settle(mid)
-  expect(end.upgrade.current).toBeNull()
-  expect(roleOf(end, FAILOVER)).toEqual({ role: 'snmp', slot: 7 })
-  expect(roleOf(end, EIGHT)).toEqual({ role: 'failover', slot: 0 })
-  expect(end.recovery.takeovers).toMatchObject([
+  // At the tick that ends the turn -23 is free, and takes the work at once. The failure is not
+  // covered before that, so the roll holds the next machine for that tick, and goes on after it.
+  const free = advance(mid)
+  expect(free.upgrade.current).toBeNull()
+  expect(roleOf(free, FAILOVER)).toEqual({ role: 'snmp', slot: 7 })
+  expect(roleOf(free, EIGHT)).toEqual({ role: 'failover', slot: 0 })
+  expect(free.recovery.takeovers).toMatchObject([
     { failed: EIGHT, by: FAILOVER, role: 'snmp', slot: 7 },
   ])
+  expect(advance(free).upgrade.current).toBe(nameOf(6))
 })
 
 test('a failover machine in its own turn of the roll is not free to take over either', () => {

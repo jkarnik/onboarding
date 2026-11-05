@@ -1,5 +1,5 @@
 import type { NetworkAgentState, UpgradeState } from '../types'
-import { isMachineFailed, uncoveredFailures } from './machines'
+import { isMachineFailed } from './machines'
 import { roleOf } from './roles'
 
 // The rolling upgrade (step 7): the Network Agent on the machines moves to a newer version, one
@@ -22,9 +22,11 @@ import { roleOf } from './roles'
 // The roll passes over a machine that has stopped responding: it can't be upgraded, so it leaves
 // the queue, or ends its turn if it was being upgraded, and it is not counted as done. Its
 // replacement joins on the new version (joinReplacement, recovery.ts). And the roll waits while a
-// failure is not covered, which is when a collector found no room on the other machines: taking
-// another machine down would stop more collectors. A turn that has started finishes, and the next
-// one starts once the failure is covered, when the machine is replaced or the others make room.
+// failure is not covered, which is when the failed machine's work waits in its slot because no
+// failover machine has taken it: taking another machine down would stop more work. A turn that has
+// started finishes, and the next one starts once the failure is covered, when a failover machine
+// holds the work or the machine is replaced. A failover machine that stood in for the turn that has
+// just ended is free at once and takes the work (failover.ts), so the roll holds for a tick.
 
 // The version every machine runs until it is upgraded.
 export const AGENT_VERSION = '2.4.0'
@@ -113,14 +115,16 @@ export function standsInFor(s: NetworkAgentState): { by: string; for: string } |
   return by === null ? null : { by, for: current }
 }
 
-// Whether a failure is not covered once `upgrade` is the upgrade part of the state: a machine that
-// has stopped responding has a collector that finds no machine (uncoveredFailures, machines.ts).
-// Which machines can run collectors depends on the machine being upgraded and not on the queue, so
-// the state is only built again when that is another machine than the state has now.
-function failureIsUncovered(s: NetworkAgentState, upgrade: UpgradeState): boolean {
-  if (s.recovery.failed.length === 0) return false
-  const after = upgrade.current === s.upgrade.current ? s : { ...s, upgrade }
-  return uncoveredFailures(after).length > 0
+// Whether a failure is not covered: a machine that has stopped responding still holds the slot of
+// SNMP polling, flow or syslog, so its work waits. A failure is covered once a failover machine
+// holds the work, when the failed machine sits in the failover list (takeWaitingWork, failover.ts),
+// or once its replacement has joined. One that held no slot, the failover machine itself or a
+// machine whose slot the plan dropped, has no work to wait. This does not depend on the upgrade.
+function failureIsUncovered(s: NetworkAgentState): boolean {
+  return s.recovery.failed.some((name) => {
+    const held = roleOf(s, name)
+    return held !== null && held.role !== 'failover'
+  })
 }
 
 // The upgrade once the next machine of the queue has started, if nobody is being upgraded. The
@@ -134,12 +138,12 @@ function startNext(s: NetworkAgentState, upgrade: UpgradeState): UpgradeState {
   if (upgrade.current !== null || upgrade.queue.length === 0) return upgrade
   const at = upgrade.queue.findIndex((name) => takesATurn(s, name))
   if (at === -1) return { ...upgrade, queue: [] }
-  if (failureIsUncovered(s, upgrade)) return upgrade
+  if (failureIsUncovered(s)) return upgrade
   return { ...upgrade, queue: upgrade.queue.slice(at + 1), current: upgrade.queue[at], ticks: 0 }
 }
 
 // Puts these machines at the end of the queue, in the order given, and starts the first of the
-// queue if nobody is being upgraded and no failure waits for room. Nothing is queued or started
+// queue if nobody is being upgraded and no failure is uncovered. Nothing is queued or started
 // before the new version is offered. When nothing is added and nothing starts, the same state
 // comes back.
 function queueUp(s: NetworkAgentState, names: ReadonlyArray<string>): NetworkAgentState {
@@ -162,10 +166,10 @@ function canBeQueued(s: NetworkAgentState, name: string): boolean {
 // waiting is left as it is, so nothing is upgraded twice, and neither is a machine that joined
 // after the new version was offered, which is on it already, or one that has stopped responding,
 // which can't be upgraded (a failover machine that is down is passed over, and the rest go in the
-// order they joined). The first of the queue starts if nobody is being upgraded and no failure
-// waits for room, and the others follow one at a time: this is the rolling upgrade. The state comes
-// back as it is when there is nothing to queue or start. The Demo's offer (offerUpgrade) queues
-// nobody: the customer presses this.
+// order they joined). The first of the queue starts if nobody is being upgraded and no failure is
+// uncovered (failureIsUncovered), and the others follow one at a time: this is the rolling upgrade.
+// The state comes back as it is when there is nothing to queue or start. The Demo's offer
+// (offerUpgrade) queues nobody: the customer presses this.
 export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
   const failover = s.fleet.roles.failover
   const first = failover.filter((name) => canBeQueued(s, name))
@@ -174,7 +178,7 @@ export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
 }
 
 // A machine's own "Upgrade": the same for one machine. It goes to the end of the queue, and starts
-// if nobody is being upgraded and no failure waits for room. A name that is no machine that has
+// if nobody is being upgraded and no failure is uncovered. A name that is no machine that has
 // joined, a machine that has stopped responding, and a machine that is done, being upgraded or
 // waiting already, change nothing.
 export function upgradeMachine(s: NetworkAgentState, name: string): NetworkAgentState {

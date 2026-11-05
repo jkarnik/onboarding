@@ -18,9 +18,9 @@ import {
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
-import { fullJourney, recorded, running, settle } from './testStates'
+import { fullJourney, recorded, running, settle, startedFleet } from './testStates'
 import type { Change } from './testStates'
-import { offerUpgrade, upgradeAll } from './upgrade'
+import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from './upgrade'
 
 // Recovering from a machine that stops responding (step 8), on the presenter's sample: 9,870 devices
 // in 12 collectors. Three machines share them 3 / 5 / 4, because the first one also runs the
@@ -255,26 +255,32 @@ test('twice: a newer failure that is not covered leaves an older one covered', (
   expect(needsAttention(s)).toBe(true)
 })
 
-// During an upgrade: "Upgrade all" starts the first machine, with the others queued. If the machine
-// being upgraded fails, its turn ends at once and it is not upgraded, so it is not done. It stays
-// unavailable, and with room for its collectors on the others the queue goes on without it.
+// During an upgrade: "Upgrade all" starts the failover machine, -23, and then the others one by
+// one. If the machine being upgraded fails, its turn ends at once and it is not upgraded, so it is
+// not done. It stays unavailable, and with -23 holding its work, which covers the failure, the
+// queue goes on without it. This is the whole fleet: three or four machines have no failover
+// machine, and there the queue waits for a replacement (upgrade.test.ts).
 test('during an upgrade: the machine that fails stays unavailable, and the queue goes on', () => {
   const names = [ONE, TWO, THREE, FOUR]
-  const upgrading = upgradeAll(offerUpgrade(running(4)))
-  expect(upgrading.upgrade).toMatchObject({ current: ONE, queue: [TWO, THREE, FOUR] })
+  const failover = 'nyc-netagent-23'
+  let upgrading = upgradeAll(offerUpgrade(startedFleet()))
+  for (let i = 0; i < UPGRADE_TICKS; i++) upgrading = advance(upgrading)
+  expect(upgrading.upgrade).toMatchObject({ current: ONE, done: [failover] })
   const s = failMachine(upgrading, ONE)
   expect(isMachineAvailable(s, ONE)).toBe(false)
 
   // The next tick ends its turn, and the second machine starts.
   const now = advance(s)
-  expect(now.upgrade).toMatchObject({ current: TWO, queue: [THREE, FOUR], done: [] })
+  expect(now.upgrade).toMatchObject({ current: TWO, done: [failover] })
   expect(names.map((name) => isMachineAvailable(now, name))).toEqual([false, false, true, true])
 
   // When the queue is done, the first machine is still the one that is down, on the old version.
   const end = settle(now)
-  expect(end.upgrade).toMatchObject({ current: null, queue: [], done: [TWO, THREE, FOUR] })
+  expect(end.upgrade).toMatchObject({ current: null, queue: [] })
+  expect(end.upgrade.done).toHaveLength(22)
+  expect(end.upgrade.done).not.toContain(ONE)
   expect(names.map((name) => isMachineAvailable(end, name))).toEqual([false, true, true, true])
-  expect(machineRows(end).map(({ status, version }) => [status, version])).toEqual([
+  expect(machineRows(end).slice(0, 4).map(({ status, version }) => [status, version])).toEqual([
     ['Offline', '2.4.0'], ['Online', '2.4.1'], ['Online', '2.4.1'], ['Online', '2.4.1'],
   ])
 })
