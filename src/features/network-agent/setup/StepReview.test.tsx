@@ -222,7 +222,7 @@ test('opens on the tab the address names', () => {
 
 test('opens on Devices when the address names Flow and flow is off', () => {
   atReview()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderStep('/network-agent/setup/review?tab=flow')
 
   expect(tabNames()).toEqual(['Devices', 'Profiles'])
@@ -243,7 +243,7 @@ test('writes the open tab to the address, so coming back to the step reopens it'
 
 test('hides Flow when flow is off', () => {
   atReview()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderStep()
 
   expect(tabNames()).toEqual(['Devices', 'Profiles'])
@@ -418,7 +418,7 @@ test('falls back to Devices when flow is turned off with Flow open', async () =>
   await user.click(tab('Flow'))
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
 
-  act(() => updateState((s) => setFlow(s, false)))
+  act(() => updateState((s) => applyLiveMonitor(setFlow(s, false))))
 
   // Flow goes and Devices opens in its place, so the row of tabs still has a stop for the Tab key.
   expect(tabNames()).toEqual(['Devices', 'Profiles'])

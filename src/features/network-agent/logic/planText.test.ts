@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { devicesInRange, setMonitorMode, setPolling } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { connectAgentNow } from './install'
 import { addMachine, placement } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
@@ -21,7 +21,8 @@ const sampleReady = (): NetworkAgentState =>
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored,
 // in 12 collectors.
-// One machine has joined.
+// One machine has joined. A listener answer changed after this counts once it is applied, as step 2's
+// button applies it (applyLiveMonitor).
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 // A demo that scanned only `range`, with discovery run to the end.
@@ -118,7 +119,7 @@ test('one collector, and no collector yet', () => {
   ])
   // With the listeners off it runs the collector alone, and a second machine, joined for failover,
   // has none yet.
-  const off = setSyslog(setFlow(block, false), false)
+  const off = applyLiveMonitor(setSyslog(setFlow(block, false), false))
   expect(placement(addMachine(off)).machines.map((m) => machineLoadText(m))).toEqual([
     '1 collector', 'No collectors yet',
   ])
@@ -130,14 +131,14 @@ test('a machine names the listeners that step 2 has on', () => {
   expect(machineTexts(discovered())).toEqual([
     '3 collectors + flow and syslog listeners', '5 collectors', '4 collectors',
   ])
-  expect(machineTexts(setSyslog(discovered(), false))).toEqual([
+  expect(machineTexts(applyLiveMonitor(setSyslog(discovered(), false)))).toEqual([
     '4 collectors + flow listener', '4 collectors', '4 collectors',
   ])
-  expect(machineTexts(setFlow(discovered(), false))).toEqual([
+  expect(machineTexts(applyLiveMonitor(setFlow(discovered(), false)))).toEqual([
     '4 collectors + syslog listener', '4 collectors', '4 collectors',
   ])
   // Without step 2's answers the card says what it said before it was given them: both listeners.
-  const [first] = placement(setSyslog(discovered(), false)).machines
+  const [first] = placement(applyLiveMonitor(setSyslog(discovered(), false))).machines
   expect(machineLoadText(first)).toBe('4 collectors + flow and syslog listeners')
 })
 
@@ -182,12 +183,12 @@ test.each([
   [false, true, '9,870 devices · 12 SNMP collectors + syslog · needs ~12 vCPU on 3 machines'],
   [false, false, '9,870 devices · 12 SNMP collectors · needs ~12 vCPU on 3 machines'],
 ])('the header follows step 2: flow %s, syslog %s', (flow, syslog, header) => {
-  expect(planHeader(setSyslog(setFlow(discovered(), flow), syslog))).toBe(header)
+  expect(planHeader(applyLiveMonitor(setSyslog(setFlow(discovered(), flow), syslog)))).toBe(header)
 })
 
 test('listeners off', () => {
   // With no listener on, the first machine runs 5 collectors, and its card names no listeners.
-  const off = setSyslog(setFlow(discovered(), false), false)
+  const off = applyLiveMonitor(setSyslog(setFlow(discovered(), false), false))
   expect(placement(off).machines.map((m) => machineLoadText(m))).toEqual([
     '5 collectors', '4 collectors', '3 collectors',
   ])

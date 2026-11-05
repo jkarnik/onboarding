@@ -134,7 +134,7 @@ test('opens the tab that the address names', () => {
 
 test('opens on Devices when the address names Flow and flow is off', () => {
   discovered()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices?tab=flow')
 
   expect(tabNames()).toEqual(['Devices'])
@@ -182,7 +182,7 @@ test('has no link back to setup once setup is over', () => {
 
 test('hides Flow when flow is off', () => {
   discovered()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices')
 
   // Devices is the one tab, and open. No Flow panel is in the page, hidden or not.
@@ -283,7 +283,7 @@ test('falls back to Devices when flow is turned off with Flow open', async () =>
   await user.click(tab('Flow'))
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
 
-  act(() => updateState((s) => setFlow(s, false)))
+  act(() => updateState((s) => applyLiveMonitor(setFlow(s, false))))
 
   // Flow goes and Devices opens in its place, so the row of tabs still has a stop for the Tab key.
   expect(tabNames()).toEqual(['Devices'])

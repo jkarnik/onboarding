@@ -6,7 +6,7 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
-import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
 import { connectAgentNow } from '../logic/install'
 import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
@@ -351,12 +351,12 @@ test('a blocked Start discovery starts nothing', async () => {
   expect(onContinue).not.toHaveBeenCalled()
 })
 
-test('during setup there is no Save changes or Discover it now', () => {
+test('before the first discovery there is no Save changes or Discover the new ranges', () => {
   renderStep()
 
   expect(startButton()).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
 })
 
 // Once monitoring has started, step 2 is opened from the setup summary's Edit link and the footer's
@@ -384,7 +384,7 @@ const newestVersion = () => getState().history.versions[getState().history.versi
 // The footer's main button is worded by what pressing it does: Continue when there is nothing to save.
 const continueButton = () => screen.getByRole('button', { name: 'Continue' })
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
-const discoverButton = () => screen.getByRole('button', { name: 'Discover it now' })
+const discoverButton = () => screen.getByRole('button', { name: 'Discover the new ranges' })
 const discardButton = () => screen.getByRole('button', { name: 'Discard changes' })
 const noDiscard = () => expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument()
 
@@ -419,12 +419,12 @@ test('after go live with nothing changed, the footer is Back and a Continue that
   renderLive(() => {}, onBack)
 
   // Nothing to save, so the main button is plain Continue and it is on. Start discovery, Save changes and
-  // Discover it now are not offered, and there is nothing to say beside it or to discard.
+  // Discover the new ranges are not offered, and there is nothing to say beside it or to discard.
   expect(continueButton()).toBeEnabled()
   expect(isOff(continueButton())).toBe(false)
   expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
   expect(continueButton()).not.toHaveAttribute('aria-describedby')
   noDiscard()
   // It is in the footer, after Back.
@@ -461,7 +461,7 @@ const SYSLOG_ON = (user: User) => user.click(answer(SYSLOG_QUESTION, 'Yes'))
 test.each([
   ['a range is added', ADD_RANGE],
   ['an individual IP is added', ADD_IP],
-])('after go live, %s and the button reads Discover it now', async (_change, change) => {
+])('after go live, %s and the button reads Discover the new ranges', async (_change, change) => {
   const user = userEvent.setup()
   renderLive()
 
@@ -483,7 +483,7 @@ test.each([
   await change(user)
 
   expect(saveButton()).toBeEnabled()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
@@ -495,7 +495,7 @@ test('after go live, an address a range covers already is saved and not discover
 
   // The list changed, but no address in it is new, so there is nothing to scan.
   expect(saveButton()).toBeEnabled()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
@@ -540,7 +540,7 @@ test('after go live, a step 2 that cannot be saved holds Continue back with the 
   expect(continueButton()).toHaveAccessibleDescription(NEED_TARGET)
 })
 
-test('Discover it now saves step 2, scans only what was added and opens the setup summary', async () => {
+test('Discover the new ranges saves step 2, scans only what was added and opens the setup summary', async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
   renderLive(onContinue)
@@ -614,16 +614,20 @@ test('after go live, a changed volume is saved without a scan, and putting it ba
   await user.clear(flowBox())
   await enter(user, flowBox(), '15,000')
   expect(saveButton()).toBeEnabled()
+  // The line beside it names the change, from the volume saved to the one typed.
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Expected flow: 12,000 → 15,000 records a second.`)
 
   await user.clear(flowBox())
   await enter(user, flowBox(), '12,000')
   expect(continueButton()).toBeEnabled()
 
+  // A number typed without its comma reads as the number it is.
   await user.clear(syslogBox())
-  await enter(user, syslogBox(), '4,000')
+  await enter(user, syslogBox(), '4000')
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Expected syslog: 3,000 → 4,000 messages a second.`)
   await user.click(saveButton())
 
-  expect(getState().discovery.snapshot).toMatchObject({ flowRate: '12,000', syslogRate: '4,000' })
+  expect(getState().discovery.snapshot).toMatchObject({ flowRate: '12,000', syslogRate: '4000' })
   expect(getState().discovery.extraScan).toBeNull()
   expect(getState().discovery.status).toBe('done')
   expect(where()).toBe(SUMMARY)
@@ -770,7 +774,7 @@ test('an off button is pressed with no effect, from the mouse or the keyboard', 
   expect(where()).toBe(STEP_2)
 })
 
-test('during setup there is no Discard changes and no line about what pressing does', async () => {
+test('before the first discovery there is no Discard changes and no line about what pressing does', async () => {
   const user = userEvent.setup()
   updateState(fillSampleMonitor)
   renderStep()
@@ -782,7 +786,7 @@ test('during setup there is no Discard changes and no line about what pressing d
 })
 
 // What pressing does: while the button is on, the words beside it are one quiet line saying so.
-const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Discover it now)$/ })
+const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Discover the new ranges)$/ })
 
 test.each([
   ['a range is added', ADD_RANGE, `Scans ${NEW_RANGE}.`],
@@ -818,6 +822,129 @@ test('the line follows the changes as they are made, and goes when the last is t
   expect(continueButton()).not.toHaveAttribute('aria-describedby')
 })
 
+test('after go live the labels are Discover the new ranges and Save changes, and saving opens the setup summary', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderLive(onContinue)
+
+  await ADD_RANGE(user)
+  expect(discoverButton()).toBeEnabled()
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeEnabled()
+
+  await user.click(saveButton())
+  expect(where()).toBe(SUMMARY)
+  expect(routerState()).toBe('{"focus":"monitor"}')
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+// Step 2 in setup once the first discovery is done, before go live. Its footer applies an edit and goes on to
+// step 3, which shows the scan of what was added, and it never starts that discovery again. It is mounted in
+// a router as the live step is, so a test can tell it stays off the setup summary.
+function renderDiscovered(onContinue: () => void = () => {}) {
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  return render(
+    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+      <StepMonitor onBack={() => {}} onContinue={onContinue} />
+      <Where />
+    </MemoryRouter>,
+  )
+}
+
+test("step 2's footer reads Discover the new ranges, then Continue", async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  // With nothing changed it is Continue, and Start discovery is not offered again.
+  expect(continueButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
+  noDiscard()
+
+  await ADD_RANGE(user)
+  expect(discoverButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+  // Nothing runs yet, so nothing is said about restarts, and the change can be dropped.
+  expect(screen.queryByText(/Applies at once/)).not.toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  // With what was added taken out again, the label is Continue.
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  expect(continueButton()).toBeEnabled()
+  noDiscard()
+
+  // A change that scans nothing new is applied by Continue too: before go live there is no Save changes.
+  await REMOVE_RANGE(user)
+  expect(continueButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+})
+
+test('before go live, Discover the new ranges applies the edit and opens step 3', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderDiscovered(onContinue)
+  await ADD_RANGE(user)
+  const before = getState()
+
+  await user.click(discoverButton())
+
+  // The first discovery stays done and only the added range is scanned. The page's Continue opens step 3.
+  expect(getState()).toEqual(applyLiveMonitor(before))
+  expect(getState().discovery).toMatchObject({ status: 'done', extraScan: { ranges: [NEW_RANGE], ticks: 0 } })
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(where()).toBe(STEP_2)
+})
+
+test('before go live, Continue applies a change that scans nothing new and opens step 3', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderDiscovered(onContinue)
+  await REMOVE_RANGE(user)
+  await SYSLOG_OFF(user)
+
+  await user.click(continueButton())
+
+  expect(getState().discovery).toMatchObject({ status: 'done', extraScan: null })
+  expect(getState().discovery.snapshot).toMatchObject({ targetsText: '10.10.0.0/16\n10.64.0.0/16', syslog: false })
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(where()).toBe(STEP_2)
+})
+
+test('before go live, Discard changes puts back the answers discovery ran on, and the focus lands on Continue', async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  const saved = getState()
+  await ADD_RANGE(user)
+  await FLOW_OFF(user)
+
+  await user.click(discardButton())
+
+  expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(getState()).toEqual(saved)
+  noDiscard()
+  expect(continueButton()).toHaveFocus()
+})
+
+test('while the first discovery runs the footer is still Start discovery, and a changed scan starts it again', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  for (let i = 0; i < 10; i++) updateState(advanceDiscovery)
+  renderStep(onContinue)
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+
+  await ADD_RANGE(user)
+  await user.click(startButton())
+
+  expect(getState().discovery).toMatchObject({ status: 'running', ticks: 0, extraScan: null })
+  expect(getState().discovery.snapshot?.targetsText).toBe(`${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
 // The exclusion rules are in step 2, in a card of their own under the one with Never scan. It is the card of
 // the Devices tab, and the rules are the same list step 4 shows and edits. Each line says that the rule
 // applies as devices are found until discovery is done, and then how many devices it excludes.
@@ -848,10 +975,7 @@ test('step 2 lists the exclusion rules', () => {
 })
 
 test('after discovery each rule says how many it excludes', () => {
-  updateState(fillSampleMonitor)
-  updateState(startDiscovery)
-  updateState(skipDiscovery)
-  renderStep()
+  renderDiscovered()
 
   expect(ruleLines()).toEqual([
     'Hostname contains printer · removes 38 devices',
@@ -880,6 +1004,27 @@ test('a rule added in step 2 is in the same list step 4 shows', async () => {
   // Taking it away here takes it out of that list too.
   await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Range 10.64.60.0/24' }))
   expect(getState().review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+})
+
+// A rule applies at once, in step 2 as in step 4. Once discovery is done, one added or taken away here is
+// counted there and then, and it leaves the footer nothing to apply or drop, before go live and after.
+test.each([
+  ['before go live', () => renderDiscovered()],
+  ['after go live', () => renderLive()],
+])('%s, a rule changed in step 2 is counted at once and the footer stays at Continue', async (_when, renderIt) => {
+  const user = userEvent.setup()
+  renderIt()
+  await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Add rule' }))
+
+  expect(ruleLines()[3]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
+  expect(continueButton()).toBeEnabled()
+  noDiscard()
+
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Hostname contains printer' }))
+  expect(ruleLines()).toHaveLength(3)
+  expect(continueButton()).toBeEnabled()
+  noDiscard()
 })
 
 // Step 2 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout and

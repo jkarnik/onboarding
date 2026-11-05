@@ -5,9 +5,11 @@ import {
 import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import {
-  EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, discoveryView, expectedVolumes, extraScanView,
-  foundDevices, liveMonitorAction, skipDiscovery, snapshotTicks, startDiscovery,
+  EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryView, expectedVolumes,
+  extraScanView, foundDevices, listenersInForce, liveMonitorAction, savedMonitor, skipDiscovery,
+  snapshotOfStep2, snapshotTicks, startDiscovery,
 } from './discovery'
+import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import { placement } from './machines'
@@ -19,6 +21,7 @@ import {
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { monitoredDevices } from './summary'
 import { idsOf, joined, liveOver, running, savedAs, settle } from './testStates'
 
 // Step 2 edited after monitoring has started (see "Live editing of step 2" in discovery.ts): what the
@@ -212,20 +215,124 @@ test('a credential that is not finished is not a change', () => {
   expect(applyLiveMonitor(blank)).toBe(blank)
 })
 
-test('before monitoring starts nothing is live, and startDiscovery works as it always did', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
-  const discovered = skipDiscovery(startDiscovery(ready))
-  expect(discovered.status).toBe('setup')
-  expect(foundDevices(discovered)).toHaveLength(10214)
-  const edited = withRange(discovered, '10.20.0.0/16')
+// The same rules hold in setup once the first discovery is done, before monitoring has started: step 2's
+// button applies the edit and never starts that discovery again, so steps 4 to 6 keep what it found.
 
+// The sample in setup with the agent installed and its first discovery done over these ranges.
+function discoveredOver(targetsText = SAMPLE_TARGETS_TEXT): NetworkAgentState {
+  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  return skipDiscovery(startDiscovery(setTargetsText(ready, targetsText)))
+}
+
+// 10.10.24.0/24 holds the first 255 devices of the inventory, and no device of 10.64.0.0/16.
+const NEW_BLOCK = '10.10.24.0/24'
+
+test('after discovery an added range is discovered on its own', () => {
+  const before = discoveredOver('10.64.0.0/16')
+  expect(before.status).toBe('setup')
+  const found = foundDevices(before).length
+  const edited = withRange(before, NEW_BLOCK)
+  expect(liveMonitorAction(edited)).toBe('discover')
+
+  const applied = applyLiveMonitor(edited)
+  // The first discovery stays done, over the new snapshot and with every tick it needs, and only the new
+  // range is scanned.
+  expect(applied.status).toBe('setup')
+  expect(applied.discovery).toMatchObject({
+    status: 'done',
+    snapshot: { targetsText: `10.64.0.0/16\n${NEW_BLOCK}` },
+    extraScan: { ranges: [NEW_BLOCK], ticks: 0 },
+  })
+  const { snapshot } = applied.discovery
+  expect(snapshot !== null && applied.discovery.ticks === snapshotTicks(snapshot)).toBe(true)
+  expect(liveMonitorAction(applied)).toBe('none')
+  // What was found stays found while the scan runs, and the new range's devices join on its last tick.
+  const almost = scanTicks(applied, EXTRA_SCAN_TICKS - 1)
+  expect(foundDevices(almost)).toHaveLength(found)
+  expect(extraScanView(almost)).toEqual({ ranges: [NEW_BLOCK], running: true, found: 0 })
+  const ended = advanceExtraScan(almost)
+  expect(extraScanView(ended)).toEqual({ ranges: [NEW_BLOCK], running: false, found: 255 })
+  expect(foundDevices(ended)).toHaveLength(found + 255)
+  expect(advanceExtraScan(ended)).toBe(ended)
+})
+
+test("a removed range's devices drop out once applied", () => {
+  const before = discoveredOver()
+  expect([foundDevices(before).length, monitoredDevices(before)]).toEqual([10214, 9870])
+  const edited = setTargetsText(before, '10.10.0.0/16\n10.200.0.0/16')
+  expect(liveMonitorAction(edited)).toBe('save')
+  // Until it is applied, nothing outside step 2 follows the edit.
+  expect(foundDevices(edited)).toHaveLength(10214)
+
+  const applied = applyLiveMonitor(edited)
+  // The 7,190 devices of 10.64.0.0/16 are no longer found (240 of them cameras a rule excludes), and
+  // nothing is scanned.
+  expect([foundDevices(applied).length, monitoredDevices(applied)]).toEqual([3024, 2920])
+  expect(foundDevices(applied).some(({ ip }) => ip.startsWith('10.64.'))).toBe(false)
+  expect(applied.discovery).toMatchObject({ status: 'done', extraScan: null })
+  expect(liveMonitorAction(applied)).toBe('none')
+})
+
+// The exclusion rules are not among the answers step 2 applies: a rule added or taken away applies at
+// once, in step 2 as in step 4, and leaves nothing for the button to do.
+test('a changed rule needs no apply: the count it excludes follows at once', () => {
+  const before = discoveredOver()
+  const ruled = addExclusionRule(before, 'range', '10.64.60.0/24')
+  expect(liveMonitorAction(ruled)).toBe('none')
+  expect(ruled.discovery).toBe(before.discovery)
+  const added = rulePreviews(ruled).find(({ rule }) => rule.value === '10.64.60.0/24')
+  expect(added?.removes).toBeGreaterThan(0)
+  expect(monitoredDevices(ruled)).toBe(9870 - (added?.removes ?? 0))
+  // Taking a sample rule away gives its 38 printers back at once too.
+  const unruled = removeExclusionRule(before, 'rule-1')
+  expect(liveMonitorAction(unruled)).toBe('none')
+  expect(monitoredDevices(unruled)).toBe(9870 + 38)
+})
+
+test('a volume or flow answer is a save, not a discovery', () => {
+  const before = discoveredOver()
+  const edits: Array<(s: NetworkAgentState) => NetworkAgentState> = [
+    (s) => setFlowRate(s, '15,000'),
+    (s) => setSyslogRate(s, '4,500'),
+    (s) => setFlow(s, false),
+    (s) => setSyslog(s, false),
+  ]
+  for (const edit of edits) {
+    const edited = edit(before)
+    expect(liveMonitorAction(edited)).toBe('save')
+    const applied = applyLiveMonitor(edited)
+    // Only the snapshot takes the answer: the discovery is as it was, and nothing is scanned.
+    expect(applied.discovery).toEqual({ ...before.discovery, snapshot: snapshotOfStep2(edited) })
+    expect(liveMonitorAction(applied)).toBe('none')
+  }
+  // Until it is applied the saved answers are in force, so the plan is sized as before.
+  const faster = setFlowRate(before, '15,000')
+  expect(expectedVolumes(faster)).toEqual({ flow: 12000, syslog: 3000 })
+  expect(expectedVolumes(applyLiveMonitor(faster))).toEqual({ flow: 15000, syslog: 3000 })
+  expect(listenersInForce(setSyslog(before, false))).toMatchObject({ syslog: true })
+  expect(listenersInForce(applyLiveMonitor(setSyslog(before, false)))).toMatchObject({ syslog: false })
+})
+
+test('before the first discovery is done, Start discovery still restarts it on a changed scan', () => {
+  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  let running = startDiscovery(ready)
+  for (let i = 0; i < 10; i++) running = advanceDiscovery(running)
+  expect(running.discovery).toMatchObject({ status: 'running', ticks: 10 })
+  const edited = withRange(running, '10.20.0.0/16')
+
+  // While it runs there is nothing to apply or drop, and step 2's own answers are the ones in force.
   expect(liveMonitorAction(edited)).toBe('none')
   expect(applyLiveMonitor(edited)).toBe(edited)
-  // Pressing Start discovery again begins a whole new discovery, and nothing is found until it runs.
+  expect(savedMonitor(edited)).toBeNull()
+  expect(listenersInForce(setSyslog(running, false))).toMatchObject({ syslog: false })
+  // Pressing Start discovery begins it again over the new ranges, and nothing is found until it runs.
   const again = startDiscovery(edited)
   expect(again.discovery).toMatchObject({ status: 'running', ticks: 0, extraScan: null })
   expect(again.discovery.snapshot?.targetsText).toBe(`${SAMPLE_TARGETS_TEXT}\n10.20.0.0/16`)
   expect(foundDevices(again)).toHaveLength(0)
+  // A change that scans nothing new keeps it where it was, with the new answer.
+  const flowOff = startDiscovery(setFlow(running, false))
+  expect(flowOff.discovery).toMatchObject({ status: 'running', ticks: 10, snapshot: { flow: false } })
 })
 
 // Step 2 has to pass what it passes before the first discovery (startDiscoveryProblem), so a change
@@ -415,6 +522,22 @@ test.each<[string, (s: NetworkAgentState) => NetworkAgentState]>([
   expect(reloaded(applied)).toEqual(applied)
 })
 
+// Before go live the scan is saved with the discovery as it is once live, so a reload half way through
+// finds it where it was, and the app's tick takes it on to its end.
+test('a scan of new ranges before go live carries on after a reload', () => {
+  const applied = applyLiveMonitor(withRange(discoveredOver('10.64.0.0/16'), NEW_BLOCK))
+  const midway = scanTicks(applied, 3)
+  const loaded = reloaded(midway)
+
+  expect(loaded.status).toBe('setup')
+  expect(loaded.discovery.extraScan).toEqual({ ranges: [NEW_BLOCK], ticks: 3 })
+  expect(loaded).toEqual(midway)
+  expect(advance(loaded).discovery.extraScan).toEqual({ ranges: [NEW_BLOCK], ticks: 4 })
+  let next = loaded
+  for (let i = 3; i < EXTRA_SCAN_TICKS; i++) next = advance(next)
+  expect(extraScanView(next)).toEqual({ ranges: [NEW_BLOCK], running: false, found: 255 })
+})
+
 test('a credential edited in place is a change to save, and so is putting it back', () => {
   const before = live()
   const edited = replaceCredential(before, { id: 'cred-1', version: 'v2c', community: 'a-new-community' })
@@ -544,6 +667,10 @@ test('the same number typed another way is no change, and nor is a volume left u
   const flowOff = applyLiveMonitor(setFlow(before, false))
   expect(liveMonitorAction(setFlowRate(flowOff, '20,000'))).toBe('none')
   expect(liveMonitorAction(setFlow(setFlowRate(flowOff, '20,000'), true))).toBe('save')
+  // Syslog saved as No is the same.
+  const syslogOff = applyLiveMonitor(setSyslog(before, false))
+  expect(liveMonitorAction(setSyslogRate(syslogOff, '4,500'))).toBe('none')
+  expect(liveMonitorAction(setSyslog(setSyslogRate(syslogOff, '4,500'), true))).toBe('save')
 })
 
 test('a snapshot made before the volumes were kept compares as unchanged in them', () => {

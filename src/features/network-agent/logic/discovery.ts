@@ -217,9 +217,9 @@ function credentialParts(c: SnmpCredential): string[] {
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, whether the extra flow listener is
 // on, and the two expected volumes as typed. It is what a discovery runs over (startDiscovery), and
-// what saving step 2 after go live takes as the one in force (applyLiveMonitor). Once live, the
-// difference between it and the snapshot in force is what step 2's button would save (liveSaveLine in
-// history.ts words it).
+// what saving step 2 after the first discovery takes as the one in force (applyLiveMonitor). From then
+// on, the difference between it and the snapshot in force is what step 2's button would save
+// (liveSaveLine in history.ts words it once live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
   const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
@@ -239,17 +239,17 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 // "Start discovery": takes a snapshot of step 2 and starts the clock. It does nothing while
 // startDiscoveryProblem has something to say, so the snapshot always has a range to scan and a
 // complete credential. Only the complete credentials go in the snapshot, by id and in list order,
-// the order they are tried in. Pressing it again is the customer coming back to the step. If step 2
-// is as it was (the same lines in another order, or with blank lines or spaces, are as it was), a
-// discovery that is under way or done is left alone. If only the flow or syslog answer changed, or the
-// extra flow listener, or an expected volume, or a credential was edited in place, the discovery goes on
-// as it was and the snapshot takes the new answers, because listeners scan nothing and the same
-// credentials are tried.
+// the order they are tried in. Step 2 offers it until the first discovery is done, so pressing it
+// again is the customer coming back to the step while it runs. If step 2 is as it was (the same lines
+// in another order, or with blank lines or spaces, are as it was), a discovery that is under way or
+// done is left alone. If only the flow or syslog answer changed, or the extra flow listener, or an
+// expected volume, or a credential was edited in place, the discovery goes on as it was and the
+// snapshot takes the new answers, because listeners scan nothing and the same credentials are tried.
 // If the ranges, the never-scan list or the credentials listed changed, a new discovery starts from
 // the new snapshot, and a setup that had moved past Discover goes back to it, so that what follows
 // reviews this discovery's results. The drafts are not touched: profiles already built stay built.
-// Once monitoring has started step 2 is saved with applyLiveMonitor, which never starts a new
-// discovery, so what was found stays found.
+// Once the first discovery is done, before go live as after, step 2's button saves it with
+// applyLiveMonitor instead, which never starts a new discovery, so what was found stays found.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
   if (startDiscoveryProblem(s) !== null) return s
   const snapshot = snapshotOfStep2(s)
@@ -290,12 +290,11 @@ function takeUnscanned(
 
 // What pressing Start discovery again would do for a step 2 that scans what the snapshot does, and
 // nothing else: the snapshot takes step 2's flow and syslog answers, extra flow listener, expected
-// volumes and credentials fingerprint (takeUnscanned). Start monitoring does it first (golive.ts). A
-// customer who turns a listener on or off, or changes a volume, has no reason to press a button called
-// Start discovery, and the setup's stepper reaches step 6 without it, so without this the collectors
-// would start on the answers the customer had taken back, with the new ones waiting to be saved. The
-// same state comes back with no snapshot, for a step 2 that can't start a discovery, and for one that
-// scans something else.
+// volumes and credentials fingerprint (takeUnscanned). Start monitoring does it first (golive.ts). The
+// setup's stepper reaches step 6 from a step 2 that was edited without a press of its button, so
+// without this the collectors would start on the answers the customer had changed since, with the new
+// ones waiting to be saved. The same state comes back with no snapshot, for a step 2 that can't start a
+// discovery, and for one that scans something else.
 export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
   const current = s.discovery.snapshot
   if (current === null || startDiscoveryProblem(s) !== null) return s
@@ -413,23 +412,56 @@ export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentStat
   return DRAFT_NAMES.get(model) ?? BUILDING_PROFILE
 }
 
-// The last RECENT_COUNT devices found, newest first.
+// The last newest-first list worked out for a scan of added ranges that has ended, and what it was
+// worked out from. The readers of one state ask for it again and again, and finding the devices of the
+// scan takes a pass over all of them, so one is kept, as heldBack keeps its scope.
+let newestOfScan: {
+  scope: Scope; found: number; ranges: string; devices: ReadonlyArray<Readonly<Device>>
+} | null = null
+
+// The last RECENT_COUNT devices found, newest first. Devices are found in inventory order, except that
+// a scan of added ranges finds the ones inside its ranges after all the others, on its last tick, so
+// once it has ended those are the newest, wherever the inventory lists them.
+function newestFound(
+  scope: Scope,
+  found: number,
+  extraScan: ExtraScan | null,
+): ReadonlyArray<Readonly<Device>> {
+  const newest: Array<Readonly<Device>> = []
+  const take = (keep: (device: Readonly<Device>) => boolean) => {
+    for (let i = found - 1; i >= 0 && newest.length < RECENT_COUNT; i--) {
+      if (keep(scope.devices[i])) newest.push(scope.devices[i])
+    }
+  }
+  if (extraScan === null || scanUnderway(extraScan) !== null) {
+    take(() => true)
+    return newest
+  }
+  const ranges = extraScan.ranges.join('\n')
+  const kept = newestOfScan
+  if (kept !== null && kept.scope === scope && kept.found === found && kept.ranges === ranges) {
+    return kept.devices
+  }
+  const inScan = insideLines(extraScan.ranges)
+  take(inScan)
+  take((device) => !inScan(device))
+  newestOfScan = { scope, found, ranges, devices: newest }
+  return newest
+}
+
+// The last RECENT_COUNT devices found, newest first (newestFound), as the list shows them.
 function recentDevices(
   scope: Scope,
   found: number,
   drafts: NetworkAgentState['drafts'],
+  extraScan: ExtraScan | null,
 ): FoundDevice[] {
-  const recent: FoundDevice[] = []
-  for (let i = found - 1; i >= Math.max(0, found - RECENT_COUNT); i--) {
-    const device = scope.devices[i]
-    recent.push({
-      hostname: device.hostname,
-      ip: device.ip,
-      vendorModel: `${device.vendor} ${device.model}`,
-      profileName: profileNameOf(device, drafts),
-    })
-  }
-  return recent
+  return newestFound(scope, found, extraScan).map((device) => ({
+    hostname: device.hostname,
+    ip: device.ip,
+    vendorModel: `${device.vendor} ${device.model}`,
+    profileName: profileNameOf(device, drafts),
+  }))
 }
 
 // The senders each listener has, and how many of them are matched to a device found by now. Only
@@ -512,10 +544,12 @@ function progressOf(s: NetworkAgentState): Progress | null {
   return { snapshot, scope, done, made, found }
 }
 
-// The devices found so far, in the order they were found. These are the first so many of the
-// inventory devices in scope, and then the devices of the scheduled discovery that the customer has
-// added, in the order of the data. The added ones are not in the inventory, so none is listed twice,
-// and they are there whatever the progress of the discovery, so one started again does not lose them.
+// The devices found so far. These are the first so many of the inventory devices in scope, in
+// inventory order, which is the order a discovery finds them in (a scan of added ranges finds its own
+// after the rest, which only the list of the newest shows), and then the devices of the scheduled
+// discovery that the customer has added, in the order of the data. The added ones are not in the
+// inventory, so none is listed twice, and they are there whatever the progress of the discovery, so
+// one started again does not lose them.
 // A device the scheduled discovery found and the customer has ignored, or not yet decided about, is
 // only in the review list and is not here. No device in the list is outside the snapshot's targets.
 // The devices inside the ranges of a scan of added ranges that is still under way are not here yet,
@@ -529,10 +563,11 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,
 // so the screen holds no logic. It reads the discovery slice, and the drafts slice for the names of
-// profiles and for when the banner can say they are built. Until monitoring has started, editing step 2
-// afterwards changes nothing here. Once it has, saving step 2 (applyLiveMonitor) takes a new snapshot,
-// and everything here follows it, and a scan of added ranges that is still under way is not counted
-// yet: the numbers are those of the devices found, the same as foundDevices lists.
+// profiles and for when the banner can say they are built. While the first discovery runs, editing
+// step 2 changes nothing here until Start discovery is pressed. Once it is done, saving step 2
+// (applyLiveMonitor) takes a new snapshot, and everything here follows it, and a scan of added ranges
+// that is still under way is not counted yet: the numbers are those of the devices found, the same as
+// foundDevices lists. Once that scan has ended, its devices are the newest in `recent`.
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
@@ -549,7 +584,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     snmpReachable: found,
     identified: found - unrecognized,
     unrecognized,
-    recent: recentDevices(scope, found, s.drafts),
+    recent: recentDevices(scope, found, s.drafts, s.discovery.extraScan),
     found,
     // A target that nothing answers in is called out once a quarter of the scan is done.
     separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
@@ -558,21 +593,23 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
   }
 }
 
-// Live editing of step 2: changing what to monitor once monitoring has started. The first discovery
-// can't be started again for this, because nothing is found while it runs, a plan with no devices has
-// no collectors, and every collector would stop. So the discovery stays done, and saving takes the new
-// step 2 as the snapshot in force, with the ticks that snapshot needs. What it no longer scans is no
-// longer found at once, and the plan re-sizes without it. What it newly scans, a range or address that
-// was added or an entry taken off the never-scan list, is scanned by itself for EXTRA_SCAN_TICKS
-// ticks, and its devices join those found when that ends. Everything found before stays found, so no
-// collector that polls the same devices stops.
+// Live editing of step 2: changing what to monitor once the first discovery is done, whether monitoring
+// has started or not (going back to step 2 after discovery). The first discovery can't be started again
+// for this, because nothing is found while it runs: steps 4 to 6 would lose what they review, and once
+// live a plan with no devices has no collectors, so every collector would stop. So the discovery stays
+// done, and saving takes the new step 2 as the snapshot in force, with the ticks that snapshot needs.
+// What it no longer scans is no longer found at once, and the plan re-sizes without it. What it newly
+// scans, a range or address that was added or an entry taken off the never-scan list, is scanned by
+// itself for EXTRA_SCAN_TICKS ticks, and its devices join those found when that ends. Everything found
+// before stays found, so no collector that polls the same devices stops. Before the first discovery is
+// done, step 2 is still taken by Start discovery (startDiscovery).
 
 // How long the scan of added ranges takes: 6 ticks of 500 ms, which is 3 s, about as long as a
 // collector takes to start.
 export const EXTRA_SCAN_TICKS = 6
 
 // What saving step 2 would do now. `none`: nothing, because step 2 says what is in force already, or
-// step 2 can't be saved (startDiscoveryProblem has something to say), or monitoring has not started.
+// step 2 can't be saved (startDiscoveryProblem has something to say), or the first discovery is not done.
 // `save`: the changes apply at once. `discover`: they add something to scan, which is scanned.
 export type LiveMonitorAction = 'none' | 'save' | 'discover'
 
@@ -703,11 +740,12 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
 // What saving step 2 would do now (see LiveMonitorAction): step 2 as it is, compared with the snapshot
 // in force. If it scans something the snapshot did not (addedRanges) that is `discover`, and any other
 // difference is `save`. A different order or a blank line is no difference, and a credential that is
-// not finished is not tried, so it isn't one either. Before monitoring has started, with no snapshot,
-// or with a step 2 that can't start a discovery, there is nothing to do.
+// not finished is not tried, so it isn't one either. Before the first discovery is done, with no
+// snapshot, or with a step 2 that can't start a discovery, there is nothing to do. The exclusion rules
+// are not step 2's answers: they apply at once wherever they are edited, so they are never a change here.
 export function liveMonitorAction(s: NetworkAgentState): LiveMonitorAction {
   const current = s.discovery.snapshot
-  if (s.status !== 'live' || current === null || startDiscoveryProblem(s) !== null) return 'none'
+  if (s.discovery.status !== 'done' || current === null || startDiscoveryProblem(s) !== null) return 'none'
   const next = snapshotOfStep2(s)
   if (addedRanges(current, next).length > 0) return 'discover'
   return sameAnswers(current, next) ? 'none' : 'save'
@@ -743,13 +781,13 @@ function scanAfterSave(
   return under === null || kept.length === 0 ? null : { ranges: kept, ticks: under.ticks }
 }
 
-// Saves step 2 once monitoring has started, which is what its button does then. The discovery stays
-// done and takes step 2 as its snapshot, with the ticks that snapshot needs, so a reload gives the same
-// state back. The devices outside the new ranges and the new never-scan list are no longer found at
-// once, and the plan re-sizes. When something is newly scanned, its scan starts at no ticks and its
-// devices are not found until it ends (scanAfterSave tells what becomes of a scan already under way).
-// With nothing to save, before monitoring has started, or with a step 2 that can't be saved, the same
-// state comes back.
+// Saves step 2 once the first discovery is done, which is what its button does then, before go live as
+// after. The discovery stays done and takes step 2 as its snapshot, with the ticks that snapshot needs,
+// so a reload gives the same state back. The devices outside the new ranges and the new never-scan list
+// are no longer found at once, and the plan re-sizes. When something is newly scanned, its scan starts
+// at no ticks and its devices are not found until it ends (scanAfterSave tells what becomes of a scan
+// already under way). With nothing to save, before the first discovery is done, or with a step 2 that
+// can't be saved, the same state comes back.
 export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
   const action = liveMonitorAction(s)
   const current = s.discovery.snapshot
@@ -757,8 +795,7 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
   const snapshot = snapshotOfStep2(s)
   const added = action === 'discover' ? addedRanges(current, snapshot) : []
   const extraScan = scanAfterSave(s.discovery.extraScan, snapshot, added)
-  const ticks = s.discovery.status === 'done' ? snapshotTicks(snapshot) : s.discovery.ticks
-  return { ...s, discovery: { ...s.discovery, snapshot, ticks, extraScan } }
+  return { ...s, discovery: { ...s.discovery, snapshot, ticks: snapshotTicks(snapshot), extraScan } }
 }
 
 // Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
@@ -767,10 +804,11 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 // a credential as an id and a fingerprint, so a credential added since is not among them, but one
 // edited in place stays as edited and one removed is not brought back. The id counter is not moved
 // back, and a snapshot made before the extra flow listener or the volumes were kept leaves those
-// answers as step 2 has them. Null before monitoring has started or with no snapshot.
+// answers as step 2 has them. Null before the first discovery is done, when step 2's own answers are
+// the ones in force, or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
-  if (s.status !== 'live' || saved === null) return null
+  if (s.discovery.status !== 'done' || saved === null) return null
   const { credentials, extraFlowListener, flowRate, syslogRate } = s.monitor
   return {
     ...s.monitor,
@@ -785,11 +823,12 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   }
 }
 
-// The listener answers in force: the ones the listeners run on. Once live that is the saved ones (the
-// snapshot's, by savedMonitor), because a toggle of step 2 that is not saved yet starts and stops
-// nothing; before go live, and with no snapshot, it is step 2's own. Outside step 2 everything reads
-// the answers from here and never from `s.monitor`, so the plan, the machines' loads, the fleet's
-// rows, the Integrations row, the listener note and the Flow tab all agree with what is running.
+// The listener answers in force: the ones the listeners run on, or will start on. Once the first
+// discovery is done that is the saved ones (the snapshot's, by savedMonitor), before go live too,
+// because a toggle of step 2 that is not saved yet starts and stops nothing and sizes nothing; before
+// that, and with no snapshot, it is step 2's own. Outside step 2 everything reads the answers from here
+// and never from `s.monitor`, so the plan, the machines' loads, the fleet's rows, the Integrations row,
+// the listener note and the Flow tab all agree with what is running, or with what will start.
 // Step 2's own screens read the draft. The ranges, the never-scan list and the credentials need no
 // such helper: nothing outside step 2 reads them before they are saved, except liveMonitorAction,
 // which compares them with the snapshot on purpose (it is the summary's note that step 2 has changes
@@ -808,9 +847,10 @@ export interface ExpectedVolumes {
 
 // The expected volumes in force, which is what sizing reads. A kind answered No has none, and so does
 // a Yes whose volume is not a number (parseVolume), which can't have started a discovery. Like the
-// listeners, they are the saved ones once live (savedMonitor), so an edit of step 2 that is not saved
-// yet moves nothing, and step 2's own before go live. It lives here beside listenersInForce because
-// savedMonitor does, and discovery.ts already depends on monitor.ts and not the other way round.
+// listeners, they are the saved ones once the first discovery is done (savedMonitor), so an edit of
+// step 2 that is not saved yet moves nothing, and step 2's own before that. It lives here beside
+// listenersInForce because savedMonitor does, and discovery.ts already depends on monitor.ts and not
+// the other way round.
 export function expectedVolumes(s: NetworkAgentState): ExpectedVolumes {
   const { flow, syslog, flowRate, syslogRate } = savedMonitor(s) ?? s.monitor
   return {
@@ -819,8 +859,9 @@ export function expectedVolumes(s: NetworkAgentState): ExpectedVolumes {
   }
 }
 
-// Drops an edit of step 2 once monitoring has started: step 2 goes back to savedMonitor, and the discovery,
-// its scan and the rest of the state stay as they are. With nothing to drop the same state comes back:
+// Drops an edit of step 2 once the first discovery is done: step 2 goes back to savedMonitor, and the
+// discovery, its scan and the rest of the state stay as they are. Before that Start discovery takes
+// step 2 as it is, so there is nothing to drop. With nothing to drop the same state comes back:
 // step 2 reads as the snapshot does (a blank line or an unfinished credential is no difference), or all
 // that differs is a credential that can't be put back. Unlike saving, it doesn't ask that step 2 can be
 // saved, so a step 2 that was emptied, or that has a line that can't be read (which the snapshot never

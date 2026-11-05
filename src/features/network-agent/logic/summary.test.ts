@@ -3,7 +3,9 @@ import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
 import { setMonitorMode } from './devices'
-import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import {
+  advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
 import { addExclusionRule } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -112,7 +114,8 @@ test('several machines are counted, and Delete says so, as the spec does', () =>
 })
 
 test('listeners off', () => {
-  const summaryOf = (s: NetworkAgentState) => agentIntegration(s)?.summary
+  // Each change to step 2 is applied, as its button applies it once discovery is done.
+  const summaryOf = (s: NetworkAgentState) => agentIntegration(applyLiveMonitor(s))?.summary
 
   expect(summaryOf(setFlow(discovered(), false))).toBe('9,870 devices · 1 machine · syslog')
   expect(summaryOf(setSyslog(discovered(), false))).toBe('9,870 devices · 1 machine · flow')

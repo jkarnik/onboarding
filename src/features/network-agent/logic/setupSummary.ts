@@ -110,8 +110,9 @@ function listenersLine(answers: Answers): string {
 
 // What the scan of added ranges says, which goes after the answers: that it is under way while it
 // runs, then what it found. The devices in its ranges are not found, and not in the numbers of the
-// devices line, until it ends. Null when no scan was made.
-function scanLine(s: NetworkAgentState): string | null {
+// devices line, until it ends. Null when no scan was made. Step 3 says the same under its banner, where
+// pressing Discover the new ranges leads before go live.
+export function scanLine(s: NetworkAgentState): string | null {
   const scan = extraScanView(s)
   if (scan === null) return null
   const ranges = scan.ranges.join(', ')
@@ -130,8 +131,9 @@ function monitorLines(s: NetworkAgentState): string[] {
 
 // The notes of What to monitor, which go after the answers: the scan of added ranges if there is one,
 // and last a note while step 2 holds a change that saving would apply (liveMonitorAction has something
-// to do, which it has only once live), so that the lines are not taken for what step 2 shows. They
-// change under the open page, so the page keeps them in a live region (SummarySection).
+// to do, which it has only once the first discovery is done), so that the lines are not taken for what
+// step 2 shows. They change under the open page, so the page keeps them in a live region
+// (SummarySection).
 function monitorNotes(s: NetworkAgentState): string[] {
   const notes: string[] = []
   const scan = scanLine(s)

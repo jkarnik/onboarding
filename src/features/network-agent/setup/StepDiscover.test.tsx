@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import type { DraftModelId } from '../data/profiles'
-import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
+import {
+  EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, skipDiscovery, startDiscovery,
+} from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
@@ -296,34 +298,40 @@ test('puts the banner and the notes above the panels, and senders above new devi
   expect(follows(senders, newTypes)).toBe(true)
 })
 
-test('after finishing and going on, a changed scan brings step 3 back to a running discovery', async () => {
+// Going back to step 2 after the first discovery is done: an added range is discovered on its own, and
+// step 3 shows that scan in its status region, as the setup summary does once live. The first discovery
+// is not run again, so step 4 stays open.
+test('after finishing and going on, an added range is scanned on its own and step 3 shows the scan', async () => {
   const user = userEvent.setup()
-  discovering(10)
+  discovering(10, '10.64.0.0/16')
   renderStep()
   act(() => updateState(skipDiscovery))
+  const region = screen.getByRole('status')
+  expect(region).toHaveTextContent('Discovery finished: 7,190 devices')
 
   // Continue opens step 4 and saves it as the place to resume.
   await user.click(screen.getByRole('button', { name: CONTINUE }))
-  expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
   expect(getState().currentStep).toBe('exclude')
 
-  // Step 2 opens from the progress steps. Other ranges make it a new scan, and Start discovery
-  // starts it.
+  // Step 2 opens from the progress steps. A range added to it is discovered by the footer's button.
   await user.click(stepItem('What to monitor'))
   expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
-  act(() => updateState((s) => setTargetsText(s, '10.64.0.0/16')))
-  await user.click(screen.getByRole('button', { name: 'Start discovery' }))
+  act(() => updateState((s) => setTargetsText(s, '10.64.0.0/16\n10.10.24.0/24')))
+  await user.click(screen.getByRole('button', { name: 'Discover the new ranges' }))
 
-  // Setup is back on step 3, running the new scan from its first tick.
+  // Step 3 opens on the first discovery, still done, with the new range's scan under its banner.
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
-  expect(getState()).toMatchObject({ currentStep: 'discover', discovery: { status: 'running', ticks: 0 } })
-  expect(screen.getByRole('status')).toHaveTextContent(RUNNING_NOTE)
-  expect(screen.queryByText(/Discovery finished/)).not.toBeInTheDocument()
-  expect(bar()).toHaveAttribute('aria-valuenow', '0')
-  expect(continueButton()).not.toBeInTheDocument()
+  expect(getState()).toMatchObject({ currentStep: 'exclude', discovery: { status: 'done' } })
+  const status = screen.getByRole('status')
+  expect(status).toHaveTextContent('Discovery finished: 7,190 devices')
+  expect(within(status).getByText('Discovering new devices in 10.10.24.0/24…')).toBeInTheDocument()
+  expect(continueButton()).toBeInTheDocument()
 
-  // Step 4 is shut again until this scan finishes.
-  await user.click(stepItem('Exclude devices'))
-  expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
-  expect(getState().currentStep).toBe('discover')
+  // When it ends, its devices are counted, and the same region says what it found.
+  act(() => {
+    for (let i = 0; i < EXTRA_SCAN_TICKS; i++) updateState(advanceExtraScan)
+  })
+  expect(screen.getAllByRole('status')).toEqual([status])
+  expect(status).toHaveTextContent('Discovery finished: 7,445 devices')
+  expect(within(status).getByText('Found 255 new devices in 10.10.24.0/24.')).toBeInTheDocument()
 })

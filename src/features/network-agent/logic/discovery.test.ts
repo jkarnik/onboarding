@@ -8,8 +8,8 @@ import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
-  advanceDiscovery, discoveryTicksFor, discoveryView, foundDevices, skipDiscovery, snapshotDevices,
-  standardNameOf, startDiscovery,
+  EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
+  discoveryView, foundDevices, skipDiscovery, snapshotDevices, standardNameOf, startDiscovery,
 } from './discovery'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied } from './install'
@@ -398,6 +398,25 @@ test('the sample at the end: 10,214 devices found, 10,096 identified and 118 unr
 
 test('skipping to the end gives the same view as waiting for it', () => {
   expect(discoveryView(skipDiscovery(tick(started(), 5)))).toEqual(discoveryView(tick(started(), 60)))
+})
+
+// A scan of new ranges finds its devices after all the others, so once it has ended they are the newest,
+// though 10.10.24.0/24 holds the first devices of the inventory.
+test('after a scan of new ranges, the devices it found are listed as the newest', () => {
+  const first = skipDiscovery(startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/16')))
+  const added = applyLiveMonitor(setTargetsText(first, '10.64.0.0/16\n10.10.24.0/24'))
+  const lastOf = (s: NetworkAgentState) => discoveryView(s).recent.map(({ ip }) => ip)
+
+  // While it runs the newest are still the last devices of 10.64.0.0/16 in inventory order.
+  expect(lastOf(added)).toEqual(lastOf(first))
+  let ended = added
+  for (let i = 0; i < EXTRA_SCAN_TICKS; i++) ended = advanceExtraScan(ended)
+
+  // Once it ends they are its last eight, newest first, as its own devices are found in order.
+  const block = buildInventory().filter(({ ip }) => ip.startsWith('10.10.24.'))
+  expect(block).toHaveLength(255)
+  expect(lastOf(ended)).toEqual(block.slice(-8).reverse().map(({ ip }) => ip))
+  expect(discoveryView(ended).found).toBe(discoveryView(first).found + 255)
 })
 
 test('the sample at the start has scanned and found nothing yet', () => {

@@ -4,6 +4,7 @@ import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { discoveryView } from '../logic/discovery'
 import { SETUP_STEPS, setupPath, stepIndex } from '../logic/setup'
+import { scanLine } from '../logic/setupSummary'
 import type { SetupStepKey } from '../types'
 import { DiscoveryProgress } from './DiscoveryProgress'
 import { NewDeviceTypesPanel } from './NewDeviceTypesPanel'
@@ -48,6 +49,9 @@ const SUMMARY: CSSProperties = { margin: 0 }
 
 const RUNNING: CSSProperties = { margin: 0, color: 'var(--muted)' }
 
+// The line about a scan of added ranges, under the summary, in the note's quiet words.
+const SCAN: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)' }
+
 // The notes about ranges that look like separate networks, one under the other.
 const NOTES: CSSProperties = { margin: '0 0 20px', display: 'grid', gap: 12 }
 
@@ -64,15 +68,21 @@ const SIDE: CSSProperties = { display: 'grid', gap: 20 }
 // one that arrives already filled. It holds the note while the scan runs, and the same element then
 // takes the mark and the view's summary, which is what gets announced. The mark is only decoration,
 // because the summary already says the discovery finished. Once done, the way on to step 4 sits
-// beside the region, not in it, so that it is not read out with the summary.
-function DiscoveryStatus({ done, summary, onContinue }: {
-  done: boolean; summary: string; onContinue: () => void
+// beside the region, not in it, so that it is not read out with the summary. A range added in step 2
+// after that is scanned on its own (see "Live editing of step 2" in discovery.ts), and what that scan
+// says, in the setup summary's words (scanLine), goes under the summary in the same region, so that
+// its end is announced too.
+function DiscoveryStatus({ done, summary, scan, onContinue }: {
+  done: boolean; summary: string; scan: string | null; onContinue: () => void
 }) {
   return (
     <div style={done ? BANNER : ROW}>
       <div role="status" style={REGION}>
         {done && <span aria-hidden="true" style={CHECK}>✓</span>}
-        <p style={done ? SUMMARY : RUNNING}>{done ? summary : RUNNING_NOTE}</p>
+        <div>
+          <p style={done ? SUMMARY : RUNNING}>{done ? summary : RUNNING_NOTE}</p>
+          {scan !== null && <p style={SCAN}>{scan}</p>}
+        </div>
       </div>
       {done && <Button onClick={onContinue}>{CONTINUE}</Button>}
     </div>
@@ -92,7 +102,8 @@ function NotStarted() {
 
 // Step 3: finding the devices in the ranges chosen in step 2 and matching each to a profile. It lays
 // out the pieces and decides which of them to show, and works nothing out itself: the banner line and
-// the ranges to call out come from discoveryView, and each panel reads its own numbers. The app's
+// the ranges to call out come from discoveryView, the line about a scan of added ranges from the setup
+// summary's scanLine, and each panel reads its own numbers. The app's
 // clock (NetworkAgentRuntime) ticks discovery, so the screen is a view of the saved ticks: leaving it
 // stops nothing, and coming back finds it where it got to. Step 4 is reached through the banner once
 // the discovery is done, and through the footer's Continue, which waits for the same thing and says
@@ -112,7 +123,12 @@ export function StepDiscover({ onBack, onContinue }: StepProps) {
         <NotStarted />
       ) : (
         <>
-          <DiscoveryStatus done={status === 'done'} summary={summary} onContinue={onContinue} />
+          <DiscoveryStatus
+            done={status === 'done'}
+            summary={summary}
+            scan={scanLine(state)}
+            onContinue={onContinue}
+          />
           {separateNetworks.length > 0 && (
             <div style={NOTES}>
               {separateNetworks.map((network) => (
