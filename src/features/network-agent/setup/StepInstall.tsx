@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
@@ -8,6 +9,7 @@ import {
   isAgentConnected, machineSummary, markCopied, preflightDone, setInstallAccount, setInstallRegion,
 } from '../logic/install'
 import { renameSetup, setupNameProblem } from '../logic/setups'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
 import { InstallCommand } from './InstallCommand'
 import { PreflightList } from './PreflightList'
@@ -61,7 +63,10 @@ function MachineCard({ machine }: { machine: Machine }) {
 // one at once). Once the agent connects, the preflight checks run under its machine card, and Continue
 // unlocks when they have all run. Until then it says what it is waiting for, first a name that will
 // not do, then the connection and then the checks. The name, the account and the region are saved as
-// they are chosen.
+// they are chosen. The step has two notes, one on the Copy button and one on the connection panel. The
+// panel is one box, from the waiting line through the machine card to the checks, so its note stays on it
+// as the waiting line gives way to the card. Before there is a panel the box is not rendered, and its
+// note is not on the page.
 export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const agentAccount = useNetworkAgentAccount()
@@ -113,23 +118,27 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
         options={toOptions(REGIONS)}
       />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
-      <InstallCommand onCopy={() => updateState(markCopied)} />
+      <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />
       <p style={NOTE}>
         {`Registration token expires in ${TOKEN_EXPIRY}. Use the same command for every machine you add.`}
       </p>
       <p style={{ ...NOTE, margin: '4px 0 0' }}>
         That's the only command. Everything after it happens here, with no config files.
       </p>
-      {showPanel && (connected ? (
-        <MachineCard machine={state.machines[0]} />
-      ) : (
-        <p role="status" style={{ ...NOTE, margin: '20px 0 0' }}>Waiting for the agent to connect…</p>
-      ))}
-      <PreflightList />
-      {checksDone && (
-        <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
-          {hasWarning ? ONE_WARNING : ALL_PASSED}
-        </p>
+      {showPanel && (
+        <Noted note={SETUP_NOTES.installConnect}>
+          {connected ? (
+            <MachineCard machine={state.machines[0]} />
+          ) : (
+            <p role="status" style={{ ...NOTE, margin: '20px 0 0' }}>Waiting for the agent to connect…</p>
+          )}
+          <PreflightList />
+          {checksDone && (
+            <p style={{ margin: '12px 0 0', color: hasWarning ? 'var(--amber)' : 'var(--green)' }}>
+              {hasWarning ? ONE_WARNING : ALL_PASSED}
+            </p>
+          )}
+        </Noted>
       )}
       <StepFooter onBack={onBack} onContinue={onContinue} reason={reason} />
     </section>
