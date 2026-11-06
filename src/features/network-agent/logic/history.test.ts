@@ -370,8 +370,10 @@ test('a rule is named for what it removed from the first discovery, so added dev
   // yet the rule is still named for the first discovery.
   expect(foundDevices(added).filter(({ ip }) => ip.startsWith('10.10.40.'))).toHaveLength(2)
   expect(rulePreviews(added).map(({ removes }) => removes)).toEqual([38, 242, 64, 2])
+  // The 12 ignored devices are excluded by hand, which is a version of its own after the rules.
   expect(afterDiscovery(added)).toEqual([
-    'Excluded devices by range 10.10.40.0/24', 'Started monitoring', 'Added 2 devices',
+    'Excluded devices by range 10.10.40.0/24', 'Excluded 12 devices by hand', 'Started monitoring',
+    'Added 2 devices',
   ])
 })
 
@@ -500,7 +502,8 @@ test('the devices a scheduled discovery adds are one version, and the discovery 
   expect(afterStart(ignoredExcept(found, DC_IDS))).toEqual(['Added 9 devices'])
   expect(afterStart(ignoredExcept(found, [DC_IDS[0]]))).toEqual(['Added 1 device'])
   expect(afterStart(addScheduled(found, DC_IDS))).toEqual([])
-  // Ignoring a device saves no version, and only the devices added are counted.
+  // Ignoring a device is no addition, and only the devices added are counted. It excludes the device,
+  // a version of its own (historyByHand.test.ts) that this worked-out history puts with the rules.
   expect(afterStart(ignoreScheduled(found, DC_IDS))).toEqual([])
   expect(afterStart(addScheduled(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual([])
   expect(afterStart(ignoredExcept(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual(['Added 3 devices'])
@@ -836,15 +839,18 @@ test('the scheduled discovery is one version, saved when its last device is deci
   expect(recorded(now, (s) => addScheduled(s, ALL_DEVICES))).toBe(now)
 })
 
-test('the scheduled discovery counts the devices added, and saves nothing if none was', () => {
+test('the scheduled discovery counts the devices added, and saves no addition if none was', () => {
   const found = recorded(discovered(), startMonitoring, triggerScheduledDiscovery)
   const [first, ...rest] = ALL_DEVICES
   const mostly = recorded(found, (s) => ignoreScheduled(s, [first]), (s) => addScheduled(s, rest))
   const none = recorded(found, (s) => ignoreScheduled(s, ALL_DEVICES))
 
-  expect(afterStart(mostly)).toEqual(['Added 13 devices'])
-  expect(afterStart(none)).toEqual([])
+  // Ignoring excludes the devices by hand, a version for each press, and the addition counts only
+  // the devices added.
+  expect(afterStart(mostly)).toEqual(['Excluded 1 device by hand', 'Added 13 devices'])
+  expect(afterStart(none)).toEqual(['Excluded 14 devices by hand'])
   expect(mostly.history.versions.filter(({ step }) => step === 'addedLater')).toHaveLength(1)
+  expect(none.history.versions.filter(({ step }) => step === 'addedLater')).toHaveLength(0)
 })
 
 // A version made after one that says today says today too, so the dated versions stay together at the

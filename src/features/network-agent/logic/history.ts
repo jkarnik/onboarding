@@ -5,8 +5,8 @@ import type {
   DiscoverySnapshot, ExclusionRule, Machine, NetworkAgentState, SavedVersion,
 } from '../types'
 import {
-  discoveryView, isMerged, liveMonitorAction, scannedBySave, snapshotDevices, snapshotOfStep2,
-  standardNameOf,
+  discoveryView, foundDevices, isMerged, liveMonitorAction, scannedBySave, snapshotDevices,
+  snapshotOfStep2, standardNameOf,
 } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
@@ -38,6 +38,11 @@ import { UPGRADE_VERSION } from './upgrade'
 // join in one queue are one version, saved when the queue ends, so a tick of the queue saves nothing by
 // itself, and which machines a version has told of is what the log says. The log is how a later change
 // tells the machines that are new from the ones already in a version.
+//
+// What the customer decides about single devices (`byHand`) is the one step whose versions no state
+// holds. A version counts the devices that one press excluded or included, and a state holds only their
+// ids, so once live the step gives its versions from the state before a change and the one after it
+// (`between`). Its items are what a draft shows, and what go live saves with the other versions.
 //
 // Step 2 is frozen once live, and a change made to it then is the step `liveEdits`. Its items are not
 // facts of their own but a difference: what step 2 is saved with now against what monitoring started
@@ -72,7 +77,10 @@ interface Item {
 // versions of its own (phase 10b). `revised` is asked about an item that both states have: it gives
 // the text of a version to append when what the item stands for was changed between them, compared by
 // value, and null when it was not. A step without it appends nothing for an item the log has already,
-// and the item keeps the text it was saved with.
+// and the item keeps the text it was saved with. A step with `between` is not compared by its items at
+// all once live: it gives the versions that a change made, from the state before it and the one after
+// (a step whose versions count what a single press did, which no state holds). Its items are what a
+// draft shows, and what go live saves.
 interface Step {
   name: string
   items: (s: NetworkAgentState) => Item[]
@@ -80,6 +88,7 @@ interface Step {
   frozen?: boolean
   today?: boolean
   revised?: (prev: NetworkAgentState, next: NetworkAgentState, item: Item) => string | null
+  between?: (prev: NetworkAgentState, next: NetworkAgentState) => Item[]
 }
 
 // What a kind of device is called in a sentence, in the plural. A rule that removes devices of one
@@ -266,6 +275,67 @@ function mergedPullRequests(s: NetworkAgentState): Item[] {
   }))
 }
 
+// What the customer decided about single devices in step 4, as the history tells it: "Excluded 2
+// devices by hand" for the devices they excluded (Exclude N selected, and Ignore on a new device, which
+// excludes it), and "Monitored NY-NYC-HQ01-RTR1 again" for a device they included, one they had excluded
+// or one a rule excludes (an exception to that rule). The step comes after the rules, as step 4 does,
+// but its versions are not items that a state holds. A state holds the ids of the devices
+// (`review.excluded`, `review.included`), and a version counts the devices that one press changed, so
+// once live they come from the two states a change goes between (`byHandBetween`). The items (`byHand`)
+// are what a draft shows and go live saves: each list as it is then, in all.
+
+// One device by its hostname, as step 4's table names it, and several by how many they are. An id that
+// is no device found, which a save keeps for a later discovery, is named by the id.
+function devicesNamed(s: NetworkAgentState, ids: readonly string[]): string {
+  if (ids.length !== 1) return countOf(ids.length, 'device')
+  const device = foundDevices(s).find(({ id }) => id === ids[0])
+  return device === undefined ? ids[0] : device.hostname
+}
+
+// The two versions of the step, in this order, each left out when it has no devices: how many devices
+// were excluded by hand (key `excluded`), and which were monitored again (key `again`), as the state
+// `s` names them.
+function byHandVersions(s: NetworkAgentState, excluded: number, monitored: readonly string[]): Item[] {
+  const versions: Item[] = []
+  if (excluded > 0) {
+    versions.push({ key: 'excluded', what: `Excluded ${countOf(excluded, 'device')} by hand` })
+  }
+  if (monitored.length > 0) {
+    versions.push({ key: 'again', what: `Monitored ${devicesNamed(s, monitored)} again` })
+  }
+  return versions
+}
+
+// What a draft shows: both lists as they are, each counting all the devices it holds. A device that a
+// rule excludes counts as excluded by hand when the customer excluded it too, since it stays out if its
+// rule goes.
+function byHand(s: NetworkAgentState): Item[] {
+  const { excluded: byYou, included: exceptions } = s.review
+  return byHandVersions(s, byYou.length, exceptions)
+}
+
+// The ids of `after` that `before` does not have.
+function idsAdded(before: readonly string[], after: readonly string[]): string[] {
+  const had = new Set(before)
+  return after.filter((id) => !had.has(id))
+}
+
+// The versions one change made, counting only the devices it changed. The devices that came onto the
+// list of the customer's exclusions are excluded by hand. The ones that left it, or came onto the list
+// of exceptions, are monitored again; a device that does both (one a rule excludes too, which Include
+// takes off the customer's list and makes an exception) is one device, so it is one version. Excluding
+// an exception takes it off the exceptions and puts it on the other list: it is excluded, not
+// monitored again.
+function byHandBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  const [was, now] = [prev.review, next.review]
+  // Most ticks leave both lists as they are, the very arrays, and there is nothing to compare.
+  if (was.excluded === now.excluded && was.included === now.included) return []
+  const monitored = new Set([
+    ...idsAdded(now.excluded, was.excluded), ...idsAdded(was.included, now.included),
+  ])
+  return byHandVersions(next, idsAdded(was.excluded, now.excluded).length, [...monitored])
+}
+
 // "Started monitoring": the press of Start monitoring. It has no count. The state does not keep how
 // many devices started then, and how many can start today would mislead, since every machine that
 // has joined since starts more.
@@ -316,9 +386,10 @@ function joined(s: NetworkAgentState): Item[] {
 }
 
 // "Added 14 devices": the devices of a scheduled discovery that the customer added. Ignoring a
-// device saves nothing, and all the devices added are one version, so a version is not made for
-// each press of Add. It is made once every device the scheduled discovery found has a decision and at
-// least one was added, so the event is one version however the customer went through the devices.
+// device does not count here (it excludes the device, which is a version of its own: `byHand`), and
+// all the devices added are one version, so a version is not made for each press of Add. It is made
+// once every device the scheduled discovery found has a decision and at least one was added, so the
+// event is one version however the customer went through the devices.
 //
 // The count is of the decisions over all the event's devices, whatever step 2 reaches now. Saving step 2
 // after go live moves what it reaches, and the devices of a range that is taken out are out of the
@@ -493,12 +564,14 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 // the two states (the version counts the devices that differ, not all that have a choice), a profile,
 // when its saved copy does (the version reads as the first one did), and the SNMP credentials, when
 // the ones tried differ between the two states (each change to them is a version while they differ
-// from the baseline's, and the change back to it is one too, by the item's undo).
+// from the baseline's, and the change back to it is one too, by the item's undo). The decisions about
+// single devices (`byHand`) are an edit too, told from the two states of a change (`between`).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
   { name: 'discovered', items: discovered, frozen: true },
   { name: 'excluded', items: excluded, edit: true },
+  { name: 'byHand', items: byHand, between: byHandBetween, edit: true },
   {
     name: 'reconfigured', items: reconfigured, edit: true,
     revised: (prev, next) => {
@@ -565,6 +638,7 @@ export function seedVersions(s: NetworkAgentState): SavedVersion[] {
 // leaves nothing behind otherwise. An item in both is appended again only for a step that asks for it
 // (`revised`: the device choices with another value, a profile saved again with a change), with the
 // text the step gives; the other steps keep the text they were saved with, whatever the item reads now.
+// A step with `between` saves what it gives for the two states, and its items are not compared.
 // A version is saved today when it is a replacement or an edit, or when the version before it is: a
 // dated version never follows a today one. One change dates all its versions alike: when any of them is
 // today, all of them are. A replacement that joins ends the rolling upgrade it was passed over in, so
@@ -582,6 +656,10 @@ function appendedBy(
     const save = (key: string, what: string): void => {
       today = today || step.today === true || step.edit === true
       added.push({ step: step.name, key, what, today })
+    }
+    if (step.between !== undefined) {
+      for (const { key, what } of step.between(prev, next)) save(key, what)
+      return
     }
     const was = new Set(before[i].map(({ key }) => key))
     const now = new Set(after[i].map(({ key }) => key))
