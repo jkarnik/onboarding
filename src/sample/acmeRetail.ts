@@ -12,7 +12,11 @@ export interface AcmeSite {
   state: string
   city: string
   code: string
-  /** One device hostname at the site. Naming rules work out the site name from such hostnames. */
+  /**
+   * One device hostname at the site. The Network Agent inventory reads only how it starts, to spot the
+   * two stores that kept factory-style hostnames (kiosk..., lab_...). It names every other site's
+   * devices from the site's state, city and code.
+   */
   hostnameExample: string
   /** The address range the site's devices sit in: given for the HQ and data centers, a /26 per store. */
   subnet: string
@@ -173,8 +177,9 @@ function storeSubnets(): string[] {
   )
 }
 
-// The last two stores kept factory-style hostnames, with fewer than three dash-separated parts,
-// so no naming rule can name them. Only the Network Agent has devices there.
+// The last two stores kept factory-style hostnames, with fewer than three dash-separated parts. The
+// Network Agent inventory spots them by these example hostnames and names their devices in the same
+// style. Only the Network Agent has devices there.
 const UNNAMED_HOSTNAMES = ['kiosk7', 'lab_switch_02']
 
 function buildStores(): AcmeSite[] {

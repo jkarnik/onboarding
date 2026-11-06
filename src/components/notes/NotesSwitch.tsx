@@ -7,8 +7,11 @@ const LOOK = {
   off: { background: 'transparent', color: 'var(--muted)', border: '1px solid var(--border)' },
 } as const
 
-// What both looks have alike: a small pill.
-const PILL = { padding: '4px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600 } as const
+// What both looks have alike: a small pill. Its label stays on one line, even in a header row that is
+// short of room.
+const PILL = {
+  padding: '4px 12px', borderRadius: 999, fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
+} as const
 
 // The Notes: On / Off switch for a page's header. The words say which it is now, and aria-pressed
 // says the same to a screen reader. It hides or shows every note in the app and the choice is saved

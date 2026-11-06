@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
@@ -309,26 +309,28 @@ function startLive() {
 const BACK = 'Back to setup summary'
 const BACK_STEPS = ['install', 'monitor', 'discover', 'exclude', 'review', 'go-live'] as const
 
-test.each(BACK_STEPS)('once live, step %s has a way back to the setup summary above its content', async (step) => {
+// Every step is opened from the setup summary once monitoring has started, so the Back at the foot of the
+// step returns there, and says so, in place of the step before. That is where step 1's Back led to the
+// Overview, step 2's to Install and step 6's to Review and customize. The page has no link above the step
+// for this any more: the footer's Back does the job, and saves nothing.
+test.each(BACK_STEPS)("once live, step %s's Back returns to the setup summary, and no link stands above", async (step) => {
   const user = userEvent.setup()
   startLive()
   renderAt(step)
 
-  const link = screen.getByRole('link', { name: BACK })
-  expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
-  // It is a ghost button's look: an outline on the page, in the text colour. The style the link was
-  // given is read, because jsdom works out no border for a link.
-  expect({ background: link.style.background, color: link.style.color, border: link.style.border }).toEqual({
-    background: 'transparent', color: 'var(--text)', border: '1px solid var(--border)',
-  })
-  // It comes before the step's own content, whatever the step is.
+  expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
+  // The footer's Back is the one button of that name, and the plain "Back" is gone with it.
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  const back = screen.getByRole('button', { name: BACK })
+  // It stands after the step's own content, in the footer, whatever the step is.
   const firstHeading = screen.getAllByRole('heading', { level: 2 })[0]
-  expect(link.compareDocumentPosition(firstHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(screen.getAllByRole('link', { name: BACK })).toHaveLength(1)
+  expect(firstHeading.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-  await user.click(link)
+  await user.click(back)
+
   expect(screen.getByText('setup summary')).toBeInTheDocument()
   expect(where()).toBe(`PUSH ${SETUP_SUMMARY_PATH}`)
+  expect(getState().currentStep).toBe('go-live')
 })
 
 test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summary', (step) => {
@@ -337,6 +339,21 @@ test.each(BACK_STEPS)('during setup, step %s has no way back to the setup summar
 
   expect(screen.getByText(/^Step \d of 6/)).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: BACK })).not.toBeInTheDocument()
+  // Back is plain Back until monitoring has started.
+  expect(screen.queryByRole('button', { name: BACK })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
+})
+
+// The summary is for a setup that is live. Before that, step 2's Back opens step 1 as it always did.
+test('before go live, Back on step 2 still opens step 1', async () => {
+  const user = userEvent.setup()
+  startAt('monitor')
+  renderAt('monitor')
+
+  await user.click(screen.getByRole('button', { name: 'Back' }))
+
+  expect(screen.getByText(/^Step 1 of 6/)).toBeInTheDocument()
+  expect(where()).toBe('PUSH /network-agent/setup/install')
 })
 
 // Once live, step 2's footer is a plain Continue while nothing is waiting to be saved. Like any earlier
@@ -351,4 +368,65 @@ test('once live, Continue on step 2 opens step 3 and keeps the saved progress', 
   expect(screen.getByText(/^Step 3 of 6/)).toBeInTheDocument()
   expect(where()).toBe('PUSH /network-agent/setup/discover')
   expect(getState().currentStep).toBe('go-live')
+})
+
+// A note's card is found by its label, "Note 1: Copy", and not by a role: its role is not what these tests are
+// about. A pin is labelled "Note 1" alone, with no colon, so this does not match a pin.
+const CARD = /^Note \d+: /
+
+// The title row is the heading and, at its right, the Notes switch, on every step. The "Step 1 of 6" line is
+// under the row, not in it. jsdom does no layout, so "at its right" is read from the style that does it.
+test.each(BACK_STEPS)('setup page %s has the Notes switch in the title row', (step) => {
+  startAt(step)
+  renderAt(step)
+
+  const title = screen.getByRole('heading', { level: 1, name: 'Deploy the Network Agent' })
+  const notes = screen.getByRole('button', { name: 'Notes: On' })
+  const row = title.parentElement!
+  expect(notes).toHaveAttribute('aria-pressed', 'true')
+  expect(notes.parentElement).toBe(row)
+  expect(title.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row).not.toContainElement(screen.getByText(/^Step \d of 6/))
+})
+
+// The step view is in the notes layout: its notes are listed in the rail, in the order of their pins, and
+// the step's own content is in the column the rail stands beside. The title and the indicator above it are
+// not in the column, so they keep the whole width.
+test('the step sits in the notes layout, with its notes in the rail beside it', async () => {
+  const user = userEvent.setup()
+  startAt('install')
+  renderAt('install')
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  const rail = screen.getByLabelText('Notes')
+  const cards = within(rail).getAllByLabelText(CARD).map((card) => card.getAttribute('aria-label'))
+  expect(cards).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  const column = rail.previousElementSibling
+  expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Install the agent' }))
+  expect(column).not.toContainElement(screen.getByRole('heading', { level: 1 }))
+  expect(column).not.toContainElement(stepItems()[0])
+})
+
+// The switch in the title row is the page's: off takes the pins, the cards and the rail off the step, and on
+// puts them back, and the step is the same either way.
+test("the Notes switch hides the step's notes and brings them back", async () => {
+  const user = userEvent.setup()
+  startAt('install')
+  renderAt('install')
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(screen.getAllByLabelText(CARD)).toHaveLength(2)
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  expect(screen.queryByRole('img', { name: /^Note \d+$/ })).not.toBeInTheDocument()
+  expect(screen.queryAllByLabelText(CARD)).toHaveLength(0)
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent('Waiting for the agent to connect…')
+
+  await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
+
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(2)
+  expect(screen.getAllByLabelText(CARD)).toHaveLength(2)
 })

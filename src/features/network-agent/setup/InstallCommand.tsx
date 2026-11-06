@@ -1,4 +1,6 @@
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { installCommand, maskedToken } from '../data/sampleData'
@@ -19,16 +21,20 @@ const COMMAND: CSSProperties = {
 // for (step 8), and that replacement's from then on. The box for the replacement gives its own. The
 // button says "Copy" unless the page gives it other words (`label`), as the setup summary does for the
 // command that adds a machine; the label is all that changes. A page that wants to hear of the press
-// gives `onCopy`, as step 1 does to start waiting for the agent; the button calls it.
-export function InstallCommand({ token, label, onCopy }: {
-  token?: string; label?: string; onCopy?: () => void
+// gives `onCopy`, as step 1 does to start waiting for the agent; the button calls it. A page that has a
+// note for the button gives `note`, as step 1 does: the pin goes just after the button (a button is not
+// a block, so `Noted` is inline) and nothing else about the command changes. Without a note there is no
+// wrapper at all, as step 3's callout and the setup summary have it.
+export function InstallCommand({ token, label, onCopy, note }: {
+  token?: string; label?: string; onCopy?: () => void; note?: Note
 }) {
   const state = useNetworkAgent()
   const shown = token ?? joinToken(state)
+  const copy = <CopyButton text={installCommand(shown)} label={label} onCopy={onCopy} />
   return (
     <>
       <pre style={COMMAND}>{installCommand(maskedToken(shown))}</pre>
-      <CopyButton text={installCommand(shown)} label={label} onCopy={onCopy} />
+      {note ? <Noted note={note} inline>{copy}</Noted> : copy}
     </>
   )
 }

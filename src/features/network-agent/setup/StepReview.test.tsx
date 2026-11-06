@@ -143,9 +143,9 @@ test('has Continue as its one solid button, with Back as a ghost', () => {
 
 // The step's footer (Back and Continue) is one bar that stays at the foot of the view, so it is in
 // reach however far down the table or the flow cards go. The bar is the box around the footer's row,
-// which Back is a direct child of.
-const footerRow = () => screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
-const stuckBar = () => footerRow().parentElement as HTMLElement
+// which Back is a direct child of. Once live Back has another name, which the test for that passes.
+const footerRow = (back = 'Back') => screen.getByRole('button', { name: back }).parentElement as HTMLElement
+const stuckBar = (back = 'Back') => footerRow(back).parentElement as HTMLElement
 
 test('keeps its footer stuck to the bottom of the view', () => {
   atReview()
@@ -166,16 +166,20 @@ test('keeps its footer stuck to the bottom of the view', () => {
   expect(followsTabs & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
-// Once monitoring has started the customer got here from the setup summary, so the setup frame's link
-// back to the summary is there, and the footer is the same bar with Back and Continue alone in it.
+// Once monitoring has started the customer got here from the setup summary, so the footer's Back
+// returns to the summary and says so, and no link stands above the step. The footer is the same bar,
+// with Back to the summary and Continue alone in it.
 test('once live, Review and customize has a way back to the setup summary', () => {
   updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
   renderStep()
 
-  expect(screen.getByRole('link', { name: 'Back to setup summary' })).toHaveAttribute('href', '/network-agent/setup-summary')
+  expect(screen.queryByRole('link', { name: 'Back to setup summary' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
-  expect(stuckBar()).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
+  const bar = stuckBar('Back to setup summary')
+  expect(bar).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Back to setup summary', 'Continue',
+  ])
 })
 
 // Whether the Flow tab is there goes by the flow listener that runs: the saved answer once live, and not an

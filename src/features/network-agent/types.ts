@@ -33,11 +33,11 @@ export interface InstallState {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. The extra flow listener is for Cisco ASA, NBAR and Palo Alto flow and
-// can only be on while flow is. A "yes" also asks how much to expect: `flowRate` is the flow records
-// a second and `syslogRate` the syslog messages a second, each the text as typed (a whole number
-// above 0, commas allowed, so "12,000"), and '' until something is typed. The text is kept when its
-// answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// "yes" starts a listener. The extra flow listener was for Cisco ASA, NBAR and Palo Alto flow. Step 2
+// no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
+// the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
+// whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
+// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -241,8 +241,9 @@ export interface PollingState {
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
-// collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
-// no decision is still waiting in the review list.
+// collector for its subnet, monitored with the defaults, and `ignored` excludes it, as the customer's
+// own exclusion in step 4 (`review.excluded`), where it can be included again. A device with no
+// decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
 // Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one
@@ -362,17 +363,23 @@ export interface HistoryState {
 // out in that order (MACHINE_ROLES in logic/roles.ts).
 export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
 
-// Which machine holds which role, and the two Demo choices that go with it. `roles` lists the names
-// of the machines that hold each role, named as in `machines`, in slot order: the order the
-// machines took the role in. A name is in one list only, and every name is a saved machine.
-// `joining` is how many machines "Add every machine the plan needs" has still to join, a whole
-// number from 0 up. `flowRaised` is whether the Demo's "Raise flow volume" is on. Nothing is held,
-// joining or raised before the customer or the Demo does it, so a new setup has empty lists, 0 and
-// false.
+// Which machine holds which role, the two Demo choices that go with it, and how far the containers
+// on the machines have got. `roles` lists the names of the machines that hold each role, named as
+// in `machines`, in slot order: the order the machines took the role in. A name is in one list
+// only, and every name is a saved machine. `joining` is how many machines "Add every machine the
+// plan needs" has still to join, a whole number from 0 up. `flowRaised` is whether the Demo's
+// "Raise flow volume" is on. `containers` is the ticks the container of each machine that does
+// work has run since monitoring started, a whole number from 0 up to CONTAINER_START_TICKS
+// (logic/containers.ts), where it stays, by the key `<role>-<slot>@<machine>` such as
+// `snmp-0@nyc-netagent-01`, so a machine that takes another slot starts a container again. The
+// failover machine runs nothing until it is needed, so it has none, and there is none before the
+// start. Nothing is held, joining, raised or started before the customer or the Demo does it, so a
+// new setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
+  containers: Record<string, number>
 }
 
 // One Network Agent setup, and everything the customer has done in it. A customer can have several,

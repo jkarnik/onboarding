@@ -91,18 +91,21 @@ export function removeCredential(s: NetworkAgentState, id: string): NetworkAgent
   return patchMonitor(s, { credentials: credentials.filter((c) => c.id !== id) })
 }
 
-// "Collect flow?" Yes starts the flow listener. No stops it, and the extra listener beside it.
+// "Collect flow from your devices?" Yes starts the flow listener. No stops it, and the extra listener
+// beside it.
 export function setFlow(s: NetworkAgentState, on: boolean): NetworkAgentState {
   return patchMonitor(s, on ? { flow: true } : { flow: false, extraFlowListener: false })
 }
 
-// "Collect syslog?"
+// "Collect syslog from your devices?"
 export function setSyslog(s: NetworkAgentState, on: boolean): NetworkAgentState {
   return patchMonitor(s, { syslog: on })
 }
 
-// "Also sending Cisco ASA, NBAR or Palo Alto flow?" Its listener runs beside the flow one, so it
-// can only be turned on while flow is on. Turning it off is always allowed.
+// The extra flow listener, for Cisco ASA, NBAR and Palo Alto flow. Step 2 no longer asks about it, so
+// nothing in the app calls this: the load and the sample fill keep it off. It stays for the listener
+// code of the first round, whose tests build their states with it. Its listener runs beside the flow
+// one, so it can only be turned on while flow is on. Turning it off is always allowed.
 export function setExtraFlowListener(s: NetworkAgentState, on: boolean): NetworkAgentState {
   if (on && !s.monitor.flow) return s
   return patchMonitor(s, { extraFlowListener: on })

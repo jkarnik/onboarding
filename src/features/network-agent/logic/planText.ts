@@ -1,7 +1,7 @@
 import type { MonitorState, NetworkAgentState } from '../types'
 import { listenersInForce } from './discovery'
 import type { CollectorStatus } from './golive'
-import { COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, monitoredLoads } from './load'
+import { FILL, filledDevices, monitoredLoads } from './load'
 import { placement } from './machines'
 import type { MachinePlan } from './machines'
 import { collectorPlan, sameLoad } from './plan'
@@ -40,13 +40,6 @@ export function planHeader(s: NetworkAgentState): string {
 
 // How full a collector is filled, as a whole percent: 85.
 const FILL_PERCENT = Math.round(FILL * 100)
-
-// How many devices a collector is filled to at the settings now. The limit is counted in load units
-// and the capacity is the same amount counted in devices, so the limit is scaled the way the
-// capacity is. At the sample's settings the capacity is COLLECTOR_CAPACITY and this is the limit
-// itself, 875. Polling twice as often halves it, along with the capacity.
-const filledDevices = (capacity: number): number =>
-  Math.round((COLLECTOR_LIMIT * capacity) / COLLECTOR_CAPACITY)
 
 // Whether every monitored device loads a collector the same: all of the sample's devices at their
 // defaults load 1, and so do all devices that share one interval and one profile. It is true with
