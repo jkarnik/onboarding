@@ -341,7 +341,7 @@ test('copies the install command with the replacement\'s token once a replacemen
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
-test('the way to re-size the plan is the Profiles tab of Review and customize', async () => {
+test('the way to re-size the plan is the table of profiles of Review and customize', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
@@ -353,7 +353,7 @@ test('the way to re-size the plan is the Profiles tab of Review and customize', 
 
   expect(where()).toBe('/network-agent/setup/review?tab=profiles')
   expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
-  expect(screen.getByRole('tab', { name: 'Profiles' })).toHaveAttribute('aria-selected', 'true')
+  expect(screen.getByRole('table', { name: 'Profiles' })).toBeInTheDocument()
 })
 
 test("can't start while discovery is running", async () => {

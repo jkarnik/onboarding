@@ -2,14 +2,18 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
-import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setFlow } from '../logic/monitor'
-import { completeStep, startSetup } from '../logic/setup'
+import { fillSampleMonitor } from '../logic/monitor'
+import { collectorPlan } from '../logic/plan'
+import { completeStep, setupPath, startSetup } from '../logic/setup'
 import { liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
+import { StepReview } from './StepReview'
 
 beforeEach(() => localStorage.clear())
 // The test that starts in the editor stubs `fetch`, for the OID data the editor page asks for.
@@ -17,7 +21,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 const LEAD = 'Check the profiles in use and choose how often each one polls.'
 const LATER_NOTE = 'Nothing here blocks go live. You can come back from Devices and Profiles.'
-const ROUTER = 'NY-NYC-HQ01-RTR1'
+const DEFAULTS = 'How every device is monitored, unless its profile says otherwise'
+const REVIEW = setupPath('review')
 
 // A demo on step 5, Review and customize: the presenter's sample in step 2 (flow on) and discovery run
 // to the end, so all 10,214 devices and 37 flow senders are found, and the saved step moved up to Review
@@ -40,8 +45,11 @@ function Address() {
 }
 
 // Review and customize at its address, or at another: with a tab named in the query, say. The editor's
-// page is in the routes too, for the test that starts in it and comes back.
-function renderStep(path = '/network-agent/setup/review') {
+// page is in the routes too, for the tests that go to it or start in it. The notes are off: the setup
+// frame of this branch has no notes layout, so each card would show under its element, and their long
+// words could match a query.
+function renderStep(path = REVIEW) {
+  setNotesOn(false)
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -53,12 +61,24 @@ function renderStep(path = '/network-agent/setup/review') {
   )
 }
 
-const tab = (name: string) => screen.getByRole('tab', { name })
-// The panel that is open: the others are hidden, which keeps them out of a query by role.
-const openPanel = () => screen.getByRole('tabpanel')
-const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent)
-// A flow card is a group named for its device.
-const card = (hostname: string) => screen.getByRole('group', { name: hostname })
+const profilesTable = () => screen.getByRole('table', { name: 'Profiles' })
+
+// The profiles of the table: a row group each, after the header's.
+const profileGroups = () => within(profilesTable()).getAllByRole('rowgroup').slice(1)
+
+// The profile of the table with this name, which is the first line of its first cell.
+function profileOf(name: string): HTMLElement {
+  const found = profileGroups().find((group) => within(group).getAllByRole('cell')[0].firstElementChild?.textContent === name)
+  if (found === undefined) throw new Error(`The table has no profile ${name}`)
+  return found
+}
+
+// Whether each element comes after the one before it on the page.
+function expectInOrder(...elements: Element[]) {
+  elements.slice(1).forEach((later, i) => {
+    expect(elements[i].compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+}
 
 // A small stand-in for the OID data file the editor page fetches, and the selection the editor saves
 // for it: two device OIDs, the data picks one of them and the customer adds the other. Never the real
@@ -90,16 +110,33 @@ function fromEditor(frame: HTMLIFrameElement, data: unknown) {
   })
 }
 
-// Step 5 has no Devices tab: the exclusion rules and the table of devices are step 4's now, and a
-// device has no choices of its own to make. "Do this later" is gone with them, so the footer is
-// Back and Continue, and Continue is always on.
-test('step 5 has no Devices tab and no Do this later', () => {
+// Step 5 has no tabs: the devices are step 4's, and flow is kept or dropped on the Flow page once it
+// arrives. The step is the defaults, then the profiles in their table, then the footer, and Continue is
+// always on.
+test('has the defaults and the profiles, no tabs', () => {
   atReview()
   renderStep()
 
-  expect(tabNames()).toEqual(['Profiles', 'Flow'])
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.queryByRole('tab', { name: 'Devices' })).not.toBeInTheDocument()
+  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  const title = screen.getByRole('heading', { level: 2, name: 'Review and customize' })
+  expect(screen.getByText(LEAD)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.queryByRole('tab')).not.toBeInTheDocument()
+  expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
+  // Flow is on in the sample, and nothing of it is on the step.
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('checkbox', { name: 'Keep flow' })).not.toBeInTheDocument()
+
+  // The defaults, then the heading Profiles over the table of the 31 profiles in use, then the footer.
+  const defaults = screen.getByRole('heading', { level: 3, name: DEFAULTS })
+  const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
+  expect(profileGroups()).toHaveLength(31)
+  expectInOrder(title, defaults, heading, profilesTable(), stuckBar())
+  expect(screen.getByRole('checkbox', { name: 'Ping' })).toBeChecked()
+  expect(screen.getByRole('combobox', { name: 'SNMP interval' })).toHaveDisplayValue('1 min')
+
+  // The table of devices and Do this later went with the Devices tab: the footer is Back and Continue,
+  // and Continue is on.
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Do this later' })).not.toBeInTheDocument()
   expect(screen.queryByText(LATER_NOTE)).not.toBeInTheDocument()
@@ -107,29 +144,43 @@ test('step 5 has no Devices tab and no Do this later', () => {
   expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
 })
 
-test('opens on the Profiles tab with two tabs', () => {
+// The defaults' controls are named Ping, SNMP, Ping interval and SNMP interval, and the lists on the
+// table's rows are named for their profiles, so each of the four names is the defaults' alone.
+test('the defaults keep their names beside the lists of the profiles', () => {
   atReview()
   renderStep()
 
-  expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
-  expect(screen.getByText(LEAD)).toHaveStyle({ color: 'var(--muted)' })
+  expect(screen.getByLabelText('Ping')).toBe(screen.getByRole('checkbox', { name: 'Ping' }))
+  expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
+  expect(screen.getByLabelText('Ping interval')).toBe(screen.getByRole('combobox', { name: 'Ping interval' }))
+  expect(screen.getByLabelText('SNMP interval')).toBe(screen.getByRole('combobox', { name: 'SNMP interval' }))
+  expect(screen.getAllByRole('combobox', { name: /^Ping for / })).toHaveLength(31)
+  expect(screen.getAllByRole('combobox', { name: /^SNMP for / })).toHaveLength(31)
+})
 
-  // Profiles and Flow, with Profiles open.
-  expect(screen.getByRole('tablist', { name: 'Review and customize' })).toBeInTheDocument()
-  expect(tabNames()).toEqual(['Profiles', 'Flow'])
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'false')
+// The step inside the notes layout that the setup frame puts round it, with the notes on. jsdom does no
+// layout and the layout counts a width it cannot measure as wide, so the cards are in its rail, in the
+// order of their elements down the page: the defaults' two, then the table's.
+test('numbers its notes from the defaults down', () => {
+  atReview()
+  setNotesOn(true)
+  render(
+    <MemoryRouter initialEntries={[REVIEW]}>
+      <NotesLayout><StepReview onBack={() => {}} onContinue={() => {}} /></NotesLayout>
+    </MemoryRouter>,
+  )
 
-  // The open panel is Profiles: the table of the profiles in use.
-  const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
-  expect(panel).toHaveAttribute('id', 'panel-review-profiles')
-  expect(within(panel).getByRole('table', { name: 'Profiles' })).toBeInTheDocument()
-
-  // The other panel is in the page, hidden, so its tab has the panel it points to.
-  expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  expect(document.getElementById('panel-review-flow')).toHaveAttribute('hidden')
-  expect(document.getElementById('panel-review-flow')).toHaveAttribute('aria-labelledby', 'tab-review-flow')
+  expect(screen.getAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))).toEqual([
+    'Note 1: Ping and SNMP: one entity',
+    'Note 2: Defaults and overrides',
+    'Note 3: Drafted profiles',
+    'Note 4: Customize and Local profiles',
+  ])
+  // The defaults' pins come before the heading Profiles, and the table's after it.
+  const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
+  expectInOrder(screen.getByRole('img', { name: 'Note 2' }), heading, screen.getByRole('img', { name: 'Note 3' }))
+  expect(screen.getByRole('img', { name: 'Note 1' }).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .toBeTruthy()
 })
 
 test('has Continue as its one solid button, with Back as a ghost', () => {
@@ -142,8 +193,8 @@ test('has Continue as its one solid button, with Back as a ghost', () => {
 })
 
 // The step's footer (Back and Continue) is one bar that stays at the foot of the view, so it is in
-// reach however far down the table or the flow cards go. The bar is the box around the footer's row,
-// which Back is a direct child of.
+// reach however far down the table goes. The bar is the box around the footer's row, which Back is a
+// direct child of.
 const footerRow = () => screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
 const stuckBar = () => footerRow().parentElement as HTMLElement
 
@@ -161,9 +212,8 @@ test('keeps its footer stuck to the bottom of the view', () => {
   expect(bar.style.boxShadow).toBe('0 24px 0 var(--bg)')
   // The line above marks its top: it is the footer row's own, the same as on every other step.
   expect(footerRow().style.borderTop).toBe('1px solid var(--border)')
-  // It comes after the tabs and their panels, so at the end of the page it rests under them.
-  const followsTabs = screen.getByRole('tablist').compareDocumentPosition(bar)
-  expect(followsTabs & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  // It comes after the table, so at the end of the page it rests under it.
+  expectInOrder(profilesTable(), bar)
 })
 
 // Once monitoring has started the customer got here from the setup summary, so the setup frame's link
@@ -178,18 +228,6 @@ test('once live, Review and customize has a way back to the setup summary', () =
   expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
 })
 
-// Whether the Flow tab is there goes by the flow listener that runs: the saved answer once live, and not an
-// edit of step 2 that waits for its save.
-test('once live, the Flow tab follows the flow that is saved, not an unsaved edit of step 2', () => {
-  updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
-  updateState((s) => setFlow(s, false))
-  renderStep()
-
-  expect(tabNames()).toEqual(['Profiles', 'Flow'])
-  act(() => updateState(applyLiveMonitor))
-  expect(tabNames()).toEqual(['Profiles'])
-})
-
 test('during setup, Review and customize has no link back to the setup summary', () => {
   atReview()
   renderStep()
@@ -197,98 +235,26 @@ test('during setup, Review and customize has no link back to the setup summary',
   expect(screen.queryByRole('link', { name: 'Back to setup summary' })).not.toBeInTheDocument()
 })
 
-test('opens on the tab the address names', () => {
-  atReview()
-  renderStep('/network-agent/setup/review?tab=flow')
-
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'false')
-  const panel = screen.getByRole('tabpanel', { name: 'Flow' })
-  expect(within(panel).getByText(/^Flow from 37 devices arrives at/)).toBeInTheDocument()
-  expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  expect(screen.queryByRole('table', { name: 'Profiles' })).not.toBeInTheDocument()
-})
-
-test('opens on Profiles when the address names Flow and flow is off', () => {
-  atReview()
-  updateState((s) => setFlow(s, false))
-  renderStep('/network-agent/setup/review?tab=flow')
-
-  expect(tabNames()).toEqual(['Profiles'])
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('tabpanel', { name: 'Profiles' })).toBeInTheDocument()
-})
-
-// An address that names the tab the step used to open on is no tab now, and opens the first one.
-test('opens on Profiles when the address names the Devices tab, which is gone', () => {
-  atReview()
-  renderStep('/network-agent/setup/review?tab=devices')
-
-  expect(tabNames()).toEqual(['Profiles', 'Flow'])
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('tabpanel', { name: 'Profiles' })).toBeInTheDocument()
-})
-
-test('writes the open tab to the address, so coming back to the step reopens it', async () => {
-  const user = userEvent.setup()
-  atReview()
-  renderStep()
-  expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review')
-
-  await user.click(tab('Flow'))
-
-  expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review?tab=flow')
-})
-
-test('hides Flow when flow is off', () => {
-  atReview()
-  updateState((s) => setFlow(s, false))
-  renderStep()
-
-  expect(tabNames()).toEqual(['Profiles'])
-  expect(screen.queryByRole('tab', { name: 'Flow' })).not.toBeInTheDocument()
-  // No Flow panel is in the page either, hidden or not, and nothing of it is on the screen.
-  expect(document.getElementById('panel-review-flow')).toBeNull()
-  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(openPanel()).toHaveAttribute('id', 'panel-review-profiles')
-})
-
-test('the Profiles tab lists the profiles', async () => {
+// The table leads to the editor and asks it to lead back here, to the step itself.
+test('the table opens the editor, which leads back to the step', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => DATA }) as Response))
   const user = userEvent.setup()
   atReview()
   renderStep()
 
-  await user.click(tab('Profiles'))
+  await user.click(within(profileOf('Ruckus ICX switches')).getByRole('button', { name: 'Customize' }))
 
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'false')
-  // Profiles is the one panel in view, and holds the table of the 31 profiles in use.
-  const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
-  expect(panel).toHaveAttribute('id', 'panel-review-profiles')
-  const table = within(panel).getByRole('table', { name: 'Profiles' })
-  const [, body] = within(table).getAllByRole('rowgroup')
-  expect(within(body).getAllByRole('row')).toHaveLength(31)
-  // The Ruckus ICX switches row, as the Profiles tab has it: its metrics, its interval, its way in.
-  const row = within(table).getByText('Ruckus ICX switches').closest('tr') as HTMLElement
-  expect(within(row).getAllByRole('cell')[3]).toHaveTextContent(/^110$/)
-  expect(within(row).getByRole('combobox', { name: 'Polling interval for Ruckus ICX switches' }))
-    .toHaveValue('60')
-  expect(within(row).getByRole('button', { name: 'Customize' })).toBeInTheDocument()
-  // The line that held its place before the table was built is gone.
-  expect(screen.queryByText('Profiles in use and the profile editor open here.')).not.toBeInTheDocument()
-  expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  expect(document.getElementById('panel-review-flow')).toHaveAttribute('hidden')
-  expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
+  expect(screen.getByTestId('address').textContent)
+    .toBe(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent(REVIEW)}`)
+  expect(screen.getByRole('link', { name: 'Back to Review and customize' })).toHaveAttribute('href', REVIEW)
 })
 
-// The editor was opened from Profiles in Review and customize, and saving sends the customer back to
-// the tab they left, with the notice.
-test('back from the editor reopens Profiles with the notice', async () => {
+// The editor was opened from the table of Review and customize, and saving sends the customer back to
+// the step, with the notice shown once.
+test('back from the editor reopens the step with the notice', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => DATA }) as Response))
   atReview()
-  const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')
-  renderStep(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
+  renderStep(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent(REVIEW)}`)
   expect(screen.getByRole('heading', { level: 1, name: 'Ruckus ICX switches' })).toBeInTheDocument()
 
   // The data arrives, the editor says it is ready and is opened, then the customer saves.
@@ -297,40 +263,47 @@ test('back from the editor reopens Profiles with the notice', async () => {
   fromEditor(frame, { source: 'snmp-profile-editor', type: 'ready' })
   fromEditor(frame, { source: 'snmp-profile-editor', type: 'save', selection: SELECTION })
 
-  // Review and customize, with Profiles the open tab and the notice over its table.
-  expect(screen.getByTestId('address').textContent).toBe('/network-agent/setup/review?tab=profiles')
+  // Review and customize, with one notice, over the table.
+  expect(screen.getByTestId('address').textContent).toBe(REVIEW)
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  const panel = screen.getByRole('tabpanel', { name: 'Profiles' })
-  expect(within(panel).getByRole('status')).toHaveTextContent('Saved to your account')
+  const [notice, ...more] = screen.getAllByRole('status')
+  expect(more).toEqual([])
+  expect(notice).toHaveTextContent(/^Saved to your account$/)
+  expectInOrder(notice, profilesTable())
   // The profile is the customer's own now: a Local profile with the editor's counts, and the standard
   // profile it extends is greyed below it.
-  const row = within(panel).getByText('Ruckus ICX switches (Acme)').closest('tr') as HTMLElement
-  expect(row).toHaveTextContent('2 · 1 custom')
-  expect(row).toHaveTextContent('extends Ruckus ICX switches · +1 metric')
-  expect(within(panel).getByText('customized as Ruckus ICX switches (Acme)')).toBeInTheDocument()
+  const local = profileOf('Ruckus ICX switches (Acme)')
+  expect(within(local).getAllByRole('cell')[3].textContent).toBe('2+1 added')
+  expect(local).toHaveTextContent('extends Ruckus ICX switches · +1 metric')
+  expect(local.nextElementSibling).toBe(profileOf('Ruckus ICX switches'))
+  expect(profileOf('Ruckus ICX switches')).toHaveTextContent('customized as Ruckus ICX switches (Acme)')
 })
 
-test("shows the Flow tab's devices", async () => {
+// The step takes no notice of a tab named in its address, which old links and bookmarks still carry.
+test.each(['profiles', 'flow', 'devices'])('a link to its old %s tab opens the one screen', (name) => {
+  atReview()
+  renderStep(`${REVIEW}?tab=${name}`)
+
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: DEFAULTS })).toBeInTheDocument()
+  expect(profileGroups()).toHaveLength(31)
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+})
+
+// The defaults on the step are the saved ones: one changed here re-sizes the plan, and a profile that
+// follows the defaults still says Default.
+test('a default changed on the step re-sizes the plan', async () => {
   const user = userEvent.setup()
   atReview()
+  const before = collectorPlan(getState())
   renderStep()
 
-  await user.click(tab('Flow'))
+  await user.selectOptions(screen.getByRole('combobox', { name: 'SNMP interval' }), '2 min')
 
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
-  const panel = screen.getByRole('tabpanel', { name: 'Flow' })
-  expect(panel).toHaveAttribute('id', 'panel-review-flow')
-  expect(
-    within(panel).getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
-  ).toBeInTheDocument()
-  expect(within(panel).getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
-  expect(within(panel).getAllByRole('group')).toHaveLength(37)
-  const first = within(panel).getByRole('group', { name: ROUTER })
-  expect(within(first).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()
-  expect(within(first).getByRole('checkbox', { name: 'Keep flow' })).toBeChecked()
-  // Profiles is out of view, though still in the page.
-  expect(screen.queryByRole('table', { name: 'Profiles' })).not.toBeInTheDocument()
+  expect(getState().polling.defaults.snmp).toEqual({ on: true, seconds: 120 })
+  expect(collectorPlan(getState()).load).toBeLessThan(before.load)
+  expect(within(profileOf('Poly VVX phones')).getByRole('combobox', { name: 'SNMP for Poly VVX phones' }))
+    .toHaveDisplayValue('Default')
 })
 
 test('Continue moves on to step 6', async () => {
@@ -355,60 +328,4 @@ test('Back opens step 4 and changes nothing that is saved', async () => {
   expect(screen.getByText(/^Step 4 of 6/)).toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 2, name: 'Exclude devices' })).toBeInTheDocument()
   expect(getState().currentStep).toBe('review')
-})
-
-test("keeps the Flow tab's work while Profiles is open", async () => {
-  const user = userEvent.setup()
-  atReview()
-  renderStep()
-
-  // Flow: open the interfaces of a router's card.
-  await user.click(tab('Flow'))
-  await user.click(
-    within(card(ROUTER)).getByRole('button', { name: `Show interfaces for ${ROUTER}` }),
-  )
-  expect(screen.getByRole('list', { name: `Interfaces of ${ROUTER}` })).toBeInTheDocument()
-
-  // With Flow out of view its card is still in the page, still open.
-  await user.click(tab('Profiles'))
-  expect(screen.queryByRole('list', { name: `Interfaces of ${ROUTER}` })).not.toBeInTheDocument()
-  await user.click(tab('Flow'))
-
-  expect(screen.getByRole('list', { name: `Interfaces of ${ROUTER}` })).toBeInTheDocument()
-  expect(
-    within(card(ROUTER)).getByRole('button', { name: `Hide interfaces for ${ROUTER}` }),
-  ).toBeInTheDocument()
-})
-
-test('falls back to Profiles when flow is turned off with Flow open', async () => {
-  const user = userEvent.setup()
-  atReview()
-  renderStep()
-  await user.click(tab('Flow'))
-  expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
-
-  act(() => updateState((s) => setFlow(s, false)))
-
-  // Flow goes and Profiles opens in its place, so the row of tabs still has a stop for the Tab key.
-  expect(tabNames()).toEqual(['Profiles'])
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(tab('Profiles')).toHaveAttribute('tabindex', '0')
-  expect(screen.getByRole('tabpanel', { name: 'Profiles' })).toBeInTheDocument()
-  expect(document.getElementById('panel-review-flow')).toBeNull()
-})
-
-// The open tab lives in the address (?tab=), not in storage: a visit to the step with no ?tab=
-// opens on Profiles, whatever tab the last visit left open.
-test('a new visit to the step opens on Profiles', async () => {
-  const user = userEvent.setup()
-  atReview()
-  const first = renderStep()
-  await user.click(tab('Flow'))
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
-  first.unmount()
-
-  renderStep()
-
-  expect(tab('Profiles')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('tabpanel', { name: 'Profiles' })).toBeInTheDocument()
 })

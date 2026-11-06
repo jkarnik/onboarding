@@ -98,15 +98,18 @@ function DefaultRow({ kind, setting, locked }: { kind: PollKind; setting: PollSe
   )
 }
 
-// The panel. The row of a kind is locked when that kind is the only one on.
-export function PollingDefaults() {
+// The panel. The row of a kind is locked when that kind is the only one on. Its title is an h3 under
+// step 5's h2, and the Profiles page, where it comes right under the h1, asks for an h2 (`level`), so
+// neither page skips a level of headings.
+export function PollingDefaults({ level = 3 }: { level?: 2 | 3 }) {
   const { ping, snmp } = useNetworkAgent().polling.defaults
+  const Title = level === 2 ? 'h2' : 'h3'
   return (
     <div style={SPACING}>
       <Noted note={SETUP_NOTES.reviewEntity}>
         <section style={PANEL}>
           <Noted note={SETUP_NOTES.reviewDefaults} inline>
-            <h3 style={TITLE}>How every device is monitored, unless its profile says otherwise</h3>
+            <Title style={TITLE}>How every device is monitored, unless its profile says otherwise</Title>
           </Noted>
           <div style={ROWS}>
             <DefaultRow kind="ping" setting={ping} locked={ping.on && !snmp.on} />
