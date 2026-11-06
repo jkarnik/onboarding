@@ -224,3 +224,12 @@ network-agent-r2-review-t2fix) that stopped. Then: 04 T9 (merge main into the st
 review, -disc2 into main.
 
 **02:13 — resumed (user: "try now").** Six agents resumed by name; main green again (d627089: 04 T5b's note-role test fix cherry-picked); 07b phase review dispatched.
+Load: ~290 on 14 cores with three full suites at once; implementers now cap at --maxWorkers=2.
+
+**14:32 — connection drops (ECONNRESET at the gateway) stopped five agents; resumed by name (user: "try again"):** r06a-merge (its full suite was green: 175 / 4251), r08c-t3, r08a-t5-review, r07b-t6, r06b-t3.
+
+**14:35.** Phase 06a merged into main (fast-forward to f4dcc6b; 175 files / 4251 tests; build clean).
+Phase 05 and 08b Task 3 were merged before it. Phase 04 is reviewed: its merge task (T9, opus) merges main
+into the steps branch, then main takes it. 07b: phase review found the start taking step 2's draft →
+Task 6 fix running, then 07b merges (after 04). 06b: T1–T2 done; T3 running. 08a: T1–T5 done (T5 in
+review). 08c: T6 merged; T3 running. 09: T1–T5, T8 done (setups branch).
