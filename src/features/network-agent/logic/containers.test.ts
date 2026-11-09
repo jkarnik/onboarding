@@ -245,6 +245,19 @@ test('a step 2 edit waiting to be saved is not taken, as the answers in force ar
   expect(shown(edited)).toEqual(shown(live))
 })
 
+test('a credential edited in place and not saved is not taken either: step 2 still offers to save it', () => {
+  // savedMonitor lays an edit in place over the credentials the snapshot lists, so the ids still match and
+  // only the fingerprint tells the edit from the credential that was tried. It waits for step 2's own
+  // button like any other edit.
+  const live = startRoles(fleetOf(3))
+  const edited = replaceCredential(live, { id: 'cred-1', version: 'v2c', community: 'a-new-community' })
+
+  expect(liveMonitorAction(edited)).toBe('save')
+  const after = takeAnswersInForce(edited)
+  expect(liveMonitorAction(after)).toBe('save')
+  expect(after).toBe(edited)
+})
+
 test('pressing start again changes nothing', () => {
   const started = startRoles(fleetOf(3))
 

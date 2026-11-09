@@ -305,20 +305,21 @@ export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
 }
 
 // What Start monitoring in step 6 takes into the snapshot (startRoles): the answers in force, the ones
-// the plan on the screen is sized by (listenersInForce, expectedVolumes), and not step 2's draft. Before
-// go live those are step 2's own, so a listener, the extra flow listener or a volume changed since Start
+// the plan on the screen is sized by (listenersInForce, expectedVolumes), and not step 2's draft. While
+// the snapshot is not what is in force (savedMonitor is null: before go live, here) those are step 2's
+// own, so a listener, the extra flow listener, a volume or a credential edited in place since Start
 // discovery is taken whatever else step 2 holds, a range added since or a step 2 that can't start a
 // discovery included, because the plan never counted the ranges and does count these. What is scanned
 // stays as the snapshot has it, so a range added waits for step 2's own button. Where the snapshot is
-// the answers in force (savedMonitor) there is nothing to take, and the same state comes back, so an
-// edit waiting in step 2 is neither started by the press nor used up by it. The credentials
-// fingerprint goes with the credentials the snapshot lists: it is taken only while step 2 lists the
-// same ones, or a credential added since would leave a fingerprint no step 2 matches again. The same
-// state comes back with no snapshot.
+// in force there is nothing to take, a credential edited in place included (savedMonitor lays it over
+// the snapshot's), and the same state comes back, so an edit waiting in step 2 is neither started by
+// the press nor used up by it. The credentials fingerprint goes with the credentials the snapshot
+// lists: it is taken only while step 2 lists the same ones, or a credential added since would leave a
+// fingerprint no step 2 matches again. The same state comes back with no snapshot.
 export function takeAnswersInForce(s: NetworkAgentState): NetworkAgentState {
   const current = s.discovery.snapshot
-  if (current === null) return s
-  const inForce = snapshotOfStep2({ ...s, monitor: savedMonitor(s) ?? s.monitor })
+  if (current === null || savedMonitor(s) !== null) return s
+  const inForce = snapshotOfStep2(s)
   const sameCredentials =
     JSON.stringify(current.credentialIds) === JSON.stringify(inForce.credentialIds)
   const credentialsFingerprint = sameCredentials
