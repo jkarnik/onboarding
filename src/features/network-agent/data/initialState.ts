@@ -46,9 +46,9 @@ export function initialState(): NetworkAgentState {
       syslogRate: '',
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
-    // No device has a choice of its own yet, so every one is monitored with SNMP, and no rule
-    // takes any out. The first rule is `rule-1`. No flow interface is dropped yet.
-    review: { settings: {}, rules: [], nextRuleSeq: 1, droppedInterfaces: [], deferred: false },
+    // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device
+    // and made no exception to a rule, and no flow interface is dropped yet.
+    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
     // Every model with no profile waits for discovery to find it: the first three for the first
     // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
     // the type, means a model added to DraftModelId must be added here too.
@@ -58,9 +58,14 @@ export function initialState(): NetworkAgentState {
       'voltrix-pdu-24': waiting(),
       'linkwave-ax3000': waiting(),
     },
-    // Every profile is as it ships until the customer saves a change to it in the profile editor,
-    // and polls every 60 seconds until they set another interval in the Profiles table.
-    profiles: { customized: {}, polling: {} },
+    // Every profile is as it ships until the customer saves a change to it in the profile editor.
+    profiles: { customized: {} },
+    // Ping and SNMP are both on, every 60 seconds, which keeps the sizing base of "about 1,000 devices
+    // at 60-second polling". No profile does otherwise until the customer sets an override for it.
+    polling: {
+      defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
+      overrides: {},
+    },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
     golive: { started: false, collectors: {}, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.

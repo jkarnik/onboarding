@@ -5,7 +5,6 @@ import { rulePreviews } from './exclusions'
 import { machineRows } from './fleet'
 import { flowDevices, interfaceKept } from './flowSources'
 import { machineSizeText, planHeader } from './planText'
-import { profileRows } from './profiles'
 import { setupPath } from './setup'
 import { listenerNames, monitoredDevices } from './summary'
 import { countOf, parseTargets } from './targets'
@@ -154,10 +153,11 @@ function droppedInterfaces(s: NetworkAgentState): number {
 
 // The devices found and what the customer decided about them, in one line, the numbers of the tabs of
 // Review and customize: the devices monitored (the Devices tab's SNMP and Ping only), its exclusion
-// rules, the profiles the Profiles tab says are the customer's own, and the interfaces dropped on the
-// Flow tab.
+// rules, the customized profiles, and the interfaces dropped on the Flow tab. A profile is customized
+// when the customer has saved a copy of it from the editor: that makes a Local profile of a standard
+// one, and a draft they changed stays Local. A polling interval set on a profile's row does not.
 function devicesLine(s: NetworkAgentState): string {
-  const customized = profileRows(s).filter(({ source }) => source === 'customized').length
+  const customized = Object.keys(s.profiles.customized).length
   return [
     `${countOf(monitoredDevices(s), 'device')} monitored`,
     countOf(rulePreviews(s).length, 'exclusion rule'),

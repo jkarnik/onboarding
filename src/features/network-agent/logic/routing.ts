@@ -1,44 +1,54 @@
 import type { NetworkAgentState } from '../types'
-import { addressHolder } from './containers'
+import { addressHolder, liveShare } from './containers'
+import { roleFill } from './roles'
 import { setupIdNumber } from './setupNames'
-import { FLOW_PER_MACHINE, NO_VOLUME, SYSLOG_PER_MACHINE, roleLoads, roleNeeds } from './sizing'
+import { FLOW_PER_MACHINE, SYSLOG_PER_MACHINE, VOLUME_NOUN, roleLoads, volumeText } from './sizing'
+import type { DataKind } from './sizing'
 import { countOf } from './targets'
 
 // Step 6's and the Overview's diagrams of flow and syslog. Devices send each kind of data to one
 // address, held by the first machine of that kind, which forwards each device's data to the machine
 // that handles it, so no device is ever pointed at a particular machine. This file works out what
 // the diagrams draw: the address and the machine that holds it, the load, the machines with their
-// share, one line for many machines together, and the machine that would join if volume grew.
+// share and how many are still missing, one line for many machines together, and the machine that
+// would join if volume grew.
 // Nothing here is saved: it all comes from the roles, the machines and the plan each time. Every
 // function here is pure.
 
-// The two kinds of data that have an address and machines of their own.
-export type DataKind = 'flow' | 'syslog'
+// The two kinds of data that have an address and machines of their own are named in sizing.ts
+// (DataKind). The type is exported from here too only because golive/RoutingDiagram.tsx still takes
+// it from this file: once that screen imports it from sizing.ts, this line can go.
+export type { DataKind } from './sizing'
 
-// What sets the two kinds apart: the last number of the address and the port devices send to, what
-// one unit of the load is called, and how many of them a second one machine takes.
-const KINDS: Record<DataKind, { host: number; port: string; noun: string; perMachine: number }> = {
-  flow: { host: 21, port: 'UDP 9995', noun: 'record', perMachine: FLOW_PER_MACHINE },
-  syslog: { host: 22, port: 'UDP 514', noun: 'message', perMachine: SYSLOG_PER_MACHINE },
+// What sets the two kinds apart: the last number of the address and the port devices send to, and
+// how many records or messages a second one machine takes.
+const KINDS: Record<DataKind, { host: number; port: number; perMachine: number }> = {
+  flow: { host: 21, port: 9995, perMachine: FLOW_PER_MACHINE },
+  syslog: { host: 22, port: 514, perMachine: SYSLOG_PER_MACHINE },
 }
 
+// Devices send both kinds over UDP.
+const PROTOCOL = 'UDP'
+
 // Where devices send a kind of data and who holds that address. `address` is the text the customer
-// copies. `holder` is the first machine of the kind, or null until one has joined, and it keeps the
-// address while it is down. `live` is whether the holder is connected, which is when flow or syslog
-// start to be received.
+// copies, "10.20.0.21 UDP 9995", and `ip` and `port` are the two parts it is made of. `holder` is
+// the first machine of the kind, or null until one has joined, and it keeps the address while it is
+// down. `live` is whether the holder is connected, whether or not monitoring has started: it says
+// the address can be used, not that data arrives.
 export interface AddressInfo {
   address: string
+  ip: string
+  port: number
   holder: string | null
   live: boolean
 }
 
-// The text of the address a setup keeps for a kind of data. Each setup has a range of its own, so
-// that two setups never share an address: the first is 10.20.0.x, the second 10.20.1.x and so
-// on. An id that doesn't read as `setup-N`, which a saved id always does, is taken as the first.
-function addressText(s: NetworkAgentState, kind: DataKind): string {
+// The IP address a setup keeps for a kind of data. Each setup has a range of its own, so that two
+// setups never share an address: the first is 10.20.0.x, the second 10.20.1.x and so on. An id that
+// doesn't read as `setup-N`, which a saved id always does, is taken as the first.
+function addressIp(s: NetworkAgentState, kind: DataKind): string {
   const range = (setupIdNumber(s.id) ?? 1) - 1
-  const { host, port } = KINDS[kind]
-  return `10.20.${range}.${host} ${port}`
+  return `10.20.${range}.${KINDS[kind].host}`
 }
 
 // The address of a kind of data, or null for a kind that is off. Who holds it, and whether that
@@ -48,7 +58,10 @@ function addressText(s: NetworkAgentState, kind: DataKind): string {
 function addressOf(s: NetworkAgentState, kind: DataKind): AddressInfo | null {
   const held = addressHolder(s, kind)
   if (held === null) return null
-  return { address: addressText(s, kind), holder: held.name, live: held.connected }
+  const ip = addressIp(s, kind)
+  const { port } = KINDS[kind]
+  const address = `${ip} ${PROTOCOL} ${port}`
+  return { address, ip, port, holder: held.name, live: held.connected }
 }
 
 // The flow and syslog addresses: one per kind of data that is on, and null for a kind that is off.
@@ -58,61 +71,60 @@ export function addresses(
   return { flow: addressOf(s, 'flow'), syslog: addressOf(s, 'syslog') }
 }
 
-// A machine in a diagram: its name, or null while the machine that will take its place has not
-// joined, and the share of the load it takes, in the words its card uses (machineShare,
-// containers.ts).
+// A machine in a diagram: the machine that holds a slot of the kind, and the share of the load it
+// takes, in the words its card uses (machineShare, containers.ts). It is the live share of the
+// kind, the same for every machine. A slot that no machine holds yet is not a machine here and has
+// no share, because it takes no data: `missing` in Routing counts it.
 export interface RoutedMachine {
-  name: string | null
+  name: string
   share: string
 }
 
 // What the diagram of one kind of data draws, from the devices to New Relic: `address` and who
-// holds it, `machines` with their share, and `total`, the load they carry together. `group` is one
-// line for all the machines when there are many, to draw in place of a box for each. `next` is the
-// machine drawn dashed, which would join only if volume grew, and the volume it joins at.
+// holds it, `machines`, the ones that hold the kind's slots, with their share, and `total`, the
+// load they carry together. `group` is one line for all the machines when the plan has many, to
+// draw in place of a box for each. `missing` is how many machines the plan needs that no machine
+// holds yet, which the diagram draws as machines needed now. `next` is the machine drawn dashed,
+// which would join only if volume grew, and the volume it joins at.
 export interface Routing {
   total: string
   address: AddressInfo
   machines: RoutedMachine[]
   group: string | null
+  missing: number
   next: string
 }
 
-// The most machines a diagram draws one by one: a kind that takes more is drawn as a group.
+// The most machines a plan can have and be drawn without a group line: a kind whose plan asks for
+// more is drawn by one line (`group`) for the machines that are in.
 const MOST_DRAWN = 3
 
-// A load of flow or syslog as the screen says it: "12,000 records a second", or what a Yes whose
-// volume can't be read says (the same words as the provision table and the machine's card).
-function perSecondText(n: number | null, noun: string): string {
-  return n === null ? NO_VOLUME : `${countOf(n, noun)} a second`
-}
-
-// What the diagram of a kind of data draws, or null for a kind that is off. Every machine of a kind
-// takes the same share, the load over the machines the plan needs (1,500 for Acme's 8 flow
-// machines), whichever of them have joined. `machines` is one box for each machine of a plan of up
-// to MOST_DRAWN, a machine still to join having no name; a bigger plan is drawn by `group`, and its
-// `machines` are the ones that have joined, so the list is never as long as a mistyped volume could
-// make the plan. A kind is sized by its volume as entered, not by the devices found, so the diagram
-// stands while a discovery runs. `next` is the volume the machines now planned take, which is where
-// one more joins.
+// What the diagram of a kind of data draws, or null for a kind that is off. It counts what is
+// there. `machines` are the ones that hold the kind's slots, for a plan of any size, each with the
+// live share of the kind (liveShare, containers.ts): the load over those machines, whichever of
+// them are connected, so 1,500 for Acme's 8 flow machines, and with flow raised it is 1,875 while
+// the ninth is missing and 1,667 once it joins. A slot no machine holds carries no share and is no
+// box: `missing` counts it, plans of up to MOST_DRAWN included, so the list is never as long as a
+// mistyped volume could make the plan. A bigger plan is also drawn by `group`, which counts the
+// machines that hold slots; with none in there is no group. A kind is sized by its volume as
+// entered, not by the devices found, so the diagram stands while a discovery runs. `next` is the
+// volume the machines now planned take, which is where one more joins.
 export function routing(s: NetworkAgentState, kind: DataKind): Routing | null {
   const address = addressOf(s, kind)
   if (address === null) return null
-  const { noun, perMachine } = KINDS[kind]
-  const load = roleLoads(s)[kind]
-  const need = roleNeeds(s)[kind]
-  const each = load === null ? null : Math.round(load / need)
-  const share = perSecondText(each, noun)
-  const joined = s.fleet.roles[kind].slice(0, need)
-  const grouped = need > MOST_DRAWN
-  const drawn = grouped ? joined.length : need
+  const { perMachine } = KINDS[kind]
+  const noun = VOLUME_NOUN[kind]
+  const { need, held, missing } = roleFill(s)[kind]
+  const { perSecond, text } = liveShare(s, kind)
+  const holders = s.fleet.roles[kind].slice(0, held)
   return {
-    total: perSecondText(load, noun),
+    total: volumeText(roleLoads(s)[kind], noun),
     address,
-    machines: Array.from({ length: drawn }, (_, slot) => ({ name: joined[slot] ?? null, share })),
-    group: grouped && each !== null
-      ? `${countOf(need, 'machine')} · ~${countOf(each, noun)} a second each`
+    machines: holders.map((name) => ({ name, share: text })),
+    group: need > MOST_DRAWN && perSecond !== null
+      ? `${countOf(held, 'machine')} · ~${countOf(perSecond, noun)} a second each`
       : null,
+    missing,
     next: `joins when volume passes ~${countOf(need * perMachine, noun)} a second`,
   }
 }

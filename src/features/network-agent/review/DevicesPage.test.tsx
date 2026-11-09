@@ -14,8 +14,8 @@ import { DevicesPage } from './DevicesPage'
 beforeEach(() => localStorage.clear())
 
 const EMPTY_MESSAGE = 'Devices appear here after discovery.'
+const FLOW_OFF_MESSAGE = 'Flow is turned off, so there is no flow to keep or drop.'
 const ROUTER = 'NY-NYC-HQ01-RTR1'
-const NEXT_ROUTER = 'NY-NYC-HQ01-RTR2'
 
 // A demo in setup with the presenter's sample in step 2 (flow on) and discovery started: it is
 // running, and has found nothing yet.
@@ -57,18 +57,6 @@ const tab = (name: string) => screen.getByRole('tab', { name })
 const tabNames = () => screen.getAllByRole('tab').map((t) => t.textContent)
 // A flow card is a group named for its device.
 const card = (hostname: string) => screen.getByRole('group', { name: hostname })
-const search = () => screen.getByLabelText('Search devices')
-
-// The words on the options of a picker, top to bottom.
-const optionsOf = (picker: HTMLElement) =>
-  within(picker).getAllByRole('option').map((option) => option.textContent)
-
-// A device's row in the table, and what it says in its last three columns: how it is monitored,
-// how often it polls, its status.
-const rowOf = (hostname: string) =>
-  screen.getByRole('checkbox', { name: `Select ${hostname}` }).closest('tr') as HTMLElement
-const lastThree = (row: HTMLElement) =>
-  within(row).getAllByRole('cell').slice(5).map((cell) => cell.textContent)
 
 test('shows the empty state before discovery is done', () => {
   discovering()
@@ -83,44 +71,34 @@ test('shows the empty state before discovery is done', () => {
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
 
-test('shows the devices once discovery is done', () => {
+// The page's one tab is Flow. The table of devices and the rules card were the Devices tab's, and
+// went with it: a device has no choices of its own to make here.
+test('the Devices page shows only Flow', () => {
   discovered()
   renderAt('/network-agent/devices')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
   expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
-
-  // Devices and Flow, with Devices open. Profiles has its own page, so it is not a tab here.
   expect(screen.getByRole('tablist', { name: 'Devices' })).toBeInTheDocument()
-  expect(tabNames()).toEqual(['Devices', 'Flow'])
-  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'false')
-
-  // The open panel is the Devices tab as Review and customize has it: the rules card, the Show list
-  // with every device counted, the table and its pager.
-  const panel = screen.getByRole('tabpanel', { name: 'Devices' })
-  expect(panel).toHaveAttribute('id', 'panel-devices-devices')
-  expect(within(panel).getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
-  expect(optionsOf(within(panel).getByLabelText('Show'))[0]).toBe('All devices (10,214)')
-  expect(within(panel).getByRole('table', { name: 'Devices' })).toBeInTheDocument()
-  expect(within(panel).getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
-
-  // Flow's panel is in the page, hidden, so its tab has the panel it points to.
+  expect(tabNames()).toEqual(['Flow'])
+  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  expect(document.getElementById('panel-devices-flow')).toHaveAttribute('hidden')
-  expect(document.getElementById('panel-devices-flow')).toHaveAttribute('aria-labelledby', 'tab-devices-flow')
+  expect(screen.getByRole('tabpanel', { name: 'Flow' })).toHaveAttribute('id', 'panel-devices-flow')
+  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { level: 3, name: 'Exclusion rules' })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Search devices')).not.toBeInTheDocument()
 })
 
-test('goes from the h1 to the h3 through a heading for the open tab', () => {
+test('goes from the h1 to the h2 through a heading for the open tab', () => {
   discovered()
   renderAt('/network-agent/devices')
 
-  // The page's h1, the open tab's h2 (which only a screen reader sees), then the rules card's h3.
+  // The page's h1, then the open tab's h2, which only a screen reader sees.
   const headings = screen.getAllByRole('heading').map((h) => [h.tagName, h.textContent])
-  expect(headings.slice(0, 3)).toEqual([['H1', 'Devices'], ['H2', 'Devices'], ['H3', 'Exclusion rules']])
-  // Each panel can be reached with the Tab key, the one hidden too, for when it opens.
-  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toHaveAttribute('tabindex', '0')
-  expect(document.getElementById('panel-devices-flow')).toHaveAttribute('tabindex', '0')
+  expect(headings.slice(0, 2)).toEqual([['H1', 'Devices'], ['H2', 'Flow']])
+  // The panel can be reached with the Tab key.
+  expect(screen.getByRole('tabpanel', { name: 'Flow' })).toHaveAttribute('tabindex', '0')
 })
 
 test('opens the tab that the address names', () => {
@@ -129,17 +107,25 @@ test('opens the tab that the address names', () => {
 
   expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
-  expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
-test('opens on Devices when the address names Flow and flow is off', () => {
+// The tab the page used to open on is no tab now, and an address that names it opens Flow.
+test('opens Flow when the address names the Devices tab, which is gone', () => {
+  discovered()
+  renderAt('/network-agent/devices?tab=devices')
+
+  expect(tabNames()).toEqual(['Flow'])
+  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
+})
+
+test('says there is no flow to keep when the address names Flow and flow is off', () => {
   discovered()
   updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices?tab=flow')
 
-  expect(tabNames()).toEqual(['Devices'])
-  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
+  expect(screen.getByText(FLOW_OFF_MESSAGE)).toBeInTheDocument()
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
 })
 
 test('links back to setup, under the h1, while setup is under way', async () => {
@@ -176,23 +162,21 @@ test('has no link back to setup once setup is over', () => {
   renderAt('/network-agent/devices')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
-  expect(tabNames()).toEqual(['Devices', 'Flow'])
+  expect(tabNames()).toEqual(['Flow'])
   expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
 })
 
-test('hides Flow when flow is off', () => {
+test('says so, in place of Flow, when flow is off', () => {
   discovered()
   updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices')
 
-  // Devices is the one tab, and open. No Flow panel is in the page, hidden or not.
-  expect(tabNames()).toEqual(['Devices'])
-  expect(screen.queryByRole('tab', { name: 'Flow' })).not.toBeInTheDocument()
+  // No tab and no Flow panel are in the page, hidden or not, and nothing of Flow is on the screen.
+  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
+  expect(screen.getByText(FLOW_OFF_MESSAGE)).toBeInTheDocument()
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   expect(document.getElementById('panel-devices-flow')).toBeNull()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
-  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
-  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toHaveAttribute('id', 'panel-devices-devices')
-  expect(screen.getByRole('table', { name: 'Devices' })).toBeInTheDocument()
 })
 
 test('once live, Flow follows the flow that is saved, not an unsaved edit of step 2', () => {
@@ -200,9 +184,10 @@ test('once live, Flow follows the flow that is saved, not an unsaved edit of ste
   updateState((s) => setFlow(s, false))
   renderAt('/network-agent/devices')
 
-  expect(tabNames()).toEqual(['Devices', 'Flow'])
+  expect(tabNames()).toEqual(['Flow'])
   act(() => updateState(applyLiveMonitor))
-  expect(tabNames()).toEqual(['Devices'])
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.getByText(FLOW_OFF_MESSAGE)).toBeInTheDocument()
 })
 
 test('a choice made here shows in Review and customize', async () => {
@@ -210,29 +195,23 @@ test('a choice made here shows in Review and customize', async () => {
   atReview()
   const page = renderAt('/network-agent/devices')
 
-  // Ping only for one router: tick it in the table, then use the bar over the table.
-  expect(lastThree(rowOf(ROUTER))).toEqual(['SNMP', '60 s', 'Ready'])
-  await user.click(screen.getByRole('checkbox', { name: `Select ${ROUTER}` }))
-  await user.click(screen.getByRole('button', { name: 'Monitor with Ping only' }))
-  expect(lastThree(rowOf(ROUTER))).toEqual(['Ping only', '60 s', 'Ready'])
+  // Drop the flow of one router: untick Keep flow on its card.
+  const keep = () => within(card(ROUTER)).getByRole('checkbox', { name: 'Keep flow' })
+  expect(keep()).toBeChecked()
+  await user.click(keep())
+  expect(keep()).not.toBeChecked()
   page.unmount()
 
-  // Review and customize reads the same saved demo: the router is on ping only there, and the Show list
-  // counts it.
-  renderAt('/network-agent/setup/review')
+  // Review and customize reads the same saved demo: the router's flow is dropped there too.
+  renderAt('/network-agent/setup/review?tab=flow')
   expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
-  expect(lastThree(rowOf(ROUTER))).toEqual(['Ping only', '60 s', 'Ready'])
-  expect(optionsOf(screen.getByLabelText('Show'))).toContain('Ping only (1)')
+  expect(keep()).not.toBeChecked()
 })
 
-test("shows the Flow tab's devices", async () => {
-  const user = userEvent.setup()
+test("shows the Flow tab's devices", () => {
   discovered()
   renderAt('/network-agent/devices')
 
-  await user.click(tab('Flow'))
-
-  expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
   const panel = screen.getByRole('tabpanel', { name: 'Flow' })
   expect(panel).toHaveAttribute('id', 'panel-devices-flow')
   expect(
@@ -242,53 +221,17 @@ test("shows the Flow tab's devices", async () => {
   expect(within(panel).getAllByRole('group')).toHaveLength(37)
   expect(within(card(ROUTER)).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()
   expect(within(card(ROUTER)).getByRole('checkbox', { name: 'Keep flow' })).toBeChecked()
-  // Devices is out of view, though still in the page.
-  expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
 })
 
-test("keeps the Devices tab's work while Flow is open", async () => {
-  const user = userEvent.setup()
+test('the tab goes when flow is turned off with Flow open', () => {
   discovered()
   renderAt('/network-agent/devices')
-
-  // Devices: search for one router and select it.
-  await user.click(search())
-  await user.paste(NEXT_ROUTER)
-  await user.click(screen.getByRole('checkbox', { name: `Select ${NEXT_ROUTER}` }))
-  expect(screen.getByText('1 selected')).toBeInTheDocument()
-
-  // Flow: open the interfaces of another router's card. With Devices out of view its search is
-  // still in the page, still holding the text.
-  await user.click(tab('Flow'))
-  await user.click(
-    within(card(ROUTER)).getByRole('button', { name: `Show interfaces for ${ROUTER}` }),
-  )
-  expect(search()).toHaveValue(NEXT_ROUTER)
-
-  await user.click(tab('Devices'))
-  expect(search()).toHaveValue(NEXT_ROUTER)
-  expect(screen.getByText('1 selected')).toBeInTheDocument()
-  expect(screen.getByRole('checkbox', { name: `Select ${NEXT_ROUTER}` })).toBeChecked()
-
-  await user.click(tab('Flow'))
-  expect(
-    within(card(ROUTER)).getByRole('button', { name: `Hide interfaces for ${ROUTER}` }),
-  ).toBeInTheDocument()
-})
-
-test('falls back to Devices when flow is turned off with Flow open', async () => {
-  const user = userEvent.setup()
-  discovered()
-  renderAt('/network-agent/devices')
-  await user.click(tab('Flow'))
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
 
   act(() => updateState((s) => applyLiveMonitor(setFlow(s, false))))
 
-  // Flow goes and Devices opens in its place, so the row of tabs still has a stop for the Tab key.
-  expect(tabNames()).toEqual(['Devices'])
-  expect(tab('Devices')).toHaveAttribute('aria-selected', 'true')
-  expect(tab('Devices')).toHaveAttribute('tabindex', '0')
-  expect(screen.getByRole('tabpanel', { name: 'Devices' })).toBeInTheDocument()
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
+  expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()
   expect(document.getElementById('panel-devices-flow')).toBeNull()
+  expect(screen.getByText(FLOW_OFF_MESSAGE)).toBeInTheDocument()
 })

@@ -35,10 +35,11 @@ test("a store's site_name is its city and number", () => {
   expect(siteTags(site('site-str105')).site_name).toBe('San Francisco Store 105')
 })
 
-test('the HQ and data centers have names', () => {
-  expect(siteTags(site('site-hq01')).site_name).toBe('New York HQ')
-  expect(siteTags(site('site-dc01')).site_name).toBe('Dallas Data Center')
-  expect(siteTags(site('site-dc02')).site_name).toBe('Secaucus Data Center')
+// They carry a name and nothing else: no city and no store number, which only a store has.
+test('the HQ and data centers have only a name', () => {
+  expect(siteTags(site('site-hq01'))).toEqual({ site_name: 'New York HQ' })
+  expect(siteTags(site('site-dc01'))).toEqual({ site_name: 'Dallas Data Center' })
+  expect(siteTags(site('site-dc02'))).toEqual({ site_name: 'Secaucus Data Center' })
 })
 
 test('Atlanta 233 has only its parts', () => {

@@ -106,20 +106,13 @@ export interface DiscoveryState {
   extraScan: ExtraScan | null
 }
 
-// How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it
-// with its profile, `ping` only checks that it answers, and `ignored` leaves it alone.
-export type MonitorMode = 'snmp' | 'ping' | 'ignored'
+// The seconds between the pings and between the SNMP polls a customer can choose (PollingState). Ping
+// has the 10 seconds that SNMP does not, because a ping is far lighter than an SNMP poll.
+export type PingSeconds = 10 | 30 | 60 | 120 | 300
+export type SnmpSeconds = 30 | 60 | 120 | 300
 
-// The seconds between polls a customer can choose for a device in place of its profile's.
-export type PollingSeconds = 30 | 60 | 120 | 300
-
-// One device's choices. `pollingSeconds` is null when the device keeps the polling interval of its
-// profile (ProfilesState.polling), 60 seconds unless the customer set another. A device the
-// customer has not touched is `snmp` with null, and that setting is not kept in `settings`.
-export interface DeviceSetting {
-  mode: MonitorMode
-  pollingSeconds: PollingSeconds | null
-}
+// The two ways a device is monitored, which step 5 sets the defaults of and a profile can override.
+export type PollKind = 'ping' | 'snmp'
 
 // What an exclusion rule looks at in step 4: the address of a device (`range`), the company that
 // owns the MAC address block (OUI) of its vendor (`mac-vendor`) or a part of its hostname
@@ -137,24 +130,25 @@ export interface ExclusionRule {
   value: string
 }
 
-// What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
-// table of devices is worked out from the devices found and these choices. `settings` is keyed by
-// device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
-// stays small beside 10,214 devices. That makes it partial: a device the customer has not changed
-// has no entry, so read a device's setting with `settingOf`, which gives the default for it, rather
-// than by indexing `settings`. `rules` are the exclusion rules in the order they were added,
-// and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind
-// their ids. It never moves back, so the id of a rule that was removed is not used again.
-// `droppedInterfaces` are the flow interfaces the customer chose to drop at the edge, in the Flow
-// tab. Each is a device id and the place of the interface on the device, 1 to 6, as in `dev-1:2`.
-// They are sorted as text and each is there once, and every other interface is kept. `deferred` is
-// whether the customer pressed "Do this later".
+// What the customer has chosen about the devices discovery found, and nothing else is saved: the
+// devices that are monitored are worked out from the devices found and these choices. A device has no
+// choices of its own about how it is monitored: its profile says (ProfilesState). `rules` are the
+// exclusion rules in the order they were added, and a device is removed by the first one that
+// matches it. `nextRuleSeq` is the counter behind their ids. It never moves back, so the id of a rule
+// that was removed is not used again. `excluded` are the devices the customer excluded one by one,
+// and `included` the devices that a rule excluded and the customer included, each of which is an
+// exception to the rules: every rule leaves it, one added later too. Both hold device ids, sorted as
+// text, each id once, and no id is in both. An id is kept whether or not its device is found, for a
+// later discovery may find it. `droppedInterfaces` are the flow interfaces the customer chose to drop
+// at the edge, in the Flow tab. Each is a device id and the place of the interface on the device, 1
+// to 6, as in `dev-1:2`. They are sorted as text and each is there once, and every other interface is
+// kept.
 export interface ReviewState {
-  settings: Partial<Record<string, DeviceSetting>>
   rules: ExclusionRule[]
   nextRuleSeq: number
+  excluded: string[]
+  included: string[]
   droppedInterfaces: string[]
-  deferred: boolean
 }
 
 // Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
@@ -167,10 +161,16 @@ export type DraftStage = 'waiting' | 'walk' | 'draft' | 'monitoring'
 // request are fixed data (DRAFT_MODELS), and what the stage lines say is worked out from the stage.
 // `ticksInStage` counts the ticks done in `walk` or `draft` and is 0 in the other two stages.
 // `merged` is whether its pull request has been merged. The ticks leave it as it is.
+// `changedAtMerge` is set by the merge, to true, when the customer had already changed the draft (saved
+// a copy of it): that draft stays their Local profile, with its pull request merged. A copy saved after
+// the merge is not that. It customizes the Standard profile the draft turned into, so the state keeps
+// the two apart here. It is absent for every other model, and in a save made before it was recorded,
+// which loads as a draft that was not changed at its merge.
 export interface DraftProgress {
   stage: DraftStage
   ticksInStage: number
   merged: boolean
+  changedAtMerge?: boolean
 }
 
 // One extra tag the customer added in the profile editor: a name and a value put on everything the
@@ -207,22 +207,45 @@ export interface CustomizedProfile {
   customMetrics: number
 }
 
-// What the customer has changed about the profiles, each part keyed by profile id (`ruckus-icx`, or
-// the id of a draft model such as `northlink-lte-200`). A profile with no entry is as it ships.
-// `customized` holds the profiles they changed in the editor. A draft that is changed is copied
-// under its own id, and the draft and its pull request stay as they were. `polling` holds the
-// interval they set for a profile in the Profiles table, which every device of the profile polls at
-// unless the device has an interval of its own (DeviceSetting). A profile with no entry polls every
-// 60 seconds, and 60 seconds is never kept: setting it takes the entry out, so the save holds only
-// the intervals that differ.
+// What the customer has changed about the profiles, keyed by profile id (`ruckus-icx`, or the id of a
+// draft model such as `northlink-lte-200`). A profile with no entry is as it ships. `customized`
+// holds the profiles they changed in the editor. A draft that is changed is copied under its own id,
+// and the draft and its pull request stay as they were. How a profile polls is not here: that is the
+// setup's `polling`, and a polling override is not a change to the profile.
 export interface ProfilesState {
   customized: Record<string, CustomizedProfile>
-  polling: Partial<Record<string, PollingSeconds>>
+}
+
+// One of the two defaults, Ping or SNMP: whether it is on, and how often it runs. `seconds` is kept
+// while `on` is false, so turning it on again brings back the interval it had. It is a plain number
+// here, and PING_CHOICES and SNMP_CHOICES (logic/polling.ts) say which numbers a kind accepts.
+export interface PollSetting {
+  on: boolean
+  seconds: number
+}
+
+// What one profile does differently from the defaults. `ping` and `snmp` are each `off` or the seconds
+// that profile uses, and a kind that is missing follows the default. An override with neither is not
+// kept.
+export interface ProfileOverride {
+  ping?: 'off' | PingSeconds
+  snmp?: 'off' | SnmpSeconds
+}
+
+// How a setup polls (spec §6, step 5), and all of it that is saved. `defaults` say how every device is
+// monitored: Ping beside SNMP, each on or off and every so many seconds, and at least one of the two
+// is on. `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
+// follows the defaults. An override is a setting on a profile's row and not a change to the profile,
+// so it does not make the profile Local.
+export interface PollingState {
+  defaults: { ping: PollSetting; snmp: PollSetting }
+  overrides: Record<string, ProfileOverride>
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
-// collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
-// no decision is still waiting in the review list.
+// collector for its subnet, monitored with the defaults, and `ignored` excludes it, as the customer's
+// own exclusion in step 4 (`review.excluded`), where it can be included again. A device with no
+// decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
 // Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one
@@ -347,12 +370,13 @@ export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
 // in `machines`, in slot order: the order the machines took the role in. A name is in one list
 // only, and every name is a saved machine. `joining` is how many machines "Add every machine the
 // plan needs" has still to join, a whole number from 0 up. `flowRaised` is whether the Demo's
-// "Raise flow volume" is on. `containers` is the ticks each machine's container has run since
-// monitoring started, a whole number from 0 up to CONTAINER_START_TICKS (logic/containers.ts),
-// where it stays, by the key `<role>-<slot>@<machine>` such as `snmp-0@nyc-netagent-01`, so a
-// machine that takes another slot starts a container again. There is none before the start.
-// Nothing is held, joining, raised or started before the customer or the Demo does it, so a new
-// setup has empty lists, 0, false and no containers.
+// "Raise flow volume" is on. `containers` is the ticks the container of each machine that does
+// work has run since monitoring started, a whole number from 0 up to CONTAINER_START_TICKS
+// (logic/containers.ts), where it stays, by the key `<role>-<slot>@<machine>` such as
+// `snmp-0@nyc-netagent-01`, so a machine that takes another slot starts a container again. The
+// failover machine runs nothing until it is needed, so it has none, and there is none before the
+// start. Nothing is held, joining, raised or started before the customer or the Demo does it, so a
+// new setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
@@ -375,6 +399,7 @@ export interface NetworkAgentState {
   review: ReviewState
   drafts: Record<DraftModelId, DraftProgress>
   profiles: ProfilesState
+  polling: PollingState
   golive: GoLiveState
   upgrade: UpgradeState
   scheduled: ScheduledState
@@ -390,7 +415,7 @@ export interface NetworkAgentState {
 // holds the profiles the customer has changed in the profile editor, keyed by profile id as
 // ProfilesState.customized is. They belong to the account, so a profile made in one setup can be used
 // in the others, and each setup keeps its own `profiles.customized` empty. Each setup still sets its
-// own intervals (`profiles.polling`).
+// own `polling`.
 export interface NetworkAgentAccount {
   setups: NetworkAgentState[]
   pickedId: string

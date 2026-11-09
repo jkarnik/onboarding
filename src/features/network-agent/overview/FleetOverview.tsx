@@ -3,10 +3,8 @@ import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { deferredReminder } from '../logic/fleetAlerts'
-import { SETUP_SUMMARY_PATH, setupPath } from '../logic/setup'
+import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
-import { AlertRow } from './AlertRow'
 import { CapacityAlerts } from './CapacityAlerts'
 import { CollectorsTable } from './CollectorsTable'
 import { Listeners } from './Listeners'
@@ -17,10 +15,6 @@ import { SavedSetup } from './SavedSetup'
 import { ScheduledAlert } from './ScheduledAlert'
 import { UpgradeBanner } from './UpgradeBanner'
 
-// The words of the reminder's link: the name of the step it leads to, as step 4 is called in the list
-// of setup steps.
-const REVIEW_LABEL = 'Review and customize'
-
 // The line under the heading, in the grey of the intro on the other pages.
 const SUMMARY: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
 
@@ -28,9 +22,8 @@ const SUMMARY: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
 // other pages that have sections.
 const SECTION_HEADING: CSSProperties = { margin: '32px 0 12px' }
 
-// The reminder's link is a ghost button: the quiet look, for a link that takes the customer on. So is
-// Edit setup, beside the heading.
-const REVIEW_LINK: CSSProperties = buttonLinkStyle('ghost')
+// Edit setup, beside the heading, is a ghost button: the quiet look, for a link that takes the
+// customer on.
 const EDIT_LINK: CSSProperties = buttonLinkStyle('ghost')
 
 // The heading and Edit setup stand in a row, the link at the far end, and the link drops under the
@@ -62,24 +55,11 @@ function Section({ title, headingRef, children }: {
   )
 }
 
-// The reminder that the customer left step 4, "Review and customize", for later, with a link back to
-// it. The words come from the logic, which also says when the reminder is due: while the choice
-// stands once monitoring has started, and never otherwise.
-function Reminder() {
-  const reminder = deferredReminder(useNetworkAgent())
-  if (reminder === null) return null
-  return (
-    <AlertRow action={<Link to={setupPath('review')} style={REVIEW_LINK}>{REVIEW_LABEL}</Link>}>
-      {reminder}
-    </AlertRow>
-  )
-}
-
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
-// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
-// scheduled-discovery alert and the reminder. A kind with nothing to say adds no row, so a fleet with
-// nothing to warn about shows no alerts at all. The upgrade banner hands the focus to `focusGoesTo`
-// when it goes with the focus on it.
+// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner and
+// the scheduled-discovery alert. A kind with nothing to say adds no row, so a fleet with nothing to
+// warn about shows no alerts at all. The upgrade banner hands the focus to `focusGoesTo` when it goes
+// with the focus on it.
 function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
   return (
     <div>
@@ -88,7 +68,6 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
       <CapacityAlerts />
       <UpgradeBanner focusGoesTo={focusGoesTo} />
       <ScheduledAlert />
-      <Reminder />
     </div>
   )
 }

@@ -1,14 +1,14 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
-import { setPolling } from '../logic/devices'
-import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
+import { pollEvery } from '../logic/testStates'
 import { CollectorTable } from './CollectorTable'
 
 beforeEach(() => localStorage.clear())
@@ -172,14 +172,14 @@ test('collectors on a machine that joins later start on their own', () => {
   expect(shown(rows[8])[4]).toBe('Waiting for machine')
 })
 
-test('follows the polling interval of step 4', () => {
+test('follows the polling interval of the profiles', () => {
   discovered()
   render(<CollectorTable />)
   expect(bodyRows()).toHaveLength(12)
 
   // Every device polled every 120 s loads half as much, so a collector takes twice the devices and
   // the plan is re-sized to 6 collectors, with no range left to split.
-  act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
+  act(() => updateState((s) => pollEvery(s, 120)))
   const rows = bodyRows()
   expect(rows).toHaveLength(6)
   expect(collectorsTable()).not.toHaveTextContent('too big for one collector')

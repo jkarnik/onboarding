@@ -128,3 +128,99 @@ merged disc worktree carries 08b Task 3. Plan 08a written and committed (6279376
 into main ahead of its phase-review fixes (ruled: step 6 and the Overview wait on it; no screen read
 it yet). Estimate given to the user: about 9–10 more hours (critical path: 08a's Overview tasks on
 main, then 08c, 09, 11 and the end steps).
+
+**Paused 2026-11-05 ~15:45 at the user's request.** Eight agents were stopped. To resume, send each
+stopped implementer "continue where you stopped" by its id (SendMessage keeps its context and its
+partial work in the tree); re-dispatch the two stopped reviewers fresh from their dispatch text in
+the ledgers. Trees with partial, uncommitted work:
+| Lane (worktree) | Task | Agent | Partial work |
+|---|---|---|---|
+| `onboarding-r2-poll` | 06a T2 polling defaults | a87a4149ad7f8f343 | 8 modified, 4 new |
+| `onboarding-r2-orch` | 07a T7 live figures | aa6fe205d41f4102f | 9 modified |
+| `onboarding-r2-golive` | 07b T4 step 6 rebuilt | a76e959ecc8366467 | 5 modified |
+| `onboarding-r2-nm` (`-fleet`) | 08a T1 fix round (version on takeover, joiner takes waiting work) | a7eaf1093848af9b2 | 2 modified |
+| `onboarding-r2-notes` (`-setups`) | 09 T3 machine names and tokens (about to run the suite and commit) | a152c97d069222809 | 9 modified |
+| `onboarding-r2-steps23` | 04 T5b 07a's tests apply step 2 edits | a67d985876f49bddc | none yet (also fix the `complementary` card lookups the merge broke) |
+Stopped reviews (re-dispatch): 04 T5 (review-659570c..baff658.diff), 05 T4 (review-f73c49a..82d3065.diff).
+Done just before the pause: 03 T8 merged (main fcc3bf4: 170 files / 4,100 tests); 08b T3 complete
+(754b1e8); 09 T4 complete (be33cfa); 08a T3 complete (d5e0423); 06a T1 reviewed ✅ (carries below).
+Merges waiting: `-fleet-t3` → `-fleet` (after 08a T1's fix), `-setups-t4` → `-setups` (after 09 T3),
+`-disc2` → main (after the exclude lane merges, since it carries 05 T1–T2).
+
+**Resumed 2026-11-05 (user: continue).** The six stopped implementers were resumed by id
+(06a T2, 07a T7, 07b T4, 08a T1's fix round, 09 T3, 04 T5b, the last with the note-role test fixes
+added); the reviews of 04 T5 and 05 T4 were re-dispatched fresh.
+
+**Moved to a new window 2026-11-05 ~20:30** (the old window hit a token limit; every agent had
+stopped by 20:07, so none could be resumed by id). Re-dispatched fresh: reviews of 04 T5, 07a T7,
+08a T1 and 09 T3 (its fix 0bc2785 included); 05 T5 and T6, 07a T8 and 08a T2 from their briefs
+(nothing had been written); takeovers that keep the partial work of 04 T5b (2 commits + 1 test),
+06a T2 (~26 files) and 07b T4 (16 files) — opus for the last two. Reviewers now write the full
+review to `task-N-review.md` beside the brief and reply in under 15 lines
+(`/tmp/na-r2/review-reply.md`); takeovers follow `/tmp/na-r2/takeover.md`. Agent ids are in each
+lane's ledger.
+
+**2026-11-05 21:00 — lanes widened** (user: "nothing else to parallelize?"). Tasks whose inputs are
+already built now run early on side branches: 04 T6, 06a T3 ∥ T4, 06b T1, 08c T6, 09 T5 and T8, 11 T5.
+Done since the move: 04 T5b (8f245e1), 06a T2 (4a81b20), 07a T7 (reviewed clean), 08a T1 (reviewed clean),
+09 T3 (reviewed clean; T4 merged in at 954b5f3). Lanes now:
+| Worktree | Branch | Running | Then |
+|---|---|---|---|
+| steps23 | -steps23 | reviews of 04 T5, T5b | fixes; T7 (step 2 fixes); merge T6; phase end |
+| notes-t5 | -steps23-t6 | 04 T6 | merge into -steps23 |
+| ex | -ex | 05 T5 | merge T6; phase end; into main; then -disc2 into main |
+| golive-t3 | -ex-t6 | 05 T6 | merge into -ex |
+| poll | -poll | review of 06a T2; 06a T3 | merge T4; phase end |
+| poll2 (new) | -poll-t4 | 06a T4 | merge into -poll |
+| review (new) | -review-t1 | 06b T1 | 06b T2 after 06a T4, then T3; T4 last |
+| orch | -orch | 07a T8 | review; merge into main again |
+| golive | -golive | 07b T4 (takeover) | review; T5 after 07a's merge; phase end |
+| nm | -fleet | 08a T2 | T4, T5; then T6–T13 in main |
+| disc | -summary-t6 | 08c T6 | merge into main (after -disc2) |
+| notes | -setups | — | 09 T6, T7, T9–T12 after 05, 06a, 07a, 08c |
+| nav, notes-t4 | -setups-t5, -setups-t8 | 09 T5, T8 | merge into -setups |
+| polish (new) | -polish-t5 | 11 T5 | merge into main |
+
+Ruling (~21:30): four agents hit API stream timeouts (08a T2, the 04 T5 review, 08c T6, 06a T4), each early in its run; each was resumed by message. No more lanes are added for now: a lane gets only its next task when it frees up — why: the timeouts may come from load — cost if wrong: some wall-clock time.
+
+**Paused ~21:20 by the network:** every running agent stopped on "API Error: 418 Your IP has been
+blocked! Ensure you are connected to the VPN." (four earlier "stream idle timeout" errors were likely
+the same cause). Each keeps its context and its partial work in its tree: once the VPN is back,
+resume each by name with SendMessage ("the API was blocked; continue where you stopped"):
+`r07b-t4` (07b T4 takeover: build passed, final checks), `r04-t6`, `r04-t5-rereview1`, `r08c-t6`,
+`r06a-t3`, `r06a-t4`, `r05-t6-review`, `r11-t5` (its before-review notes.ts fix), `r06b-t1`.
+Controller actions waiting: send `r08a-t2` back with the ruling in 08a's ledger (the roll stalls on a
+covered failure), then review it; dispatch reviews of 05 T5 (82d3065..3573d5c) and 07a T8
+(d8623c5..b00ae42); 04 T7 after 04 T5's re-review; 05 T7 (table width) after 05 T5–T6 merge.
+Done since the lane table: 04 T5b, 06a T2, 09 T5 and T8 (both merged into -setups: 88cf9ac).
+Implementers now run the full suite with `--maxWorkers=3` (the machine reached load ~200 on 14 cores).
+If the agents can't be resumed (for example after a reload), re-dispatch each from its brief with
+`/tmp/na-r2/takeover.md`.
+
+**Resumed 21:57 (user: "Try again?").** The nine stopped agents were resumed by name; 08a T2 was sent back with the stall ruling; reviews of 05 T5 and 07a T8 dispatched.
+
+**22:13.** Merged into main: 07a Tasks 7–8 (b4338e2; phase 07a done) and 11 Task 5 (74825d9);
+main 170 files / 4112 tests, tsc clean. Reviewed clean since the resume: 05 T5 and T6 (merged in the
+exclude branch, 9114e66), 07a T8, 11 T5. In flight: 04 T5 re-review 2, 04 T6, 05 T7 (table width),
+06a T3 and T4, 06b T1 review, 07b T4 review (opus), 08a T2 fix (stalled roll), 08c T6 review.
+Next: main into the golive branch, then 07b T5 (brief written); 04 T7 (brief written) after 04 T5 closes.
+
+**22:58.** Phase 04 tasks all done (T5 after two comment rounds; T6 and T7 reviewed clean; T6 merged:
+b32a090; 168 files / 4120 tests; build clean) → phase review running (opus, with a browser pass). 05: T5–T7
+done (T7 = the table fits with notes on), T7 in review, then phase end. 06a: T1–T3 done, T4 in fix round 1
+(a merged draft's Customize must make a resettable customized row); the poll branch holds 06a + 06b T1
+(ba21ffd; 167 / 3963). 06b: T1 done, T2 running. 07b: T4 done; T5 running (finishes the merge of main,
+live figures, provision table width). 08a: T1–T3 done; main merged into the fleet branch (6a23cfd; one
+settling rule; 173 / 4181); T4 running. 08c T6 and 09 T5/T8 merged (main 79d3e09; setups 88cf9ac).
+
+**23:56** — five agents hit API stream timeouts at once (06b T3, the 06b T2 review, the 05 and 06a phase reviews, 04 T8); all five resumed by message.
+
+**01:10 — VPN block again** ("418 Your IP has been blocked! Ensure you are connected to the VPN").
+Phase 05 merged into main (f61b668, no conflicts; suite running). 07b's tasks done (T5 reviewed clean) →
+its phase review next. Agents to resume by name once the VPN is back ("the API was blocked; continue
+where you stopped"): r04-t8 (phase 04's held-scan fix; it was writing the failing tests), and any of
+r06b-t3, r06a-phase-review, r08a-t4-review, r08a-t5, r06b-t2 (fix round 1 on branch
+network-agent-r2-review-t2fix) that stopped. Then: 04 T9 (merge main into the steps branch), 07b phase
+review, -disc2 into main.
+
+**02:13 — resumed (user: "try now").** Six agents resumed by name; main green again (d627089: 04 T5b's note-role test fix cherry-picked); 07b phase review dispatched.

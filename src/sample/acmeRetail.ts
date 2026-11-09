@@ -12,7 +12,11 @@ export interface AcmeSite {
   state: string
   city: string
   code: string
-  /** One device hostname at the site. The Network Agent inventory names the site's devices from it. */
+  /**
+   * One device hostname at the site. The Network Agent inventory reads only how it starts, to spot the
+   * two stores that kept factory-style hostnames (kiosk..., lab_...). It names every other site's
+   * devices from the site's state, city and code.
+   */
   hostnameExample: string
   /** The address range the site's devices sit in: given for the HQ and data centers, a /26 per store. */
   subnet: string

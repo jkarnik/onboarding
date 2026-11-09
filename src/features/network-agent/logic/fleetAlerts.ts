@@ -10,13 +10,12 @@ import { countOf } from './targets'
 import { machineUpgradeStatus } from './upgrade'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
-// a device or network issue or as an agent or machine issue; the machines that are nearly full,
-// with what polling less often would do about it; and the reminder of what the customer left for
-// later. Nothing here is saved. Every line is worked out from the state each time, from the rows of
-// fleet.ts, the placement of the collectors (machines.ts) and the plan (plan.ts), so the same state
-// always gives the same lines. There is nothing to warn about before monitoring has started, and
-// until then every list here is empty. Every function is pure. The lines of a state are worked out
-// once and kept for as long as the state lives.
+// a device or network issue or as an agent or machine issue; and the machines that are nearly full,
+// with what polling less often would do about it. Nothing here is saved. Every line is worked out
+// from the state each time, from the rows of fleet.ts, the placement of the collectors (machines.ts)
+// and the plan (plan.ts), so the same state always gives the same lines. There is nothing to warn
+// about before monitoring has started, and until then every list here is empty. Every function is
+// pure. The lines of a state are worked out once and kept for as long as the state lives.
 
 // A problem the fleet has. A device or network issue is something on the customer's side, in
 // their devices or their network. An agent or machine issue is something with the Network Agent or
@@ -216,26 +215,3 @@ function buildCapacityAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<Capac
 // The capacity alerts of a state. They are worked out once for each state. The alerts are shared by
 // everyone who asks about the state, so they are read-only.
 export const capacityAlerts = oncePerState(buildCapacityAlerts)
-
-// What the customer is reminded of when they left step 4, "Review and customize", for later.
-const DEFERRED_REMINDER =
-  'You left Review and customize for later. ' +
-  'Your devices are monitored with the defaults until you review them.'
-
-// The reminder that the customer chose "Do this later" in step 4, so their devices are monitored
-// with the defaults. It is for as long as the choice stands once monitoring has started, and there
-// is none otherwise. It says the devices are on the defaults, so it is there only while that is true:
-// nothing the customer can save in steps 4 and 5 has been changed, in setup or since monitoring
-// started. That is an exclusion rule, a choice for a device, a flow interface dropped, a profile saved
-// in the editor and an interval set for a profile (the Profiles table calls both of those profiles
-// Customized, and so does the setup summary).
-export function deferredReminder(s: NetworkAgentState): string | null {
-  if (!s.review.deferred || !s.golive.started) return null
-  const { rules, settings, droppedInterfaces } = s.review
-  const { customized, polling } = s.profiles
-  const changed =
-    rules.length > 0 ||
-    droppedInterfaces.length > 0 ||
-    [settings, customized, polling].some((kept) => Object.keys(kept).length > 0)
-  return changed ? null : DEFERRED_REMINDER
-}

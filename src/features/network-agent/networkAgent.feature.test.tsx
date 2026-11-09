@@ -142,7 +142,7 @@ test.each([
 })
 
 // The empty state has the same h1, so the h1 alone would not tell the Devices page from it. The
-// tabs are only on the page, which makes this the proof that the route's element is DevicesPage.
+// tab is only on the page, which makes this the proof that the route's element is DevicesPage.
 test('/network-agent/devices shows the Devices page once discovery is done', () => {
   updateState(startSetup)
   updateState(connectAgentNow)
@@ -153,7 +153,7 @@ test('/network-agent/devices shows the Devices page once discovery is done', () 
 
   expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
   expect(screen.getByRole('tablist', { name: 'Devices' })).toBeInTheDocument()
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Devices', 'Flow'])
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Flow'])
   expect(screen.queryByText('Devices appear here after discovery.')).not.toBeInTheDocument()
 })
 

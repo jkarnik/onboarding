@@ -1,16 +1,19 @@
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
-import type { CustomizedProfile, MonitorState, NetworkAgentState } from '../types'
-import { setMonitorMode } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import type {
+  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
+} from '../types'
+import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
+import { joinMachine } from './joining'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
@@ -189,9 +192,18 @@ export function readyToStart(): NetworkAgentState {
 // The state with the three exclusion rules the sample's fill sets taken away, as a customer would take
 // them away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests
 // that need a customer who has made no rule, and every device found monitored, such as the ones that
-// word "1 exclusion rule" or look for the reminder that nothing in steps 4 and 5 was changed.
+// word "1 exclusion rule".
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
+}
+
+// The state with every profile polling every `seconds`: the SNMP default moved to it. A device polls at
+// the interval of its profile, which is the default unless the profile has an override of its own, so
+// in a state with no overrides this is every device polling every `seconds`. That is what the tests of
+// the plan and the screens that follow it need to make the load of the devices twice as big or half as
+// big.
+export function pollEvery(s: NetworkAgentState, seconds: SnmpSeconds): NetworkAgentState {
+  return setDefault(s, 'snmp', { on: true, seconds })
 }
 
 // What the history says of the sample's three exclusion rules once the discovery has run, in the order
@@ -207,14 +219,12 @@ export const SAMPLE_RULE_VERSIONS = [
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, the sample's three rules, a Polycom rule, a choice for two devices, a
-// customized profile, the pull requests of the three models the discovery finds, the start, two more
-// machines, the 14 devices of a scheduled discovery added and the upgrade done. That is 17 versions,
-// all dated: the newest is "Upgraded to 2.4.1", saved 2 days ago, and the oldest 18 days ago.
+// install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
+// pull requests of the three models the discovery finds, the start, two more machines, the 14 devices
+// of a scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
+// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
-  const [a, b] = idsOf(foundDevices(discovered()))
-  const chosen = setMonitorMode(readyToStart(), [a, b], 'ignored')
-  const merged = mergeDraftPr(mergeDraftPr(chosen, 'northlink-lte-200'), 'voltrix-pdu-24')
+  const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(
     merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
@@ -227,4 +237,45 @@ export function fullJourney(): NetworkAgentState {
 // started, so this works on a demo that has not started too, and for a name that no machine has.
 export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 } }
+}
+
+// Step 6's orchestration, on the presenter's sample with discovery done: its plan asks for 23
+// machines (12 SNMP polling, 8 flow, 2 syslog and 1 failover), named after the first one in the
+// order they join. The tests of the roles, the containers, the joining, the diagrams, the sizing and
+// the ticker build their states with these.
+
+// The name of the nth machine to join the first setup, counting from 1: `nyc-netagent-05`.
+export const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
+
+// The names of machines `from` to `to`, as a role lists them.
+export const named = (from: number, to: number = from): string[] =>
+  Array.from({ length: to - from + 1 }, (_, i) => nameOf(from + i))
+
+// The roles of the 23 machines the plan asks for: -01 to -12 SNMP polling, -13 to -20 flow, -21 and
+// -22 syslog and -23 failover.
+export const ACME_ROLES: FleetState['roles'] = {
+  snmp: named(1, 12), flow: named(13, 20), syslog: named(21, 22), failover: named(23),
+}
+
+// The state with machine `n` set to a status, for one that goes offline and comes back.
+export const withStatus = (
+  s: NetworkAgentState, n: number, status: Machine['status'],
+): NetworkAgentState => ({
+  ...s, machines: s.machines.map((m) => (m.name === nameOf(n) ? { ...m, status } : m)),
+})
+
+// The Demo's "Raise flow volume" on, set by hand: 15,000 records a second, more than the eight flow
+// machines of the plan take.
+export const raised = (s: NetworkAgentState): NetworkAgentState => ({
+  ...s, fleet: { ...s.fleet, flowRaised: true },
+})
+
+// The sample with its first `count` machines joined, each given its role as it joined (joinMachine),
+// so machine `n` has the role ACME_ROLES lists it in. The first is the agent's own, which the ticks
+// of the discovery gave its role. Monitoring has not started. It is not `joined` above, which grows
+// a live demo with the bigger hosts of round 1's "Add a machine".
+export function fleetOf(count: number): NetworkAgentState {
+  let s = discovered()
+  for (let i = 1; i < count; i++) s = joinMachine(s)
+  return s
 }
