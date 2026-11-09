@@ -226,7 +226,7 @@ function AddRule({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
   )
 }
 
-// The card at the top of the Devices tab and under Never scan in step 2: the rules so far, each with
+// The card above step 4's table of devices and under Never scan in step 2: the rules so far, each with
 // the devices it removes, and the row to add one. The rules are read from the saved demo and changed
 // there, so a rule added here is the one the table of devices goes by, and the one the other screen
 // with this card lists. The card holds nothing of its own beyond that: what is open on it is held

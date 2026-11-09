@@ -143,11 +143,12 @@ test('shows the profiles once discovery is done', () => {
 
   expect(screen.getByRole('heading', { level: 1, name: 'Profiles' })).toBeInTheDocument()
   expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
-  // The table of the 31 profiles in use, the drafts first. Profiles is a page of its own, so it has
-  // no tabs.
+  // The table of the 31 profiles in use, the drafts first, which are Local profiles. Profiles is a
+  // page of its own, so it has no tabs.
   const rows = bodyRows()
   expect(rows).toHaveLength(31)
-  expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('RUCKUS ICX 8200-48PF (draft)')
+  expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent(/^RUCKUS ICX 8200-48PF/)
+  expect(within(rows[0]).getAllByRole('cell')[1]).toHaveTextContent(/^Local$/)
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
 })
 

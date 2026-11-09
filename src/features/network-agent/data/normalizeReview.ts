@@ -1,51 +1,13 @@
-import { DEFAULT_SETTING, isDefaultSetting, isDeviceId } from '../logic/devices'
+import { isDeviceId } from '../logic/devices'
 import { EXCLUSION_RULE_KINDS, ruleKey, ruleShapeProblem } from '../logic/exclusions'
 import { isInterfaceId } from '../logic/flowSources'
-import { isPollingSeconds } from '../logic/profiles'
-import type { DeviceSetting, ExclusionRule, MonitorMode, ReviewState } from '../types'
-import { booleanOr, isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
+import type { ExclusionRule, ReviewState } from '../types'
+import { isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
 
-// The review part of the saved state: the customer's choices in step 4. The rules every normalizer
-// follows are in normalize.ts.
-
-// The values a saved mode may hold. The list is built from a record keyed by its type, so a mode
-// added to the type and left out of the record fails to compile. A list typed out by hand would
-// still compile, and a demo saved with the new mode would load back as SNMP. The list is exported
-// so a test can pin what it holds.
-const MONITOR_MODE_MEMBERS: Record<MonitorMode, true> = { snmp: true, ping: true, ignored: true }
-
-export const MONITOR_MODES: readonly MonitorMode[] =
-  Object.keys(MONITOR_MODE_MEMBERS) as MonitorMode[]
-
-// The setting a saved value stands for, built again from its known fields, or null when the value
-// is not an object. Each field is repaired on its own: a mode that is not on the list becomes SNMP,
-// an interval that is not a choice becomes null, the profile's own, and the other field is kept.
-// Fields that are not part of a setting are not kept.
-function normalizeSetting(saved: unknown): DeviceSetting | null {
-  if (!isRecord(saved)) return null
-  return {
-    mode: isOneOf(MONITOR_MODES, saved.mode) ? saved.mode : DEFAULT_SETTING.mode,
-    pollingSeconds: isPollingSeconds(saved.pollingSeconds)
-      ? saved.pollingSeconds
-      : DEFAULT_SETTING.pollingSeconds,
-  }
-}
-
-// The settings that are kept, each repaired on its own. A key that is not a device id is left out,
-// and so is a setting that is not an object or that repairs to the default, which is never kept.
-function normalizeSettings(
-  saved: unknown,
-  initial: ReviewState['settings'],
-): ReviewState['settings'] {
-  if (!isRecord(saved)) return initial
-  const settings: ReviewState['settings'] = {}
-  for (const [id, value] of Object.entries(saved)) {
-    if (!isDeviceId(id)) continue
-    const setting = normalizeSetting(value)
-    if (setting !== null && !isDefaultSetting(setting)) settings[id] = setting
-  }
-  return settings
-}
+// The review part of the saved state: what the customer chose about the devices found. An older save
+// may hold a choice for each device (`settings`) and whether "Do this later" was pressed
+// (`deferred`). A device has no choices of its own now, so this builds the slice from the fields it
+// knows, and those two do not load. The rules every normalizer follows are in normalize.ts.
 
 // The rule a saved value stands for, built again from its known fields, or null when the value is
 // not whole: a kind that is not on the list, an id or a value that is not text, or a value with a
@@ -118,7 +80,6 @@ export function normalizeReview(saved: unknown, initial: ReviewState): ReviewSta
     (id) => !exceptions.has(id),
   )
   return {
-    settings: normalizeSettings(saved.settings, initial.settings),
     rules,
     nextRuleSeq: normalizeRuleSeq(saved.nextRuleSeq, initial.nextRuleSeq, rules),
     excluded,
@@ -127,6 +88,5 @@ export function normalizeReview(saved: unknown, initial: ReviewState): ReviewSta
       saved.droppedInterfaces,
       initial.droppedInterfaces,
     ),
-    deferred: booleanOr(saved.deferred, initial.deferred),
   }
 }

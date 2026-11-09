@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
-import { setMonitorMode } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { excludeDevices } from './exclusions'
 import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import {
@@ -266,11 +266,11 @@ test('a narrower scan', () => {
 })
 
 test('nothing monitored', () => {
-  // With every device ignored there are no collectors, but the listeners still run on the first
+  // With every device excluded there are no collectors, but the listeners still run on the first
   // machine, so the plan still needs that one.
   const base = discovered()
-  const ignored = setMonitorMode(base, foundDevices(base).map(({ id }) => id), 'ignored')
-  const p = placement(ignored)
+  const excluded = excludeDevices(base, foundDevices(base).map(({ id }) => id))
+  const p = placement(excluded)
   expect(p).toMatchObject({ needed: 1, neededVcpu: 4, startNow: 0, recommendFailover: true })
   expect(holdings(p)).toEqual([['nyc-netagent-01', true, []]])
   expect(p.machines[0]).toMatchObject({ listeners: true, loadPercent: 31 })

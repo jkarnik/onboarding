@@ -6,14 +6,13 @@ import {
   CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
   containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
-import { setPolling } from './devices'
-import { foundDevices, startDiscovery } from './discovery'
+import { startDiscovery } from './discovery'
 import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog, setTargetsText } from './monitor'
 import { roleOf, settleRoles } from './roles'
 import {
-  discovered, fleetOf, idsOf, nameOf, raised, sampleReady, withStatus, withoutRoles,
+  discovered, fleetOf, nameOf, pollEvery, raised, sampleReady, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -89,9 +88,7 @@ test('a machine in a slot the plan has dropped does not stand in for one that is
   // Polling every device every 120 s needs 6 SNMP machines and not 12. Until the roles are settled
   // 12 hold slots, and the 6 beyond the plan's are not counted: with -02 down, one the plan needs
   // is missing though 11 SNMP machines are connected.
-  const all = fleetOf(22)
-  const ids = idsOf(foundDevices(all))
-  const slow = setPolling(all, ids, 120)
+  const slow = pollEvery(fleetOf(22), 120)
 
   expect(startRolesLabel(slow)).toBe('Start monitoring (9,870 devices)')
   const down = withStatus(slow, 2, 'offline')
@@ -305,15 +302,14 @@ test('a machine that gives up its role and gets it back starts again', () => {
   // Polling every device every 120 s needs 6 SNMP machines and not 12, so -07 to -12 wait as
   // failover machines. At 60 s again they return to their slots, and their containers start anew.
   const up = ticks(startRoles(fleetOf(23)), CONTAINER_START_TICKS)
-  const ids = idsOf(foundDevices(up))
-  const slow = advanceContainers(settleRoles(setPolling(up, ids, 120)))
+  const slow = advanceContainers(settleRoles(pollEvery(up, 120)))
 
   expect(roleOf(slow, nameOf(7))).toEqual({ role: 'failover', slot: 1 })
   expect(containerStatus(slow, nameOf(7))).toBe('standby')
   expect(slow.fleet.containers[containerKey('snmp', 6, nameOf(7))]).toBeUndefined()
   expect(containerStatus(slow, nameOf(6))).toBe('running')
 
-  const back = advanceContainers(settleRoles(setPolling(slow, ids, 60)))
+  const back = advanceContainers(settleRoles(pollEvery(slow, 60)))
   expect(roleOf(back, nameOf(7))).toEqual({ role: 'snmp', slot: 6 })
   expect(containerStatus(back, nameOf(7))).toBe('starting')
   expect(back.fleet.containers[containerKey('snmp', 6, nameOf(7))]).toBe(1)
@@ -435,8 +431,7 @@ test('the live share of a kind is its load over the machines that hold its slots
 
 test('an SNMP machine the plan has no block for has nothing to poll', () => {
   // Polling slowed to 120 s needs 6 blocks, and until the roles are settled 12 machines hold slots.
-  const s = fleetOf(12)
-  const slow = setPolling(s, idsOf(foundDevices(s)), 120)
+  const slow = pollEvery(fleetOf(12), 120)
 
   expect(machineShare(slow, nameOf(12))).toEqual({
     role: 'snmp', slot: 11, devices: 0, ranges: [], text: '0 devices',

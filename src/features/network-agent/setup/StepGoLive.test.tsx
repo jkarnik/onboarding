@@ -4,8 +4,8 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { setMonitorMode, setPolling } from '../logic/devices'
 import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { excludeDevices, includeDevice } from '../logic/exclusions'
 import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -13,7 +13,7 @@ import { planHeader, sizingNotes, startLabel } from '../logic/planText'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { running } from '../logic/testStates'
+import { pollEvery, running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -383,10 +383,10 @@ test("can't start while discovery is running", async () => {
   expect(screen.getByRole('button', { name: START })).toBeEnabled()
 })
 
-test("can't start when every device is ignored", async () => {
+test("can't start when every device is excluded", async () => {
   const user = userEvent.setup()
   atGoLive()
-  updateState((s) => setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ignored'))
+  updateState((s) => excludeDevices(s, foundDevices(s).map(({ id }) => id)))
   renderStep6()
 
   // Nothing is left to poll, so no collector can start. The table says so under its heading, the
@@ -432,11 +432,11 @@ test("can't start with no machine to run a collector, and says so", () => {
 test('the note about no devices goes when a device is monitored again', () => {
   atGoLive()
   const ids = foundDevices(getState()).map(({ id }) => id)
-  updateState((s) => setMonitorMode(s, ids, 'ignored'))
+  updateState((s) => excludeDevices(s, ids))
   renderStep6()
   expect(screen.getByRole('link', { name: 'Review and customize' })).toBeInTheDocument()
 
-  act(() => updateState((s) => setMonitorMode(s, ids, 'snmp')))
+  act(() => updateState((s) => includeDevice(s, ids[0])))
 
   expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
   const start = screen.getByRole('button', { name: startLabel(getState()) })
@@ -445,8 +445,7 @@ test('the note about no devices goes when a device is monitored again', () => {
 })
 
 // Every device polled every 120 s loads a collector half as much, so the plan needs fewer of them.
-const pollSlower = () =>
-  act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
+const pollSlower = () => act(() => updateState((s) => pollEvery(s, 120)))
 
 test('a new polling interval in Review and customize re-sizes the plan on the page', () => {
   atGoLive()

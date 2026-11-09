@@ -819,7 +819,7 @@ test('the line follows the changes as they are made, and goes when the last is t
 })
 
 // The exclusion rules are in step 2, in a card of their own under the one with Never scan. It is the card of
-// the Devices tab, and the rules are the same list step 4 shows and edits. Each line says that the rule
+// step 4, and the rules are the same list step 4 shows and edits. Each line says that the rule
 // applies as devices are found until discovery is done, and then how many devices it excludes.
 const APPLIES_AS_FOUND = 'Applies as devices are found'
 const rulesCard = () =>

@@ -53,7 +53,10 @@ test('ignoring both Linkwave routers leaves step 5 no card, and including one ag
 test('a router ignored and then included in step 4 is monitored, so the Profiles page gets the row for the draft', () => {
   const s = includeDevice(settle(ignoreScheduled(eventFound(), LINKWAVE_IDS)), LINKWAVE_IDS[0])
 
-  expect(linkwaveRow(s)).toMatchObject({ id: LINKWAVE, devices: 1, source: 'draft', draftPr: 485 })
+  expect(linkwaveRow(s)).toMatchObject({
+    id: LINKWAVE, type: 'local', devices: 1, action: 'edit',
+    detail: "drafted for you from an SNMP walk · proposed to New Relic's library",
+  })
   expect(profileRows(s)).toHaveLength(PROFILES_IN_USE + 1)
 })
 
@@ -88,8 +91,8 @@ test('adding the two routers gives the Profiles page a row for the draft, used b
   const s = settle(addScheduled(eventFound(), LINKWAVE_IDS))
 
   expect(linkwaveRow(s)).toMatchObject({
-    id: LINKWAVE, name: 'Linkwave AX3000 (draft)', devices: 2, model: 'AX3000',
-    source: 'draft', draftPr: 485, sourceText: 'Draft · PR #485 open · your account',
+    id: LINKWAVE, name: 'Linkwave AX3000', type: 'local', devices: 2, action: 'edit',
+    detail: "drafted for you from an SNMP walk · proposed to New Relic's library",
   })
   expect(profileRows(s)).toHaveLength(PROFILES_IN_USE + 1)
 })
@@ -98,5 +101,7 @@ test('a router added before its draft is built shows the card and the row with t
   const s = addScheduled(eventFound(), LINKWAVE_IDS)
 
   expect(linkwaveCard(s)).toMatchObject({ devices: 2, pr: 485, canView: false })
-  expect(linkwaveRow(s)).toMatchObject({ devices: 2, draftPr: null, sourceText: 'Draft · being built' })
+  expect(linkwaveRow(s)).toMatchObject({
+    devices: 2, detail: 'being drafted from an SNMP walk', action: null,
+  })
 })

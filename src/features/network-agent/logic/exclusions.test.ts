@@ -2,7 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_EXCLUSION_RULES } from '../data/sampleData'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
-import { devicesInRange, macVendorOf, setMonitorMode } from './devices'
+import { deviceCounts } from './deviceRows'
+import { devicesInRange, macVendorOf } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, excludeCounts, excludeDevices,
@@ -553,7 +554,7 @@ test('without the rules every device found is monitored', () => {
   expect(collectorPlan(taken)).toMatchObject({ devices: 10214 })
   // The cameras are monitored, so their profile is in the Profiles table.
   const cameras = profileRows(taken).find(({ name }) => name === 'Axis network cameras')
-  expect(cameras).toMatchObject({ id: 'axis-q-series', devices: 242, model: 'Q3536-LVE', metrics: 48 })
+  expect(cameras).toMatchObject({ id: 'axis-q-series', type: 'standard', devices: 242, metrics: 48 })
   expect(profileRows(taken)).toHaveLength(32)
   // With the rules the table is without it.
   expect(profileRows(discovered()).some(({ id }) => id === 'axis-q-series')).toBe(false)
@@ -837,12 +838,25 @@ test('an id in both lists is an exception, because the exceptions are asked firs
   expect(excludeCounts(both)).toEqual({ found: 10214, monitored: 9871, excluded: 343 })
 })
 
-test('excluding a device does not touch its choices, which come back with it', () => {
-  const s = setMonitorMode(discovered(), ['dev-1'], 'ping')
-  const out = excludeDevices(s, ['dev-1'])
+// Only a rule, an exclusion by the customer or an exception takes a device out of monitoring: a device
+// has no setting of its own that could leave it out too. So the count of devices monitored is the
+// number of devices that are monitored, which the loads and the counts of the table of devices see.
+test('the count of devices monitored is the number that are monitored', () => {
+  const found = discovered()
+  expect(excludeCounts(found).monitored).toBe(9870)
 
-  expect(monitoredLoads(out).some(({ device: d }) => d.id === 'dev-1')).toBe(false)
-  expect(out.review.settings).toEqual(s.review.settings)
-  const back = includeDevice(out, 'dev-1')
-  expect(monitoredLoads(back).find(({ device: d }) => d.id === 'dev-1')?.mode).toBe('ping')
+  // Two devices excluded by the customer, a printer the sample's rule excludes made an exception,
+  // and a range for a store.
+  const [printer] = printersOf(found)
+  let s = excludeDevices(found, ['dev-1', 'dev-2'])
+  s = includeDevice(s, printer.id)
+  s = addExclusionRule(s, 'range', '10.64.60.0/24')
+
+  const { monitored, excluded } = excludeCounts(s)
+  expect(monitored).toBe(9870 - 2 + 1 - 232)
+  expect(excluded).toBe(10214 - monitored)
+  expect(monitoredLoads(s)).toHaveLength(monitored)
+  const counts = deviceCounts(s)
+  expect(counts.snmp + counts.ping).toBe(monitored)
+  expect(counts.excluded).toBe(excluded)
 })

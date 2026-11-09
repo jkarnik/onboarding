@@ -4,7 +4,7 @@ import type { DraftModelId } from '../data/profiles'
 import type { DraftStage, NetworkAgentState } from '../types'
 import { PAGE_SIZE, deviceCounts, deviceRows, effectiveMonitoring, pageOf } from './deviceRows'
 import type { DeviceRow, DeviceShow } from './deviceRows'
-import { devicesInRange, setMonitorMode, setPolling } from './devices'
+import { devicesInRange } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
   addExclusionRule, excludeDevices, includeDevice, removeExclusionRule, rulePreviews,
@@ -12,7 +12,8 @@ import {
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import { fillSampleMonitor } from './monitor'
-import { setProfilePolling } from './profiles'
+import { setDefault, setOverride } from './polling'
+import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
@@ -88,30 +89,34 @@ test('lists only the devices found so far, none before discovery starts', () => 
   expect(deviceCounts(s).all).toBe(found.length)
 })
 
-test('shows each choice', () => {
+test('shows how each device is monitored and polled', () => {
   const base = discovered()
   const [member] = inRange(base, RANGE)
 
-  // Ping only with an interval of its own, and Ping only with the profile's.
-  const chosen = setPolling(setMonitorMode(base, ['dev-1', 'dev-2'], 'ping'), ['dev-1'], 120)
-  expect(rowOf(chosen, 'dev-1')).toMatchObject({
-    monitoring: 'Ping only', polling: '120 s · device', status: 'Ready', excludedBy: null,
+  // A device is monitored with SNMP at the interval of its profile, which is 60 s until the customer
+  // sets another for the profile.
+  expect(rowOf(base, 'dev-1')).toMatchObject({
+    monitoring: 'SNMP', polling: '60 s', status: 'Ready', excludedBy: null,
   })
-  expect(rowOf(chosen, 'dev-2')).toMatchObject({ monitoring: 'Ping only', polling: '60 s' })
-  // SNMP with an interval of its own.
-  expect(rowOf(setPolling(base, ['dev-3'], 300), 'dev-3')).toMatchObject({
-    monitoring: 'SNMP', polling: '300 s · device', status: 'Ready',
-  })
-  // A chosen interval of 60 is still the device's own, so it reads as one, unlike the profile's 60.
-  expect(rowOf(setPolling(base, ['dev-3'], 60), 'dev-3')).toMatchObject({
-    monitoring: 'SNMP', polling: '60 s · device', status: 'Ready',
-  })
+  const [ruckus] = foundDevices(base).filter((device) => device.profileId === 'ruckus-icx')
+  const slow = setOverride(base, 'ruckus-icx', 'snmp', 120)
+  expect(rowOf(slow, ruckus.id)).toMatchObject({ monitoring: 'SNMP', polling: '120 s' })
+  expect(rowOf(slow, 'dev-1')).toMatchObject({ polling: '60 s' }) // a device of another profile
 
-  // An ignored device has no monitoring and no polling, even when it has an interval chosen.
-  const ignored = setMonitorMode(setPolling(base, ['dev-1'], 30), ['dev-1'], 'ignored')
-  expect(rowOf(ignored, 'dev-1')).toMatchObject({
-    monitoring: '—', polling: '—', status: 'Ignored', excludedBy: null,
+  // A device of a profile with SNMP off is pinged only, at the Ping interval: 60 s by the default, the
+  // default's own when that moves, and the profile's own when it has one.
+  const phones = setOverride(base, 'poly-vvx', 'snmp', 'off')
+  const [phone] = foundDevices(base).filter((device) => device.profileId === 'poly-vvx')
+  expect(rowOf(phones, phone.id)).toMatchObject({
+    monitoring: 'Ping only', polling: '60 s', status: 'Ready', excludedBy: null,
   })
+  expect(rowOf(setDefault(phones, 'ping', { on: true, seconds: 30 }), phone.id)).toMatchObject({
+    monitoring: 'Ping only', polling: '30 s',
+  })
+  expect(rowOf(setOverride(phones, 'poly-vvx', 'ping', 120), phone.id)).toMatchObject({
+    monitoring: 'Ping only', polling: '120 s',
+  })
+  expect(rowOf(phones, 'dev-1')).toMatchObject({ monitoring: 'SNMP', polling: '60 s' })
 
   // A rule names itself on the rows it removes, and only on those.
   const ruled = addExclusionRule(base, 'range', RANGE)
@@ -119,63 +124,74 @@ test('shows each choice', () => {
     monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'Range 10.64.60.0/24',
   })
   expect(rowOf(ruled, 'dev-1')).toMatchObject({ status: 'Ready', excludedBy: null })
-  // The choices made for a removed device are kept, and the row does not show them.
-  const chosenAndRuled = addExclusionRule(
-    setPolling(setMonitorMode(base, [member], 'ping'), [member], 300), 'range', RANGE,
-  )
-  expect(rowOf(chosenAndRuled, member)).toMatchObject({
-    monitoring: '—', polling: '—', status: 'Excluded',
-  })
-  expect(rowOf(removeExclusionRule(chosenAndRuled, 'rule-4'), member)).toMatchObject({
-    monitoring: 'Ping only', polling: '300 s · device', status: 'Ready',
-  })
-
-  // A device that is ignored and removed by a rule is Excluded, and Ignored again without the rule.
-  const both = addExclusionRule(setMonitorMode(base, [member], 'ignored'), 'range', RANGE)
-  expect(rowOf(both, member)).toMatchObject({
-    status: 'Excluded', excludedBy: 'Range 10.64.60.0/24',
-  })
-  expect(rowOf(removeExclusionRule(both, 'rule-4'), member)).toMatchObject({
-    monitoring: '—', polling: '—', status: 'Ignored', excludedBy: null,
+  // With the rule gone the device is monitored again.
+  expect(rowOf(removeExclusionRule(ruled, 'rule-4'), member)).toMatchObject({
+    monitoring: 'SNMP', polling: '60 s', status: 'Ready', excludedBy: null,
   })
 })
 
-test('says how a device is monitored once its choices and the rules are applied', () => {
+test("says how a device is monitored once its profile's polling and the rules are applied", () => {
   const base = discovered()
   const [member] = inRange(base, RANGE)
   const how = (s: NetworkAgentState, id: string) => effectiveMonitoring(s, deviceOf(s, id))
   const NOT_MONITORED = { mode: 'none', pollingSeconds: null }
 
-  // A device nobody has chosen for is on SNMP, at the interval of its profile.
+  // A device is on SNMP, at the interval of its profile: 60 s until the profile is given another,
+  // and a device of another profile is not touched by that.
   expect(how(base, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
-  // Its own interval wins, on SNMP and on Ping only, and so does an own interval of 60.
-  const snmp300 = setPolling(base, ['dev-1'], 300)
-  expect(how(snmp300, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 300 })
-  const ping = setPolling(setMonitorMode(base, ['dev-1', 'dev-2'], 'ping'), ['dev-1'], 120)
-  expect(how(ping, 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 120 })
-  expect(how(ping, 'dev-2')).toEqual({ mode: 'ping', pollingSeconds: 60 })
-  expect(how(ping, 'dev-3')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
-  const snmp60 = setPolling(base, ['dev-3'], 60)
-  expect(how(snmp60, 'dev-3')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  const profile = profileIdOf(deviceOf(base, 'dev-1'))
+  const other = foundDevices(base).find((device) => profileIdOf(device) !== profile)
+  if (other === undefined) throw new Error('Every device found has the same profile')
+  const slow = setOverride(base, profile, 'snmp', 300)
+  expect(how(slow, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 300 })
+  expect(how(slow, other.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
 
-  // An ignored device is not monitored and not polled, whatever interval it was given.
-  const ignored = setMonitorMode(setPolling(base, ['dev-1'], 30), ['dev-1'], 'ignored')
-  expect(how(ignored, 'dev-1')).toEqual(NOT_MONITORED)
-
-  // A device a rule removes is neither, whatever was chosen for it, and it is again as chosen once
-  // the rule goes. The devices the rule leaves are as they were.
-  const chosen = setPolling(setMonitorMode(base, [member], 'ping'), [member], 300)
-  const ruled = addExclusionRule(chosen, 'range', RANGE)
+  // A device a rule removes is neither monitored nor polled, and it is again as it was once the rule
+  // goes. The devices the rule leaves are as they were.
+  const before = how(slow, member)
+  const ruled = addExclusionRule(slow, 'range', RANGE)
   expect(how(ruled, member)).toEqual(NOT_MONITORED)
-  expect(how(ruled, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
-  expect(how(removeExclusionRule(ruled, 'rule-4'), member)).toEqual({
+  expect(how(ruled, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 300 })
+  expect(how(removeExclusionRule(ruled, 'rule-4'), member)).toEqual(before)
+
+  // A phone of a profile with SNMP off is on Ping only, at the Ping interval of its profile. The rule
+  // takes it out like any device, and it is on Ping only again once the rule goes.
+  const phones = setOverride(setOverride(base, 'poly-vvx', 'snmp', 'off'), 'poly-vvx', 'ping', 300)
+  const phone = inRange(base, RANGE).find((id) => profileIdOf(deviceOf(base, id)) === 'poly-vvx')
+  if (phone === undefined) throw new Error('The range has no Poly phone')
+  expect(how(phones, phone)).toEqual({ mode: 'ping', pollingSeconds: 300 })
+  expect(how(phones, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  const ruledPhones = addExclusionRule(phones, 'range', RANGE)
+  expect(how(ruledPhones, phone)).toEqual(NOT_MONITORED)
+  expect(how(removeExclusionRule(ruledPhones, 'rule-4'), phone)).toEqual({
     mode: 'ping', pollingSeconds: 300,
   })
+})
 
-  // Ignored and removed by a rule is not monitored, with the rule and without it.
-  const both = addExclusionRule(setMonitorMode(base, [member], 'ignored'), 'range', RANGE)
-  expect(how(both, member)).toEqual(NOT_MONITORED)
-  expect(how(removeExclusionRule(both, 'rule-4'), member)).toEqual(NOT_MONITORED)
+test('the SNMP default moves profiles with no override, and SNMP off leaves a profile pinged only', () => {
+  const base = discovered()
+  const how = (s: NetworkAgentState, id: string) => effectiveMonitoring(s, deviceOf(s, id))
+  const profile = profileIdOf(deviceOf(base, 'dev-1'))
+  const other = foundDevices(base).find((device) => profileIdOf(device) !== profile)
+  if (other === undefined) throw new Error('Every device found has the same profile')
+
+  // The default SNMP interval is the interval of every profile that has not set its own.
+  const slower = setDefault(base, 'snmp', { on: true, seconds: 120 })
+  expect(how(slower, 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 120 })
+  expect(rowOf(slower, 'dev-1')).toMatchObject({ monitoring: 'SNMP', polling: '120 s' })
+  expect(how(setOverride(slower, profile, 'snmp', 30), 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 30 })
+
+  // SNMP off for one profile makes its devices ping only, at its Ping interval, and no other device.
+  const pingOnly = setOverride(setOverride(base, profile, 'snmp', 'off'), profile, 'ping', 10)
+  expect(how(pingOnly, 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 10 })
+  expect(rowOf(pingOnly, 'dev-1')).toMatchObject({
+    monitoring: 'Ping only', polling: '10 s', status: 'Ready',
+  })
+  expect(how(pingOnly, other.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(deviceCounts(pingOnly).ping).toBeGreaterThan(0)
+
+  // A rule or the customer excluding the device still wins over how the profile polls.
+  expect(how(excludeDevices(pingOnly, ['dev-1']), 'dev-1')).toEqual({ mode: 'none', pollingSeconds: null })
 })
 
 test('a device the customer excluded is not monitored, and an exception to a rule is', () => {
@@ -184,17 +200,17 @@ test('a device the customer excluded is not monitored, and an exception to a rul
   const how = (s: NetworkAgentState, id: string) => effectiveMonitoring(s, deviceOf(s, id))
   const counts = (s: NetworkAgentState) => deviceCounts(s)
 
-  // Excluded by hand, with an interval chosen for it: not monitored and not polled. The row says
-  // who excluded it, and the counts of the Show choices still add up to All.
-  const yours = excludeDevices(setPolling(base, ['dev-1'], 30), ['dev-1'])
+  // Excluded by hand: not monitored and not polled. The row says who excluded it, and the counts of
+  // the Show choices still add up to All.
+  const yours = excludeDevices(base, ['dev-1'])
   expect(how(yours, 'dev-1')).toEqual(NOT_MONITORED)
   expect(rowOf(yours, 'dev-1')).toMatchObject({
     monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'you',
   })
-  expect(counts(yours)).toMatchObject({ all: 10214, snmp: 9869, ignored: 0, excluded: 345 })
+  expect(counts(yours)).toMatchObject({ all: 10214, snmp: 9869, excluded: 345 })
   expect(deviceRows(yours, '', 'excluded')).toHaveLength(345)
-  // Included again, it is as chosen: the interval of 30 s was kept.
-  expect(how(includeDevice(yours, 'dev-1'), 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 30 })
+  // Included again, it is monitored at its profile's interval.
+  expect(how(includeDevice(yours, 'dev-1'), 'dev-1')).toEqual({ mode: 'snmp', pollingSeconds: 60 })
 
   // A printer the sample's rule excludes, included, is an exception: monitored, not Excluded.
   const printer = foundDevices(base).find((d) => d.hostname.toLowerCase().includes('printer'))
@@ -209,26 +225,23 @@ test('a device the customer excluded is not monitored, and an exception to a rul
   expect(counts(included)).toMatchObject({ all: 10214, snmp: 9871, excluded: 343 })
 })
 
-test("a device with no interval of its own polls at its profile's, if it is monitored at all", () => {
+test("a device polls at its profile's interval, if it is monitored at all", () => {
   const base = discovered()
-  const [a, b, c, d, e] = foundDevices(base).filter((device) => device.profileId === 'ruckus-icx')
+  const [a, b, c, d] = foundDevices(base).filter((device) => device.profileId === 'ruckus-icx')
   const [other] = foundDevices(base).filter((device) => device.profileId === 'cisco-asa')
-  // Ruckus ICX switches poll every 120 s. Of five of them, `b` is on Ping only, `c` has an interval
-  // of its own that is 60 s, `d` is ignored, and `e` is taken out by a rule on its address.
-  let s = setProfilePolling(base, 'ruckus-icx', 120)
-  s = setMonitorMode(s, [b.id], 'ping')
-  s = setPolling(s, [c.id], 60)
-  s = setMonitorMode(s, [d.id], 'ignored')
-  s = addExclusionRule(s, 'range', e.ip)
+  // Ruckus ICX switches poll every 120 s. Of four of them, `c` is excluded by the customer and `d`
+  // is taken out by a rule on its address.
+  let s = setOverride(base, 'ruckus-icx', 'snmp', 120)
+  s = excludeDevices(s, [c.id])
+  s = addExclusionRule(s, 'range', d.ip)
   const how = (id: string) => effectiveMonitoring(s, deviceOf(s, id))
 
   expect(how(a.id)).toEqual({ mode: 'snmp', pollingSeconds: 120 })
-  expect(how(b.id)).toEqual({ mode: 'ping', pollingSeconds: 120 })
-  expect(how(c.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(how(b.id)).toEqual({ mode: 'snmp', pollingSeconds: 120 })
+  expect(how(c.id)).toEqual({ mode: 'none', pollingSeconds: null })
   expect(how(d.id)).toEqual({ mode: 'none', pollingSeconds: null })
-  expect(how(e.id)).toEqual({ mode: 'none', pollingSeconds: null })
-  expect([a, b, c, d, e].map((device) => rowOf(s, device.id).polling)).toEqual([
-    '120 s', '120 s', '60 s · device', '—', '—',
+  expect([a, b, c, d].map((device) => rowOf(s, device.id).polling)).toEqual([
+    '120 s', '120 s', '—', '—',
   ])
   // A device of another profile still polls at 60 s.
   expect(how(other.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
@@ -237,13 +250,11 @@ test("a device with no interval of its own polls at its profile's, if it is moni
 
 test('every row reads its monitoring and polling from how the device is monitored', () => {
   const base = discovered()
-  const [member] = inRange(base, RANGE)
-  // Ping only with and without an interval, SNMP with an own interval of 60 and of 300, ignored
-  // devices with an interval, and a range that removes a device that was chosen for.
-  let s = setMonitorMode(base, ['dev-1', 'dev-2', 'dev-3', member], 'ping')
-  s = setPolling(setPolling(s, ['dev-2'], 120), ['dev-7'], 60)
-  s = setPolling(s, ['dev-8', member], 300)
-  s = setMonitorMode(setPolling(s, ['dev-4', 'dev-5'], 300), ['dev-4', 'dev-5'], 'ignored')
+  // Two profiles at their own intervals, the Poly phones on Ping only every 120 s, two devices excluded
+  // by hand, and a range that removes the devices of a store.
+  let s = setOverride(setOverride(base, 'ruckus-icx', 'snmp', 120), 'cisco-asa', 'snmp', 300)
+  s = setOverride(setOverride(s, 'poly-vvx', 'snmp', 'off'), 'poly-vvx', 'ping', 120)
+  s = excludeDevices(s, ['dev-4', 'dev-5'])
   s = addExclusionRule(s, 'range', RANGE)
 
   const MONITORING = { snmp: 'SNMP', ping: 'Ping only', none: '—' }
@@ -254,24 +265,23 @@ test('every row reads its monitoring and polling from how the device is monitore
     const { mode, pollingSeconds } = effectiveMonitoring(s, device)
     const row = rows[i]
     tally[mode]++
-    // Not monitored is not polled, and it is exactly the two statuses that take a device out.
+    // Not monitored is not polled, and it is exactly the status that takes a device out.
     const polls = pollingSeconds === null
       ? row.polling === '—'
-      : row.polling.startsWith(`${pollingSeconds} s`)
-    const out = row.status === 'Excluded' || row.status === 'Ignored'
+      : row.polling === `${pollingSeconds} s`
+    const out = row.status === 'Excluded'
     const consistent = (pollingSeconds === null) === (mode === 'none') && (mode === 'none') === out
     if (row.id !== device.id || row.monitoring !== MONITORING[mode] || !polls || !consistent) {
       disagreements.push(`${device.id}: ${JSON.stringify(row)} but ${mode}, ${pollingSeconds}`)
     }
   })
   expect(disagreements).toEqual([])
-  // The answers add up to the counts beside the filters: 3 on Ping only, 2 ignored, 232 removed by
-  // the range and 344 by the sample's rules.
+  // The answers add up to the counts beside the filters: 2 excluded by hand, 232 removed by the
+  // range and 344 by the sample's rules. Of the 5,030 phones, 168 are in that range, so 4,862 are on
+  // Ping only.
   const counts = deviceCounts(s)
-  expect(tally).toEqual({
-    snmp: counts.snmp, ping: counts.ping, none: counts.ignored + counts.excluded,
-  })
-  expect(tally).toEqual({ snmp: 9870 - 3 - 2 - 232, ping: 3, none: 2 + 232 + 344 })
+  expect(tally).toEqual({ snmp: counts.snmp, ping: counts.ping, none: counts.excluded })
+  expect(tally).toEqual({ snmp: 9870 - 2 - 232 - 4862, ping: 4862, none: 2 + 232 + 344 })
 })
 
 test('names the first rule in the list that removes a device', () => {
@@ -336,30 +346,40 @@ test('marks devices whose profile is still being built', () => {
   )
 })
 
-test('a device that is ignored or removed is not shown as building a profile', () => {
+test('a device that is excluded is not shown as building a profile', () => {
   const s = discovered()
-  const [first, second, third] = deviceRows(s, '', 'building')
+  const [first, second] = deviceRows(s, '', 'building')
 
-  const ignored = setMonitorMode(s, [first.id], 'ignored')
-  expect(rowOf(ignored, first.id)).toMatchObject({
-    status: 'Ignored', profileName: 'Building a profile automatically',
+  const yours = excludeDevices(s, [first.id])
+  expect(rowOf(yours, first.id)).toMatchObject({
+    status: 'Excluded', excludedBy: 'you', profileName: 'Building a profile automatically',
   })
-  expect(deviceCounts(ignored).building).toBe(117)
+  expect(deviceCounts(yours).building).toBe(117)
 
   const removed = addExclusionRule(s, 'range', second.ip) // one IP address is a range of one
   expect(rowOf(removed, second.id)).toMatchObject({
     status: 'Excluded', excludedBy: `Range ${second.ip}`,
   })
   expect(deviceCounts(removed).building).toBe(117)
+})
 
-  // A device on Ping only is still waiting for its profile, so it counts as building one too.
-  const ping = setMonitorMode(s, [third.id], 'ping')
-  expect(rowOf(ping, third.id)).toMatchObject({
-    monitoring: 'Ping only', status: 'Building profile',
-  })
-  expect(deviceCounts(ping)).toMatchObject({ snmp: 9869, ping: 1, building: 118 })
-  expect(deviceRows(ping, '', 'building').map((row) => row.id)).toContain(third.id)
-  expect(deviceRows(ping, '', 'ping').map((row) => row.id)).toEqual([third.id])
+test('a device that is only pinged is still waiting for its profile, so it is building one too', () => {
+  const s = discovered()
+  // The 30 Northlink LTE-200 devices have a profile still being drafted. With SNMP off for it they are on
+  // Ping only, and they are still waiting for it.
+  const ids = foundDevices(s)
+    .filter((device) => profileIdOf(device) === 'northlink-lte-200')
+    .map(({ id }) => id)
+  expect(ids).toHaveLength(30)
+  const ping = setOverride(s, 'northlink-lte-200', 'snmp', 'off')
+  for (const id of ids) {
+    expect(rowOf(ping, id)).toMatchObject({ monitoring: 'Ping only', status: 'Building profile' })
+  }
+  expect(deviceCounts(ping)).toMatchObject({ snmp: 9870 - 30, ping: 30, building: 118 })
+  expect(deviceRows(ping, '', 'building').map((row) => row.id)).toEqual(
+    deviceRows(s, '', 'building').map((row) => row.id),
+  )
+  expect(deviceRows(ping, '', 'ping').map((row) => row.id)).toEqual(ids)
 })
 
 test('searches and filters', () => {
@@ -367,35 +387,48 @@ test('searches and filters', () => {
   expect(deviceRows(base, 'KIOSK', 'all')).toHaveLength(60) // the store's 58 devices and its 2 cameras
   expect(deviceRows(base, '10.64.60.2', 'all')).toHaveLength(64)
 
-  // Ping only on 3 devices, one of them a kiosk.
-  const [kiosk] = deviceRows(base, 'kiosk', 'all')
-  const three = setMonitorMode(base, ['dev-1', 'dev-2', kiosk.id], 'ping')
-  expect(deviceRows(three, '', 'ping').map((row) => row.id)).toEqual(['dev-1', 'dev-2', kiosk.id])
-  expect(deviceRows(three, '', 'snmp')).toHaveLength(9867)
-  expect(deviceRows(three, 'kiosk', 'ping').map((row) => row.id)).toEqual([kiosk.id])
-  expect(deviceRows(three, 'kiosk', 'snmp')).toHaveLength(57)
-  expect(deviceCounts(three)).toEqual({
-    all: 10214, snmp: 9867, ping: 3, ignored: 0, excluded: 344, building: 118,
+  // The 2 cameras are Excluded by the sample's rules, so the 58 others are on SNMP. No device is on
+  // Ping only: a device is monitored with SNMP or not at all.
+  const [kiosk] = deviceRows(base, 'kiosk', 'snmp')
+  expect(deviceRows(base, 'kiosk', 'snmp')).toHaveLength(58)
+  expect(deviceRows(base, 'kiosk', 'excluded')).toHaveLength(2)
+  expect(deviceRows(base, '', 'snmp')).toHaveLength(9870)
+  expect(deviceRows(base, '', 'ping')).toEqual([])
+  expect(deviceCounts(base)).toEqual({
+    all: 10214, snmp: 9870, ping: 0, excluded: 344, building: 118,
   })
 
-  // Two ignored devices and a range rule, on top of the sample's three. Every kiosk is in that range,
-  // so the one on Ping only is Excluded now and counts as that and nothing else. The counts add up to
-  // the devices found.
-  const ignored = setMonitorMode(three, ['dev-3', 'dev-4'], 'ignored')
-  const mixed = addExclusionRule(ignored, 'range', RANGE)
+  // The Poly phones with SNMP off are on Ping only, and the two filters share the 9,870 between them.
+  // The kiosk store's phones are the ones its Ping only rows show.
+  const phones = setOverride(base, 'poly-vvx', 'snmp', 'off')
+  const phoneIds = (rows: readonly DeviceRow[]) =>
+    rows.filter((row) => row.profileName === 'Poly VVX phones').map((row) => row.id)
+  expect(deviceRows(phones, '', 'ping')).toHaveLength(5030)
+  expect(deviceRows(phones, '', 'snmp')).toHaveLength(9870 - 5030)
+  expect(phoneIds(deviceRows(base, 'kiosk', 'snmp')).length).toBeGreaterThan(0)
+  expect(deviceRows(phones, 'kiosk', 'ping').map((row) => row.id)).toEqual(
+    phoneIds(deviceRows(base, 'kiosk', 'snmp')),
+  )
+  expect(deviceCounts(phones)).toEqual({
+    all: 10214, snmp: 9870 - 5030, ping: 5030, excluded: 344, building: 118,
+  })
+
+  // Two devices excluded by hand and a range rule, on top of the sample's three. Every kiosk is in
+  // that range, so it is Excluded now and counts as that and nothing else. The counts add up to the
+  // devices found.
+  const yours = excludeDevices(base, ['dev-3', 'dev-4'])
+  const mixed = addExclusionRule(yours, 'range', RANGE)
   expect(rowOf(mixed, kiosk.id)).toMatchObject({ monitoring: '—', status: 'Excluded' })
-  expect(deviceRows(mixed, '', 'ping').map((row) => row.id)).toEqual(['dev-1', 'dev-2'])
-  expect(deviceRows(mixed, '', 'ignored').map((row) => row.id)).toEqual(['dev-3', 'dev-4'])
-  expect(deviceRows(mixed, '', 'excluded')).toHaveLength(344 + 232)
+  expect(deviceRows(mixed, '', 'excluded')).toHaveLength(344 + 2 + 232)
   expect(deviceRows(mixed, '10.64.60.2', 'excluded')).toHaveLength(64)
-  expect(deviceRows(mixed, '10.64.60.2', 'ignored')).toEqual([])
-  const { all, snmp, ping, ignored: ignoredCount, excluded } = deviceCounts(mixed)
-  expect([snmp, ping, ignoredCount, excluded]).toEqual([9870 - 2 - 2 - 232, 2, 2, 344 + 232])
-  expect(snmp + ping + ignoredCount + excluded).toBe(all)
+  expect(deviceRows(mixed, '10.64.60.2', 'snmp')).toEqual([])
+  const { all, snmp, ping, excluded } = deviceCounts(mixed)
+  expect([snmp, ping, excluded]).toEqual([9870 - 2 - 232, 0, 344 + 2 + 232])
+  expect(snmp + ping + excluded).toBe(all)
 })
 
-test('a choice of Show that is none of the six is read as All', () => {
-  const s = setMonitorMode(discovered(), ['dev-1'], 'ping')
+test('a choice of Show that is none of the five is read as All', () => {
+  const s = excludeDevices(discovered(), ['dev-1'])
   const all = deviceRows(s, '', 'all')
   const kiosks = deviceRows(s, 'kiosk', 'all')
   expect(all).toHaveLength(10214)
@@ -415,7 +448,7 @@ test('a choice of Show that is none of the six is read as All', () => {
   // They are All's answers, so they push none of the answers a screen asked for out of the cache,
   // and the choices that are there still keep their rows.
   expect(deviceRows(s, 'kiosk', 'all') === kiosks).toBe(true)
-  expect(deviceRows(s, '', 'ping').map((row) => row.id)).toEqual(['dev-1'])
+  expect(deviceRows(s, 'ny-nyc-hq01-rtr1', 'excluded').map((row) => row.id)).toEqual(['dev-1'])
 })
 
 test('searches the name, IP, vendor and model, and profile, in any case', () => {
@@ -440,7 +473,7 @@ test('searches the name, IP, vendor and model, and profile, in any case', () => 
 
 test('a search is trimmed, and finds text within one of four columns and no other', () => {
   const base = discovered()
-  const s = setMonitorMode(base, ['dev-1'], 'ignored')
+  const s = excludeDevices(base, ['dev-1'])
 
   expect(deviceRows(s, '', 'all')).toHaveLength(10214)
   expect(deviceRows(s, '   ', 'all')).toEqual(deviceRows(s, '', 'all'))
@@ -449,11 +482,11 @@ test('a search is trimmed, and finds text within one of four columns and no othe
   // It does not run from one column into the next: the name ends in RTR1 and the IP starts 10.10.
   expect(deviceRows(s, 'RTR1 10.10', 'all')).toEqual([])
   expect(deviceRows(s, 'RTR110.10', 'all')).toEqual([])
-  // Only the four columns are searched, not the status, monitoring or polling. dev-1 says "Ignored"
-  // as its status when it is ignored and "SNMP" as its monitoring when it is not, and neither word
+  // Only the four columns are searched, not the status, monitoring or polling. dev-1 says "Excluded"
+  // as its status when it is excluded and "SNMP" as its monitoring when it is not, and neither word
   // finds it. What other devices say in their four columns does not matter to this.
-  expect(rowOf(s, 'dev-1').status).toBe('Ignored')
-  expect(deviceRows(s, 'ignored', 'all').map((row) => row.id)).not.toContain('dev-1')
+  expect(rowOf(s, 'dev-1').status).toBe('Excluded')
+  expect(deviceRows(s, 'excluded', 'all').map((row) => row.id)).not.toContain('dev-1')
   expect(rowOf(base, 'dev-1').monitoring).toBe('SNMP')
   expect(deviceRows(base, 'SNMP', 'all').map((row) => row.id)).not.toContain('dev-1')
 })
@@ -461,20 +494,26 @@ test('a search is trimmed, and finds text within one of four columns and no othe
 test('counts add up to every device found', () => {
   const base = discovered()
   expect(deviceCounts(base)).toEqual({
-    all: 10214, snmp: 9870, ping: 0, ignored: 0, excluded: 344, building: 118,
+    all: 10214, snmp: 9870, ping: 0, excluded: 344, building: 118,
   })
 
-  const chosen = setMonitorMode(base, ['dev-1', 'dev-2', 'dev-3'], 'ping')
-  const ignored = setMonitorMode(chosen, ['dev-4', 'dev-5'], 'ignored')
-  const mixed = addExclusionRule(ignored, 'range', RANGE)
+  const yours = excludeDevices(base, ['dev-1', 'dev-2', 'dev-3'])
+  const mixed = addExclusionRule(yours, 'range', RANGE)
   const counts = deviceCounts(mixed)
   expect(counts).toEqual({
-    all: 10214, snmp: 9870 - 3 - 2 - 232, ping: 3, ignored: 2, excluded: 344 + 232, building: 118,
+    all: 10214, snmp: 9870 - 3 - 232, ping: 0, excluded: 344 + 3 + 232, building: 118,
   })
-  expect(counts.snmp + counts.ping + counts.ignored + counts.excluded).toBe(counts.all)
+  expect(counts.snmp + counts.ping + counts.excluded).toBe(counts.all)
+
+  // With the Poly phones on Ping only they add up the same way: 168 of the phones are in the range.
+  const pinged = deviceCounts(setOverride(mixed, 'poly-vvx', 'snmp', 'off'))
+  expect(pinged).toEqual({
+    all: 10214, snmp: 9870 - 3 - 232 - 4862, ping: 4862, excluded: 344 + 3 + 232, building: 118,
+  })
+  expect(pinged.snmp + pinged.ping + pinged.excluded).toBe(pinged.all)
 
   // Each count is the number of rows its filter shows, and building is part of SNMP and Ping only.
-  for (const show of ['all', 'snmp', 'ping', 'ignored', 'excluded', 'building'] as const) {
+  for (const show of ['all', 'snmp', 'ping', 'excluded', 'building'] as const) {
     expect(deviceRows(mixed, '', show), show).toHaveLength(counts[show])
   }
   expect(deviceRows(mixed, '', 'building').every((row) => row.monitoring !== '—')).toBe(true)
@@ -519,11 +558,11 @@ test('memoizes per state', () => {
   const s = discovered()
   const all = deviceRows(s, '', 'all')
   const kiosks = deviceRows(s, 'kiosk', 'all')
-  const ping = deviceRows(s, '', 'ping')
+  const excluded = deviceRows(s, '', 'excluded')
 
   expect(deviceRows(s, '', 'all')).toBe(all)
   expect(deviceRows(s, 'kiosk', 'all')).toBe(kiosks)
-  expect(deviceRows(s, '', 'ping')).toBe(ping)
+  expect(deviceRows(s, '', 'excluded')).toBe(excluded)
   expect(deviceCounts(s)).toBe(deviceCounts(s))
   // The rows are the same objects whatever the filter, and a search that means the same is the same
   // answer.
@@ -542,12 +581,12 @@ test('memoizes per state', () => {
   const typed = ['k', 'ki', 'kio', 'kios', 'kiosk'].map((text) => deviceRows(s, text, 'all'))
   expect(typed[4]).toBe(kiosks)
   expect(deviceRows(s, 'kios', 'all')).toBe(typed[3])
-  expect(deviceRows(s, '', 'ping')).toBe(ping)
+  expect(deviceRows(s, '', 'excluded')).toBe(excluded)
 
-  // A choice on a state makes a new state, with a table of its own.
-  const changed = setMonitorMode(s, ['dev-1'], 'ping')
-  expect(deviceRows(changed, '', 'ping').map((row) => row.id)).toEqual(['dev-1'])
-  expect(deviceRows(s, '', 'ping')).toBe(ping)
+  // A change to a state makes a new state, with a table of its own.
+  const changed = excludeDevices(s, ['dev-1'])
+  expect(deviceRows(changed, '', 'excluded')).toHaveLength(excluded.length + 1)
+  expect(deviceRows(s, '', 'excluded')).toBe(excluded)
 })
 
 test('keeps the last answers of a state and not every one', () => {

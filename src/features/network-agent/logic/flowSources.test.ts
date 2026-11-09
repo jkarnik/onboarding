@@ -301,6 +301,6 @@ test('the choices leave the rest of the state alone', () => {
   expect(next).toEqual({ ...s, review: { ...s.review, droppedInterfaces } })
   expect(droppedInterfaces).toHaveLength(6)
   expect(next.discovery).toBe(s.discovery)
-  expect(next.review.settings).toBe(s.review.settings)
+  expect(next.review.excluded).toBe(s.review.excluded)
   expect(next.review.rules).toBe(s.review.rules)
 })

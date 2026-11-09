@@ -55,10 +55,9 @@ test('of the devices of the event the added and the ignored have a row, not thos
     'LW-AX3000-7F2C',
   ])
   expect(deviceRows(s, '', 'all')).toHaveLength(10220)
-  // "Ignored" in this table is what the customer chose for a device that was found. A device ignored in
-  // the review list is excluded by the customer instead, so it counts among the Excluded, with the 344
-  // the sample's rules exclude.
-  expect(deviceCounts(s)).toMatchObject({ all: 10220, snmp: 9873, ignored: 0, excluded: 347 })
+  // A device ignored in the review list is excluded by the customer, so it has a row and counts among
+  // the Excluded, with the 344 the sample's rules exclude.
+  expect(deviceCounts(s)).toMatchObject({ all: 10220, snmp: 9873, excluded: 347 })
   expect(deviceRows(s, 'NY-NYC-HQ01-AP82', 'all')).toMatchObject([
     { status: 'Excluded', excludedBy: 'you', monitoring: '—', polling: '—' },
   ])

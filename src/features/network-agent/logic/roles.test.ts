@@ -1,12 +1,11 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../types'
-import { setPolling } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { skipDiscovery, startDiscovery } from './discovery'
 import { setFlow } from './monitor'
 import { MACHINE_ROLES, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
 import {
-  ACME_ROLES, discovered, idsOf, nameOf, named, raised, sampleReady, withStatus, withoutRoles,
+  ACME_ROLES, discovered, nameOf, named, pollEvery, raised, sampleReady, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -100,15 +99,13 @@ test("a role's surplus becomes failover and comes back", () => {
   // Polling every device every 120 s halves the load, so SNMP polling needs 6 machines and not 12.
   // The other six wait as failover machines, behind -23, which stays the first. They go back to
   // their slots when polling is back to 60 s, and -23 is still the first failover machine.
-  const start = acme()
-  const ids = idsOf(foundDevices(start))
-  const slow = settleRoles(setPolling(start, ids, 120))
+  const slow = settleRoles(pollEvery(acme(), 120))
 
   expect(roleNeeds(slow).snmp).toBe(6)
   expect(slow.fleet.roles).toEqual({
     ...ACME_ROLES, snmp: named(1, 6), failover: [nameOf(23), ...named(7, 12)],
   })
-  expect(settleRoles(setPolling(slow, ids, 60)).fleet.roles).toEqual(ACME_ROLES)
+  expect(settleRoles(pollEvery(slow, 60)).fleet.roles).toEqual(ACME_ROLES)
 })
 
 test('the first failover machine never fills a gap', () => {
@@ -192,7 +189,7 @@ test('an offline machine its role has too many of waits as failover', () => {
   // SNMP polling needs 6 machines and not 12, and -09 is down when the other six are given up. It
   // is not lost: it joins the failover list with the rest, in the order they joined.
   const start = withStatus(acme(), 9, 'offline')
-  const slow = settleRoles(setPolling(start, idsOf(foundDevices(start)), 120))
+  const slow = settleRoles(pollEvery(start, 120))
 
   expect(slow.fleet.roles.failover).toEqual([nameOf(23), ...named(7, 12)])
   expect(roleOf(slow, nameOf(9))).toEqual({ role: 'failover', slot: 3 })
@@ -352,7 +349,7 @@ test('roleFill counts only the slots the plan needs, and never a negative number
   expect(off.fleet.roles.flow).toHaveLength(8)
   expect(roleFill(off).flow).toEqual({ need: 0, held: 0, connected: 0, missing: 0 })
   // Polling half as often needs 6 SNMP machines. The 6 after them hold no slot of the plan.
-  const slow = setPolling(acme(), idsOf(foundDevices(acme())), 120)
+  const slow = pollEvery(acme(), 120)
   expect(slow.fleet.roles.snmp).toHaveLength(12)
   expect(roleFill(slow).snmp).toEqual({ need: 6, held: 6, connected: 6, missing: 0 })
 })

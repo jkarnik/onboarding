@@ -4,11 +4,13 @@ import { useEffect, useRef } from 'react'
 // takes `ariaLabel` instead, so a screen reader still hears what it is for. Words elsewhere on the
 // page that say more about the box, such as what turning it on does, are tied to it by their `id`,
 // which `ariaDescribedBy` takes, so a screen reader reads them after its name.
+//
+// `disabled` turns the box off: it still shows whether it is checked, but it can't be changed.
 export function Checkbox({
-  checked, indeterminate, onChange, label, ariaLabel, ariaDescribedBy,
+  checked, indeterminate, onChange, label, ariaLabel, ariaDescribedBy, disabled,
 }: {
   checked: boolean; indeterminate?: boolean; onChange: (c: boolean) => void
-  label?: string; ariaLabel?: string; ariaDescribedBy?: string
+  label?: string; ariaLabel?: string; ariaDescribedBy?: string; disabled?: boolean
 }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => { if (ref.current) ref.current.indeterminate = !!indeterminate && !checked }, [indeterminate, checked])
@@ -19,6 +21,7 @@ export function Checkbox({
         type="checkbox"
         aria-label={ariaLabel}
         aria-describedby={ariaDescribedBy}
+        disabled={disabled}
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />
