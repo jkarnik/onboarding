@@ -202,7 +202,8 @@ test('/network-agent/setup-summary shows the setup summary once monitoring has s
 
   expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-    'Machines', 'What to monitor', 'Devices, profiles and flow', 'Deployment plan',
+    'Name', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
+    'Deployment plan',
   ])
 })
 
@@ -272,33 +273,30 @@ test('the journey of an edit: the summary, Edit, a range added, Discover the new
   expect(screen.queryByText('Discovering new devices in 10.20.0.0/16…')).not.toBeInTheDocument()
 })
 
-// The summary's other links, through the real routes. Devices, profiles and flow are edited on their live
-// pages, with no setup frame around them (Edit flow opens the Devices page on its Flow tab); and the way
-// back under the heading lands on the live Overview, which links to the summary again.
+// The summary's other links, through the real routes. The excluded devices and the profiles and polling
+// are edited in their steps, in the setup frame; and the way back under the heading lands on the live
+// Overview, which links to the summary again.
 test.each([
-  ['Edit devices', 'Devices'],
-  ['Edit profiles', 'Profiles'],
-])('the summary, %s: the live %s page opens, with no setup frame around it', async (link, title) => {
+  ['Edit excluded devices', 'Step 4 of 6 · About 5 min', 'Exclude devices'],
+  ['Edit profiles and polling', 'Step 5 of 6 · About 10 min', 'Review and customize'],
+])('the summary, %s: the setup frame opens on its step', async (link, step, title) => {
   const user = userEvent.setup()
   updateState(live)
   renderAt('/network-agent/setup-summary')
 
   await user.click(screen.getByRole('link', { name: link }))
 
-  expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument()
-  expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
+  expect(screen.getByText(step)).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument()
 })
 
-test('the summary, Edit flow: the live Devices page opens on its Flow tab, with no setup frame', async () => {
-  const user = userEvent.setup()
+// The Flow page itself comes with the review screens' phase, so only the address the link leads to is
+// pinned here.
+test('the summary, Edit flow: the link leads to the Flow page', () => {
   updateState(live)
   renderAt('/network-agent/setup-summary')
 
-  await user.click(screen.getByRole('link', { name: 'Edit flow' }))
-
-  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
-  expect(screen.getByRole('tab', { name: 'Flow', selected: true })).toBeInTheDocument()
-  expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Edit flow' })).toHaveAttribute('href', '/network-agent/flow')
 })
 
 test('the summary, Back to overview: the live Overview opens, and Edit setup leads to the summary again', async () => {

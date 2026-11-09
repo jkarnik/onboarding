@@ -1,29 +1,40 @@
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import type { MonitorState, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
-import { addExclusionRule, excludeDevices } from './exclusions'
+import { mergeDraftPr } from './drafts'
+import { addExclusionRule, excludeDevices, excludingRule, includeDevice } from './exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
 import {
-  fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
+  fillSampleMonitor, removeCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
+  setSyslogRate, setTargetsText,
 } from './monitor'
-import { setOverride } from './polling'
+import { setDefault, setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
+import { discoveryLine, runDiscoveryNow, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'
+import { renameSetup } from './setups'
 import { advance } from './simulation'
-import { customizedOf, idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
+import { provisionHeader } from './sizing'
+import {
+  customizedOf, fleetOf, idsOf, liveOver, nameOf, pollEvery, running, savedAs, settle, withoutRules,
+} from './testStates'
 
-// The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
-// sections says, on the presenter's sample, 9,870 devices in 12 collectors on three machines. The
-// lines of What to monitor are what is saved (the snapshot discovery keeps), so the tests that change
-// an answer save it, as the live step 2's button does (`saved`), and a few edit step 2 and do not.
+beforeEach(() => localStorage.clear())
+
+// The tests of the setup summary (the page behind Edit once the agent is live): what each of its seven
+// sections says. Most run on the started Acme fleet, the presenter's sample with the 23 machines its plan
+// asks for, each holding its role. The lines of What to monitor are what is saved (the snapshot discovery
+// keeps), so the tests that change an answer save it, as the live step 2's button does (`saved`), and a
+// few edit step 2 and do not.
 
 // One section of the summary, by its id.
 function section(s: NetworkAgentState, id: SummarySection['id']): SummarySection {
@@ -32,26 +43,34 @@ function section(s: NetworkAgentState, id: SummarySection['id']): SummarySection
   return found
 }
 
-// The one line of the Devices section.
-const devicesLine = (s: NetworkAgentState): string => section(s, 'devices').lines[0]
-
 // The sample with step 2 changed and then saved, as the live step 2's button does. The changes in the
 // tests that use it only narrow what is scanned or change the other answers, so no scan of added ranges
-// starts and the lines are the section's four.
+// starts.
 function saved(change: Partial<MonitorState>): NetworkAgentState {
   const s = running()
   return applyLiveMonitor({ ...s, monitor: { ...s.monitor, ...change } })
 }
 
-test('the sample, live on three machines: the four sections, their lines and their links', () => {
-  expect(setupSummary(running())).toEqual([
+// The started Acme fleet: the sample with discovery done, the 23 machines its plan asks for joined (12
+// SNMP polling, 8 flow, 2 syslog and 1 failover, each with its role), and monitoring started. It is built
+// once, since a state is never changed and every test makes its own from it.
+let fleet: NetworkAgentState | null = null
+function acme(): NetworkAgentState {
+  fleet ??= startRoles(fleetOf(23))
+  return fleet
+}
+
+test('the sections in order', () => {
+  expect(setupSummary(acme())).toEqual([
+    { id: 'name', title: 'Name', lines: ['Acme Retail – Production'], links: [] },
     {
       id: 'machines',
       title: 'Machines',
       lines: [
-        'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
-        'nyc-netagent-02 · 4 vCPU / 8 GB · Online',
-        'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+        'SNMP polling · 12 machines',
+        'Flow · 8 machines · 10.20.0.21 UDP 9995',
+        'Syslog · 2 machines · 10.20.0.22 UDP 514',
+        'Failover · 1 machine',
       ],
       links: [],
     },
@@ -62,141 +81,130 @@ test('the sample, live on three machines: the four sections, their lines and the
         '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
         'Never scan: none',
         '2 credentials',
-        'Flow and syslog listeners on',
+        'Exclusion rules: 3 · 344 devices',
+        'Flow: on · 12,000 records a second expected',
+        'Syslog: on · 3,000 messages a second expected',
+        'Last discovery: during setup · Next: tomorrow at 02:14',
       ],
       notes: [],
       links: [{ label: 'Edit', to: '/network-agent/setup/monitor', name: 'Edit what to monitor' }],
     },
     {
-      id: 'devices',
-      title: 'Devices, profiles and flow',
-      lines: [
-        '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
-      ],
-      links: [
-        { label: 'Edit devices', to: '/network-agent/devices' },
-        { label: 'Edit profiles', to: '/network-agent/profiles' },
-        { label: 'Edit flow', to: '/network-agent/devices?tab=flow' },
-      ],
+      id: 'excluded',
+      title: 'Excluded devices',
+      lines: ['344 devices excluded · 3 rules · 0 by you · 0 exceptions'],
+      links: [{ label: 'Edit', to: '/network-agent/setup/exclude', name: 'Edit excluded devices' }],
+    },
+    {
+      id: 'profiles',
+      title: 'Profiles and polling',
+      lines: ['Ping every 60 s · SNMP every 60 s by default', '3 Local profiles'],
+      links: [{ label: 'Edit', to: '/network-agent/setup/review', name: 'Edit profiles and polling' }],
+    },
+    {
+      id: 'flow',
+      title: 'Flow',
+      lines: ['Keeping 222 interfaces · dropping 0'],
+      links: [{ label: 'Edit', to: '/network-agent/flow', name: 'Edit flow' }],
     },
     {
       id: 'plan',
       title: 'Deployment plan',
-      lines: ['9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines'],
+      lines: ['Provision 23 machines · 1 vCPU / 1 GB each'],
       links: [{ label: 'View plan', to: '/network-agent/setup/go-live' }],
     },
   ])
 })
 
-// The links of one section as the words and the address.
-const linksOf = (s: NetworkAgentState, id: SummarySection['id']) =>
-  section(s, id).links.map(({ label, to }) => [label, to])
-
-// The links keep a customer out of the setup wizard where there is a page of its own: once live, Edit
-// devices and Edit profiles open the live Devices and Profiles pages. The wizard's steps stay for the
-// parts that have no other page, and each has a way back to the summary (the setup frame). Flow has the
-// Flow tab of the live Devices page.
-test('live: Edit devices, Edit profiles and Edit flow open the live pages, the other links keep their steps', () => {
-  expect(linksOf(running(), 'devices')).toEqual([
-    ['Edit devices', '/network-agent/devices'],
-    ['Edit profiles', '/network-agent/profiles'],
-    ['Edit flow', '/network-agent/devices?tab=flow'],
-  ])
-  expect(linksOf(running(), 'plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
+// The name is the setup's own. The page edits it in a field of its own, so the section has no link.
+test('the name section is the setup\'s name', () => {
+  expect(section(acme(), 'name')).toEqual({
+    id: 'name', title: 'Name', lines: ['Acme Retail – Production'], links: [],
+  })
+  expect(section(renameSetup(acme(), 'Acme Retail – Lab'), 'name').lines).toEqual(['Acme Retail – Lab'])
 })
 
-// The link into What to monitor says only "Edit", and a list of the page's links would not say of what.
-test('the link into What to monitor is named for what it edits, and shows only Edit', () => {
-  const [edit] = section(running(), 'monitor').links
-  expect(edit).toEqual({ label: 'Edit', to: '/network-agent/setup/monitor', name: 'Edit what to monitor' })
-  // The other links say what they edit in their own words.
-  for (const { name } of [...section(running(), 'devices').links, ...section(running(), 'plan').links]) {
-    expect(name).toBeUndefined()
-  }
-})
+// The lines of Machines on the started Acme fleet: a line for each role that has machines, in the order
+// roles are given out, and the address devices send to on the flow and syslog ones.
+const ROLE_LINES = [
+  'SNMP polling · 12 machines',
+  'Flow · 8 machines · 10.20.0.21 UDP 9995',
+  'Syslog · 2 machines · 10.20.0.22 UDP 514',
+  'Failover · 1 machine',
+]
 
-// The Flow tab of Review and customize is there while flow is turned on, so the link is too: by what is
-// saved, which is what the agents run on, and not by an edit of step 2 that is not saved yet.
-test('Edit flow is offered while flow is saved on, and goes with the save that turns flow off', () => {
-  const labels = (s: NetworkAgentState) => linksOf(s, 'devices').map(([label]) => label)
-  expect(labels(running())).toEqual(['Edit devices', 'Edit profiles', 'Edit flow'])
-  expect(labels(saved({ syslog: false }))).toContain('Edit flow')
-  expect(labels(saved({ flow: false }))).toEqual(['Edit devices', 'Edit profiles'])
-})
-
-test('Edit flow follows what is saved, not an edit of step 2 that is not saved', () => {
-  const labels = (s: NetworkAgentState) => linksOf(s, 'devices').map(([label]) => label)
-  expect(labels(setFlow(running(), false))).toContain('Edit flow')
-  expect(labels(setFlow(saved({ flow: false }), true))).not.toContain('Edit flow')
-})
-
-// Before monitoring starts there are no live pages to open (they are empty until discovery is done),
-// so the links are the tabs of Review and customize. The page is not reached then; the lines of the
-// section are worked out for any state, and so are its links.
-test('before monitoring has started, the links open the tabs of Review and customize', () => {
-  const filled = fillSampleMonitor(startSetup(initialState()))
-  expect(linksOf(filled, 'devices')).toEqual([
-    ['Edit devices', '/network-agent/setup/review?tab=devices'],
-    ['Edit profiles', '/network-agent/setup/review?tab=profiles'],
-    ['Edit flow', '/network-agent/setup/review?tab=flow'],
+test('machines by role, with the addresses', () => {
+  expect(section(acme(), 'machines').lines).toEqual(ROLE_LINES)
+  // Each setup keeps addresses of its own, and the lines say the setup's.
+  const second = { ...acme(), id: 'setup-2' }
+  expect(section(second, 'machines').lines.slice(1, 3)).toEqual([
+    'Flow · 8 machines · 10.20.1.21 UDP 9995',
+    'Syslog · 2 machines · 10.20.1.22 UDP 514',
   ])
 })
 
-test('a machine that is being upgraded says so, in the words the fleet rows use', () => {
-  expect(section(upgrading(running(), 'nyc-netagent-02'), 'machines').lines).toEqual([
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
-    'nyc-netagent-02 · 4 vCPU / 8 GB · Upgrading to 2.4.1',
-    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+test('a role with no machine in it has no line, and one machine is "1 machine"', () => {
+  // The first twelve machines to join poll SNMP, and the thirteenth is the first flow machine.
+  expect(section(fleetOf(3), 'machines').lines).toEqual(['SNMP polling · 3 machines'])
+  expect(section(fleetOf(13), 'machines').lines).toEqual([
+    'SNMP polling · 12 machines', 'Flow · 1 machine · 10.20.0.21 UDP 9995',
   ])
 })
 
-test('a machine is listed with its own size', () => {
-  const s = running()
-  const machines = s.machines.map((m, i) => (i === 1 ? { ...m, vcpu: 8, memoryGb: 16 } : m))
-  expect(section({ ...s, machines }, 'machines').lines).toEqual([
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
-    'nyc-netagent-02 · 8 vCPU / 16 GB · Online',
-    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+// The roles follow the plan. With flow saved off the plan needs no flow machine, so the eight give up
+// their role once the ticks settle it, and wait with the failover machine.
+test('a role that is turned off has no line, and its machines wait as failover machines', () => {
+  const off = settle(applyLiveMonitor(setFlow(acme(), false)))
+  expect(section(off, 'machines').lines).toEqual([
+    'SNMP polling · 12 machines', 'Syslog · 2 machines · 10.20.0.22 UDP 514', 'Failover · 9 machines',
   ])
 })
 
-test('one machine is one line', () => {
-  expect(section(running(1), 'machines').lines).toEqual(['nyc-netagent-01 · 4 vCPU / 8 GB · Online'])
-})
-
-// A machine that stopped responding (step 8) says Offline in the words of its row in the Machines table,
-// one tick after it fails, which drops the collectors that were saved under its name as a tick does in
-// the app. It is still one of the setup's machines, so it keeps its line and its place. The new machine
-// joins under its name, so the line reads Online again once the wait is over.
-test('a machine that has stopped responding says Offline, and Online again once it is replaced', () => {
-  const failed = advance(failMachine(running(), 'nyc-netagent-02'))
-  expect(section(failed, 'machines').lines).toEqual([
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
-    'nyc-netagent-02 · 4 vCPU / 8 GB · Offline',
-    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
-  ])
-
-  let s = startReplacement(failed, 'nyc-netagent-02')
-  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 4 vCPU / 8 GB · Offline')
-  for (let i = 0; i < REPLACE_WAIT_TICKS; i++) s = advance(s)
-  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 4 vCPU / 8 GB · Online')
-})
-
-// The page is for a setup that is live. Before monitoring has started there is no fleet to report on,
-// so a machine that has connected is not listed yet.
-test('before monitoring has started, no machine is listed', () => {
+// A machine is given its role once discovery is done, so before that none is in a role.
+test('a machine that holds no role has no line', () => {
   const connected = connectAgentNow(startSetup(initialState()))
   expect(connected.machines).toHaveLength(1)
   expect(section(connected, 'machines').lines).toEqual([])
 })
 
-// What to monitor on the sample as it is saved.
-const SAMPLE_MONITOR_LINES = [
+// A machine that stopped responding (step 8) keeps its role and its slot, so the role lines still count
+// it, and it has a line of its own after them. The page puts Replace machine beside that line.
+test('a stopped machine has its own line', () => {
+  const down = failMachine(acme(), nameOf(2))
+  expect(section(down, 'machines').lines).toEqual([...ROLE_LINES, 'nyc-netagent-02 · stopped responding'])
+})
+
+test('stopped machines are listed in the order they joined', () => {
+  const down = failMachine(failMachine(acme(), nameOf(5)), nameOf(2))
+  expect(section(down, 'machines').lines.slice(ROLE_LINES.length)).toEqual([
+    'nyc-netagent-02 · stopped responding', 'nyc-netagent-05 · stopped responding',
+  ])
+})
+
+// The replacement joins under the machine's name once its wait is over, and the line goes with it.
+test('the line of a stopped machine goes once the machine is replaced', () => {
+  let s = startReplacement(advance(failMachine(acme(), nameOf(2))), nameOf(2))
+  expect(section(s, 'machines').lines).toContain('nyc-netagent-02 · stopped responding')
+  for (let i = 0; i < REPLACE_WAIT_TICKS; i++) s = advance(s)
+  expect(section(s, 'machines').lines).toEqual(ROLE_LINES)
+})
+
+// What to monitor on the sample as it is saved: the answers that scan, then what the rules remove, the
+// flow and syslog answers with their volumes, and the last discovery.
+const SAMPLE_ANSWERS = [
   '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
   'Never scan: none',
   '2 credentials',
-  'Flow and syslog listeners on',
 ]
+const FLOW_LINE = 'Flow: on · 12,000 records a second expected'
+const SYSLOG_LINE = 'Syslog: on · 3,000 messages a second expected'
+const LAST_DISCOVERY = 'Last discovery: during setup · Next: tomorrow at 02:14'
+const SAMPLE_MONITOR_LINES = [
+  ...SAMPLE_ANSWERS, 'Exclusion rules: 3 · 344 devices', FLOW_LINE, SYSLOG_LINE, LAST_DISCOVERY,
+]
+
+// The first three lines of What to monitor: the answers of step 2 that say what is scanned.
+const answersOf = (s: NetworkAgentState): string[] => section(s, 'monitor').lines.slice(0, 3)
 
 test('what to monitor with one of each: the singular forms', () => {
   const s = saved({
@@ -205,12 +213,8 @@ test('what to monitor with one of each: the singular forms', () => {
     credentials: [SAMPLE_CREDENTIALS[0]],
     syslog: false,
   })
-  expect(section(s, 'monitor').lines).toEqual([
-    '1 range: 10.10.0.0/16',
-    'Never scan: 10.10.5.0/24',
-    '1 credential',
-    'Flow listener on',
-  ])
+  expect(answersOf(s)).toEqual(['1 range: 10.10.0.0/16', 'Never scan: 10.10.5.0/24', '1 credential'])
+  expect(section(s, 'monitor').lines.slice(4, 6)).toEqual([FLOW_LINE, 'Syslog: off'])
 })
 
 // Single IPs are counted apart from ranges, a count of 0 is left out, and a line is shown as typed. The
@@ -251,12 +255,12 @@ test('an unfinished credential is not counted, and is no change to save', () => 
 })
 
 test.each([
-  [true, true, 'Flow and syslog listeners on'],
-  [true, false, 'Flow listener on'],
-  [false, true, 'Syslog listener on'],
-  [false, false, 'Flow and syslog listeners off'],
-])('the listeners line with flow %s and syslog %s', (flow, syslog, line) => {
-  expect(section(saved({ flow, syslog }), 'monitor').lines[3]).toBe(line)
+  [true, true, FLOW_LINE, SYSLOG_LINE],
+  [true, false, FLOW_LINE, 'Syslog: off'],
+  [false, true, 'Flow: off', SYSLOG_LINE],
+  [false, false, 'Flow: off', 'Syslog: off'],
+])('the flow and syslog lines with flow %s and syslog %s', (flow, syslog, flowLine, syslogLine) => {
+  expect(section(saved({ flow, syslog }), 'monitor').lines.slice(4, 6)).toEqual([flowLine, syslogLine])
 })
 
 const UNSAVED = "Step 2 has changes that aren't saved."
@@ -266,24 +270,22 @@ const UNSAVED = "Step 2 has changes that aren't saved."
 // own, so they are no part of `lines`. The section has the field even when it holds nothing.
 const notesOf = (s: NetworkAgentState): string[] | undefined => section(s, 'monitor').notes
 
-// While live, the lines are what is saved, the answers that are in effect, as the devices and the plan
-// are. Step 2 holds the edit, and the last line says so, until the edit is saved.
+// The one line of Excluded devices.
+const excludedLine = (s: NetworkAgentState): string => section(s, 'excluded').lines[0]
+
+// The lines are what is saved, the answers that are in effect, as the devices and the plan are. Step 2
+// holds the edit, and a note says so, until the edit is saved.
 test('step 2 edited and not saved: the lines show what is saved, and a note says there are changes', () => {
   // The 10.64 range, which holds 6,950 of the devices, is taken out of step 2's box and nothing more.
   const edited = setTargetsText(running(), '10.10.0.0/16\n10.200.0.0/16')
   expect(section(edited, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
   expect(notesOf(edited)).toEqual([UNSAVED])
-  expect(devicesLine(edited)).toMatch(/^9,870 devices monitored · /)
+  expect(excludedLine(edited)).toMatch(/^344 devices excluded · /)
 
   const done = applyLiveMonitor(edited)
-  expect(section(done, 'monitor').lines).toEqual([
-    '2 ranges: 10.10.0.0/16, 10.200.0.0/16',
-    'Never scan: none',
-    '2 credentials',
-    'Flow and syslog listeners on',
-  ])
+  expect(answersOf(done)).toEqual(['2 ranges: 10.10.0.0/16, 10.200.0.0/16', 'Never scan: none', '2 credentials'])
   expect(notesOf(done)).toEqual([])
-  expect(devicesLine(done)).toMatch(/^2,920 devices monitored · /)
+  expect(excludedLine(done)).toMatch(/^104 devices excluded · /)
 })
 
 // Every kind of change step 2 can save is one, and none of them shows in the lines before it is saved.
@@ -293,85 +295,13 @@ const UNSAVED_EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]
   ['a credential removed', (s) => removeCredential(s, 'cred-2')],
   ['flow turned off', (s) => setFlow(s, false)],
   ['syslog turned off', (s) => setSyslog(s, false)],
+  ['the flow volume changed', (s) => setFlowRate(s, '15,000')],
+  ['the syslog volume changed', (s) => setSyslogRate(s, '4,000')],
 ]
 
 test.each(UNSAVED_EDITS)('%s, not saved: the lines stay as saved and a note says so', (_name, edit) => {
   expect(section(edit(running()), 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
   expect(notesOf(edit(running()))).toEqual([UNSAVED])
-})
-
-// Before go live nothing is saved yet, so What to monitor is step 2 as it holds it, even once a
-// discovery has taken a snapshot of it. The page is not reached then, and the note never shows.
-test('before monitoring has started, What to monitor is step 2 as it is', () => {
-  const filled = fillSampleMonitor(startSetup(initialState()))
-  expect(section(filled, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES)
-
-  const edited = setTargetsText(skipDiscovery(startDiscovery(filled)), '10.10.0.0/16')
-  expect(section(edited, 'monitor').lines).toEqual([
-    '1 range: 10.10.0.0/16',
-    'Never scan: none',
-    '2 credentials',
-    'Flow and syslog listeners on',
-  ])
-})
-
-// A rule for a range where nothing is found, so it removes no device. A standard profile the customer
-// saved a copy of is customized. One polled at 120 s instead of 60 s is not: an interval is a setting of
-// its row.
-const NO_DEVICES_RULE = ['range', '10.99.0.0/24'] as const
-
-// The sample comes with three exclusion rules. The two tests of the singular start from none, which
-// leaves all 10,214 devices found monitored.
-test('the devices line, as the plan words it: one rule, one customized profile', () => {
-  const ruled = addExclusionRule(withoutRules(running()), ...NO_DEVICES_RULE)
-  expect(devicesLine(saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(114, 4)))).toBe(
-    '10,214 devices monitored · 1 exclusion rule · 1 customized profile · 0 flow interfaces dropped',
-  )
-  // An interval for a profile is no customization.
-  expect(devicesLine(setOverride(ruled, 'ruckus-icx', 'snmp', 120))).toBe(
-    '10,214 devices monitored · 1 exclusion rule · 0 customized profiles · 0 flow interfaces dropped',
-  )
-})
-
-test('the devices line with one of each: the singular forms', () => {
-  const base = withoutRules(running())
-  // One device left to monitor, one rule, one customized profile, one interface dropped.
-  const alone = excludeDevices(base, idsOf(foundDevices(base)).slice(1))
-  const s = setInterfaceKept(
-    saveCustomizedProfile(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', customizedOf(114, 4)),
-    flowDevices(base)[0].interfaces[0].id,
-    false,
-  )
-  expect(devicesLine(s)).toBe(
-    '1 device monitored · 1 exclusion rule · 1 customized profile · 1 flow interface dropped',
-  )
-})
-
-test('the devices line with several of each', () => {
-  const base = running()
-  const [first, second] = flowDevices(base)
-  const ruled = addExclusionRule(addExclusionRule(base, ...NO_DEVICES_RULE), 'hostname', 'no-such-host')
-  const once = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(114, 4))
-  const twice = saveCustomizedProfile(once, 'cisco-catalyst-9300', customizedOf(100, 4))
-  // One interface of one device, and all six of another.
-  const oneDropped = setInterfaceKept(twice, first.interfaces[0].id, false)
-  const s = setDeviceKept(oneDropped, second.deviceId, false)
-  expect(devicesLine(s)).toBe(
-    '9,870 devices monitored · 5 exclusion rules · 2 customized profiles · 7 flow interfaces dropped',
-  )
-})
-
-test('the devices monitored are those on SNMP or Ping only: not the ones excluded', () => {
-  const base = running()
-  const ids = idsOf(foundDevices(base))
-  const monitored = (s: NetworkAgentState) => devicesLine(s).split(' · ')[0]
-  expect(monitored(excludeDevices(base, ids.slice(0, 3)))).toBe('9,867 devices monitored')
-  expect(monitored(excludeDevices(base, ids))).toBe('0 devices monitored')
-  // The Poly phones with SNMP off are only pinged, which is still monitoring, so all 9,870 count.
-  expect(monitored(setOverride(base, 'poly-vvx', 'snmp', 'off'))).toBe('9,870 devices monitored')
-  // The 10.10 range holds 3,024 devices, 104 of them excluded by the sample's rules already, and a rule
-  // for it takes the other 2,920 out.
-  expect(monitored(addExclusionRule(base, 'range', '10.10.0.0/16'))).toBe('6,950 devices monitored')
 })
 
 // The state after step 2 gets `added` lines more of ranges, as the live step 2 saves them, and then
@@ -388,14 +318,13 @@ const scanNote = (s: NetworkAgentState): string | undefined => notesOf(s)?.[0]
 const WHILE_RUNNING = [0, 3, EXTRA_SCAN_TICKS - 1]
 
 // The scan is a note under the answers, which the page keeps in a live region. The answers are the
-// four lines, with the added range among the ranges.
+// lines of the section, with the added range among the ranges. Nothing is found in that range, so the
+// rest of the lines are the sample's.
 test.each(WHILE_RUNNING)('the scan of an added range is a note after the answers, after %s ticks', (ticks) => {
   const s = scanned(running(), '10.20.0.0/16', ticks)
   expect(section(s, 'monitor').lines).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
-    'Never scan: none',
-    '2 credentials',
-    'Flow and syslog listeners on',
+    ...SAMPLE_MONITOR_LINES.slice(1),
   ])
   expect(notesOf(s)).toEqual(['Discovering new devices in 10.20.0.0/16…'])
 })
@@ -405,17 +334,17 @@ test('a scan that ends with nothing found says no new devices', () => {
   expect(notesOf(ended)).toEqual(['No new devices in 10.20.0.0/16.'])
 })
 
-test('a scan lists its ranges together, and its devices count in the devices line once it ends', () => {
-  // This demo scans 10.10.0.0/16 only (3,024 devices found, 2,920 of them monitored). 10.64.0.0/16 holds
-  // 7,190 more, the stores' 6,950 and their 240 cameras, and 10.30.0.0/16 none.
+test('a scan lists its ranges together, and its devices count in Excluded devices once it ends', () => {
+  // This demo scans 10.10.0.0/16 only (3,024 devices found, 104 of them excluded by the rules).
+  // 10.64.0.0/16 holds 7,190 more, the stores' 6,950 and their 240 cameras, and 10.30.0.0/16 none.
   const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
   const during = scanned(base, '10.64.0.0/16\n10.30.0.0/16', EXTRA_SCAN_TICKS - 1)
   expect(scanNote(during)).toBe('Discovering new devices in 10.64.0.0/16, 10.30.0.0/16…')
-  expect(devicesLine(during)).toMatch(/^2,920 devices monitored · /)
+  expect(excludedLine(during)).toMatch(/^104 devices excluded · /)
 
   const ended = advanceExtraScan(during)
   expect(scanNote(ended)).toBe('Found 7,190 new devices in 10.64.0.0/16, 10.30.0.0/16.')
-  expect(devicesLine(ended)).toMatch(/^9,870 devices monitored · /)
+  expect(excludedLine(ended)).toMatch(/^344 devices excluded · /)
 })
 
 test('one device found is "1 new device"', () => {
@@ -427,10 +356,7 @@ test('one device found is "1 new device"', () => {
 test('a save that adds nothing to scan leaves no scan line', () => {
   const syslogOff = applyLiveMonitor(setSyslog(running(), false))
   expect(section(syslogOff, 'monitor').lines).toEqual([
-    '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
-    'Never scan: none',
-    '2 credentials',
-    'Flow listener on',
+    ...SAMPLE_MONITOR_LINES.slice(0, 5), 'Syslog: off', LAST_DISCOVERY,
   ])
   expect(notesOf(syslogOff)).toEqual([])
 })
@@ -452,12 +378,277 @@ test('the other sections have no notes', () => {
   }
 })
 
-test('flow dropped on a device that is not found yet counts once it is, as on the Flow tab', () => {
+test('what to monitor ends with the volumes and the last discovery', () => {
+  expect(section(acme(), 'monitor').lines.slice(3)).toEqual([
+    'Exclusion rules: 3 · 344 devices', FLOW_LINE, SYSLOG_LINE, LAST_DISCOVERY,
+  ])
+})
+
+// The last line is the Overview's (discoveryLine), so it follows a discovery that has run and one that
+// the customer has started.
+test('the last line is the Overview\'s line about the last discovery', () => {
+  const lastLine = (s: NetworkAgentState) => {
+    const { lines } = section(s, 'monitor')
+    return lines[lines.length - 1]
+  }
+  const scheduled = triggerScheduledDiscovery(acme())
+  expect(lastLine(scheduled)).toBe(discoveryLine(scheduled))
+  expect(lastLine(scheduled)).toBe(
+    'Last discovery: today at 02:14 (scheduled) · 14 new devices · Next: tomorrow at 02:14',
+  )
+  const started = runDiscoveryNow(acme())
+  expect(lastLine(started)).toBe(discoveryLine(started))
+  expect(lastLine(started)).toBe('Discovering… 0%')
+})
+
+// The volumes are the ones sizing reads: the ones entered in step 2 that are saved, so an edit that is
+// not saved yet moves nothing.
+test('the volumes are the saved ones, as entered', () => {
+  const edited = setFlowRate(acme(), '15,000')
+  expect(section(edited, 'monitor').lines[4]).toBe(FLOW_LINE)
+  expect(notesOf(edited)).toEqual([UNSAVED])
+
+  const done = applyLiveMonitor(edited)
+  expect(section(done, 'monitor').lines[4]).toBe('Flow: on · 15,000 records a second expected')
+  expect(notesOf(done)).toEqual([])
+})
+
+test('a volume of 1 is "1 record a second" and "1 message a second"', () => {
+  const one = applyLiveMonitor(setSyslogRate(setFlowRate(acme(), '1'), '1'))
+  expect(section(one, 'monitor').lines.slice(4, 6)).toEqual([
+    'Flow: on · 1 record a second expected', 'Syslog: on · 1 message a second expected',
+  ])
+})
+
+// Only a save from before volumes were asked for leaves a Yes with no volume that can be read.
+test('a Yes with no volume that can be read says so', () => {
+  const s = savedAs(acme(), { flowRate: '', syslogRate: '' })
+  expect(section(s, 'monitor').lines.slice(4, 6)).toEqual([
+    'Flow: on · volume not entered', 'Syslog: on · volume not entered',
+  ])
+})
+
+test('the rules line counts the rules and the devices they remove together', () => {
+  const rulesLine = (s: NetworkAgentState) => section(s, 'monitor').lines[3]
+  const none = withoutRules(acme())
+  expect(rulesLine(none)).toBe('Exclusion rules: none')
+  // A rule for a range where nothing is found removes no device, and one address removes one.
+  expect(rulesLine(addExclusionRule(none, 'range', '10.99.0.0/24'))).toBe('Exclusion rules: 1 · 0 devices')
+  const [first] = foundDevices(none)
+  expect(rulesLine(addExclusionRule(none, 'range', first.ip))).toBe('Exclusion rules: 1 · 1 device')
+  expect(rulesLine(addExclusionRule(acme(), 'range', first.ip))).toMatch(/^Exclusion rules: 4 · /)
+})
+
+// Once the first discovery is done, the answers in force are the snapshot's, live or not: step 2's own
+// fields then hold an edit that is not saved, which a note tells of. Until then nothing is saved and the
+// fields are the answers, while the discovery runs as well.
+test('after the first discovery What to monitor is what is saved, before monitoring has started too', () => {
+  const filled = fillSampleMonitor(startSetup(initialState()))
+  expect(answersOf(filled)).toEqual(SAMPLE_ANSWERS)
+  expect(answersOf(setTargetsText(filled, '10.10.0.0/16'))[0]).toBe('1 range: 10.10.0.0/16')
+  const rate = setFlowRate(filled, '15,000')
+  expect(section(rate, 'monitor').lines[4]).toBe('Flow: on · 15,000 records a second expected')
+
+  const discovering = startDiscovery(filled)
+  expect(discovering.discovery.status).toBe('running')
+  expect(answersOf(setTargetsText(discovering, '10.10.0.0/16'))[0]).toBe('1 range: 10.10.0.0/16')
+
+  const done = skipDiscovery(discovering)
+  expect(done.status).toBe('setup')
+  const edited = setFlowRate(setTargetsText(done, '10.10.0.0/16'), '15,000')
+  expect(section(edited, 'monitor').lines.slice(0, 3)).toEqual(SAMPLE_ANSWERS)
+  expect(section(edited, 'monitor').lines[4]).toBe(FLOW_LINE)
+  expect(notesOf(edited)).toEqual([UNSAVED])
+
+  const applied = applyLiveMonitor(edited)
+  expect(answersOf(applied)[0]).toBe('1 range: 10.10.0.0/16')
+  expect(section(applied, 'monitor').lines[4]).toBe('Flow: on · 15,000 records a second expected')
+  expect(notesOf(applied)).not.toContain(UNSAVED)
+})
+
+// A rule for a range where nothing is found, so it removes no device.
+const NO_DEVICES_RULE = ['range', '10.99.0.0/24'] as const
+
+test('excluded devices count rules, yours and exceptions', () => {
+  const base = acme()
+  const found = foundDevices(base)
+  const stay = found.filter((device) => excludingRule(base, device) === null)
+  const byRule = found.filter((device) => excludingRule(base, device) !== null)
+  expect(excludedLine(base)).toBe('344 devices excluded · 3 rules · 0 by you · 0 exceptions')
+
+  // Two devices the customer excludes themselves are two more, and no rule's.
+  const yours = excludeDevices(base, idsOf(stay.slice(0, 2)))
+  expect(excludedLine(yours)).toBe('346 devices excluded · 3 rules · 2 by you · 0 exceptions')
+  expect(section(yours, 'monitor').lines[3]).toBe('Exclusion rules: 3 · 344 devices')
+
+  // Including a device a rule excludes makes it an exception to the rule, and monitors it.
+  const exception = includeDevice(base, byRule[0].id)
+  expect(excludedLine(exception)).toBe('343 devices excluded · 3 rules · 0 by you · 1 exception')
+
+  const both = addExclusionRule(includeDevice(yours, byRule[0].id), ...NO_DEVICES_RULE)
+  expect(excludedLine(both)).toBe('345 devices excluded · 4 rules · 2 by you · 1 exception')
+})
+
+test('excluded devices with one of each, and with none: the singular forms', () => {
+  const none = withoutRules(acme())
+  expect(excludedLine(none)).toBe('0 devices excluded · 0 rules · 0 by you · 0 exceptions')
+  const alone = excludeDevices(addExclusionRule(none, ...NO_DEVICES_RULE), idsOf(foundDevices(none)).slice(0, 1))
+  expect(excludedLine(alone)).toBe('1 device excluded · 1 rule · 1 by you · 0 exceptions')
+})
+
+// A choice about a device is kept for a later discovery, but it is not among the devices excluded until
+// the device is found.
+test('a decision about a device that is not found yet counts once the device is found', () => {
   const store = flowDevices(running()).find(({ ip }) => ip.startsWith('10.64.'))
   if (store === undefined) throw new Error('No flow sender sits in 10.64.0.0/16')
-  const dropped = (s: NetworkAgentState) => devicesLine(s).split(' · ')[3]
+  const base = liveOver('10.10.0.0/16\n10.200.0.0/16')
+  const decided = { ...base, review: { ...base.review, excluded: [store.deviceId] } }
+  expect(excludedLine(decided)).toBe('104 devices excluded · 3 rules · 0 by you · 0 exceptions')
+  const found = scanned(decided, '10.64.0.0/16', EXTRA_SCAN_TICKS)
+  expect(excludedLine(found)).toBe('345 devices excluded · 3 rules · 1 by you · 0 exceptions')
+})
+
+// The lines of Profiles and polling: the defaults, then the profiles with their own polling and the
+// Local profiles, each left out at 0.
+const profileLines = (s: NetworkAgentState): string[] => section(s, 'profiles').lines
+const DEFAULTS = 'Ping every 60 s · SNMP every 60 s by default'
+
+test('profiles and polling', () => {
+  expect(profileLines(acme())).toEqual([DEFAULTS, '3 Local profiles'])
+  expect(profileLines(setDefault(acme(), 'ping', { on: true, seconds: 120 }))[0]).toBe(
+    'Ping every 120 s · SNMP every 60 s by default',
+  )
+  expect(profileLines(setDefault(acme(), 'snmp', { on: true, seconds: 300 }))[0]).toBe(
+    'Ping every 60 s · SNMP every 300 s by default',
+  )
+  // A default that is turned off says so, and the other stays on.
+  expect(profileLines(setDefault(acme(), 'ping', { on: false, seconds: 60 }))[0]).toBe(
+    'Ping off · SNMP every 60 s by default',
+  )
+  expect(profileLines(setDefault(acme(), 'snmp', { on: false, seconds: 60 }))[0]).toBe(
+    'Ping every 60 s · SNMP off by default',
+  )
+})
+
+test('profiles with their own polling are counted once each, and one set back to the default is not', () => {
+  const one = setOverride(acme(), 'ruckus-icx', 'snmp', 120)
+  expect(profileLines(one)).toEqual([DEFAULTS, '1 profile with its own polling', '3 Local profiles'])
+  // A second kind on the same profile is still one profile; another profile makes two.
+  expect(profileLines(setOverride(one, 'ruckus-icx', 'ping', 30))[1]).toBe('1 profile with its own polling')
+  const two = setOverride(one, 'cisco-catalyst-9300', 'ping', 'off')
+  expect(profileLines(two)[1]).toBe('2 profiles with their own polling')
+  expect(profileLines(setOverride(one, 'ruckus-icx', 'snmp', 'default'))).toEqual([DEFAULTS, '3 Local profiles'])
+})
+
+// An interval is kept for a profile that no device uses, but the Profiles table lists only the profiles
+// in use, so it is not there to be seen and is not counted until a device uses the profile.
+test('a profile with its own polling is counted while a device uses it, as the Profiles table lists it', () => {
+  // The Ruckus R series sit in the stores' range, which this demo has not scanned yet.
+  const set = setOverride(liveOver('10.10.0.0/16\n10.200.0.0/16'), 'ruckus-r-series', 'snmp', 120)
+  expect(profileLines(set).join('\n')).not.toContain('own polling')
+  expect(profileLines(scanned(set, '10.64.0.0/16', EXTRA_SCAN_TICKS))).toContain(
+    '1 profile with its own polling',
+  )
+})
+
+// A draft is Local until the library takes it. A copy of a standard profile is a Local profile too, and
+// the greyed row of the standard profile it extends is not one more.
+test('the Local profiles are the drafts and the copies the customer saved', () => {
+  const copied = saveCustomizedProfile(acme(), 'ruckus-icx', customizedOf(114, 4))
+  expect(profileLines(copied)).toEqual([DEFAULTS, '4 Local profiles'])
+  // An interval set for the copied profile is one profile's own polling, not two rows'.
+  expect(profileLines(setOverride(copied, 'ruckus-icx', 'snmp', 120))).toEqual([
+    DEFAULTS, '1 profile with its own polling', '4 Local profiles',
+  ])
+  const taken = mergeDraftPr(
+    mergeDraftPr(mergeDraftPr(acme(), 'ruckus-icx-8200-48pf'), 'northlink-lte-200'), 'voltrix-pdu-24',
+  )
+  expect(profileLines(taken)).toEqual([DEFAULTS])
+  expect(profileLines(saveCustomizedProfile(taken, 'ruckus-icx', customizedOf(114, 4)))).toEqual([
+    DEFAULTS, '1 Local profile',
+  ])
+})
+
+const sectionIds = (s: NetworkAgentState): string[] => setupSummary(s).map(({ id }) => id)
+
+test('no Flow section while flow is off', () => {
+  expect(sectionIds(acme())).toContain('flow')
+  const off = applyLiveMonitor(setFlow(acme(), false))
+  expect(sectionIds(off)).toEqual(['name', 'machines', 'monitor', 'excluded', 'profiles', 'plan'])
+  // Syslog alone leaves it off, and flow back on brings it back.
+  expect(sectionIds(applyLiveMonitor(setSyslog(acme(), false)))).toContain('flow')
+  expect(sectionIds(applyLiveMonitor(setFlow(off, true)))).toContain('flow')
+})
+
+// By what is saved, which the agents run on, and not by an edit of step 2 that is not saved yet.
+test('the Flow section follows what is saved, not an edit of step 2 that is not saved', () => {
+  expect(sectionIds(setFlow(acme(), false))).toContain('flow')
+  const off = applyLiveMonitor(setFlow(acme(), false))
+  expect(sectionIds(setFlow(off, true))).not.toContain('flow')
+})
+
+test('the Flow section says how many interfaces are kept and how many are dropped', () => {
+  const flowLine = (s: NetworkAgentState) => section(s, 'flow').lines
+  const base = acme()
+  const [first, second] = flowDevices(base)
+  expect(flowLine(base)).toEqual(['Keeping 222 interfaces · dropping 0'])
+  const one = setInterfaceKept(base, first.interfaces[0].id, false)
+  expect(flowLine(one)).toEqual(['Keeping 221 interfaces · dropping 1'])
+  // All six interfaces of another device.
+  expect(flowLine(setDeviceKept(one, second.deviceId, false))).toEqual(['Keeping 215 interfaces · dropping 7'])
+  const none = flowDevices(base).reduce((now, { deviceId }) => setDeviceKept(now, deviceId, false), base)
+  expect(flowLine(setInterfaceKept(none, first.interfaces[0].id, true))).toEqual([
+    'Keeping 1 interface · dropping 221',
+  ])
+})
+
+test('flow dropped on a device that is not found yet counts once it is, as on the Flow page', () => {
+  const store = flowDevices(running()).find(({ ip }) => ip.startsWith('10.64.'))
+  if (store === undefined) throw new Error('No flow sender sits in 10.64.0.0/16')
+  const dropped = (s: NetworkAgentState) => section(s, 'flow').lines[0].split(' · ')[1]
   const base = setDeviceKept(liveOver('10.10.0.0/16\n10.200.0.0/16'), store.deviceId, false)
-  expect(dropped(base)).toBe('0 flow interfaces dropped')
-  expect(dropped(scanned(base, '10.64.0.0/16', EXTRA_SCAN_TICKS - 1))).toBe('0 flow interfaces dropped')
-  expect(dropped(scanned(base, '10.64.0.0/16', EXTRA_SCAN_TICKS))).toBe('6 flow interfaces dropped')
+  expect(dropped(base)).toBe('dropping 0')
+  expect(dropped(scanned(base, '10.64.0.0/16', EXTRA_SCAN_TICKS - 1))).toBe('dropping 0')
+  expect(dropped(scanned(base, '10.64.0.0/16', EXTRA_SCAN_TICKS))).toBe('dropping 6')
+})
+
+test('the plan line is step 6\'s', () => {
+  const s = acme()
+  expect(section(s, 'plan').lines).toEqual([provisionHeader(s)])
+  expect(provisionHeader(s)).toBe('Provision 23 machines · 1 vCPU / 1 GB each')
+})
+
+// The line re-sizes with the plan: flow saved off needs no flow machine (12 + 2 + 1), polling half as
+// often needs fewer SNMP machines, and dropping flow at the edge cuts ingest and not machines.
+test('the plan line re-sizes after a change', () => {
+  const planLines = (s: NetworkAgentState) => section(s, 'plan').lines
+  const off = applyLiveMonitor(setFlow(acme(), false))
+  expect(planLines(off)).toEqual(['Provision 15 machines · 1 vCPU / 1 GB each'])
+  const slow = pollEvery(acme(), 120)
+  expect(planLines(slow)).toEqual([provisionHeader(slow)])
+  expect(planLines(slow)).not.toEqual(planLines(acme()))
+  const dropped = flowDevices(acme()).reduce((now, { deviceId }) => setDeviceKept(now, deviceId, false), acme())
+  expect(planLines(dropped)).toEqual(planLines(acme()))
+})
+
+// Four sections open a step or the Flow page with the one word Edit, so each is named for what it edits,
+// as a list of the page's links would not say of what. No link opens a tab: step 5 is one screen.
+test('every Edit link is named for what it edits, and none opens a tab', () => {
+  const links = setupSummary(acme()).flatMap((one) => one.links)
+  expect(links.map(({ label, name }) => [label, name])).toEqual([
+    ['Edit', 'Edit what to monitor'],
+    ['Edit', 'Edit excluded devices'],
+    ['Edit', 'Edit profiles and polling'],
+    ['Edit', 'Edit flow'],
+    ['View plan', undefined],
+  ])
+  for (const { to } of links) expect(to).not.toContain('?tab=')
+})
+
+// The links lead to the setup's steps, whether or not monitoring has started: no live page stands in
+// for them.
+test('the links are the same before monitoring has started', () => {
+  const linksOf = (s: NetworkAgentState) => setupSummary(s).map(({ id, links }) => [id, links])
+  const filled = fillSampleMonitor(startSetup(initialState()))
+  expect(linksOf(filled)).toEqual(linksOf(acme()))
 })

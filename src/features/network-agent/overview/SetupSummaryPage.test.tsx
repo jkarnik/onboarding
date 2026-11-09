@@ -43,11 +43,15 @@ function renderPage(arrival?: unknown) {
 const sectionOf = (title: string) => screen.getByRole('region', { name: title })
 const itemsOf = (title: string) => within(sectionOf(title)).queryAllByRole('listitem')
 const linesOf = (title: string) => itemsOf(title).map(({ textContent }) => textContent)
+const lastItemOf = (title: string) => {
+  const items = itemsOf(title)
+  return items[items.length - 1]
+}
 const linksOf = (title: string) =>
   within(sectionOf(title)).queryAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])
 
 // The names the machines join under, and `count` ticks of the demo with the page on the screen.
-const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
+const [, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
 function tick(count: number) {
   for (let i = 0; i < count; i++) act(() => updateState(advance))
 }
@@ -56,28 +60,34 @@ function tick(count: number) {
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('lists the four sections, each with its lines and the links into its step', () => {
+test('lists the seven sections, each with its lines', () => {
   updateState(() => running())
   renderPage()
 
   expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
   const titles = screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)
-  expect(titles).toEqual(['Machines', 'What to monitor', 'Devices, profiles and flow', 'Deployment plan'])
-  expect(linesOf('Machines')).toEqual([
-    `${ONE} · 4 vCPU / 8 GB · Online`, `${TWO} · 4 vCPU / 8 GB · Online`, `${THREE} · 4 vCPU / 8 GB · Online`,
+  expect(titles).toEqual([
+    'Name', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
+    'Deployment plan',
   ])
+  expect(linesOf('Name')).toEqual(['Acme Retail – Production'])
+  // The three machines that have joined all poll SNMP so far: the plan asks for 20 more.
+  expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
     'Never scan: none',
     '2 credentials',
-    'Flow and syslog listeners on',
+    'Exclusion rules: 3 · 344 devices',
+    'Flow: on · 12,000 records a second expected',
+    'Syslog: on · 3,000 messages a second expected',
+    'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
-  expect(linesOf('Devices, profiles and flow')).toEqual([
-    '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
+  expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 3 rules · 0 by you · 0 exceptions'])
+  expect(linesOf('Profiles and polling')).toEqual([
+    'Ping every 60 s · SNMP every 60 s by default', '3 Local profiles',
   ])
-  expect(linesOf('Deployment plan')).toEqual([
-    '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines',
-  ])
+  expect(linesOf('Flow')).toEqual(['Keeping 222 interfaces · dropping 0'])
+  expect(linesOf('Deployment plan')).toEqual(['Provision 23 machines · 1 vCPU / 1 GB each'])
 })
 
 // The machines have no link: adding one and replacing one are buttons of the page itself.
@@ -85,25 +95,21 @@ test('the links of each section are the ones into its step', () => {
   updateState(() => running())
   renderPage()
 
+  expect(linksOf('Name')).toEqual([])
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
-  // Devices, profiles and flow open their live pages (flow is the Flow tab of Devices), and the plan
-  // opens the step that has no page of its own.
-  expect(linksOf('Devices, profiles and flow')).toEqual([
-    ['Edit devices', '/network-agent/devices'],
-    ['Edit profiles', '/network-agent/profiles'],
-    ['Edit flow', '/network-agent/devices?tab=flow'],
-  ])
+  expect(linksOf('Excluded devices')).toEqual([['Edit', '/network-agent/setup/exclude']])
+  expect(linksOf('Profiles and polling')).toEqual([['Edit', '/network-agent/setup/review']])
+  expect(linksOf('Flow')).toEqual([['Edit', '/network-agent/flow']])
   expect(linksOf('Deployment plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
 })
 
-// The name of the link into What to monitor is longer than its word, so a list of the page's links says
-// what it edits.
+// The name of an Edit link is longer than its word, so a list of the page's links says what it edits.
 test.each([
   ['What to monitor', 'Edit what to monitor', '/network-agent/setup/monitor'],
-  ['Devices, profiles and flow', 'Edit devices', '/network-agent/devices'],
-  ['Devices, profiles and flow', 'Edit profiles', '/network-agent/profiles'],
-  ['Devices, profiles and flow', 'Edit flow', '/network-agent/devices?tab=flow'],
+  ['Excluded devices', 'Edit excluded devices', '/network-agent/setup/exclude'],
+  ['Profiles and polling', 'Edit profiles and polling', '/network-agent/setup/review'],
+  ['Flow', 'Edit flow', '/network-agent/flow'],
   ['Deployment plan', 'View plan', '/network-agent/setup/go-live'],
 ])('%s: the link %s opens %s', async (title, label, address) => {
   const user = userEvent.setup()
@@ -125,7 +131,7 @@ test('Copy install command, under the machines, copies the command that adds a m
   const machines = within(sectionOf('Machines'))
   const copy = machines.getByRole('button', { name: 'Copy install command' })
 
-  expect(follows(machines.getAllByRole('listitem')[2], copy)).toBe(true)
+  expect(follows(lastItemOf('Machines'), copy)).toBe(true)
   expect(screen.getAllByRole('button', { name: 'Copy install command' })).toHaveLength(1)
   expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
 
@@ -146,7 +152,7 @@ test('a line above the command says that it adds a machine', () => {
   const machines = within(sectionOf('Machines'))
   const leadIn = machines.getByText(ADD_A_MACHINE)
 
-  expect(follows(machines.getAllByRole('listitem')[2], leadIn)).toBe(true)
+  expect(follows(lastItemOf('Machines'), leadIn)).toBe(true)
   expect(follows(leadIn, container.querySelector('pre') as HTMLElement)).toBe(true)
   expect(follows(leadIn, machines.getByRole('button', { name: 'Copy install command' }))).toBe(true)
 })
@@ -163,17 +169,15 @@ function lineOf(name: string): HTMLElement {
   return item
 }
 
-test('a machine that stopped responding reads Offline, with Replace machine beside its line', () => {
+test('a machine that stopped responding has a line of its own, with Replace machine beside it', () => {
   updateState(failedTwo)
   renderPage()
 
-  expect(within(lineOf(TWO)).getByText(`${TWO} · 4 vCPU / 8 GB · Offline`)).toBeInTheDocument()
+  expect(within(lineOf(TWO)).getByText(`${TWO} · stopped responding`)).toBeInTheDocument()
   expect(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
-  // The machines that respond have a line and no button.
-  for (const name of [ONE, THREE]) {
-    expect(lineOf(name).textContent).toBe(`${name} · 4 vCPU / 8 GB · Online`)
-    expect(within(lineOf(name)).queryByRole('button')).not.toBeInTheDocument()
-  }
+  // The machines that respond have no line of their own, and no button: they are counted by role.
+  expect(itemsOf('Machines')).toHaveLength(2)
+  expect(linesOf('Machines')[0]).toBe('SNMP polling · 3 machines')
   expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
 })
 
@@ -199,9 +203,9 @@ test('Replace machine asks for a new machine, as the Machines table does, and th
 
   tick(REPLACE_WAIT_TICKS)
 
-  // The new machine joined under the old one's name: its line is Online and the box gives way to the
-  // line that says where it was restored from, which has the focus.
-  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Online`)
+  // The new machine joined under the old one's name: its line is gone and the box gives way to the line
+  // that says where it was restored from, which has the focus.
+  expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   expect(screen.queryByText('Waiting for the new machine…')).not.toBeInTheDocument()
   expect(screen.getByText(/^Restored from your saved setup \(version \d+, saved .+\)\./)).toHaveFocus()
@@ -287,15 +291,18 @@ test('the scan of an added range shows while it runs, and says nothing was found
   updateState(() => scanning(running(), '10.20.0.0/16'))
   renderPage()
 
-  // The answers are the four lines of the list. The scan comes after them, in the section's live region.
+  // The answers are the lines of the list. The scan comes after them, in the section's live region.
   expect(linesOf('What to monitor')).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
     'Never scan: none',
     '2 credentials',
-    'Flow and syslog listeners on',
+    'Exclusion rules: 3 · 344 devices',
+    'Flow: on · 12,000 records a second expected',
+    'Syslog: on · 3,000 messages a second expected',
+    'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
   expect(notesOf('What to monitor')).toEqual([SCANNING])
-  expect(follows(itemsOf('What to monitor')[3], regionOf('What to monitor'))).toBe(true)
+  expect(follows(lastItemOf('What to monitor'), regionOf('What to monitor'))).toBe(true)
   tick(EXTRA_SCAN_TICKS - 1)
   expect(notesOf('What to monitor')).toEqual([SCANNING])
 
@@ -306,18 +313,18 @@ test('the scan of an added range shows while it runs, and says nothing was found
 })
 
 test('the devices a scan finds are counted when it ends, and the scan says how many', () => {
-  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 2,920 of them monitored.
-  // 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
+  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 104 of them excluded by the
+  // rules. 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
   const base = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
   updateState(() => scanning(base, '10.64.0.0/16'))
   renderPage()
-  const devices = () => linesOf('Devices, profiles and flow')[0]
-  expect(devices()).toMatch(/^2,920 devices monitored · /)
+  const excluded = () => linesOf('Excluded devices')[0]
+  expect(excluded()).toMatch(/^104 devices excluded · /)
 
   tick(EXTRA_SCAN_TICKS)
 
   expect(notesOf('What to monitor')).toEqual(['Found 7,190 new devices in 10.64.0.0/16.'])
-  expect(devices()).toMatch(/^9,870 devices monitored · /)
+  expect(excluded()).toMatch(/^344 devices excluded · /)
 })
 
 // The scan and the note about unsaved changes change under the open page, and a screen reader says what
@@ -355,7 +362,7 @@ test('the other sections have no live region of their own', () => {
   updateState(() => scanning(running(), '10.20.0.0/16'))
   renderPage()
 
-  for (const title of ['Machines', 'Devices, profiles and flow', 'Deployment plan']) {
+  for (const title of ['Name', 'Machines', 'Excluded devices', 'Profiles and polling', 'Flow', 'Deployment plan']) {
     expect(within(sectionOf(title)).queryByRole('status')).not.toBeInTheDocument()
   }
 })

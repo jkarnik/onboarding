@@ -562,7 +562,8 @@ test('starting monitoring takes a listener answer changed in setup, so nothing i
   expect(listenerRows(up).map(({ kind }) => kind)).toEqual(['flow'])
   expect(planHeader(up)).toContain('SNMP collectors + flow ·')
   const monitor = setupSummary(up).find(({ id }) => id === 'monitor')
-  expect(monitor?.lines).toContain('Flow listener on')
+  expect(monitor?.lines).toContain('Flow: on · 12,000 records a second expected')
+  expect(monitor?.lines).toContain('Syslog: off')
   expect(monitor?.notes).toEqual([])
 })
 
