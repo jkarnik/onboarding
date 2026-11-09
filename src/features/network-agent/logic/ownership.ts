@@ -1,6 +1,6 @@
 import type { NetworkAgentAccount } from '../types'
 import { effectiveMonitoring } from './deviceRows'
-import { foundDevices } from './discovery'
+import { foundDevices, savedMonitor } from './discovery'
 import { setupView } from './setups'
 import { parseTargets } from './targets'
 
@@ -21,7 +21,9 @@ interface Owner {
 // another setup does about it. When more than one setup would monitor the same device, the one
 // added first keeps it and the others see it as that setup's. Otherwise each would take the device
 // for the other's, and none would monitor it. A setup's devices are those it has found so far, so
-// one that has found none yet monitors none, however its ranges overlap.
+// one that has found none yet monitors none, however its ranges overlap. What it has found follows
+// the answers of its step 2 in force (foundDevices reads the discovery's snapshot), so an edit that
+// is pending until the customer applies it changes nothing here yet.
 function computeOwners(a: NetworkAgentAccount): ReadonlyMap<string, Owner> {
   const owners = new Map<string, Owner>()
   for (const setup of a.setups) {
@@ -79,18 +81,23 @@ export function monitoredElsewhere(
 
 // This setup's ranges that overlap another setup's, a line for each pair that shares an address:
 // "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24". Step 2 shows them under the ranges
-// box. The ranges are the lines of the ranges box that can be read (parseTargets), each written as
-// it was typed. Next to each other is not overlapping. The never-scan lists and the exclusion
-// rules are not taken off, since the ranges are what the customer asked to scan. The lines follow
-// this setup's ranges in the order typed and, for each, the other setups in the order they were
-// added, and a line that comes up twice is given once. A new list comes back each time. It is
-// empty for an id that no setup has, and for an account of one setup.
+// box. This setup's ranges are the lines in its box that can be read (parseTargets), because the
+// flag is about what is typed there. The other setups' are the ranges in force (savedMonitor): an
+// edit of theirs that is pending until they apply it does not count yet. Each is written as it was
+// typed. Next to each other is not overlapping. The never-scan lists and the exclusion rules are
+// not taken off, since the ranges are what the customer asked to scan. The lines follow this
+// setup's ranges in the order typed and, for each, the other setups in the order they were added,
+// and a line that comes up twice is given once. A new list comes back each time. It is empty for an
+// id that no setup has, and for an account of one setup.
 export function rangeOverlaps(a: NetworkAgentAccount, setupId: string): string[] {
   const setup = a.setups.find(({ id }) => id === setupId)
   if (setup === undefined) return []
   const others = a.setups
     .filter(({ id }) => id !== setupId)
-    .map(({ name, monitor }) => ({ name, ranges: parseTargets(monitor.targetsText).entries }))
+    .map((other) => ({
+      name: other.name,
+      ranges: parseTargets((savedMonitor(other) ?? other.monitor).targetsText).entries,
+    }))
   const lines = new Set<string>()
   for (const mine of parseTargets(setup.monitor.targetsText).entries) {
     for (const { name, ranges } of others) {

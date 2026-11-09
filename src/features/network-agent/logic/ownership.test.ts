@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
-import { foundDevices } from './discovery'
+import { applyLiveMonitor, foundDevices } from './discovery'
 import { excludeDevices, removeExclusionRule } from './exclusions'
 import { setTargetsText } from './monitor'
 import { monitoredElsewhere, rangeOverlaps } from './ownership'
@@ -120,6 +120,57 @@ test('a line that is not a range overlaps nothing', () => {
 
   expect(rangeOverlaps(a, 'setup-1')).toEqual([])
   expect(rangeOverlaps(a, 'setup-2')).toEqual([])
+})
+
+// A live setup whose step 2 holds an edit of its ranges that is not applied yet: another setup
+// reads the answers in force (the ranges the discovery's snapshot keeps, and the devices it has
+// found), so the edit counts once it is applied and not before.
+test("another setup's edit of its ranges counts once it is applied, not before", () => {
+  // The lab is live over 10.10.30.0/24, and its step 2 now says 10.99.0.0/24.
+  const edited = setTargetsText(lab(), '10.99.0.0/24')
+  const labIds = idsOf(foundDevices(edited))
+  const a = accountOf(production(), edited)
+
+  expect(labIds).toHaveLength(64)
+  expect(rangeOverlaps(a, 'setup-1')).toEqual([
+    "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+  ])
+  expect(sorted(monitoredElsewhere(a, 'setup-1').keys())).toEqual(sorted(labIds))
+
+  // Applied, the lab no longer covers 10.10.30.0/24: no flag, and its devices are no longer its.
+  const applied = accountOf(production(), applyLiveMonitor(edited))
+  expect(rangeOverlaps(applied, 'setup-1')).toEqual([])
+  expect(monitoredElsewhere(applied, 'setup-1').size).toBe(0)
+})
+
+test("a range another setup typed and has not applied is not flagged yet", () => {
+  // The lab is live over 10.99.0.0/24, and its step 2 now says 10.10.30.0/24.
+  const saved = { ...withoutRules(liveOver('10.99.0.0/24')), id: 'setup-2', name: LAB }
+  const edited = setTargetsText(saved, '10.10.30.0/24')
+  const a = accountOf(production(), edited)
+
+  expect(rangeOverlaps(a, 'setup-1')).toEqual([])
+  expect(monitoredElsewhere(a, 'setup-1').size).toBe(0)
+
+  // Applied, the range is in force. Its devices are found when the scan of the new range ends.
+  const applied = accountOf(production(), applyLiveMonitor(edited))
+  expect(rangeOverlaps(applied, 'setup-1')).toEqual([
+    "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+  ])
+})
+
+test("a setup's own flag follows what is typed in its ranges box", () => {
+  // Production is live and its step 2 holds an edit that is not applied: the box says 10.99.0.0/24
+  // and 10.10.30.0/24, and no longer the three /16 ranges that are in force.
+  const a = accountOf(setTargetsText(production(), '10.99.0.0/24\n10.10.30.0/24'), lab())
+
+  expect(rangeOverlaps(a, 'setup-1')).toEqual([
+    "10.10.30.0/24 overlaps Acme Retail – Lab's 10.10.30.0/24",
+  ])
+  // The lab reads Production's ranges in force, and not the edit.
+  expect(rangeOverlaps(a, 'setup-2')).toEqual([
+    "10.10.30.0/24 overlaps Acme Retail – Production's 10.10.0.0/16",
+  ])
 })
 
 test('one setup: nothing', () => {
