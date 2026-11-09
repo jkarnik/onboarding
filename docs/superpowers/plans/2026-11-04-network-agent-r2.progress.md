@@ -242,3 +242,18 @@ Ruling: merges into main go one at a time, each branch taking main just before i
 **20:52.** Phase 04 merged into main (490495b; its merge task 8030f6b: suite 173 / 4267, build OK). Merged so far: 01, 02, 03, 04, 05, 06a, 07a, 10, 08b T3, 08c T6, 11 T5. Next into main: 07b (after its Task 6 round 2 and a merge of main), then 06b T1–T3, 08c T3–T4, 09, 08a.
 
 **21:38.** Phase 07b merged into main (fast-forward to 5700901; suite 174 / 4269; build clean). In main now: 01–05, 06a, 06b T1–T3, 07a, 07b, 10, 08b T3, 08c T6, 11 T5. Running: 08a's second merge of main (then T7, T9 in parallel, T8 after), 06b T4 (on main), 08c T5 (history) and T1 (summary sections, on main), 09 T10 (with its merge of main) and T11.
+
+**2026-11-09 21:53 — user: "complete these tasks. Don't start any new ones."** Finishing only what is in flight: 08a's second merge of main, 06b T4, 08c T1 (then their reviews and any fix rounds), and the reviews of 08c T5, 09 T10, 09 T11 (and their fix rounds). No new task, merge task or lane starts; next steps are listed at the end for the next session.
+
+**2026-11-09, stopped at the user's request with nothing in flight.** In main (fc51861): 01–05, 06a,
+06b T1–T3, 07a, 07b, 10, 08b T3, 08c T6, 11 T5. Done and reviewed on branches, not yet in main:
+| Branch (worktree) | Head | Done | Next |
+|---|---|---|---|
+| network-agent-r2-poll (poll) | 7d446da | 06b T4 (Flow page, nav, old links) | 06b phase review, then into main |
+| network-agent-r2-fleet (nm) | b558677 | 08a T1–T6, main merged in | T7 ∥ T9, then T8, T10–T13, phase end |
+| network-agent-r2-summary-t3 (disc) | e3e1494 | 08c T3–T5 (+ main) | merge with -summary-t1; T2, T7, phase end |
+| network-agent-r2-summary-t1 (polish) | 9d143ff | 08c T1 (summary sections) | as above |
+| network-agent-r2-setups (notes) | d590555 | 09 T1–T5, T8–T10 (+ main) | merge -setups-t11; follow-ups (ownership everywhere, step 4's subscription, the flag's sentence); T6, T7, T12, phase end |
+| network-agent-r2-setups-t11 (nav) | aca2049 | 09 T11 | merge into -setups |
+Still to do: 08b T2; 11 T1–T4, T6, T7; the end steps (click-through, PR description, cleanup, hand-over).
+Merge order into main: 06b → 08a → 08b T2 → 08c → 09 → 11. Each lane's ledger holds its rulings, carries and minors.
