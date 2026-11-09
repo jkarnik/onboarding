@@ -11,8 +11,8 @@ import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
 import type { OidData } from './profileEditor'
 import {
-  backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine, resetToStandard,
-  saveCustomizedProfile, selectionCounts, startSelectionOf,
+  LOCAL_SUFFIX, backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine,
+  resetToStandard, saveCustomizedProfile, selectionCounts, startSelectionOf,
 } from './profileEditor'
 import { startSetup } from './setup'
 
@@ -91,6 +91,20 @@ test('reopens a Customized profile', () => {
   expect(editorTargetFor(s, 'northlink-lte-200')?.selection).toBeNull()
 })
 
+test("opens a customized standard profile as the customer's Local profile, under its Local name", () => {
+  const s = saveCustomizedProfile(discovered(), 'ruckus-icx', customizedOf())
+
+  // Until the customer has a copy of it, the editor opens the standard profile under its own name.
+  expect(LOCAL_SUFFIX).toBe(' (Acme)')
+  expect(editorTargetFor(discovered(), 'ruckus-icx')?.name).toBe('Ruckus ICX switches')
+  expect(editorTargetFor(s, 'ruckus-icx')?.name).toBe('Ruckus ICX switches (Acme)')
+  // The Local name is that of a copy of a standard profile. A draft keeps its own names.
+  const draft = saveCustomizedProfile(s, 'northlink-lte-200', customizedOf())
+  expect(editorTargetFor(draft, 'northlink-lte-200')?.name).toBe('Northlink LTE-200 (draft)')
+  // With the copy reset, the profile is the standard one again.
+  expect(editorTargetFor(resetToStandard(s, 'ruckus-icx'), 'ruckus-icx')?.name).toBe('Ruckus ICX switches')
+})
+
 test('opens each draft with its sysObjectID', () => {
   expect(DRAFT_MODELS).toHaveLength(4)
   for (const model of DRAFT_MODELS) {
@@ -155,6 +169,23 @@ test('a merged draft opens as a standard profile', () => {
   expect(standard.dataFile).toBe(draft.dataFile)
   expect(standard.device).toEqual(draft.device)
   expect(standard.selection).toBeNull()
+})
+
+test("a merged draft's copy is the Local profile of the Standard one unless the draft was changed before the merge", () => {
+  const [ruckus] = DRAFT_MODELS
+  const copy = customizedOf()
+
+  // Saved after the merge, the copy customizes the Standard profile, which the editor titles as it
+  // does any other: with the Local name.
+  const after = saveCustomizedProfile(merged(ruckus.id), ruckus.id, copy)
+  expect(editorTargetFor(after, ruckus.id)?.name).toBe(`RUCKUS ICX 8200-48PF${LOCAL_SUFFIX}`)
+  // Saved before it, the copy is the draft changed, and the draft stays the customer's own Local
+  // profile: it loses its "(draft)" with the merge, and has no Local name.
+  const before = saveCustomizedProfile(built(ruckus.id), ruckus.id, copy)
+  expect(editorTargetFor(before, ruckus.id)?.name).toBe('RUCKUS ICX 8200-48PF (draft)')
+  expect(editorTargetFor(mergeDraftPr(before, ruckus.id), ruckus.id)?.name).toBe('RUCKUS ICX 8200-48PF')
+  // Giving the copy up makes it the Standard profile's again.
+  expect(editorTargetFor(resetToStandard(after, ruckus.id), ruckus.id)?.name).toBe('RUCKUS ICX 8200-48PF')
 })
 
 test('a draft is named for its model only once its own pull request has merged', () => {

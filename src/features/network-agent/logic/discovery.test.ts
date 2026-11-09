@@ -1025,11 +1025,15 @@ test('an added device joins the devices found after those of discovery, in the o
   expect(found[10214]).toBe(SCHEDULED_DEVICES[10]) // the device of the data, not a copy
 })
 
-test('an ignored device is not among the devices found, and nor is one with no decision', () => {
-  const found = foundDevices(decided(eventFound(), { 'dev-9871': 'ignored', 'dev-9872': 'added' }))
+// Ignoring excludes the device (see ignoreScheduled in scheduled.ts), and an excluded device is a device
+// found: step 4 lists it as "Excluded by you". So an ignored device is among the devices found like an
+// added one, in the order of the data, and only a device with no decision is left to the review list.
+test('an ignored device joins the devices found like an added one, and one with no decision does not', () => {
+  const found = foundDevices(decided(eventFound(), { 'dev-9872': 'ignored', 'dev-9871': 'added' }))
 
-  expect(found).toHaveLength(10215)
-  expect(idsOf(found.slice(10214))).toEqual(['dev-9872'])
+  expect(found).toHaveLength(10216)
+  expect(idsOf(found.slice(10214))).toEqual(['dev-9871', 'dev-9872'])
+  expect(found[10215]).toBe(SCHEDULED_DEVICES[1]) // the device of the data, not a copy
 })
 
 test('all 14 added make 10,228 devices found, the 14 last and in the order of the data', () => {
@@ -1053,27 +1057,28 @@ test('a decision counts only once the event has found the devices, inside a disc
 })
 
 // Discovery started again with other ranges is a new scan: the decisions are kept, and the devices that
-// were added are not lost or counted twice while it runs, nor when it is done. The 14 are found by the
-// scheduled discovery, which re-scans what step 2 lists, so the ones the new ranges do not cover go
-// out of the list, and come back with the range.
-test('a restarted discovery keeps the decisions, and the added devices are neither lost nor doubled', () => {
+// were decided about, added or ignored, are not lost or counted twice while it runs, nor when it is
+// done. The 14 are found by the scheduled discovery, which re-scans what step 2 lists, so the ones the
+// new ranges do not cover go out of the list, and come back with the range.
+test('a restarted discovery keeps the decisions, and the devices decided about are neither lost nor doubled', () => {
   const s = decided(eventFound(), { 'dev-9871': 'added', 'dev-9872': 'ignored', 'dev-9883': 'added' })
 
   const restarted = startDiscovery(setTargetsText(s, '10.10.0.0/16\n10.64.0.0/16'))
   expect(restarted.discovery).toMatchObject({ status: 'running', ticks: 0 })
   expect(restarted.scheduled).toBe(s.scheduled)
-  expect(idsOf(foundDevices(restarted))).toEqual(['dev-9871', 'dev-9883']) // the scan has found none yet
+  // The scan has found none yet. The ignored device is found too, as the customer's exclusion.
+  expect(idsOf(foundDevices(restarted))).toEqual(['dev-9871', 'dev-9872', 'dev-9883'])
 
   const underway = tick(restarted, 10)
   const found = foundDevices(underway)
-  expect(found.length).toBeGreaterThan(2)
-  expect(found.length).toBeLessThan(10216)
-  expect(idsOf(found.slice(-2))).toEqual(['dev-9871', 'dev-9883'])
+  expect(found.length).toBeGreaterThan(3)
+  expect(found.length).toBeLessThan(10217)
+  expect(idsOf(found.slice(-3))).toEqual(['dev-9871', 'dev-9872', 'dev-9883'])
   expect(new Set(idsOf(found)).size).toBe(found.length)
 
   const done = skipDiscovery(underway)
-  expect(foundDevices(done)).toHaveLength(10216)
-  expect(new Set(idsOf(foundDevices(done))).size).toBe(10216)
+  expect(foundDevices(done)).toHaveLength(10217)
+  expect(new Set(idsOf(foundDevices(done))).size).toBe(10217)
   expect(done.scheduled).toBe(s.scheduled)
   // The 11 devices nobody has decided about are still waiting in the list.
   const waiting = eventDevices(done).filter(({ id }) => done.scheduled.decisions[id] === undefined)

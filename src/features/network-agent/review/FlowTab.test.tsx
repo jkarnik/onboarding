@@ -4,9 +4,8 @@ import userEvent from '@testing-library/user-event'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
 } from '../data/networkAgentStore'
-import { setMonitorMode, settingOf } from '../logic/devices'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { addExclusionRule, rulePreviews } from '../logic/exclusions'
+import { addExclusionRule, excludeDevices, rulePreviews } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import {
   fillSampleMonitor, listeners, setFlow, setSyslog, setTargetsText,
@@ -390,16 +389,17 @@ test('once live, says where flow arrives while flow is saved on, whatever step 2
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
 })
 
-test('keeps listing a router that an exclusion rule removed or Ignore turned off', () => {
+test('keeps listing a router that an exclusion rule removed or the customer excluded', () => {
   discovered()
   render(<FlowTab />)
 
-  // A rule on the first router's address, and Ignore on the second router. Both are about how a
-  // device is monitored with SNMP. The flow list is the devices that send flow, so both stay.
+  // A rule on the first router's address, and the second router excluded by the customer. Both are
+  // about whether a device is monitored with SNMP. The flow list is the devices that send flow, so
+  // both stay.
   act(() => updateState((s) => addExclusionRule(s, 'range', '10.10.24.1')))
-  act(() => updateState((s) => setMonitorMode(s, ['dev-2'], 'ignored')))
+  act(() => updateState((s) => excludeDevices(s, ['dev-2'])))
   expect(rulePreviews(getState()).map(({ removes }) => removes)).toEqual([38, 242, 64, 1]) // after the sample's three
-  expect(settingOf(getState(), 'dev-2').mode).toBe('ignored')
+  expect(getState().review.excluded).toEqual(['dev-2'])
 
   expect(screen.getAllByRole('group')).toHaveLength(37)
   expect(

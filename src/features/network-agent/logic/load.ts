@@ -4,14 +4,15 @@ import { effectiveMonitoring } from './deviceRows'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { DEFAULT_PROFILE_POLLING, profileIdOf, profileRows } from './profiles'
+import { profileIdOf, profileRows } from './profiles'
 
 // Step 6, "Go live": how much work each device gives a collector, and so how many devices one
 // collector can take. Nothing here is saved. A load is worked out from how the device is monitored
-// (effectiveMonitoring) and from the profile it uses (profileRows), so changing the polling interval
-// or the metrics in step 4 changes the loads, and the plan of collectors with them. Every function
-// here is pure. The loads of a state are worked out in one pass and kept for as long as the state
-// lives.
+// (effectiveMonitoring, which follows the polling defaults and the overrides of its profile) and from
+// the profile it uses (profileRows), so changing the SNMP interval, turning SNMP off for a profile or
+// changing the metrics in step 5 changes the loads, and the plan of collectors with them. Every
+// function here is pure. The loads of a state are worked out in one pass and kept for as long as the
+// state lives.
 
 // How much one collector can take, counted in load units. A device that polls once a minute and
 // collects the metrics its standard profile ships with loads 1 unit, so at the sample's settings a
@@ -24,15 +25,16 @@ export const FILL = 0.85
 // The most load the plan gives one collector: 85% of its capacity, to a whole unit. That is 875.
 export const COLLECTOR_LIMIT = Math.floor(COLLECTOR_CAPACITY * FILL)
 
-// What a device monitored with Ping only loads. A ping is far lighter than an SNMP poll. The load
-// is flat: it does not follow the device's interval, and it does not follow the metrics of its
-// profile.
+// What a device monitored with Ping only loads, which is one whose profile has SNMP off. A ping is far
+// lighter than an SNMP poll. The load is flat: it does not follow the seconds between its pings, and
+// it does not follow the metrics of its profile. Ping beside SNMP is no load of its own: it adds
+// nothing to an SNMP device.
 export const PING_LOAD = 0.1
 
 // A monitored device, how it is monitored, and what it loads. The mode is carried because the two
-// loads behave differently: an SNMP load follows the device's interval and its profile's metrics,
-// and a Ping only load is flat (PING_LOAD). Anything that asks what a longer interval would do has
-// to tell them apart.
+// loads behave differently: an SNMP load follows the SNMP interval of the device's profile and its
+// metrics, and a Ping only load is flat (PING_LOAD). Anything that asks what a longer interval would
+// do has to tell them apart.
 export interface LoadedDevice {
   device: Readonly<Device>
   mode: 'snmp' | 'ping'
@@ -40,8 +42,8 @@ export interface LoadedDevice {
 }
 
 // The seconds between polls that a load of 1 is counted at: "about 1,000 devices at 60-second
-// polling". It is the base of the count. It is not the interval a profile polls at until the
-// customer sets another (DEFAULT_PROFILE_POLLING), though both are 60 now.
+// polling". It is the base of the count. It is not the SNMP interval the setup polls at, which the
+// customer can change (the polling slice), though both are 60 to begin with.
 const BASE_POLLING_SECONDS = 60
 
 // The metrics every profile collects as it ships, by profile id: the standard profiles and the
@@ -67,21 +69,26 @@ function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
 }
 
 // The monitored devices among those found, each with how it is monitored and its load, in the order
-// they were found. A device a rule removes or the customer ignores is not monitored, so it is left
-// out (that is `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD. An SNMP device
-// loads the metrics of its profile against what the profile ships with, times how often it polls
-// against once a minute, so twice the metrics, or polling twice as often, is twice the load, and
-// the sample devices at their defaults load 1 each. Every device is taken to answer as fast as the
-// sample's 18 ms average, and no device is slower.
+// they were found. A device a rule removes or the customer excluded is not monitored, so it is left
+// out (that is `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD, whatever the
+// seconds between its pings. An SNMP device loads the metrics of its profile against what the profile
+// ships with, times how often its profile polls it against once a minute, so twice the metrics, or
+// polling twice as often, is twice the load, and the sample devices at their defaults load 1 each.
+// Ping beside SNMP adds nothing to that. Every device is taken to answer as fast as the sample's
+// 18 ms average, and no device is slower.
 function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>> {
   const factors = metricsFactors(s)
   const loads: LoadedDevice[] = []
   for (const device of foundDevices(s)) {
     const { mode, pollingSeconds } = effectiveMonitoring(s, device)
     if (mode === 'none') continue
+    if (mode === 'ping') {
+      loads.push({ device, mode, load: PING_LOAD })
+      continue
+    }
     const metricsFactor = factors.get(profileIdOf(device)) ?? 1
-    const pollsAMinute = BASE_POLLING_SECONDS / (pollingSeconds ?? DEFAULT_PROFILE_POLLING)
-    loads.push({ device, mode, load: mode === 'ping' ? PING_LOAD : metricsFactor * pollsAMinute })
+    const pollsAMinute = BASE_POLLING_SECONDS / (pollingSeconds ?? BASE_POLLING_SECONDS)
+    loads.push({ device, mode, load: metricsFactor * pollsAMinute })
   }
   return loads
 }

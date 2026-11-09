@@ -4,16 +4,16 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { setMonitorMode, setPolling } from '../logic/devices'
 import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { excludeDevices, includeDevice } from '../logic/exclusions'
 import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { planHeader, sizingNotes, startLabel } from '../logic/planText'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
-import { completeStep, startSetup } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { running } from '../logic/testStates'
+import { pollEvery, running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -73,13 +73,15 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
-// The setup page at step 6, with the dashboard's address beside it for the link to land on.
+// The setup page at step 6, with the dashboard's address and the setup summary's beside it for the links
+// and Back to land on.
 function renderStep6() {
   return render(
     <MemoryRouter initialEntries={[STEP_6]}>
       <Routes>
         <Route path="/" element={<div>dashboard</div>} />
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+        <Route path={SETUP_SUMMARY_PATH} element={<div>setup summary</div>} />
       </Routes>
       <Where />
     </MemoryRouter>,
@@ -228,16 +230,17 @@ test('after go live step 6 has Back only', async () => {
 
   await user.click(screen.getByRole('button', { name: START }))
 
-  const footer = screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
+  const footer = screen.getByRole('button', { name: 'Back to setup summary' }).parentElement as HTMLElement
   expect(footer.children).toHaveLength(1)
   expect(within(footer).getAllByRole('button')).toHaveLength(1)
   expect(footer).not.toContainElement(screen.getByRole('link', { name: DASHBOARD }))
   expect(footer).not.toContainElement(screen.getByRole('button', { name: COPY }))
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
 
-  // Back still opens the step before.
-  await user.click(screen.getByRole('button', { name: 'Back' }))
-  expect(where()).toBe('/network-agent/setup/review')
+  // Monitoring has started, so Back returns to the setup summary and not to the step before.
+  await user.click(screen.getByRole('button', { name: 'Back to setup summary' }))
+  expect(where()).toBe(SETUP_SUMMARY_PATH)
+  expect(screen.getByText('setup summary')).toBeInTheDocument()
 })
 
 // The link takes the look of the solid button it stands in for: the same colours, border, room around
@@ -280,8 +283,8 @@ test('a demo that has started opens with its status and no start button', () => 
   expect(screen.getByRole('link', { name: DASHBOARD })).toHaveAttribute('href', '/')
   expect(screen.queryByRole('button', { name: /^Start monitoring/ })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: COPY })).toBeInTheDocument()
-  // The footer is Back alone.
-  expect(screen.getByRole('button', { name: 'Back' }).parentElement?.children).toHaveLength(1)
+  // The footer is Back alone, and Back returns to the setup summary.
+  expect(screen.getByRole('button', { name: 'Back to setup summary' }).parentElement?.children).toHaveLength(1)
 })
 
 // Start takes itself off the page when it is used, and the button that has the focus goes with it. The
@@ -380,10 +383,10 @@ test("can't start while discovery is running", async () => {
   expect(screen.getByRole('button', { name: START })).toBeEnabled()
 })
 
-test("can't start when every device is ignored", async () => {
+test("can't start when every device is excluded", async () => {
   const user = userEvent.setup()
   atGoLive()
-  updateState((s) => setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ignored'))
+  updateState((s) => excludeDevices(s, foundDevices(s).map(({ id }) => id)))
   renderStep6()
 
   // Nothing is left to poll, so no collector can start. The table says so under its heading, the
@@ -429,11 +432,11 @@ test("can't start with no machine to run a collector, and says so", () => {
 test('the note about no devices goes when a device is monitored again', () => {
   atGoLive()
   const ids = foundDevices(getState()).map(({ id }) => id)
-  updateState((s) => setMonitorMode(s, ids, 'ignored'))
+  updateState((s) => excludeDevices(s, ids))
   renderStep6()
   expect(screen.getByRole('link', { name: 'Review and customize' })).toBeInTheDocument()
 
-  act(() => updateState((s) => setMonitorMode(s, ids, 'snmp')))
+  act(() => updateState((s) => includeDevice(s, ids[0])))
 
   expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
   const start = screen.getByRole('button', { name: startLabel(getState()) })
@@ -442,8 +445,7 @@ test('the note about no devices goes when a device is monitored again', () => {
 })
 
 // Every device polled every 120 s loads a collector half as much, so the plan needs fewer of them.
-const pollSlower = () =>
-  act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
+const pollSlower = () => act(() => updateState((s) => pollEvery(s, 120)))
 
 test('a new polling interval in Review and customize re-sizes the plan on the page', () => {
   atGoLive()

@@ -37,6 +37,39 @@ export function roleOf(
   return null
 }
 
+// How full one role is: `need` is the machines the plan asks of it (roleNeeds), `held` the machines
+// that hold its slots, `connected` those of them that are connected, and `missing` the slots that
+// no machine holds yet.
+export interface RoleFill {
+  need: number
+  held: number
+  connected: number
+  missing: number
+}
+
+// How full each role is. A role's slots are the first `need` places of its list: a machine past
+// them, which the next settling gives up, holds none. A machine that is down keeps its slot, so it
+// counts as held and not as connected. The needs are the ones roleNeeds gives, so SNMP polling's
+// means something only once discovery is done.
+export function roleFill(s: NetworkAgentState): Record<MachineRole, RoleFill> {
+  const need = roleNeeds(s)
+  const up = new Set(
+    s.machines.filter(({ status }) => status === 'connected').map(({ name }) => name),
+  )
+  const fill = (role: MachineRole): RoleFill => {
+    const holders = s.fleet.roles[role].slice(0, need[role])
+    return {
+      need: need[role],
+      held: holders.length,
+      connected: holders.filter((name) => up.has(name)).length,
+      missing: need[role] - holders.length,
+    }
+  }
+  return {
+    snmp: fill('snmp'), flow: fill('flow'), syslog: fill('syslog'), failover: fill('failover'),
+  }
+}
+
 // The roles a number of machines is needed for, in the order they are given. Failover has no number
 // of its own: it is where the machines nothing needs wait, and it stands in for any machine.
 const WORK_ROLES: readonly MachineRole[] = MACHINE_ROLES.filter((role) => role !== 'failover')
@@ -51,14 +84,15 @@ const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
 // a machine is dropped and the slots close up behind it. SNMP polling, flow and syslog, in that
 // order, keep the first machines they need and give up the rest, so a role that is off, or needs
 // fewer, lets its machines go. Each then fills the slots it is short of, the lowest first, from the
-// machines given up, then the failover machines beyond the first, then the connected machines with
-// no role, each group in the order its machines joined. What is left over joins the failover list
-// after the machines already in it.
+// machines given up, then the failover machines beyond the first connected one, then the connected
+// machines with no role, each group in the order its machines joined. What is left over joins the
+// failover list after the machines already in it.
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first
-// failover machine stands in for any machine and is never taken to fill a gap, so a gap waits for
-// another machine to join. A machine that is offline keeps its role and its slot, but while it is
+// failover machine that is connected stands in for any machine and is never taken to fill a gap,
+// so a gap waits for another machine to join; one ahead of it that is down does not count, because
+// it could not stand in. A machine that is offline keeps its role and its slot, but while it is
 // down it is not put in a gap, because it could not do the work. When no machine moves the same
 // state comes back.
 export function settleRoles(s: NetworkAgentState): NetworkAgentState {
@@ -83,11 +117,13 @@ export function settleRoles(s: NetworkAgentState): NetworkAgentState {
   }
   givenUp.sort(byJoin)
 
-  // Who can fill a gap, best first. The first failover machine is not one, and only a machine that
+  // Who can fill a gap, best first. The first failover machine that is connected is not one: it is
+  // the one that stands in, and a machine ahead of it that is down could not. Only a machine that
   // is connected can take on work.
   const listed = new Set([...MACHINE_ROLES.flatMap((role) => roles[role]), ...givenUp])
   const idle = names.filter((name) => connected.has(name) && !listed.has(name))
-  const spare = roles.failover.slice(1).sort(byJoin)
+  const standIn = roles.failover.find((name) => connected.has(name))
+  const spare = roles.failover.filter((name) => name !== standIn).sort(byJoin)
   const fillers = [...givenUp, ...spare, ...idle].filter((name) => connected.has(name))
   let used = 0
   for (const role of WORK_ROLES) {

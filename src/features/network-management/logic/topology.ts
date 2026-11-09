@@ -1,7 +1,7 @@
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import { SOURCES } from '../data/sampleData'
 import type { NetworkManagementState } from '../types'
-import { siteDevices, siteNameOf } from './siteNaming'
+import { SD_WAN, siteDevices, siteNameOf } from './siteNaming'
 import type { SiteName } from './siteNaming'
 
 // The topology job runs in the background and builds the site list. The pieces here are pure
@@ -74,7 +74,8 @@ export function sitesView(s: NetworkManagementState): SiteRow[] {
 
 // "123 sites · 118 named from SD-WAN tags · 3 suggested · 2 showing their entity ID". Each count is
 // of what applies now, so a renamed site leaves its group, and the line ends with "· 1 renamed by
-// you" only when some site was renamed. A group with no site is left out.
+// you" only when some site was renamed. A group with no site is left out. SD-WAN is written with
+// SD_WAN, so the line never breaks inside it.
 export function sitesSummary(rows: readonly SiteRow[]): string {
   const count = (source: SiteRow['nameSource']) => rows.filter((row) => row.nameSource === source).length
   const fromTags = count('tag')
@@ -83,7 +84,7 @@ export function sitesSummary(rows: readonly SiteRow[]): string {
   const renamed = count('you')
 
   const parts = [rows.length === 1 ? '1 site' : `${rows.length} sites`]
-  if (fromTags > 0) parts.push(`${fromTags} named from SD-WAN tags`)
+  if (fromTags > 0) parts.push(`${fromTags} named from ${SD_WAN} tags`)
   if (suggested > 0) parts.push(`${suggested} suggested`)
   if (entityIds === 1) parts.push('1 showing its entity ID')
   else if (entityIds > 1) parts.push(`${entityIds} showing their entity ID`)

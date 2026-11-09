@@ -3,6 +3,7 @@ import type { DraftModelDef, DraftModelId } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { foundDevices, isMerged } from './discovery'
+import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 
 // Step 5, "Unrecognized devices": the automatic pipeline that gives a device model with no profile
@@ -11,10 +12,11 @@ import type { Device } from './inventory'
 // monitoring the model's devices with the draft while a pull request to the New Relic profile repo
 // is open (`monitoring`). A scheduled discovery that finds a device of a new model starts it the same
 // way, without waiting for the customer to add the device. Only each model's stage, the ticks it has
-// done in it and whether its pull request has merged are saved (see DraftProgress in types.ts).
-// `mergeDraftPr` sets `merged`, which the Demo menu simulates, and the ticks here leave it as it is.
-// The lines the screen shows are worked out from the stage and `merged`. Every reducer is pure. When
-// nothing would change it gives back the very state it was handed, so the store can skip the save.
+// done in it, whether its pull request has merged and whether the customer had changed the draft by
+// then are saved (see DraftProgress in types.ts). `mergeDraftPr` sets `merged` and that record, which
+// the Demo menu simulates, and the ticks here leave them as they are. The lines the screen shows are
+// worked out from the stage and `merged`. Every reducer is pure. When nothing would change it gives
+// back the very state it was handed, so the store can skip the save.
 
 // The two stages that take time: how many ticks each lasts, and the stage that follows it. A model
 // that is waiting is held up by discovery, not by ticks, and one that is monitoring stays there.
@@ -49,13 +51,27 @@ function modelsFound(s: NetworkAgentState): Set<DraftModelId> {
   return models
 }
 
+// The devices found that a new device type is made of: all of them but the new devices the customer
+// ignored in the review list and has not included again. An ignored device is found, excluded by the
+// customer, and while that stands it gives its model no card on step 5 and no pull request for the Demo
+// to merge. Included again in step 4 it counts like any device found. A device a rule excludes, or the
+// customer excluded in step 4 without ignoring it, still counts. An ignore, then Include in step 4, then
+// an exclusion by hand reads as a standing ignore, because the state cannot tell them apart.
+export function foundForTypes(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
+  const { decisions } = s.scheduled
+  return foundDevices(s).filter(
+    (device) => decisions[device.id] !== 'ignored' || exclusionOf(s, device).kind !== 'you',
+  )
+}
+
 // The new device types discovery has found so far: the models with no profile that at least one
 // found device is of, in the order of DRAFT_MODELS and not in the order they were found. A device the
 // scheduled discovery found counts only once the customer has added it, which is when it is among the
-// devices found. Its model's card on step 5 and its row in the Profiles table wait for that, although
-// the model's draft is built from the moment the device is found (see modelsFound).
+// devices found. One they ignored is found too, but excluded by them, and does not count while the
+// ignore stands (see foundForTypes). Its model's card on step 5 and its row in the Profiles table wait
+// for that, although the model's draft is built from the moment the device is found (see modelsFound).
 export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
-  const found = modelsOf(foundDevices(s))
+  const found = modelsOf(foundForTypes(s))
   return DRAFT_MODELS.filter(({ id }) => found.has(id))
 }
 
@@ -98,16 +114,23 @@ export function advanceDrafts(s: NetworkAgentState): NetworkAgentState {
 // and cannot import this file, and is exported from here for the rest of the code that reads a draft.
 export { isMerged }
 
-// The pull request of a model's draft merges, and the draft is a standard profile from then on
-// (simulated by the Demo menu). Its pull request is open only once the model is monitoring, so a model
-// at any earlier stage has none to merge, and one that has merged has no pull request left to merge:
-// the state comes back as it is in both cases. Everything else about the model is kept. What the
+// The pull request of a model's draft merges (simulated by the Demo menu). A draft the customer did not
+// change is a standard profile from then on, its devices on it and its Local copy gone; there is
+// nothing to remove from the save for that, as an unchanged draft has no saved copy of the customer's.
+// One they had changed keeps its copy and stays a Local profile in use, and the merge records that in
+// `changedAtMerge`, because a copy saved after the merge is not that draft changed: it customizes the
+// standard profile, and nothing else in the state can tell the two apart (draftTurnedStandard in
+// profileEditor.ts reads the record). Its pull request is open only once the model is monitoring, so a
+// model at any earlier stage has none to merge, and one that has merged has no pull request left to
+// merge: the state comes back as it is in both cases. Everything else about the model is kept. What the
 // current scan found is not asked here: the Demo menu chooses the model with `nextMergeable`, which
 // leaves alone a model the current scan has not found, as that model has no card on step 5.
 export function mergeDraftPr(s: NetworkAgentState, modelId: DraftModelId): NetworkAgentState {
   const progress = s.drafts[modelId]
   if (progress.stage !== 'monitoring' || isMerged(progress)) return s
-  return { ...s, drafts: { ...s.drafts, [modelId]: { ...progress, merged: true } } }
+  const merged = { ...progress, merged: true }
+  const next = s.profiles.customized[modelId] === undefined ? merged : { ...merged, changedAtMerge: true }
+  return { ...s, drafts: { ...s.drafts, [modelId]: next } }
 }
 
 // The model whose pull request the Demo menu merges next: the first of the models the current scan has

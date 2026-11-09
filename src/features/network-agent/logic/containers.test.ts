@@ -1,35 +1,28 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeFleet } from '../data/normalizeFleet'
-import type { FleetState, Machine, NetworkAgentState } from '../types'
+import type { FleetState, NetworkAgentState } from '../types'
 import {
   CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
-  containerStatus, fitsNow, machineShare, startRoles, startRolesLabel,
+  containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
-import { setPolling } from './devices'
-import { foundDevices, startDiscovery } from './discovery'
+import { startDiscovery } from './discovery'
 import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog, setTargetsText } from './monitor'
 import { roleOf, settleRoles } from './roles'
-import { discovered, idsOf, sampleReady, withoutRoles } from './testStates'
+import {
+  discovered, fleetOf, nameOf, pollEvery, raised, sampleReady, withStatus, withoutRoles,
+} from './testStates'
 
 beforeEach(() => localStorage.clear())
 
-// Step 6's containers: every machine that holds a role runs one worker container, and it comes up
-// when monitoring starts. "Start monitoring" starts the machines that are in, and a machine that
-// joins later starts on its own. The tests run on the presenter's sample with discovery done, whose
-// plan asks for 23 machines: 12 SNMP polling (-01 takes 10.10.0.0/21, 710 devices), 8 flow, 2
-// syslog and 1 failover. Machines join in order, as in the Demo, each given its role as it joins.
-
-const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
-
-// The sample with its first `count` machines joined and their roles given.
-function joined(count: number): NetworkAgentState {
-  let s = settleRoles(discovered())
-  for (let i = 1; i < count; i++) s = joinMachine(s)
-  return s
-}
+// Step 6's containers: every machine that does work runs one worker container, and it comes up
+// when monitoring starts. The failover machine has none, as it runs nothing until it is needed.
+// "Start monitoring" starts the machines that are in, and a machine that joins later starts on its
+// own. The tests run on the presenter's sample with discovery done, whose plan asks for 23
+// machines: 12 SNMP polling (-01 takes 10.10.0.0/21, 710 devices), 8 flow, 2 syslog and 1
+// failover. Machines join in order, as in the Demo, each given its role as it joins.
 
 // `count` ticks of the containers alone.
 function ticks(s: NetworkAgentState, count: number): NetworkAgentState {
@@ -37,13 +30,6 @@ function ticks(s: NetworkAgentState, count: number): NetworkAgentState {
   for (let i = 0; i < count; i++) now = advanceContainers(now)
   return now
 }
-
-// The state with machine `n` set to a status, for one that goes offline and comes back.
-const withStatus = (
-  s: NetworkAgentState, n: number, status: Machine['status'],
-): NetworkAgentState => ({
-  ...s, machines: s.machines.map((m) => (m.name === nameOf(n) ? { ...m, status } : m)),
-})
 
 // The state with the roles set by hand, every role empty but the ones given, for a state the rules
 // alone would not leave.
@@ -58,32 +44,32 @@ test('a container is keyed by its role, its slot and its machine', () => {
 })
 
 test('only -01 connected fits 710 devices', () => {
-  const s = joined(1)
+  const s = fleetOf(1)
 
   expect(roleOf(s, nameOf(1))).toEqual({ role: 'snmp', slot: 0 })
   expect(fitsNow(s)).toBe(710)
   expect(canStartRoles(s)).toBe(true)
   expect(startRolesLabel(s)).toBe('Start monitoring what fits now (710 devices)')
   // Two machines take the first two blocks of 710.
-  expect(fitsNow(joined(2))).toBe(1420)
-  expect(startRolesLabel(joined(2))).toBe('Start monitoring what fits now (1,420 devices)')
+  expect(fitsNow(fleetOf(2))).toBe(1420)
+  expect(startRolesLabel(fleetOf(2))).toBe('Start monitoring what fits now (1,420 devices)')
 })
 
 test('with every machine the plan needs the label counts them all', () => {
   // 22 machines are every one that does work: 12 SNMP polling, 8 flow and 2 syslog. The failover
   // machine stands in for any of them and is not needed to start.
-  const all = joined(22)
+  const all = fleetOf(22)
 
   expect(all.fleet.roles.failover).toEqual([])
   expect(fitsNow(all)).toBe(9870)
   expect(startRolesLabel(all)).toBe('Start monitoring (9,870 devices)')
-  expect(startRolesLabel(joined(23))).toBe('Start monitoring (9,870 devices)')
+  expect(startRolesLabel(fleetOf(23))).toBe('Start monitoring (9,870 devices)')
 })
 
 test('the label says what fits now while any machine that does work is missing', () => {
   // With 21 machines every SNMP block has its machine, so all 9,870 devices fit, but syslog's
   // second machine has not joined. The label goes by the machines and not by the devices.
-  const short = joined(21)
+  const short = fleetOf(21)
 
   expect(fitsNow(short)).toBe(9870)
   expect(startRolesLabel(short)).toBe('Start monitoring what fits now (9,870 devices)')
@@ -91,7 +77,7 @@ test('the label says what fits now while any machine that does work is missing',
 
 test('the label says what fits now while a machine that does work is offline', () => {
   // All 22 have joined, but -03 is down: its 860 devices wait and the other 9,010 fit.
-  const down = withStatus(joined(22), 3, 'offline')
+  const down = withStatus(fleetOf(22), 3, 'offline')
 
   expect(fitsNow(down)).toBe(9010)
   expect(canStartRoles(down)).toBe(true)
@@ -102,9 +88,7 @@ test('a machine in a slot the plan has dropped does not stand in for one that is
   // Polling every device every 120 s needs 6 SNMP machines and not 12. Until the roles are settled
   // 12 hold slots, and the 6 beyond the plan's are not counted: with -02 down, one the plan needs
   // is missing though 11 SNMP machines are connected.
-  const all = joined(22)
-  const ids = idsOf(foundDevices(all))
-  const slow = setPolling(all, ids, 120)
+  const slow = pollEvery(fleetOf(22), 120)
 
   expect(startRolesLabel(slow)).toBe('Start monitoring (9,870 devices)')
   const down = withStatus(slow, 2, 'offline')
@@ -113,7 +97,7 @@ test('a machine in a slot the plan has dropped does not stand in for one that is
 })
 
 test('the start sets live and starts each machine with a role', () => {
-  const ready = joined(3)
+  const ready = fleetOf(3)
   const started = startRoles(ready)
 
   expect(ready.status).toBe('setup')
@@ -131,19 +115,21 @@ test('the start sets live and starts each machine with a role', () => {
   expect(Object.keys(advanceGoLive(started).golive.collectors).length).toBeGreaterThan(0)
 })
 
-test('the start gives the failover machine a container too', () => {
-  const started = startRoles(joined(23))
+test('the start gives the failover machine no container, as it runs nothing until needed', () => {
+  const started = startRoles(fleetOf(23))
   const keys = Object.keys(started.fleet.containers)
 
-  expect(keys).toHaveLength(23)
-  expect(keys).toContain(containerKey('failover', 0, nameOf(23)))
+  expect(keys).toHaveLength(22)
+  expect(keys).not.toContain(containerKey('failover', 0, nameOf(23)))
   expect(Object.values(started.fleet.containers).every((count) => count === 0)).toBe(true)
+  // It stands by all the same.
+  expect(containerStatus(started, nameOf(23))).toBe('standby')
 })
 
 test('the start takes the step 2 answers as round 1 does', () => {
   // Syslog was turned off in step 2 after discovery, with no new press of Start discovery. What
   // starts is what the customer last said, so the snapshot takes it and the baseline keeps it.
-  const edited = setSyslog(joined(3), false)
+  const edited = setSyslog(fleetOf(3), false)
   expect(edited.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
   const started = startRoles(edited)
 
@@ -152,7 +138,7 @@ test('the start takes the step 2 answers as round 1 does', () => {
 })
 
 test('pressing start again changes nothing', () => {
-  const started = startRoles(joined(3))
+  const started = startRoles(fleetOf(3))
 
   expect(canStartRoles(started)).toBe(false)
   expect(startRoles(started)).toBe(started)
@@ -167,7 +153,7 @@ test('the start is off before discovery is done', () => {
   // Before the first discovery has ended no machine holds a role. A wider scan runs the discovery
   // again: it is not done, and the roles given before stay but the devices that fit are not known.
   const early = sampleReady()
-  const ready = joined(3)
+  const ready = fleetOf(3)
   const wider = setTargetsText(ready, `${ready.monitor.targetsText}\n10.20.0.0/16`)
   const scanning = startDiscovery(wider)
 
@@ -195,7 +181,7 @@ test('the start is off with nothing that fits', () => {
   expect(startRoles(bare)).toBe(bare)
 
   // It holds the role, but it is offline and can't do the work.
-  const down = withStatus(joined(1), 1, 'offline')
+  const down = withStatus(fleetOf(1), 1, 'offline')
   expect(fitsNow(down)).toBe(0)
   expect(canStartRoles(down)).toBe(false)
   expect(startRolesLabel(down)).toBe('Start monitoring what fits now (0 devices)')
@@ -204,7 +190,7 @@ test('the start is off with nothing that fits', () => {
 
 test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', (kind) => {
   // No SNMP machine is connected, but the first machine of this kind, which holds the address, is.
-  const holder = holding(joined(2), { [kind]: [nameOf(1), nameOf(2)] })
+  const holder = holding(fleetOf(2), { [kind]: [nameOf(1), nameOf(2)] })
 
   expect(fitsNow(holder)).toBe(0)
   expect(canStartRoles(holder)).toBe(true)
@@ -218,23 +204,23 @@ test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', 
 
 test('the address holder is the first machine of a kind that is on', () => {
   // Nothing holds flow's address until a flow machine joins, and -13 is the first.
-  expect(addressHolder(joined(12), 'flow')).toEqual({ name: null, connected: false })
-  expect(addressHolder(joined(13), 'flow')).toEqual({ name: nameOf(13), connected: true })
+  expect(addressHolder(fleetOf(12), 'flow')).toEqual({ name: null, connected: false })
+  expect(addressHolder(fleetOf(13), 'flow')).toEqual({ name: nameOf(13), connected: true })
   // The machines that join after it don't take the address. A holder that is down keeps it.
-  expect(addressHolder(joined(20), 'flow')).toEqual({ name: nameOf(13), connected: true })
-  const down = addressHolder(withStatus(joined(20), 13, 'offline'), 'flow')
+  expect(addressHolder(fleetOf(20), 'flow')).toEqual({ name: nameOf(13), connected: true })
+  const down = addressHolder(withStatus(fleetOf(20), 13, 'offline'), 'flow')
   expect(down).toEqual({ name: nameOf(13), connected: false })
   // Syslog's address is on -21, the first syslog machine.
-  expect(addressHolder(joined(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
+  expect(addressHolder(fleetOf(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
   // A kind that is off has no address, and so no holder, whatever its roles still list.
-  const off = setFlow(joined(13), false)
+  const off = setFlow(fleetOf(13), false)
   expect(off.fleet.roles.flow).toEqual([nameOf(13)])
   expect(addressHolder(off, 'flow')).toBeNull()
   expect(addressHolder(off, 'syslog')).toEqual({ name: null, connected: false })
 })
 
 test('before the start a container is ready, waiting or on standby', () => {
-  const s = joined(23)
+  const s = fleetOf(23)
 
   expect(containerStatus(s, nameOf(1))).toBe('ready')
   expect(containerStatus(s, nameOf(13))).toBe('ready')
@@ -249,7 +235,7 @@ test('before the start a container is ready, waiting or on standby', () => {
 
 test('containers run after CONTAINER_START_TICKS ticks', () => {
   expect(CONTAINER_START_TICKS).toBe(6)
-  let s = startRoles(joined(3))
+  let s = startRoles(fleetOf(3))
   for (let tick = 0; tick < CONTAINER_START_TICKS; tick++) {
     // From no ticks to the one before the last, the container is starting.
     expect(containerStatus(s, nameOf(1))).toBe('starting')
@@ -264,14 +250,14 @@ test('containers run after CONTAINER_START_TICKS ticks', () => {
 })
 
 test('the containers do not tick before the start', () => {
-  const ready = joined(3)
+  const ready = fleetOf(3)
 
   expect(advanceContainers(ready)).toBe(ready)
   expect(ready.fleet.containers).toEqual({})
 })
 
 test('the failover machine stays on standby through the start', () => {
-  const started = startRoles(joined(23))
+  const started = startRoles(fleetOf(23))
 
   expect(containerStatus(started, nameOf(23))).toBe('standby')
   expect(containerStatus(started, nameOf(22))).toBe('starting')
@@ -281,7 +267,7 @@ test('the failover machine stays on standby through the start', () => {
 })
 
 test('a machine that joins after the start starts on its own', () => {
-  const up = ticks(startRoles(joined(3)), CONTAINER_START_TICKS)
+  const up = ticks(startRoles(fleetOf(3)), CONTAINER_START_TICKS)
   const more = joinMachine(up)
   const name = nameOf(4)
 
@@ -299,7 +285,7 @@ test('a machine that joins after the start starts on its own', () => {
 })
 
 test('a container whose slot changes starts again', () => {
-  const up = ticks(startRoles(joined(3)), CONTAINER_START_TICKS)
+  const up = ticks(startRoles(fleetOf(3)), CONTAINER_START_TICKS)
   // -02 drops out of the list, as in a save edited by hand, and -03 moves up from slot 2 to 1.
   const moved = holding(up, { snmp: [nameOf(1), nameOf(3)] })
 
@@ -315,16 +301,15 @@ test('a container whose slot changes starts again', () => {
 test('a machine that gives up its role and gets it back starts again', () => {
   // Polling every device every 120 s needs 6 SNMP machines and not 12, so -07 to -12 wait as
   // failover machines. At 60 s again they return to their slots, and their containers start anew.
-  const up = ticks(startRoles(joined(23)), CONTAINER_START_TICKS)
-  const ids = idsOf(foundDevices(up))
-  const slow = advanceContainers(settleRoles(setPolling(up, ids, 120)))
+  const up = ticks(startRoles(fleetOf(23)), CONTAINER_START_TICKS)
+  const slow = advanceContainers(settleRoles(pollEvery(up, 120)))
 
   expect(roleOf(slow, nameOf(7))).toEqual({ role: 'failover', slot: 1 })
   expect(containerStatus(slow, nameOf(7))).toBe('standby')
   expect(slow.fleet.containers[containerKey('snmp', 6, nameOf(7))]).toBeUndefined()
   expect(containerStatus(slow, nameOf(6))).toBe('running')
 
-  const back = advanceContainers(settleRoles(setPolling(slow, ids, 60)))
+  const back = advanceContainers(settleRoles(pollEvery(slow, 60)))
   expect(roleOf(back, nameOf(7))).toEqual({ role: 'snmp', slot: 6 })
   expect(containerStatus(back, nameOf(7))).toBe('starting')
   expect(back.fleet.containers[containerKey('snmp', 6, nameOf(7))]).toBe(1)
@@ -332,7 +317,7 @@ test('a machine that gives up its role and gets it back starts again', () => {
 })
 
 test('a machine that is offline runs no container, and starts one when it is back', () => {
-  const up = ticks(startRoles(joined(3)), CONTAINER_START_TICKS)
+  const up = ticks(startRoles(fleetOf(3)), CONTAINER_START_TICKS)
   const down = advanceContainers(withStatus(up, 2, 'offline'))
 
   expect(containerStatus(down, nameOf(2))).toBe('waiting')
@@ -346,14 +331,14 @@ test('a machine that is offline runs no container, and starts one when it is bac
 })
 
 test('the keys the containers are saved under are the ones a save loads back', () => {
-  const up = ticks(startRoles(joined(23)), 3)
+  const up = ticks(startRoles(fleetOf(23)), 3)
   const saved: unknown = JSON.parse(JSON.stringify(up.fleet))
 
   expect(normalizeFleet(saved, initialState().fleet).containers).toEqual(up.fleet.containers)
 })
 
 test('shares follow the plan', () => {
-  const s = joined(23)
+  const s = fleetOf(23)
 
   expect(machineShare(s, nameOf(1))).toEqual({
     role: 'snmp', slot: 0, devices: 710, ranges: ['10.10.0.0/21'], text: '710 devices',
@@ -378,36 +363,75 @@ test('shares follow the plan', () => {
   expect(devices.reduce((sum, count) => sum + count, 0)).toBe(9870)
 })
 
-test('a flow or syslog machine takes its share of the load whatever has connected', () => {
-  // Only -13 of the 8 flow machines is in, and it still takes 1,500 records a second: 12,000 over
-  // the 8 the plan needs, not the whole load.
-  expect(machineShare(joined(13), nameOf(13))).toMatchObject({
+test('a flow or syslog machine takes the load over the machines that hold its role', () => {
+  // Only -13 of the 8 flow machines is in, so it takes all 12,000 records a second. Each machine
+  // that joins takes a share off the others, down to 1,500 with all 8 in.
+  expect(machineShare(fleetOf(13), nameOf(13))).toMatchObject({
+    perSecond: 12000, text: '12,000 records a second',
+  })
+  expect(machineShare(fleetOf(14), nameOf(14))).toMatchObject({ perSecond: 6000 })
+  expect(machineShare(fleetOf(20), nameOf(13))).toMatchObject({
     perSecond: 1500, text: '1,500 records a second',
   })
-  // Raised to 15,000 the plan needs 9 flow machines, so each takes 1,667, the ninth not being in.
-  const full = joined(23)
-  const raised = { ...full, fleet: { ...full.fleet, flowRaised: true } }
-  expect(machineShare(raised, nameOf(13))).toMatchObject({
+  // Syslog is 3,000 over the 2 syslog machines, or all of it for the first while it is alone.
+  expect(machineShare(fleetOf(21), nameOf(21))).toMatchObject({ perSecond: 3000 })
+  expect(machineShare(fleetOf(22), nameOf(21))).toMatchObject({ perSecond: 1500 })
+})
+
+test('raised flow is 1,875 a machine until the ninth flow machine joins, then 1,667', () => {
+  // Raised to 15,000 the plan needs 9 flow machines and 8 are in, so each of the 8 takes 1,875.
+  const up = raised(fleetOf(23))
+  expect(machineShare(up, nameOf(13))).toMatchObject({
+    perSecond: 1875, text: '1,875 records a second',
+  })
+  // When the ninth (-24) joins, the load is split 9 ways, and it takes its share too.
+  const ninth = joinMachine(up)
+  expect(machineShare(ninth, nameOf(13))).toMatchObject({
     perSecond: 1667, text: '1,667 records a second',
   })
-  // Syslog is 3,000 over 2.
-  expect(machineShare(raised, nameOf(22))).toMatchObject({ perSecond: 1500 })
+  expect(machineShare(ninth, nameOf(24))).toMatchObject({ role: 'flow', slot: 8, perSecond: 1667 })
+  // Syslog is as it was.
+  expect(machineShare(up, nameOf(22))).toMatchObject({ perSecond: 1500 })
+})
+
+test("a machine that is down keeps its slot, and the others don't take up its share", () => {
+  // -15 is offline but still holds its flow slot, so the load is split 8 ways as before and its
+  // share waits for it, until another machine takes over or replaces it.
+  const down = withStatus(fleetOf(20), 15, 'offline')
+
+  expect(machineShare(down, nameOf(13))).toMatchObject({ perSecond: 1500 })
+  expect(machineShare(down, nameOf(15))).toMatchObject({ perSecond: 1500 })
 })
 
 test('a flow machine has no share to give while the volume is not entered', () => {
   // A Yes whose number can't be read still needs one machine for the address, but has no load to
   // split.
-  const cleared = setFlowRate(joined(13), '')
+  const cleared = setFlowRate(fleetOf(13), '')
 
   expect(machineShare(cleared, nameOf(13))).toEqual({
     role: 'flow', slot: 0, text: 'volume not entered',
   })
 })
 
+test('the live share of a kind is its load over the machines that hold its slots', () => {
+  const full = fleetOf(23)
+
+  expect(liveShare(full, 'flow')).toEqual({ perSecond: 1500, text: '1,500 records a second' })
+  expect(liveShare(full, 'syslog')).toEqual({ perSecond: 1500, text: '1,500 messages a second' })
+  expect(liveShare(raised(full), 'flow')).toEqual({
+    perSecond: 1875, text: '1,875 records a second',
+  })
+  // The first 12 machines poll SNMP, so no machine holds a flow slot yet and there is no one to
+  // split the load over. A volume that can't be read has no number to split, and a No has no load.
+  const none = { perSecond: null, text: 'volume not entered' }
+  expect(liveShare(fleetOf(12), 'flow')).toEqual(none)
+  expect(liveShare(setFlowRate(fleetOf(13), ''), 'flow')).toEqual(none)
+  expect(liveShare(setFlow(full, false), 'flow')).toEqual(none)
+})
+
 test('an SNMP machine the plan has no block for has nothing to poll', () => {
   // Polling slowed to 120 s needs 6 blocks, and until the roles are settled 12 machines hold slots.
-  const s = joined(12)
-  const slow = setPolling(s, idsOf(foundDevices(s)), 120)
+  const slow = pollEvery(fleetOf(12), 120)
 
   expect(machineShare(slow, nameOf(12))).toEqual({
     role: 'snmp', slot: 11, devices: 0, ranges: [], text: '0 devices',
@@ -417,5 +441,5 @@ test('an SNMP machine the plan has no block for has nothing to poll', () => {
 
 test('a machine with no role has no share', () => {
   expect(machineShare(withoutRoles(discovered()), nameOf(1))).toBeNull()
-  expect(machineShare(joined(3), 'nyc-netagent-99')).toBeNull()
+  expect(machineShare(fleetOf(3), 'nyc-netagent-99')).toBeNull()
 })

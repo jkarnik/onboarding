@@ -4,7 +4,7 @@ import { initialNmState } from '../data/networkManagementStore'
 import { normalizeNm } from '../data/normalize'
 import { SOURCES } from '../data/sampleData'
 import type { NetworkManagementState } from '../types'
-import { siteDevices } from './siteNaming'
+import { SD_WAN, siteDevices } from './siteNaming'
 import {
   TOPOLOGY_RUN_TICKS, TOPOLOGY_SOURCES_LABEL, advanceTopology, renameSite, runTopologyNow,
   sitesSummary, sitesView,
@@ -180,7 +180,7 @@ test('HQ lists Network Agent · Cisco Meraki', () => {
     id: HQ_ID,
     name: 'New York HQ',
     nameSource: 'tag',
-    namedFrom: 'SD-WAN tag site_name',
+    namedFrom: `${SD_WAN} tag site_name`,
     devices: 652, // 640 Network Agent + 12 Cisco Meraki
     sources: 'Network Agent · Cisco Meraki',
     lastUpdated: 'Just now',
@@ -221,21 +221,30 @@ test('a site has the devices from every source', () => {
 test('the summary counts what applies now', () => {
   const done = run(initialNmState())
   const summary = (s: State) => sitesSummary(sitesView(s))
-  const fresh = '123 sites · 118 named from SD-WAN tags · 3 suggested · 2 showing their entity ID'
+  const fresh = `123 sites · 118 named from ${SD_WAN} tags · 3 suggested · 2 showing their entity ID`
   expect(summary(done)).toBe(fresh)
 
   // A renamed site leaves its group, and the line ends with how many were renamed.
   const renamed = renameSite(done, 'site-str233', 'Atlanta flagship')
   expect(summary(renamed)).toBe(
-    '123 sites · 118 named from SD-WAN tags · 2 suggested · 2 showing their entity ID · 1 renamed by you',
+    `123 sites · 118 named from ${SD_WAN} tags · 2 suggested · 2 showing their entity ID` +
+      ' · 1 renamed by you',
   )
 
   // Clearing the rename brings the suggestion back, and the counts with it.
   const cleared = renameSite(renamed, 'site-str233', '')
   expect(row(cleared, 'site-str233')).toMatchObject({
-    name: 'Atlanta Store 233', nameSource: 'suggested', namedFrom: 'SD-WAN tags city=ATL store=233',
+    name: 'Atlanta Store 233', nameSource: 'suggested', namedFrom: `${SD_WAN} tags city=ATL store=233`,
   })
   expect(summary(cleared)).toBe(fresh)
+})
+
+// The summary line wraps at a hyphen like any text (see the same test in siteNaming.test.ts), so it
+// spells SD-WAN with the non-breaking hyphen too.
+test('"SD‑WAN" never breaks', () => {
+  const summary = sitesSummary(sitesView(run(initialNmState())))
+  expect(summary).not.toContain('SD-WAN')
+  expect(summary).toContain(`named from ${SD_WAN} tags`)
 })
 
 test('the summary leaves out a group that has no site', () => {
@@ -244,7 +253,7 @@ test('the summary leaves out a group that has no site', () => {
   // Naming both sites that show their entity ID empties that group.
   const named = renameSite(renameSite(done, 'site-str214', 'Kiosk store'), 'site-str215', 'Lab store')
   expect(sitesSummary(sitesView(named))).toBe(
-    '123 sites · 118 named from SD-WAN tags · 3 suggested · 2 renamed by you',
+    `123 sites · 118 named from ${SD_WAN} tags · 3 suggested · 2 renamed by you`,
   )
   expect(sitesSummary([])).toBe('0 sites')
 })
@@ -254,10 +263,10 @@ test('the summary reads right for one site of a kind', () => {
   const one = (nameSource: SiteRow['nameSource']) => rows.find((r) => r.nameSource === nameSource)!
 
   expect(sitesSummary([one('tag'), one('suggested'), one('entity-id')])).toBe(
-    '3 sites · 1 named from SD-WAN tags · 1 suggested · 1 showing its entity ID',
+    `3 sites · 1 named from ${SD_WAN} tags · 1 suggested · 1 showing its entity ID`,
   )
   expect(sitesSummary([one('tag'), one('suggested'), one('entity-id'), one('you')])).toBe(
-    '4 sites · 1 named from SD-WAN tags · 1 suggested · 1 showing its entity ID · 1 renamed by you',
+    `4 sites · 1 named from ${SD_WAN} tags · 1 suggested · 1 showing its entity ID · 1 renamed by you`,
   )
   expect(sitesSummary([one('entity-id')])).toBe('1 site · 1 showing its entity ID')
 })

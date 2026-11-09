@@ -2,17 +2,19 @@ import type { MachineRole, NetworkAgentState } from '../types'
 import { takeUnscannedAnswers } from './discovery'
 import { collectorPlan } from './plan'
 import type { PlannedCollector } from './plan'
-import { MACHINE_ROLES, roleOf } from './roles'
-import { NO_VOLUME, roleLoads, roleNeeds } from './sizing'
+import { MACHINE_ROLES, roleFill, roleOf } from './roles'
+import { VOLUME_NOUN, roleLoads, roleNeeds, volumeText } from './sizing'
+import type { DataKind } from './sizing'
 import { countOf } from './targets'
 
-// Step 6, "Go live": the containers. Each machine that holds a role runs one worker container, and
-// monitoring starts with the machines that are in; the rest start as they join. Only how far each
-// container has got is saved (NetworkAgentState.fleet.containers in types.ts): its ticks since it
-// started, by a key made of the role, the slot and the machine. Whether a container waits, is
-// ready, starting or running, and the share of the work it has, are worked out from the roles and
-// the plan each time. It must not import the store or the normalizers: the normalizer of the fleet
-// imports CONTAINER_START_TICKS from here. Every function here is pure.
+// Step 6, "Go live": the containers. Each machine that does work runs one worker container, and
+// monitoring starts with the machines that are in; the rest start as they join. The failover
+// machine runs none until it is needed. Only how far each container has got is saved
+// (NetworkAgentState.fleet.containers in types.ts): its ticks since it started, by a key made of
+// the role, the slot and the machine. Whether a container waits, is ready, starting or running,
+// and the share of the work it has, are worked out from the roles and the plan each time. It must
+// not import the store or the normalizers: the normalizer of the fleet imports
+// CONTAINER_START_TICKS from here. Every function here is pure.
 
 // How many ticks a container is "Starting" after it starts: 6 ticks of 500 ms, which is 3 s, as
 // long as a round 1 collector takes. At this count it is "Running" and stays there, so the ticks of
@@ -31,7 +33,7 @@ export function containerKey(role: MachineRole, slot: number, machine: string): 
 // so it runs nothing. `ready`: it holds a role and monitoring has not been started. `starting`:
 // monitoring is started and its container has had fewer than CONTAINER_START_TICKS ticks since it
 // started. `running`: it has had them all. `standby`: the machine is the failover one, which stands
-// in for any machine and has no work until one is lost.
+// in for any machine and has no work, and so no container, until one is lost.
 export type ContainerStatus = 'waiting' | 'ready' | 'starting' | 'running' | 'standby'
 
 // Whether a machine has joined and is connected, which is when it can do the work of its role. An
@@ -40,10 +42,11 @@ function isConnected(s: NetworkAgentState, name: string): boolean {
   return s.machines.some((machine) => machine.name === name && machine.status === 'connected')
 }
 
-// The key of every container the roles ask for: one for each machine that holds a role and is
-// connected, the failover machine included, in the order of the roles and the slots.
+// The key of every container the roles ask for: one for each machine that does work and is
+// connected, in the order of the roles and the slots. The failover machine has none, because it
+// runs nothing until it is needed.
 function containerKeys(s: NetworkAgentState): string[] {
-  return MACHINE_ROLES.flatMap((role) =>
+  return MACHINE_ROLES.filter((role) => role !== 'failover').flatMap((role) =>
     s.fleet.roles[role].flatMap((name, slot) =>
       isConnected(s, name) ? [containerKey(role, slot, name)] : [],
     ),
@@ -91,15 +94,26 @@ function snmpShare(s: NetworkAgentState, slot: number): MachineShare {
   return { role: 'snmp', slot, devices, ranges, text: countOf(devices, 'device') }
 }
 
-// The share of a flow or syslog machine: the load over the machines the plan needs for it, which
-// is the same for each (1,500 for Acme's 12,000 over 8), whichever of them have connected. A Yes
-// whose volume can't be read has no number to split.
-function dataShare(s: NetworkAgentState, role: 'flow' | 'syslog', slot: number): MachineShare {
-  const load = roleLoads(s)[role]
-  if (load === null) return { role, slot, text: NO_VOLUME }
-  const perSecond = Math.round(load / roleNeeds(s)[role])
-  const noun = role === 'flow' ? 'record' : 'message'
-  return { role, slot, perSecond, text: `${countOf(perSecond, noun)} a second` }
+// What each machine of flow or of syslog takes now: the load over the machines that hold the
+// role's slots (roleFill), whatever their status. A machine that is down keeps its slot until
+// another takes over or replaces it, and its share waits for it, so the others do not take it up.
+// A slot no machine holds yet takes none: flow raised to 15,000 records a second needs 9 machines,
+// so it is 1,875 each with 8 in and 1,667 each once the ninth joins. `perSecond` is null and
+// `text` is NO_VOLUME when the load can't be read (a Yes with no number) or no machine holds a
+// slot yet. The cards (dataShare) and the diagrams (routing.ts) both say it this way.
+export function liveShare(
+  s: NetworkAgentState, kind: DataKind,
+): { perSecond: number | null; text: string } {
+  const load = roleLoads(s)[kind]
+  const { held } = roleFill(s)[kind]
+  const perSecond = load === null || held === 0 ? null : Math.round(load / held)
+  return { perSecond, text: volumeText(perSecond, VOLUME_NOUN[kind]) }
+}
+
+// The share of a flow or syslog machine: the live share of its kind (liveShare), the same for each.
+function dataShare(s: NetworkAgentState, role: DataKind, slot: number): MachineShare {
+  const { perSecond, text } = liveShare(s, role)
+  return perSecond === null ? { role, slot, text } : { role, slot, perSecond, text }
 }
 
 // The share of the work a machine takes, or null for a machine that holds no role.
@@ -125,11 +139,9 @@ export function fitsNow(s: NetworkAgentState): number {
 // syslog has a connected machine. The failover machine stands in for any of them and is not needed.
 // What the plan needs is known once discovery is done, which the caller has asked.
 function everyMachineIn(s: NetworkAgentState): boolean {
-  const needs = roleNeeds(s)
+  const fill = roleFill(s)
   return MACHINE_ROLES.filter((role) => role !== 'failover').every(
-    (role) =>
-      s.fleet.roles[role].slice(0, needs[role]).filter((name) => isConnected(s, name)).length ===
-      needs[role],
+    (role) => fill[role].connected === fill[role].need,
   )
 }
 
@@ -149,7 +161,7 @@ export function startRolesLabel(s: NetworkAgentState): string {
 // its roles still list: that gives null. The start (canStartRoles) and the addresses the diagrams
 // show (routing.ts) both read the holder here, so they cannot disagree.
 export function addressHolder(
-  s: NetworkAgentState, kind: 'flow' | 'syslog',
+  s: NetworkAgentState, kind: DataKind,
 ): { name: string | null; connected: boolean } | null {
   if (roleNeeds(s)[kind] === 0) return null
   const name = s.fleet.roles[kind][0] ?? null
@@ -171,7 +183,7 @@ export function canStartRoles(s: NetworkAgentState): boolean {
 }
 
 // Starts monitoring: the setup is finished (`status` is live), and the container of every machine
-// that holds a role and is connected starts, at no ticks. The machines still to join start on their
+// that does work and is connected starts, at no ticks. The machines still to join start on their
 // own when they do. The step 2 answers it starts with, the discovery's snapshot, are kept as the
 // baseline that later changes to step 2 are compared with, and they are step 2's as the customer
 // left it (takeUnscannedAnswers), as round 1's start takes them. Round 1's go-live part is marked

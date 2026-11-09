@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { nmStore, resetNetworkManagement } from '../data/networkManagementStore'
+import { SD_WAN } from '../logic/siteNaming'
 import { TOPOLOGY_RUN_TICKS, advanceTopology, renameSite, runTopologyNow } from '../logic/topology'
 import { SitesPage } from './SitesPage'
 
@@ -11,7 +12,9 @@ afterEach(() => vi.restoreAllMocks())
 
 const FIRST_RUN = 'Sites appear after the topology job runs'
 const RUNNING = 'Running… combining Network Agent, Cisco Meraki and Juniper Mist'
-const SUMMARY = '123 sites · 118 named from SD-WAN tags · 3 suggested · 2 showing their entity ID'
+const SUMMARY = `123 sites · 118 named from ${SD_WAN} tags · 3 suggested · 2 showing their entity ID`
+// What a site with no tags says in the Named from column.
+const NO_TAGS_FROM = `No name in its ${SD_WAN} tags · showing the site entity ID`
 
 const renderPage = () => render(<SitesPage />)
 
@@ -95,16 +98,16 @@ test('lists the sites with where each name came from', () => {
   // Row 1 is the first site that shows its entity ID, and it says why.
   const first = within(rows[1]).getAllByRole('cell')
   expect(first[0]).toHaveTextContent('site-str214')
-  expect(first[1]).toHaveTextContent('No name in its SD-WAN tags · showing the site entity ID')
+  expect(first[1]).toHaveTextContent(NO_TAGS_FROM)
 
   // A site named by a tag says which one, and has no Suggested badge.
   const dallas = within(sitesList().getByRole('row', { name: /Dallas Store 405/ }))
-  expect(dallas.getByText('SD-WAN tag site_name')).toBeInTheDocument()
+  expect(dallas.getByText(`${SD_WAN} tag site_name`)).toBeInTheDocument()
   expect(dallas.queryByText('Suggested')).not.toBeInTheDocument()
 
   // A name suggested from the tags' parts says which parts, and is marked Suggested.
   const atlanta = within(sitesList().getByRole('row', { name: /Atlanta Store 233/ }))
-  expect(atlanta.getByText('SD-WAN tags city=ATL store=233')).toBeInTheDocument()
+  expect(atlanta.getByText(`${SD_WAN} tags city=ATL store=233`)).toBeInTheDocument()
   expect(atlanta.getByText('Suggested')).toBeInTheDocument()
 })
 
@@ -133,7 +136,7 @@ test('shows the two sites with no tags by their entity ID, not "Needs a name"', 
 
   expect(sitesList().getByText('site-str214')).toBeInTheDocument()
   expect(sitesList().getByText('site-str215')).toBeInTheDocument()
-  expect(sitesList().getAllByText('No name in its SD-WAN tags · showing the site entity ID')).toHaveLength(2)
+  expect(sitesList().getAllByText(NO_TAGS_FROM)).toHaveLength(2)
   expect(sitesList().queryByText('Needs a name')).not.toBeInTheDocument()
 })
 
@@ -243,14 +246,15 @@ test('the summary follows a rename, and clearing it brings the suggestion back',
   // The suggested site leaves its group for "renamed by you".
   act(() => nmStore.update((s) => renameSite(s, 'site-str233', 'Atlanta flagship')))
   expect(screen.getByText(
-    '123 sites · 118 named from SD-WAN tags · 2 suggested · 2 showing their entity ID · 1 renamed by you',
+    `123 sites · 118 named from ${SD_WAN} tags · 2 suggested · 2 showing their entity ID` +
+      ' · 1 renamed by you',
   )).toBeInTheDocument()
   expect(sitesList().getByText('Renamed by you')).toBeInTheDocument()
-  expect(sitesList().queryByText('SD-WAN tags city=ATL store=233')).not.toBeInTheDocument()
+  expect(sitesList().queryByText(`${SD_WAN} tags city=ATL store=233`)).not.toBeInTheDocument()
 
   act(() => nmStore.update((s) => renameSite(s, 'site-str233', '')))
   expect(screen.getByText(SUMMARY)).toBeInTheDocument()
-  expect(sitesList().getByText('SD-WAN tags city=ATL store=233')).toBeInTheDocument()
+  expect(sitesList().getByText(`${SD_WAN} tags city=ATL store=233`)).toBeInTheDocument()
 })
 
 // The notes on the page: a pin is an image named "Note N" and a card is a note named "Note N: Title".

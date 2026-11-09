@@ -1,0 +1,564 @@
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, FormEvent, RefObject } from 'react'
+import { Button } from '../../../components/ui/Button'
+import { Checkbox } from '../../../components/ui/Checkbox'
+import { Select } from '../../../components/ui/Select'
+import { TextField } from '../../../components/ui/TextField'
+import { VISUALLY_HIDDEN } from '../../../components/ui/visuallyHidden'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { pageOf } from '../logic/deviceRows'
+import { devicesInRange } from '../logic/devices'
+import { excludeRows, excludeShowCounts } from '../logic/excludeRows'
+import type { ExcludeRow, ExcludeShow } from '../logic/excludeRows'
+import { excludeDevices, includeDevice } from '../logic/exclusions'
+import { oncePerState } from '../logic/memo'
+import { countOf, formatCount } from '../logic/targets'
+import type { NetworkAgentState } from '../types'
+
+// Step 4's table of the devices discovery found, with what is needed to work on it. The toolbar
+// over the table searches it, keeps the devices with one status, and selects the monitored devices
+// in a range. "Exclude N selected" takes the devices selected out of monitoring, and an excluded
+// device has an Include beside its status to bring it back. Which rows there are and what each says
+// is worked out by the logic from the saved setup, and what is excluded or included here is saved
+// there too. What is searched, shown, paged and selected, and what is typed in the range box, is
+// not saved. It belongs to the screen, and lasts as long as the table stays on it.
+//
+// Only a monitored device can be selected, since an excluded one is out already. The selection is a
+// pick made against the list as it was searched and shown, though a range pick takes the devices of
+// the range that the search or Show hides. So a new search or Show clears it: what was picked might
+// be hidden by the new list, and Exclude would take it by surprise. A device that stops being
+// monitored while it is selected, as it does when a rule added since takes it, leaves the
+// selection. Otherwise it would become a device excluded by the customer, and the rule that took it
+// would remove fewer devices than it said it would.
+
+const NOTHING = 'No devices match.'
+
+// The widths are fixed, so the columns stay where they are however long the rows turn out to be,
+// and with the box's they add up to 100%. The box has a column before the others, just wide enough
+// for a checkbox. They are cut to fit the step's column, which is only 583px wide at a 1280px
+// window with the notes on: IP has what its longest address needs, Status has the most room, as it
+// holds the longest words, like "Excluded by rule: MAC vendor is Axis Communications", and the
+// Include beside them, and a hostname or a model longer than its column goes on to a second line.
+// With the notes off the table is wider, and a row stays on one line unless a model or a status is
+// very long. A cell keeps 20px of its width for padding.
+const BOX_WIDTH = '4.9%'
+const COLUMNS = [
+  { name: 'Hostname', width: '19.3%' },
+  { name: 'IP', width: '17.7%' },
+  { name: 'Vendor and model', width: '22.1%' },
+  { name: 'Status', width: '36%' },
+]
+
+// A table narrower than this scrolls sideways, rather than squeezing every cell into a few letters
+// to a line. It is under the step's column with the notes on, so the table fits that column whole,
+// with room to spare for a window a little narrower. Down to here every value is shown whole,
+// though a cell may need a third line, and Status stays on the screen.
+const TABLE_MIN_WIDTH = 540
+
+const TABLE_BOX: CSSProperties = {
+  overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
+}
+
+const TABLE: CSSProperties = {
+  width: '100%', minWidth: TABLE_MIN_WIDTH, tableLayout: 'fixed',
+  borderCollapse: 'collapse', fontSize: 13,
+}
+
+const HEAD_CELL: CSSProperties = {
+  padding: '6px 10px', textAlign: 'left', fontWeight: 600,
+  color: 'var(--muted)', background: 'var(--panel-2)',
+}
+
+// A body cell goes on to another line for what does not fit, and breaks inside a word only if the
+// word alone is wider than the cell, so no value is cut short. The row is as tall as its tallest
+// cell. The text sits in the middle of the row's height, level with the box.
+const CELL: CSSProperties = {
+  padding: '6px 10px', textAlign: 'left', verticalAlign: 'middle',
+  borderTop: '1px solid var(--border)',
+  overflowWrap: 'anywhere',
+}
+
+// An IP address has no place to break, and half an address is of no use, so it stays on one line.
+const IP_CELL: CSSProperties = { ...CELL, whiteSpace: 'nowrap' }
+
+// The cells that hold a box have no room to spare on the right, so the box fits its narrow column.
+const BOX_PADDING = '6px 0 6px 10px'
+
+// The head of the column of boxes. Its name is read out and not shown, so that it is not an empty
+// head to a screen reader. The words are placed absolutely, so the head that holds them is
+// positioned (see VISUALLY_HIDDEN).
+const BOX_HEAD: CSSProperties = {
+  ...HEAD_CELL, width: BOX_WIDTH, padding: BOX_PADDING, position: 'relative',
+}
+
+// A device that is excluded is not monitored, so its whole row goes quiet.
+const MUTED_ROW: CSSProperties = { color: 'var(--muted)' }
+
+// The Status cell: the words, which wrap beside the Include when they do not fit, and the Include
+// after them, which keeps its size and its place at the end of the line.
+const STATUS: CSSProperties = { display: 'flex', alignItems: 'center', columnGap: 8 }
+
+const STATUS_TEXT: CSSProperties = { flex: '1 1 auto', minWidth: 0 }
+
+// The Include stands in a slot as tall as the box it takes the place of (the 13px checkbox and its
+// 3px margins above and below). That makes an excluded row as tall as a monitored one, so the rows
+// don't shift when a device changes from one to the other. The button is a little taller than the
+// slot and runs over into the cell's padding, which has room for it.
+const INCLUDE: CSSProperties = {
+  flex: '0 0 auto', display: 'flex', alignItems: 'center', height: 19,
+}
+
+const PAGER: CSSProperties = {
+  marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16,
+}
+
+const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
+
+// Every digit the same width, so the range does not shift as the pages go by.
+const SHOWING: CSSProperties = { ...MUTED, fontVariantNumeric: 'tabular-nums' }
+
+const PAGER_BUTTONS: CSSProperties = { display: 'flex', gap: 8 }
+
+// The toolbar: the search, Show and the range side by side, wrapping on a narrow screen. Their
+// fields stand level at the top, and the line under the range hangs from its own field.
+const TOOLBAR: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 12, marginBottom: 4,
+}
+
+const SEARCH_FIELD: CSSProperties = { flex: '1 1 280px' }
+
+const SHOW_FIELD: CSSProperties = { flex: '0 1 220px' }
+
+// The range: its box and button side by side, and the line under them. The fields have a margin
+// under them of their own, so the button has the same one to stand level with the box.
+const RANGE: CSSProperties = { flex: '0 1 340px' }
+
+const RANGE_ROW: CSSProperties = {
+  display: 'flex', alignItems: 'flex-end', columnGap: 8, margin: 0,
+}
+
+const RANGE_FIELD: CSSProperties = { flex: '1 1 160px', minWidth: 0 }
+
+const SELECT_BUTTON: CSSProperties = { marginBottom: 12 }
+
+// The line under the range keeps its height while it is empty, so the toolbar does not jump when
+// the first character is typed. It is drawn up into the margin under the field, close to what it is
+// about. A problem is in red.
+const RANGE_LINE: CSSProperties = {
+  margin: '-8px 0 0', minHeight: 20, lineHeight: '20px', fontSize: 13,
+}
+
+const PROBLEM_LINE: CSSProperties = { ...RANGE_LINE, color: 'var(--red)' }
+
+// The row under the toolbar holds the button that excludes the devices selected.
+const BAR: CSSProperties = { margin: '0 0 12px' }
+
+// The choices of Show, by the words the customer reads, in the order they are listed. Built as a
+// record keyed by the type, so a choice added to the type and left out here fails to compile.
+const SHOW_LABELS: Record<ExcludeShow, string> = {
+  all: 'All',
+  monitored: 'Monitored',
+  excluded: 'Excluded',
+}
+
+// The choices, in the order of the record above.
+const SHOWS = Object.keys(SHOW_LABELS) as ExcludeShow[]
+
+// The list of Show: each choice with how many devices it has. The counts don't follow the search.
+function showOptions(counts: Readonly<Record<ExcludeShow, number>>) {
+  return SHOWS.map((show) => ({
+    value: show, label: `${SHOW_LABELS[show]} (${formatCount(counts[show])})`,
+  }))
+}
+
+// The choice that a value of the list stands for, or undefined if it stands for none. A list only
+// gives back one of its own options, so this is a check for the types, not a filter.
+const showNamed = (value: string) => SHOWS.find((show) => show === value)
+
+// What a table starts with: no one selected. It is shared and never changed, as a selection is
+// changed by making a new one.
+const NOBODY: ReadonlySet<string> = new Set()
+
+// The selection with these devices put in, or taken out. The set it starts from is left as it is,
+// so the screen draws again from the new one. If they are all as wanted already, the set it starts
+// from is given back, so a set that is new is always a selection that has changed.
+function changed(selected: ReadonlySet<string>, ids: readonly string[], on: boolean) {
+  if (ids.every((id) => selected.has(id) === on)) return selected
+  const next = new Set(selected)
+  for (const id of ids) {
+    if (on) next.add(id)
+    else next.delete(id)
+  }
+  return next
+}
+
+// The ids of the devices that are monitored as far as exclusions go, to look them up in. Worked out
+// once for a state, and shared, so it is read-only.
+const monitoredIdsOf = oncePerState(
+  (s: NetworkAgentState): ReadonlySet<string> =>
+    new Set(excludeRows(s, '', 'monitored').map((row) => row.id)),
+)
+
+// The selection less the devices that are not monitored in this state, such as one that a rule has
+// excluded since it was selected. The very set comes back when every device in it is monitored, and
+// an empty selection does not ask who is.
+function monitoredOnly(selected: ReadonlySet<string>, s: NetworkAgentState) {
+  if (selected.size === 0) return selected
+  const monitored = monitoredIdsOf(s)
+  for (const id of selected) {
+    if (!monitored.has(id)) return new Set([...selected].filter((other) => monitored.has(other)))
+  }
+  return selected
+}
+
+const NOT_A_RANGE = 'Enter one range like 10.64.60.0/24 or one IP'
+
+// The devices found in a range: how many there are, and which of them are monitored, in the order
+// they were found. The monitored ones are what the range can select.
+interface InRange {
+  found: number
+  ids: string[]
+}
+
+// What a range holds, or null for text that is no range, which an empty box is as well.
+function inRange(s: NetworkAgentState, entry: string): InRange | null {
+  const found = devicesInRange(s, entry)
+  if (found === null) return null
+  const monitored = monitoredIdsOf(s)
+  return { found: found.length, ids: found.filter((id) => monitored.has(id)) }
+}
+
+// What the line under the range box says. An empty box has nothing to say, and text that is no
+// range says what a range looks like. A range with no device found in it says so, and so does one
+// whose devices are all excluded already, as neither has anything to select. A range with devices
+// to select says how many they are before Select is pressed, and once every one of them is
+// selected, whether the button or the boxes in the table did it, it says they are, so it never
+// says more than is so.
+function rangeLine(range: InRange | null, entry: string, selected: ReadonlySet<string>) {
+  if (entry === '') return null
+  if (range === null) return NOT_A_RANGE
+  if (range.found === 0) return `No devices found in ${entry}`
+  if (range.ids.length === 0) return `No monitored devices in ${entry}`
+  const found = `${countOf(range.ids.length, 'monitored device')} in ${entry}`
+  return range.ids.every((id) => selected.has(id)) ? `Selected ${found}` : found
+}
+
+// "Select by range": a box for one range (a CIDR such as 10.64.60.0/24, one IP address or a
+// start–end range), a button that adds the monitored devices found in it to the selection, and
+// the line under them. A bad entry is pointed out as it is typed, and the button waits for a range
+// that has a device to select. The row is a form, so Enter in the box does what the button does
+// when it is on, and nothing when it is off. Every monitored device found in the range is added,
+// including those that the search or Show hides from the table. The text in the box is held here.
+// `fieldRef` is given the box's holder, so the table can move the focus to the box.
+function RangeSelect({
+  selected, onPick, fieldRef,
+}: {
+  selected: ReadonlySet<string>
+  onPick: (ids: string[]) => void
+  fieldRef: RefObject<HTMLDivElement>
+}) {
+  const state = useNetworkAgent()
+  const [text, setText] = useState('')
+  const entry = text.trim()
+  const range = useMemo(() => inRange(state, entry), [state, entry])
+  const problem = range === null && entry !== ''
+  // What the button and Enter can pick: the monitored devices of a range that has some, and else
+  // nothing.
+  const pickable = range !== null && range.ids.length > 0 ? range.ids : null
+  const pick = (event: FormEvent) => {
+    event.preventDefault()
+    if (pickable !== null) onPick(pickable)
+  }
+  return (
+    <div style={RANGE}>
+      <form style={RANGE_ROW} onSubmit={pick}>
+        <div ref={fieldRef} style={RANGE_FIELD}>
+          <TextField
+            label="Select by range"
+            value={text}
+            onChange={setText}
+            placeholder="e.g. 10.64.60.0/24"
+          />
+        </div>
+        <div style={SELECT_BUTTON}>
+          <Button type="submit" variant="ghost" disabled={pickable === null}>
+            Select
+          </Button>
+        </div>
+      </form>
+      <p aria-live="polite" style={problem ? PROBLEM_LINE : RANGE_LINE}>
+        {rangeLine(range, entry, selected)}
+      </p>
+    </div>
+  )
+}
+
+// "Showing 1–50 of 9,870" with Previous and Next. Previous has nowhere to go from the first page
+// and Next from the last. The line is a polite live region, read whole, so a screen reader says the
+// new range after a page turn. A button that is disabled can't keep the focus, so when the one in
+// focus runs out of pages, the other takes it. Button takes no ref, so the two are found in the
+// box that holds them, Previous first.
+function Pager({
+  from, to, total, page, pages, onPage,
+}: {
+  from: number; to: number; total: number; page: number; pages: number
+  onPage: (page: number) => void
+}) {
+  const range = `${formatCount(from)}–${formatCount(to)}`
+  const atStart = page <= 1
+  const atEnd = page >= pages
+  const buttons = useRef<HTMLDivElement>(null)
+
+  // A layout effect, so it runs as soon as the buttons are updated, before the browser can drop the
+  // focus.
+  useLayoutEffect(() => {
+    const [previous, next] = Array.from(buttons.current?.querySelectorAll('button') ?? [])
+    const inFocus = document.activeElement
+    if (inFocus === previous && atStart) next.focus()
+    else if (inFocus === next && atEnd) previous.focus()
+  }, [atStart, atEnd])
+
+  return (
+    <div style={PAGER}>
+      <span style={SHOWING} aria-live="polite" aria-atomic="true">
+        {`Showing ${range} of ${formatCount(total)}`}
+      </span>
+      <div ref={buttons} style={PAGER_BUTTONS}>
+        <Button type="button" variant="ghost" disabled={atStart} onClick={() => onPage(page - 1)}>
+          Previous
+        </Button>
+        <Button type="button" variant="ghost" disabled={atEnd} onClick={() => onPage(page + 1)}>
+          Next
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// One device: its box when it is monitored, then a cell for each column. An excluded device has no
+// box, since it can't be selected, and an Include after its status instead. The button is named for
+// its device, like "Include printer-hq-01", so a screen reader can tell the buttons apart, and it
+// is marked `data-include`, so the table finds the Includes and not any other button in the rows.
+// The click hands over the button itself, so the table can move the focus off it before it goes.
+function BodyRow({
+  row, selected, onSelect, onInclude,
+}: {
+  row: Readonly<ExcludeRow>
+  selected: boolean
+  onSelect: (id: string, on: boolean) => void
+  onInclude: (id: string, button: HTMLButtonElement) => void
+}) {
+  const monitored = row.status === 'monitored'
+  return (
+    <tr style={monitored ? undefined : MUTED_ROW}>
+      <td style={{ ...CELL, padding: BOX_PADDING }}>
+        {monitored && (
+          <Checkbox
+            checked={selected}
+            onChange={(on) => onSelect(row.id, on)}
+            ariaLabel={`Select ${row.hostname}`}
+          />
+        )}
+      </td>
+      <td style={CELL}>{row.hostname}</td>
+      <td style={IP_CELL}>{row.ip}</td>
+      <td style={CELL}>{row.vendorModel}</td>
+      <td style={CELL}>
+        <div style={STATUS}>
+          <span style={STATUS_TEXT}>{row.statusText}</span>
+          {!monitored && (
+            <span style={INCLUDE}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="small"
+                data-include={row.id}
+                aria-label={`Include ${row.hostname}`}
+                onClick={(event) => onInclude(row.id, event.currentTarget)}
+              >
+                Include
+              </Button>
+            </span>
+          )}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+// One page of `rows` as a table, with the pager under it. `rows` is every row that matches, and
+// `page` the page asked for, where a page past the end shows the last one. `selected` holds the
+// devices selected on any page. With no rows, a line says so in place of the table and the pager.
+// `labelledBy` is the id of the heading over the table, which gives the table its name.
+function Devices({
+  rows, page, onPage, selected, onSelect, onInclude, labelledBy,
+}: {
+  rows: ReadonlyArray<Readonly<ExcludeRow>>
+  page: number
+  onPage: (page: number) => void
+  selected: ReadonlySet<string>
+  onSelect: (id: string, on: boolean) => void
+  onInclude: (id: string, button: HTMLButtonElement) => void
+  labelledBy: string
+}) {
+  if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
+
+  const view = pageOf(rows, page)
+  return (
+    <>
+      <div style={TABLE_BOX}>
+        <table aria-labelledby={labelledBy} style={TABLE}>
+          <thead>
+            <tr>
+              <th scope="col" style={BOX_HEAD}>
+                <span style={VISUALLY_HIDDEN}>Select</span>
+              </th>
+              {COLUMNS.map(({ name, width }) => (
+                <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {view.rows.map((row) => (
+              <BodyRow
+                key={row.id}
+                row={row}
+                selected={selected.has(row.id)}
+                onSelect={onSelect}
+                onInclude={onInclude}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager
+        from={view.from}
+        to={view.to}
+        total={rows.length}
+        page={view.page}
+        pages={view.pages}
+        onPage={onPage}
+      />
+    </>
+  )
+}
+
+// The toolbar, the button that excludes the selection, and the table with its pager, top to bottom.
+// The search, Show, page and selection are held here. The table is told what to show and reports
+// what is clicked. A new search or Show value sends the table back to page 1 and clears the
+// selection. When the rows run short of the page held, the last page is held instead, so the table
+// does not go back to the page on its own when the rows grow. The selection holds the devices of
+// every page, including those a search or Show hides, and Exclude takes them all and clears it.
+// The focus is moved off a button that is about to be off or gone: after Exclude it goes to the
+// range box. After Include it depends on whether the row stays. With Show = All it does, and has a
+// box now, so the focus goes to its own box once the table is drawn again. With Show = Excluded
+// the row leaves, so the focus goes to the next Include in the table, or else the one before it,
+// or else the search, which is always there. The Includes are found by their `data-include`.
+// The table is named by the heading over it, the id of which the step gives as `labelledBy`. The
+// heading is the one name for the list, so the table has no label of its own to read out again.
+export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
+  const state = useNetworkAgent()
+  const [search, setSearch] = useState('')
+  const [show, setShow] = useState<ExcludeShow>('all')
+  const [page, setPage] = useState(1)
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(NOBODY)
+  const searchField = useRef<HTMLDivElement>(null)
+  const rangeField = useRef<HTMLDivElement>(null)
+  // The row that Include was pressed on, when the row stays in the list. It has a box only once
+  // the table has been drawn again, so the focus waits for that. A layout effect runs as soon as
+  // the row is updated, before the browser can drop the focus from the button that is gone.
+  const includedRow = useRef<HTMLTableRowElement | null>(null)
+  useLayoutEffect(() => {
+    const row = includedRow.current
+    if (row === null) return
+    includedRow.current = null
+    row.querySelector('input')?.focus()
+  })
+
+  const rows = excludeRows(state, search, show)
+  // The page held is the page shown, unless it is past the last one: then the last is held.
+  const shown = pageOf(rows, page).page
+  if (shown !== page) setPage(shown)
+  // What is selected is only what is monitored now. Setting the state while drawing is allowed for
+  // a component's own state when the condition holds, and draws again at once.
+  const selected = monitoredOnly(chosen, state)
+  if (selected !== chosen) setChosen(selected)
+
+  const searchFor = (text: string) => {
+    setSearch(text)
+    setPage(1)
+    setChosen(NOBODY)
+  }
+  const showOnly = (value: string) => {
+    const choice = showNamed(value)
+    if (choice === undefined) return
+    setShow(choice)
+    setPage(1)
+    setChosen(NOBODY)
+  }
+  const select = (id: string, on: boolean) => {
+    setChosen((was) => changed(was, [id], on))
+  }
+  const pickRange = (ids: readonly string[]) => {
+    setChosen((was) => changed(was, ids, true))
+  }
+  const exclude = () => {
+    rangeField.current?.querySelector('input')?.focus()
+    updateState((s) => excludeDevices(s, [...selected]))
+    setChosen(NOBODY)
+  }
+  const include = (id: string, button: HTMLButtonElement) => {
+    if (show === 'all') {
+      includedRow.current = button.closest('tr')
+    } else {
+      const includes = Array.from(
+        button.closest('table')?.querySelectorAll<HTMLElement>('[data-include]') ?? [],
+      )
+      const at = includes.indexOf(button)
+      const searchBox = searchField.current?.querySelector('input')
+      const beside = includes[at + 1] ?? includes[at - 1] ?? searchBox
+      beside?.focus()
+    }
+    updateState((s) => includeDevice(s, id))
+  }
+
+  return (
+    <div>
+      <div style={TOOLBAR}>
+        <div ref={searchField} style={SEARCH_FIELD}>
+          <TextField
+            label="Search devices"
+            value={search}
+            onChange={searchFor}
+            placeholder="Hostname, IP, vendor or model"
+          />
+        </div>
+        <div style={SHOW_FIELD}>
+          <Select
+            label="Show"
+            value={show}
+            onChange={showOnly}
+            options={showOptions(excludeShowCounts(state))}
+          />
+        </div>
+        <RangeSelect selected={selected} onPick={pickRange} fieldRef={rangeField} />
+      </div>
+      <div style={BAR}>
+        <Button type="button" variant="ghost" disabled={selected.size === 0} onClick={exclude}>
+          {selected.size === 0
+            ? 'Exclude selected'
+            : `Exclude ${formatCount(selected.size)} selected`}
+        </Button>
+      </div>
+      <Devices
+        rows={rows}
+        page={page}
+        onPage={setPage}
+        selected={selected}
+        onSelect={select}
+        onInclude={include}
+        labelledBy={labelledBy}
+      />
+    </div>
+  )
+}

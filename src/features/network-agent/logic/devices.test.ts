@@ -1,11 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SCHEDULED_DEVICES } from '../data/scheduled'
-import type { DeviceSetting, NetworkAgentState } from '../types'
-import {
-  DEFAULT_SETTING, MAC_VENDORS, POLLING_CHOICES, devicesInRange, macVendorOf, pollingChoiceOf,
-  setMonitorMode, setPolling, setReviewDeferred, settingOf,
-} from './devices'
+import type { NetworkAgentState } from '../types'
+import { MAC_VENDORS, POLLING_CHOICES, devicesInRange, macVendorOf, pollingChoiceOf } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -18,75 +15,6 @@ const sampleReady = (): NetworkAgentState =>
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
-
-const PING: DeviceSetting = { mode: 'ping', pollingSeconds: null }
-
-test('stores only settings that differ from the default', () => {
-  const base = discovered()
-  const ping = setMonitorMode(base, ['dev-1', 'dev-2'], 'ping')
-  expect(ping.review.settings).toEqual({ 'dev-1': PING, 'dev-2': PING })
-  expect(base.review.settings).toEqual({}) // the state it was given is left alone
-
-  const one = setMonitorMode(ping, ['dev-1'], 'snmp')
-  expect(one.review.settings).toEqual({ 'dev-2': PING })
-
-  // Taking the override off leaves dev-2 on Ping only, which is still a choice.
-  const slow = setPolling(one, ['dev-2'], 120)
-  expect(slow.review.settings['dev-2']).toEqual({ mode: 'ping', pollingSeconds: 120 })
-  expect(setPolling(slow, ['dev-2'], null).review.settings).toEqual({ 'dev-2': PING })
-
-  expect(setMonitorMode(one, ['dev-2'], 'snmp').review.settings).toEqual({})
-})
-
-test('a choice for several devices also covers the ones that already have it', () => {
-  const ping = setMonitorMode(discovered(), ['dev-2'], 'ping')
-  const three = setMonitorMode(ping, ['dev-1', 'dev-2', 'dev-3'], 'ping')
-  expect(three.review.settings).toEqual({ 'dev-1': PING, 'dev-2': PING, 'dev-3': PING })
-  expect(three).not.toBe(ping)
-})
-
-test('an override on an SNMP device is stored until it is cleared', () => {
-  const slow = setPolling(discovered(), ['dev-3', 'dev-4'], 300)
-  expect(slow.review.settings).toEqual({
-    'dev-3': { mode: 'snmp', pollingSeconds: 300 },
-    'dev-4': { mode: 'snmp', pollingSeconds: 300 },
-  })
-  expect(setPolling(slow, ['dev-3', 'dev-4'], null).review.settings).toEqual({})
-})
-
-test('the mode and the polling override are chosen separately', () => {
-  const ignored = setMonitorMode(setPolling(discovered(), ['dev-5'], 30), ['dev-5'], 'ignored')
-  expect(settingOf(ignored, 'dev-5')).toEqual({ mode: 'ignored', pollingSeconds: 30 })
-
-  const back = setMonitorMode(ignored, ['dev-5'], 'snmp')
-  expect(settingOf(back, 'dev-5')).toEqual({ mode: 'snmp', pollingSeconds: 30 })
-})
-
-test('returns the same state when nothing changes', () => {
-  const base = discovered()
-  const ping = setMonitorMode(base, ['dev-1'], 'ping')
-  const slow = setPolling(ping, ['dev-1'], 120)
-
-  expect(setMonitorMode(base, ['dev-1', 'dev-2'], 'snmp')).toBe(base) // the default already
-  expect(setMonitorMode(base, [], 'ping')).toBe(base) // no devices
-  expect(setMonitorMode(ping, ['dev-1'], 'ping')).toBe(ping)
-  expect(setPolling(base, ['dev-1'], null)).toBe(base)
-  expect(setPolling(ping, ['dev-1'], null)).toBe(ping) // Ping only stays, with no override
-  expect(setPolling(base, [], 60)).toBe(base)
-  expect(setPolling(slow, ['dev-1'], 120)).toBe(slow)
-  // What is not a device's id has no setting to change, and is never saved.
-  expect(setMonitorMode(base, ['banana', 'dev-0', 'dev-01'], 'ping')).toBe(base)
-  expect(setPolling(base, ['banana'], 30)).toBe(base)
-})
-
-test("a device with no choice is monitored with SNMP at its profile's polling", () => {
-  expect(DEFAULT_SETTING).toEqual({ mode: 'snmp', pollingSeconds: null })
-
-  const s = setMonitorMode(discovered(), ['dev-1'], 'ping')
-  expect(settingOf(s, 'dev-1')).toEqual(PING)
-  expect(settingOf(s, 'dev-2')).toBe(DEFAULT_SETTING)
-  expect(settingOf(s, 'constructor')).toBe(DEFAULT_SETTING) // a name every object has is no setting
-})
 
 test('polling can be 30, 60, 120 or 300 seconds', () => {
   expect(POLLING_CHOICES).toEqual([30, 60, 120, 300])
@@ -185,19 +113,3 @@ test.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__'])
     expect(macVendorOf({ vendor })).toBe(vendor)
   },
 )
-
-test('Do this later is saved and cleared', () => {
-  const base = discovered()
-  const ping = setMonitorMode(base, ['dev-1'], 'ping')
-
-  const later = setReviewDeferred(ping, true)
-  expect(later.review.deferred).toBe(true)
-  expect(later.review.settings).toEqual(ping.review.settings) // the choices are kept
-
-  const cleared = setReviewDeferred(later, false)
-  expect(cleared.review.deferred).toBe(false)
-  expect(cleared.review).toEqual(ping.review)
-
-  expect(setReviewDeferred(later, true)).toBe(later)
-  expect(setReviewDeferred(base, false)).toBe(base)
-})

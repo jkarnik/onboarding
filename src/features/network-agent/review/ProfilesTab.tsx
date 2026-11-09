@@ -6,19 +6,22 @@ import { Modal } from '../../../components/ui/Modal'
 import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { POLLING_CHOICES, pollingChoiceOf } from '../logic/devices'
-import { profileRows, resetProfile, setProfilePolling } from '../logic/profiles'
+import { profilePolling, setOverride } from '../logic/polling'
+import { profileRows, resetProfile } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
 import { countOf } from '../logic/targets'
 import { useRoutedNotice } from './useRoutedNotice'
 
 // The Profiles tab of setup step 4, and the table of the Profiles page: every profile in use, with
-// the devices that use it, the metrics it collects (the ones the customer added counted apart), the
-// interval it polls at, where it comes from, and what can be done with it. The interval is set here,
-// in a list on the row, and every device of the profile follows it unless the device has an interval
-// of its own, which is set in Devices and wins. Customize (View draft for a draft profile) opens the
-// profile in the editor, a page of its own. A draft still being built has no pull request and
-// nothing to open yet: its Source is the one line "Draft · being built", and it has no View draft.
-// Reset gives a profile the customer changed back as it ships, after they confirm it in a dialog.
+// whether it is Standard or Local, the devices that use it, the metrics it collects (the ones the
+// customer added counted apart), what the profile says about Ping, the SNMP interval it polls at, and
+// what can be done with it. The interval is set here, in a list on the row, as an override of the
+// setup's SNMP default, and every device of the profile follows it; it is a setting of the row and does
+// not make a profile Local. Customize (Edit for a Local profile) opens the profile in the editor, a
+// page of its own. A draft still being drafted has nothing to open yet. A standard profile the
+// customer customized stays in the table, greyed, below the Local profile that has its devices now,
+// with nothing to set or press. Reset to standard gives that Local profile back to the standard one,
+// after they confirm it in a dialog.
 // Which rows there are and what each says is worked out by the logic from the saved demo, and the
 // interval and the reset are saved there too. Only the profile being asked about in the dialog
 // belongs to the screen.
@@ -32,18 +35,18 @@ const NOTHING = 'No profiles in use yet.'
 
 // The widths are fixed, so the columns stay where they are however long the rows turn out to be, and
 // with the last column's they add up to 100%. A cell keeps 20px of its width for padding. In a table
-// 1,060px wide, Source has about 230px for text, enough for "Draft · PR #482 open · your account", its
-// longest value (218px at 13px), and Profile has about 200px, enough for "RUCKUS ICX 8200-48PF
-// (draft)" (194px). What still does not fit, like a long model, ends in dots. The last column holds
-// the buttons. It has room for any one of them, and a row that has two puts one under the other.
+// 1,060px wide, Profile has about 265px for text, enough for the longest name with "(Acme)" after it.
+// What still does not fit ends in dots, and the line under a name wraps. The last column holds the
+// buttons. It has room for any one of them, and a row that has two puts one under the other.
 const COLUMNS = [
-  { name: 'Profile', width: '21%' },
-  { name: 'Used by', width: '18.5%' },
-  { name: 'Metrics', width: '10.5%' },
-  { name: 'Polling', width: '9.5%' },
-  { name: 'Source', width: '23.5%' },
+  { name: 'Profile', width: '27%' },
+  { name: 'Type', width: '8%' },
+  { name: 'Devices', width: '11%' },
+  { name: 'Metrics', width: '11%' },
+  { name: 'Ping', width: '11%' },
+  { name: 'SNMP', width: '12%' },
 ]
-const ACTIONS_WIDTH = '17%'
+const ACTIONS_WIDTH = '20%'
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell into dots.
 const TABLE_MIN_WIDTH = 1060
@@ -69,9 +72,16 @@ const CELL: CSSProperties = {
 }
 
 // A line of text in a cell is one line. What does not fit ends in an ellipsis; the title of the line
-// has all of it. A second line, like the model under the devices, is quieter.
+// has all of it.
 const LINE: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
-const QUIET_LINE: CSSProperties = { ...LINE, color: 'var(--muted)' }
+
+// The line under a profile's name, which says where a Local profile comes from. It is quieter, and it
+// wraps, as the longest of them is longer than the column.
+const DETAIL: CSSProperties = { color: 'var(--muted)', fontSize: 12 }
+
+// A greyed row is a standard profile the customer customized: it is kept in the table, faded, with
+// nothing to set or press.
+const GREYED_ROW: CSSProperties = { opacity: 0.55, color: 'var(--muted)' }
 
 const BUTTONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8 }
 
@@ -79,17 +89,19 @@ const NOTICE: CSSProperties = { margin: '0 0 12px', color: 'var(--green)' }
 
 const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
-// The words on the button that opens a profile in the editor, and on the one that gives a profile
-// back as it ships. Built as records keyed by the type, so a kind added to the type and left out
-// here fails to compile.
+// The words on the button that opens a profile in the editor: Customize on a Standard profile, Edit on a
+// Local one. Built as a record keyed by the type, so a kind added to the type and left out here fails
+// to compile.
 const ACTION_LABELS: Record<NonNullable<ProfileRow['action']>, string> = {
   customize: 'Customize',
-  'view-draft': 'View draft',
+  edit: 'Edit',
 }
-const RESET_LABELS: Record<NonNullable<ProfileRow['reset']>, string> = {
-  standard: 'Reset to standard',
-  draft: 'Reset to draft',
-}
+
+// The words on the button that gives a Local profile made by customizing back to the standard one.
+const RESET_LABEL = 'Reset to standard'
+
+// The words of the Type column.
+const TYPE_LABELS: Record<ProfileRow['type'], string> = { standard: 'Standard', local: 'Local' }
 
 // The intervals to pick from, as the Devices table writes them: "120 s".
 const POLLING_OPTIONS = POLLING_CHOICES.map((seconds) => ({
@@ -112,41 +124,42 @@ const editorPath = (profileId: string, from: string) =>
 
 // One line of text in a cell, with the whole of it in the title. `id` is for the line that names a
 // profile.
-function Line({ text, quiet = false, id }: { text: string; quiet?: boolean; id?: string }) {
-  return <div id={id} title={text} style={quiet ? QUIET_LINE : LINE}>{text}</div>
+function Line({ text, id }: { text: string; id?: string }) {
+  return <div id={id} title={text} style={LINE}>{text}</div>
 }
 
-// One profile: a cell for each column. The list on the row sets this profile's interval. Customize (or
-// View draft) and the reset button, when the row has them, point to the profile's name as their
-// description.
+// One profile: a cell for each column. The list on the row sets this profile's SNMP interval, which is
+// `seconds` now (none when SNMP is off for it). Customize or Edit and the reset button, when the row
+// has them, point to the profile's name as their description. A greyed row has only its words.
 function BodyRow({
-  row, onOpen, onReset, onPolling,
+  row, seconds, onOpen, onReset, onPolling,
 }: {
   row: ProfileRow
+  seconds: number | null
   onOpen: (profileId: string) => void
   onReset: (row: ProfileRow) => void
   onPolling: (profileId: string, value: string) => void
 }) {
   return (
-    <tr>
-      <td style={CELL}><Line id={nameId(row)} text={row.name} /></td>
+    <tr style={row.greyed ? GREYED_ROW : undefined}>
       <td style={CELL}>
-        <Line text={countOf(row.devices, 'device')} />
-        <Line text={row.model} quiet />
+        <Line id={nameId(row)} text={row.name} />
+        {row.detail !== null && <div style={DETAIL}>{row.detail}</div>}
       </td>
+      <td style={CELL}><Line text={TYPE_LABELS[row.type]} /></td>
+      <td style={CELL}><Line text={countOf(row.devices, 'device')} /></td>
       <td style={CELL}><Line text={metricsText(row)} /></td>
+      <td style={CELL}>{!row.greyed && <Line text={row.ping} />}</td>
       <td style={CELL}>
-        <Select
-          label={`Polling interval for ${row.name}`}
-          hideLabel
-          value={String(row.polling)}
-          onChange={(value) => onPolling(row.id, value)}
-          options={POLLING_OPTIONS}
-        />
-      </td>
-      <td style={CELL}>
-        <Line text={row.sourceText} />
-        {row.draftNote !== null && <Line text={row.draftNote} quiet />}
+        {!row.greyed && (
+          <Select
+            label={`Polling interval for ${row.name}`}
+            hideLabel
+            value={String(seconds ?? '')}
+            onChange={(value) => onPolling(row.id, value)}
+            options={POLLING_OPTIONS}
+          />
+        )}
       </td>
       <td style={CELL}>
         <div style={BUTTONS}>
@@ -155,9 +168,9 @@ function BodyRow({
               {ACTION_LABELS[row.action]}
             </Button>
           )}
-          {row.reset !== null && (
+          {row.resettable && (
             <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onReset(row)}>
-              {RESET_LABELS[row.reset]}
+              {RESET_LABEL}
             </Button>
           )}
         </div>
@@ -178,8 +191,9 @@ function HeaderRow() {
   )
 }
 
-// The dialog that asks before a profile is given back as it ships: the customer's changes to it, its
-// saved metrics and its interval, are removed from their account, and that can't be undone.
+// The dialog that asks before a Local profile is given back to the standard one it extends: the metrics
+// the customer added are removed from their account, and that can't be undone. The intervals set for
+// the profile are settings of its row, and stay.
 function ResetDialog({
   row, onConfirm, onCancel,
 }: { row: ProfileRow; onConfirm: () => void; onCancel: () => void }) {
@@ -212,12 +226,18 @@ export function ProfilesTab() {
 
   const rows = profileRows(state)
 
-  // An interval picked in a row's list. A value that stands for no interval is ignored, not saved:
-  // this list has no "Profile default", and saving null would give the profile back to its default.
+  // An interval picked in a row's list, which sets the SNMP interval of the profile. A value that
+  // stands for no interval is ignored, not saved. This list has no "Default" choice, so picking the
+  // interval the setup's SNMP default polls at gives the profile back to the default, as picking 60
+  // seconds did before the default could change. With the SNMP default off there is no such interval,
+  // and whatever is picked is the profile's own.
   const pickInterval = (profileId: string, value: string) => {
     const seconds = pollingChoiceOf(value)
     if (seconds === null) return
-    updateState((s) => setProfilePolling(s, profileId, seconds))
+    updateState((s) => {
+      const { on, seconds: atDefault } = s.polling.defaults.snmp
+      return setOverride(s, profileId, 'snmp', on && seconds === atDefault ? 'default' : seconds)
+    })
     clearNotice()
   }
 
@@ -243,6 +263,7 @@ export function ProfilesTab() {
                 <BodyRow
                   key={row.id}
                   row={row}
+                  seconds={profilePolling(state, row.id).snmp}
                   onOpen={(profileId) => navigate(editorPath(profileId, pathname))}
                   onReset={setAsked}
                   onPolling={pickInterval}

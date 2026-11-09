@@ -11,10 +11,11 @@ import {
 } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
-import { triggerScheduledDiscovery } from './scheduled'
+import { saveCustomizedProfile } from './profileEditor'
+import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
-import { MONITORING_STARTED, decided } from './testStates'
+import { MONITORING_STARTED, customizedOf, decided } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -385,6 +386,35 @@ test('merges a monitoring draft', () => {
   expect(advanceDrafts(merged)).toBe(merged)
 })
 
+test("a merge leaves the customer's copy of the draft and records that they had changed it", () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+  const changed = saveCustomizedProfile(monitoring, RUCKUS, customizedOf(113, 3))
+
+  const merged = mergeDraftPr(changed, RUCKUS)
+
+  // The pull request has merged and the copy is where it was. A draft they had changed stays their
+  // Local profile, and the merge is where that is recorded: a copy saved later is another thing.
+  expect(isMerged(merged.drafts[RUCKUS])).toBe(true)
+  expect(merged.drafts[RUCKUS]).toEqual({ stage: 'monitoring', ticksInStage: 0, merged: true, changedAtMerge: true })
+  expect(merged.profiles).toBe(changed.profiles)
+  expect(merged.profiles.customized[RUCKUS]).toEqual(customizedOf(113, 3))
+  // The record is of that one model, and the ticks that follow carry it.
+  expect(merged.drafts[LTE]).toBe(changed.drafts[LTE])
+  expect(advanceDrafts(merged)).toBe(merged)
+})
+
+test('a draft with no copy at its merge records nothing, so a copy saved after it is a customization', () => {
+  const monitoring = ticks(scanOf('10.64.21.14'), 12)
+
+  const merged = mergeDraftPr(monitoring, RUCKUS)
+  const customized = saveCustomizedProfile(merged, RUCKUS, customizedOf(113, 3))
+
+  // Nothing was there to keep, so the model's progress is just merged, as it always was. Saving a copy
+  // afterwards leaves the drafts alone, and the rows read the order of the two from them.
+  expect('changedAtMerge' in merged.drafts[RUCKUS]).toBe(false)
+  expect(customized.drafts).toBe(merged.drafts)
+})
+
 test('a merge changes nothing for a model that is waiting, walking, drafting or already merged', () => {
   const s = ticks(scanOf('10.64.21.14'), 12) // the Ruckus switch is monitoring, the others wait
 
@@ -565,8 +595,10 @@ test('a Linkwave router is a new device type to step 5 only once the customer ha
   expect(typesOf(decided(finished, { 'dev-9871': 'added', 'dev-9880': 'added' }))).toEqual([RUCKUS, LTE, PDU])
 })
 
+// Ignoring excludes the routers (see ignoreScheduled), so they are found, and still, while the ignore
+// stands, they make no new type. The state is built by the reducer, which excludes them, and not laid in.
 test('ignoring both Linkwave routers leaves their draft to finish, with no card for it', () => {
-  const ignored = decided(eventStarted(), { 'dev-9883': 'ignored', 'dev-9884': 'ignored' })
+  const ignored = ignoreScheduled(eventStarted(), ['dev-9883', 'dev-9884'])
   const finished = ticks(ignored, 12)
 
   expect(finished.drafts[LINKWAVE]).toEqual(progress('monitoring'))
