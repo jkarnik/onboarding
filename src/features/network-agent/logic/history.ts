@@ -57,6 +57,14 @@ import { UPGRADE_VERSION } from './upgrade'
 // undo is appended ("Started the syslog listener" after "Stopped the syslog listener"). The same
 // difference, taken between step 2 as it stands and what it is saved with, is what the line under step
 // 2's button names before it saves (`liveSaveLine`), so that line and the versions use the same words.
+//
+// The expected volumes of flow and syslog (`volumes`) are step 2's answers too, but they are not told as
+// that difference. A volume is a number that moves, and each save that moves it is a version, from the
+// volume the setup was saved with to the one it is saved with now ("Expected flow: 12,000 → 15,000
+// records a second", and then "15,000 → 20,000"), which is what the line names for that save. Against
+// what monitoring started with, a second change under the same item would go untold, and so would every
+// volume of a listener that monitoring started without. So once live they come from the two states of a
+// change (`between`).
 
 // One saved version of the setup: its number, counting from 1 with the oldest, what changed, and
 // when, as text such as "2 days ago".
@@ -86,9 +94,10 @@ interface Item {
 // value, and null when it was not. A step without it appends nothing for an item the log has already,
 // and the item keeps the text it was saved with. A step with `between` is not compared by its items at
 // all once live: it gives the versions that a change made, from the state before it and the one after
-// (`byHand`, whose versions count what a single press did, which no state holds, and `polling`, whose
-// versions are worded from values and not from the words of its items). Its items are what a draft
-// shows, and what go live saves.
+// (`byHand`, whose versions count what a single press did, which no state holds, and `polling` and
+// `volumes`, whose versions are worded from values and not from the words of their items). Its items
+// are what a draft shows, and what go live saves; `volumes` has neither, and shows its items only for a
+// live setup that has no log.
 interface Step {
   name: string
   items: (s: NetworkAgentState) => Item[]
@@ -134,10 +143,11 @@ function installed(s: NetworkAgentState): Item[] {
   return [{ key: 'installed', what: `Installed the agent on ${s.machines[0].name}` }]
 }
 
-// "Chose what to monitor: 3 ranges, 1 IP, 2 credentials, flow and syslog": step 2's answers as
-// discovery ran on them, which is what the snapshot taken when Start discovery was pressed holds. Step
-// 2 can be changed afterwards, and the version goes on saying what discovery ran on until Start
-// discovery is pressed again. Before the first press there is no version. A single IP is counted
+// "Chose what to monitor: 3 ranges, 1 IP, 2 credentials, flow and syslog": step 2's answers as the
+// snapshot holds them, which is what discovery ran on when Start discovery took it. Step 2 can be
+// changed afterwards, and the version goes on saying what the snapshot holds until Start discovery takes
+// it again or, once the first discovery is done, a saved edit of step 2 does (`applyLiveMonitor`, before
+// go live as after). Before the first press there is no version. A single IP is counted
 // apart from the ranges (a CIDR range or a start-end range, as parseTargets tells them apart), and
 // a count of none is left out. The credentials counted are the complete ones, the only ones the
 // snapshot holds. Flow and syslog are named when they are on, and both are left out when neither is.
@@ -159,10 +169,12 @@ function chose(s: NetworkAgentState): Item[] {
 }
 
 // "Discovered 10,214 devices": what the latest discovery found, once it is done: the one the snapshot
-// was taken for, which Start discovery replaces when step 2's ranges, never-scan list or credentials
-// have changed. The devices that a scheduled discovery found and the customer added later are not in
-// this count, because they have a version of their own, and a discovery that found nothing saves
-// nothing.
+// was taken for. Until the first discovery is done, Start discovery replaces the snapshot, and starts a
+// discovery again, when step 2's ranges, never-scan list or credentials have changed. From then on a
+// saved edit of step 2 takes a new snapshot and runs no discovery (`applyLiveMonitor`), and the count
+// follows the snapshot's ranges. The devices that a scheduled discovery found and the customer added
+// later are not in this count, because they have a version of their own, and a discovery that found
+// nothing saves nothing.
 function discovered(s: NetworkAgentState): Item[] {
   if (s.discovery.status !== 'done') return []
   const { found } = discoveryView(s)
@@ -547,11 +559,12 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
 }
 
 // A volume expected of a listener that is on in both snapshots, and another number in the second, is
-// "Expected flow: 12,000 → 15,000 records a second", and its undo is the same the other way round. It
-// is compared as the number step 2 reads, so "12000" is "12,000". A number in the box of a listener
-// that is off on either side sizes nothing (the listener's own item says it started or stopped), and a
-// snapshot made before the volumes were kept can't tell, so neither is a difference. `kind` tells the
-// listener, and `unit` is what its volume counts.
+// "Expected flow: 12,000 → 15,000 records a second". It is compared as the number step 2 reads, so
+// "12000" is "12,000". A number in the box of a listener that is off on either side sizes nothing (the
+// listener's own item says it started or stopped), a snapshot made before the volumes were kept can't
+// tell, and nor can a volume that isn't a number (only a save edited by hand holds one under a Yes), so
+// none of them is a difference. `kind` tells the listener, and `unit` is what its volume counts. A
+// volume put back is a change like any other, so it has no undo: it is the change the other way round.
 function volumeEdit(
   kind: 'flow' | 'syslog',
   unit: string,
@@ -563,9 +576,16 @@ function volumeEdit(
   const from = was === undefined ? null : parseVolume(was)
   const to = now === undefined ? null : parseVolume(now)
   if (!before[kind] || !after[kind] || from === null || to === null || from === to) return []
-  const line = (a: number, b: number) =>
-    `Expected ${kind}: ${formatCount(a)} → ${formatCount(b)} ${unit} a second`
-  return [{ key: `${kind}-volume`, what: line(from, to), undo: line(to, from) }]
+  const what = `Expected ${kind}: ${formatCount(from)} → ${formatCount(to)} ${unit} a second`
+  return [{ key: `${kind}-volume`, what }]
+}
+
+// The volumes of both listeners, flow first.
+function volumeEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
+  return [
+    ...volumeEdit('flow', 'records', before, after),
+    ...volumeEdit('syslog', 'messages', before, after),
+  ]
 }
 
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
@@ -573,9 +593,16 @@ function volumeEdit(
 // flow and syslog volumes, the credentials, and the never-scan list. The credentials are one item,
 // "Changed the SNMP credentials", whatever changed in them. A change that is undone leaves no
 // difference, and the item's undo records that. The credentials' undo says the same words, because
-// changing them back is a change like any other. It is the difference the history keeps (liveEdits)
-// and the one that step 2's button names before it saves (liveSaveLine), so the two use the same words.
-function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
+// changing them back is a change like any other. It is the difference the history keeps (liveEdits) and
+// the one that step 2's button names before it saves (liveSaveLine), so the two use the same words. The
+// history leaves the volumes out of it, because a volume is a number that moves and `volumes` tells it
+// from the snapshot before each save. The line has them, since it is taken between that snapshot and
+// step 2, which is the pair a save goes between.
+function snapshotEdits(
+  before: DiscoverySnapshot,
+  after: DiscoverySnapshot,
+  { volumes = true }: { volumes?: boolean } = {},
+): Item[] {
   const credentials = credentialsDiffer(before, after)
     ? [{ key: 'credentials', what: CREDENTIALS_CHANGED, undo: CREDENTIALS_CHANGED }]
     : []
@@ -584,8 +611,7 @@ function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Ite
     ...listenerEdit('flow', 'flow', before.flow, after.flow),
     ...listenerEdit('flow-extra', EXTRA_FLOW, before.extraFlowListener, after.extraFlowListener),
     ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
-    ...volumeEdit('flow', 'records', before, after),
-    ...volumeEdit('syslog', 'messages', before, after),
+    ...(volumes ? volumeEdits(before, after) : []),
     ...credentials,
     ...listEdits(before.neverScanText, after.neverScanText, 'never', NEVER_SCAN),
   ]
@@ -593,12 +619,36 @@ function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Ite
 
 // What step 2 has been saved with since monitoring started (phase 10b): the difference between the
 // answers it started with (`golive.baseline`) and the ones in force now (the discovery's snapshot,
-// which saving step 2 takes), as snapshotEdits gives it. A save made before monitoring kept a baseline
-// has nothing to compare with, and so has no items.
+// which saving step 2 takes), as snapshotEdits gives it, less the expected volumes (`volumes`). A save
+// made before monitoring kept a baseline has nothing to compare with, and so has no items.
 function liveEdits(s: NetworkAgentState): Item[] {
   const { baseline } = s.golive
   const { snapshot } = s.discovery
-  return baseline === null || snapshot === null ? [] : snapshotEdits(baseline, snapshot)
+  if (baseline === null || snapshot === null) return []
+  return snapshotEdits(baseline, snapshot, { volumes: false })
+}
+
+// "Expected flow: 12,000 → 15,000 records a second": the expected volumes step 2 is saved with against
+// the ones monitoring started with. Only a live setup with no log of its own shows them, and works its
+// versions out from them: a draft has no baseline to compare with, and at go live there is no
+// difference yet. Once live, each save tells its own volumes, from the two states it goes between
+// (`volumesBetween`).
+function volumes(s: NetworkAgentState): Item[] {
+  const { baseline } = s.golive
+  const { snapshot } = s.discovery
+  return baseline === null || snapshot === null ? [] : volumeEdits(baseline, snapshot)
+}
+
+// The versions one save made for the volumes: those of the listeners that are on before it and after it
+// with another number, flow first. They are told from the answers in force before the save and the ones
+// it puts in force, and not from the baseline, so a volume saved again is a version again, from the
+// volume it was saved with, and a listener that monitoring started without is told its volume once it
+// is on. These are the words the line under step 2's button gave for the same pair.
+function volumesBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  const [was, now] = [prev.discovery.snapshot, next.discovery.snapshot]
+  // Most ticks leave the snapshot as it is, the very object, and there is nothing to compare.
+  if (was === now || was === null || now === null) return []
+  return volumeEdits(was, now)
 }
 
 // The verbs the items of snapshotEdits begin with, in the present tense.
@@ -648,8 +698,9 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 // (the version reads as the first one did), and the SNMP credentials, when the ones tried differ
 // between the two states (each change to them is a version while they differ from the baseline's,
 // and the change back to it is one too, by the item's undo). The decisions about single devices
-// (`byHand`) and how the setup polls (`polling`, after the profiles it is set on) are edits too, told
-// from the two states of a change (`between`).
+// (`byHand`), how the setup polls (`polling`, after the profiles it is set on) and the expected volumes
+// (`volumes`, after the rest of what step 2 is saved with) are edits too, told from the two states of a
+// change (`between`).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
@@ -675,6 +726,7 @@ const JOURNEY: ReadonlyArray<Step> = [
       return again ? what : null
     },
   },
+  { name: 'volumes', items: volumes, between: volumesBetween, edit: true },
   { name: 'replaced', items: replaced, today: true },
 ]
 
