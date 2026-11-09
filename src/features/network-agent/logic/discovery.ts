@@ -266,8 +266,9 @@ export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
 
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
 // `current`, the snapshot in force: the flow and syslog answers, the extra flow listener, the
-// fingerprint of the credentials and the expected volumes as typed. `snapshot` scans what `current`
-// does (sameScan). If `current` has them already, the same state comes back.
+// fingerprint of the credentials and the expected volumes as typed. What `snapshot` scans is not read:
+// Start discovery and takeUnscannedAnswers call this only when it scans what `current` does (sameScan),
+// and takeAnswersInForce whatever it scans. If `current` has them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
@@ -295,12 +296,35 @@ function takeUnscanned(
 // Start discovery, and the setup's stepper reaches step 6 without it, so without this the collectors
 // would start on the answers the customer had taken back, with the new ones waiting to be saved. The
 // same state comes back with no snapshot, for a step 2 that can't start a discovery, and for one that
-// scans something else.
+// scans something else. Step 6's start does not use it (takeAnswersInForce below).
 export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
   const current = s.discovery.snapshot
   if (current === null || startDiscoveryProblem(s) !== null) return s
   const snapshot = snapshotOfStep2(s)
   return sameScan(current, snapshot) ? takeUnscanned(s, current, snapshot) : s
+}
+
+// What Start monitoring in step 6 takes into the snapshot (startRoles): the answers in force, the ones
+// the plan on the screen is sized by (listenersInForce, expectedVolumes), and not step 2's draft. Before
+// go live those are step 2's own, so a listener, the extra flow listener or a volume changed since Start
+// discovery is taken whatever else step 2 holds, a range added since or a step 2 that can't start a
+// discovery included, because the plan never counted the ranges and does count these. What is scanned
+// stays as the snapshot has it, so a range added waits for step 2's own button. Where the snapshot is
+// the answers in force (savedMonitor) there is nothing to take, and the same state comes back, so an
+// edit waiting in step 2 is neither started by the press nor used up by it. The credentials
+// fingerprint goes with the credentials the snapshot lists: it is taken only while step 2 lists the
+// same ones, or a credential added since would leave a fingerprint no step 2 matches again. The same
+// state comes back with no snapshot.
+export function takeAnswersInForce(s: NetworkAgentState): NetworkAgentState {
+  const current = s.discovery.snapshot
+  if (current === null) return s
+  const inForce = snapshotOfStep2({ ...s, monitor: savedMonitor(s) ?? s.monitor })
+  const sameCredentials =
+    JSON.stringify(current.credentialIds) === JSON.stringify(inForce.credentialIds)
+  const credentialsFingerprint = sameCredentials
+    ? inForce.credentialsFingerprint
+    : current.credentialsFingerprint
+  return takeUnscanned(s, current, { ...inForce, credentialsFingerprint })
 }
 
 // One tick of a discovery that is running: it is done on the tick that makes the last one it needs.

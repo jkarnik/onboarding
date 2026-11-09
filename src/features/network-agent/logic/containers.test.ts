@@ -7,11 +7,18 @@ import {
   containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
 import { setPolling } from './devices'
-import { foundDevices, startDiscovery } from './discovery'
+import {
+  foundDevices, listenersInForce, liveMonitorAction, startDiscovery, takeAnswersInForce,
+} from './discovery'
 import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
-import { setFlow, setFlowRate, setSyslog, setTargetsText } from './monitor'
+import {
+  addCredential, removeCredential, replaceCredential, setFlow, setFlowRate, setSyslog,
+  setTargetsText,
+} from './monitor'
 import { roleOf, settleRoles } from './roles'
+import { addresses } from './routing'
+import { provisionHeader, provisionRows, roleNeeds } from './sizing'
 import {
   discovered, fleetOf, idsOf, nameOf, raised, sampleReady, withStatus, withoutRoles,
 } from './testStates'
@@ -138,6 +145,104 @@ test('the start takes the step 2 answers as round 1 does', () => {
 
   expect(started.golive.baseline).toMatchObject({ flow: true, syslog: false })
   expect(started.discovery.snapshot).toEqual(started.golive.baseline)
+})
+
+// The start must start what step 6 showed: the stepper opens step 6 from a step 2 that was edited and
+// not saved, and the press must neither re-size the plan nor start a kind of data the screen did not
+// show. Before go live step 6 sizes by step 2's own listener answers and volumes (listenersInForce,
+// expectedVolumes) and by the ranges the snapshot scanned, so these are the things it draws.
+const shown = (s: NetworkAgentState) => ({
+  header: provisionHeader(s),
+  rows: provisionRows(s),
+  needs: roleNeeds(s),
+  listeners: listenersInForce(s),
+  addresses: addresses(s),
+})
+
+// A range added to step 2 that nobody scanned. Only step 2's own button scans it.
+const withRangeAdded = (s: NetworkAgentState): NetworkAgentState =>
+  setTargetsText(s, `${s.monitor.targetsText}\n10.20.0.0/16`)
+
+test.each([
+  ['syslog is turned off', (s: NetworkAgentState) => setSyslog(s, false), 21, { syslog: false }],
+  [
+    'the flow volume is raised to 30,000',
+    (s: NetworkAgentState) => setFlowRate(s, '30,000'), 33, { flowRate: '30,000' },
+  ],
+])('the start starts what step 6 showed when a range is added and %s', (_what, edit, machines, taken) => {
+  const ready = fleetOf(3)
+  const edited = edit(withRangeAdded(ready))
+  const before = shown(edited)
+  expect(before.header).toBe(`Provision ${machines} machines · 1 vCPU / 1 GB each`)
+
+  const started = startRoles(edited)
+
+  expect(started.status).toBe('live')
+  expect(shown(started)).toEqual(before)
+  // The answer step 6 showed is the one that starts, and the scan is as it was.
+  expect(started.golive.baseline).toEqual({ ...ready.discovery.snapshot, ...taken })
+  // The range was never in the plan, so it is still waiting for step 2's own button, and step 2 is
+  // as the customer left it.
+  expect(liveMonitorAction(started)).toBe('discover')
+  expect(started.monitor).toBe(edited.monitor)
+})
+
+test('the start starts a volume typed in step 2 and not saved, as step 6 showed it', () => {
+  const edited = setFlowRate(fleetOf(3), '30,000')
+  const before = shown(edited)
+  expect(before.header).toBe('Provision 33 machines · 1 vCPU / 1 GB each')
+
+  const started = startRoles(edited)
+
+  expect(shown(started)).toEqual(before)
+  expect(started.golive.baseline).toMatchObject({ flowRate: '30,000' })
+  expect(liveMonitorAction(started)).toBe('none')
+})
+
+test('the start starts the listeners step 6 showed when step 2 can no longer start a discovery', () => {
+  // The ranges were cleared, so Start discovery would be off, but the plan never read them: it reads
+  // the ranges the snapshot scanned. Syslog was turned off, and step 6 drew no syslog.
+  const ready = fleetOf(3)
+  const edited = setSyslog(setTargetsText(ready, ''), false)
+  const before = shown(edited)
+  expect(before.header).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
+  expect(before.addresses.syslog).toBeNull()
+
+  const started = startRoles(edited)
+
+  expect(shown(started)).toEqual(before)
+  expect(started.golive.baseline).toEqual({ ...ready.discovery.snapshot, syslog: false })
+})
+
+test('the start leaves the credentials fingerprint with the credentials the snapshot lists', () => {
+  // A complete credential was added since Start discovery, so step 2 lists other credentials than the
+  // ones that were tried. Syslog was turned off beside it. The answer is started, but the fingerprint
+  // stays that of the credentials listed, or taking the new credential back out would still read as
+  // a change to save.
+  const ready = fleetOf(3)
+  const added = addCredential(ready, 'v2c')
+  const edited = setSyslog(replaceCredential(added, {
+    id: `cred-${ready.monitor.nextCredentialSeq}`, version: 'v2c', community: 'a-third-community',
+  }), false)
+  expect(edited.monitor.credentials).toHaveLength(ready.monitor.credentials.length + 1)
+
+  const started = startRoles(edited)
+
+  expect(started.golive.baseline).toEqual({ ...ready.discovery.snapshot, syslog: false })
+  expect(liveMonitorAction(started)).toBe('save')
+  const taken = removeCredential(started, `cred-${ready.monitor.nextCredentialSeq}`)
+  expect(liveMonitorAction(taken)).toBe('none')
+})
+
+test('a step 2 edit waiting to be saved is not taken, as the answers in force are the saved ones', () => {
+  // Once live the snapshot's answers are the ones in force (savedMonitor), so nothing is taken from
+  // step 2: only its own button applies an edit, and a press of any other must not use it up.
+  const live = startRoles(fleetOf(3))
+  const edited = setSyslog(setFlowRate(live, '30,000'), false)
+
+  expect(liveMonitorAction(edited)).toBe('save')
+  expect(takeAnswersInForce(edited)).toBe(edited)
+  expect(shown(edited)).toEqual(shown(live))
 })
 
 test('pressing start again changes nothing', () => {

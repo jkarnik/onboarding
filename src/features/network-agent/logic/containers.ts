@@ -1,5 +1,5 @@
 import type { MachineRole, NetworkAgentState } from '../types'
-import { takeUnscannedAnswers } from './discovery'
+import { takeAnswersInForce } from './discovery'
 import { collectorPlan } from './plan'
 import type { PlannedCollector } from './plan'
 import { MACHINE_ROLES, roleFill, roleOf } from './roles'
@@ -185,13 +185,16 @@ export function canStartRoles(s: NetworkAgentState): boolean {
 // Starts monitoring: the setup is finished (`status` is live), and the container of every machine
 // that does work and is connected starts, at no ticks. The machines still to join start on their
 // own when they do. The step 2 answers it starts with, the discovery's snapshot, are kept as the
-// baseline that later changes to step 2 are compared with, and they are step 2's as the customer
-// left it (takeUnscannedAnswers), as round 1's start takes them. Round 1's go-live part is marked
+// baseline that later changes to step 2 are compared with, and they are the answers in force that the
+// screen sized the plan by (takeAnswersInForce), so the press starts what step 6 showed: step 2's own
+// listeners and volumes before go live, even beside a range added since, and never an edit of step 2
+// that the screen did not show, which stays waiting for step 2's own button. Round 1's start takes
+// step 2's as the customer left it instead (takeUnscannedAnswers). Round 1's go-live part is marked
 // started too, so its own tick goes on filling its collectors for the Overview, which still reads
 // them. If monitoring cannot be started, the same state comes back.
 export function startRoles(s: NetworkAgentState): NetworkAgentState {
   if (!canStartRoles(s)) return s
-  const taken = takeUnscannedAnswers(s)
+  const taken = takeAnswersInForce(s)
   const containers: Record<string, number> = {}
   for (const key of containerKeys(taken)) containers[key] = 0
   const golive = { started: true, collectors: {}, baseline: taken.discovery.snapshot }
