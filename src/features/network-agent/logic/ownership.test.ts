@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
-import { applyLiveMonitor, foundDevices } from './discovery'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices, removeExclusionRule } from './exclusions'
-import { setTargetsText } from './monitor'
+import { fillSampleMonitor, setTargetsText } from './monitor'
 import { monitoredElsewhere, rangeOverlaps } from './ownership'
 import { setDefault } from './polling'
-import { startSetup } from './setup'
+import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
 import { idsOf, liveOver, withoutRules } from './testStates'
 
 const PRODUCTION = 'Acme Retail – Production'
@@ -25,6 +25,15 @@ const lab = (): NetworkAgentState => ({
 const typed = (id: string, name: string, ranges: string): NetworkAgentState => ({
   ...setTargetsText(startSetup(initialState()), ranges), id, name,
 })
+
+// A setup that has not gone live: the sample filled in, its discovery run to the end over these ranges,
+// and the steps before `step` finished, so it stands at step 3 (Discover) or step 4 (Exclude devices).
+const beforeGoLive = (ranges: string, step: 'discover' | 'exclude'): NetworkAgentState => {
+  const filled = setTargetsText(fillSampleMonitor(startSetup(initialState())), ranges)
+  return SETUP_STEPS.slice(0, stepIndex(step)).reduce(
+    (acc, { key }) => completeStep(acc, key), skipDiscovery(startDiscovery(filled)),
+  )
+}
 
 // An account of these setups, in this order, with nothing else in it.
 const accountOf = (...setups: NetworkAgentState[]): NetworkAgentAccount => ({
@@ -171,6 +180,31 @@ test("a setup's own flag follows what is typed in its ranges box", () => {
   expect(rangeOverlaps(a, 'setup-2')).toEqual([
     "10.10.30.0/24 overlaps Acme Retail – Production's 10.10.0.0/16",
   ])
+})
+
+// Going back to step 2 after discovery, before go live, saves an edit with the same button as once
+// live (applyLiveMonitor), so the edit waits to be applied there too: the others read the ranges
+// the discovery was run over and the devices it found, as they do for a live setup.
+test('a setup that is not live yet counts by its saved ranges until an edit is applied', () => {
+  for (const step of ['discover', 'exclude'] as const) {
+    // The lab's discovery is done over 10.10.30.0/24, and its step 2 now says 10.99.0.0/24.
+    const saved = { ...withoutRules(beforeGoLive('10.10.30.0/24', step)), id: 'setup-2', name: LAB }
+    const edited = setTargetsText(saved, '10.99.0.0/24')
+    const labIds = idsOf(foundDevices(edited))
+    const a = accountOf(production(), edited)
+
+    expect(edited).toMatchObject({ status: 'setup', currentStep: step })
+    expect(labIds).toHaveLength(64)
+    expect(rangeOverlaps(a, 'setup-1')).toEqual([
+      "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+    ])
+    expect(sorted(monitoredElsewhere(a, 'setup-1').keys())).toEqual(sorted(labIds))
+
+    // Applied, the lab no longer covers 10.10.30.0/24: no flag, and its devices are no longer its.
+    const applied = accountOf(production(), applyLiveMonitor(edited))
+    expect(rangeOverlaps(applied, 'setup-1')).toEqual([])
+    expect(monitoredElsewhere(applied, 'setup-1').size).toBe(0)
+  }
 })
 
 test('one setup: nothing', () => {
