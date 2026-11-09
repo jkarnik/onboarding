@@ -233,3 +233,10 @@ Phase 05 and 08b Task 3 were merged before it. Phase 04 is reviewed: its merge t
 into the steps branch, then main takes it. 07b: phase review found the start taking step 2's draft →
 Task 6 fix running, then 07b merges (after 04). 06b: T1–T2 done; T3 running. 08a: T1–T5 done (T5 in
 review). 08c: T6 merged; T3 running. 09: T1–T5, T8 done (setups branch).
+
+**15:22 — VPN block again (418).** Resume by name once it's back: r08a-t6 (stopped writing its component test skeleton) and any of r04-t9 (merge main into the steps branch), r07b-t6 (the start fix), r06b-t3-review, r08c-t3-review that stop.
+
+**2026-11-09 20:38 — resumed after the VPN block (user: "Continue").** /tmp/na-r2/task-reviewer.md had been cleared from /tmp; rebuilt from the skill's task-reviewer template (171 lines, slots filled as before). Five agents resumed by name: r04-t9 (mid-merge), r07b-t6, r08a-t6, r06b-t3-review, r08c-t3-review. Dev servers 5174/5175/5180 and Chrome 9222 still up.
+Ruling: merges into main go one at a time, each branch taking main just before it lands: 04 (T9 running) → 07b (after its Task 6, a merge of main that applies step 2 edits in 8 of its tests) → 06b T1–T3 → 08c T3 → 09 → 08a (then 08a T7–T13 on main) — why: each landing moves main, and a branch merged in parallel would need main again — cost if wrong: idle merge time. 09's merge of main runs now on its own branch (its next tasks need 06a).
+
+**20:52.** Phase 04 merged into main (490495b; its merge task 8030f6b: suite 173 / 4267, build OK). Merged so far: 01, 02, 03, 04, 05, 06a, 07a, 10, 08b T3, 08c T6, 11 T5. Next into main: 07b (after its Task 6 round 2 and a merge of main), then 06b T1–T3, 08c T3–T4, 09, 08a.

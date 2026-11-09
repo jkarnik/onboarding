@@ -28,8 +28,16 @@ export function isSnmpSeconds(v: unknown): v is SnmpSeconds {
   return SNMP_CHOICES.some((seconds) => seconds === v)
 }
 
-// The one thing the customer can run into when they change how a profile polls.
-const BOTH_OFF = 'Keep Ping or SNMP on.'
+// An interval in the words the customer reads: seconds below a minute and minutes from there, "30 s"
+// and "2 min". The lists of the defaults and of the Profiles table, and the cells of its rows, all
+// word an interval with this.
+export function intervalWords(seconds: number): string {
+  return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`
+}
+
+// The one thing the customer can run into when they change how a profile polls. It is also what the
+// defaults say beside the box of the last kind that is on, so the sentence is written once.
+export const BOTH_OFF = 'Keep Ping or SNMP on.'
 
 // The override set for a profile, or undefined when it follows the defaults. Only the id of a profile
 // can have one, which also keeps a name every object has, like "constructor", from being found on the

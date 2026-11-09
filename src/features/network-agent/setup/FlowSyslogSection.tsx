@@ -7,8 +7,13 @@ import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, volumeProblem } from '../logic/monitor'
 import { SETUP_NOTES } from '../notes/setupNotes'
 
+// The 20px under the section is on a box outside the note, and not on the section. The note's card
+// follows the section inside the note's box, so a margin on the section would keep the card 20px
+// off, where a card sits 8px under what it notes. Out here the 20px comes after the card.
+const SPACE: CSSProperties = { margin: '0 0 20px' }
+
 const PANEL: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 16px',
+  padding: '12px 16px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
@@ -97,35 +102,37 @@ export function FlowSyslogSection() {
   const { flow, flowRate, syslog, syslogRate } = useNetworkAgent().monitor
 
   return (
-    <Noted note={SETUP_NOTES.monitorVolumes}>
-      <section style={PANEL}>
-        <h3 style={SUBHEADING}>Flow and syslog</h3>
-        <YesNo
-          question="Collect flow from your devices?"
-          yes={flow}
-          onAnswer={(yes) => updateState((s) => setFlow(s, yes))}
-        />
-        {flow && (
-          <VolumeField
-            label="Expected flow records per second"
-            value={flowRate}
-            onChange={(text) => updateState((s) => setFlowRate(s, text))}
+    <div style={SPACE}>
+      <Noted note={SETUP_NOTES.monitorVolumes}>
+        <section style={PANEL}>
+          <h3 style={SUBHEADING}>Flow and syslog</h3>
+          <YesNo
+            question="Collect flow from your devices?"
+            yes={flow}
+            onAnswer={(yes) => updateState((s) => setFlow(s, yes))}
           />
-        )}
-        <YesNo
-          question="Collect syslog from your devices?"
-          yes={syslog}
-          onAnswer={(yes) => updateState((s) => setSyslog(s, yes))}
-        />
-        {syslog && (
-          <VolumeField
-            label="Expected syslog messages per second"
-            value={syslogRate}
-            onChange={(text) => updateState((s) => setSyslogRate(s, text))}
+          {flow && (
+            <VolumeField
+              label="Expected flow records per second"
+              value={flowRate}
+              onChange={(text) => updateState((s) => setFlowRate(s, text))}
+            />
+          )}
+          <YesNo
+            question="Collect syslog from your devices?"
+            yes={syslog}
+            onAnswer={(yes) => updateState((s) => setSyslog(s, yes))}
           />
-        )}
-        <p style={ADDRESS_LINE}>You'll get the address to send to when its machine connects, in step 6.</p>
-      </section>
-    </Noted>
+          {syslog && (
+            <VolumeField
+              label="Expected syslog messages per second"
+              value={syslogRate}
+              onChange={(text) => updateState((s) => setSyslogRate(s, text))}
+            />
+          )}
+          <p style={ADDRESS_LINE}>You'll get the address to send to when its machine connects, in step 6.</p>
+        </section>
+      </Noted>
+    </div>
   )
 }

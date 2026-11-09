@@ -39,8 +39,8 @@ interface Props {
   extra?: ReactNode
   // Whether Continue can hold the focus while it is off. It is then aria-disabled and not disabled, which
   // would take the focus away, and a press does nothing. A step needs this when it hands the focus to
-  // Continue, as step 2 does once monitoring has started: Discard changes takes itself off the page, and
-  // the focus with it, at a moment when Continue may be off.
+  // Continue, as step 2 does once the first discovery is done: Discard changes takes itself off the page,
+  // and the focus with it, at a moment when Continue may be off.
   holdFocus?: boolean
 }
 
@@ -49,7 +49,8 @@ interface Props {
 // not met it is off with the reason beside it, because a button that is off and says nothing leaves
 // the customer guessing. The button points to those words, so a screen reader reads them with it.
 // The words are plain text and not a status region: Install and Discover have a status region of
-// their own, and rely on it being the only one on the page.
+// their own, and rely on it being the only one on the page. Continue carries a `data-continue` mark,
+// so a step that hands it the focus finds it by what it is and not by where it stands.
 export function StepFooter({
   onBack, onContinue, continueLabel = 'Continue', reason, note, extra, holdFocus = false,
 }: Props) {
@@ -66,6 +67,7 @@ export function StepFooter({
           {onContinue && (
             <>
               <Button
+                data-continue=""
                 disabled={off && !holdFocus}
                 aria-disabled={off && holdFocus ? true : undefined}
                 aria-describedby={message ? messageId : undefined}

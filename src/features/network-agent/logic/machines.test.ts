@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { collectorKey } from './collectorKeys'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices } from './exclusions'
 import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
@@ -227,7 +227,7 @@ test('the loads with other collectors: machines that have joined, shared as the 
 test('listeners off', () => {
   // Flow and syslog off set nothing aside: the first machine holds 5 collectors, so 4,020 devices
   // can start, and the two machines still needed share the other 7.
-  const p = placement(setSyslog(setFlow(discovered(), false), false))
+  const p = placement(applyLiveMonitor(setSyslog(setFlow(discovered(), false), false)))
   expect(p).toMatchObject({ needed: 3, neededVcpu: 12, startNow: 4020, recommendFailover: true })
   expect(holdings(p)).toEqual([
     ['nyc-netagent-01', true, ids(1, 5)],
@@ -240,7 +240,7 @@ test('listeners off', () => {
 
 test('the extra flow listener fills the first machine', () => {
   // 3 collectors and the three listeners come to 4 vCPU: the whole of the machine.
-  const p = placement(setExtraFlowListener(discovered(), true))
+  const p = placement(applyLiveMonitor(setExtraFlowListener(discovered(), true)))
   expect(holdings(p)[0]).toEqual(['nyc-netagent-01', true, ids(1, 3)])
   expect(p.machines[0]).toMatchObject({ listeners: true, loadPercent: 100 })
 })
@@ -497,7 +497,7 @@ test('a shift of one in the counts moves nothing, and the machine that runs more
   // The first machine runs the flow and syslog listeners and holds three. With flow off it holds
   // four, and the three machines are meant to take 4 / 4 / 4. They run 3 / 5 / 4: the second machine
   // keeps Collector 4, which it runs, and the first is one below its share.
-  const three = setFlow(withMachines(discovered(), 2), false)
+  const three = applyLiveMonitor(setFlow(withMachines(discovered(), 2), false))
   const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
   const saved = [...keysOn(three, ONE, 1, 3), ...keysOn(three, TWO, 4, 8), ...keysOn(three, THREE, 9, 12)]
   const p = placement(startedWith(three, saved))

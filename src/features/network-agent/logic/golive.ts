@@ -85,9 +85,10 @@ export function canStartMonitoring(s: NetworkAgentState): boolean {
 // machine starts, at no ticks. The ones still waiting for a machine start on their own when one
 // takes them. The step 2 answers it starts with, the discovery's snapshot, are kept as the baseline
 // that later changes to step 2 are compared with. Those answers are step 2's as the customer left
-// it: a listener turned on or off since Start discovery, with no new press of it, is taken into the
-// snapshot first (takeUnscannedAnswers), so that what starts is what the customer last said and
-// nothing is waiting to be saved. If monitoring cannot be started, the same state comes back.
+// it: a listener turned on or off since the snapshot was taken, with no press of step 2's button
+// since, is taken into the snapshot first (takeUnscannedAnswers), so that what starts is what the
+// customer last said and nothing is waiting to be saved. If monitoring cannot be started, the same
+// state comes back.
 export function startMonitoring(s: NetworkAgentState): NetworkAgentState {
   if (!canStartMonitoring(s)) return s
   const taken = takeUnscannedAnswers(s)

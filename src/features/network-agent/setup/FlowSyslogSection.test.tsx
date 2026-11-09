@@ -26,7 +26,8 @@ const answer = (question: string, name: 'Yes' | 'No') =>
 const flowBox = () => screen.getByRole('textbox', { name: /^Expected flow records per second/ })
 const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog messages per second/ })
 
-test('asks the two questions with no flow-type question', () => {
+test('asks the two questions with no flow-type question', async () => {
+  const user = userEvent.setup()
   // The note beside the section names the flow types its address takes, so it is switched off here:
   // it is the section itself that must not ask about them.
   setNotesOn(false)
@@ -38,11 +39,16 @@ test('asks the two questions with no flow-type question', () => {
     expect(answer(question, 'No')).toHaveAttribute('aria-pressed', 'true')
     expect(answer(question, 'Yes')).toHaveAttribute('aria-pressed', 'false')
   }
+  // Nothing is collected, so there is no volume to ask for either.
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+
+  // A question about the flow types could only come with a Yes, so the absence is checked with flow
+  // answered Yes: with both on No it would hold whatever the section did.
+  await user.click(answer(FLOW, 'Yes'))
+  expect(flowBox()).toBeInTheDocument()
   expect(screen.queryByText(/Cisco ASA/)).not.toBeInTheDocument()
   expect(screen.queryByText(/NBAR/)).not.toBeInTheDocument()
   expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
-  // Nothing is collected, so there is no volume to ask for either.
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
 })
 
 test('marks the answer with an outline, bold text and a check, and leaves the other plain', async () => {
@@ -200,6 +206,9 @@ test('says where the address comes from, whatever is answered', async () => {
 
 test('no listener card or address shows', async () => {
   const user = userEvent.setup()
+  // Notes are off: the card of a note can use these words too, and it is the section that must not
+  // show them.
+  setNotesOn(false)
   render(<FlowSyslogSection />)
 
   await user.click(answer(FLOW, 'Yes'))
@@ -230,4 +239,27 @@ test('pins the volumes note to the whole section, and notes off leave the sectio
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(answer(FLOW, 'No')).toBeInTheDocument()
   expect(answer(SYSLOG, 'No')).toBeInTheDocument()
+})
+
+// The margin under an element, in px. None set reads as 0.
+const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBottom) || 0
+
+// The note's card follows the section inside the note's box, so a margin on the section would sit
+// between them and keep the card 20px off, where a card sits 8px under what it notes. The 20px under
+// the whole is on a box outside the note instead, which puts it after the card.
+test('the space under the section is outside the note, so the card sits close under the section', () => {
+  render(<FlowSyslogSection />)
+
+  const section = screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }).closest('section') as HTMLElement
+  const noted = section.parentElement as HTMLElement
+  const spaced = noted.parentElement as HTMLElement
+  // The card is in the note's box with the section, which is what the 20px must not come between.
+  expect(within(noted).getByRole('note', { name: 'Note 1: Expected flow and syslog volumes' })).toBeInTheDocument()
+  expect(spaceBelow(spaced)).toBe(20)
+  expect(spaceBelow(noted)).toBe(0)
+  expect(spaceBelow(section)).toBe(0)
+
+  // Notes off take the pin and the card away, and the space under the section stays.
+  act(() => setNotesOn(false))
+  expect(spaceBelow(spaced)).toBe(20)
 })

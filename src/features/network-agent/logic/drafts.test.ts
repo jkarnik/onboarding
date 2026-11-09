@@ -7,7 +7,7 @@ import type { DraftModelId } from '../data/profiles'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  advanceDrafts, draftStages, isMerged, mergeDraftPr, newDeviceTypes, nextMergeable,
+  advanceDrafts, draftStages, isMerged, mergeDraftPr, newDeviceTypes, newTypesLine, nextMergeable,
 } from './drafts'
 import { advanceInstall } from './install'
 import { fillSampleMonitor, setTargetsText } from './monitor'
@@ -302,6 +302,76 @@ test('newDeviceTypes lists the models found so far, in the order of the catalog'
   const all = newDeviceTypes(skipDiscovery(startedSample()))
   expect(all).toHaveLength(3)
   all.forEach((model, i) => expect(model).toBe(DRAFT_MODELS[i]))
+})
+
+// The line that takes the place of step 3's panel of new device types: how many of the models found so far
+// have no profile, and where their profiles will be. Nothing is said while no such model is found.
+const ONE_MODEL = "1 device model has no profile. A profile is being drafted for it; you'll find it in step 5."
+const TWO_MODELS =
+  "2 device models have no profile. Profiles are being drafted for them; you'll find them in step 5."
+const THREE_MODELS =
+  "3 device models have no profile. Profiles are being drafted for them; you'll find them in step 5."
+
+test('newTypesLine says nothing until a model with no profile is found', () => {
+  expect(newTypesLine(initialState())).toBeNull()
+  expect(newTypesLine(startedSample())).toBeNull()
+  // The sample's first such device is found on the 15th tick.
+  expect(newTypesLine(ticks(startedSample(), 14, advanceDiscovery))).toBeNull()
+  // A scan of the HQ alone meets none, however it ends.
+  expect(newTypesLine(skipDiscovery(scanOf('10.10.24.0/22')))).toBeNull()
+})
+
+test('newTypesLine counts the models found so far, one model in the singular', () => {
+  // The first model is found on the 15th tick, the second on the 18th and the third on the 41st.
+  expect(newTypesLine(ticks(startedSample(), 15, advanceDiscovery))).toBe(ONE_MODEL)
+  expect(newTypesLine(ticks(startedSample(), 17, advanceDiscovery))).toBe(ONE_MODEL)
+  expect(newTypesLine(ticks(startedSample(), 18, advanceDiscovery))).toBe(TWO_MODELS)
+  expect(newTypesLine(ticks(startedSample(), 40, advanceDiscovery))).toBe(TWO_MODELS)
+  expect(newTypesLine(ticks(startedSample(), 41, advanceDiscovery))).toBe(THREE_MODELS)
+  expect(newTypesLine(skipDiscovery(startedSample()))).toBe(THREE_MODELS)
+})
+
+test('newTypesLine counts only the models of the ranges scanned', () => {
+  // The stores hold the Ruckus switches and the LTE routers, and the data centres the PDUs.
+  expect(newTypesLine(skipDiscovery(scanOf('10.64.0.0/16')))).toBe(TWO_MODELS)
+  expect(newTypesLine(skipDiscovery(scanOf('10.10.0.0/16')))).toBe(ONE_MODEL)
+})
+
+// The line says the profiles are being drafted, and the banner of a finished discovery says they got drafted
+// once the draft of every model in the scan is monitoring (summaryLine, discovery.ts). The line goes with the
+// banner's change of words, so that the two never disagree.
+const withMonitoring = (s: NetworkAgentState, ids: DraftModelId[]): NetworkAgentState => ({
+  ...s,
+  drafts: { ...s.drafts, ...Object.fromEntries(ids.map((id) => [id, progress('monitoring')])) },
+})
+
+test('newTypesLine goes once the finished discovery has every draft monitoring', () => {
+  const done = skipDiscovery(startedSample())
+  expect(newTypesLine(done)).toBe(THREE_MODELS) // all three drafts are waiting
+
+  // Two of the three monitoring is not enough, whichever draft is behind.
+  for (const behind of [RUCKUS, LTE, PDU]) {
+    const twoReady = withMonitoring(done, [RUCKUS, LTE, PDU].filter((id) => id !== behind))
+    expect(newTypesLine(twoReady)).toBe(THREE_MODELS)
+  }
+  expect(newTypesLine(withMonitoring(done, [RUCKUS, LTE, PDU]))).toBeNull()
+})
+
+test('newTypesLine stays while the discovery runs, whatever its drafts are at', () => {
+  // The banner is not there yet, so a draft that is monitoring already changes nothing.
+  const running = withMonitoring(ticks(startedSample(), 59, advanceDiscovery), [RUCKUS, LTE, PDU])
+
+  expect(running.discovery.status).toBe('running')
+  expect(newTypesLine(running)).toBe(THREE_MODELS)
+})
+
+test('newTypesLine waits only for the models of the scan, as the banner does', () => {
+  // The stores hold the Ruckus switches and the LTE routers and no PDU, so the PDU's draft is not waited for.
+  const stores = skipDiscovery(scanOf('10.64.0.0/16'))
+
+  expect(newTypesLine(withMonitoring(stores, [LTE]))).toBe(TWO_MODELS)
+  expect(newTypesLine(withMonitoring(stores, [RUCKUS, LTE]))).toBeNull()
+  expect(newTypesLine(withMonitoring(stores, [PDU]))).toBe(TWO_MODELS)
 })
 
 test('the ticker runs the drafts after discovery, in the same tick that finds a device', () => {

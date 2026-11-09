@@ -358,8 +358,9 @@ test('says when all of a device is dropped', async () => {
 
 test('leaves out where flow arrives when no flow listener runs', () => {
   discovered()
-  // Turning flow off stops the flow listener. The devices discovery found still send flow.
-  updateState((s) => setFlow(s, false))
+  // Turning flow off, applied as step 2's button applies it, stops the flow listener. The devices
+  // discovery found still send flow.
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   render(<FlowTab />)
 
   // Syslog still listens, and its address is not where flow arrives.
@@ -368,7 +369,7 @@ test('leaves out where flow arrives when no flow listener runs', () => {
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
 
   // With no listener at all it reads the same.
-  act(() => updateState((s) => setSyslog(s, false)))
+  act(() => updateState((s) => applyLiveMonitor(setSyslog(s, false))))
   expect(listeners(getState().monitor)).toEqual([])
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
