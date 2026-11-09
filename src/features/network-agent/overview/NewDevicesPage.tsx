@@ -288,12 +288,13 @@ function NewTypes({ cards }: { cards: ReadonlyArray<Readonly<UnrecognizedCard>> 
 // under the pointer, and the buttons act on the first click of a double click only (see onFirstClick),
 // so a double click cannot decide about two devices. The alert over the table counts the devices still
 // waiting. An added device is monitored with the defaults, so it joins the Devices page and the
-// collector that polls its range, and an ignored one is never monitored. A device of a type new to the
-// customer carries a chip, and under the table the page shows what step 5 shows for such a model while
-// one of them waits (see NewTypes). Which devices there are, the alert and every sentence come from the
-// logic, and the saved demo holds the decisions: the page only shows them. With nothing to list, which
-// is until the scheduled discovery has run and when every device was decided about before the page
-// opened, the page says so, and the way back is there all the same.
+// collector that polls its range, and an ignored one is excluded: step 4 lists it as "Excluded by you",
+// where the customer can include it again, and it is not monitored until then. A device of a type new
+// to the customer carries a chip, and under the table the page shows what step 5 shows for such a model
+// while one of them waits (see NewTypes). Which devices there are, the alert and every sentence come
+// from the logic, and the saved demo holds the decisions: the page only shows them. With nothing to
+// list, which is until the scheduled discovery has run and when every device was decided about before
+// the page opened, the page says so, and the way back is there all the same.
 export function NewDevicesPage() {
   const state = useNetworkAgent()
   const { rules } = useNetworkManagement()

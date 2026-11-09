@@ -8,7 +8,8 @@ import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '.
 import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, excludeCounts, excludeDevices,
   excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, macVendorChoices, previewNewRule,
-  removeExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews, ruleText,
+  removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews,
+  ruleText,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -242,6 +243,89 @@ test('removes a rule by its id, and an id is not used twice', () => {
   expect(removeExclusionRule(both, 'rule-9')).toBe(both)
   expect(removeExclusionRule(base, 'rule-4')).toBe(base)
 })
+
+test('a rule is edited in place, under the same id', () => {
+  const s = discovered()
+  // The sample's range rule is the third. Edited, it is still the third and still rule-3, with its
+  // value trimmed like an added rule's, and it counts what it removes now: nothing is found in
+  // 10.10.31.0/24, so the 64 devices of the lab store are monitored again.
+  const out = replaceExclusionRule(s, 'rule-3', 'range', ' 10.10.31.0/24 ')
+  expect(out.review.rules).toEqual([
+    SAMPLE_EXCLUSION_RULES[0], SAMPLE_EXCLUSION_RULES[1],
+    { id: 'rule-3', kind: 'range', value: '10.10.31.0/24' },
+  ])
+  expect(out.review.nextRuleSeq).toBe(4) // the counter does not move
+  expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([38, 242, 0])
+  expect(excludeCounts(out)).toEqual({ found: 10214, monitored: 9934, excluded: 280 })
+  // The state it was given is left alone, and nothing but the rule is touched.
+  expect(s.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect({ ...out, review: { ...out.review, rules: s.review.rules } }).toEqual(s)
+})
+
+test('an edit can change the kind, and the rule keeps its place among the others', () => {
+  const s = discovered()
+  const out = replaceExclusionRule(s, 'rule-2', 'hostname', 'kiosk')
+
+  expect(out.review.rules.map(({ id, kind, value }) => [id, kind, value])).toEqual([
+    ['rule-1', 'hostname', 'printer'],
+    ['rule-2', 'hostname', 'kiosk'],
+    ['rule-3', 'range', '10.10.30.0/24'],
+  ])
+  // The rules it did not touch are the very rules they were.
+  expect(out.review.rules[0]).toBe(s.review.rules[0])
+  expect(out.review.rules[2]).toBe(s.review.rules[2])
+  // The Axis cameras are monitored again, but the 2 with kiosk in their names: the Axis rule is gone,
+  // so the kiosk rule has them as well as the 58 it had in the last place.
+  expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([38, 60, 64])
+  expect(excludeCounts(out)).toEqual({ found: 10214, monitored: 10052, excluded: 162 })
+})
+
+test('the rule being edited is not the same rule as itself', () => {
+  const s = discovered()
+  // As a new rule the range is in the list already. Judged for rule-3 itself it is not, nor is
+  // another way of writing it, but another rule's value still is.
+  expect(exclusionRuleProblem(s, 'range', '10.10.30.0/24')).toBe('This rule is already in the list')
+  expect(exclusionRuleProblem(s, 'range', '10.10.30.0/24', 'rule-3')).toBeNull()
+  expect(exclusionRuleProblem(s, 'range', '10.10.30.9/24', 'rule-3')).toBeNull()
+  expect(exclusionRuleProblem(s, 'hostname', ' PRINTER', 'rule-3')).toBe(
+    'This rule is already in the list',
+  )
+  // The shape is judged all the same.
+  expect(exclusionRuleProblem(s, 'range', 'banana', 'rule-3')).toBe(
+    'Enter a range like 10.64.60.0/24',
+  )
+
+  // Writing the same range another way changes the text of the rule and not what it does.
+  const rewritten = replaceExclusionRule(s, 'rule-3', 'range', '10.10.30.9/24')
+  expect(rewritten.review.rules[2]).toEqual({ id: 'rule-3', kind: 'range', value: '10.10.30.9/24' })
+  expect(excludeCounts(rewritten)).toEqual(excludeCounts(s))
+})
+
+test('an edit that is not allowed, or would change nothing, gives back the very state', () => {
+  const s = discovered()
+  // The rule as it is, with spaces around it: there is nothing to change.
+  expect(replaceExclusionRule(s, 'rule-3', 'range', ' 10.10.30.0/24 ')).toBe(s)
+  // An id that no rule has, one that was used and is gone, and one that is none.
+  const gone = removeExclusionRule(s, 'rule-3')
+  expect(replaceExclusionRule(s, 'rule-9', 'range', RANGE)).toBe(s)
+  expect(replaceExclusionRule(gone, 'rule-3', 'range', RANGE)).toBe(gone)
+  expect(replaceExclusionRule(s, '', 'range', RANGE)).toBe(s)
+  // A value with a problem: not whole for its kind, or the value of another rule in the list.
+  for (const [kind, value] of [
+    ['range', 'banana'], ['range', ''], ['range', '10.64.60.1-10.64.60.9'], ['mac-vendor', '  '],
+    ['hostname', ''], ['mac-vendor', 'axis communications'], ['hostname', ' PRINTER '],
+  ] as const) {
+    expect(replaceExclusionRule(s, 'rule-3', kind, value), `${kind} ${value}`).toBe(s)
+  }
+})
+
+test.each<unknown>(['mac', 'Range', '', 'toString', undefined, null, 7])(
+  'an edit to the kind %j, which is none, gives back the very state',
+  (kind) => {
+    const s = discovered()
+    expect(replaceExclusionRule(s, 'rule-3', kind as ExclusionRuleKind, RANGE)).toBe(s)
+  },
+)
 
 test('the kinds of rule are range, MAC vendor and hostname', () => {
   expect(EXCLUSION_RULE_KINDS).toEqual(['range', 'mac-vendor', 'hostname'])
@@ -536,7 +620,7 @@ test('excluding devices takes them out of the plan', () => {
   expect(s.review.excluded).toEqual([])
 })
 
-test('including a device a rule excludes makes it an exception to the rule', () => {
+test('including a rule-excluded device makes it an exception', () => {
   const s = discovered()
   const printers = printersOf(s)
   expect(printers).toHaveLength(38)
@@ -601,6 +685,26 @@ test('excluding an exception makes it excluded by you', () => {
   expect(rulePreviews(out).map(({ removes }) => removes)).toEqual([37, 242, 64])
 })
 
+// The count line and the table must agree: the devices that exclusionOf says are out, one by one, are
+// the devices excludeCounts says are out, in a state with all three ways of being out or in at once.
+test('the excluded count is the devices exclusionOf says are not monitored', () => {
+  const d = discovered()
+  const [exception, yoursToo] = printersOf(d)
+  const [plain, other] = monitoredIds(d, 2)
+  // One printer is an exception, another is excluded by hand though its rule has it too, and two
+  // devices no rule has are excluded by hand.
+  const base = includeDevice(d, exception.id)
+  const s = excludeDevices(base, [yoursToo.id, plain, other])
+
+  const kinds = foundDevices(s).map((device) => exclusionOf(s, device).kind)
+  const tally = (kind: string) => kinds.filter((k) => k === kind).length
+  expect(kinds.filter((kind) => kind !== 'monitored')).toHaveLength(excludeCounts(s).excluded)
+  expect(excludeCounts(s)).toEqual({ found: 10214, monitored: 9869, excluded: 345 })
+  expect([tally('rule'), tally('you'), tally('monitored')]).toEqual([342, 3, 9869])
+  // The rules' own counts leave out the exception and the two printers that are no longer theirs.
+  expect(rulePreviews(s).map(({ removes }) => removes)).toEqual([36, 242, 64])
+})
+
 test('ruleText reads the three kinds', () => {
   expect(SAMPLE_EXCLUSION_RULES.map(ruleText)).toEqual([
     'hostname contains printer', 'MAC vendor is Axis Communications', 'IP range 10.10.30.0/24',
@@ -625,6 +729,24 @@ test('an exception stays one when its rule is removed and added again', () => {
   expect(exclusionOf(again, printer)).toEqual({ kind: 'monitored' })
   expect(rulePreviews(again).map(({ removes }) => removes)).toEqual([242, 64, 37])
   expect(excludeCounts(again)).toEqual({ found: 10214, monitored: 9871, excluded: 343 })
+})
+
+test('an edited rule leaves the exceptions and the devices you excluded, as every rule does', () => {
+  const s = discovered()
+  const [exception, yours] = printersOf(s)
+  const decided = excludeDevices(includeDevice(s, exception.id), [yours.id])
+
+  // The range rule is made the address of the exception, then that of the device excluded by hand.
+  // Neither is counted by it, as with a rule added new, and neither choice is forgotten.
+  const onException = replaceExclusionRule(decided, 'rule-3', 'range', exception.ip)
+  expect(rulePreviews(onException)[2].removes).toBe(0)
+  expect(exclusionOf(onException, exception)).toEqual({ kind: 'monitored' })
+  const onYours = replaceExclusionRule(decided, 'rule-3', 'range', yours.ip)
+  expect(rulePreviews(onYours)[2].removes).toBe(0)
+  expect(exclusionOf(onYours, yours)).toEqual({ kind: 'you' })
+  for (const out of [onException, onYours]) {
+    expect(out.review).toMatchObject({ included: [exception.id], excluded: [yours.id] })
+  }
 })
 
 test('344 excluded, then Include on 10, monitors 9,880 and plans for them', () => {

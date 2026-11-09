@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialAccount } from '../data/initialState'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
@@ -48,6 +50,23 @@ function renderStep(onContinue: () => void = () => {}, onBack: () => void = () =
   return render(<StepInstall onBack={onBack} onContinue={onContinue} />)
 }
 
+// Step 1 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout
+// and the layout counts a width it cannot measure as wide, so the notes are listed in its rail.
+function renderNoted() {
+  return render(
+    <NotesLayout>
+      <StepInstall onBack={() => {}} onContinue={() => {}} />
+    </NotesLayout>,
+  )
+}
+
+const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
+// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
+const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
+// The cards, found by their labels ("Note 1: Copy") and not by a role, which is not what these tests are about.
+const cardNames = () =>
+  screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+
 // Applies `n` ticks of the real simulation, the way the runtime's ticker does.
 function tick(n: number) {
   act(() => {
@@ -80,7 +99,11 @@ test('shows prerequisites, the preselected account and region, and the masked co
 
   expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
   expect(screen.getByText('Before you start')).toBeInTheDocument()
-  expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+  // The prerequisites are the list in the "Before you start" panel, which is the heading's parent. Notes
+  // are on and the Copy note's card is shown on the page too, so the query stays inside the panel and
+  // does not take every list on the page.
+  const panel = screen.getByText('Before you start').parentElement!
+  expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     'A machine that runs Docker',
     'Outbound HTTPS to New Relic',
     'Network reach to the devices you want to monitor',
@@ -415,4 +438,89 @@ test('says how the checks ended once they have all run', async () => {
   expect(screen.getByText(ALL_PASSED)).toBeInTheDocument()
   expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
   expect(continueButton()).toBeEnabled()
+})
+
+// The first note is on the Copy button, which is there from the start, and the second is on the connection
+// panel, which comes with the press. Copy's pin is the button's next sibling, and the panel's is on the box
+// that holds the waiting line.
+test('step 1 pins its two notes', async () => {
+  const user = userEvent.setup()
+  updateState(startSetup)
+  renderNoted()
+  const copy = copyButton()
+
+  await user.click(copy)
+
+  expect(copy.nextElementSibling).toBe(pin(1))
+  expect(boxOfPin(2)).toContainElement(screen.getByRole('status'))
+  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+})
+
+// There is no connection panel before the press, so there is nothing for its note to be pinned to: it is
+// not mounted, and Copy's note is number 1 and alone.
+test('before Copy only the Copy note shows', () => {
+  updateState(startSetup)
+  renderNoted()
+
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(pin(1)).toBeInTheDocument()
+  expect(pin(2)).not.toBeInTheDocument()
+  expect(cardNames()).toEqual(['Note 1: Copy'])
+})
+
+// The panel is one box from the waiting line to the checks, so its note stays on it while the waiting line
+// gives way to the machine card and the checks fill in under it.
+test('the connection note stays on the panel from the waiting line to the last check', async () => {
+  const user = userEvent.setup()
+  updateState(startSetup)
+  renderNoted()
+  await user.click(copyButton())
+  const panel = boxOfPin(2)
+  expect(panel).toContainElement(screen.getByRole('status'))
+
+  tick(CONNECT_AFTER_TICKS)
+
+  // The same box holds Note 2, with the machine card where the waiting line was and the checks under it.
+  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  expect(boxOfPin(2)).toBe(panel)
+  expect(panel).toContainElement(screen.getByText(SUMMARY))
+  expect(panel).toContainElement(screen.getByRole('heading', { level: 3, name: 'Preflight checks' }))
+  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+
+  tick(ALL_CHECKS_TICKS)
+
+  expect(boxOfPin(2)).toBe(panel)
+  expect(panel).toContainElement(screen.getByText(ONE_WARNING))
+  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+})
+
+// A machine that connected with nobody pressing Copy (the Demo can do that) brings the panel, and so its note.
+test('a connected machine brings the connection note without Copy', () => {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  renderNoted()
+
+  expect(getState().install.copied).toBe(false)
+  expect(boxOfPin(2)).toContainElement(screen.getByText(SUMMARY))
+  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+})
+
+// Notes off takes both pins and both cards off the page and leaves the step as it was: the panel is still
+// there, still waiting for the agent, and the Copy button is the one that was there, not a new one.
+test('notes off hides both', async () => {
+  const user = userEvent.setup()
+  updateState(startSetup)
+  renderNoted()
+  const copy = copyButton()
+  await user.click(copy)
+  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+
+  act(() => setNotesOn(false))
+
+  expect(pin(1)).not.toBeInTheDocument()
+  expect(pin(2)).not.toBeInTheDocument()
+  expect(cardNames()).toEqual([])
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(copy).toBeInTheDocument()
 })

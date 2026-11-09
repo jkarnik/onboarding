@@ -53,16 +53,16 @@ function normalizeSeq(saved: unknown, initial: number, credentials: SnmpCredenti
 export function normalizeMonitor(saved: unknown, initial: MonitorState): MonitorState {
   if (!isRecord(saved)) return initial
   const credentials = normalizeCredentials(saved.credentials, initial.credentials)
-  const flow = booleanOr(saved.flow, initial.flow)
   return {
     targetsText: stringOr(saved.targetsText, initial.targetsText),
     neverScanText: stringOr(saved.neverScanText, initial.neverScanText),
     credentials,
     nextCredentialSeq: normalizeSeq(saved.nextCredentialSeq, initial.nextCredentialSeq, credentials),
-    flow,
+    flow: booleanOr(saved.flow, initial.flow),
     syslog: booleanOr(saved.syslog, initial.syslog),
-    // The extra flow listener runs beside the flow one, so it can't be on while flow is off.
-    extraFlowListener: flow && booleanOr(saved.extraFlowListener, initial.extraFlowListener),
+    // Step 2 no longer asks about the extra flow listener, so it is off whatever a save says. A save made
+    // before the question went must not bring back a listener that nothing can turn off now.
+    extraFlowListener: false,
     // The expected volumes are text as typed. They are kept as they are, even when they are not a
     // number: step 2 says what is wrong with one, which is better than the load dropping it.
     flowRate: stringOr(saved.flowRate, initial.flowRate),

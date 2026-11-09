@@ -33,11 +33,11 @@ export interface InstallState {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. The extra flow listener is for Cisco ASA, NBAR and Palo Alto flow and
-// can only be on while flow is. A "yes" also asks how much to expect: `flowRate` is the flow records
-// a second and `syslogRate` the syslog messages a second, each the text as typed (a whole number
-// above 0, commas allowed, so "12,000"), and '' until something is typed. The text is kept when its
-// answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// "yes" starts a listener. The extra flow listener was for Cisco ASA, NBAR and Palo Alto flow. Step 2
+// no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
+// the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
+// whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
+// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -50,23 +50,25 @@ export interface MonitorState {
   syslogRate: string
 }
 
-// The three answers of step 2 about the listeners. Once live, the rest of the app reads the ones in
-// force (listenersInForce, logic/discovery.ts) and not step 2's own, which may hold an edit that is
-// not saved yet.
+// The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the
+// rest of the app reads the ones in force (listenersInForce, logic/discovery.ts) and not step 2's own,
+// which may hold an edit that is not saved yet.
 export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
 
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
-// yes/no answers, because they decide which senders the discovery screen counts.
+// yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
+// logic/discovery.ts).
 //
-// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited after
-// go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
-// changes when any complete credential is edited in place (its community string, say) or the list is
-// reordered, so the secrets are not kept twice. `extraFlowListener` is whether the extra flow listener
-// was on, which it can only be with flow. `flowRate` and `syslogRate` are the expected volumes as typed,
-// which the plan is sized by once live (expectedVolumes, logic/discovery.ts). A save made before they
-// were kept has none of them, and a snapshot without one compares as unchanged in that respect.
+// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited once
+// the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
+// is a short text that changes when any complete credential is edited in place (its community string,
+// say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
+// extra flow listener was on, which it can only be with flow. `flowRate` and `syslogRate` are the
+// expected volumes as typed, which the plan is sized by once the first discovery is done
+// (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
+// snapshot without one compares as unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -79,10 +81,10 @@ export interface DiscoverySnapshot {
   syslogRate?: string
 }
 
-// The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
-// to scan, each one range or address as step 2 reads it. `ticks` counts the ticks of the scan, from 0 up
-// to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices inside the ranges are found
-// when it gets there, and the result is kept until the next change is saved.
+// The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
+// `ranges` are the lines to scan, each one range or address as step 2 reads it. `ticks` counts the
+// ticks of the scan, from 0 up to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices
+// inside the ranges are found when it gets there, and the result is kept until the next change is saved.
 export interface ExtraScan {
   ranges: string[]
   ticks: number
@@ -93,10 +95,10 @@ export interface ExtraScan {
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
 //
-// Once monitoring has started the first discovery is not run again when step 2 is saved: it stays
-// `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what was added
-// (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been made, and
-// always null while the discovery is not done.
+// Once the first discovery is done, live or not, that discovery is not run again when step 2 is saved:
+// it stays `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what
+// was added (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been
+// made, and always null while the discovery is not done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number
@@ -241,8 +243,9 @@ export interface PollingState {
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
-// collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
-// no decision is still waiting in the review list.
+// collector for its subnet, monitored with the defaults, and `ignored` excludes it, as the customer's
+// own exclusion in step 4 (`review.excluded`), where it can be included again. A device with no
+// decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
 // Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one
@@ -362,17 +365,23 @@ export interface HistoryState {
 // out in that order (MACHINE_ROLES in logic/roles.ts).
 export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
 
-// Which machine holds which role, and the two Demo choices that go with it. `roles` lists the names
-// of the machines that hold each role, named as in `machines`, in slot order: the order the
-// machines took the role in. A name is in one list only, and every name is a saved machine.
-// `joining` is how many machines "Add every machine the plan needs" has still to join, a whole
-// number from 0 up. `flowRaised` is whether the Demo's "Raise flow volume" is on. Nothing is held,
-// joining or raised before the customer or the Demo does it, so a new setup has empty lists, 0 and
-// false.
+// Which machine holds which role, the two Demo choices that go with it, and how far the containers
+// on the machines have got. `roles` lists the names of the machines that hold each role, named as
+// in `machines`, in slot order: the order the machines took the role in. A name is in one list
+// only, and every name is a saved machine. `joining` is how many machines "Add every machine the
+// plan needs" has still to join, a whole number from 0 up. `flowRaised` is whether the Demo's
+// "Raise flow volume" is on. `containers` is the ticks the container of each machine that does
+// work has run since monitoring started, a whole number from 0 up to CONTAINER_START_TICKS
+// (logic/containers.ts), where it stays, by the key `<role>-<slot>@<machine>` such as
+// `snmp-0@nyc-netagent-01`, so a machine that takes another slot starts a container again. The
+// failover machine runs nothing until it is needed, so it has none, and there is none before the
+// start. Nothing is held, joining, raised or started before the customer or the Demo does it, so a
+// new setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
+  containers: Record<string, number>
 }
 
 // One Network Agent setup, and everything the customer has done in it. A customer can have several,

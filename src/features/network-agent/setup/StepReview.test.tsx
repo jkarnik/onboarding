@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
@@ -13,7 +12,6 @@ import { collectorPlan } from '../logic/plan'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
 import { liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
-import { StepReview } from './StepReview'
 
 beforeEach(() => localStorage.clear())
 // The test that starts in the editor stubs `fetch`, for the OID data the editor page asks for.
@@ -45,9 +43,9 @@ function Address() {
 }
 
 // Review and customize at its address, or at another: with a tab named in the query, say. The editor's
-// page is in the routes too, for the tests that go to it or start in it. The notes are off: the setup
-// frame of this branch has no notes layout, so each card would show under its element, and their long
-// words could match a query.
+// page is in the routes too, for the tests that go to it or start in it. The notes are off, so the
+// cards of the setup frame's notes layout are not in the page, where their long words could match a
+// query. The test of the notes turns them on.
 function renderStep(path = REVIEW) {
   setNotesOn(false)
   return render(
@@ -158,17 +156,13 @@ test('the defaults keep their names beside the lists of the profiles', () => {
   expect(screen.getAllByRole('combobox', { name: /^SNMP for / })).toHaveLength(31)
 })
 
-// The step inside the notes layout that the setup frame puts round it, with the notes on. jsdom does no
-// layout and the layout counts a width it cannot measure as wide, so the cards are in its rail, in the
-// order of their elements down the page: the defaults' two, then the table's.
+// The step in the setup frame, with the notes on. The frame puts the notes layout round the step. jsdom
+// does no layout and the layout counts a width it cannot measure as wide, so the cards are in its rail,
+// numbered in the order of their elements down the page: the defaults' two, then the table's.
 test('numbers its notes from the defaults down', () => {
   atReview()
-  setNotesOn(true)
-  render(
-    <MemoryRouter initialEntries={[REVIEW]}>
-      <NotesLayout><StepReview onBack={() => {}} onContinue={() => {}} /></NotesLayout>
-    </MemoryRouter>,
-  )
+  renderStep()
+  act(() => setNotesOn(true))
 
   expect(screen.getAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))).toEqual([
     'Note 1: Ping and SNMP: one entity',
@@ -194,9 +188,9 @@ test('has Continue as its one solid button, with Back as a ghost', () => {
 
 // The step's footer (Back and Continue) is one bar that stays at the foot of the view, so it is in
 // reach however far down the table goes. The bar is the box around the footer's row, which Back is a
-// direct child of.
-const footerRow = () => screen.getByRole('button', { name: 'Back' }).parentElement as HTMLElement
-const stuckBar = () => footerRow().parentElement as HTMLElement
+// direct child of. Once live Back has another name, which the test for that passes.
+const footerRow = (back = 'Back') => screen.getByRole('button', { name: back }).parentElement as HTMLElement
+const stuckBar = (back = 'Back') => footerRow(back).parentElement as HTMLElement
 
 test('keeps its footer stuck to the bottom of the view', () => {
   atReview()
@@ -216,16 +210,20 @@ test('keeps its footer stuck to the bottom of the view', () => {
   expectInOrder(profilesTable(), bar)
 })
 
-// Once monitoring has started the customer got here from the setup summary, so the setup frame's link
-// back to the summary is there, and the footer is the same bar with Back and Continue alone in it.
+// Once monitoring has started the customer got here from the setup summary, so the footer's Back
+// returns to the summary and says so, and no link stands above the step. The footer is the same bar,
+// with Back to the summary and Continue alone in it.
 test('once live, Review and customize has a way back to the setup summary', () => {
   updateState(() => ({ ...liveOver(), currentStep: 'go-live' as const }))
   renderStep()
 
-  expect(screen.getByRole('link', { name: 'Back to setup summary' })).toHaveAttribute('href', '/network-agent/setup-summary')
+  expect(screen.queryByRole('link', { name: 'Back to setup summary' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Continue' })).not.toHaveAttribute('aria-describedby')
-  expect(stuckBar()).toHaveStyle({ position: 'sticky', bottom: '0px' })
-  expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
+  const bar = stuckBar('Back to setup summary')
+  expect(bar).toHaveStyle({ position: 'sticky', bottom: '0px' })
+  expect(within(bar).getAllByRole('button').map((b) => b.textContent)).toEqual([
+    'Back to setup summary', 'Continue',
+  ])
 })
 
 test('during setup, Review and customize has no link back to the setup summary', () => {

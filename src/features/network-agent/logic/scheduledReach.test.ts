@@ -9,8 +9,8 @@ import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, liveOver, settle } from './te
 // What the devices a scheduled discovery found reach once the customer has added them. The tests of
 // scheduled.test.ts hold the event, the review list and the decisions. These follow the devices that
 // are added into the two tables that are built from the devices found, step 4's Devices table and the
-// Profiles table, and show that a device still waiting in the review list, or ignored there, reaches
-// neither.
+// Profiles table, and show that a device still waiting in the review list reaches neither, and that one
+// ignored there is excluded: a row of the Devices table, out of every profile.
 
 // The hostnames of the event's devices that have a row in the Devices table, in the order of the table.
 function eventHostnames(s: NetworkAgentState): string[] {
@@ -47,14 +47,20 @@ test('the row of an added switch is the row of any device found', () => {
 const mixed = (): NetworkAgentState =>
   ignoreScheduled(addScheduled(eventFound(), [...DC_IDS.slice(0, 2), LINKWAVE_IDS[0]]), HQ_IDS)
 
-test('of the devices of the event only the added ones have a row, not those waiting or ignored', () => {
+test('of the devices of the event the added and the ignored have a row, not those waiting', () => {
   const s = mixed()
 
-  expect(eventHostnames(s)).toEqual(['NJ-SEC-DC02-SW421', 'NJ-SEC-DC02-SW422', 'LW-AX3000-7F2C'])
-  expect(deviceRows(s, '', 'all')).toHaveLength(10217)
-  // A device ignored in the review list was never found, so it is not in the table at all, and it is
-  // not counted as excluded.
-  expect(deviceCounts(s)).toMatchObject({ all: 10217, snmp: 9873, excluded: 344 })
+  expect(eventHostnames(s)).toEqual([
+    'NJ-SEC-DC02-SW421', 'NJ-SEC-DC02-SW422', 'NY-NYC-HQ01-AP81', 'NY-NYC-HQ01-AP82', 'NY-NYC-HQ01-AP83',
+    'LW-AX3000-7F2C',
+  ])
+  expect(deviceRows(s, '', 'all')).toHaveLength(10220)
+  // A device ignored in the review list is excluded by the customer, so it has a row and counts among
+  // the Excluded, with the 344 the sample's rules exclude.
+  expect(deviceCounts(s)).toMatchObject({ all: 10220, snmp: 9873, excluded: 347 })
+  expect(deviceRows(s, 'NY-NYC-HQ01-AP82', 'all')).toMatchObject([
+    { status: 'Excluded', excludedBy: 'you', monitoring: '—', polling: '—' },
+  ])
 })
 
 // A Linkwave router is of a model with no profile, so it is listed as "Building profile" until the

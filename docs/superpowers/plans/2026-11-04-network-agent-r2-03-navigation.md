@@ -49,8 +49,9 @@ connection panel, as Copy does"). Index: cross-phase decisions (routes, step key
   the step gives its main action) with, beside it, either the reason it is unavailable or a note,
   muted at 13 px, then any extra buttons. A step with nothing after it and no main action shows no
   Continue.
-- **Continue per step.** 1: reason, first that applies: the setup name problem; "Waiting for the
-  agent to connect."; "The checks are still running.". 2 before go live: "Start discovery", reason
+- **Continue per step.** 1: reason, first that applies: the setup name problem; "The agent
+  hasn't connected yet." (ruling: the panel already says "Waiting for the agent to connect…"); "The
+  checks are still running.". 2 before go live: "Start discovery", reason
   `startDiscoveryProblem`. 2 after go live: round 1's live button moves into the footer — label
   "Discover it now" or "Save changes" while `liveMonitorAction` is not `none` (pressing applies and
   stays, as now; the note is `liveSaveLine`; "Discard changes" is an extra button), plain
@@ -241,5 +242,5 @@ connection panel, as Copy does"). Index: cross-phase decisions (routes, step key
 
 `npm test` and `npm run build` (each `| tail -n 40`). In the running app: Start setup → step 1 (name
 prefilled, no panel) → Copy → waiting → connected and checks → Continue → step 2 → Back → step 1 →
-Back → the Overview with Resume setup → Resume → step 1; notes on and off; a reload on step 2 keeps
+Back → the Overview with Resume setup → Resume → step 2; notes on and off; a reload on step 2 keeps
 what was typed. Commit; update the progress file.

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { PROFILES_IN_USE } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
+import { addExclusionRule, excludeDevices, includeDevice } from './exclusions'
 import { profileRows } from './profiles'
 import { addScheduled, ignoreScheduled } from './scheduled'
 import { LINKWAVE_IDS, eventFound, settle } from './testStates'
@@ -28,6 +29,35 @@ test('until a Linkwave router is added it has no card on step 5 and no row on th
     expect(unrecognizedCards(s)).toHaveLength(3)
     expect(profileRows(s)).toHaveLength(PROFILES_IN_USE)
   }
+})
+
+// Ignoring a router excludes it, so it is found, but it makes its type no card on step 5 for as long as
+// the ignore stands. Included again in step 4 it is monitored, and it counts like a router that was added.
+// Only an ignore that stands hides the card: routers that were added keep it when step 4 excludes them,
+// by hand or by a rule.
+test('ignoring both Linkwave routers leaves step 5 no card, and including one again in step 4 brings it back', () => {
+  const ignored = settle(ignoreScheduled(eventFound(), LINKWAVE_IDS))
+  expect(linkwaveCard(ignored)).toBeUndefined()
+
+  const included = includeDevice(ignored, LINKWAVE_IDS[0])
+  expect(linkwaveCard(included)).toMatchObject({
+    devices: 1, rangesText: '1 device in 10.10.40.0/24', pr: 485, canView: true,
+  })
+  expect(unrecognizedCards(included)).toHaveLength(4)
+
+  const added = settle(addScheduled(eventFound(), LINKWAVE_IDS))
+  expect(linkwaveCard(excludeDevices(added, LINKWAVE_IDS))).toMatchObject({ devices: 2 })
+  expect(linkwaveCard(addExclusionRule(added, 'hostname', 'lw-ax3000'))).toMatchObject({ devices: 2 })
+})
+
+test('a router ignored and then included in step 4 is monitored, so the Profiles page gets the row for the draft', () => {
+  const s = includeDevice(settle(ignoreScheduled(eventFound(), LINKWAVE_IDS)), LINKWAVE_IDS[0])
+
+  expect(linkwaveRow(s)).toMatchObject({
+    id: LINKWAVE, type: 'local', devices: 1, action: 'edit',
+    detail: "drafted for you from an SNMP walk · proposed to New Relic's library",
+  })
+  expect(profileRows(s)).toHaveLength(PROFILES_IN_USE + 1)
 })
 
 test('adding the two routers gives step 5 the card Linkwave AX3000, with pull request #485', () => {

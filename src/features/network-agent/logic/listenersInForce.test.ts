@@ -12,10 +12,11 @@ import { startSetup } from './setup'
 import { agentIntegration, listenersDown } from './summary'
 import { running, settle, upgrading } from './testStates'
 
-// Outside step 2, everything reads the listener answers in force: step 2's own while the setup is a
-// draft, and the saved ones (the snapshot's) once it is live, because a toggle of step 2 that is not
-// saved yet is not running. These tests turn a listener on or off in step 2 of a live demo and check
-// that nothing outside step 2 follows until the change is saved (applyLiveMonitor).
+// Outside step 2, everything reads the listener answers in force: step 2's own until the first discovery
+// is done, and the saved ones (the snapshot's) from then on, before go live too, because a toggle of
+// step 2 that is not applied yet is not what the plan and the running listeners go by. These tests turn a
+// listener on or off in step 2 and check that nothing outside step 2 follows until the change is applied
+// (applyLiveMonitor).
 
 // The edits of the listener answers that a live step 2 can hold unsaved, and the name of each.
 const EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]> = [
@@ -25,16 +26,26 @@ const EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]> = [
   ['the extra flow listener on', (s) => setExtraFlowListener(s, true)],
 ]
 
-// The sample before go live, with discovery done: it has a snapshot, and step 2 is a draft.
+// The sample before go live, with discovery done: it has a snapshot, and step 2's button applies an edit.
 const discovered = (): NetworkAgentState =>
   skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
 
-test('before go live the answers in force are step 2\'s, even when a snapshot says otherwise', () => {
-  const draft = setExtraFlowListener(setSyslog(discovered(), false), true)
+test('while the first discovery runs the answers in force are step 2\'s, even when a snapshot says otherwise', () => {
+  const running = startDiscovery(fillSampleMonitor(startSetup(initialState())))
+  const draft = setExtraFlowListener(setSyslog(running, false), true)
   expect(draft.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
   expect(listenersInForce(draft)).toEqual({ flow: true, syslog: false, extraFlowListener: true })
   expect(listenersInForce(setFlow(draft, false))).toEqual({
     flow: false, syslog: false, extraFlowListener: false,
+  })
+})
+
+test('once it is done they are the snapshot\'s before go live too, until an edit is applied', () => {
+  const edited = setExtraFlowListener(setSyslog(discovered(), false), true)
+  expect(edited.status).toBe('setup')
+  expect(listenersInForce(edited)).toEqual({ flow: true, syslog: true, extraFlowListener: false })
+  expect(listenersInForce(applyLiveMonitor(edited))).toEqual({
+    flow: true, syslog: false, extraFlowListener: true,
   })
 })
 
@@ -194,17 +205,20 @@ test('the capacity warnings go by the listeners in force, not an unsaved edit', 
   ])
 })
 
-// Before go live there is nothing running to protect: step 2 is the answer, whatever a snapshot says.
-test('before go live, everything outside step 2 follows step 2 as it is typed', () => {
+// Before go live, once discovery is done, step 2's button applies an edit as Save changes does once live,
+// and everything outside step 2 follows the edit when it is applied, not as it is typed.
+test('before go live, everything outside step 2 follows step 2 once its edit is applied', () => {
   const ready = discovered()
   expect(ready.status).toBe('setup')
   const typed = setSyslog(ready, false)
+  const applied = applyLiveMonitor(typed)
   expect(planHeader(ready)).toContain('SNMP collectors + flow + syslog ·')
-  expect(planHeader(typed)).toContain('SNMP collectors + flow ·')
-  expect(planHeader(setFlow(typed, false))).toMatch(/SNMP collectors · needs/)
-  // Syslog off gives the first machine room for a fourth collector.
+  expect(planHeader(typed)).toBe(planHeader(ready))
+  expect(planHeader(applied)).toContain('SNMP collectors + flow ·')
+  expect(planHeader(applyLiveMonitor(setFlow(typed, false)))).toMatch(/SNMP collectors · needs/)
+  // Syslog off gives the first machine room for a fourth collector, once it is applied.
   const firstHolds = (s: NetworkAgentState): number => placement(s).machines[0].collectorIds.length
-  expect([firstHolds(ready), firstHolds(typed)]).toEqual([3, 4])
-  expect(agentIntegration(ready)?.summary).toBe('9,870 devices · flow + syslog')
-  expect(agentIntegration(typed)?.summary).toBe('9,870 devices · flow')
+  expect([firstHolds(ready), firstHolds(typed), firstHolds(applied)]).toEqual([3, 3, 4])
+  expect(agentIntegration(typed)?.summary).toBe('9,870 devices · flow + syslog')
+  expect(agentIntegration(applied)?.summary).toBe('9,870 devices · flow')
 })

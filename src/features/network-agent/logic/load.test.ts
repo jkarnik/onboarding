@@ -9,7 +9,7 @@ import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
-  monitoredLoads, totalLoad,
+  filledDevices, monitoredLoads, totalLoad,
 } from './load'
 import { fillSampleMonitor } from './monitor'
 import { setDefault, setOverride } from './polling'
@@ -397,6 +397,17 @@ test('capacity at any loads, not only those of a state', () => {
   // No devices, or devices that load nothing, leave nothing to divide by.
   expect(capacityAtLoads([])).toBe(1030)
   expect(capacityAtLoads(scaled(0))).toBe(1030)
+})
+
+test('a collector is filled to its limit scaled with its capacity', () => {
+  // At the sample's capacity this is the limit itself. Polling half as often doubles the capacity
+  // to 2,060 and this to 1,750. Polling twice as often halves the capacity to 520 (515 rounded up)
+  // and this to 875 × 520 / 1,030 = 441.7, which is 442.
+  expect(filledDevices(COLLECTOR_CAPACITY)).toBe(COLLECTOR_LIMIT)
+  expect(filledDevices(2060)).toBe(1750)
+  expect(filledDevices(520)).toBe(442)
+  // It follows the capacity of the state it is given.
+  expect(filledDevices(capacityAtSettings(discovered()))).toBe(875)
 })
 
 test('totalLoad adds up what the devices load', () => {

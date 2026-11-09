@@ -1,9 +1,8 @@
 import { ACME_SITES } from '../../../sample/acmeRetail'
-import type { AcmeSite } from '../../../sample/acmeRetail'
 import { SOURCES } from '../data/sampleData'
 import type { NetworkManagementState } from '../types'
-import { siteDevices, siteNameFromHostname } from './siteNaming'
-import type { NamingRule } from './siteNaming'
+import { SD_WAN, siteDevices, siteNameOf } from './siteNaming'
+import type { SiteName } from './siteNaming'
 
 // The topology job runs in the background and builds the site list. The pieces here are pure
 // reducers for nmStore.update(), plus the view the Sites page lists. Like the other reducers
@@ -30,21 +29,8 @@ export function advanceTopology(s: NetworkManagementState): NetworkManagementSta
   return { ...s, topology: { status: 'done', runTicks, runs: s.topology.runs + 1 } }
 }
 
-function sameRule(a: NamingRule, b: NamingRule): boolean {
-  if (a.mode === 'regex') return b.mode === 'regex' && a.pattern === b.pattern
-  return b.mode === 'parts' && a.from === b.from && a.to === b.to && a.separator === b.separator
-}
-
-// Saves the rule sites are named by. It does not check the rule: the editor shows what is wrong
-// with one (`namingRuleProblem`) and saves only a rule that is ready, because a rule with a
-// problem names no site.
-export function setNamingRule(s: NetworkManagementState, rule: NamingRule): NetworkManagementState {
-  if (sameRule(s.naming, rule)) return s
-  return { ...s, naming: rule }
-}
-
 // Gives a site the customer's own name. The name is trimmed, and a blank one takes the rename
-// away, so the site goes back to the name from the rule.
+// away, so the site goes back to the name its SD-WAN tags give it.
 export function renameSite(s: NetworkManagementState, id: string, name: string): NetworkManagementState {
   const trimmed = name.trim()
   if (trimmed === '') {
@@ -56,37 +42,52 @@ export function renameSite(s: NetworkManagementState, id: string, name: string):
   return { ...s, renames: { ...s.renames, [id]: trimmed } }
 }
 
-// One row of the sites list. `name` is the customer's rename, else the name the rule gives, else
-// null: the site needs a name. `nameSource` says which of the three it is.
-export interface SiteRow {
+// One row of the sites list. Its name is the customer's rename, else an SD-WAN tag that is a name,
+// else a name suggested from the tags' parts, else the site's entity ID. `nameSource` says which of
+// the four, and `namedFrom` says it in words.
+export interface SiteRow extends SiteName {
   id: string
-  name: string | null
-  nameSource: 'rule' | 'you' | null
   devices: number
   sources: string
   lastUpdated: string
 }
 
-function siteName(s: NetworkManagementState, site: AcmeSite): Pick<SiteRow, 'name' | 'nameSource'> {
-  const renamed = s.renames[site.id]
-  if (renamed) return { name: renamed, nameSource: 'you' }
-  const fromRule = siteNameFromHostname(s.naming, site.hostnameExample)
-  return fromRule === null ? { name: null, nameSource: null } : { name: fromRule, nameSource: 'rule' }
-}
-
 // The sites list. It stays empty until a run has finished. After that it is always the same 123
-// sites, whatever the job, the rule or a rename does: those change names, not sites. The sites that
-// need a name come first, so they are the first thing on the list; the rest follow. Each group keeps
+// sites, whatever the job or a rename does: those change names, not sites. The sites showing their
+// entity ID come first, so they are the first thing on the list; the rest follow. Each group keeps
 // the order of the sample sites, so a site that gets a name goes back to its own place in the list.
 // A site lists the vendors that have devices there, the Network Agent first.
 export function sitesView(s: NetworkManagementState): SiteRow[] {
   if (s.topology.runs === 0) return []
   const rows = ACME_SITES.map((site) => ({
     id: site.id,
-    ...siteName(s, site),
+    ...siteNameOf(s.renames, site),
     devices: siteDevices(site),
     sources: site.sources.map((source) => SOURCES[source]).join(' · '),
     lastUpdated: 'Just now',
   }))
-  return [...rows.filter((row) => row.name === null), ...rows.filter((row) => row.name !== null)]
+  return [
+    ...rows.filter((row) => row.nameSource === 'entity-id'),
+    ...rows.filter((row) => row.nameSource !== 'entity-id'),
+  ]
+}
+
+// "123 sites · 118 named from SD-WAN tags · 3 suggested · 2 showing their entity ID". Each count is
+// of what applies now, so a renamed site leaves its group, and the line ends with "· 1 renamed by
+// you" only when some site was renamed. A group with no site is left out. SD-WAN is written with
+// SD_WAN, so the line never breaks inside it.
+export function sitesSummary(rows: readonly SiteRow[]): string {
+  const count = (source: SiteRow['nameSource']) => rows.filter((row) => row.nameSource === source).length
+  const fromTags = count('tag')
+  const suggested = count('suggested')
+  const entityIds = count('entity-id')
+  const renamed = count('you')
+
+  const parts = [rows.length === 1 ? '1 site' : `${rows.length} sites`]
+  if (fromTags > 0) parts.push(`${fromTags} named from ${SD_WAN} tags`)
+  if (suggested > 0) parts.push(`${suggested} suggested`)
+  if (entityIds === 1) parts.push('1 showing its entity ID')
+  else if (entityIds > 1) parts.push(`${entityIds} showing their entity ID`)
+  if (renamed > 0) parts.push(`${renamed} renamed by you`)
+  return parts.join(' · ')
 }

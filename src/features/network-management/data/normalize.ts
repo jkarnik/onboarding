@@ -1,4 +1,3 @@
-import type { NamingRule } from '../logic/siteNaming'
 import type {
   CustomTagTarget, NetworkManagementState, NmRule, RegexRule, SourceFilter, TopologyState,
 } from '../types'
@@ -7,14 +6,16 @@ import type {
 //
 // A save can come from an older version of the mocks or from a hand edit, so any field can hold
 // the wrong kind of value, and the pages and the Demo controls panel read these fields without
-// checking them: `"topology": null` alone crashes all of them. Each of the five fields is repaired
+// checking them: `"topology": null` alone crashes all of them. Each of the four fields is repaired
 // on its own, so a bad one never costs the good ones beside it. The store throws a whole save away
 // if the normalizer throws, so nothing here may throw on a bad value, and every check takes
 // `unknown`.
 //
 // A field that is not valid takes its value from `initial`. The two lists are the exception once
 // they are a list: `rules` keeps the rules that are whole and drops the others, and `renames` does
-// the same with its entries. A top-level key that is not part of the state is not kept.
+// the same with its entries. A top-level key that is not part of the state is not kept: a save
+// from the first round holds a `naming` rule, which sites are no longer named by, and it loads
+// without it.
 //
 // A field whose shape changes updates its normalizer in the same commit, so a save from before the
 // change still loads, with defaults where it needs them. What comes back is valid and JSON-safe.
@@ -38,7 +39,6 @@ const DEVICES_BY_MEMBERS: Record<DevicesTarget['by'], true> = {
 const TOPOLOGY_STATUS_MEMBERS: Record<TopologyState['status'], true> = {
   never: true, running: true, done: true,
 }
-const NAMING_MODE_MEMBERS: Record<NamingRule['mode'], true> = { parts: true, regex: true }
 
 export const SOURCE_FILTERS: readonly SourceFilter[] =
   Object.keys(SOURCE_FILTER_MEMBERS) as SourceFilter[]
@@ -50,8 +50,6 @@ export const DEVICES_BYS: readonly DevicesTarget['by'][] =
   Object.keys(DEVICES_BY_MEMBERS) as Array<DevicesTarget['by']>
 export const TOPOLOGY_STATUSES: readonly TopologyState['status'][] =
   Object.keys(TOPOLOGY_STATUS_MEMBERS) as Array<TopologyState['status']>
-export const NAMING_MODES: readonly NamingRule['mode'][] =
-  Object.keys(NAMING_MODE_MEMBERS) as Array<NamingRule['mode']>
 
 // An array and null are objects to typeof, so neither counts as a record here.
 function isRecord(v: unknown): v is Record<string, unknown> {
@@ -191,25 +189,6 @@ function normalizeTopology(saved: unknown, initial: TopologyState): TopologyStat
     : initial
 }
 
-// How sites are named. The editor saves only a rule that is ready, but a rule is judged here on its
-// type alone, like the tagging rules: parts out of order or a blank pattern is kept, because the
-// editor shows what is wrong with it (until then, no site gets a name from the rule).
-function normalizeNaming(saved: unknown, initial: NamingRule): NamingRule {
-  if (!isRecord(saved)) return initial
-  const { mode } = saved
-  if (!isOneOf(NAMING_MODES, mode)) return initial
-  switch (mode) {
-    case 'regex':
-      return typeof saved.pattern === 'string' ? { mode, pattern: saved.pattern } : initial
-    case 'parts': {
-      const { from, to, separator } = saved
-      return isWholeNumber(from, 1) && isWholeNumber(to, 1) && typeof separator === 'string'
-        ? { mode, from, to, separator }
-        : initial
-    }
-  }
-}
-
 // The customer's own site names, by site id. An entry that is not text, or is blank, is left out:
 // the pages read any name that is not empty as the customer's own, so a blank one would give a site
 // no name at all. The blank rename is how the page takes a rename away, so it is never saved.
@@ -232,7 +211,6 @@ export function normalizeNm(
     rules,
     nextRuleSeq: normalizeSeq(saved.nextRuleSeq, initial.nextRuleSeq, rules),
     topology: normalizeTopology(saved.topology, initial.topology),
-    naming: normalizeNaming(saved.naming, initial.naming),
     renames: normalizeRenames(saved.renames, initial.renames),
   }
 }

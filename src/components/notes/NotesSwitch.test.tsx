@@ -20,3 +20,15 @@ test('reads Notes: On and turns notes off', async () => {
   expect(screen.getByRole('button', { name: 'Notes: On' })).toHaveAttribute('aria-pressed', 'true')
   expect(getNotesOn()).toBe(true)
 })
+
+test('keeps its label on one line, on or off', async () => {
+  const user = userEvent.setup()
+  render(<NotesSwitch />)
+
+  // A header row that is short of room must not break "Notes: On" in two. jsdom does no layout, so
+  // this reads the style that stops it.
+  expect(screen.getByRole('button', { name: 'Notes: On' })).toHaveStyle({ whiteSpace: 'nowrap' })
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveStyle({ whiteSpace: 'nowrap' })
+})

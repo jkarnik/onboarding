@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { createContext, useContext, useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Button } from '../../../components/ui/Button'
 
@@ -19,6 +19,11 @@ const ONWARD: CSSProperties = {
 // in step 2.
 const MESSAGE: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 
+// What the Back button says. The page chooses it and the steps don't know of it: once monitoring has
+// started, Back returns to the setup summary and not to the step before, and a button that goes somewhere
+// other than back one step says where. A footer with no page around it says plain "Back".
+export const BackLabelContext = createContext('Back')
+
 interface Props {
   onBack: () => void
   // Without it there is no Continue: the step has nothing after it and no main action.
@@ -34,8 +39,8 @@ interface Props {
   extra?: ReactNode
   // Whether Continue can hold the focus while it is off. It is then aria-disabled and not disabled, which
   // would take the focus away, and a press does nothing. A step needs this when it hands the focus to
-  // Continue, as step 2 does once monitoring has started: Discard changes takes itself off the page, and
-  // the focus with it, at a moment when Continue may be off.
+  // Continue, as step 2 does once the first discovery is done: Discard changes takes itself off the page,
+  // and the focus with it, at a moment when Continue may be off.
   holdFocus?: boolean
 }
 
@@ -44,22 +49,25 @@ interface Props {
 // not met it is off with the reason beside it, because a button that is off and says nothing leaves
 // the customer guessing. The button points to those words, so a screen reader reads them with it.
 // The words are plain text and not a status region: Install and Discover have a status region of
-// their own, and rely on it being the only one on the page.
+// their own, and rely on it being the only one on the page. Continue carries a `data-continue` mark,
+// so a step that hands it the focus finds it by what it is and not by where it stands.
 export function StepFooter({
   onBack, onContinue, continueLabel = 'Continue', reason, note, extra, holdFocus = false,
 }: Props) {
   const messageId = useId()
+  const backLabel = useContext(BackLabelContext)
   const message = reason || note
   const off = Boolean(reason)
 
   return (
     <div style={FOOTER}>
-      <Button variant="ghost" onClick={onBack}>Back</Button>
+      <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
       {(onContinue || extra) && (
         <div style={ONWARD}>
           {onContinue && (
             <>
               <Button
+                data-continue=""
                 disabled={off && !holdFocus}
                 aria-disabled={off && holdFocus ? true : undefined}
                 aria-describedby={message ? messageId : undefined}

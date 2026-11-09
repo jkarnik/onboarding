@@ -1,4 +1,6 @@
 import { expect, test } from 'vitest'
+import type { Note } from '../../components/notes/types'
+import { SD_WAN } from './logic/siteNaming'
 import { NM_NOTES } from './notes'
 
 const entries = Object.entries(NM_NOTES)
@@ -49,4 +51,14 @@ test('no note names Kentik', () => {
     .flatMap(([, note]) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])])
     .join('\n')
   expect(everything).not.toMatch(/kentik/i)
+})
+
+// A note is text people read on screen, in a narrow card, so a plain hyphen could leave "SD-" ending one
+// line and "WAN" starting the next (the same test as in logic/siteNaming.test.ts).
+test('"SD‑WAN" never breaks', () => {
+  const textOf = (note: Note) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])].join('\n')
+  // The key goes into the check, so a failure names the note.
+  for (const [key, note] of entries) expect(textOf(note), key).not.toContain('SD-WAN')
+  // The Site names note does say it, so the check above has something to find.
+  expect(textOf(NM_NOTES.siteNames)).toContain(SD_WAN)
 })

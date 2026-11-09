@@ -34,6 +34,26 @@ test('a selected button is outlined in blue and bold, not filled', () => {
   })
 })
 
+test('a small button has less room around smaller words, and the look of its variant', () => {
+  render(
+    <>
+      <Button variant="ghost">Normal</Button>
+      <Button variant="ghost" size="small">Small</Button>
+      <Button variant="danger" size="small" disabled>Small and off</Button>
+    </>,
+  )
+
+  // The size is only the room around the words and their size: the colours, border and corners are
+  // the variant's, as in the normal size, which keeps its room and sets no size for the words.
+  expect(button('Normal')).toHaveStyle({ padding: '8px 14px' })
+  expect(button('Normal').style.fontSize).toBe('')
+  expect(button('Small')).toHaveStyle({ padding: '2px 8px', fontSize: '12px' })
+  for (const property of ['background', 'color', 'border', 'borderRadius'] as const) {
+    expect(button('Small').style[property], property).toBe(button('Normal').style[property])
+  }
+  expect(button('Small and off')).toHaveStyle({ background: 'var(--red)', opacity: '0.5' })
+})
+
 // A record, so a look added to Button and left out here does not compile and slip past the test.
 const LOOKS: Record<ButtonVariant, true> = { primary: true, ghost: true, danger: true, selected: true }
 const VARIANTS = Object.keys(LOOKS) as ButtonVariant[]

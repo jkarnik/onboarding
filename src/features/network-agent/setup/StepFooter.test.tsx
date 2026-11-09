@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { StepFooter } from './StepFooter'
+import { BackLabelContext, StepFooter } from './StepFooter'
 
 beforeEach(() => localStorage.clear())
 
@@ -171,4 +171,21 @@ test('a step can keep an off Continue able to hold the focus, and a press then d
   expect(next()).toHaveStyle({ opacity: '1' })
   await user.click(next())
   expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+// The page names the Back button, because where it goes is the page's to say: once monitoring has started it
+// returns to the setup summary. A footer with no page around it says plain "Back" (every test above).
+test('Back is named by the page around the footer, and does what it is given', async () => {
+  const user = userEvent.setup()
+  const onBack = vi.fn()
+  render(
+    <BackLabelContext.Provider value="Back to setup summary">
+      <StepFooter onBack={onBack} onContinue={() => {}} />
+    </BackLabelContext.Provider>,
+  )
+
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Back to setup summary' }))
+
+  expect(onBack).toHaveBeenCalledTimes(1)
 })

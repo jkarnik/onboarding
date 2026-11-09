@@ -1,6 +1,7 @@
-import type { ComponentType } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { buttonLinkStyle } from '../../../components/ui/Button'
+import type { ComponentType, CSSProperties } from 'react'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { ProgressSteps } from '../../../components/ui/ProgressSteps'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
@@ -10,6 +11,7 @@ import {
 import type { SetupStepKey } from '../types'
 import { StepDiscover } from './StepDiscover'
 import { StepExclude } from './StepExclude'
+import { BackLabelContext } from './StepFooter'
 import { StepGoLive } from './StepGoLive'
 import { StepInstall } from './StepInstall'
 import { StepMonitor } from './StepMonitor'
@@ -33,11 +35,20 @@ const STEP_VIEWS: Record<SetupStepKey, ComponentType<StepProps>> = {
   'go-live': StepGoLive,
 }
 
-// The page at /network-agent/setup/:step: the progress indicator, then the view for that step.
+// The title row: the heading, and the Notes switch at its right. Like the Overview's heading row it
+// wraps, so on a narrow window the switch goes under the heading and not off the page.
+const TITLE_ROW: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  margin: '0 0 4px',
+}
+
+// The page at /network-agent/setup/:step: the title row with the Notes switch, the progress indicator,
+// then the view for that step. The view is inside the notes layout, which puts the step's notes in a
+// rail beside it; the title and the indicator are above the layout and keep the whole width.
 // A saved step is repaired when it loads and every updater writes a real step, so the redirects
 // below always lead to a real step and can't loop. Once monitoring has started, the setup summary
-// links into these steps and no step leads back to it, so every step has a ghost "Back to setup
-// summary" link above its content, in the look of the other ghost links (BackToSetupLink).
+// links into these steps, so the Back in every step's footer returns to it, and says so, in place of
+// opening the step before.
 export function SetupPage() {
   const { step } = useParams()
   const navigate = useNavigate()
@@ -61,9 +72,16 @@ export function SetupPage() {
     if (i !== index && isStepReachable(saved, target)) navigate(setupPath(target))
   }
 
-  // Back opens the step before, and from the first step the Overview. It saves nothing, so the saved
-  // step stays where the customer got to and every step they have reached stays open.
+  // Back opens the step before, and from the first step the Overview. Once monitoring has started, every
+  // step was opened from the setup summary, so Back returns there whichever the step is, and the footer
+  // names it so (BackLabelContext, below). It saves nothing, so the saved step stays where the customer got
+  // to and every step they have reached stays open.
+  const live = saved.golive.started
   const onBack = () => {
+    if (live) {
+      navigate(SETUP_SUMMARY_PATH)
+      return
+    }
     const before = previousStep(step)
     navigate(before ? setupPath(before) : OVERVIEW_PATH)
   }
@@ -78,7 +96,10 @@ export function SetupPage() {
 
   return (
     <div>
-      <h1 style={{ margin: '0 0 4px' }}>Deploy the Network Agent</h1>
+      <div style={TITLE_ROW}>
+        <h1 style={{ margin: 0 }}>Deploy the Network Agent</h1>
+        <NotesSwitch />
+      </div>
       <p style={{ margin: '0 0 16px', color: 'var(--muted)' }}>
         {`Step ${index + 1} of ${SETUP_STEPS.length} · ${SETUP_STEPS[index].target}`}
       </p>
@@ -92,12 +113,11 @@ export function SetupPage() {
         Setup saves as you go. You can leave and come back to this step.
       </p>
       <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
-        {saved.golive.started && (
-          <div style={{ margin: '0 0 16px' }}>
-            <Link to={SETUP_SUMMARY_PATH} style={buttonLinkStyle('ghost')}>Back to setup summary</Link>
-          </div>
-        )}
-        <View onBack={onBack} onContinue={onContinue} />
+        <BackLabelContext.Provider value={live ? 'Back to setup summary' : 'Back'}>
+          <NotesLayout>
+            <View onBack={onBack} onContinue={onContinue} />
+          </NotesLayout>
+        </BackLabelContext.Provider>
       </div>
     </div>
   )
