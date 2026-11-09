@@ -18,8 +18,9 @@ const NOTE: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
 // under way, the BackToSetupLink under the h1 leads back to the step setup is saved on, as the page
 // has no other way back to it. The tab is in ReviewTabs, so it shares its rules: the open tab is in
 // the address (`?tab=`) and a visit with none opens Flow. Flow is there only while flow is turned on,
-// which is step 2's answer to "Collect flow?" (the saved one once live, listenersInForce): with flow
-// off there is nothing to keep or drop, and a line says so in place of the tab.
+// which is the flow answer in force (listenersInForce): the saved one once the first discovery is
+// done, live or not. With flow off there is nothing to keep or drop, and a line says so in place of
+// the tab.
 export function DevicesPage() {
   const state = useNetworkAgent()
   if (state.discovery.status !== 'done') {

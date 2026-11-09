@@ -23,7 +23,6 @@ import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { ScheduledAlert } from './overview/ScheduledAlert'
 import { UpgradeBanner } from './overview/UpgradeBanner'
-import { UnrecognizedList } from './review/UnrecognizedList'
 import type { NetworkAgentState } from './types'
 
 beforeEach(() => localStorage.clear())
@@ -204,19 +203,16 @@ function afterTicks(ticks: number): NetworkAgentState {
   return state
 }
 
-// The words of a card's third line, which say how far the model's pull request has got.
-const thirdLine = (name: string) =>
-  within(screen.getByRole('region', { name })).getAllByRole('listitem')[2].children[1].textContent
-
-const OPENED = (pr: number) => `Monitoring now with the draft · PR #${pr} opened to the New Relic profile repo`
-const MERGED = (pr: number) => `PR #${pr} merged · now a standard profile`
+// Which of the three drafts have merged, in the order of the catalog, as the saved demo has it. (The
+// screen that showed each model's pull request went with step 5's list of models; what a merge does to
+// a draft's row in the table of profiles is the table's tests' to show.)
+const merged = () => [RUCKUS, LTE, PDU].map((id) => getState().drafts[id].merged)
 
 test('the merge control is disabled until a draft is monitoring, then merges them in turn', async () => {
   const user = userEvent.setup()
   render(
     <MemoryRouter>
       <NetworkAgentDemoControls />
-      <UnrecognizedList />
     </MemoryRouter>,
   )
   // An empty demo has no draft to merge.
@@ -229,22 +225,19 @@ test('the merge control is disabled until a draft is monitoring, then merges the
   // The last tick opens all three pull requests, and then there is something to merge.
   act(() => updateState(advance))
   expect(mergeButton()).toBeEnabled()
-  expect(thirdLine('RUCKUS ICX 8200-48PF')).toBe(OPENED(482))
+  expect(merged()).toEqual([false, false, false])
 
   // The first click merges the Ruckus draft, the first in the catalog, and no other.
   await user.click(mergeButton())
-  expect(thirdLine('RUCKUS ICX 8200-48PF')).toBe(MERGED(482))
-  expect(thirdLine('Northlink LTE-200')).toBe(OPENED(483))
-  expect(thirdLine('Voltrix PDU-24')).toBe(OPENED(484))
+  expect(merged()).toEqual([true, false, false])
 
   // Each click after it merges the next, and with all three merged there is nothing left to merge.
   await user.click(mergeButton())
-  expect(thirdLine('Northlink LTE-200')).toBe(MERGED(483))
+  expect(merged()).toEqual([true, true, false])
   expect(mergeButton()).toBeEnabled()
   await user.click(mergeButton())
-  expect(thirdLine('Voltrix PDU-24')).toBe(MERGED(484))
+  expect(merged()).toEqual([true, true, true])
   expect(mergeButton()).toBeDisabled()
-  expect(getState().drafts[RUCKUS].merged).toBe(true)
 })
 
 // The merge button follows its reducer the way the others do: off exactly when merging would change

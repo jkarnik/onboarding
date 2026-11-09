@@ -10,9 +10,10 @@ import {
 } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
+import { parseVolume } from './monitor'
 import { sameValue } from './profileEditor'
 import { MACHINE_SIZE } from './sizing'
-import { countOf, parseTargets } from './targets'
+import { countOf, formatCount, parseTargets } from './targets'
 import { UPGRADE_VERSION } from './upgrade'
 
 // The saved setup's version history (step 8). The setup is saved in the customer's New Relic account,
@@ -545,13 +546,35 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
   return !sameIds || (x !== undefined && y !== undefined && x !== y)
 }
 
+// A volume expected of a listener that is on in both snapshots, and another number in the second, is
+// "Expected flow: 12,000 → 15,000 records a second", and its undo is the same the other way round. It
+// is compared as the number step 2 reads, so "12000" is "12,000". A number in the box of a listener
+// that is off on either side sizes nothing (the listener's own item says it started or stopped), and a
+// snapshot made before the volumes were kept can't tell, so neither is a difference. `kind` tells the
+// listener, and `unit` is what its volume counts.
+function volumeEdit(
+  kind: 'flow' | 'syslog',
+  unit: string,
+  before: DiscoverySnapshot,
+  after: DiscoverySnapshot,
+): Item[] {
+  const rate = kind === 'flow' ? 'flowRate' : 'syslogRate'
+  const [was, now] = [before[rate], after[rate]]
+  const from = was === undefined ? null : parseVolume(was)
+  const to = now === undefined ? null : parseVolume(now)
+  if (!before[kind] || !after[kind] || from === null || to === null || from === to) return []
+  const line = (a: number, b: number) =>
+    `Expected ${kind}: ${formatCount(a)} → ${formatCount(b)} ${unit} a second`
+  return [{ key: `${kind}-volume`, what: line(from, to), undo: line(to, from) }]
+}
+
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
-// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the
-// credentials, and the never-scan list. The credentials are one item, "Changed the SNMP credentials",
-// whatever changed in them. A change that is undone leaves no difference, and the item's undo records
-// that. The credentials' undo says the same words, because changing them back is a change like any
-// other. It is the difference the history keeps (liveEdits) and the one that step 2's button names
-// before it saves (liveSaveLine), so the two use the same words.
+// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the expected
+// flow and syslog volumes, the credentials, and the never-scan list. The credentials are one item,
+// "Changed the SNMP credentials", whatever changed in them. A change that is undone leaves no
+// difference, and the item's undo records that. The credentials' undo says the same words, because
+// changing them back is a change like any other. It is the difference the history keeps (liveEdits)
+// and the one that step 2's button names before it saves (liveSaveLine), so the two use the same words.
 function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
   const credentials = credentialsDiffer(before, after)
     ? [{ key: 'credentials', what: CREDENTIALS_CHANGED, undo: CREDENTIALS_CHANGED }]
@@ -561,6 +584,8 @@ function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Ite
     ...listenerEdit('flow', 'flow', before.flow, after.flow),
     ...listenerEdit('flow-extra', EXTRA_FLOW, before.extraFlowListener, after.extraFlowListener),
     ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
+    ...volumeEdit('flow', 'records', before, after),
+    ...volumeEdit('syslog', 'messages', before, after),
     ...credentials,
     ...listEdits(before.neverScanText, after.neverScanText, 'never', NEVER_SCAN),
   ]
@@ -590,13 +615,15 @@ const NAMED_CHANGES = 3
 // null when it would do nothing. It says the change applies at once, and then what changes, joined with
 // "; ": the difference between step 2 and what is saved (snapshotEdits), in the words of the versions
 // that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
-// ones the button reads "Discover it now" for, is "Scans <range>"; one that brings none, such as an
-// address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
+// ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
+// an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
 // order are no change to step 2, so nothing is saved for them), so the line always names at least one.
+// Before go live the button applies an edit too, once the first discovery is done, but nothing is
+// monitored or listening yet for these words to be about, so there is no line.
 export function liveSaveLine(s: NetworkAgentState): string | null {
   const saved = s.discovery.snapshot
-  if (saved === null || liveMonitorAction(s) === 'none') return null
+  if (!s.golive.started || saved === null || liveMonitorAction(s) === 'none') return null
   const draft = snapshotOfStep2(s)
   const scanned = scannedBySave(saved, draft)
   const changes = snapshotEdits(saved, draft).map(({ key, what }) => {

@@ -120,7 +120,7 @@ test('opens Flow when the address names the Devices tab, which is gone', () => {
 
 test('says there is no flow to keep when the address names Flow and flow is off', () => {
   discovered()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices?tab=flow')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
@@ -168,7 +168,7 @@ test('has no link back to setup once setup is over', () => {
 
 test('says so, in place of Flow, when flow is off', () => {
   discovered()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices')
 
   // No tab and no Flow panel are in the page, hidden or not, and nothing of Flow is on the screen.
@@ -188,24 +188,6 @@ test('once live, Flow follows the flow that is saved, not an unsaved edit of ste
   act(() => updateState(applyLiveMonitor))
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   expect(screen.getByText(FLOW_OFF_MESSAGE)).toBeInTheDocument()
-})
-
-test('a choice made here shows in Review and customize', async () => {
-  const user = userEvent.setup()
-  atReview()
-  const page = renderAt('/network-agent/devices')
-
-  // Drop the flow of one router: untick Keep flow on its card.
-  const keep = () => within(card(ROUTER)).getByRole('checkbox', { name: 'Keep flow' })
-  expect(keep()).toBeChecked()
-  await user.click(keep())
-  expect(keep()).not.toBeChecked()
-  page.unmount()
-
-  // Review and customize reads the same saved demo: the router's flow is dropped there too.
-  renderAt('/network-agent/setup/review?tab=flow')
-  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
-  expect(keep()).not.toBeChecked()
 })
 
 test("shows the Flow tab's devices", () => {
@@ -228,7 +210,7 @@ test('the tab goes when flow is turned off with Flow open', () => {
   renderAt('/network-agent/devices')
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
 
-  act(() => updateState((s) => setFlow(s, false)))
+  act(() => updateState((s) => applyLiveMonitor(setFlow(s, false))))
 
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()

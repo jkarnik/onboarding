@@ -50,23 +50,25 @@ export interface MonitorState {
   syslogRate: string
 }
 
-// The three answers of step 2 about the listeners. Once live, the rest of the app reads the ones in
-// force (listenersInForce, logic/discovery.ts) and not step 2's own, which may hold an edit that is
-// not saved yet.
+// The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the
+// rest of the app reads the ones in force (listenersInForce, logic/discovery.ts) and not step 2's own,
+// which may hold an edit that is not saved yet.
 export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
 
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
-// yes/no answers, because they decide which senders the discovery screen counts.
+// yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
+// logic/discovery.ts).
 //
-// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited after
-// go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
-// changes when any complete credential is edited in place (its community string, say) or the list is
-// reordered, so the secrets are not kept twice. `extraFlowListener` is whether the extra flow listener
-// was on, which it can only be with flow. `flowRate` and `syslogRate` are the expected volumes as typed,
-// which the plan is sized by once live (expectedVolumes, logic/discovery.ts). A save made before they
-// were kept has none of them, and a snapshot without one compares as unchanged in that respect.
+// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited once
+// the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
+// is a short text that changes when any complete credential is edited in place (its community string,
+// say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
+// extra flow listener was on, which it can only be with flow. `flowRate` and `syslogRate` are the
+// expected volumes as typed, which the plan is sized by once the first discovery is done
+// (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
+// snapshot without one compares as unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -79,10 +81,10 @@ export interface DiscoverySnapshot {
   syslogRate?: string
 }
 
-// The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
-// to scan, each one range or address as step 2 reads it. `ticks` counts the ticks of the scan, from 0 up
-// to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices inside the ranges are found
-// when it gets there, and the result is kept until the next change is saved.
+// The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
+// `ranges` are the lines to scan, each one range or address as step 2 reads it. `ticks` counts the
+// ticks of the scan, from 0 up to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices
+// inside the ranges are found when it gets there, and the result is kept until the next change is saved.
 export interface ExtraScan {
   ranges: string[]
   ticks: number
@@ -93,10 +95,10 @@ export interface ExtraScan {
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
 //
-// Once monitoring has started the first discovery is not run again when step 2 is saved: it stays
-// `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what was added
-// (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been made, and
-// always null while the discovery is not done.
+// Once the first discovery is done, live or not, that discovery is not run again when step 2 is saved:
+// it stays `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what
+// was added (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been
+// made, and always null while the discovery is not done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number

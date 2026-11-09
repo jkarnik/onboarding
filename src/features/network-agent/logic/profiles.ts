@@ -5,7 +5,7 @@ import { foundDevices, standardNameOf } from './discovery'
 import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { overrideOf } from './polling'
+import { intervalWords, overrideOf } from './polling'
 import { LOCAL_SUFFIX, draftTurnedStandard, editorTargetFor, resetToStandard } from './profileEditor'
 import { countOf } from './targets'
 
@@ -70,9 +70,9 @@ const CHANGED = `${DRAFTED} · changed by you`
 // id, so the greyed row needs another, and no profile's id has a colon.
 const greyedIdOf = (profileId: string): string => `${profileId}:standard`
 
-// An interval as a Ping or SNMP cell says it: in seconds up to 30 and in minutes from 60.
+// An interval as a Ping or SNMP cell says it: "Every 30 s", "Every 2 min".
 function everyText(seconds: number): string {
-  return seconds < 60 ? `Every ${seconds} s` : `Every ${seconds / 60} min`
+  return `Every ${intervalWords(seconds)}`
 }
 
 // The Ping and SNMP cells of a profile's row. They read the profile's overrides and not what it ends
