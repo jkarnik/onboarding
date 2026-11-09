@@ -142,7 +142,7 @@ test.each([
 })
 
 // The empty state has the same h1, so the h1 alone would not tell the Devices page from it. The
-// tabs are only on the page, which makes this the proof that the route's element is DevicesPage.
+// tab is only on the page, which makes this the proof that the route's element is DevicesPage.
 test('/network-agent/devices shows the Devices page once discovery is done', () => {
   updateState(startSetup)
   updateState(connectAgentNow)
@@ -153,7 +153,7 @@ test('/network-agent/devices shows the Devices page once discovery is done', () 
 
   expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
   expect(screen.getByRole('tablist', { name: 'Devices' })).toBeInTheDocument()
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Devices', 'Flow'])
+  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Flow'])
   expect(screen.queryByText('Devices appear here after discovery.')).not.toBeInTheDocument()
 })
 
@@ -227,13 +227,14 @@ test('/network-agent/profiles/:profileId/edit shows the profile editor in a fram
 })
 
 // The journey of an edit through the real routes, which the page tests walk a hop at a time against
-// stand-ins: the summary's Edit, step 2 in the setup frame while live, a range added, Discover it now,
-// and the summary again with the scan, which ends on the ticks. A real setup ends on step 6, and the
-// setup page admits only the steps up to the one the setup is on, so the demo is on its last step.
+// stand-ins: the summary's Edit, step 2 in the setup frame while live, a range added, Discover the new
+// ranges, and the summary again with the scan, which ends on the ticks. A real setup ends on step 6,
+// and the setup page admits only the steps up to the one the setup is on, so the demo is on its last
+// step.
 const live = () => ({ ...running(), currentStep: 'go-live' as const })
 const summarySection = (title: string) => within(screen.getByRole('region', { name: title }))
 
-test('the journey of an edit: the summary, Edit, a range added, Discover it now, the scan, its result', async () => {
+test('the journey of an edit: the summary, Edit, a range added, Discover the new ranges, the scan, its result', async () => {
   const user = userEvent.setup()
   updateState(live)
   renderAt('/network-agent/setup-summary')
@@ -249,7 +250,7 @@ test('the journey of an edit: the summary, Edit, a range added, Discover it now,
   await user.clear(ranges)
   await user.click(ranges)
   await user.paste(`${running().monitor.targetsText}\n10.20.0.0/16`)
-  await user.click(screen.getByRole('button', { name: 'Discover it now' }))
+  await user.click(screen.getByRole('button', { name: 'Discover the new ranges' }))
 
   // The summary opens on the saved change: the added range is among the ranges and its scan is running.
   // Step 2's button passes { focus: 'monitor' } with the router, so the focus is on the heading of the

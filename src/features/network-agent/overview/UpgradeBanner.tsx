@@ -60,7 +60,7 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // the table while another machine is upgrading finds the banner saying the same before and after. The
 // offer, which makes more machines able to be upgraded, and a page that opens in the middle of a roll
 // leave the focus alone, and so does a machine that stops responding: it is no press, so it stays in
-// that count, though it does not keep the banner up. As in StepGoLive's actions, a layout effect moves
+// that count, though it does not keep the banner up. As in StepGoLive's `Started`, a layout effect moves
 // the focus as soon as the button is gone, before the browser can drop it, and a ref holds the count
 // from before. The focus moves only when it has been dropped, that is when it is on the page's body: a
 // button that left the page took it there. A focus anywhere else is left alone. A replacement that joins

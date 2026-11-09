@@ -1,10 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { setReviewDeferred } from '../logic/devices'
 import { failMachine } from '../logic/failover'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
@@ -13,27 +12,19 @@ import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running, savedAs, settle, withoutRules } from '../logic/testStates'
-import type { NetworkAgentState } from '../types'
 import { UPGRADE_TICKS, offerUpgrade, upgradeMachine } from '../logic/upgrade'
 import { FleetOverview } from './FleetOverview'
 
 beforeEach(() => localStorage.clear())
 
-// Stands in for the setup page, which has its own tests: here it only shows which step opened.
-function StepStub() {
-  const { step } = useParams()
-  return <div>{`setup step: ${step}`}</div>
-}
-
-// The overview at its address, with the routes of the pages its links lead to beside it: the setup
-// page, the review of the new devices, the Profiles page and the setup summary. Each has tests of its
-// own, so here each only shows that its link opened it.
+// The overview at its address, with the routes of the pages its links lead to beside it: the review of
+// the new devices, the Profiles page and the setup summary. Each has tests of its own, so here each
+// only shows that its link opened it.
 function renderOverview() {
   return render(
     <MemoryRouter initialEntries={['/network-agent']}>
       <Routes>
         <Route path="/network-agent" element={<FleetOverview />} />
-        <Route path="/network-agent/setup/:step" element={<StepStub />} />
         <Route path="/network-agent/new-devices" element={<div>The review page</div>} />
         <Route path="/network-agent/profiles" element={<div>The Profiles page</div>} />
         <Route path={SETUP_SUMMARY_PATH} element={<div>The summary page</div>} />
@@ -101,54 +92,6 @@ test('there is no discovery schedule to choose', () => {
   expect(screen.getByText('Scheduled discovery checks your ranges for new devices.')).toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Discovery schedule' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Every hour' })).not.toBeInTheDocument()
-})
-
-const REMINDER =
-  'You left Review and customize for later. Your devices are monitored with the defaults until you review them.'
-
-// Step 4 left for later by a customer who has changed nothing that steps 4 and 5 save, which is what
-// the reminder is for: the sample's three exclusion rules are taken away first, as a rule is one of those.
-const leftForLater = (s: NetworkAgentState): NetworkAgentState => setReviewDeferred(withoutRules(s), true)
-
-test('a customer who left step 4 for later is reminded, with a link to it', async () => {
-  const user = userEvent.setup()
-  updateState(() => leftForLater(threeMachines()))
-  renderOverview()
-
-  expect(screen.getByText(REMINDER)).toBeInTheDocument()
-  const link = screen.getByRole('link', { name: 'Review and customize' })
-  expect(link).toHaveAttribute('href', '/network-agent/setup/review')
-
-  await user.click(link)
-
-  expect(screen.getByText('setup step: review')).toBeInTheDocument()
-})
-
-test('there is no reminder when step 4 was not left for later', () => {
-  updateState(threeMachines)
-  renderOverview()
-
-  expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Review and customize' })).not.toBeInTheDocument()
-})
-
-test('the reminder comes and goes with the choice', () => {
-  updateState(() => withoutRules(threeMachines()))
-  renderOverview()
-
-  act(() => updateState((s) => setReviewDeferred(s, true)))
-  expect(screen.getByText(REMINDER)).toBeInTheDocument()
-
-  act(() => updateState((s) => setReviewDeferred(s, false)))
-  expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
-})
-
-test('there is no reminder before monitoring has started, whatever was chosen', () => {
-  const notStarted = { ...threeMachines(), golive: { started: false, collectors: {}, baseline: null } }
-  updateState(() => setReviewDeferred(notStarted, true))
-  renderOverview()
-
-  expect(screen.queryByText(REMINDER)).not.toBeInTheDocument()
 })
 
 const machinesTable = () => screen.getByRole('table', { name: 'Machines' })
@@ -270,15 +213,6 @@ test('when the roll ends with the focus on another control, it stays there', asy
   expect(other).toHaveFocus()
 })
 
-test('the upgrade banner comes before the reminder', () => {
-  updateState(() => leftForLater(offerUpgrade(running())))
-  renderOverview()
-
-  const banner = screen.getByText(UPGRADE_BANNER)
-  const reminder = screen.getByText(REMINDER)
-  expect(banner.compareDocumentPosition(reminder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-})
-
 const collectorsTable = () => screen.getByRole('table', { name: 'Collectors' })
 
 test('the collectors are a section of their own, with the table under its heading', () => {
@@ -320,15 +254,14 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
 
 // With no failover machine, a machine that upgrades pauses its work, which is a problem. The banner
 // is in its rolling words while the machine upgrades.
-test('a problem is an alert: above the upgrade banner, the reminder and the tables', () => {
-  updateState(() => upgradeMachine(leftForLater(offerUpgrade(running())), 'nyc-netagent-02'))
+test('a problem is an alert: above the upgrade banner and the tables', () => {
+  updateState(() => upgradeMachine(offerUpgrade(running()), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
   const chip = screen.getByText(problem.label)
   expect(within(chip.parentElement as HTMLElement).getByText(problem.text)).toBeInTheDocument()
   expect(follows(chip, screen.getByText(UPGRADE_ROLLING))).toBe(true)
-  expect(follows(chip, screen.getByText(REMINDER))).toBe(true)
   expect(follows(chip, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
@@ -343,9 +276,8 @@ test('with one machine, the collectors table says that collectors wait and no al
 })
 
 // The presenter's three machines with every kind of alert at once: the second machine at 94% planned
-// load, the new version on offer, the 14 devices of a scheduled discovery waiting and step 4 left for
-// later.
-const everyAlert = () => leftForLater(triggerScheduledDiscovery(offerUpgrade(running())))
+// load, the new version on offer and the 14 devices of a scheduled discovery waiting.
+const everyAlert = () => triggerScheduledDiscovery(offerUpgrade(running()))
 
 const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 
@@ -365,14 +297,13 @@ test('a machine at its limit is an alert: below the problem, above the upgrade b
   expect(follows(effect, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
-test('the scheduled-discovery alert comes after the upgrade banner and before the reminder', () => {
+test('the scheduled-discovery alert comes after the upgrade banner and before the tables', () => {
   updateState(everyAlert)
   renderOverview()
 
   expect(scheduledAlert(getState())).toBe(SCHEDULED_14)
   const alert = screen.getByText(SCHEDULED_14)
   expect(follows(screen.getByText(UPGRADE_BANNER), alert)).toBe(true)
-  expect(follows(alert, screen.getByText(REMINDER))).toBe(true)
   expect(follows(alert, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
@@ -489,10 +420,10 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
   expect(screen.getByText(RESTORED)).toHaveFocus()
 })
 
-// The fleet of a customer who took the sample's exclusion rules away before monitoring started, which
-// the reminder needs: all 10,214 devices found are monitored, in 14 collectors. It takes five machines
-// for the second one's collectors to find room on the others when it fails, and the banner reads as it
-// does for the sample's four.
+// The fleet of a customer who took the sample's exclusion rules away before monitoring started: all
+// 10,214 devices found are monitored, in 14 collectors. It takes five machines for the second one's
+// collectors to find room on the others when it fails, and the banner reads as it does for the
+// sample's four.
 const rulelessFleet = (machines: number) =>
   settle(joined(savedAs(withoutRules(liveOver()), {}), machines))
 
@@ -500,8 +431,7 @@ const rulelessFleet = (machines: number) =>
 // pauses, which is the problem on the page; the banner is in its rolling words.
 test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
   updateState(() => advance(failMachine(
-    upgradeMachine(setReviewDeferred(offerUpgrade(rulelessFleet(5)), true), 'nyc-netagent-03'),
-    'nyc-netagent-02',
+    upgradeMachine(offerUpgrade(rulelessFleet(5)), 'nyc-netagent-03'), 'nyc-netagent-02',
   )))
   renderOverview()
 
@@ -514,7 +444,6 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
   expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
   expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
   expect(follows(banner, screen.getByText(UPGRADE_ROLLING))).toBe(true)
-  expect(follows(banner, screen.getByText(REMINDER))).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 

@@ -1,16 +1,16 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
-import { devicesInRange, setMonitorMode, setPolling } from './devices'
-import { applyLiveMonitor, foundDevices } from './discovery'
+import { applyLiveMonitor } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
 import { setSyslog, setSyslogRate } from './monitor'
 import { collectorPlan } from './plan'
+import { setDefault, setOverride } from './polling'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf } from './roles'
 import { roleNeeds } from './sizing'
-import { discovered, idsOf, nameOf, settle, startedFleet } from './testStates'
+import { DATA_CENTER_ONLY, discovered, nameOf, settle, startedFleet } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
 // presenter's sample with its whole plan joined and started: 23 machines, with 9,870 devices over
@@ -35,6 +35,11 @@ const startedWith = (count: number): NetworkAgentState => {
   for (let n = 1; n < count; n++) joined = joinMachine(joined)
   return settle(startRoles(joined))
 }
+
+// The demo with the data center polled every 30 s. An interval is set for a profile and not for a
+// range, so it is set for the profiles only the data center uses: 1,310 of its 1,420 devices.
+const dataCenterEvery30 = (s: NetworkAgentState): NetworkAgentState =>
+  DATA_CENTER_ONLY.reduce((now, id) => setOverride(now, id, 'snmp', 30), s)
 
 test('the sample has no capacity alert', () => {
   expect(roleCapacityAlerts(startedFleet())).toEqual([])
@@ -86,16 +91,15 @@ test('SNMP near capacity offers polling less often', () => {
 })
 
 test("SNMP's capacity follows the polling settings", () => {
-  // The data center's 1,420 devices polled every 30 s each load twice what they did, so a machine
-  // takes 900 devices and not 1,030. The plan asks for 15 SNMP machines, and the 12 are at 91%.
-  // Polling half as often would need 7.
-  const fleet = startedFleet()
-  const fast = setPolling(fleet, devicesInRange(fleet, '10.10.0.0/20') ?? [], 30)
-  expect(roleNeeds(fast).snmp).toBe(15)
+  // The data center's 1,310 devices polled every 30 s each load twice what they did, so the 9,870
+  // devices load 11,180. The plan asks for 14 SNMP machines, and the 12 are at 90% of the 12,360
+  // they take. Polling half as often would need 7.
+  const fast = dataCenterEvery30(startedFleet())
+  expect(roleNeeds(fast).snmp).toBe(14)
   expect(roleCapacityAlerts(fast)).toEqual([{
     role: 'snmp',
-    text: 'SNMP polling is at 91% of what its 12 machines take',
-    percent: 91,
+    text: 'SNMP polling is at 90% of what its 12 machines take',
+    percent: 90,
     actions: ['add-machine', 'poll-less'],
     pollLessText: 'would need 7 machines',
   }])
@@ -109,10 +113,10 @@ test('polling less often says when it would save nothing', () => {
     roleCapacityAlerts(s).find(({ role }) => role === 'snmp')
   expect(snmpAlert(first)?.pollLessText).toBe('would need 6 machines')
 
-  // A device on Ping only loads the same whatever its interval, so with every device on it the
-  // 9,870 devices need 2 SNMP machines either way. The one machine is at 96% of the 10,300 it
-  // takes, and polling every 2 min would still need 2.
-  const ping = setMonitorMode(first, idsOf(foundDevices(first)), 'ping')
+  // A device that is only pinged loads the same whatever its interval, so with SNMP off for every
+  // profile, by the default, the 9,870 devices need 2 SNMP machines either way. The one machine is
+  // at 96% of the 1,030 it takes, and polling every 2 min would still need 2.
+  const ping = setDefault(first, 'snmp', { on: false, seconds: 60 })
   expect(collectorPlan(ping).whatIf.collectors).toBe(roleNeeds(ping).snmp)
   expect(snmpAlert(ping)).toEqual({
     role: 'snmp',
@@ -210,11 +214,9 @@ test('a real failure raises no alert, taken over or waiting', () => {
 })
 
 test('every role that is full alerts, in the order roles are given out', () => {
-  const fleet = startedFleet()
-  const fast = setPolling(fleet, devicesInRange(fleet, '10.10.0.0/20') ?? [], 30)
-  const grown = applyLiveMonitor(setSyslogRate(fast, '3,500'))
+  const grown = applyLiveMonitor(setSyslogRate(dataCenterEvery30(startedFleet()), '3,500'))
   const alerts = roleCapacityAlerts(raiseFlowVolume(grown))
   expect(alerts.map(({ role, percent }) => [role, percent])).toEqual([
-    ['snmp', 91], ['flow', 94], ['syslog', 88],
+    ['snmp', 90], ['flow', 94], ['syslog', 88],
   ])
 })

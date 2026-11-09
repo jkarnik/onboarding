@@ -2,14 +2,16 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
-import { setMonitorMode } from './devices'
-import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { addExclusionRule } from './exclusions'
+import {
+  advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
+import { addExclusionRule, excludeDevices } from './exclusions'
 import { failMachine } from './failover'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { uncoveredFailures } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { setOverride } from './polling'
 import { REPLACEMENT_TOKEN, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
 import {
@@ -113,7 +115,8 @@ test('several machines are counted, and Delete says so, as the spec does', () =>
 })
 
 test('listeners off', () => {
-  const summaryOf = (s: NetworkAgentState) => agentIntegration(s)?.summary
+  // Each change to step 2 is applied, as its button applies it once discovery is done.
+  const summaryOf = (s: NetworkAgentState) => agentIntegration(applyLiveMonitor(s))?.summary
 
   expect(summaryOf(setFlow(discovered(), false))).toBe('9,870 devices · 1 machine · syslog')
   expect(summaryOf(setSyslog(discovered(), false))).toBe('9,870 devices · 1 machine · flow')
@@ -167,19 +170,24 @@ test('devices a rule excludes are found but not monitored, so they are not count
   })
 })
 
-test('devices the customer ignores are not counted, and devices on Ping only still are', () => {
+test('devices the customer excluded are found but not monitored, so they are not counted', () => {
   const found = discovered()
   const ids = foundDevices(found).slice(0, 10).map((device) => device.id)
 
-  const ignored = setMonitorMode(found, ids, 'ignored')
-  expect(agentIntegration(ignored)?.summary).toBe('9,860 devices · 1 machine · flow + syslog')
-  expect(agentIntegration(live(ignored))?.deleteMessage).toBe(
+  const excluded = excludeDevices(found, ids)
+  expect(agentIntegration(excluded)?.summary).toBe('9,860 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(excluded))?.deleteMessage).toBe(
     'This stops monitoring 9,860 devices and disconnects 1 machine. The saved setup and its history are deleted.',
   )
+})
 
-  // Ping only is still monitoring, so all 9,870 count.
-  expect(agentIntegration(setMonitorMode(found, ids, 'ping'))?.summary).toBe(
-    '9,870 devices · 1 machine · flow + syslog',
+test('devices that are only pinged are monitored, so they are counted', () => {
+  // The Poly phones, 5,030 of the 9,870 devices, with SNMP off for their profile: Ping only is still
+  // monitoring, so all 9,870 count.
+  const phones = setOverride(discovered(), 'poly-vvx', 'snmp', 'off')
+  expect(agentIntegration(phones)?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
+  expect(agentIntegration(live(phones))?.deleteMessage).toBe(
+    'This stops monitoring 9,870 devices and disconnects 1 machine. The saved setup and its history are deleted.',
   )
 })
 

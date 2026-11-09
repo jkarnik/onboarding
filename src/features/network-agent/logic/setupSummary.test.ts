@@ -2,24 +2,24 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import type { MonitorState, NetworkAgentState } from '../types'
-import { setMonitorMode } from './devices'
 import {
   EXTRA_SCAN_TICKS, advanceExtraScan, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
-import { addExclusionRule } from './exclusions'
+import { addExclusionRule, excludeDevices } from './exclusions'
 import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
 import {
   fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
-import { setProfilePolling } from './profiles'
+import { setOverride } from './polling'
+import { saveCustomizedProfile } from './profileEditor'
 import { REPLACE_WAIT_TICKS, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'
 import { advance } from './simulation'
-import { idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
+import { customizedOf, idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
 
 // The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
 // sections says, on the presenter's sample, 9,870 devices in 12 collectors on three machines. The
@@ -316,25 +316,30 @@ test('before monitoring has started, What to monitor is step 2 as it is', () => 
   ])
 })
 
-// A rule for a range where nothing is found, so it removes no device. A standard profile polled at 120 s
-// instead of 60 s is the customer's own.
+// A rule for a range where nothing is found, so it removes no device. A standard profile the customer
+// saved a copy of is customized. One polled at 120 s instead of 60 s is not: an interval is a setting of
+// its row.
 const NO_DEVICES_RULE = ['range', '10.99.0.0/24'] as const
 
 // The sample comes with three exclusion rules. The two tests of the singular start from none, which
 // leaves all 10,214 devices found monitored.
 test('the devices line, as the plan words it: one rule, one customized profile', () => {
   const ruled = addExclusionRule(withoutRules(running()), ...NO_DEVICES_RULE)
-  expect(devicesLine(setProfilePolling(ruled, 'ruckus-icx', 120))).toBe(
+  expect(devicesLine(saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(114, 4)))).toBe(
     '10,214 devices monitored · 1 exclusion rule · 1 customized profile · 0 flow interfaces dropped',
+  )
+  // An interval for a profile is no customization.
+  expect(devicesLine(setOverride(ruled, 'ruckus-icx', 'snmp', 120))).toBe(
+    '10,214 devices monitored · 1 exclusion rule · 0 customized profiles · 0 flow interfaces dropped',
   )
 })
 
 test('the devices line with one of each: the singular forms', () => {
   const base = withoutRules(running())
-  // One device left to monitor, one rule, one profile polled at its own interval, one interface dropped.
-  const alone = setMonitorMode(base, idsOf(foundDevices(base)).slice(1), 'ignored')
+  // One device left to monitor, one rule, one customized profile, one interface dropped.
+  const alone = excludeDevices(base, idsOf(foundDevices(base)).slice(1))
   const s = setInterfaceKept(
-    setProfilePolling(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', 120),
+    saveCustomizedProfile(addExclusionRule(alone, ...NO_DEVICES_RULE), 'ruckus-icx', customizedOf(114, 4)),
     flowDevices(base)[0].interfaces[0].id,
     false,
   )
@@ -347,23 +352,24 @@ test('the devices line with several of each', () => {
   const base = running()
   const [first, second] = flowDevices(base)
   const ruled = addExclusionRule(addExclusionRule(base, ...NO_DEVICES_RULE), 'hostname', 'no-such-host')
-  const once = setProfilePolling(ruled, 'ruckus-icx', 120)
-  const polled = setProfilePolling(once, 'cisco-catalyst-9300', 300)
+  const once = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(114, 4))
+  const twice = saveCustomizedProfile(once, 'cisco-catalyst-9300', customizedOf(100, 4))
   // One interface of one device, and all six of another.
-  const oneDropped = setInterfaceKept(polled, first.interfaces[0].id, false)
+  const oneDropped = setInterfaceKept(twice, first.interfaces[0].id, false)
   const s = setDeviceKept(oneDropped, second.deviceId, false)
   expect(devicesLine(s)).toBe(
     '9,870 devices monitored · 5 exclusion rules · 2 customized profiles · 7 flow interfaces dropped',
   )
 })
 
-test('the devices monitored are those on SNMP or ping only: not the ones ignored or excluded', () => {
+test('the devices monitored are those on SNMP or Ping only: not the ones excluded', () => {
   const base = running()
   const ids = idsOf(foundDevices(base))
   const monitored = (s: NetworkAgentState) => devicesLine(s).split(' · ')[0]
-  expect(monitored(setMonitorMode(base, ids.slice(0, 3), 'ignored'))).toBe('9,867 devices monitored')
-  expect(monitored(setMonitorMode(base, ids.slice(0, 3), 'ping'))).toBe('9,870 devices monitored')
-  expect(monitored(setMonitorMode(base, ids, 'ignored'))).toBe('0 devices monitored')
+  expect(monitored(excludeDevices(base, ids.slice(0, 3)))).toBe('9,867 devices monitored')
+  expect(monitored(excludeDevices(base, ids))).toBe('0 devices monitored')
+  // The Poly phones with SNMP off are only pinged, which is still monitoring, so all 9,870 count.
+  expect(monitored(setOverride(base, 'poly-vvx', 'snmp', 'off'))).toBe('9,870 devices monitored')
   // The 10.10 range holds 3,024 devices, 104 of them excluded by the sample's rules already, and a rule
   // for it takes the other 2,920 out.
   expect(monitored(addExclusionRule(base, 'range', '10.10.0.0/16'))).toBe('6,950 devices monitored')

@@ -2,11 +2,10 @@ import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type {
-  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState,
+  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
 } from '../types'
 import { startRoles } from './containers'
-import { setMonitorMode } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
@@ -15,6 +14,7 @@ import { connectAgentNow } from './install'
 import { addEveryMachine, joinMachine } from './joining'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
@@ -117,27 +117,30 @@ export function joined(live: NetworkAgentState, machines: number): NetworkAgentS
   return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
 }
 
-// The live demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and the
-// baseline monitoring started with hold the same listener answers and the same expected volumes, as
-// if step 2 had said so before monitoring started. Outside step 2 the listeners run as the snapshot
-// has them (listenersInForce) and the plan is sized by the volumes it has (expectedVolumes), so a
-// draft of step 2 alone would change nothing there.
+// The demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and, once
+// monitoring has started, the baseline it started with hold the same listener answers and the same
+// expected volumes, as if step 2 had said so before monitoring started. Outside step 2 the listeners
+// run as the snapshot has them (listenersInForce) and the plan is sized by the volumes it has
+// (expectedVolumes), so a draft of step 2 alone would change nothing there. The demo's first discovery
+// is done, and monitoring may or may not have started: the baseline is only kept once it has. It also
+// saves what step 2's button would refuse, a Yes with no volume that can be read, which only a save
+// from before volumes were asked for leaves in force.
 export function savedAs(
-  live: NetworkAgentState,
+  demo: NetworkAgentState,
   monitor: Partial<MonitorState>,
 ): NetworkAgentState {
-  const step2 = { ...live.monitor, ...monitor }
-  const { snapshot } = live.discovery
-  if (snapshot === null) throw new Error('a live demo has a snapshot')
+  const step2 = { ...demo.monitor, ...monitor }
+  const { snapshot } = demo.discovery
+  if (snapshot === null) throw new Error('a demo with a discovery done has a snapshot')
   const { flow, syslog, flowRate, syslogRate } = step2
   const kept = {
     ...snapshot, flow, syslog, flowRate, syslogRate, extraFlowListener: extraFlowListenerOn(step2),
   }
   return {
-    ...live,
+    ...demo,
     monitor: step2,
-    discovery: { ...live.discovery, snapshot: kept },
-    golive: { ...live.golive, baseline: kept },
+    discovery: { ...demo.discovery, snapshot: kept },
+    golive: demo.golive.started ? { ...demo.golive, baseline: kept } : demo.golive,
   }
 }
 
@@ -208,10 +211,28 @@ export function readyToStart(): NetworkAgentState {
 // The state with the three exclusion rules the sample's fill sets taken away, as a customer would take
 // them away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests
 // that need a customer who has made no rule, and every device found monitored, such as the ones that
-// word "1 exclusion rule" or look for the reminder that nothing in steps 4 and 5 was changed.
+// word "1 exclusion rule".
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
 }
+
+// The state with every profile polling every `seconds`: the SNMP default moved to it. A device polls at
+// the interval of its profile, which is the default unless the profile has an override of its own, so
+// in a state with no overrides this is every device polling every `seconds`. That is what the tests of
+// the plan and the screens that follow it need to make the load of the devices twice as big or half as
+// big.
+export function pollEvery(s: NetworkAgentState, seconds: SnmpSeconds): NetworkAgentState {
+  return setDefault(s, 'snmp', { on: true, seconds })
+}
+
+// The profiles that no device outside a range uses: in the data center's 10.10.0.0/20 the Juniper
+// SRX, Arista 7050X and 7280R, Juniper QFX and Server Technology PRO2 ones (1,310 of its 1,420
+// devices), and in the HQ's 10.10.24.0/22 the Cisco ISR 4000, Eaton 9PX and Cisco IP Phone 8800 ones
+// (466 of the 640 it monitors).
+export const DATA_CENTER_ONLY = [
+  'juniper-srx', 'arista-7050', 'arista-7280', 'juniper-qfx', 'servertech-pro2',
+]
+export const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 
 // What the history says of the sample's three exclusion rules once the discovery has run, in the order
 // of the list: a version each, named for the devices it removes (the printers, the cameras, and the
@@ -226,14 +247,12 @@ export const SAMPLE_RULE_VERSIONS = [
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, the sample's three rules, a Polycom rule, a choice for two devices, a
-// customized profile, the pull requests of the three models the discovery finds, the start, two more
-// machines, the 14 devices of a scheduled discovery added and the upgrade done. That is 17 versions,
-// all dated: the newest is "Upgraded to 2.4.1", saved 2 days ago, and the oldest 18 days ago.
+// install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
+// pull requests of the three models the discovery finds, the start, two more machines, the 14 devices
+// of a scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
+// "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
-  const [a, b] = idsOf(foundDevices(discovered()))
-  const chosen = setMonitorMode(readyToStart(), [a, b], 'ignored')
-  const merged = mergeDraftPr(mergeDraftPr(chosen, 'northlink-lte-200'), 'voltrix-pdu-24')
+  const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(
     merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),

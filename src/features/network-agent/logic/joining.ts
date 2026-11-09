@@ -15,7 +15,8 @@ import { MACHINE_SIZE, totalNeeded } from './sizing'
 // tick. The queue is a target and not a count: a machine joins only while the plan still needs
 // one, so a machine joined by hand, or a plan that shrinks, while the queue runs ends it early.
 // Round 1's "Add a machine" (addMachine, machines.ts) is not this: it adds a bigger host and stops
-// at MAX_MACHINES, and it stays for the Demo controls. The machines here have no cap. Every
+// at MAX_MACHINES, and it stays for the tests that build round 1's fleets (withMachines,
+// testStates.ts). The Demo's "Add a machine" is joinMachine. The machines here have no cap. Every
 // function here is pure.
 
 // What a setup's machines are named after: the first setup is the production one, the second the

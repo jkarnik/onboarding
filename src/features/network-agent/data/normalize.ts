@@ -10,6 +10,7 @@ import { isOneOf } from './normalizeHelpers'
 import { normalizeHistory } from './normalizeHistory'
 import { normalizeInstall, normalizeMachines } from './normalizeInstall'
 import { normalizeMonitor } from './normalizeMonitor'
+import { normalizePolling } from './normalizePolling'
 import { normalizeProfiles } from './normalizeProfiles'
 import { normalizeRecovery } from './normalizeRecovery'
 import { normalizeReview } from './normalizeReview'
@@ -29,6 +30,7 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // normalizeMonitor.ts for step 2, normalizeDiscovery.ts for step 3, normalizeReview.ts for Review and
 // customize, normalizeDrafts.ts for the profiles drafted for the device models that had none,
 // normalizeProfiles.ts for the profiles the customer has changed in the profile editor,
+// normalizePolling.ts for the Ping and SNMP defaults and the polling overrides of single profiles,
 // normalizeGoLive.ts for step 6, whether monitoring has started, normalizeUpgrade.ts for step 7, how
 // far a rolling upgrade has come, and
 // normalizeScheduled.ts for the devices scheduled discovery found and the last discovery that ran,
@@ -57,13 +59,12 @@ const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: tr
 export const AGENT_STATUSES: readonly AgentStatus[] =
   Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
 
-// The machine, preflight and discovery status lists, the draft stage list and the monitor mode list
-// are built the same way, in the file of the slice that checks them. They are exported from here
-// too, so a test takes all six from one file.
+// The machine, preflight and discovery status lists and the draft stage list are built the same way,
+// in the file of the slice that checks them. They are exported from here too, so a test takes all five
+// from one file.
 export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'
-export { MONITOR_MODES } from './normalizeReview'
 
 // The decision list of scheduled discovery is built the same way, and is exported from here too.
 export { SCHEDULED_DECISIONS } from './normalizeScheduled'
@@ -175,6 +176,8 @@ export function normalizeNetworkAgent(
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),
+    // Round 1 kept its polling intervals in the profiles part, so that part is read for them too.
+    polling: normalizePolling(saved.polling, initial.polling, saved.profiles),
     golive: normalizeGoLive(saved.golive, initial.golive),
     upgrade: normalizeUpgrade(saved.upgrade, initial.upgrade),
     scheduled: normalizeScheduled(saved.scheduled, initial.scheduled),

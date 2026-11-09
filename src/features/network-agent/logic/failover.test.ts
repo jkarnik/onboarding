@@ -1,8 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CONTAINER_START_TICKS, containerStatus, startRoles } from './containers'
-import { setPolling } from './devices'
-import { foundDevices } from './discovery'
 import { canFailMachine, failMachine, failureBanners } from './failover'
 import { setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
@@ -11,7 +9,7 @@ import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
 import { advance } from './simulation'
-import { discovered, idsOf, nameOf, recorded, settle, startedFleet } from './testStates'
+import { discovered, nameOf, pollEvery, recorded, settle, startedFleet } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, standsInFor, upgradeAll } from './upgrade'
 
 beforeEach(() => localStorage.clear())
@@ -261,7 +259,7 @@ test('an offline machine leaves its slot only when the plan drops that slot', ()
 
   // Polling every device every 120 s needs 6 SNMP machines and not 12. The plan drops slot 7, so -08
   // leaves it for the failover list with the machines no longer needed, and nothing of it waits.
-  const slowed = advance(setPolling(s, idsOf(foundDevices(s)), 120))
+  const slowed = advance(pollEvery(s, 120))
   expect(roleOf(slowed, EIGHT)?.role).toBe('failover')
   expect(failureBanners(slowed)).toHaveLength(2)
   expect(failureBanners(slowed)[1]).toBe('nyc-netagent-08 stopped responding. It had no work to move.')
@@ -330,7 +328,7 @@ test('a failover machine the plan lets go takes the waiting work in the same tic
   // -02. The tick that settles them hands -05's slot to the first of them, -07, and -05 waits at the
   // end of the list.
   const both = failMachine(failMachine(up(), TWO), FIVE)
-  const slowed = advance(setPolling(both, idsOf(foundDevices(both)), 120))
+  const slowed = advance(pollEvery(both, 120))
 
   expect(roleOf(slowed, nameOf(7))).toEqual({ role: 'snmp', slot: 4 })
   expect(slowed.fleet.roles.failover).toEqual([TWO, ...[8, 9, 10, 11, 12].map(nameOf), FIVE])

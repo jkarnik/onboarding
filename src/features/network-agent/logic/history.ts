@@ -1,4 +1,4 @@
-import { DRAFT_MODELS } from '../data/profiles'
+import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type {
@@ -10,10 +10,10 @@ import {
 } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
+import { parseVolume } from './monitor'
 import { sameValue } from './profileEditor'
-import { profileRows } from './profiles'
 import { MACHINE_SIZE } from './sizing'
-import { countOf, parseTargets } from './targets'
+import { countOf, formatCount, parseTargets } from './targets'
 import { UPGRADE_VERSION } from './upgrade'
 
 // The saved setup's version history (step 8). The setup is saved in the customer's New Relic account,
@@ -31,8 +31,8 @@ import { UPGRADE_VERSION } from './upgrade'
 // A step gives its versions as items, each with a key that tells it from the others of its step (a
 // rule's id, a profile's id, a machine's name). recordVersions compares the items of the state before
 // a change with the items of the state after it, by key, and appends what is new. A step whose item
-// can be changed again says so itself, by comparing what the item stands for, by value: a device
-// choice given another value, a profile saved again with a change.
+// can be changed again says so itself, by comparing what the item stands for, by value: a profile
+// saved again with a change.
 //
 // The machines that join are the one step whose items also read the log (`joined`). The machines that
 // join in one queue are one version, saved when the queue ends, so a tick of the queue saves nothing by
@@ -58,8 +58,8 @@ export interface SetupVersion {
 // a rule's id, a profile's id, a machine's name (the last one, for machines that joined together), or
 // the step's own name when the step has one item.
 // `what` is the text of its version. `undo` is the text of the version that records it going again,
-// for the items that can go: a rule that is removed, a profile that is reset, the device choices when
-// the last of them is taken back. An item without one leaves nothing behind when it goes.
+// for the items that can go: a rule that is removed, a profile that is reset. An item without one
+// leaves nothing behind when it goes.
 interface Item {
   key: string
   what: string
@@ -201,58 +201,28 @@ function excluded(s: NetworkAgentState): Item[] {
   })
 }
 
-// What the version for the devices with a choice of their own says: "Changed how 214 devices are
-// monitored", and "Changed how 1 device is monitored" for one.
-const changedHow = (devices: number): string =>
-  `Changed how ${countOf(devices, 'device')} ${devices === 1 ? 'is' : 'are'} monitored`
-
-// "Changed how 214 devices are monitored": the devices the customer gave a choice of their own in
-// step 4 (Ping only, ignored, or a polling interval). A device is counted once however many choices
-// it has, and none is a version when there are no choices. Made after go live, a choice is a version
-// that counts only the devices it changed (see devicesChanged). That holds when the last choices are
-// taken back too: the version says the same, since every one of those devices changed.
-function reconfigured(s: NetworkAgentState): Item[] {
-  const changed = Object.keys(s.review.settings).length
-  if (changed === 0) return []
-  const what = changedHow(changed)
-  return [{ key: 'reconfigured', what, undo: what }]
-}
-
-// How many devices have a choice in step 4 that is not the same in the two states: a choice that is
-// new, one that is gone and one that is different (compared by value) each count the device once. A
-// device that keeps its choice with another value counts, though the number of devices with a choice
-// stays the same, so this is what tells a change from none.
-function devicesChanged(prev: NetworkAgentState, next: NetworkAgentState): number {
-  const [before, after] = [prev.review.settings, next.review.settings]
-  // Most ticks leave the choices as they are, the very object, and there is nothing to pass over.
-  if (before === after) return 0
-  const ids = new Set([...Object.keys(before), ...Object.keys(after)])
-  let changed = 0
-  for (const id of ids) {
-    const [was, now] = [before[id], after[id]]
-    const same = was === now || (
-      was !== undefined && now !== undefined &&
-      was.mode === now.mode && was.pollingSeconds === now.pollingSeconds
-    )
-    if (!same) changed += 1
-  }
-  return changed
+// What a version calls a profile: its standard name, "Ruckus ICX switches", or, for the profile of a
+// draft model, the draft's name with "(draft)" until its pull request has merged and the model's name
+// from then on. The Profiles table names a Local profile otherwise ("Ruckus ICX switches (Acme)", and a
+// draft by its model's name), and the versions keep the words they have. It is undefined for an id that
+// is no profile's.
+function profileNameFor(s: NetworkAgentState, id: string): string | undefined {
+  const model = DRAFT_MODELS.find((m) => m.id === id)
+  if (model !== undefined) return isMerged(s.drafts[model.id]) ? standardNameOf(model.id) : model.draftName
+  return STANDARD_PROFILES.find((profile) => profile.id === id)?.name
 }
 
 // "Customized the Ruckus ICX profile": one version for each profile the customer saved from the
-// profile editor, in the order they were saved, under the profile's id. The profile is named as the
-// Profiles table names it, less the kind of device that ends the name. A polling interval set in that
-// table does not save a profile, and is no version of its own. A profile saved again with a change is
-// the same version again, and one that is reset later is a version of its own, "Reset the Ruckus ICX
-// profile".
+// profile editor, in the order they were saved, under the profile's id. The profile is named as
+// profileNameFor names it, less the kind of device that ends the name. A polling interval set in the
+// Profiles table does not save a profile, and is no version of its own. A profile saved again with a
+// change is the same version again, and one that is reset later is a version of its own, "Reset the
+// Ruckus ICX profile".
 function customized(s: NetworkAgentState): Item[] {
-  const saved = Object.keys(s.profiles.customized)
-  if (saved.length === 0) return []
-  const rows = new Map(profileRows(s).map((row) => [row.id, row]))
-  return saved.flatMap((id) => {
-    const row = rows.get(id)
-    if (row === undefined) return []
-    const profile = `the ${productLineOf(row.name)} profile`
+  return Object.keys(s.profiles.customized).flatMap((id) => {
+    const name = profileNameFor(s, id)
+    if (name === undefined) return []
+    const profile = `the ${productLineOf(name)} profile`
     return [{ key: id, what: `Customized ${profile}`, undo: `Reset ${profile}` }]
   })
 }
@@ -417,13 +387,35 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
   return !sameIds || (x !== undefined && y !== undefined && x !== y)
 }
 
+// A volume expected of a listener that is on in both snapshots, and another number in the second, is
+// "Expected flow: 12,000 → 15,000 records a second", and its undo is the same the other way round. It
+// is compared as the number step 2 reads, so "12000" is "12,000". A number in the box of a listener
+// that is off on either side sizes nothing (the listener's own item says it started or stopped), and a
+// snapshot made before the volumes were kept can't tell, so neither is a difference. `kind` tells the
+// listener, and `unit` is what its volume counts.
+function volumeEdit(
+  kind: 'flow' | 'syslog',
+  unit: string,
+  before: DiscoverySnapshot,
+  after: DiscoverySnapshot,
+): Item[] {
+  const rate = kind === 'flow' ? 'flowRate' : 'syslogRate'
+  const [was, now] = [before[rate], after[rate]]
+  const from = was === undefined ? null : parseVolume(was)
+  const to = now === undefined ? null : parseVolume(now)
+  if (!before[kind] || !after[kind] || from === null || to === null || from === to) return []
+  const line = (a: number, b: number) =>
+    `Expected ${kind}: ${formatCount(a)} → ${formatCount(b)} ${unit} a second`
+  return [{ key: `${kind}-volume`, what: line(from, to), undo: line(to, from) }]
+}
+
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
-// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the
-// credentials, and the never-scan list. The credentials are one item, "Changed the SNMP credentials",
-// whatever changed in them. A change that is undone leaves no difference, and the item's undo records
-// that. The credentials' undo says the same words, because changing them back is a change like any
-// other (as the device choices' does). It is the difference the history keeps (liveEdits) and the one
-// that step 2's button names before it saves (liveSaveLine), so the two use the same words.
+// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the expected
+// flow and syslog volumes, the credentials, and the never-scan list. The credentials are one item,
+// "Changed the SNMP credentials", whatever changed in them. A change that is undone leaves no
+// difference, and the item's undo records that. The credentials' undo says the same words, because
+// changing them back is a change like any other. It is the difference the history keeps (liveEdits)
+// and the one that step 2's button names before it saves (liveSaveLine), so the two use the same words.
 function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
   const credentials = credentialsDiffer(before, after)
     ? [{ key: 'credentials', what: CREDENTIALS_CHANGED, undo: CREDENTIALS_CHANGED }]
@@ -433,6 +425,8 @@ function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Ite
     ...listenerEdit('flow', 'flow', before.flow, after.flow),
     ...listenerEdit('flow-extra', EXTRA_FLOW, before.extraFlowListener, after.extraFlowListener),
     ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
+    ...volumeEdit('flow', 'records', before, after),
+    ...volumeEdit('syslog', 'messages', before, after),
     ...credentials,
     ...listEdits(before.neverScanText, after.neverScanText, 'never', NEVER_SCAN),
   ]
@@ -462,13 +456,15 @@ const NAMED_CHANGES = 3
 // null when it would do nothing. It says the change applies at once, and then what changes, joined with
 // "; ": the difference between step 2 and what is saved (snapshotEdits), in the words of the versions
 // that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
-// ones the button reads "Discover it now" for, is "Scans <range>"; one that brings none, such as an
-// address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
+// ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
+// an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
 // order are no change to step 2, so nothing is saved for them), so the line always names at least one.
+// Before go live the button applies an edit too, once the first discovery is done, but nothing is
+// monitored or listening yet for these words to be about, so there is no line.
 export function liveSaveLine(s: NetworkAgentState): string | null {
   const saved = s.discovery.snapshot
-  if (saved === null || liveMonitorAction(s) === 'none') return null
+  if (!s.golive.started || saved === null || liveMonitorAction(s) === 'none') return null
   const draft = snapshotOfStep2(s)
   const scanned = scannedBySave(saved, draft)
   const changes = snapshotEdits(saved, draft).map(({ key, what }) => {
@@ -485,27 +481,19 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 }
 
 // The steps of the journey, in the order they go. Each gives the items its facts show have happened,
-// and none when they show that nothing has. Rules, device choices and profiles are edits: made after
-// go live they are saved today. Step 2 and the discovery are frozen once live: what step 2 is saved
-// with then is `liveEdits`, an edit too, which comes after the upgrade because nothing in it can
-// happen before monitoring has started. A replacement is last, and it is saved today. Three edits are
-// asked about what they hold already (`revised`): the device choices, when any of them differs between
-// the two states (the version counts the devices that differ, not all that have a choice), a profile,
-// when its saved copy does (the version reads as the first one did), and the SNMP credentials, when
-// the ones tried differ between the two states (each change to them is a version while they differ
-// from the baseline's, and the change back to it is one too, by the item's undo).
+// and none when they show that nothing has. Rules and profiles are edits: made after go live they
+// are saved today. Step 2 and the discovery are frozen once live: what step 2 is saved with then is
+// `liveEdits`, an edit too, which comes after the upgrade because nothing in it can happen before
+// monitoring has started. A replacement is last, and it is saved today. Two edits are asked about
+// what they hold already (`revised`): a profile, when its saved copy differs between the two states
+// (the version reads as the first one did), and the SNMP credentials, when the ones tried differ
+// between the two states (each change to them is a version while they differ from the baseline's,
+// and the change back to it is one too, by the item's undo).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
   { name: 'discovered', items: discovered, frozen: true },
   { name: 'excluded', items: excluded, edit: true },
-  {
-    name: 'reconfigured', items: reconfigured, edit: true,
-    revised: (prev, next) => {
-      const devices = devicesChanged(prev, next)
-      return devices === 0 ? null : changedHow(devices)
-    },
-  },
   {
     name: 'customized', items: customized, edit: true,
     revised: (prev, next, { key, what }) =>
@@ -563,8 +551,8 @@ export function seedVersions(s: NetworkAgentState): SavedVersion[] {
 // that are frozen once live. An item that is new is appended with its text. An item that is gone is
 // appended with its undo, if it has one ("Stopped excluding ...", "Reset the ... profile"), and
 // leaves nothing behind otherwise. An item in both is appended again only for a step that asks for it
-// (`revised`: the device choices with another value, a profile saved again with a change), with the
-// text the step gives; the other steps keep the text they were saved with, whatever the item reads now.
+// (`revised`: a profile saved again with a change), with the text the step gives; the other steps
+// keep the text they were saved with, whatever the item reads now.
 // A version is saved today when it is a replacement or an edit, or when the version before it is: a
 // dated version never follows a today one. One change dates all its versions alike: when any of them is
 // today, all of them are. A replacement that joins ends the rolling upgrade it was passed over in, so

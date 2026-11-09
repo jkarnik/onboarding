@@ -53,11 +53,11 @@ export type DataKind = 'flow' | 'syslog'
 const isOn = (s: NetworkAgentState, kind: DataKind): boolean => listenersInForce(s)[kind]
 
 // What each kind of work has to carry. SNMP polling carries the devices monitored: the ones found
-// that are not ignored or excluded. Flow and syslog carry the volume expected each second as it
-// was entered in step 2 (expectedVolumes), and not what the Flow page drops: dropping flow cuts
-// ingest, not machines. A volume is null for a kind answered No, and also for a Yes whose number
-// can't be read. The Demo's "Raise flow volume" takes flow up to RAISED_FLOW when that is more than
-// the volume or the volume can't be read, but it does not turn flow on.
+// that no rule and no exclusion of the customer's removes. Flow and syslog carry the volume expected
+// each second as it was entered in step 2 (expectedVolumes), and not what the Flow page drops:
+// dropping flow cuts ingest, not machines. A volume is null for a kind answered No, and also for a
+// Yes whose number can't be read. The Demo's "Raise flow volume" takes flow up to RAISED_FLOW when
+// that is more than the volume or the volume can't be read, but it does not turn flow on.
 export function roleLoads(
   s: NetworkAgentState,
 ): { snmp: number; flow: number | null; syslog: number | null } {

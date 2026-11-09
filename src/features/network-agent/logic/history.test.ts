@@ -1,7 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { DraftProgress, NetworkAgentState } from '../types'
-import { setMonitorMode, setPolling } from './devices'
 import * as discovery from './discovery'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -14,14 +13,15 @@ import { addMachine } from './machines'
 import {
   addCredential, removeCredential, setFlow, setSyslog, setTargetsText,
 } from './monitor'
+import { setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
-import { resetProfile, setProfilePolling } from './profiles'
+import { resetProfile } from './profiles'
 import { restoredText, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import {
   ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, SAMPLE_RULE_VERSIONS, customizedOf, discovered, fullJourney,
-  idsOf, readyToStart, recorded, sampleReady, settle, settleRecorded, withFailoverMachine, withMachines,
+  readyToStart, recorded, sampleReady, settle, settleRecorded, withFailoverMachine, withMachines,
 } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
@@ -138,7 +138,7 @@ test('step 2 is a version once discovery has started, and the discovery once it 
     'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
     ...SAMPLE_RULE_VERSIONS,
   ])
-  // And nothing else is made up: no choices, no profiles, no start.
+  // And nothing else is made up: no profiles, no start.
   expect(whats(done)).toEqual([
     'Installed the agent on nyc-netagent-01',
     'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
@@ -376,25 +376,6 @@ test('a rule is named for what it removed from the first discovery, so added dev
   ])
 })
 
-test('device choices are one version that counts the devices, and none while there are none', () => {
-  const base = discovered()
-  const [a, b, c] = idsOf(foundDevices(base))
-
-  expect(afterDiscovery(base)).toEqual([])
-  expect(afterDiscovery(setMonitorMode(base, [a, b], 'ignored'))).toEqual([
-    'Changed how 2 devices are monitored',
-  ])
-  expect(afterDiscovery(setMonitorMode(base, [a], 'ping'))).toEqual([
-    'Changed how 1 device is monitored',
-  ])
-  // A polling interval is a choice too, and a device with two choices is still one device.
-  const chosen = setPolling(setMonitorMode(base, [a, b], 'ignored'), [b, c], 120)
-  expect(afterDiscovery(chosen)).toEqual(['Changed how 3 devices are monitored'])
-  // A device set back to the default is no longer a choice, so it leaves the count.
-  const back = setMonitorMode(setMonitorMode(base, [a], 'ignored'), [a], 'snmp')
-  expect(afterDiscovery(back)).toEqual([])
-})
-
 test.each([
   ['ruckus-icx', 'Customized the Ruckus ICX profile'],
   ['cisco-asa', 'Customized the Cisco ASA profile'],
@@ -402,7 +383,8 @@ test.each([
   // A name that does not end with a kind of device is named whole.
   ['eaton-9px', 'Customized the Eaton 9PX UPS profile'],
   ['cisco-ip-phone-8800', 'Customized the Cisco IP Phone 8800 series profile'],
-  // A draft is named as the Profiles table names it: with "(draft)" until its pull request merges.
+  // A draft is named with "(draft)" until its pull request merges, though the Profiles table names its
+  // Local profile by its model alone.
   ['northlink-lte-200', 'Customized the Northlink LTE-200 (draft) profile'],
 ])('customizing %s reads "%s"', (id, said) => {
   const saved = saveCustomizedProfile(discovered(), id, customizedOf(100, 2))
@@ -444,7 +426,7 @@ test('each customized profile is a version, in the order they were saved, and an
     'Customized the Ruckus ICX profile',
     'Customized the Northlink LTE-200 (draft) profile',
   ])
-  expect(whats(setProfilePolling(base, 'ruckus-icx', 120))).toEqual(whats(base))
+  expect(whats(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual(whats(base))
 })
 
 test('each merged pull request is a version, in the order of the models, merged or not', () => {
@@ -525,23 +507,21 @@ test('the upgrade is a version once every machine that has joined runs the new v
 
 test('every kind of version has its place in the journey, and a replacement comes last', () => {
   const journey = sampleJourney()
-  const [a, b] = idsOf(foundDevices(journey))
   const names = journey.machines.map(({ name }) => name)
   const full: NetworkAgentState = {
-    ...setMonitorMode(journey, [a, b], 'ignored'),
+    ...journey,
     upgrade: { ...journey.upgrade, offered: true, done: names },
     recovery: { ...journey.recovery, replaced: ['nyc-netagent-03'] },
   }
 
   expect(setupHistory(full).map(({ what, when }) => [what, when])).toEqual([
-    ['Installed the agent on nyc-netagent-01', '16 days ago'],
-    ['Chose what to monitor: 3 ranges, 2 credentials, flow and syslog', '15 days ago'],
-    ['Discovered 10,214 devices', '14 days ago'],
-    [SAMPLE_RULE_VERSIONS[0], '13 days ago'],
-    [SAMPLE_RULE_VERSIONS[1], '12 days ago'],
-    [SAMPLE_RULE_VERSIONS[2], '11 days ago'],
-    ['Excluded phones by MAC vendor Polycom', '10 days ago'],
-    ['Changed how 2 devices are monitored', '9 days ago'],
+    ['Installed the agent on nyc-netagent-01', '15 days ago'],
+    ['Chose what to monitor: 3 ranges, 2 credentials, flow and syslog', '14 days ago'],
+    ['Discovered 10,214 devices', '13 days ago'],
+    [SAMPLE_RULE_VERSIONS[0], '12 days ago'],
+    [SAMPLE_RULE_VERSIONS[1], '11 days ago'],
+    [SAMPLE_RULE_VERSIONS[2], '10 days ago'],
+    ['Excluded phones by MAC vendor Polycom', '9 days ago'],
     ['Customized the Ruckus ICX profile', '8 days ago'],
     ['PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile', '7 days ago'],
     ['Started monitoring', '6 days ago'],
@@ -732,57 +712,6 @@ test('step 2 and discovery are frozen once live: running them again adds only th
   expect(whats({ ...again, history: { versions: [] } })).not.toEqual(whats(live))
 })
 
-test('a device choice changed while live is a version, and counts the devices that changed', () => {
-  const live = recordedJourney()
-  const [a, b, c, d, e] = idsOf(foundDevices(live))
-  const one = recorded(live, (s) => setMonitorMode(s, [a], 'ping'))
-
-  expect(newest(one)).toEqual({ version: 14, what: 'Changed how 1 device is monitored', when: 'today' })
-  // Two more devices: the version counts the devices that changed, not all that have a choice.
-  const three = recorded(one, (s) => setMonitorMode(s, [b, c], 'ignored'))
-  expect(newest(three).what).toBe('Changed how 2 devices are monitored')
-  // Devices added (d, e), changed (b) and removed (a, back to the default) all count; c did not change.
-  const mixed = recorded(three, (s) =>
-    setMonitorMode(setMonitorMode(setMonitorMode(s, [a], 'snmp'), [b], 'ping'), [d, e], 'ignored'))
-  expect(newest(mixed).what).toBe('Changed how 4 devices are monitored')
-  expect(setupHistory(mixed)).toHaveLength(16)
-  // Every choice taken back is a difference like any other: the device that had a choice is counted.
-  const back = recorded(one, (s) => setMonitorMode(s, [a], 'snmp'))
-  expect(back.review.settings).toEqual({})
-  expect(newest(back)).toEqual({ version: 15, what: 'Changed how 1 device is monitored', when: 'today' })
-  expect(setupHistory(back).slice(0, 14)).toEqual(setupHistory(one))
-})
-
-// The recorder compares the choices themselves, by value, and not how many devices have one. So a
-// device that keeps its choice but gets another value is a version, though the count stays the same.
-test('a choice given another value while live is a version, though the count of choices is the same', () => {
-  const live = recordedJourney()
-  const [a] = idsOf(foundDevices(live))
-  const ping = recorded(live, (s) => setMonitorMode(s, [a], 'ping'))
-  const ignored = recorded(ping, (s) => setMonitorMode(s, [a], 'ignored'))
-
-  expect(Object.keys(ignored.review.settings)).toEqual([a])
-  expect(setupHistory(ignored)).toHaveLength(15)
-  expect(newest(ignored)).toEqual({ version: 15, what: 'Changed how 1 device is monitored', when: 'today' })
-  // The polling interval is part of the choice too.
-  const slower = recorded(ignored, (s) => setPolling(s, [a], 300))
-  expect(newest(slower)).toEqual({ version: 16, what: 'Changed how 1 device is monitored', when: 'today' })
-})
-
-// Equal choices are no difference, whether the list of them is the same object or an equal copy.
-test('choices that are the same by value add no version, whatever object holds them', () => {
-  const live = recordedJourney()
-  const [a] = idsOf(foundDevices(live))
-  const one = recorded(live, (s) => setMonitorMode(s, [a], 'ping'))
-  const copied = recorded(one, (s) => ({
-    ...s, review: { ...s.review, settings: Object.fromEntries(Object.entries(s.review.settings)) },
-  }))
-
-  expect(copied.review.settings).not.toBe(one.review.settings)
-  expect(copied.history).toBe(one.history)
-  expect(recorded(one, (s) => setMonitorMode(s, [a], 'ping'))).toBe(one)
-})
-
 // "Customized the ... profile" is a version each time the customer saves the profile with a change. The
 // saved copy is compared by value, so a save that changes nothing is no version.
 test('a profile saved again with a change is a version again, and saved as it was is none', () => {
@@ -801,7 +730,7 @@ test('a profile saved again with a change is a version again, and saved as it wa
   expect(copy.profiles.customized['cisco-asa']).not.toBe(again.profiles.customized['cisco-asa'])
   expect(copy.history).toBe(again.history)
   // A polling interval set in the Profiles table does not save the profile.
-  expect(recorded(again, (s) => setProfilePolling(s, 'cisco-asa', 120)).history).toBe(again.history)
+  expect(recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120)).history).toBe(again.history)
 })
 
 test('a profile customized before go live and saved again while live adds its version again', () => {
@@ -811,15 +740,6 @@ test('a profile customized before go live and saved again while live adds its ve
   expect(whats(again).filter((what) => what === 'Customized the Ruckus ICX profile')).toHaveLength(2)
   expect(newest(again)).toEqual({ version: 14, what: 'Customized the Ruckus ICX profile', when: 'today' })
   expect(setupHistory(again).slice(0, 13)).toEqual(setupHistory(live))
-})
-
-test('a choice made before go live is in the seed, and one made after counts only its own devices', () => {
-  const [a, b, c] = idsOf(foundDevices(discovered()))
-  const choices = recorded(setMonitorMode(readyToStart(), [a, b], 'ignored'), startMonitoring)
-
-  expect(whats(choices)).toContain('Changed how 2 devices are monitored')
-  const more = recorded(choices, (s) => setMonitorMode(s, [c], 'ping'))
-  expect(newest(more)).toEqual({ version: 12, what: 'Changed how 1 device is monitored', when: 'today' })
 })
 
 // The devices of a scheduled discovery are decided one at a time. The event is one version, saved when
@@ -1034,20 +954,20 @@ test.each([
 
 // The spec's example: a replacement is restored from the newest version before it, "saved 2 days ago".
 // It named version 14 for the journey before the sample came with three exclusion rules of its own. The
-// sample journey with every kind of version in it (the sample's three rules, a Polycom rule, a choice
-// for two devices, a customized profile, the pull requests of all three models the discovery finds) and
-// the two more machines, the 14 devices added and the upgrade done after go live makes 17.
-test("the spec's example: the full journey, recorded from go live, ends at version 17, 2 days ago", () => {
+// sample journey with every kind of version in it (the sample's three rules, a Polycom rule, a
+// customized profile, the pull requests of all three models the discovery finds) and the two more
+// machines, the 14 devices added and the upgrade done after go live makes 16.
+test("the spec's example: the full journey, recorded from go live, ends at version 16, 2 days ago", () => {
   const full = fullJourney()
 
-  expect(full.history.versions).toHaveLength(17)
-  expect(newest(full)).toEqual({ version: 17, what: 'Upgraded to 2.4.1', when: '2 days ago' })
-  expect(setupHistory(full).find(({ version }) => version === 1)?.when).toBe('18 days ago')
+  expect(full.history.versions).toHaveLength(16)
+  expect(newest(full)).toEqual({ version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' })
+  expect(setupHistory(full).find(({ version }) => version === 1)?.when).toBe('17 days ago')
   expect(full.history.versions.every(({ today }) => !today)).toBe(true)
-  // A replacement then comes after version 17, today, and version 17 keeps its date.
+  // A replacement then comes after version 16, today, and version 16 keeps its date.
   const replaced = recorded(full, (s) => replacedIn(s, 'nyc-netagent-02'))
   expect(setupHistory(replaced).slice(-2)).toEqual([
-    { version: 17, what: 'Upgraded to 2.4.1', when: '2 days ago' },
-    { version: 18, what: 'Replaced nyc-netagent-02', when: 'today' },
+    { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 17, what: 'Replaced nyc-netagent-02', when: 'today' },
   ])
 })

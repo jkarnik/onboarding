@@ -1,21 +1,17 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
-import { setMonitorMode } from './devices'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { addExclusionRule, removeExclusionRule } from './exclusions'
+import { skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
-import { CAPACITY_ALERT_AT, capacityAlerts, deferredReminder, problems } from './fleetAlerts'
-import { flowDevices, setInterfaceKept } from './flowSources'
+import { CAPACITY_ALERT_AT, capacityAlerts, problems } from './fleetAlerts'
 import { addEveryMachine, joinMachine } from './joining'
 import { setTargetsText } from './monitor'
 import { collectorPlan } from './plan'
-import { saveCustomizedProfile } from './profileEditor'
-import { setProfilePolling } from './profiles'
+import { setDefault } from './polling'
 import { advance } from './simulation'
 import {
-  customizedOf, discovered, idsOf, joined, liveOver, named, nameOf, running, sampleReady, savedAs,
-  settle, startedFleet, upgrading, withoutRules,
+  discovered, joined, liveOver, named, nameOf, running, sampleReady, savedAs, settle, startedFleet,
+  upgrading,
 } from './testStates'
 import {
   UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll, upgradeMachine,
@@ -23,13 +19,13 @@ import {
 
 beforeEach(() => localStorage.clear())
 
-// The tests of what the Overview warns about (step 7): the problems, the capacity alerts and the
-// reminder of what was left for later. The problems are tested on the presenter's whole fleet,
-// started (startedFleet): 23 machines, -01 to -12 polling SNMP (9,870 devices), -13 to -20 taking
-// flow, -21 and -22 syslog and -23 the failover machine, and on the same fleet without -23. -10
-// polls the store 10.64.21.0/26, where 6 devices don't answer. The capacity alerts are round 1's
-// still, and are tested on its sample: 9,870 devices in 12 collectors, which three machines share
-// 3 / 5 / 4, because the first one also runs the listeners and so holds fewer.
+// The tests of what the Overview warns about (step 7): the problems and the capacity alerts. The
+// problems are tested on the presenter's whole fleet, started (startedFleet): 23 machines, -01 to
+// -12 polling SNMP (9,870 devices), -13 to -20 taking flow, -21 and -22 syslog and -23 the failover
+// machine, and on the same fleet without -23. -10 polls the store 10.64.21.0/26, where 6 devices
+// don't answer. The capacity alerts are round 1's still, and are tested on its sample: 9,870
+// devices in 12 collectors, which three machines share 3 / 5 / 4, because the first one also runs
+// the listeners and so holds fewer.
 const [ONE, TWO, THREE, TEN, THIRTEEN, TWENTY_ONE, FAILOVER] = [1, 2, 3, 10, 13, 21, 23].map(nameOf)
 
 // A problem as the Overview lists it, by the kind of issue it is labeled with.
@@ -318,25 +314,15 @@ const stillAlertOf = (machine: string, load: number, needs: string, after: numbe
     `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
 })
 
-// The state with every device monitored with Ping only.
-const allPing = (s: NetworkAgentState): NetworkAgentState =>
-  setMonitorMode(s, foundDevices(s).map(({ id }) => id), 'ping')
-
-// A device on Ping only loads the same whatever its interval, so with every device on it polling
-// half as often saves no collector: the sample's 9,870 devices need 2 either way, and a machine of
-// 1.5 vCPU and 3 GB is full with them. The effect says "still need", as the notes under the plan
-// do, and that the machine stays as full as it is.
+// A device that is only pinged loads the same whatever its interval, so with SNMP off for every
+// profile, by the default, polling half as often saves no collector: the sample's 9,870 devices need 2
+// either way, and a machine of 1.5 vCPU and 3 GB is full with them. The effect says "still need", as
+// the notes under the plan do, and that the machine stays as full as it is.
 test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
-  const s = allPing(onlyMachine(1.5, 3))
+  const s = setDefault(onlyMachine(1.5, 3), 'snmp', { on: false, seconds: 60 })
   expect(collectorPlan(s).collectors).toHaveLength(2)
   expect(collectorPlan(s).whatIf.collectors).toBe(2)
-  expect(capacityAlerts(s)).toEqual([{
-    machine: ONE,
-    text: 'nyc-netagent-01 is at 100% planned load',
-    effect:
-      'Polling half as often would still need 2 collectors ' +
-      'and leave nyc-netagent-01 at about 100%.',
-  }])
+  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '2 collectors', 100)])
 })
 
 // One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in
@@ -405,63 +391,6 @@ test('capacity: a full machine keeps its alert while another machine is offline'
 test('capacity: no alert before monitoring has started, or while no machine has joined', () => {
   expect(capacityAlerts(notStarted(running()))).toEqual([])
   expect(capacityAlerts(liveOver())).toEqual([])
-})
-
-const REMINDER =
-  'You left Review and customize for later. ' +
-  'Your devices are monitored with the defaults until you review them.'
-
-// The same demo with step 4's "Do this later" chosen or not, and without the three exclusion rules the
-// sample's fill sets: the reminder is for a customer who has changed nothing that steps 4 and 5 save,
-// and a rule is one of those.
-const left = (s: NetworkAgentState, deferred: boolean): NetworkAgentState => {
-  const ruleless = withoutRules(s)
-  return { ...ruleless, review: { ...ruleless.review, deferred } }
-}
-
-test('the reminder: Review and customize was left for later and monitoring has started', () => {
-  expect(deferredReminder(left(running(), true))).toBe(REMINDER)
-})
-
-test('the reminder: none when the review was not left for later', () => {
-  expect(deferredReminder(left(running(), false))).toBeNull()
-})
-
-test('the reminder: none before monitoring has started', () => {
-  expect(deferredReminder(notStarted(left(running(), true)))).toBeNull()
-  expect(deferredReminder(notStarted(left(running(), false)))).toBeNull()
-})
-
-// The reminder says the devices are monitored with the defaults. It is true only while the customer
-// has changed nothing that steps 4 and 5 save: an exclusion rule, a choice for a device, a flow
-// interface dropped, a profile saved in the editor, an interval set for a profile. Once any is made,
-// in setup or while live, the devices are not on the defaults and the reminder goes.
-test.each([
-  ['an exclusion rule', (s: NetworkAgentState) => addExclusionRule(s, 'mac-vendor', 'Polycom')],
-  ['a choice for a device', (s: NetworkAgentState) =>
-    setMonitorMode(s, idsOf(foundDevices(s)).slice(0, 2), 'ignored')],
-  ['a flow interface dropped', (s: NetworkAgentState) =>
-    setInterfaceKept(s, flowDevices(s)[0].interfaces[0].id, false)],
-  ['a customized profile', (s: NetworkAgentState) =>
-    saveCustomizedProfile(s, 'ruckus-icx', customizedOf(113, 3))],
-  ['an interval set for a profile', (s: NetworkAgentState) => setProfilePolling(s, 'ruckus-icx', 30)],
-])('the reminder: none once %s has been made', (_what, customize) => {
-  const later = left(running(), true)
-  expect(deferredReminder(later)).toBe(REMINDER)
-
-  const customized = customize(later)
-  expect(customized).not.toBe(later)
-  expect(deferredReminder(customized)).toBeNull()
-})
-
-// Nothing customized is what the reminder needs, so it comes back when the change is taken back.
-test('the reminder: it returns when the only change made is undone', () => {
-  const later = left(running(), true)
-  const ruled = addExclusionRule(later, 'mac-vendor', 'Polycom')
-  const [rule] = ruled.review.rules
-
-  expect(deferredReminder(ruled)).toBeNull()
-  expect(deferredReminder(removeExclusionRule(ruled, rule.id))).toBe(REMINDER)
 })
 
 // The problems and the alerts of a state are worked out once and kept, as the rows of the machines

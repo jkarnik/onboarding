@@ -2,9 +2,11 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
-import { applyLiveMonitor } from '../logic/discovery'
+import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
 import { connectAgentNow } from '../logic/install'
 import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
@@ -32,6 +34,16 @@ function renderStep(onContinue: () => void = () => {}, onBack: () => void = () =
 // A box's hint sits inside its label, so the boxes are found by the start of their name.
 const targetsBox = () => screen.getByRole('textbox', { name: /^IP ranges and individual IPs/ })
 const neverScanBox = () => screen.getByRole('textbox', { name: /^Never scan/ })
+const flowBox = () => screen.getByRole('textbox', { name: /^Expected flow records per second/ })
+const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog messages per second/ })
+
+const FLOW_QUESTION = 'Collect flow from your devices?'
+const SYSLOG_QUESTION = 'Collect syslog from your devices?'
+
+// A question's Yes or No button. Both questions have the pair, so the group is found by its question.
+const answer = (question: string, name: 'Yes' | 'No') =>
+  within(screen.getByRole('group', { name: question })).getByRole('button', { name })
+
 const startButton = () => screen.getByRole('button', { name: 'Start discovery' })
 const backButton = () => screen.getByRole('button', { name: 'Back' })
 
@@ -47,15 +59,21 @@ function addCompleteCredential() {
   updateState((s) => replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' }))
 }
 
-test('opens with its heading, an intro line and all three sections', () => {
+test('opens with its heading, an intro line and all its sections', () => {
   renderStep()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Tell us what to monitor' })).toBeInTheDocument()
+  // What is needed before discovery, now that a Yes to flow or syslog needs its volume.
   expect(
-    screen.getByText('Nothing else is needed before discovery: the ranges to scan and the credentials to try.'),
+    screen.getByText(
+      'Discovery needs the ranges to scan and the credentials to try, and the volume of any flow or syslog you collect.',
+    ),
   ).toBeInTheDocument()
-  // Each of the three sections puts its own heading over its card.
-  for (const heading of ['IP ranges and individual IPs', 'SNMP credentials to try, in order', 'Flow and syslog']) {
+  // Each section puts its own heading over its card.
+  const headings = [
+    'IP ranges and individual IPs', 'Exclusion rules', 'SNMP credentials to try, in order', 'Flow and syslog',
+  ]
+  for (const heading of headings) {
     expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument()
   }
   expect(targetsBox()).toBeInTheDocument()
@@ -238,6 +256,62 @@ test('removing it blocks again', async () => {
   expect(onContinue).not.toHaveBeenCalled()
 })
 
+test('a Yes needs its number before Start discovery, and the footer says which one', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  addCompleteCredential()
+  renderStep(onContinue)
+  await enter(user, targetsBox(), '10.10.0.0/16')
+  // Both answers open on No, which need no number.
+  expect(startButton()).toBeEnabled()
+
+  // A Yes with no number holds it back, flow first.
+  await user.click(answer(FLOW_QUESTION, 'Yes'))
+  await user.click(answer(SYSLOG_QUESTION, 'Yes'))
+  expect(startButton()).toBeDisabled()
+  expect(startButton().nextElementSibling).toHaveTextContent('Enter the flow records you expect each second.')
+
+  await enter(user, flowBox(), '12,000')
+  expect(startButton()).toBeDisabled()
+  expect(startButton().nextElementSibling).toHaveTextContent('Enter the syslog messages you expect each second.')
+
+  // Something that is not a number holds it back as well, and its box says what is wrong.
+  await enter(user, syslogBox(), '3.5')
+  expect(startButton()).toBeDisabled()
+  expect(syslogBox().nextElementSibling).toHaveTextContent('Enter a whole number above 0.')
+
+  await user.clear(syslogBox())
+  await enter(user, syslogBox(), '3,000')
+  expect(startButton()).toBeEnabled()
+  expect(startButton().nextElementSibling).toBeNull()
+
+  await user.click(startButton())
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(getState().discovery.snapshot).toMatchObject({ flowRate: '12,000', syslogRate: '3,000' })
+})
+
+test('step 2 asks for volumes and shows no listener card, address or flow-type question', async () => {
+  const user = userEvent.setup()
+  // Notes are off: the card of a note can use these words too (the volumes note names the flow types),
+  // and it is the step that must not show them.
+  setNotesOn(false)
+  updateState(fillSampleMonitor)
+  renderStep()
+
+  expect(flowBox()).toHaveValue('12,000')
+  expect(syslogBox()).toHaveValue('3,000')
+  expect(
+    screen.getByText("You'll get the address to send to when its machine connects, in step 6."),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('list', { name: 'Running listeners' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/10\.20\.0\.15/)).not.toBeInTheDocument()
+  expect(screen.queryByText('Also sending Cisco ASA, NBAR or Palo Alto flow?')).not.toBeInTheDocument()
+
+  await user.click(answer(FLOW_QUESTION, 'No'))
+  expect(screen.queryByRole('textbox', { name: /^Expected flow records per second/ })).not.toBeInTheDocument()
+  expect(syslogBox()).toBeInTheDocument()
+})
+
 test('Start discovery starts discovery over what step 2 holds, before it moves on', async () => {
   const user = userEvent.setup()
   // What the discovery says at the moment the step is told to continue: the page saves the next
@@ -280,12 +354,12 @@ test('a blocked Start discovery starts nothing', async () => {
   expect(onContinue).not.toHaveBeenCalled()
 })
 
-test('during setup there is no Save changes or Discover it now', () => {
+test('before the first discovery there is no Save changes or Discover the new ranges', () => {
   renderStep()
 
   expect(startButton()).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
 })
 
 // Once monitoring has started, step 2 is opened from the setup summary's Edit link and the footer's
@@ -313,7 +387,7 @@ const newestVersion = () => getState().history.versions[getState().history.versi
 // The footer's main button is worded by what pressing it does: Continue when there is nothing to save.
 const continueButton = () => screen.getByRole('button', { name: 'Continue' })
 const saveButton = () => screen.getByRole('button', { name: 'Save changes' })
-const discoverButton = () => screen.getByRole('button', { name: 'Discover it now' })
+const discoverButton = () => screen.getByRole('button', { name: 'Discover the new ranges' })
 const discardButton = () => screen.getByRole('button', { name: 'Discard changes' })
 const noDiscard = () => expect(screen.queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument()
 
@@ -348,12 +422,12 @@ test('after go live with nothing changed, the footer is Back and a Continue that
   renderLive(() => {}, onBack)
 
   // Nothing to save, so the main button is plain Continue and it is on. Start discovery, Save changes and
-  // Discover it now are not offered, and there is nothing to say beside it or to discard.
+  // Discover the new ranges are not offered, and there is nothing to say beside it or to discard.
   expect(continueButton()).toBeEnabled()
   expect(isOff(continueButton())).toBe(false)
   expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
   expect(continueButton()).not.toHaveAttribute('aria-describedby')
   noDiscard()
   // It is in the footer, after Back.
@@ -383,17 +457,14 @@ const ADD_RANGE = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n${N
 const ADD_IP = (user: User) => typeTargets(user, `${SAMPLE_TARGETS_TEXT}\n192.168.50.9`)
 const REMOVE_RANGE = (user: User) => typeTargets(user, '10.10.0.0/16\n10.64.0.0/16')
 const NEVER_SCAN = (user: User) => enter(user, neverScanBox(), '10.10.5.0/24')
-const FLOW_OFF = (user: User) =>
-  user.click(within(screen.getByRole('group', { name: 'Collect flow?' })).getByRole('button', { name: 'No' }))
-const SYSLOG_OFF = (user: User) =>
-  user.click(within(screen.getByRole('group', { name: 'Collect syslog?' })).getByRole('button', { name: 'No' }))
-const SYSLOG_ON = (user: User) =>
-  user.click(within(screen.getByRole('group', { name: 'Collect syslog?' })).getByRole('button', { name: 'Yes' }))
+const FLOW_OFF = (user: User) => user.click(answer(FLOW_QUESTION, 'No'))
+const SYSLOG_OFF = (user: User) => user.click(answer(SYSLOG_QUESTION, 'No'))
+const SYSLOG_ON = (user: User) => user.click(answer(SYSLOG_QUESTION, 'Yes'))
 
 test.each([
   ['a range is added', ADD_RANGE],
   ['an individual IP is added', ADD_IP],
-])('after go live, %s and the button reads Discover it now', async (_change, change) => {
+])('after go live, %s and the button reads Discover the new ranges', async (_change, change) => {
   const user = userEvent.setup()
   renderLive()
 
@@ -415,7 +486,7 @@ test.each([
   await change(user)
 
   expect(saveButton()).toBeEnabled()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
@@ -427,7 +498,7 @@ test('after go live, an address a range covers already is saved and not discover
 
   // The list changed, but no address in it is new, so there is nothing to scan.
   expect(saveButton()).toBeEnabled()
-  expect(screen.queryByRole('button', { name: 'Discover it now' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Discover the new ranges' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
 })
 
@@ -472,7 +543,7 @@ test('after go live, a step 2 that cannot be saved holds Continue back with the 
   expect(continueButton()).toHaveAccessibleDescription(NEED_TARGET)
 })
 
-test('Discover it now saves step 2, scans only what was added and opens the setup summary', async () => {
+test('Discover the new ranges saves step 2, scans only what was added and opens the setup summary', async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
   renderLive(onContinue)
@@ -530,6 +601,36 @@ test('after go live, turning flow off is saved without a scan', async () => {
   await user.click(saveButton())
 
   expect(getState().discovery.snapshot?.flow).toBe(false)
+  expect(getState().discovery.extraScan).toBeNull()
+  expect(getState().discovery.status).toBe('done')
+  expect(where()).toBe(SUMMARY)
+})
+
+// The volumes size the plan once live, so a new number in a box is a change to save, with no scan, and the
+// number put back is not.
+test('after go live, a changed volume is saved without a scan, and putting it back is no change', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  expect(flowBox()).toHaveValue('12,000')
+  expect(continueButton()).toBeEnabled()
+
+  await user.clear(flowBox())
+  await enter(user, flowBox(), '15,000')
+  expect(saveButton()).toBeEnabled()
+  // The line beside it names the change, from the volume saved to the one typed.
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Expected flow: 12,000 → 15,000 records a second.`)
+
+  await user.clear(flowBox())
+  await enter(user, flowBox(), '12,000')
+  expect(continueButton()).toBeEnabled()
+
+  // A number typed without its comma reads as the number it is.
+  await user.clear(syslogBox())
+  await enter(user, syslogBox(), '4000')
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Expected syslog: 3,000 → 4,000 messages a second.`)
+  await user.click(saveButton())
+
+  expect(getState().discovery.snapshot).toMatchObject({ flowRate: '12,000', syslogRate: '4000' })
   expect(getState().discovery.extraScan).toBeNull()
   expect(getState().discovery.status).toBe('done')
   expect(where()).toBe(SUMMARY)
@@ -612,9 +713,8 @@ test('Discard changes puts the saved ranges and listeners back, goes, and the fo
 
   expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
   expect(neverScanBox()).toHaveValue('')
-  for (const question of ['Collect flow?', 'Collect syslog?']) {
-    const yes = within(screen.getByRole('group', { name: question })).getByRole('button', { name: 'Yes' })
-    expect(yes).toHaveAttribute('aria-pressed', 'true')
+  for (const question of [FLOW_QUESTION, SYSLOG_QUESTION]) {
+    expect(answer(question, 'Yes')).toHaveAttribute('aria-pressed', 'true')
   }
   // Nothing was saved or recorded: the state is the one the step opened with.
   expect(getState()).toEqual(saved)
@@ -677,7 +777,7 @@ test('an off button is pressed with no effect, from the mouse or the keyboard', 
   expect(where()).toBe(STEP_2)
 })
 
-test('during setup there is no Discard changes and no line about what pressing does', async () => {
+test('before the first discovery there is no Discard changes and no line about what pressing does', async () => {
   const user = userEvent.setup()
   updateState(fillSampleMonitor)
   renderStep()
@@ -689,7 +789,7 @@ test('during setup there is no Discard changes and no line about what pressing d
 })
 
 // What pressing does: while the button is on, the words beside it are one quiet line saying so.
-const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Discover it now)$/ })
+const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Discover the new ranges)$/ })
 
 test.each([
   ['a range is added', ADD_RANGE, `Scans ${NEW_RANGE}.`],
@@ -723,4 +823,261 @@ test('the line follows the changes as they are made, and goes when the last is t
   await SYSLOG_ON(user)
   expect(screen.queryByText(/Applies at once/)).not.toBeInTheDocument()
   expect(continueButton()).not.toHaveAttribute('aria-describedby')
+})
+
+test('after go live the labels are Discover the new ranges and Save changes, and saving opens the setup summary', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderLive(onContinue)
+
+  await ADD_RANGE(user)
+  expect(discoverButton()).toBeEnabled()
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  await FLOW_OFF(user)
+  expect(saveButton()).toBeEnabled()
+
+  await user.click(saveButton())
+  expect(where()).toBe(SUMMARY)
+  expect(routerState()).toBe('{"focus":"monitor"}')
+  expect(onContinue).not.toHaveBeenCalled()
+})
+
+// Step 2 in setup once the first discovery is done, before go live. Its footer applies an edit and goes on to
+// step 3, which shows the scan of what was added, and it never starts that discovery again. It is mounted in
+// a router as the live step is, so a test can tell it stays off the setup summary.
+function renderDiscovered(onContinue: () => void = () => {}) {
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  return render(
+    <MemoryRouter initialEntries={[STEP_2]} future={ROUTER_FUTURE}>
+      <StepMonitor onBack={() => {}} onContinue={onContinue} />
+      <Where />
+    </MemoryRouter>,
+  )
+}
+
+test("step 2's footer reads Discover the new ranges, then Continue", async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  // With nothing changed it is Continue, and Start discovery is not offered again.
+  expect(continueButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
+  noDiscard()
+
+  await ADD_RANGE(user)
+  expect(discoverButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+  // Nothing runs yet, so nothing is said about restarts, and the change can be dropped.
+  expect(screen.queryByText(/Applies at once/)).not.toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+
+  // With what was added taken out again, the label is Continue.
+  await typeTargets(user, SAMPLE_TARGETS_TEXT)
+  expect(continueButton()).toBeEnabled()
+  noDiscard()
+
+  // A change that scans nothing new is applied by Continue too: before go live there is no Save changes.
+  await REMOVE_RANGE(user)
+  expect(continueButton()).toBeEnabled()
+  expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument()
+  expect(discardButton()).toBeEnabled()
+})
+
+test('before go live, Discover the new ranges applies the edit and opens step 3', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderDiscovered(onContinue)
+  await ADD_RANGE(user)
+  const before = getState()
+
+  await user.click(discoverButton())
+
+  // The first discovery stays done and only the added range is scanned. The page's Continue opens step 3.
+  expect(getState()).toEqual(applyLiveMonitor(before))
+  expect(getState().discovery).toMatchObject({ status: 'done', extraScan: { ranges: [NEW_RANGE], ticks: 0 } })
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(where()).toBe(STEP_2)
+})
+
+test('before go live, Continue applies a change that scans nothing new and opens step 3', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  renderDiscovered(onContinue)
+  await REMOVE_RANGE(user)
+  await SYSLOG_OFF(user)
+
+  await user.click(continueButton())
+
+  expect(getState().discovery).toMatchObject({ status: 'done', extraScan: null })
+  expect(getState().discovery.snapshot).toMatchObject({ targetsText: '10.10.0.0/16\n10.64.0.0/16', syslog: false })
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(where()).toBe(STEP_2)
+})
+
+test('before go live, Discard changes puts back the answers discovery ran on, and the focus lands on Continue', async () => {
+  const user = userEvent.setup()
+  renderDiscovered()
+  const saved = getState()
+  await ADD_RANGE(user)
+  await FLOW_OFF(user)
+
+  await user.click(discardButton())
+
+  expect(targetsBox()).toHaveValue(SAMPLE_TARGETS_TEXT)
+  expect(answer(FLOW_QUESTION, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(getState()).toEqual(saved)
+  noDiscard()
+  expect(continueButton()).toHaveFocus()
+})
+
+test('while the first discovery runs the footer is still Start discovery, and a changed scan starts it again', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  for (let i = 0; i < 10; i++) updateState(advanceDiscovery)
+  renderStep(onContinue)
+  expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument()
+
+  await ADD_RANGE(user)
+  await user.click(startButton())
+
+  expect(getState().discovery).toMatchObject({ status: 'running', ticks: 0, extraScan: null })
+  expect(getState().discovery.snapshot?.targetsText).toBe(`${SAMPLE_TARGETS_TEXT}\n${NEW_RANGE}`)
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+// The exclusion rules are in step 2, in a card of their own under the one with Never scan. It is the card of
+// step 4, and the rules are the same list step 4 shows and edits. Each line says that the rule
+// applies as devices are found until discovery is done, and then how many devices it excludes.
+const APPLIES_AS_FOUND = 'Applies as devices are found'
+const rulesCard = () =>
+  screen.getByRole('heading', { level: 3, name: 'Exclusion rules' }).closest('section') as HTMLElement
+const ruleLines = () =>
+  within(rulesCard()).getAllByRole('listitem').map((item) => item.querySelector('span')?.textContent)
+const credentialsHeading = () =>
+  screen.getByRole('heading', { level: 3, name: 'SNMP credentials to try, in order' })
+// Whether `later` comes after `earlier` in the page.
+const follows = (earlier: HTMLElement, later: HTMLElement) =>
+  Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+test('step 2 lists the exclusion rules', () => {
+  updateState(fillSampleMonitor)
+  renderStep()
+
+  // The sample's three rules, none counted yet: nothing has been discovered.
+  expect(ruleLines()).toEqual([
+    `Hostname contains printer · ${APPLIES_AS_FOUND}`,
+    `MAC vendor Axis Communications · ${APPLIES_AS_FOUND}`,
+    `Range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`,
+  ])
+  // Under the box for Never scan, and ahead of the credentials.
+  expect(follows(neverScanBox(), rulesCard())).toBe(true)
+  expect(follows(rulesCard(), credentialsHeading())).toBe(true)
+})
+
+test('after discovery each rule says how many it excludes', () => {
+  renderDiscovered()
+
+  expect(ruleLines()).toEqual([
+    'Hostname contains printer · removes 38 devices',
+    'MAC vendor Axis Communications · removes 242 devices',
+    'Range 10.10.30.0/24 · removes 64 devices',
+  ])
+})
+
+test('a rule added in step 2 is in the same list step 4 shows', async () => {
+  const user = userEvent.setup()
+  updateState(fillSampleMonitor)
+  renderStep()
+
+  await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Add rule' }))
+
+  // It is in the saved list, after the sample's three: the list step 4 reads and edits.
+  expect(getState().review.rules).toEqual([
+    { id: 'rule-1', kind: 'hostname', value: 'printer' },
+    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
+    { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
+    { id: 'rule-4', kind: 'range', value: '10.64.60.0/24' },
+  ])
+  expect(ruleLines()[3]).toBe(`Range 10.64.60.0/24 · ${APPLIES_AS_FOUND}`)
+
+  // Taking it away here takes it out of that list too.
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Range 10.64.60.0/24' }))
+  expect(getState().review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+})
+
+// A rule applies at once, in step 2 as in step 4. Once discovery is done, one added or taken away here is
+// counted there and then, and it leaves the footer nothing to apply or drop, before go live and after.
+test.each([
+  ['before go live', () => renderDiscovered()],
+  ['after go live', () => renderLive()],
+])('%s, a rule changed in step 2 is counted at once and the footer stays at Continue', async (_when, renderIt) => {
+  const user = userEvent.setup()
+  renderIt()
+  await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Add rule' }))
+
+  expect(ruleLines()[3]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
+  expect(continueButton()).toBeEnabled()
+  noDiscard()
+
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Hostname contains printer' }))
+  expect(ruleLines()).toHaveLength(3)
+  expect(continueButton()).toBeEnabled()
+  noDiscard()
+})
+
+// Step 2 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout and
+// the layout counts a width it cannot measure as wide, so the notes are listed in its rail. The pins are found
+// by their names ("Note 1") and the cards by their labels ("Note 1: SNMP credentials"), and not by a role.
+function renderNoted() {
+  return render(
+    <NotesLayout>
+      <StepMonitor onBack={() => {}} onContinue={() => {}} />
+    </NotesLayout>,
+  )
+}
+
+const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
+// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
+const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
+const cardNames = () =>
+  screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+
+// The notes are numbered down the page: Never scan and the rules come first, then the credentials, then the
+// volumes that Flow and syslog pins. The first note is round the card with Never scan and the card of the rules.
+test('step 2 pins the credentials and never-scan notes', () => {
+  renderNoted()
+
+  expect(cardNames()).toEqual([
+    'Note 1: Never scan and exclusion rules',
+    'Note 2: SNMP credentials',
+    'Note 3: Expected flow and syslog volumes',
+  ])
+  expect(boxOfPin(1)).toContainElement(neverScanBox())
+  expect(boxOfPin(1)).toContainElement(rulesCard())
+  expect(boxOfPin(1)).not.toContainElement(credentialsHeading())
+  expect(boxOfPin(2)).toContainElement(credentialsHeading())
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }))
+})
+
+// Notes off takes the pins and the cards away and leaves the step as it was: what was typed is still in the
+// box, and it is the box that was there, not a new one.
+test('notes off takes the three notes away and leaves step 2 as it was', async () => {
+  const user = userEvent.setup()
+  renderNoted()
+  const box = neverScanBox()
+  await enter(user, box, '10.10.5.0/24')
+  expect(cardNames()).toHaveLength(3)
+
+  act(() => setNotesOn(false))
+
+  expect(cardNames()).toEqual([])
+  expect([1, 2, 3].map(pin)).toEqual([null, null, null])
+  expect(neverScanBox()).toBe(box)
+  expect(box).toHaveValue('10.10.5.0/24')
+  expect(rulesCard()).toBeInTheDocument()
 })

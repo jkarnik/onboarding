@@ -15,11 +15,6 @@ import { countOf } from './targets'
 // Nothing here is saved: it all comes from the roles, the machines and the plan each time. Every
 // function here is pure.
 
-// The two kinds of data that have an address and machines of their own are named in sizing.ts
-// (DataKind). The type is exported from here too only because golive/RoutingDiagram.tsx still takes
-// it from this file: once that screen imports it from sizing.ts, this line can go.
-export type { DataKind } from './sizing'
-
 // What sets the two kinds apart: the last number of the address and the port devices send to, and
 // how many records or messages a second one machine takes.
 const KINDS: Record<DataKind, { host: number; port: number; perMachine: number }> = {
@@ -96,8 +91,9 @@ export interface Routing {
 }
 
 // The most machines a plan can have and be drawn without a group line: a kind whose plan asks for
-// more is drawn by one line (`group`) for the machines that are in.
-const MOST_DRAWN = 3
+// more is drawn by one line (`group`) for the machines that are in. The diagram draws such a
+// plan's missing machines as one box too, by the same number (golive/RoutingDiagram.tsx).
+export const MOST_DRAWN = 3
 
 // What the diagram of a kind of data draws, or null for a kind that is off. It counts what is
 // there. `machines` are the ones that hold the kind's slots, for a plan of any size, each with the

@@ -586,20 +586,20 @@ function replaceRecorded(s: NetworkAgentState, name: string): NetworkAgentState 
   )
 }
 
-// The full sample journey has 17 versions, the newest saved 2 days ago: the spec's example, with the
+// The full sample journey has 16 versions, the newest saved 2 days ago: the spec's example, with the
 // sample's three rules among its versions.
 const RESTORED_FULL =
-  'Restored from your saved setup (version 17, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 16, saved 2 days ago). No re-discovery needed.'
 
 // The setup history is a log that only grows, so the version a replacement was restored from keeps its
 // place and its date whatever is saved after the replacement.
 test('the restored sentence never moves, whatever is saved after the replacement', () => {
   const back = replaceRecorded(fullJourney(), TWO)
 
-  expect(back.recovery.restored).toEqual({ version: 17, machine: TWO })
+  expect(back.recovery.restored).toEqual({ version: 16, machine: TWO })
   expect(setupHistory(back).slice(-2)).toEqual([
-    { version: 17, what: 'Upgraded to 2.4.1', when: '2 days ago' },
-    { version: 18, what: 'Replaced nyc-netagent-02', when: 'today' },
+    { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
+    { version: 17, what: 'Replaced nyc-netagent-02', when: 'today' },
   ])
   expect(restoredText(back)).toBe(RESTORED_FULL)
 
@@ -617,8 +617,8 @@ test('the restored sentence never moves, whatever is saved after the replacement
   then.forEach(([what, change], i) => {
     now = recorded(now, change)
 
-    expect(setupHistory(now)).toHaveLength(19 + i)
-    expect(setupHistory(now)[18 + i]).toEqual({ version: 19 + i, what, when: 'today' })
+    expect(setupHistory(now)).toHaveLength(18 + i)
+    expect(setupHistory(now)[17 + i]).toEqual({ version: 18 + i, what, when: 'today' })
     expect(restoredText(now)).toBe(RESTORED_FULL)
   })
 })
