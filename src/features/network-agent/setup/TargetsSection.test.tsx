@@ -1,10 +1,12 @@
-import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getState, updateState } from '../data/networkAgentStore'
+import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { connectAgentNow } from '../logic/install'
-import { startDiscoveryProblem } from '../logic/monitor'
+import { fillSampleMonitor, setTargetsText, startDiscoveryProblem } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { pickSetup, startNewSetup } from '../logic/setups'
+import { StepMonitor } from './StepMonitor'
 import { TargetsSection } from './TargetsSection'
 
 beforeEach(() => {
@@ -202,4 +204,91 @@ test('keeps the text in order while typing, and shows it again when reopened', a
   expect(neverScanBox()).toHaveValue('10.64.0.0/24')
   expect(screen.getByText('65,281 IPs to scan · Discovery ≈30 min')).toBeInTheDocument()
   expect(screen.getByText('Never scan skips 256 IPs')).toBeInTheDocument()
+})
+
+// Several setups. The account has Acme Retail – Production, picked, and the lab (startNewSetup adds the
+// second setup and picks it, so Production is picked again once the lab's ranges are typed).
+const PRODUCTION = 'Acme Retail – Production'
+const LAB = 'Acme Retail – Lab'
+const STAYS = 'Devices that setup monitors stay with it.'
+
+function addLab(ranges: string) {
+  updateAccount(startNewSetup)
+  updateSetup('setup-2', (s) => setTargetsText(s, ranges))
+  updateAccount((a) => pickSetup(a, 'setup-1'))
+}
+
+// Whether `first` comes before `second` on the page.
+const precedes = (first: Node, second: Node) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+test("a range that overlaps another setup's is flagged", async () => {
+  const user = userEvent.setup()
+  addLab('10.10.30.0/24')
+  render(<TargetsSection />)
+  expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument()
+
+  // The second range shares no address with the lab's, so only the first is flagged.
+  await enter(user, targetsBox(), '10.10.0.0/16\n10.64.0.0/16')
+
+  const flag = screen.getByText(`10.10.0.0/16 overlaps ${LAB}'s 10.10.30.0/24. ${STAYS}`)
+  expect(flag).toHaveStyle({ color: 'var(--amber)' })
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+  // It stands under the ranges box and its list, and above the never-scan list.
+  expect(precedes(screen.getByText('10.64.0.0/16 — 65,536 IPs'), flag)).toBe(true)
+  expect(precedes(flag, screen.getByRole('heading', { name: 'Never scan (optional)' }))).toBe(true)
+
+  // A range typed twice is flagged once, and a range that no longer overlaps takes its line away.
+  await enter(user, targetsBox(), '\n10.10.0.0/16')
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+  await user.clear(targetsBox())
+  await enter(user, targetsBox(), '10.64.0.0/16')
+  expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument()
+})
+
+test('the flag is for the picked setup and names the setup it overlaps', () => {
+  addLab('10.10.30.0/24')
+  updateState((s) => setTargetsText(s, '10.10.0.0/16'))
+  render(<TargetsSection />)
+  expect(screen.getByText(`10.10.0.0/16 overlaps ${LAB}'s 10.10.30.0/24. ${STAYS}`)).toBeInTheDocument()
+
+  // Picking the lab shows its box, with its range flagged against Production's.
+  act(() => updateAccount((a) => pickSetup(a, 'setup-2')))
+
+  expect(targetsBox()).toHaveValue('10.10.30.0/24')
+  expect(screen.getByText(`10.10.30.0/24 overlaps ${PRODUCTION}'s 10.10.0.0/16. ${STAYS}`)).toBeInTheDocument()
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+})
+
+test("the flag doesn't stop Continue", async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  // Production's sample covers the lab's range, and has everything else step 2 asks for.
+  updateState(fillSampleMonitor)
+  addLab('10.10.30.0/24')
+  render(<StepMonitor onBack={() => {}} onContinue={onContinue} />)
+
+  // The overlap is said, but nothing is wrong with the step: Start discovery is on, and pressing it
+  // starts the discovery and moves on.
+  expect(screen.getByText(`10.10.0.0/16 overlaps ${LAB}'s 10.10.30.0/24. ${STAYS}`)).toBeInTheDocument()
+  expect(startDiscoveryProblem(getState())).toBeNull()
+  const start = screen.getByRole('button', { name: 'Start discovery' })
+  expect(start).toBeEnabled()
+
+  await user.click(start)
+
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(getState().discovery.status).toBe('running')
+})
+
+test('one setup: no flag', async () => {
+  const user = userEvent.setup()
+  render(<TargetsSection />)
+
+  // Two ranges of the same setup that share addresses are nobody else's.
+  await enter(user, targetsBox(), '10.10.0.0/16\n10.10.30.0/24')
+
+  expect(screen.getByText('10.10.0.0/16 — 65,536 IPs')).toBeInTheDocument()
+  expect(screen.getByText('10.10.30.0/24 — 256 IPs')).toBeInTheDocument()
+  expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument()
 })
