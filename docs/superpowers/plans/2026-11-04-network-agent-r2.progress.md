@@ -240,3 +240,5 @@ review). 08c: T6 merged; T3 running. 09: T1–T5, T8 done (setups branch).
 Ruling: merges into main go one at a time, each branch taking main just before it lands: 04 (T9 running) → 07b (after its Task 6, a merge of main that applies step 2 edits in 8 of its tests) → 06b T1–T3 → 08c T3 → 09 → 08a (then 08a T7–T13 on main) — why: each landing moves main, and a branch merged in parallel would need main again — cost if wrong: idle merge time. 09's merge of main runs now on its own branch (its next tasks need 06a).
 
 **20:52.** Phase 04 merged into main (490495b; its merge task 8030f6b: suite 173 / 4267, build OK). Merged so far: 01, 02, 03, 04, 05, 06a, 07a, 10, 08b T3, 08c T6, 11 T5. Next into main: 07b (after its Task 6 round 2 and a merge of main), then 06b T1–T3, 08c T3–T4, 09, 08a.
+
+**21:38.** Phase 07b merged into main (fast-forward to 5700901; suite 174 / 4269; build clean). In main now: 01–05, 06a, 06b T1–T3, 07a, 07b, 10, 08b T3, 08c T6, 11 T5. Running: 08a's second merge of main (then T7, T9 in parallel, T8 after), 06b T4 (on main), 08c T5 (history) and T1 (summary sections, on main), 09 T10 (with its merge of main) and T11.
