@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getState, updateState } from '../data/networkAgentStore'
+import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { devicesInRange } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeRows } from '../logic/excludeRows'
@@ -11,6 +11,8 @@ import {
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { pickSetup } from '../logic/setups'
+import { liveOver, withoutRules } from '../logic/testStates'
 import { ExcludeTable } from './ExcludeTable'
 
 beforeEach(() => localStorage.clear())
@@ -661,4 +663,136 @@ test('a range selects the monitored devices that the search hides too', async ()
   await user.click(selectButton())
 
   expect(excludeButton()).toHaveTextContent('Exclude 232 selected')
+})
+
+// Several setups. Production is the first setup, picked and discovered as above. The Lab is the
+// second, live over 10.10.30.0/24 with no rule, so it monitors the 64 devices Production excludes,
+// and Production's step 4 shows them as the Lab's.
+const LAB_SETUP = 'Acme Retail – Lab'
+const PRODUCTION_SETUP = 'Acme Retail – Production'
+const LAB_1 = 'NY-NYC-LAB-SW1'
+const LAB_2 = 'NY-NYC-LAB-SW2'
+
+function addLab() {
+  const lab = { ...withoutRules(liveOver('10.10.30.0/24')), id: 'setup-2', name: LAB_SETUP }
+  updateAccount((a) => ({ ...a, setups: [...a.setups, lab], nextSetupSeq: 3 }))
+}
+
+// Production no longer excludes the lab, so it monitors the lab's devices, and the Lab, added after
+// it, has them as Production's.
+function productionTakesTheLab() {
+  updateSetup('setup-1', (s) => removeExclusionRule(s, 'rule-3'))
+}
+
+test("Production's step 4 shows the lab devices as Monitored by Acme Retail – Lab", async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  render(<Found />)
+
+  // All 64 say so, though Production's own rule excludes them as well, and the numbers beside Show
+  // are as they were: the 64 are among the 344 excluded.
+  expect(optionsOf(showPicker())).toEqual(['All (10,214)', 'Monitored (9,870)', 'Excluded (344)'])
+  await enter(user, search(), 'NY-NYC-LAB')
+  expect(screen.getByText('Showing 1–50 of 64')).toBeInTheDocument()
+  const [, hostname, ip, vendorModel, status] = cellsOf(bodyRows()[0])
+  expect([hostname, ip, vendorModel, status].map((cell) => cell.textContent)).toEqual([
+    LAB_1, '10.10.30.1', 'Cisco Catalyst 9300-48P', `Monitored by ${LAB_SETUP}`,
+  ])
+  const said = bodyRows().map((row) => cellsOf(row)[4].textContent)
+  expect(said).toEqual(Array(50).fill(`Monitored by ${LAB_SETUP}`))
+  // A device the rules exclude says so, as before, and the rest are monitored.
+  await enter(user, search(), 'printer-hq-01')
+  expect(statusOf(PRINTER)).toBe('Excluded by rule: hostname contains printer')
+  await enter(user, search(), ROUTER_1)
+  expect(statusOf(ROUTER_1)).toBe('Monitored')
+})
+
+test('they have no checkbox and no Include', async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  render(<Found />)
+
+  await user.selectOptions(showPicker(), 'Excluded (344)')
+  await enter(user, search(), 'NY-NYC-LAB')
+  expect(bodyRows()).toHaveLength(50)
+  expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0)
+  expect(within(table()).queryAllByRole('button', { name: /^Include / })).toHaveLength(0)
+  expect(rowOf(LAB_1)).toHaveStyle({ color: 'var(--muted)' })
+  // Other excluded devices keep their Include.
+  await enter(user, search(), 'printer')
+  expect(includeButton(PRINTER)).toBeInTheDocument()
+  // A row with neither is as tall as a row with a box, so the rows keep their height.
+  await enter(user, search(), 'NY-NYC-LAB')
+  expect(cellsOf(rowOf(LAB_1))[4].firstElementChild).toHaveStyle({ minHeight: '19px' })
+})
+
+test("the Lab's step 4 shows its 64 devices as monitored, with a box each", async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+
+  // Production excludes the lab's devices, so none of them is Production's.
+  expect(optionsOf(showPicker())).toEqual(['All (64)', 'Monitored (64)', 'Excluded (0)'])
+  expect(screen.getByText('Showing 1–50 of 64')).toBeInTheDocument()
+  expect(statusOf(LAB_1)).toBe('Monitored')
+  expect(box(LAB_1)).not.toBeChecked()
+  await user.click(box(LAB_1))
+  expect(excludeButton()).toHaveTextContent('Exclude 1 selected')
+})
+
+test('they count as excluded', async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  productionTakesTheLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+
+  // In the Lab's step 4 all 64 are Production's: none is to monitor, and all 64 are excluded here.
+  expect(optionsOf(showPicker())).toEqual(['All (64)', 'Monitored (0)', 'Excluded (64)'])
+  expect(statusOf(LAB_1)).toBe(`Monitored by ${PRODUCTION_SETUP}`)
+  await user.selectOptions(showPicker(), 'Monitored (0)')
+  expect(screen.getByText('No devices match.')).toBeInTheDocument()
+  await user.selectOptions(showPicker(), 'Excluded (64)')
+  expect(screen.getByText('Showing 1–50 of 64')).toBeInTheDocument()
+  expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0)
+  expect(within(table()).queryAllByRole('button', { name: /^Include / })).toHaveLength(0)
+})
+
+test('select by range does not pick a device another setup monitors', async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  productionTakesTheLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+
+  // The range holds all 64 devices, and none is the Lab's to exclude.
+  await enter(user, rangeBox(), '10.10.30.0/24')
+  expect(screen.getByText('No monitored devices in 10.10.30.0/24')).toBeInTheDocument()
+  expect(selectButton()).toBeDisabled()
+})
+
+test("a change in the other setup shows at once, and a device it takes leaves the selection", async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+  await user.click(box(LAB_1))
+  await user.click(box(LAB_2))
+  expect(excludeButton()).toHaveTextContent('Exclude 2 selected')
+
+  // Production stops excluding the lab. It was added first, so it keeps the devices the Lab found.
+  act(() => productionTakesTheLab())
+
+  expect(optionsOf(showPicker())).toEqual(['All (64)', 'Monitored (0)', 'Excluded (64)'])
+  expect(statusOf(LAB_1)).toBe(`Monitored by ${PRODUCTION_SETUP}`)
+  expect(within(table()).queryAllByRole('checkbox')).toHaveLength(0)
+  expect(excludeButton()).toHaveTextContent('Exclude selected')
+  expect(excludeButton()).toBeDisabled()
 })

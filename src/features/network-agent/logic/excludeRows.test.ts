@@ -1,18 +1,19 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { NetworkAgentState } from '../types'
+import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { PAGE_SIZE, pageOf } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { excludeRows, excludeShowCounts } from './excludeRows'
+import { excludeRows, excludeShowCounts, monitoredIds } from './excludeRows'
 import type { ExcludeRow, ExcludeShow } from './excludeRows'
 import {
   addExclusionRule, excludeCounts, excludeDevices, includeDevice, removeExclusionRule,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
+import { monitoredElsewhere } from './ownership'
 import { addScheduled, ignoreScheduled, pendingDevices } from './scheduled'
 import { startSetup } from './setup'
-import { DC_IDS, LINKWAVE_IDS, eventFound } from './testStates'
+import { DC_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver, withoutRules } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with
 // its three exclusion rules: rule-1 to rule-3, so the rule these tests add is rule-4.
@@ -37,9 +38,14 @@ const PRINTER = 'dev-9885'
 const CAMERA = 'dev-9923'
 const LAB = 'dev-10165'
 
-// The row of one device in the full table.
-function rowOf(s: NetworkAgentState, id: string): ExcludeRow {
-  const row = excludeRows(s, '', 'all').find((r) => r.id === id)
+// The row of one device in the full table, as it reads with the devices other setups monitor (none
+// unless a test gives them).
+function rowOf(
+  s: NetworkAgentState,
+  id: string,
+  elsewhere?: ReadonlyMap<string, string>,
+): ExcludeRow {
+  const row = excludeRows(s, '', 'all', elsewhere).find((r) => r.id === id)
   if (row === undefined) throw new Error(`The table has no row for ${id}`)
   return row
 }
@@ -374,4 +380,158 @@ test('a new device ignored stays excluded in a later discovery', () => {
 
   expect(rowOf(s, LINKWAVE_A).statusText).toBe('Excluded by you')
   expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9870, excluded: 346 })
+})
+
+// Several setups. A device is monitored by one setup at most, so step 4 shows a device another
+// setup monitors as that setup's (monitoredElsewhere), whatever this setup's rules say of it, and
+// it counts as excluded here. Production is the setup added first and the Lab the second.
+const LAB_SETUP = 'Acme Retail – Lab'
+const PRODUCTION_SETUP = 'Acme Retail – Production'
+
+// Production as the presenter's sample leaves it: live over the three /16 ranges, with the lab's
+// 10.10.30.0/24 among its exclusion rules.
+const production = (): NetworkAgentState => liveOver()
+
+// The Lab: live over 10.10.30.0/24 with no rule, so it monitors the 64 devices Production excludes.
+const lab = (): NetworkAgentState => ({
+  ...withoutRules(liveOver('10.10.30.0/24')), id: 'setup-2', name: LAB_SETUP,
+})
+
+const accountOf = (...setups: NetworkAgentState[]): NetworkAgentAccount => ({
+  setups, pickedId: setups[0].id, nextSetupSeq: setups.length + 1, localProfiles: {},
+})
+
+// How many rows say each thing in the Status column.
+function saidBy(rows: ReadonlyArray<ExcludeRow>): Record<string, number> {
+  const said: Record<string, number> = {}
+  for (const { statusText } of rows) said[statusText] = (said[statusText] ?? 0) + 1
+  return said
+}
+
+test("Production's step 4 shows the lab devices as Monitored by Acme Retail – Lab", () => {
+  const a = accountOf(production(), lab())
+  const elsewhere = monitoredElsewhere(a, 'setup-1')
+  const rows = excludeRows(a.setups[0], '', 'all', elsewhere)
+
+  // The lab's 64 devices are the Lab's, though Production's own rule excludes them too. Every other
+  // row reads as it did before.
+  expect(saidBy(rows)).toEqual({
+    Monitored: 9870,
+    'Excluded by rule: hostname contains printer': 38,
+    'Excluded by rule: MAC vendor is Axis Communications': 242,
+    [`Monitored by ${LAB_SETUP}`]: 64,
+  })
+  const theirs = rows.filter((row) => row.status === 'elsewhere')
+  expect(idsOf(theirs).sort()).toEqual(idsOf(foundDevices(a.setups[1])).sort())
+  expect(rowOf(a.setups[0], LAB, elsewhere)).toMatchObject({
+    id: LAB, status: 'elsewhere', statusText: 'Monitored by Acme Retail – Lab',
+  })
+  // The rows are in the order the devices were found, the lab's among them.
+  expect(idsOf(rows)).toEqual(idsOf(foundDevices(a.setups[0])))
+})
+
+test("a device another setup monitors reads as that setup's whatever this setup says of it", () => {
+  const elsewhere = new Map([[ROUTER, LAB_SETUP], [PRINTER, LAB_SETUP], [LAB, PRODUCTION_SETUP]])
+  // Here a rule excludes the printer and the lab device, and the customer excluded the router.
+  const s = excludeDevices(discovered(), [ROUTER])
+
+  expect(rowOf(s, ROUTER)).toMatchObject({ status: 'you' })
+  expect(rowOf(s, ROUTER, elsewhere)).toMatchObject({
+    status: 'elsewhere', statusText: `Monitored by ${LAB_SETUP}`,
+  })
+  expect(rowOf(s, PRINTER, elsewhere).statusText).toBe(`Monitored by ${LAB_SETUP}`)
+  // Each is named for the setup that has it. An exception to the rules is the other setup's too.
+  expect(rowOf(s, LAB, elsewhere).statusText).toBe(`Monitored by ${PRODUCTION_SETUP}`)
+  expect(rowOf(includeDevice(s, PRINTER), PRINTER, elsewhere).status).toBe('elsewhere')
+  // A device it does not have is as it was.
+  expect(rowOf(s, 'dev-2', elsewhere)).toMatchObject({ status: 'monitored' })
+  expect(rowOf(s, CAMERA, elsewhere).statusText).toBe(
+    'Excluded by rule: MAC vendor is Axis Communications',
+  )
+})
+
+test('devices another setup monitors count as excluded', () => {
+  // Production, added first, does not exclude the lab: it monitors all 10,214 devices it finds, the
+  // lab's 64 among them, so the Lab has its own 64 as Production's.
+  const ruleless = removeExclusionRule(production(), 'rule-3')
+  const a = accountOf(ruleless, lab())
+  const l = a.setups[1]
+  const elsewhere = monitoredElsewhere(a, 'setup-2')
+
+  expect(excludeShowCounts(l)).toEqual({ all: 64, monitored: 64, excluded: 0 })
+  expect(excludeShowCounts(l, elsewhere)).toEqual({ all: 64, monitored: 0, excluded: 64 })
+  expect(excludeRows(l, '', 'monitored', elsewhere)).toEqual([])
+  expect(excludeRows(l, '', 'excluded', elsewhere)).toHaveLength(64)
+  expect(saidBy(excludeRows(l, '', 'all', elsewhere))).toEqual({
+    [`Monitored by ${PRODUCTION_SETUP}`]: 64,
+  })
+
+  // Production's own step 4 in the sample: the 64 are among its 344 excluded, and Monitored holds
+  // none of them.
+  const sample = accountOf(production(), lab())
+  const [p] = sample.setups
+  const own = monitoredElsewhere(sample, 'setup-1')
+  expect(excludeShowCounts(p, own)).toEqual({ all: 10214, monitored: 9870, excluded: 344 })
+  expect(excludeRows(p, '', 'monitored', own).some((row) => row.id === LAB)).toBe(false)
+  expect(excludeRows(p, 'NY-NYC-LAB', 'excluded', own)).toHaveLength(64)
+})
+
+test('a device the other setup excludes is like any other', () => {
+  // Production monitors the lab's devices but one, which its customer excluded. The Lab has that one
+  // free to monitor, and the other 63 as Production's.
+  const freed = excludeDevices(removeExclusionRule(production(), 'rule-3'), [LAB])
+  const a = accountOf(freed, lab())
+  const l = a.setups[1]
+  const elsewhere = monitoredElsewhere(a, 'setup-2')
+
+  expect(rowOf(l, LAB, elsewhere)).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(excludeShowCounts(l, elsewhere)).toEqual({ all: 64, monitored: 1, excluded: 63 })
+  expect(idsOf(excludeRows(l, '', 'monitored', elsewhere))).toEqual([LAB])
+})
+
+// The devices another setup monitors come from the account and not from the state, so a state's
+// table depends on them: the same state asked with another map has other rows.
+test('the table is kept for the state and for the map of devices another setup monitors', () => {
+  const s = discovered()
+  const elsewhere = new Map([[ROUTER, LAB_SETUP]])
+  const rows = excludeRows(s, '', 'all', elsewhere)
+
+  expect(excludeRows(s, '', 'all', elsewhere)).toBe(rows)
+  expect(excludeRows(s, 'rtr', 'all', elsewhere)).toBe(excludeRows(s, 'rtr', 'all', elsewhere))
+  expect(excludeShowCounts(s, elsewhere)).toBe(excludeShowCounts(s, elsewhere))
+  expect(excludeShowCounts(s, elsewhere)).toEqual({ all: 10214, monitored: 9869, excluded: 345 })
+
+  // Another map is a table of its own, and so is no map. None of them changes another's rows.
+  const other = new Map([[PRINTER, PRODUCTION_SETUP]])
+  expect(excludeRows(s, '', 'all', other)).not.toBe(rows)
+  expect(excludeRows(s, '', 'all')).not.toBe(rows)
+  expect(excludeShowCounts(s, other)).toEqual({ all: 10214, monitored: 9870, excluded: 344 })
+  expect(excludeShowCounts(s)).toEqual({ all: 10214, monitored: 9870, excluded: 344 })
+  expect(rowOf(s, ROUTER).statusText).toBe('Monitored')
+  expect(rowOf(s, ROUTER, elsewhere).statusText).toBe(`Monitored by ${LAB_SETUP}`)
+  expect(excludeRows(s, '', 'all', elsewhere)).toBe(rows)
+
+  // An empty map is no devices elsewhere, so it reads as no map does.
+  expect(excludeRows(s, '', 'all', new Map())).toEqual(excludeRows(s, '', 'all'))
+})
+
+test('the monitored ids are those of the rows that say Monitored', () => {
+  const s = discovered()
+  const elsewhere = new Map([[ROUTER, LAB_SETUP], [PRINTER, LAB_SETUP]])
+
+  const own = monitoredIds(s)
+  expect(own.size).toBe(9870)
+  expect(own.has(ROUTER)).toBe(true)
+  expect(own.has(PRINTER)).toBe(false)
+  // A device another setup monitors is not this setup's to select, whatever else is said of it.
+  const ids = monitoredIds(s, elsewhere)
+  expect(ids.size).toBe(9869)
+  expect(ids.has(ROUTER)).toBe(false)
+  expect(ids.has('dev-2')).toBe(true)
+  expect(ids).toEqual(new Set(idsOf(excludeRows(s, '', 'monitored', elsewhere))))
+
+  // Worked out once for the state and the map, like the rows.
+  expect(monitoredIds(s, elsewhere)).toBe(ids)
+  expect(monitoredIds(s)).toBe(own)
+  expect(monitoredIds(s, new Map(elsewhere))).not.toBe(ids)
 })
