@@ -125,7 +125,8 @@ export type FleetMachineStatus =
 // container to the failover machine that stands in for it, or pauses it: its row reads load 0, an
 // idle host and no polls. The failover machine's row then carries the share, the load, the host
 // figures and the polls of the machine it stands in for, and its share says for whom:
-// "710 devices · 10.10.0.0/21; stands in for nyc-netagent-01".
+// "710 devices · 10.10.0.0/21; stands in for nyc-netagent-01". The share of the machine that is
+// stood in for says where its work runs: "710 devices · 10.10.0.0/21; running on nyc-netagent-23".
 export interface FleetMachineRow {
   readonly name: string
   readonly role: string
@@ -158,7 +159,10 @@ const NO_FIGURES = {
 }
 
 // The role in words: its name, and the address if the machine holds the address of flow or of
-// syslog. The machine that holds an address is the one the addresses name (addresses, routing.ts).
+// syslog. The machine that holds an address is the one the addresses name (addresses, routing.ts),
+// which is the one whose slot it is. A takeover moves the slot and the address with it, but a
+// failover machine that only stands in for the holder while it upgrades takes neither: the address
+// stays on the holder's row, and the row of the machine that stands in is still Failover.
 function roleText(
   role: MachineRole | null, held: ReturnType<typeof addresses>, name: string,
 ): string {
@@ -238,13 +242,18 @@ function figuresOf(
 // What the share of a row says. While the machine's work is paused it says why. The failover
 // machine that stands in for a machine (`standingFor`) carries that machine's share and says for
 // whom, in the words of its own idle share: "none; stands in for any machine" becomes
-// "710 devices · 10.10.0.0/21; stands in for nyc-netagent-01".
+// "710 devices · 10.10.0.0/21; stands in for nyc-netagent-01". The machine stood in for keeps its
+// share, as the work is still its own, and says where it runs meanwhile (`runningOn`, the failover
+// machine): "710 devices · 10.10.0.0/21; running on nyc-netagent-23". Otherwise both rows would list
+// the same devices, one beside a load of 0%.
 function shareWords(
-  share: MachineShare | null, paused: boolean, standingFor: string | null,
+  share: MachineShare | null, paused: boolean,
+  standingFor: string | null, runningOn: string | null,
 ): string {
   if (paused) return PAUSED_FOR_UPGRADE
   const words = shareText(share)
-  return standingFor === null ? words : `${words}; stands in for ${standingFor}`
+  if (standingFor !== null) return `${words}; stands in for ${standingFor}`
+  return runningOn === null ? words : `${words}; running on ${runningOn}`
 }
 
 // What the row of a machine says it is doing. A machine that has stopped responding is offline
@@ -274,13 +283,14 @@ function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<FleetMachineRow
     const upgrading = machineUpgradeStatus(s, name) === 'upgrading'
     const paused = !offline && upgrading && standIn === null && workOf(own) !== null
     const standingFor = standIn !== null && standIn.by === name ? standIn.for : null
+    const runningOn = standIn !== null && standIn.for === name ? standIn.by : null
     const carried = standingFor === null ? own : machineShare(s, standingFor)
     return {
       name,
       role: roleText(roleOf(s, name)?.role ?? null, held, name),
       status: statusOf(s, name, offline, standIn),
       version: machineVersion(s, name),
-      share: shareWords(carried, paused, standingFor),
+      share: shareWords(carried, paused, standingFor, runningOn),
       paused,
       ...(offline ? NO_FIGURES : figuresOf(s, standingFor ?? name, carried, upgrading)),
     }

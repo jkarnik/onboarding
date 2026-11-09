@@ -214,11 +214,11 @@ test('upgrading and standing in', () => {
 
   // Then -23, on the new version, stands in for -01 while it upgrades, and the figures follow the
   // work. -01's row shows its upgrade with nothing on its core: load 0, an idle host and no polls.
-  // Its work is not paused, though: -23 does it.
+  // Its work is not paused, though: -23 does it, and -01's share says where.
   const turn = byName(tickUpgrade(all, UPGRADE_TICKS))
   expect(turn[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
-    share: '710 devices · 10.10.0.0/21', paused: false, load: 0,
+    share: `710 devices · 10.10.0.0/21; running on ${FAILOVER}`, paused: false, load: 0,
     cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
@@ -230,14 +230,15 @@ test('upgrading and standing in', () => {
     cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '0.1 MB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
-  expect(turn[TWO].status).toBe('Online')
+  // Only the machine being upgraded names where its work runs: the others' shares are their own.
+  expect(turn[TWO]).toMatchObject({ status: 'Online', share: '710 devices · 10.10.8.0/21' })
 
   // The store's timeouts move with the work: -10 polls 10.64.21.0/26, and while -23 stands in for
   // it the devices that don't answer are on -23's row, and on no other.
   const store = byName(tickUpgrade(all, 10 * UPGRADE_TICKS))
   expect(store[TEN]).toMatchObject({
-    status: 'Upgrading to 2.4.1', share: '830 devices · 10.64.20.0/22', load: 0,
-    successRate: null, timeouts: null, responseMs: null,
+    status: 'Upgrading to 2.4.1', share: `830 devices · 10.64.20.0/22; running on ${FAILOVER}`,
+    load: 0, successRate: null, timeouts: null, responseMs: null,
   })
   expect(store[FAILOVER]).toMatchObject({
     share: `830 devices · 10.64.20.0/22; stands in for ${TEN}`, load: 81,
@@ -246,23 +247,28 @@ test('upgrading and standing in', () => {
   expect(timingOut(tickUpgrade(all, 10 * UPGRADE_TICKS))).toEqual([FAILOVER])
 
   // It stands in for a machine of any role: -13 holds the flow address, and -23 takes its records,
-  // with no polls, because flow has none.
+  // with no polls, because flow has none. The address stays on -13's row, since it is -13's slot
+  // that holds it: only a takeover moves a slot, and the address with it (the failed machine's
+  // test above), and a stand-in only runs the work meanwhile. -23's role is still Failover.
   const flow = byName(tickUpgrade(all, 13 * UPGRADE_TICKS))
   expect(flow[THIRTEEN]).toMatchObject({
     role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Upgrading to 2.4.1',
-    share: '1,500 records a second', paused: false, load: 0, cpu: 0, disk: 18,
+    share: `1,500 records a second; running on ${FAILOVER}`, paused: false, load: 0, cpu: 0,
+    disk: 18,
   })
   expect(flow[FAILOVER]).toMatchObject({
-    status: `Standing in for ${THIRTEEN}`, paused: false,
+    role: 'Failover', status: `Standing in for ${THIRTEEN}`, paused: false,
     share: `1,500 records a second; stands in for ${THIRTEEN}`, load: 75,
     cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', successRate: null, timeouts: null,
   })
 
-  // When the roll is over every machine is online on the new version, and -23 is idle again.
+  // When the roll is over every machine is online on the new version, -23 is idle again, and no
+  // share names another machine.
   const end = fleetMachineRows(tickUpgrade(all, 23 * UPGRADE_TICKS))
   expect(end.map(({ status }) => status)).toEqual(Array(23).fill('Online'))
   expect(end.map(({ version }) => version)).toEqual(Array(23).fill('2.4.1'))
   expect(end[22]).toMatchObject({ share: 'none; stands in for any machine', load: null, cpu: 0 })
+  expect(end.filter(({ share }) => share.includes('running on'))).toEqual([])
 })
 
 test("without a failover machine the upgrading machine's work pauses", () => {
