@@ -6,13 +6,13 @@ import {
   CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
   containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
-import { startDiscovery } from './discovery'
+import { applyLiveMonitor, startDiscovery } from './discovery'
 import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
-import { setFlow, setFlowRate, setSyslog, setTargetsText } from './monitor'
+import { setFlow, setSyslog, setTargetsText } from './monitor'
 import { roleOf, settleRoles } from './roles'
 import {
-  discovered, fleetOf, nameOf, pollEvery, raised, sampleReady, withStatus, withoutRoles,
+  discovered, fleetOf, nameOf, pollEvery, raised, sampleReady, savedAs, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -22,7 +22,10 @@ beforeEach(() => localStorage.clear())
 // "Start monitoring" starts the machines that are in, and a machine that joins later starts on its
 // own. The tests run on the presenter's sample with discovery done, whose plan asks for 23
 // machines: 12 SNMP polling (-01 takes 10.10.0.0/21, 710 devices), 8 flow, 2 syslog and 1
-// failover. Machines join in order, as in the Demo, each given its role as it joins.
+// failover. Machines join in order, as in the Demo, each given its role as it joins. With discovery
+// done an answer of step 2 counts once step 2 is saved, so a test that changes one saves it as step
+// 2's button does (applyLiveMonitor), or with savedAs for the one answer the button refuses: a Yes
+// with no number.
 
 // `count` ticks of the containers alone.
 function ticks(s: NetworkAgentState, count: number): NetworkAgentState {
@@ -198,7 +201,7 @@ test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', 
   // Another machine of the kind is not: the address is on the first.
   expect(canStartRoles(withStatus(holder, 1, 'offline'))).toBe(false)
   // And a kind that is turned off has no address, so its machines are no reason to start.
-  const off = kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false)
+  const off = applyLiveMonitor(kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false))
   expect(canStartRoles(off)).toBe(false)
 })
 
@@ -213,7 +216,7 @@ test('the address holder is the first machine of a kind that is on', () => {
   // Syslog's address is on -21, the first syslog machine.
   expect(addressHolder(fleetOf(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
   // A kind that is off has no address, and so no holder, whatever its roles still list.
-  const off = setFlow(fleetOf(13), false)
+  const off = applyLiveMonitor(setFlow(fleetOf(13), false))
   expect(off.fleet.roles.flow).toEqual([nameOf(13)])
   expect(addressHolder(off, 'flow')).toBeNull()
   expect(addressHolder(off, 'syslog')).toEqual({ name: null, connected: false })
@@ -405,8 +408,9 @@ test("a machine that is down keeps its slot, and the others don't take up its sh
 
 test('a flow machine has no share to give while the volume is not entered', () => {
   // A Yes whose number can't be read still needs one machine for the address, but has no load to
-  // split.
-  const cleared = setFlowRate(fleetOf(13), '')
+  // split. Step 2 does not save such a Yes, so it is put in force as a save from before volumes were
+  // asked for left it.
+  const cleared = savedAs(fleetOf(13), { flowRate: '' })
 
   expect(machineShare(cleared, nameOf(13))).toEqual({
     role: 'flow', slot: 0, text: 'volume not entered',
@@ -423,10 +427,11 @@ test('the live share of a kind is its load over the machines that hold its slots
   })
   // The first 12 machines poll SNMP, so no machine holds a flow slot yet and there is no one to
   // split the load over. A volume that can't be read has no number to split, and a No has no load.
+  // Both are saved; step 2 does not save a Yes with no number, so savedAs puts that one in force.
   const none = { perSecond: null, text: 'volume not entered' }
   expect(liveShare(fleetOf(12), 'flow')).toEqual(none)
-  expect(liveShare(setFlowRate(fleetOf(13), ''), 'flow')).toEqual(none)
-  expect(liveShare(setFlow(full, false), 'flow')).toEqual(none)
+  expect(liveShare(savedAs(fleetOf(13), { flowRate: '' }), 'flow')).toEqual(none)
+  expect(liveShare(applyLiveMonitor(setFlow(full, false)), 'flow')).toEqual(none)
 })
 
 test('an SNMP machine the plan has no block for has nothing to poll', () => {

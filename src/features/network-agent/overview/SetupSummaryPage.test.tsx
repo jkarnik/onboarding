@@ -270,8 +270,8 @@ test('with a replacement on its way, the Replace machine of another machine that
   expect(replaceOf(THREE)).toBeEnabled()
 })
 
-// The sample with `added` more ranges saved, as step 2's Discover it now saves them: the scan of only
-// those starts, and the devices in them are not found until it ends.
+// The sample with `added` more ranges saved, as step 2's Discover the new ranges saves them: the scan
+// of only those starts, and the devices in them are not found until it ends.
 function scanning(base: NetworkAgentState, added: string): NetworkAgentState {
   return applyLiveMonitor(setTargetsText(base, `${base.monitor.targetsText}\n${added}`))
 }

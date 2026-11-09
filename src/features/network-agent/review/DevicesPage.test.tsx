@@ -120,7 +120,7 @@ test('opens Flow when the address names the Devices tab, which is gone', () => {
 
 test('says there is no flow to keep when the address names Flow and flow is off', () => {
   discovered()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices?tab=flow')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
@@ -168,7 +168,7 @@ test('has no link back to setup once setup is over', () => {
 
 test('says so, in place of Flow, when flow is off', () => {
   discovered()
-  updateState((s) => setFlow(s, false))
+  updateState((s) => applyLiveMonitor(setFlow(s, false)))
   renderAt('/network-agent/devices')
 
   // No tab and no Flow panel are in the page, hidden or not, and nothing of Flow is on the screen.
@@ -228,7 +228,7 @@ test('the tab goes when flow is turned off with Flow open', () => {
   renderAt('/network-agent/devices')
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toBeInTheDocument()
 
-  act(() => updateState((s) => setFlow(s, false)))
+  act(() => updateState((s) => applyLiveMonitor(setFlow(s, false))))
 
   expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
   expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument()

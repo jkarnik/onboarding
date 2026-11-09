@@ -28,11 +28,11 @@ const STUCK_BAR: CSSProperties = {
 // in step 4. The tabs are ReviewTabs: which one is open is in the address (`?tab=`) and not in
 // storage, so a visit with none opens Profiles and a link with `?tab=flow` opens Flow. A link with
 // `?tab=profiles` is how the profile editor, opened from a row of the Profiles table, comes back to
-// the tab the customer left. Flow is there only while flow is turned on, which is step 2's answer to
-// "Collect flow?" (the saved one once live, listenersInForce): with flow off there is nothing to
-// keep or drop. The footer, Back and Continue, stays in view at the bottom. Nothing here blocks going
-// live, so Continue is always on and gives no reason, and Back only opens the step before and saves
-// nothing.
+// the tab the customer left. Flow is there only while flow is turned on, which is the flow answer in
+// force (listenersInForce): the saved one once the first discovery is done, live or not. With flow
+// off there is nothing to keep or drop. The footer, Back and Continue, stays in view at the bottom.
+// Nothing here blocks going live, so Continue is always on and gives no reason, and Back only opens
+// the step before and saves nothing.
 export function StepReview({ onBack, onContinue }: StepProps) {
   const flowOn = listenersInForce(useNetworkAgent()).flow
 
