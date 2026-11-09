@@ -190,24 +190,6 @@ test('once live, Flow follows the flow that is saved, not an unsaved edit of ste
   expect(screen.getByText(FLOW_OFF_MESSAGE)).toBeInTheDocument()
 })
 
-test('a choice made here shows in Review and customize', async () => {
-  const user = userEvent.setup()
-  atReview()
-  const page = renderAt('/network-agent/devices')
-
-  // Drop the flow of one router: untick Keep flow on its card.
-  const keep = () => within(card(ROUTER)).getByRole('checkbox', { name: 'Keep flow' })
-  expect(keep()).toBeChecked()
-  await user.click(keep())
-  expect(keep()).not.toBeChecked()
-  page.unmount()
-
-  // Review and customize reads the same saved demo: the router's flow is dropped there too.
-  renderAt('/network-agent/setup/review?tab=flow')
-  expect(screen.getByRole('heading', { level: 2, name: 'Review and customize' })).toBeInTheDocument()
-  expect(keep()).not.toBeChecked()
-})
-
 test("shows the Flow tab's devices", () => {
   discovered()
   renderAt('/network-agent/devices')

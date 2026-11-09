@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import {
-  PING_CHOICES, SNMP_CHOICES, overrideOf, pollingProblem, profilePolling, setDefault, setOverride,
+  BOTH_OFF, PING_CHOICES, SNMP_CHOICES, intervalWords, overrideOf, pollingProblem, profilePolling, setDefault,
+  setOverride,
 } from './polling'
 
 // The polling slice: the Ping and SNMP defaults of a setup and the overrides of single profiles. What
@@ -144,4 +145,41 @@ test('an override equal to the default stays, so the profile stays put when the 
   expect(overrideOf(moved, RUCKUS)).toEqual({ snmp: 60 })
   expect(profilePolling(moved, RUCKUS)).toEqual({ ping: 60, snmp: 60 })
   expect(profilePolling(moved, POLY)).toEqual({ ping: 60, snmp: 300 })
+})
+
+test('an interval is worded in seconds up to 30 and in minutes from 60', () => {
+  expect(PING_CHOICES.map(intervalWords)).toEqual(['10 s', '30 s', '1 min', '2 min', '5 min'])
+  expect(SNMP_CHOICES.map(intervalWords)).toEqual(['30 s', '1 min', '2 min', '5 min'])
+})
+
+test('the reason a profile would be left with both off is one sentence', () => {
+  const s = setOverride(initialState(), POLY, 'snmp', 'off')
+
+  expect(BOTH_OFF).toBe('Keep Ping or SNMP on.')
+  expect(pollingProblem(s, POLY, 'ping', 'off')).toBe(BOTH_OFF)
+})
+
+test('there is no reason to give for an id that is no profile, or a value that is no choice', () => {
+  // Poly has SNMP off, so turning its Ping off would leave it with both off: that is the one reason.
+  const s = setOverride(initialState(), POLY, 'snmp', 'off')
+  expect(pollingProblem(s, POLY, 'ping', 'off')).toBe(BOTH_OFF)
+
+  // The same asked of something that is no profile's id has no reason, whatever the name. It is asked
+  // with the other kind's default off, so that Off for the kind asked would leave a profile with both
+  // off: Poly gets the sentence, and an id that is no profile's gets null only because it is none. With
+  // both defaults on, null comes back for any id at all, and the guard would go untested.
+  const noSnmp = setDefault(initialState(), 'snmp', { on: false, seconds: 60 })
+  const noPing = setDefault(initialState(), 'ping', { on: false, seconds: 60 })
+  expect(pollingProblem(noSnmp, POLY, 'ping', 'off')).toBe(BOTH_OFF)
+  expect(pollingProblem(noPing, POLY, 'snmp', 'off')).toBe(BOTH_OFF)
+  for (const id of ['', 'no-such-profile', 'constructor', '__proto__', 'toString']) {
+    expect(pollingProblem(noSnmp, id, 'ping', 'off')).toBeNull()
+    expect(pollingProblem(noPing, id, 'snmp', 'off')).toBeNull()
+  }
+
+  // And so is a value that setOverride would pass over for a reason of its own: a number that is no
+  // interval of the kind (10 seconds is for Ping only), or none at all.
+  expect(pollingProblem(s, POLY, 'ping', 45)).toBeNull()
+  expect(pollingProblem(s, POLY, 'snmp', 10)).toBeNull()
+  expect(pollingProblem(s, POLY, 'ping', Number.NaN)).toBeNull()
 })

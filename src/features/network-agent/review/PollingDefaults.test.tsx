@@ -49,6 +49,19 @@ test('shows Ping and SNMP on, every 1 min', () => {
   expect(valuesOf(snmpEvery())).toEqual(['30', '60', '120', '300'])
 })
 
+// Its title is an h3 under the h2 of step 5, and an h2 on the Profiles page, right under the page's h1,
+// so that neither page skips a level of headings.
+test('its title is at the level the page asks for', () => {
+  const { unmount } = renderPanel()
+  expect(screen.getByRole('heading', { name: TITLE }).tagName).toBe('H3')
+  unmount()
+
+  setNotesOn(false)
+  render(<PollingDefaults level={2} />)
+  expect(screen.getByRole('heading', { level: 2, name: TITLE })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+})
+
 test('changing an interval saves it', async () => {
   const user = userEvent.setup()
   const { unmount } = renderPanel()

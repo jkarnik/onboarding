@@ -485,7 +485,7 @@ test("copies the replacement's token once a replacement has been asked for", asy
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
 })
 
-test('the way to re-size the plan is Review and customize', async () => {
+test('the way to re-size the plan is the table of profiles of Review and customize', async () => {
   const user = userEvent.setup()
   atGoLive()
   renderStep6()
@@ -497,6 +497,7 @@ test('the way to re-size the plan is Review and customize', async () => {
 
   expect(where()).toBe('/network-agent/setup/review')
   expect(screen.getByText(/^Step 5 of 6/)).toBeInTheDocument()
+  expect(screen.getByRole('table', { name: 'Profiles' })).toBeInTheDocument()
 })
 
 // Every device polled every 120 s loads a machine half as much, so the plan needs fewer of them.
