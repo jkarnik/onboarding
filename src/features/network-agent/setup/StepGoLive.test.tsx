@@ -6,8 +6,7 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/containers'
-import { setPolling } from '../logic/devices'
-import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
 import { addEveryMachine } from '../logic/joining'
 import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
@@ -15,7 +14,7 @@ import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recov
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
-import { running } from '../logic/testStates'
+import { pollEvery, running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 // The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
@@ -501,8 +500,7 @@ test('the way to re-size the plan is Review and customize', async () => {
 })
 
 // Every device polled every 120 s loads a machine half as much, so the plan needs fewer of them.
-const pollSlower = () =>
-  act(() => updateState((s) => setPolling(s, foundDevices(s).map(({ id }) => id), 120)))
+const pollSlower = () => act(() => updateState((s) => pollEvery(s, 120)))
 
 test('a new polling interval in Review and customize re-sizes the plan on the page', () => {
   atGoLive()
@@ -523,11 +521,13 @@ test('a new polling interval in Review and customize re-sizes the plan on the pa
   expect(screen.queryByRole('button', { name: START })).not.toBeInTheDocument()
 })
 
-test('turning syslog off in step 2 takes its row, its diagram and its group away', () => {
+// With discovery done an answer of step 2 counts once step 2 is saved, so these tests save theirs as
+// step 2's button does (applyLiveMonitor).
+test('saving syslog off in step 2 takes its row, its diagram and its group away', () => {
   atGoLive()
   renderStep6()
 
-  act(() => updateState((s) => setSyslog(s, false)))
+  act(() => updateState((s) => applyLiveMonitor(setSyslog(s, false))))
 
   expect(screen.getByText('Provision 21 machines · 1 vCPU / 1 GB each')).toBeInTheDocument()
   const table = screen.getByRole('table', { name: 'What to provision' })
@@ -544,7 +544,7 @@ test('turning syslog off in step 2 takes its row, its diagram and its group away
 test('with flow and syslog both off there is no diagram row and no note for it', () => {
   setNotesOn(true)
   atGoLive()
-  updateState((s) => setSyslog(setFlow(s, false), false))
+  updateState((s) => applyLiveMonitor(setSyslog(setFlow(s, false), false)))
   renderStep6()
 
   expect(screen.queryByRole('region', { name: /^How .* reaches New Relic$/ })).not.toBeInTheDocument()

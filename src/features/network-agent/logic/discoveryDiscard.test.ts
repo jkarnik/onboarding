@@ -13,7 +13,7 @@ import {
 import { startSetup } from './setup'
 import { liveOver, running } from './testStates'
 
-// Dropping an edit of step 2 once monitoring has started: step 2's answers go back to the ones the
+// Dropping an edit of step 2 once the first discovery is done: step 2's answers go back to the ones the
 // discovery's snapshot keeps, which are the ones saved last (applyLiveMonitor). Only step 2 changes.
 // The credentials are kept in the snapshot as ids and a fingerprint, so the ones that were added are
 // dropped and the order comes back, but one edited in place or removed can't be put back.
@@ -59,20 +59,32 @@ test('the same lines in another order are no change, so Discard changes stays hi
   }
 })
 
-test('before monitoring starts, and with no snapshot, there is nothing to drop', () => {
+test('before the first discovery is done, and with no snapshot, there is nothing to drop', () => {
   const ready = fillSampleMonitor(startSetup(initialState()))
   expect(ready.discovery.snapshot).toBeNull()
   const typed = withRange(ready, '10.20.0.0/16')
   expect(discardLiveMonitor(typed)).toBe(typed)
   expect(savedMonitor(typed)).toBeNull()
 
-  // A setup in progress has a snapshot once discovery has started, but its step 2 is not saved
-  // with a button: Start discovery takes the edit in, so there is no edit to drop.
-  const discovered = skipDiscovery(startDiscovery(ready))
-  const edited = withRange(discovered, '10.20.0.0/16')
-  expect(discovered.status).toBe('setup')
+  // A discovery that is running has a snapshot, but step 2 is not applied with a button yet: Start
+  // discovery takes the edit in, so there is no edit to drop.
+  const running = startDiscovery(ready)
+  const edited = withRange(running, '10.20.0.0/16')
+  expect(running.discovery.status).toBe('running')
   expect(discardLiveMonitor(edited)).toBe(edited)
   expect(savedMonitor(edited)).toBeNull()
+})
+
+// Once the first discovery is done, step 2 is applied with its button in setup too, so an edit made
+// before go live can be dropped as one made after.
+test('in setup once discovery is done, an edit is dropped back to the answers it ran on', () => {
+  const discovered = skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
+  expect(discovered.status).toBe('setup')
+  const edited = setFlow(withRange(discovered, '10.20.0.0/16'), false)
+
+  expect(savedMonitor(edited)).toEqual(discovered.monitor)
+  expect(discardLiveMonitor(edited)).toEqual(discovered)
+  expect(discardLiveMonitor(discovered)).toBe(discovered)
 })
 
 test.each([

@@ -2,10 +2,9 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { updateState } from '../data/networkAgentStore'
-import { setPolling } from '../logic/devices'
-import { foundDevices, startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, startDiscovery } from '../logic/discovery'
 import { setSyslog } from '../logic/monitor'
-import { discovered, idsOf, sampleReady } from '../logic/testStates'
+import { discovered, pollEvery, sampleReady } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { ProvisionTable } from './ProvisionTable'
 
@@ -99,7 +98,7 @@ test('follows a change of polling', () => {
 
   // Every device is polled every 2 minutes, with the table on the page. A machine now takes twice
   // the devices, so 6 machines do the work of 12 and the header counts 6 + 8 + 2 + 1.
-  act(() => updateState((s) => setPolling(s, idsOf(foundDevices(s)), 120)))
+  act(() => updateState((s) => pollEvery(s, 120)))
 
   expect(screen.getByText('Provision 17 machines · 1 vCPU / 1 GB each')).toBeInTheDocument()
   expect(shown()[0]).toEqual(['SNMP polling', '9,870 devices', '~1,750', '6'])
@@ -112,8 +111,9 @@ test('follows a change of polling', () => {
 })
 
 test('leaves out a role that is off', () => {
-  // Syslog answered No in step 2: no Syslog row and no syslog machines, so the header counts 21.
-  renderWith(setSyslog(discovered(), false))
+  // Syslog answered No in step 2 and saved, as an answer counts once step 2 is saved: no Syslog row
+  // and no syslog machines, so the header counts 21.
+  renderWith(applyLiveMonitor(setSyslog(discovered(), false)))
 
   expect(screen.getByText('Provision 21 machines · 1 vCPU / 1 GB each')).toBeInTheDocument()
   expect(shown().map(([role]) => role)).toEqual(['SNMP polling', 'Flow', 'Failover'])

@@ -1,12 +1,11 @@
 import { isProfileId } from '../logic/profileEditor'
-import { DEFAULT_PROFILE_POLLING, isPollingSeconds } from '../logic/profiles'
 import type { CustomizedProfile, ProfilesState, SavedSelection, SavedTag } from '../types'
 import { isRecord } from './normalizeHelpers'
 
-// The profiles part of the saved state: the profiles the customer has changed in the profile editor,
-// and the polling intervals they set in the Profiles table. The rules every normalizer follows are
-// in normalize.ts. Either part is kept only under the id of a profile (isProfileId), so any other
-// key is left out.
+// The profiles part of the saved state: the profiles the customer has changed in the profile editor.
+// The rules every normalizer follows are in normalize.ts. A profile is kept only under its own id
+// (isProfileId), so any other key is left out. Round 1 kept the polling intervals the customer set in
+// the Profiles table here too. They are the setup's polling now, and normalizePolling.ts reads them.
 
 // A whole number from 0 up that can be counted on, or null for anything else. A saved -0 passes
 // those checks, since JSON.parse keeps its sign and -0 is not below 0, but it would print as "-0".
@@ -72,28 +71,9 @@ export function normalizeCustomizedProfiles(
   return customized
 }
 
-// The intervals the customer set, each checked on its own. An interval is kept only when it is one
-// of the choices, as a number, and not 60 seconds, which a profile polls at without an entry and is
-// never kept. One that is left out is the default. `initial` is returned when there is nothing to
-// repair them from.
-function normalizePolling(saved: unknown, initial: ProfilesState['polling']): ProfilesState['polling'] {
-  if (!isRecord(saved)) return initial
-  const polling: ProfilesState['polling'] = {}
-  for (const [id, seconds] of Object.entries(saved)) {
-    if (isProfileId(id) && isPollingSeconds(seconds) && seconds !== DEFAULT_PROFILE_POLLING) {
-      polling[id] = seconds
-    }
-  }
-  return polling
-}
-
-// The two parts are repaired on their own too: the intervals survive profiles that are damaged as a
-// whole, and the profiles survive intervals that are. A save from before the intervals were added
-// has none, so it loads with the default for every profile.
+// A save from round 1 has the polling intervals here too. They are not read here (normalizePolling.ts
+// reads them), and what comes back is the profiles the customer changed.
 export function normalizeProfiles(saved: unknown, initial: ProfilesState): ProfilesState {
   if (!isRecord(saved)) return initial
-  return {
-    customized: normalizeCustomizedProfiles(saved.customized, initial.customized),
-    polling: normalizePolling(saved.polling, initial.polling),
-  }
+  return { customized: normalizeCustomizedProfiles(saved.customized, initial.customized) }
 }

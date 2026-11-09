@@ -2,15 +2,14 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
-import { setPolling } from './devices'
-import { foundDevices, startDiscovery } from './discovery'
+import { startDiscovery } from './discovery'
 import { addEveryMachine, advanceJoining, joinMachine, machineName } from './joining'
 import { MAX_MACHINES } from './machines'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { startSetup } from './setup'
 import { MACHINE_SIZE, roleNeeds, totalNeeded } from './sizing'
 import {
-  ACME_ROLES, MONITORING_STARTED, discovered, idsOf, nameOf, named, raised, sampleReady,
+  ACME_ROLES, MONITORING_STARTED, discovered, nameOf, named, pollEvery, raised, sampleReady,
 } from './testStates'
 import {
   AGENT_VERSION, UPGRADE_VERSION, machineUpgradeStatus, machineVersion, offerUpgrade, upgradeAll,
@@ -260,7 +259,7 @@ test('a plan that shrinks during the queue shortens it', () => {
   let s = addEveryMachine(first())
   for (let tick = 0; tick < 3; tick++) s = advanceJoining(s)
   expect(s.machines).toHaveLength(4)
-  let slow = setPolling(s, idsOf(foundDevices(s)), 120)
+  let slow = pollEvery(s, 120)
   expect(totalNeeded(slow)).toBe(17)
 
   for (let tick = 0; tick < 30; tick++) slow = advanceJoining(slow)

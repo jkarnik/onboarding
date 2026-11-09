@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from '../logic/containers'
-import { startDiscovery } from '../logic/discovery'
+import { applyLiveMonitor, startDiscovery } from '../logic/discovery'
 import { joinMachine } from '../logic/joining'
 import { setFlowRate, setSyslog } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
@@ -14,7 +14,9 @@ beforeEach(() => localStorage.clear())
 
 // Step 6's machine cards, grouped by role. The tests run on the presenter's sample with discovery
 // done, whose plan asks for 23 machines: 12 SNMP polling (-01 takes 710 devices), 8 flow, 2 syslog
-// and 1 failover. Machines join in order, as in the Demo, each given its role as it joins.
+// and 1 failover. Machines join in order, as in the Demo, each given its role as it joins. With
+// discovery done an answer of step 2 counts once step 2 is saved, so a test that changes one saves
+// it as step 2's button does (applyLiveMonitor).
 
 const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 
@@ -216,7 +218,7 @@ test('the failover machine runs no container, so its card has no status', () => 
 
 test('leaves out the group of a role that is off', () => {
   // Syslog answered No in step 2: no syslog machines, so the plan asks for 21.
-  renderWith(settleRoles(setSyslog(discovered(), false)))
+  renderWith(settleRoles(applyLiveMonitor(setSyslog(discovered(), false))))
 
   expect(screen.getByRole('heading', { level: 3, name: 'Machines · 1 of 21 connected' }))
     .toBeInTheDocument()
@@ -280,7 +282,7 @@ test('the heading with more connected than the plan needs says what the plan nee
 test('draws a few cards for a plan far bigger than any fleet, and says how many more', () => {
   // A flow volume typed with a few zeros too many: 10,200,000 records a second needs 6,000 flow
   // machines at 1,700 each, and a card for each would freeze the page.
-  renderWith(settleRoles(setFlowRate(discovered(), '10,200,000')))
+  renderWith(settleRoles(applyLiveMonitor(setFlowRate(discovered(), '10,200,000'))))
 
   // The heading still tells the truth. The group draws the first 24 machines still to join and
   // says how many more there are. The other groups are drawn whole.

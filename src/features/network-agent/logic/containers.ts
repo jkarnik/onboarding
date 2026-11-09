@@ -186,12 +186,12 @@ export function canStartRoles(s: NetworkAgentState): boolean {
 // that does work and is connected starts, at no ticks. The machines still to join start on their
 // own when they do. The step 2 answers it starts with, the discovery's snapshot, are kept as the
 // baseline that later changes to step 2 are compared with, and they are the answers in force that the
-// screen sized the plan by (takeAnswersInForce), so the press starts what step 6 showed: step 2's own
-// listeners and volumes before go live, even beside a range added since, and never an edit of step 2
-// that the screen did not show, which stays waiting for step 2's own button. Round 1's start takes
-// step 2's as the customer left it instead (takeUnscannedAnswers). Round 1's go-live part is marked
-// started too, so its own tick goes on filling its collectors for the Overview, which still reads
-// them. If monitoring cannot be started, the same state comes back.
+// screen sized the plan by (takeAnswersInForce), so the press starts what step 6 showed: the answers
+// step 2 saved, as discovery is done by the time it can start, and never an edit of step 2 that is not
+// saved, which the screen did not show and which stays waiting for step 2's own button. Round 1's
+// start takes step 2's as the customer left it instead (takeUnscannedAnswers). Round 1's go-live part
+// is marked started too, so its own tick goes on filling its collectors for the Overview, which still
+// reads them. If monitoring cannot be started, the same state comes back.
 export function startRoles(s: NetworkAgentState): NetworkAgentState {
   if (!canStartRoles(s)) return s
   const taken = takeAnswersInForce(s)

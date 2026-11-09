@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
 import { normalizeAccount } from '../data/normalizeAccount'
 import type { CustomizedProfile, NetworkAgentAccount, NetworkAgentState } from '../types'
+import { setOverride } from './polling'
 import {
   deleteSetup, pickSetup, pickedSetup, renameSetup, setupNameProblem, setupView, startNewSetup,
   withSetup,
@@ -71,17 +72,12 @@ test('pickedSetup is the first setup when the picked id names none', () => {
 
 test("setupView shows the account's local profiles", () => {
   const a = twoSetups()
-  const lab: NetworkAgentState = {
-    ...a.setups[1],
-    profiles: { customized: {}, polling: { 'ruckus-icx': 300 } },
-  }
+  const lab = setOverride(a.setups[1], 'ruckus-icx', 'snmp', 300)
   const view = setupView(a, lab)
 
   expect(view.profiles.customized).toBe(a.localProfiles)
-  expect(view.profiles.polling).toEqual({ 'ruckus-icx': 300 })
-  expect(view).toEqual({
-    ...lab, profiles: { customized: { 'ruckus-icx': RUCKUS }, polling: { 'ruckus-icx': 300 } },
-  })
+  expect(view.polling).toEqual({ ...lab.polling, overrides: { 'ruckus-icx': { snmp: 300 } } })
+  expect(view).toEqual({ ...lab, profiles: { customized: { 'ruckus-icx': RUCKUS } } })
   expect(lab.profiles.customized).toEqual({}) // the stored setup is not changed
 })
 
@@ -90,15 +86,18 @@ test('withSetup writes a view back and shares its local profiles', () => {
   const view = setupView(a, a.setups[1])
   const customized = { ...view.profiles.customized, 'northlink-lte-200': NORTHLINK }
   const changed = renameSetup(
-    { ...view, profiles: { customized, polling: { 'ruckus-icx': 120 } } },
+    { ...setOverride(view, 'ruckus-icx', 'snmp', 120), profiles: { customized } },
     'Lab bench',
   )
   const written = withSetup(a, changed)
 
-  // The setup is renamed and keeps its own polling interval. It is stored with no profiles of its
+  // The setup is renamed and keeps its own polling override. It is stored with no profiles of its
   // own, because the account keeps them.
   expect(written.setups[1]).toEqual({
-    ...a.setups[1], name: 'Lab bench', profiles: { customized: {}, polling: { 'ruckus-icx': 120 } },
+    ...a.setups[1],
+    name: 'Lab bench',
+    profiles: { customized: {} },
+    polling: { ...a.setups[1].polling, overrides: { 'ruckus-icx': { snmp: 120 } } },
   })
   expect(written.localProfiles).toEqual({ 'ruckus-icx': RUCKUS, 'northlink-lte-200': NORTHLINK })
   // The other setup is the object it was, and the rest of the account is as it was.
@@ -122,7 +121,7 @@ test('withSetup of a view nobody changed gives back an equal account', () => {
 test('withSetup ignores a view whose setup is not in the account', () => {
   const a = twoSetups()
   const stranger = setupOf('setup-9', 'Not here', {
-    profiles: { customized: { 'northlink-lte-200': NORTHLINK }, polling: {} },
+    profiles: { customized: { 'northlink-lte-200': NORTHLINK } },
   })
 
   expect(withSetup(a, stranger)).toBe(a)

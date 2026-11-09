@@ -7,10 +7,7 @@ import {
   CONTAINER_START_TICKS, containerKey, containerStatus, machineShare, startRoles, startRolesLabel,
 } from './containers'
 import type { ContainerStatus } from './containers'
-import { setPolling } from './devices'
-import {
-  EXTRA_SCAN_TICKS, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
-} from './discovery'
+import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { collectorKey } from './collectorKeys'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
@@ -27,7 +24,7 @@ import {
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
 import {
-  ACME_ROLES, discovered, idsOf, nameOf, named, running, sampleReady, settle,
+  ACME_ROLES, discovered, nameOf, named, pollEvery, running, sampleReady, settle,
 } from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
@@ -753,21 +750,20 @@ test('a tick that changes the plan gives the containers their new roles in the s
   // settled before the containers are counted, so no container is saved under a role its machine
   // has given up, and none lacks the one it has been given.
   const up = settle(startRoles(settle(addEveryMachine(discovered()))))
-  const ids = idsOf(foundDevices(up))
   // The keys the roles ask for. The failover machines run nothing, so they have none.
   const keysOf = (s: NetworkAgentState): string[] =>
     MACHINE_ROLES.filter((role) => role !== 'failover').flatMap((role) =>
       s.fleet.roles[role].map((name, slot) => containerKey(role, slot, name)),
     ).sort()
 
-  const slowed = advance(setPolling(up, ids, 120))
+  const slowed = advance(pollEvery(up, 120))
   expect(slowed.fleet.roles.snmp).toEqual(named(1, 6))
   expect(slowed.fleet.roles.failover).toEqual([nameOf(23), ...named(7, 12)])
   expect(Object.keys(slowed.fleet.containers).sort()).toEqual(keysOf(slowed))
   expect(containerStatus(slowed, nameOf(1))).toBe('running')
 
   // At 60 s again the six return to their SNMP slots, and their containers start again.
-  const back = advance(setPolling(slowed, ids, 60))
+  const back = advance(pollEvery(slowed, 60))
   expect(back.fleet.roles).toEqual(ACME_ROLES)
   expect(Object.keys(back.fleet.containers).sort()).toEqual(keysOf(back))
   expect(containerStatus(back, nameOf(1))).toBe('running')

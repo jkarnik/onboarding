@@ -2,10 +2,11 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { updateState } from '../data/networkAgentStore'
+import { applyLiveMonitor } from '../logic/discovery'
 import { joinMachine } from '../logic/joining'
 import { setFlow, setFlowRate } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
-import { discovered, raised } from '../logic/testStates'
+import { discovered, raised, savedAs } from '../logic/testStates'
 import type { Machine, NetworkAgentState } from '../types'
 import { RoutingDiagram } from './RoutingDiagram'
 
@@ -14,7 +15,9 @@ beforeEach(() => localStorage.clear())
 // The diagrams on the presenter's sample with discovery done, whose plan asks for 23 machines:
 // 12 SNMP polling (-01 to -12), 8 flow (-13 to -20, and -13 holds 10.20.0.21 UDP 9995), 2 syslog
 // (-21 and -22, and -21 holds 10.20.0.22 UDP 514) and 1 failover (-23). Machines join in that
-// order, each given its role as it joins, as in the Demo.
+// order, each given its role as it joins, as in the Demo. With discovery done an answer of step 2
+// counts once step 2 is saved, so a test that changes one saves it as step 2's button does
+// (applyLiveMonitor), or with savedAs for the one answer the button refuses: a Yes with no number.
 const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
 
 // The sample with its first `count` machines in.
@@ -154,9 +157,9 @@ test('the machine keeps the address while it is down, and Copy and the tip wait 
 })
 
 test('a kind that is off draws nothing', () => {
-  // Flow is off in step 2: no flow diagram, though its roles still list machines. Syslog is as it
-  // was.
-  const noFlow = setFlow(joined(23), false)
+  // Flow is saved off in step 2: no flow diagram, though its roles still list machines. Syslog is
+  // as it was.
+  const noFlow = applyLiveMonitor(setFlow(joined(23), false))
   const { container } = renderDiagram(noFlow, 'flow')
 
   expect(container).toBeEmptyDOMElement()
@@ -277,7 +280,7 @@ test('a big plan counts its machines still needed in one dashed box', () => {
 
 test('a volume that is not entered is said so and not drawn as a share', () => {
   // A Yes with no number: the one machine holds the address, but there is nothing to split.
-  renderDiagram(setFlowRate(joined(13), ''), 'flow')
+  renderDiagram(savedAs(joined(13), { flowRate: '' }), 'flow')
 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
   expect(
@@ -293,7 +296,7 @@ test('a volume that is not entered is said so and not drawn as a share', () => {
 // machines still needed are one box however many they are, and the page never draws a box for each.
 test('a volume far past any fleet counts its machines still needed in one box', () => {
   // 17 million records a second plans 10,000 flow machines: the 8 that are in, and 9,992 missing.
-  renderDiagram(setFlowRate(joined(20), '17,000,000'), 'flow')
+  renderDiagram(applyLiveMonitor(setFlowRate(joined(20), '17,000,000')), 'flow')
 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
   const [group, needed, next] = machineItems(diagram)

@@ -13,6 +13,13 @@ import { ipToNumber, parseTargets, type TargetEntry } from './targets'
 // rules after it. The rules apply to every device found, those found already and those found
 // later. Every function here is pure. A reducer takes the whole Network Agent state and gives
 // back the next one, or the very state it was handed when nothing would change.
+//
+// The customer also decides about single devices, and what they decide comes before the rules. They
+// exclude a device themselves ("Excluded by you"), and they include a device a rule excludes, which
+// makes it an exception to the rules: every rule leaves it, one added later too, and it stays one
+// when its rule is taken away and the rule is added again. Both are kept as device ids (`excluded`
+// and `included` of the review slice). A rule does not count the exceptions it leaves, nor the
+// devices the customer excluded, which are out whatever the rules say.
 
 // The kinds of rule, in the order a customer is offered them. The list is built from a record
 // keyed by its type, so a kind added to the type and left out of the record fails to compile. A
@@ -68,17 +75,23 @@ export function ruleKey(kind: ExclusionRuleKind, value: string): string {
 
 // What is wrong with a rule about to be added, or null when it can be added. The kind is checked
 // first: the type says what it should be, but a picker can hand over anything, and a value cannot
-// be judged for a kind that does not exist. Then the shape, then a rule already in the list.
+// be judged for a kind that does not exist. Then the shape, then a rule already in the list. A rule
+// about to take the place of another is judged with the id of that rule in `replacing`: the rule it
+// replaces does not count as a rule in the list, as a rule is not the same rule as itself, so a
+// rule can be saved as it is or written another way.
 export function exclusionRuleProblem(
   s: NetworkAgentState,
   kind: ExclusionRuleKind,
   value: string,
+  replacing?: string,
 ): string | null {
   if (!EXCLUSION_RULE_KINDS.includes(kind)) return CHOOSE_A_KIND
   const shape = ruleShapeProblem(kind, value)
   if (shape !== null) return shape
   const key = ruleKey(kind, value)
-  const taken = s.review.rules.some((rule) => ruleKey(rule.kind, rule.value) === key)
+  const taken = s.review.rules.some(
+    (rule) => rule.id !== replacing && ruleKey(rule.kind, rule.value) === key,
+  )
   return taken ? ALREADY_IN_LIST : null
 }
 
@@ -104,6 +117,25 @@ export function removeExclusionRule(s: NetworkAgentState, id: string): NetworkAg
   return { ...s, review: { ...s.review, rules: rules.filter((rule) => rule.id !== id) } }
 }
 
+// "Save" on a rule being edited: the rule with this id becomes this kind and value, less the spaces
+// around it, and keeps its id and its place in the list, so the rules before and after it keep
+// theirs. What the rules remove is worked out again from the new list. The very state comes back
+// for an id that no rule has, for a rule with a problem, and for a rule that would not change.
+export function replaceExclusionRule(
+  s: NetworkAgentState,
+  id: string,
+  kind: ExclusionRuleKind,
+  value: string,
+): NetworkAgentState {
+  const { rules } = s.review
+  const index = rules.findIndex((rule) => rule.id === id)
+  if (index < 0 || exclusionRuleProblem(s, kind, value, id) !== null) return s
+  const edited: ExclusionRule = { id, kind, value: value.trim() }
+  if (rules[index].kind === edited.kind && rules[index].value === edited.value) return s
+  const next = rules.map((rule, i) => (i === index ? edited : rule))
+  return { ...s, review: { ...s.review, rules: next } }
+}
+
 // What each kind of rule is called, which is also the words a rule's label starts with. The screen
 // shows the kinds by these names and does not type them again.
 export const RULE_KIND_LABELS: Readonly<Record<ExclusionRuleKind, string>> = {
@@ -115,6 +147,21 @@ export const RULE_KIND_LABELS: Readonly<Record<ExclusionRuleKind, string>> = {
 // How a rule reads in a list, like "Range 10.64.60.0/24": its kind, then its value as it was added.
 export function ruleLabel(rule: ExclusionRule): string {
   return `${RULE_KIND_LABELS[rule.kind]} ${rule.value}`
+}
+
+// What each kind of rule says before its value when it reads as part of a sentence. A record keyed
+// by the type, like the labels, so a kind left out of it fails to compile.
+const RULE_TEXT_STARTS: Record<ExclusionRuleKind, string> = {
+  range: 'IP range',
+  'mac-vendor': 'MAC vendor is',
+  hostname: 'hostname contains',
+}
+
+// How a rule reads after "Excluded by rule: ", like "hostname contains printer", "MAC vendor is
+// Axis Communications" or "IP range 10.10.30.0/24": its kind in words, then its value as it was
+// added. The list of rules says the same with a capital first letter.
+export function ruleText(rule: ExclusionRule): string {
+  return `${RULE_TEXT_STARTS[rule.kind]} ${rule.value}`
 }
 
 // The part of a device a rule looks at. Every device of the inventory has all of it.
@@ -152,40 +199,75 @@ export function ruleMatches(rule: ExclusionRule, device: RuleTarget): boolean {
   return matcherFor(rule.kind, rule.value)(device)
 }
 
-// What the rules do to the devices found, worked out in one pass over them. `removes` is, for each
-// rule in the list, the found devices it is the first to match. `ruleIndexOf` has an entry for
-// every found device, when there are rules: the place in the list of the rule that removes it, or
-// -1 for a device that stays. `kept` is the found devices that stay, in the order they were found.
-// Everyone who asks about a state is handed the same one, so none of it can be changed.
+// The two lists of what the customer decided about single devices, as sets, so that asking about a
+// device is a lookup and not a search of a list that may be thousands of ids long. They are made
+// once for a state and shared, so they are read-only.
+interface Decisions {
+  readonly excluded: ReadonlySet<string>
+  readonly included: ReadonlySet<string>
+}
+
+const decisionsOf = oncePerState(
+  (s: NetworkAgentState): Decisions => ({
+    excluded: new Set(s.review.excluded),
+    included: new Set(s.review.included),
+  }),
+)
+
+// What the rules and the customer's decisions do to the devices found, worked out in one pass over
+// them. `found` is how many there are, and `monitored` how many of them are monitored: the ones no
+// rule removes and the customer did not exclude, and the exceptions to the rules. `removes` is, for
+// each rule in the list, the found devices it removes: those it is the first to match, less the
+// exceptions and the devices the customer excluded, which no rule counts. `ruleIndexOf` has an
+// entry for every found device, when there are rules: the place in the list of the first rule that
+// matches it, or -1 when none does, whatever the customer decided about it. `open` is the found
+// devices that a rule added now could still remove, in the order they were found: the monitored
+// ones less the exceptions, which every rule leaves. Everyone who asks about a state is handed the
+// same one, so none of it can be changed.
 interface Matching {
+  readonly found: number
+  readonly monitored: number
   readonly removes: ReadonlyArray<number>
   readonly ruleIndexOf: ReadonlyMap<string, number>
-  readonly kept: ReadonlyArray<RuleTarget>
+  readonly open: ReadonlyArray<RuleTarget>
 }
 
 function computeMatching(s: NetworkAgentState): Matching {
   const { rules } = s.review
+  const { excluded, included } = decisionsOf(s)
   const found = foundDevices(s)
-  if (rules.length === 0) return { removes: [], ruleIndexOf: new Map(), kept: found }
+  // Nothing to decide with: every device found is monitored, and a rule added now could take any.
+  if (rules.length === 0 && excluded.size === 0 && included.size === 0) {
+    const all = found.length
+    return { found: all, monitored: all, removes: [], ruleIndexOf: new Map(), open: found }
+  }
   const matchers = rules.map((rule) => matcherFor(rule.kind, rule.value))
   const removes = rules.map(() => 0)
   const ruleIndexOf = new Map<string, number>()
-  const kept: RuleTarget[] = []
+  const open: RuleTarget[] = []
+  let monitored = 0
   for (const device of found) {
     const index = matchers.findIndex((matches) => matches(device))
     ruleIndexOf.set(device.id, index)
-    if (index < 0) kept.push(device)
-    else removes[index]++
+    // The same order as exclusionOf: an exception first, then a device the customer excluded, which
+    // is out and counted by no rule, and last the rules.
+    if (included.has(device.id)) monitored++
+    else if (!excluded.has(device.id)) {
+      if (index < 0) {
+        open.push(device)
+        monitored++
+      } else removes[index]++
+    }
   }
-  return { removes, ruleIndexOf, kept }
+  return { found: found.length, monitored, removes, ruleIndexOf, open }
 }
 
 const matchingOf = oncePerState(computeMatching)
 
-// The first rule in the list that matches a device, which is the rule that removes it, or null for
-// a device that stays. The answer for the devices found is worked out once for the state. A device
-// not found yet is tried against the rules on the spot.
-export function excludingRule(s: NetworkAgentState, device: RuleTarget): ExclusionRule | null {
+// The first rule in the list that matches a device, or null when none does, whatever the customer
+// decided about the device. The answer for the devices found is worked out once for the state. A
+// device not found yet is tried against the rules on the spot.
+function matchingRule(s: NetworkAgentState, device: RuleTarget): ExclusionRule | null {
   const { rules } = s.review
   if (rules.length === 0) return null
   const index = matchingOf(s).ruleIndexOf.get(device.id)
@@ -193,8 +275,40 @@ export function excludingRule(s: NetworkAgentState, device: RuleTarget): Exclusi
   return index < 0 ? null : rules[index]
 }
 
+// Whether a device is monitored as far as exclusions go, and if it is not, who excluded it: a rule
+// (`rule`, the first that matches it) or the customer (`you`). The answers are shared, so they are
+// read-only.
+export type DeviceExclusion =
+  | Readonly<{ kind: 'monitored' }>
+  | Readonly<{ kind: 'rule'; rule: ExclusionRule }>
+  | Readonly<{ kind: 'you' }>
+
+const MONITORED: DeviceExclusion = { kind: 'monitored' }
+const BY_YOU: DeviceExclusion = { kind: 'you' }
+
+// Who excludes a device, the first of these that applies: the customer included it, as an exception
+// to the rules, so it is monitored; the customer excluded it; a rule matches it, and the first rule
+// that does excludes it; and none of that, so it is monitored. What the customer decided comes
+// before the rules, and an exception before an exclusion, though the reducers never leave an id in
+// both lists. This is the one place that says so: the table, the loads and the profiles ask here.
+export function exclusionOf(s: NetworkAgentState, device: RuleTarget): DeviceExclusion {
+  const { excluded, included } = decisionsOf(s)
+  if (included.has(device.id)) return MONITORED
+  if (excluded.has(device.id)) return BY_YOU
+  const rule = matchingRule(s, device)
+  return rule === null ? MONITORED : { kind: 'rule', rule }
+}
+
+// The rule that removes a device, or null for a device that stays. A device that is an exception to
+// the rules, or that the customer excluded, is removed by no rule.
+export function excludingRule(s: NetworkAgentState, device: RuleTarget): ExclusionRule | null {
+  const exclusion = exclusionOf(s, device)
+  return exclusion.kind === 'rule' ? exclusion.rule : null
+}
+
 // Each rule with the number of devices it removes: those found that it matches and no rule before
-// it does. They add up to every device the rules remove.
+// it does, less the exceptions and the devices the customer excluded. They add up to every device
+// the rules remove.
 export function rulePreviews(
   s: NetworkAgentState,
 ): Array<{ rule: ExclusionRule; removes: number }> {
@@ -205,8 +319,9 @@ export function rulePreviews(
 }
 
 // How many devices a rule would remove if it were added now, which is the devices it matches that
-// the rules already there leave, or null when it has a problem and cannot be added. This is the
-// number the rule shows once it is in the list, at the end of it.
+// the rules already there leave, less the exceptions and the devices the customer excluded, or null
+// when it has a problem and cannot be added. This is the number the rule shows once it is in the
+// list, at the end of it.
 export function previewNewRule(
   s: NetworkAgentState,
   kind: ExclusionRuleKind,
@@ -214,7 +329,64 @@ export function previewNewRule(
 ): number | null {
   if (exclusionRuleProblem(s, kind, value) !== null) return null
   const matches = matcherFor(kind, value)
-  return matchingOf(s).kept.filter(matches).length
+  return matchingOf(s).open.filter(matches).length
+}
+
+// The count line of step 4: how many devices discovery has found, how many of them are monitored
+// and how many are excluded, by a rule or by the customer. The last two add up to the first.
+export function excludeCounts(
+  s: NetworkAgentState,
+): { found: number; monitored: number; excluded: number } {
+  const { found, monitored } = matchingOf(s)
+  return { found, monitored, excluded: found - monitored }
+}
+
+// "Exclude N selected": these devices are excluded by the customer, and are out of monitoring
+// whatever the rules say. A device that was an exception stops being one. A device a rule excludes
+// is excluded by the customer too, so it stays out if its rule goes. An id that is none of the
+// devices found is passed over, since only a device that is found can be selected. The list stays
+// sorted and holds each id once, so the order of the clicks leaves no trace in the save. The very
+// state comes back when no device would change.
+export function excludeDevices(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
+  const found = new Set(foundDevices(s).map((device) => device.id))
+  const { excluded, included } = decisionsOf(s)
+  const chosen = new Set(ids.filter((id) => found.has(id)))
+  const adding = [...chosen].filter((id) => !excluded.has(id))
+  const dropping = [...chosen].some((id) => included.has(id))
+  if (adding.length === 0 && !dropping) return s
+  const review = s.review
+  return {
+    ...s,
+    review: {
+      ...review,
+      excluded: adding.length === 0 ? review.excluded : [...review.excluded, ...adding].sort(),
+      included: dropping ? review.included.filter((id) => !chosen.has(id)) : review.included,
+    },
+  }
+}
+
+// "Include": the device is monitored again. One the customer excluded is no longer. One that a rule
+// excludes is made an exception to the rules, since the rule would exclude it again: the device
+// stays monitored when the rule is taken away and added again, and no rule added later takes it.
+// A device excluded by the customer that a rule matches too is both taken back and made an
+// exception. An id that is none of the devices found is passed over, and so is a device that
+// nothing excludes. The very state comes back when nothing would change.
+export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentState {
+  const device = foundDevices(s).find((found) => found.id === id)
+  if (device === undefined) return s
+  const { excluded, included } = decisionsOf(s)
+  const dropping = excluded.has(id)
+  const exception = !included.has(id) && matchingRule(s, device) !== null
+  if (!dropping && !exception) return s
+  const review = s.review
+  return {
+    ...s,
+    review: {
+      ...review,
+      excluded: dropping ? review.excluded.filter((other) => other !== id) : review.excluded,
+      included: exception ? [...review.included, id].sort() : review.included,
+    },
+  }
 }
 
 // Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order. The

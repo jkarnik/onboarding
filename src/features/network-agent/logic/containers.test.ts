@@ -6,9 +6,8 @@ import {
   CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
   containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
-import { setPolling } from './devices'
 import {
-  foundDevices, listenersInForce, liveMonitorAction, startDiscovery, takeAnswersInForce,
+  applyLiveMonitor, listenersInForce, liveMonitorAction, startDiscovery, takeAnswersInForce,
 } from './discovery'
 import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
@@ -20,7 +19,7 @@ import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
 import { provisionHeader, provisionRows, roleNeeds } from './sizing'
 import {
-  discovered, fleetOf, idsOf, nameOf, raised, sampleReady, withStatus, withoutRoles,
+  discovered, fleetOf, nameOf, pollEvery, raised, sampleReady, savedAs, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -30,7 +29,10 @@ beforeEach(() => localStorage.clear())
 // "Start monitoring" starts the machines that are in, and a machine that joins later starts on its
 // own. The tests run on the presenter's sample with discovery done, whose plan asks for 23
 // machines: 12 SNMP polling (-01 takes 10.10.0.0/21, 710 devices), 8 flow, 2 syslog and 1
-// failover. Machines join in order, as in the Demo, each given its role as it joins.
+// failover. Machines join in order, as in the Demo, each given its role as it joins. With discovery
+// done an answer of step 2 counts once step 2 is saved, so a test that changes one saves it as step
+// 2's button does (applyLiveMonitor), or with savedAs for the one answer the button refuses: a Yes
+// with no number.
 
 // `count` ticks of the containers alone.
 function ticks(s: NetworkAgentState, count: number): NetworkAgentState {
@@ -96,9 +98,7 @@ test('a machine in a slot the plan has dropped does not stand in for one that is
   // Polling every device every 120 s needs 6 SNMP machines and not 12. Until the roles are settled
   // 12 hold slots, and the 6 beyond the plan's are not counted: with -02 down, one the plan needs
   // is missing though 11 SNMP machines are connected.
-  const all = fleetOf(22)
-  const ids = idsOf(foundDevices(all))
-  const slow = setPolling(all, ids, 120)
+  const slow = pollEvery(fleetOf(22), 120)
 
   expect(startRolesLabel(slow)).toBe('Start monitoring (9,870 devices)')
   const down = withStatus(slow, 2, 'offline')
@@ -136,21 +136,24 @@ test('the start gives the failover machine no container, as it runs nothing unti
   expect(containerStatus(started, nameOf(23))).toBe('standby')
 })
 
-test('the start takes the step 2 answers as round 1 does', () => {
-  // Syslog was turned off in step 2 after discovery, with no new press of Start discovery. What
-  // starts is what the customer last said, so the snapshot takes it and the baseline keeps it.
+test('the start takes no step 2 answer that is not saved, unlike round 1', () => {
+  // Syslog was turned off in step 2 after discovery and not saved. Step 6 sizes by the saved answers,
+  // so it still shows syslog, and syslog is what starts: the snapshot and the baseline keep it on, and
+  // the edit waits for step 2's own button. Round 1's start took it (takeUnscannedAnswers).
   const edited = setSyslog(fleetOf(3), false)
   expect(edited.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
   const started = startRoles(edited)
 
-  expect(started.golive.baseline).toMatchObject({ flow: true, syslog: false })
+  expect(started.golive.baseline).toMatchObject({ flow: true, syslog: true })
   expect(started.discovery.snapshot).toEqual(started.golive.baseline)
+  expect(liveMonitorAction(started)).toBe('save')
 })
 
 // The start must start what step 6 showed: the stepper opens step 6 from a step 2 that was edited and
 // not saved, and the press must neither re-size the plan nor start a kind of data the screen did not
-// show. Before go live step 6 sizes by step 2's own listener answers and volumes (listenersInForce,
-// expectedVolumes) and by the ranges the snapshot scanned, so these are the things it draws.
+// show. Step 6 sizes by the listener answers and volumes in force, the saved ones once discovery is
+// done, before go live too (listenersInForce, expectedVolumes), and by the ranges the snapshot
+// scanned, so these are the things it draws.
 const shown = (s: NetworkAgentState) => ({
   header: provisionHeader(s),
   rows: provisionRows(s),
@@ -164,14 +167,15 @@ const withRangeAdded = (s: NetworkAgentState): NetworkAgentState =>
   setTargetsText(s, `${s.monitor.targetsText}\n10.20.0.0/16`)
 
 test.each([
-  ['syslog is turned off', (s: NetworkAgentState) => setSyslog(s, false), 21, { syslog: false }],
+  ['syslog is saved off', (s: NetworkAgentState) => setSyslog(s, false), 21, { syslog: false }],
   [
-    'the flow volume is raised to 30,000',
+    'the flow volume is saved as 30,000',
     (s: NetworkAgentState) => setFlowRate(s, '30,000'), 33, { flowRate: '30,000' },
   ],
 ])('the start starts what step 6 showed when a range is added and %s', (_what, edit, machines, taken) => {
+  // The answer is saved as step 2's button saves it, and the range is added after, not saved.
   const ready = fleetOf(3)
-  const edited = edit(withRangeAdded(ready))
+  const edited = withRangeAdded(applyLiveMonitor(edit(ready)))
   const before = shown(edited)
   expect(before.header).toBe(`Provision ${machines} machines · 1 vCPU / 1 GB each`)
 
@@ -187,23 +191,27 @@ test.each([
   expect(started.monitor).toBe(edited.monitor)
 })
 
-test('the start starts a volume typed in step 2 and not saved, as step 6 showed it', () => {
-  const edited = setFlowRate(fleetOf(3), '30,000')
+test('the start leaves a volume typed in step 2 and not saved waiting, as step 6 did not show it', () => {
+  // Step 6 sizes by the saved 12,000 records a second, so the press must not re-size the plan to the
+  // 30,000 typed since: what starts is the saved volume, and the edit waits for step 2's own button.
+  const ready = fleetOf(3)
+  const edited = setFlowRate(ready, '30,000')
   const before = shown(edited)
-  expect(before.header).toBe('Provision 33 machines · 1 vCPU / 1 GB each')
+  expect(before.header).toBe('Provision 23 machines · 1 vCPU / 1 GB each')
 
   const started = startRoles(edited)
 
   expect(shown(started)).toEqual(before)
-  expect(started.golive.baseline).toMatchObject({ flowRate: '30,000' })
-  expect(liveMonitorAction(started)).toBe('none')
+  expect(started.golive.baseline).toEqual(ready.discovery.snapshot)
+  expect(liveMonitorAction(started)).toBe('save')
 })
 
 test('the start starts the listeners step 6 showed when step 2 can no longer start a discovery', () => {
-  // The ranges were cleared, so Start discovery would be off, but the plan never read them: it reads
-  // the ranges the snapshot scanned. Syslog was turned off, and step 6 drew no syslog.
+  // Syslog was saved off, and step 6 drew no syslog. The ranges were cleared after, so step 2 can't
+  // be saved or start a discovery, but the plan never read them: it reads the ranges the snapshot
+  // scanned.
   const ready = fleetOf(3)
-  const edited = setSyslog(setTargetsText(ready, ''), false)
+  const edited = setTargetsText(applyLiveMonitor(setSyslog(ready, false)), '')
   const before = shown(edited)
   expect(before.header).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
   expect(before.addresses.syslog).toBeNull()
@@ -215,15 +223,15 @@ test('the start starts the listeners step 6 showed when step 2 can no longer sta
 })
 
 test('the start leaves the credentials fingerprint with the credentials the snapshot lists', () => {
-  // A complete credential was added since Start discovery, so step 2 lists other credentials than the
-  // ones that were tried. Syslog was turned off beside it. The answer is started, but the fingerprint
-  // stays that of the credentials listed, or taking the new credential back out would still read as
-  // a change to save.
+  // Syslog was saved off, then a complete credential was added and not saved, so step 2 lists other
+  // credentials than the ones that were tried. The saved answer is started, and the fingerprint stays
+  // that of the credentials listed, or taking the new credential back out would still read as a
+  // change to save.
   const ready = fleetOf(3)
-  const added = addCredential(ready, 'v2c')
-  const edited = setSyslog(replaceCredential(added, {
+  const added = addCredential(applyLiveMonitor(setSyslog(ready, false)), 'v2c')
+  const edited = replaceCredential(added, {
     id: `cred-${ready.monitor.nextCredentialSeq}`, version: 'v2c', community: 'a-third-community',
-  }), false)
+  })
   expect(edited.monitor.credentials).toHaveLength(ready.monitor.credentials.length + 1)
 
   const started = startRoles(edited)
@@ -319,7 +327,7 @@ test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', 
   // Another machine of the kind is not: the address is on the first.
   expect(canStartRoles(withStatus(holder, 1, 'offline'))).toBe(false)
   // And a kind that is turned off has no address, so its machines are no reason to start.
-  const off = kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false)
+  const off = applyLiveMonitor(kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false))
   expect(canStartRoles(off)).toBe(false)
 })
 
@@ -334,7 +342,7 @@ test('the address holder is the first machine of a kind that is on', () => {
   // Syslog's address is on -21, the first syslog machine.
   expect(addressHolder(fleetOf(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
   // A kind that is off has no address, and so no holder, whatever its roles still list.
-  const off = setFlow(fleetOf(13), false)
+  const off = applyLiveMonitor(setFlow(fleetOf(13), false))
   expect(off.fleet.roles.flow).toEqual([nameOf(13)])
   expect(addressHolder(off, 'flow')).toBeNull()
   expect(addressHolder(off, 'syslog')).toEqual({ name: null, connected: false })
@@ -423,15 +431,14 @@ test('a machine that gives up its role and gets it back starts again', () => {
   // Polling every device every 120 s needs 6 SNMP machines and not 12, so -07 to -12 wait as
   // failover machines. At 60 s again they return to their slots, and their containers start anew.
   const up = ticks(startRoles(fleetOf(23)), CONTAINER_START_TICKS)
-  const ids = idsOf(foundDevices(up))
-  const slow = advanceContainers(settleRoles(setPolling(up, ids, 120)))
+  const slow = advanceContainers(settleRoles(pollEvery(up, 120)))
 
   expect(roleOf(slow, nameOf(7))).toEqual({ role: 'failover', slot: 1 })
   expect(containerStatus(slow, nameOf(7))).toBe('standby')
   expect(slow.fleet.containers[containerKey('snmp', 6, nameOf(7))]).toBeUndefined()
   expect(containerStatus(slow, nameOf(6))).toBe('running')
 
-  const back = advanceContainers(settleRoles(setPolling(slow, ids, 60)))
+  const back = advanceContainers(settleRoles(pollEvery(slow, 60)))
   expect(roleOf(back, nameOf(7))).toEqual({ role: 'snmp', slot: 6 })
   expect(containerStatus(back, nameOf(7))).toBe('starting')
   expect(back.fleet.containers[containerKey('snmp', 6, nameOf(7))]).toBe(1)
@@ -527,8 +534,9 @@ test("a machine that is down keeps its slot, and the others don't take up its sh
 
 test('a flow machine has no share to give while the volume is not entered', () => {
   // A Yes whose number can't be read still needs one machine for the address, but has no load to
-  // split.
-  const cleared = setFlowRate(fleetOf(13), '')
+  // split. Step 2 does not save such a Yes, so it is put in force as a save from before volumes were
+  // asked for left it.
+  const cleared = savedAs(fleetOf(13), { flowRate: '' })
 
   expect(machineShare(cleared, nameOf(13))).toEqual({
     role: 'flow', slot: 0, text: 'volume not entered',
@@ -545,16 +553,16 @@ test('the live share of a kind is its load over the machines that hold its slots
   })
   // The first 12 machines poll SNMP, so no machine holds a flow slot yet and there is no one to
   // split the load over. A volume that can't be read has no number to split, and a No has no load.
+  // Both are saved; step 2 does not save a Yes with no number, so savedAs puts that one in force.
   const none = { perSecond: null, text: 'volume not entered' }
   expect(liveShare(fleetOf(12), 'flow')).toEqual(none)
-  expect(liveShare(setFlowRate(fleetOf(13), ''), 'flow')).toEqual(none)
-  expect(liveShare(setFlow(full, false), 'flow')).toEqual(none)
+  expect(liveShare(savedAs(fleetOf(13), { flowRate: '' }), 'flow')).toEqual(none)
+  expect(liveShare(applyLiveMonitor(setFlow(full, false)), 'flow')).toEqual(none)
 })
 
 test('an SNMP machine the plan has no block for has nothing to poll', () => {
   // Polling slowed to 120 s needs 6 blocks, and until the roles are settled 12 machines hold slots.
-  const s = fleetOf(12)
-  const slow = setPolling(s, idsOf(foundDevices(s)), 120)
+  const slow = pollEvery(fleetOf(12), 120)
 
   expect(machineShare(slow, nameOf(12))).toEqual({
     role: 'snmp', slot: 11, devices: 0, ranges: [], text: '0 devices',

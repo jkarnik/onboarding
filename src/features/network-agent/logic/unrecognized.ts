@@ -1,8 +1,8 @@
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { DraftModelId } from '../data/profiles'
 import type { NetworkAgentState } from '../types'
-import { foundDevices, standardNameOf } from './discovery'
-import { draftStages, isMerged, newDeviceTypes } from './drafts'
+import { standardNameOf } from './discovery'
+import { draftStages, foundForTypes, isMerged, newDeviceTypes } from './drafts'
 import type { DraftStageLine } from './drafts'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
@@ -74,8 +74,8 @@ interface Found {
   ranges: ReadonlyArray<string>
 }
 
-// The devices of one model among `found`, every device discovery has found so far, and the ranges
-// they sit in.
+// The devices of one model among `found`, the devices discovery has found so far that a new device type
+// is made of (see foundForTypes), and the ranges they sit in.
 function foundOf(model: DraftModelId, found: ReadonlyArray<Readonly<Device>>): Found {
   const devices = found.filter((device) => device.draftModelId === model)
   const ranges = new Set(devices.map((device) => subnetOf(device)))
@@ -83,7 +83,7 @@ function foundOf(model: DraftModelId, found: ReadonlyArray<Readonly<Device>>): F
 }
 
 function buildCards(s: NetworkAgentState): ReadonlyArray<Readonly<UnrecognizedCard>> {
-  const found = foundDevices(s)
+  const found = foundForTypes(s)
   return newDeviceTypes(s).map((model): UnrecognizedCard => {
     const seen = foundOf(model.id, found)
     const progress = s.drafts[model.id]

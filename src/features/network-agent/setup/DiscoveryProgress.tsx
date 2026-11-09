@@ -33,11 +33,13 @@ const FILL: CSSProperties = { height: '100%', background: 'var(--blue)', transit
 
 const CAPTION: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13, ...TABULAR }
 
-// Wide enough for "98,304 of 196,608" on one line: three tiles to a row in the main column, two on
-// the row under them, fewer on a narrow screen.
+// Wide enough for "196,608 of 196,608", the widest value, on one line: it measures 173px in Chrome, and
+// the tile adds 24px of padding and 2px of border, so 199px. 210px leaves some room for another font. Three
+// tiles to a row in the card at the width step 3 gives it, two on the row under them; two to a row, and
+// three rows, where the notes rail narrows the card; fewer on a narrow screen.
 const COUNTS: CSSProperties = {
   margin: '16px 0 0', display: 'grid', gap: 12,
-  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
 }
 
 const TILE: CSSProperties = {
@@ -188,7 +190,7 @@ function LiveList({ view, done }: { view: DiscoveryView; done: boolean }) {
   )
 }
 
-// Step 3's main panel: the overall bar with its caption, the five running counts, and the live list
+// Step 3's progress panel: the overall bar with its caption, the five running counts, and the live list
 // of devices as they are found. Everything on it comes from discoveryView; the status is read only
 // to tell a scan that is running from one that is done.
 export function DiscoveryProgress() {

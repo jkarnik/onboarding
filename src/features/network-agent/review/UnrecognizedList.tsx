@@ -62,8 +62,7 @@ const PENDING_TEXT: CSSProperties = { color: 'var(--muted)' }
 const PR_LINK: CSSProperties = { color: 'var(--blue)' }
 
 // The mark for a line that is done, under way or yet to start, its color, and what it means in
-// words, which a screen reader says in place of the mark. These are step 3's marks (see
-// setup/NewDeviceTypesPanel.tsx), so that a model looks the same in both places.
+// words, which a screen reader says in place of the mark.
 const MARKS: Record<DraftLineStatus, { mark: string; label: string; color: string }> = {
   done: { mark: '✓', label: 'Done', color: 'var(--green)' },
   running: { mark: '●', label: 'In progress', color: 'var(--blue)' },

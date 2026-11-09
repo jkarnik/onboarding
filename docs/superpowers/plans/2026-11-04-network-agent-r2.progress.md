@@ -204,3 +204,39 @@ main 170 files / 4112 tests, tsc clean. Reviewed clean since the resume: 05 T5 a
 exclude branch, 9114e66), 07a T8, 11 T5. In flight: 04 T5 re-review 2, 04 T6, 05 T7 (table width),
 06a T3 and T4, 06b T1 review, 07b T4 review (opus), 08a T2 fix (stalled roll), 08c T6 review.
 Next: main into the golive branch, then 07b T5 (brief written); 04 T7 (brief written) after 04 T5 closes.
+
+**22:58.** Phase 04 tasks all done (T5 after two comment rounds; T6 and T7 reviewed clean; T6 merged:
+b32a090; 168 files / 4120 tests; build clean) → phase review running (opus, with a browser pass). 05: T5–T7
+done (T7 = the table fits with notes on), T7 in review, then phase end. 06a: T1–T3 done, T4 in fix round 1
+(a merged draft's Customize must make a resettable customized row); the poll branch holds 06a + 06b T1
+(ba21ffd; 167 / 3963). 06b: T1 done, T2 running. 07b: T4 done; T5 running (finishes the merge of main,
+live figures, provision table width). 08a: T1–T3 done; main merged into the fleet branch (6a23cfd; one
+settling rule; 173 / 4181); T4 running. 08c T6 and 09 T5/T8 merged (main 79d3e09; setups 88cf9ac).
+
+**23:56** — five agents hit API stream timeouts at once (06b T3, the 06b T2 review, the 05 and 06a phase reviews, 04 T8); all five resumed by message.
+
+**01:10 — VPN block again** ("418 Your IP has been blocked! Ensure you are connected to the VPN").
+Phase 05 merged into main (f61b668, no conflicts; suite running). 07b's tasks done (T5 reviewed clean) →
+its phase review next. Agents to resume by name once the VPN is back ("the API was blocked; continue
+where you stopped"): r04-t8 (phase 04's held-scan fix; it was writing the failing tests), and any of
+r06b-t3, r06a-phase-review, r08a-t4-review, r08a-t5, r06b-t2 (fix round 1 on branch
+network-agent-r2-review-t2fix) that stopped. Then: 04 T9 (merge main into the steps branch), 07b phase
+review, -disc2 into main.
+
+**02:13 — resumed (user: "try now").** Six agents resumed by name; main green again (d627089: 04 T5b's note-role test fix cherry-picked); 07b phase review dispatched.
+Load: ~290 on 14 cores with three full suites at once; implementers now cap at --maxWorkers=2.
+
+**14:32 — connection drops (ECONNRESET at the gateway) stopped five agents; resumed by name (user: "try again"):** r06a-merge (its full suite was green: 175 / 4251), r08c-t3, r08a-t5-review, r07b-t6, r06b-t3.
+
+**14:35.** Phase 06a merged into main (fast-forward to f4dcc6b; 175 files / 4251 tests; build clean).
+Phase 05 and 08b Task 3 were merged before it. Phase 04 is reviewed: its merge task (T9, opus) merges main
+into the steps branch, then main takes it. 07b: phase review found the start taking step 2's draft →
+Task 6 fix running, then 07b merges (after 04). 06b: T1–T2 done; T3 running. 08a: T1–T5 done (T5 in
+review). 08c: T6 merged; T3 running. 09: T1–T5, T8 done (setups branch).
+
+**15:22 — VPN block again (418).** Resume by name once it's back: r08a-t6 (stopped writing its component test skeleton) and any of r04-t9 (merge main into the steps branch), r07b-t6 (the start fix), r06b-t3-review, r08c-t3-review that stop.
+
+**2026-11-09 20:38 — resumed after the VPN block (user: "Continue").** /tmp/na-r2/task-reviewer.md had been cleared from /tmp; rebuilt from the skill's task-reviewer template (171 lines, slots filled as before). Five agents resumed by name: r04-t9 (mid-merge), r07b-t6, r08a-t6, r06b-t3-review, r08c-t3-review. Dev servers 5174/5175/5180 and Chrome 9222 still up.
+Ruling: merges into main go one at a time, each branch taking main just before it lands: 04 (T9 running) → 07b (after its Task 6, a merge of main that applies step 2 edits in 8 of its tests) → 06b T1–T3 → 08c T3 → 09 → 08a (then 08a T7–T13 on main) — why: each landing moves main, and a branch merged in parallel would need main again — cost if wrong: idle merge time. 09's merge of main runs now on its own branch (its next tasks need 06a).
+
+**20:52.** Phase 04 merged into main (490495b; its merge task 8030f6b: suite 173 / 4267, build OK). Merged so far: 01, 02, 03, 04, 05, 06a, 07a, 10, 08b T3, 08c T6, 11 T5. Next into main: 07b (after its Task 6 round 2 and a merge of main), then 06b T1–T3, 08c T3–T4, 09, 08a.

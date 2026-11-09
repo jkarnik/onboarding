@@ -6,13 +6,14 @@ import type { Location } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { mergeDraftPr } from '../logic/drafts'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
-import { setProfilePolling } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import type { CustomizedProfile } from '../types'
+import { customizedOf } from '../logic/testStates'
 import { ProfilesTab } from './ProfilesTab'
 
 beforeEach(() => localStorage.clear())
@@ -20,7 +21,8 @@ beforeEach(() => localStorage.clear())
 const RUCKUS = 'ruckus-icx'
 const LTE = 'northlink-lte-200'
 const RUCKUS_NAME = 'Ruckus ICX switches'
-const LTE_NAME = 'Northlink LTE-200 (draft)'
+const RUCKUS_LOCAL = 'Ruckus ICX switches (Acme)'
+const LTE_NAME = 'Northlink LTE-200'
 const REVIEW = '/network-agent/setup/review?tab=profiles'
 
 // The first tick of the ticker starts the walks, and a walk and a draft take four ticks each: after
@@ -30,9 +32,9 @@ const ALL_MONITORING = 9
 
 // A demo with the presenter's sample in step 2 and discovery run to the end, so all 10,214 devices
 // are found, and with them the 31 profiles in use (the cameras' is not one: the sample's rules exclude
-// every camera). Then `ticks` ticks of the ticker. With none, the
-// three drafts have not started, and their rows say they are being built. After ALL_MONITORING they
-// exist, and each row names its pull request and has View draft.
+// every camera). Then `ticks` ticks of the ticker. With none, the three drafts have not started, and
+// their rows say they are being drafted. After ALL_MONITORING they exist, and each row says it is
+// proposed to the library and has Edit.
 function discovered(ticks = 0) {
   updateState(startSetup)
   updateState(connectAgentNow)
@@ -49,17 +51,6 @@ function scanOnly(targets: string) {
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }
-
-// A profile as the editor's save gives it, with the counts the test says: the four IF-MIB counters
-// make 114 metrics for Ruckus ICX switches, 4 of them custom. The table does not read the selection.
-const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
-  selection: {
-    version: 1, device: 'RUCKUS ICX 7150-48P', sys_object_id: '', selected_oids: [], extends: [],
-    static_tags: [],
-  },
-  metrics,
-  customMetrics,
-})
 
 // Where the router has taken the customer: the address with its query.
 function Where() {
@@ -98,12 +89,16 @@ function bodyRows() {
   return within(body).getAllByRole('row')
 }
 
-// The cells of a row: Profile, Used by, Metrics, Polling, Source and the actions.
+// The cells of a row: Profile, Type, Devices, Metrics, Ping, SNMP and the actions.
 const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell')
+
+// The name a row gives its profile, which is the first line of its first cell. A Local profile has a
+// second line under it.
+const nameOf = (row: HTMLElement) => cellsOf(row)[0].firstElementChild?.textContent
 
 // The row of one profile, found by its name.
 function rowOf(name: string): HTMLElement {
-  const row = bodyRows().find((r) => cellsOf(r)[0].textContent === name)
+  const row = bodyRows().find((r) => nameOf(r) === name)
   if (row === undefined) throw new Error(`The table has no row for ${name}`)
   return row
 }
@@ -118,32 +113,34 @@ test('lists the profiles', () => {
   // A column for each thing the table says about a profile, and a last one for what can be done.
   const headers = within(profilesTable()).getAllByRole('columnheader')
   expect(headers.map((header) => header.textContent)).toEqual([
-    'Profile', 'Used by', 'Metrics', 'Polling', 'Source', '',
+    'Profile', 'Type', 'Devices', 'Metrics', 'Ping', 'SNMP', '',
   ])
-  expect(headers[5]).toHaveAccessibleName('Actions')
+  expect(headers[6]).toHaveAccessibleName('Actions')
 
   const rows = bodyRows()
   expect(rows).toHaveLength(31)
-  // The three drafts come first, then the standard profiles, the one used by the most devices first.
-  expect(rows.slice(0, 5).map((row) => cellsOf(row)[0].textContent)).toEqual([
-    'RUCKUS ICX 8200-48PF (draft)', 'Northlink LTE-200 (draft)', 'Voltrix PDU-24 (draft)',
-    'Poly VVX phones', 'Ruckus R-series access points',
+  // The three drafts are Local profiles, so they come first. The standard profiles follow, the one used
+  // by the most devices first.
+  expect(rows.slice(0, 5).map(nameOf)).toEqual([
+    'RUCKUS ICX 8200-48PF', LTE_NAME, 'Voltrix PDU-24', 'Poly VVX phones', 'Ruckus R-series access points',
   ])
-  expect(within(cellsOf(rows[3])[1]).getByText('5,030 devices')).toBeInTheDocument()
+  expect(rows.slice(0, 5).map((row) => cellsOf(row)[1].textContent)).toEqual([
+    'Local', 'Local', 'Local', 'Standard', 'Standard',
+  ])
+  expect(cellsOf(rows[3])[2]).toHaveTextContent(/^5,030 devices$/)
 })
 
 test('the Ruckus ICX switches row', () => {
   discovered()
   renderAt()
 
-  const [profile, usedBy, metrics, , source, actions] = cellsOf(rowOf(RUCKUS_NAME))
-  expect(profile).toHaveTextContent(/^Ruckus ICX switches$/)
-  // The devices on a line, and the model under it, quieter.
-  expect(within(usedBy).getByText('192 devices').style.color).toBe('')
-  expect(within(usedBy).getByText('ICX 7150-48P').style.color).toBe('var(--muted)')
+  const [profile, type, devices, metrics, ping, snmp, actions] = cellsOf(rowOf(RUCKUS_NAME))
+  expect(profile).toHaveTextContent(/^Ruckus ICX switches$/) // a Standard profile has no line under its name
+  expect(type).toHaveTextContent(/^Standard$/)
+  expect(devices).toHaveTextContent(/^192 devices$/)
   expect(metrics).toHaveTextContent(/^110$/)
-  expect(pollingOf(RUCKUS_NAME)).toHaveValue('60')
-  expect(source).toHaveTextContent(/^Standard$/)
+  expect(ping).toHaveTextContent(/^Default$/)
+  expect(within(snmp).getByRole('combobox')).toHaveValue('60')
   // It opens in the editor, and there is nothing to reset.
   expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Customize'])
 })
@@ -156,114 +153,78 @@ test('a profile used by one device', () => {
   renderAt()
 
   expect(bodyRows()).toHaveLength(1)
-  const usedBy = cellsOf(rowOf(RUCKUS_NAME))[1]
-  // One is "1 device", not "1 devices", and the model is still under it.
-  expect(within(usedBy).getByText('1 device')).toBeInTheDocument()
-  expect(within(usedBy).getByText('ICX 7150-48P')).toBeInTheDocument()
+  // One is "1 device", not "1 devices".
+  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^1 device$/)
 })
 
-// The rows of the three drafts, as the table names them.
-const DRAFT_NAMES = ['RUCKUS ICX 8200-48PF (draft)', LTE_NAME, 'Voltrix PDU-24 (draft)']
+// The rows of the three drafts, as the table names them: Local profiles named for their models. The
+// line under the name says where they are in being drafted and proposed to New Relic's library.
+const DRAFT_NAMES = ['RUCKUS ICX 8200-48PF', LTE_NAME, 'Voltrix PDU-24']
+const BEING_DRAFTED = 'being drafted from an SNMP walk'
+const PROPOSED = "drafted for you from an SNMP walk · proposed to New Relic's library"
 
-// Checks that every draft row is a draft being built: its Source column says so, with no pull
-// request, and its last column has no button, not View draft nor Reset.
-function expectBeingBuilt() {
+// Checks that every draft row is a Local profile still being drafted: its line says so, and its last
+// column has no button.
+function expectBeingDrafted() {
   for (const name of DRAFT_NAMES) {
-    const [, , , , source, actions] = cellsOf(rowOf(name))
-    expect(source).toHaveTextContent(/^Draft · being built$/)
+    const [profile, type, , , , , actions] = cellsOf(rowOf(name))
+    expect(profile.textContent).toBe(`${name}${BEING_DRAFTED}`)
+    expect(type).toHaveTextContent(/^Local$/)
     expect(within(actions).queryAllByRole('button')).toHaveLength(0)
   }
 }
 
-test('a draft row reads "Draft · being built" and has no button until its draft exists', () => {
+test('a draft is a Local row that says it is being drafted, with no button until its draft exists', () => {
   discovered()
   renderAt()
 
-  // Discovery found the devices, but no draft has started: there is no pull request to name and no
-  // draft to open yet.
-  expectBeingBuilt()
+  // Discovery found the devices, but no draft has started: there is nothing to open yet.
+  expectBeingDrafted()
 
   // A tick short of the end of the walks and the drafting, the drafts are still not there.
   for (let i = 0; i < ALL_MONITORING - 1; i++) act(() => updateState(advance))
-  expectBeingBuilt()
+  expectBeingDrafted()
 
-  // The last tick builds the drafts: the row names its pull request and has View draft.
+  // The last tick builds the drafts: each is in use and proposed to the library, and has Edit.
   act(() => updateState(advance))
-  const [, , , , source, actions] = cellsOf(rowOf(LTE_NAME))
-  expect(source).toHaveTextContent(/^Draft · PR #483 open · your account$/)
-  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['View draft'])
+  const [profile, , , , , , actions] = cellsOf(rowOf(LTE_NAME))
+  expect(profile.textContent).toBe(`${LTE_NAME}${PROPOSED}`)
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit'])
 })
 
-// A draft still being built has no pull request to name and nothing to open. Its Source cell holds
-// that one line and no other, not even an empty line kept for the pull request, and the last column
-// has no button, not View draft nor Reset. The row is otherwise a row like any other: the devices
-// that will use the draft are counted, and its interval can be set.
-test('a draft row still being built has one line and no button, and is a row like any other', () => {
+// A draft still being drafted is a row like any other: the devices that will use it are counted, and
+// its interval can be set.
+test('a draft still being drafted has its devices and an interval', () => {
   discovered()
   renderAt()
 
   for (const name of DRAFT_NAMES) {
-    const row = rowOf(name)
-    const [, usedBy, , polling, source, actions] = cellsOf(row)
-    expect([...source.children].map((line) => line.textContent)).toEqual(['Draft · being built'])
-    expect(row).not.toHaveTextContent(/PR #/)
-    expect(actions).toHaveTextContent(/^$/)
-    expect(within(actions).queryAllByRole('button')).toHaveLength(0)
-    expect(usedBy.children).toHaveLength(2) // the devices, and the model under them
-    expect(within(polling).getByRole('combobox')).toHaveValue('60')
+    expect(within(cellsOf(rowOf(name))[5]).getByRole('combobox')).toHaveValue('60')
   }
-  expect(within(cellsOf(rowOf(LTE_NAME))[1]).getByText('30 devices')).toBeInTheDocument()
+  expect(cellsOf(rowOf(LTE_NAME))[2]).toHaveTextContent(/^30 devices$/)
 })
 
-// The customer can change the interval of a draft that is still being built, and then it reads
-// Customized. There is still no pull request to name, so there is still no second line, and still
-// nothing to open: only the change can be given back. Once the draft is built, its pull request is
-// named under Customized, and View draft is there.
-test('a draft still being built with its interval changed has no pull request line yet', async () => {
-  const user = userEvent.setup()
-  discovered()
-  renderAt()
-
-  await user.selectOptions(pollingOf(LTE_NAME), '300 s')
-
-  const [, , , , source, actions] = cellsOf(rowOf(LTE_NAME))
-  expect([...source.children].map((line) => line.textContent)).toEqual(['Customized · your account'])
-  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Reset to draft'])
-
-  for (let i = 0; i < ALL_MONITORING; i++) act(() => updateState(advance))
-
-  const [, , , , builtSource, builtActions] = cellsOf(rowOf(LTE_NAME))
-  expect([...builtSource.children].map((line) => line.textContent)).toEqual([
-    'Customized · your account', 'Draft · PR #483 open',
-  ])
-  expect(within(builtActions).getAllByRole('button').map((b) => b.textContent)).toEqual([
-    'View draft', 'Reset to draft',
-  ])
-})
-
-test('a draft row names its pull request and has View draft', () => {
+test('a draft in use is a Local row with its own metrics and Edit', () => {
   discovered(ALL_MONITORING)
   renderAt()
 
-  const [profile, usedBy, metrics, , source, actions] = cellsOf(rowOf(LTE_NAME))
-  expect(profile).toHaveTextContent(/^Northlink LTE-200 \(draft\)$/)
-  expect(within(usedBy).getByText('30 devices')).toBeInTheDocument()
-  expect(within(usedBy).getByText('LTE-200')).toBeInTheDocument()
+  const [profile, type, devices, metrics, , , actions] = cellsOf(rowOf(LTE_NAME))
+  expect(profile.textContent).toBe(`${LTE_NAME}${PROPOSED}`)
+  expect(within(profile).getByText(PROPOSED).style.color).toBe('var(--muted)')
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(devices).toHaveTextContent(/^30 devices$/)
   expect(metrics).toHaveTextContent(new RegExp(`^${DRAFT_MODELS[1].metrics}$`))
-  expect(source).toHaveTextContent(/^Draft · PR #483 open · your account$/)
-  expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['View draft'])
-  expect(within(cellsOf(rowOf('RUCKUS ICX 8200-48PF (draft)'))[4]).getByText(/PR #482 open/)).toBeInTheDocument()
-  expect(within(cellsOf(rowOf('Voltrix PDU-24 (draft)'))[4]).getByText(/PR #484 open/)).toBeInTheDocument()
+  expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['Edit'])
 })
 
-test('only the profiles the editor opens have a button, and none has Reset yet', () => {
+test('only the profiles the editor opens have a button, and none has Reset to standard yet', () => {
   discovered(ALL_MONITORING)
   renderAt()
 
   // Ruckus ICX switches and the three drafts open in the editor: the other 27 rows have no action.
   const buttons = bodyRows().map((row) => within(row).queryAllByRole('button').map((b) => b.textContent))
   expect(buttons.filter((labels) => labels.length === 0)).toHaveLength(27)
-  expect(buttons.flat().sort()).toEqual(['Customize', 'View draft', 'View draft', 'View draft'])
+  expect(buttons.flat().sort()).toEqual(['Customize', 'Edit', 'Edit', 'Edit'])
 })
 
 test('keeps the columns where they are, with the whole text in the title of a line', () => {
@@ -274,12 +235,12 @@ test('keeps the columns where they are, with the whole text in the title of a li
   // jsdom can't measure text, so this pins the widths. They must add up to 100%, or a browser
   // squeezes every column to make them.
   const widths = within(profilesTable()).getAllByRole('columnheader').map((h) => parseFloat(h.style.width))
-  expect(widths).toHaveLength(6)
+  expect(widths).toHaveLength(7)
   expect(widths.reduce((sum, width) => sum + width, 0)).toBe(100)
 
   // One line to a line of text: what does not fit ends in dots, and the title has all of it.
   const row = rowOf(RUCKUS_NAME)
-  for (const text of [RUCKUS_NAME, '192 devices', 'ICX 7150-48P', '110', 'Standard']) {
+  for (const text of [RUCKUS_NAME, 'Standard', '192 devices', '110', 'Default']) {
     const line = within(row).getByTitle(text)
     expect(line).toHaveTextContent(text)
     expect(line.style.whiteSpace).toBe('nowrap')
@@ -299,22 +260,22 @@ test("sets a profile's interval from the table", async () => {
 
   await user.selectOptions(list, '120 s')
 
-  expect(getState().profiles.polling[RUCKUS]).toBe(120)
-  expect(getState().profiles.polling).toEqual({ [RUCKUS]: 120 })
+  expect(getState().polling.overrides[RUCKUS]).toEqual({ snmp: 120 })
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 120 } })
   expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
-  // The interval is the customer's own change: the profile is Customized, with the metrics it ships with.
-  const [, , metrics, , source, actions] = cellsOf(rowOf(RUCKUS_NAME))
-  expect(source).toHaveTextContent(/^Customized · your account$/)
+  // The interval is a setting of the row, not a change to the profile: it is Standard still, with the
+  // metrics it ships with, and has nothing to reset.
+  const [, type, , metrics, ping, , actions] = cellsOf(rowOf(RUCKUS_NAME))
+  expect(type).toHaveTextContent(/^Standard$/)
   expect(metrics).toHaveTextContent(/^110$/)
-  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Customize', 'Reset to standard'])
+  expect(ping).toHaveTextContent(/^Default$/)
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Customize'])
   // No other profile moves.
   expect(pollingOf('Cisco ASA firewalls')).toHaveValue('60')
-  expect(cellsOf(rowOf('Cisco ASA firewalls'))[4]).toHaveTextContent(/^Standard$/)
 
-  // Back to 60 s: nothing is kept, and the profile is Standard again.
+  // Back to 60 s, which the setup's SNMP default is: nothing is kept.
   await user.selectOptions(pollingOf(RUCKUS_NAME), '60 s')
-  expect(getState().profiles.polling).toEqual({})
-  expect(cellsOf(rowOf(RUCKUS_NAME))[4]).toHaveTextContent(/^Standard$/)
+  expect(getState().polling.overrides).toEqual({})
 })
 
 test("sets a draft's interval from the table", async () => {
@@ -324,12 +285,26 @@ test("sets a draft's interval from the table", async () => {
 
   await user.selectOptions(pollingOf(LTE_NAME), '300 s')
 
-  expect(getState().profiles.polling).toEqual({ [LTE]: 300 })
-  // The draft reads Customized, with the line that names its pull request under it, quieter.
-  const [, , , , source, actions] = cellsOf(rowOf(LTE_NAME))
-  expect(within(source).getByText('Customized · your account')).toBeInTheDocument()
-  expect(within(source).getByText('Draft · PR #483 open').style.color).toBe('var(--muted)')
-  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['View draft', 'Reset to draft'])
+  expect(getState().polling.overrides).toEqual({ [LTE]: { snmp: 300 } })
+  // The draft is Local as it was, with the line it had: an interval changes nothing about the profile.
+  const [profile, type, , , , , actions] = cellsOf(rowOf(LTE_NAME))
+  expect(profile.textContent).toBe(`${LTE_NAME}${PROPOSED}`)
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit'])
+})
+
+// Picking the interval of the SNMP default gives a profile back to the default only while that default
+// is on. With it off there is no default interval to go back to, so the pick is the profile's own.
+test('with the SNMP default off, picking its interval turns SNMP on for that profile', async () => {
+  const user = userEvent.setup()
+  discovered()
+  updateState((s) => setDefault(s, 'snmp', { on: false, seconds: 60 }))
+  renderAt()
+
+  await user.selectOptions(pollingOf(RUCKUS_NAME), '60 s')
+
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 60 } })
+  expect(pollingOf(RUCKUS_NAME)).toHaveValue('60')
 })
 
 // The two pages the tab is on: step 4, which is told to open Profiles, and the Profiles page.
@@ -349,12 +324,12 @@ test.each(PAGES)('Customize opens the editor, and Back leads to the tab it was o
   expect(backOf()).toBe(back)
 })
 
-test('View draft on a draft row opens it in the editor', async () => {
+test('Edit on a draft row opens it in the editor', async () => {
   const user = userEvent.setup()
   discovered(ALL_MONITORING)
   renderAt()
 
-  await user.click(within(rowOf(LTE_NAME)).getByRole('button', { name: 'View draft' }))
+  await user.click(within(rowOf(LTE_NAME)).getByRole('button', { name: 'Edit' }))
 
   expect(where()).toMatch(/^\/network-agent\/profiles\/northlink-lte-200\/edit\?back=/)
   expect(backOf()).toBe(REVIEW)
@@ -366,129 +341,175 @@ test('a button says which profile it is for, as every row has the same words', (
 
   const customize = within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Customize' })
   expect(customize).toHaveAccessibleDescription(RUCKUS_NAME)
-  const view = within(rowOf(LTE_NAME)).getByRole('button', { name: 'View draft' })
-  expect(view).toHaveAccessibleDescription(LTE_NAME)
+  const edit = within(rowOf(LTE_NAME)).getByRole('button', { name: 'Edit' })
+  expect(edit).toHaveAccessibleDescription(LTE_NAME)
 })
 
 // The buttons of a row, as the words on them.
 const actionsOf = (name: string) =>
-  within(cellsOf(rowOf(name))[5]).getAllByRole('button').map((button) => button.textContent)
+  within(cellsOf(rowOf(name))[6]).getAllByRole('button').map((button) => button.textContent)
 
-test('resets a Customized profile after confirming', async () => {
+test('customizing makes a Local row, and the standard profile is greyed below it', () => {
+  discovered()
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderAt()
+
+  // The Local profile has the devices and the metrics the customer saved, the ones they added counted
+  // apart, and it can be edited and reset.
+  const [profile, type, devices, metrics, , , actions] = cellsOf(rowOf(RUCKUS_LOCAL))
+  expect(profile.textContent).toBe(`${RUCKUS_LOCAL}extends ${RUCKUS_NAME} · +4 metrics`)
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(devices).toHaveTextContent(/^192 devices$/)
+  expect(metrics).toHaveTextContent(/^114 · 4 custom$/)
+  expect(within(actions).getAllByRole('button').map((b) => b.textContent)).toEqual(['Edit', 'Reset to standard'])
+
+  // The standard profile is the row under it, greyed: no devices, and nothing to set or press.
+  const greyed = rowOf(RUCKUS_NAME)
+  expect(rowOf(RUCKUS_LOCAL).nextElementSibling).toBe(greyed)
+  const [greyProfile, greyType, greyDevices, , greyPing, greySnmp, greyActions] = cellsOf(greyed)
+  expect(greyProfile.textContent).toBe(`${RUCKUS_NAME}customized as ${RUCKUS_LOCAL}`)
+  expect(greyType).toHaveTextContent(/^Standard$/)
+  expect(greyDevices).toHaveTextContent(/^0 devices$/)
+  expect(greyPing).toHaveTextContent(/^$/)
+  expect(within(greySnmp).queryByRole('combobox')).not.toBeInTheDocument()
+  expect(within(greyActions).queryAllByRole('button')).toHaveLength(0)
+  expect(greyed.style.opacity).toBe('0.55')
+  expect(bodyRows()).toHaveLength(32)
+})
+
+test('resets a Local profile after confirming', async () => {
   const user = userEvent.setup()
   discovered()
   updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
   renderAt()
 
-  // The custom metrics are counted apart from the rest, and the profile can be reset.
-  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^114 · 4 custom$/)
-  expect(cellsOf(rowOf(RUCKUS_NAME))[4]).toHaveTextContent(/^Customized · your account$/)
-  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize', 'Reset to standard'])
-
   // The dialog asks first. Cancel leaves the profile as it was.
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
-  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches?' })
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches (Acme)?' })
   expect(within(dialog).getByText('Your changes are removed from your account.')).toBeInTheDocument()
   expect(getState().profiles.customized[RUCKUS]).toBeDefined()
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(getState().profiles.customized[RUCKUS]).toBeDefined()
-  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^114 · 4 custom$/)
+  expect(cellsOf(rowOf(RUCKUS_LOCAL))[3]).toHaveTextContent(/^114 · 4 custom$/)
 
-  // Reset removes it from the account: the profile is Standard again, with the metrics it ships with.
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  // Reset removes the copy from the account: the Local row and the greyed one go, and the Standard
+  // profile has its devices and the metrics it ships with.
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(getState().profiles.customized).toEqual({})
-  expect(cellsOf(rowOf(RUCKUS_NAME))[4]).toHaveTextContent(/^Standard$/)
-  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^110$/)
+  expect(bodyRows()).toHaveLength(31)
+  const [, type, devices, metrics] = cellsOf(rowOf(RUCKUS_NAME))
+  expect(type).toHaveTextContent(/^Standard$/)
+  expect(devices).toHaveTextContent(/^192 devices$/)
+  expect(metrics).toHaveTextContent(/^110$/)
   expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize'])
 })
 
-test('Reset also gives the interval back to 60 s', async () => {
+test('Reset to standard leaves the interval set for the profile', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 120))
+  updateState((s) => setOverride(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120))
   renderAt()
-  expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
+  expect(pollingOf(RUCKUS_LOCAL)).toHaveValue('120')
 
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
 
-  expect(getState().profiles).toEqual({ customized: {}, polling: {} })
-  expect(pollingOf(RUCKUS_NAME)).toHaveValue('60')
-  expect(cellsOf(rowOf(RUCKUS_NAME))[4]).toHaveTextContent(/^Standard$/)
+  // The copy is gone and the interval is not: it is a setting of the row, not a part of the copy.
+  expect(getState().profiles).toEqual({ customized: {} })
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 120 } })
+  expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
 })
 
-test('resets a Customized draft to its draft', async () => {
-  const user = userEvent.setup()
+test('a draft the customer changed says so, and has no Reset to standard', () => {
   discovered(ALL_MONITORING)
   const lte = DRAFT_MODELS[1]
   updateState((s) => saveCustomizedProfile(s, LTE, customizedOf(lte.metrics + 5, 5)))
   renderAt()
 
-  const [, , metrics, , source] = cellsOf(rowOf(LTE_NAME))
+  const [profile, type, , metrics] = cellsOf(rowOf(LTE_NAME))
+  expect(profile.textContent).toBe(`${LTE_NAME}drafted for you from an SNMP walk · changed by you`)
+  expect(type).toHaveTextContent(/^Local$/)
   expect(metrics).toHaveTextContent(new RegExp(`^${lte.metrics + 5} · 5 custom$`))
-  expect(within(source).getByText('Customized · your account')).toBeInTheDocument()
-  expect(actionsOf(LTE_NAME)).toEqual(['View draft', 'Reset to draft'])
-
-  await user.click(within(rowOf(LTE_NAME)).getByRole('button', { name: 'Reset to draft' }))
-  const dialog = screen.getByRole('dialog', { name: 'Reset Northlink LTE-200 (draft)?' })
-  await user.click(within(dialog).getByRole('button', { name: 'Reset' }))
-
-  expect(getState().profiles.customized).toEqual({})
-  const [, , metricsAfter, , sourceAfter] = cellsOf(rowOf(LTE_NAME))
-  expect(metricsAfter).toHaveTextContent(new RegExp(`^${lte.metrics}$`))
-  expect(sourceAfter).toHaveTextContent(/^Draft · PR #483 open · your account$/)
-  expect(actionsOf(LTE_NAME)).toEqual(['View draft'])
+  // It stays Local and in use, and nothing more happens to it: Edit is all it has.
+  expect(actionsOf(LTE_NAME)).toEqual(['Edit'])
 })
 
-test('a Customized profile with no device found', () => {
+// Once the library has taken a draft it is a Standard profile, with Customize. A copy the customer saves
+// then customizes it like any other: the Local profile, the greyed row, and Reset to standard.
+test('a merged draft the customer customizes can be reset to standard', async () => {
+  const user = userEvent.setup()
+  discovered(ALL_MONITORING)
+  const lte = DRAFT_MODELS[1]
+  updateState((s) => mergeDraftPr(s, LTE))
+  renderAt()
+  expect(actionsOf(LTE_NAME)).toEqual(['Customize'])
+
+  act(() => updateState((s) => saveCustomizedProfile(s, LTE, customizedOf(lte.metrics + 2, 2))))
+
+  const local = `${LTE_NAME} (Acme)`
+  expect(cellsOf(rowOf(local))[0].textContent).toBe(`${local}extends ${LTE_NAME} · +2 metrics`)
+  expect(cellsOf(rowOf(local))[1]).toHaveTextContent(/^Local$/)
+  expect(actionsOf(local)).toEqual(['Edit', 'Reset to standard'])
+  expect(rowOf(local).nextElementSibling).toBe(rowOf(LTE_NAME)) // the greyed Standard row
+  expect(cellsOf(rowOf(LTE_NAME))[0].textContent).toBe(`${LTE_NAME}customized as ${local}`)
+
+  await user.click(within(rowOf(local)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
+
+  expect(getState().profiles.customized).toEqual({})
+  expect(actionsOf(LTE_NAME)).toEqual(['Customize'])
+  expect(bodyRows()).toHaveLength(31)
+})
+
+test('a Local profile with no device found', () => {
   discovered()
   updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
   // Scanning 10.10.0.0/16 alone this time finds no Ruckus ICX switch.
   scanOnly('10.10.0.0/16')
   renderAt()
 
-  // The customer's changes do not drop out of sight: the row is there with no device under it, and
-  // is still Customized, with its saved metrics, and can be opened and reset.
-  const [, usedBy, metrics, , source] = cellsOf(rowOf(RUCKUS_NAME))
-  expect(within(usedBy).getByText('0 devices')).toBeInTheDocument()
-  expect(within(usedBy).getByText('ICX 7150-48P')).toBeInTheDocument()
+  // The customer's changes do not drop out of sight: the Local row is there with no device under it,
+  // with its saved metrics, and can be edited and reset.
+  const [, type, devices, metrics] = cellsOf(rowOf(RUCKUS_LOCAL))
+  expect(type).toHaveTextContent(/^Local$/)
+  expect(devices).toHaveTextContent(/^0 devices$/)
   expect(metrics).toHaveTextContent(/^114 · 4 custom$/)
-  expect(source).toHaveTextContent(/^Customized · your account$/)
-  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize', 'Reset to standard'])
-  // Only that profile is kept without a device: the others are listed for the devices they have.
-  const withNoDevice = bodyRows().filter((row) => within(cellsOf(row)[1]).queryByText('0 devices'))
-  expect(withNoDevice).toHaveLength(1)
+  expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
+  // Only that profile is kept without a device, with the greyed row of the standard one it extends:
+  // the others are listed for the devices they have.
+  const withNoDevice = bodyRows().filter((row) => cellsOf(row)[2].textContent === '0 devices')
+  expect(withNoDevice.map(nameOf)).toEqual([RUCKUS_LOCAL, RUCKUS_NAME])
 })
 
 test('the dialog has a danger Reset and a ghost Cancel', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(s, RUCKUS, 300))
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
   renderAt()
 
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
 
-  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches?' })
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches (Acme)?' })
   expect(within(dialog).getByRole('button', { name: 'Reset' })).toHaveStyle({ background: 'var(--red)' })
   expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveStyle({ background: 'transparent' })
   // The window's own close box leaves things as they were too.
   await user.click(within(dialog).getByRole('button', { name: 'Close' }))
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(getState().profiles.polling).toEqual({ [RUCKUS]: 300 })
+  expect(getState().profiles.customized[RUCKUS]).toBeDefined()
 })
 
 test('the reset dialog closes from its backdrop', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 120))
-  const saved = getState().profiles
+  updateState((s) => setOverride(saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)), RUCKUS, 'snmp', 120))
+  const saved = getState()
   renderAt()
 
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
-  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches?' })
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches (Acme)?' })
   // A click on the panel is not one outside it.
   await user.click(within(dialog).getByText('Your changes are removed from your account.'))
   expect(dialog).toBeInTheDocument()
@@ -496,23 +517,24 @@ test('the reset dialog closes from its backdrop', async () => {
   // The backdrop is the dialog's outer box. Clicking it answers no: nothing is reset.
   await user.click(dialog)
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-  expect(getState().profiles).toEqual(saved)
-  expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^114 · 4 custom$/)
-  expect(pollingOf(RUCKUS_NAME)).toHaveValue('120')
-  expect(actionsOf(RUCKUS_NAME)).toEqual(['Customize', 'Reset to standard'])
+  expect(getState().profiles).toEqual(saved.profiles)
+  expect(getState().polling).toEqual(saved.polling)
+  expect(cellsOf(rowOf(RUCKUS_LOCAL))[3]).toHaveTextContent(/^114 · 4 custom$/)
+  expect(pollingOf(RUCKUS_LOCAL)).toHaveValue('120')
+  expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
 })
 
 test('the reset dialog takes focus and gives it back', async () => {
   const user = userEvent.setup()
   discovered()
-  updateState((s) => setProfilePolling(s, RUCKUS, 300))
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
   renderAt()
 
   // From the keyboard: the row's button has the focus, and Enter opens the dialog.
-  const reset = within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' })
+  const reset = within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' })
   reset.focus()
   await user.keyboard('{Enter}')
-  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches?' })
+  const dialog = screen.getByRole('dialog', { name: 'Reset Ruckus ICX switches (Acme)?' })
   expect(dialog).toContainElement(document.activeElement as HTMLElement)
 
   // Cancel closes it, and the focus is back on the button that opened it.
@@ -564,11 +586,11 @@ test('the saved notice goes when a reset is confirmed, and stays when it is canc
   updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
   renderAt({ pathname: '/network-agent/setup/review', search: '?tab=profiles', state: { notice: 'Saved to your account' } })
 
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
   expect(screen.getByRole('status')).toBeInTheDocument()
 
-  await user.click(within(rowOf(RUCKUS_NAME)).getByRole('button', { name: 'Reset to standard' }))
+  await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Reset to standard' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset' }))
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })

@@ -33,11 +33,11 @@ export interface InstallState {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. The extra flow listener is for Cisco ASA, NBAR and Palo Alto flow and
-// can only be on while flow is. A "yes" also asks how much to expect: `flowRate` is the flow records
-// a second and `syslogRate` the syslog messages a second, each the text as typed (a whole number
-// above 0, commas allowed, so "12,000"), and '' until something is typed. The text is kept when its
-// answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// "yes" starts a listener. The extra flow listener was for Cisco ASA, NBAR and Palo Alto flow. Step 2
+// no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
+// the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
+// whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
+// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -50,23 +50,25 @@ export interface MonitorState {
   syslogRate: string
 }
 
-// The three answers of step 2 about the listeners. Once live, the rest of the app reads the ones in
-// force (listenersInForce, logic/discovery.ts) and not step 2's own, which may hold an edit that is
-// not saved yet.
+// The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the
+// rest of the app reads the ones in force (listenersInForce, logic/discovery.ts) and not step 2's own,
+// which may hold an edit that is not saved yet.
 export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
 
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
-// yes/no answers, because they decide which senders the discovery screen counts.
+// yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
+// logic/discovery.ts).
 //
-// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited after
-// go live (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint` is a short text that
-// changes when any complete credential is edited in place (its community string, say) or the list is
-// reordered, so the secrets are not kept twice. `extraFlowListener` is whether the extra flow listener
-// was on, which it can only be with flow. `flowRate` and `syslogRate` are the expected volumes as typed,
-// which the plan is sized by once live (expectedVolumes, logic/discovery.ts). A save made before they
-// were kept has none of them, and a snapshot without one compares as unchanged in that respect.
+// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited once
+// the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
+// is a short text that changes when any complete credential is edited in place (its community string,
+// say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
+// extra flow listener was on, which it can only be with flow. `flowRate` and `syslogRate` are the
+// expected volumes as typed, which the plan is sized by once the first discovery is done
+// (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
+// snapshot without one compares as unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -79,10 +81,10 @@ export interface DiscoverySnapshot {
   syslogRate?: string
 }
 
-// The scan of the ranges and addresses added to step 2 after monitoring started. `ranges` are the lines
-// to scan, each one range or address as step 2 reads it. `ticks` counts the ticks of the scan, from 0 up
-// to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices inside the ranges are found
-// when it gets there, and the result is kept until the next change is saved.
+// The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
+// `ranges` are the lines to scan, each one range or address as step 2 reads it. `ticks` counts the
+// ticks of the scan, from 0 up to EXTRA_SCAN_TICKS (logic/discovery.ts), where it stays: the devices
+// inside the ranges are found when it gets there, and the result is kept until the next change is saved.
 export interface ExtraScan {
   ranges: string[]
   ticks: number
@@ -93,10 +95,10 @@ export interface ExtraScan {
 // and no ticks. `ticks` counts the ticks done, and a discovery is `done` once it has made all the
 // ticks its size needs, which the snapshot decides.
 //
-// Once monitoring has started the first discovery is not run again when step 2 is saved: it stays
-// `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what was added
-// (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been made, and
-// always null while the discovery is not done.
+// Once the first discovery is done, live or not, that discovery is not run again when step 2 is saved:
+// it stays `done`, with the ticks its new snapshot needs, and `extraScan` is the scan of only what
+// was added (logic/discovery.ts, "Live editing of step 2"). It is null when no such scan has been
+// made, and always null while the discovery is not done.
 export interface DiscoveryState {
   status: 'idle' | 'running' | 'done'
   ticks: number
@@ -104,20 +106,13 @@ export interface DiscoveryState {
   extraScan: ExtraScan | null
 }
 
-// How the customer has chosen to monitor a device found by discovery, in step 4. `snmp` monitors it
-// with its profile, `ping` only checks that it answers, and `ignored` leaves it alone.
-export type MonitorMode = 'snmp' | 'ping' | 'ignored'
+// The seconds between the pings and between the SNMP polls a customer can choose (PollingState). Ping
+// has the 10 seconds that SNMP does not, because a ping is far lighter than an SNMP poll.
+export type PingSeconds = 10 | 30 | 60 | 120 | 300
+export type SnmpSeconds = 30 | 60 | 120 | 300
 
-// The seconds between polls a customer can choose for a device in place of its profile's.
-export type PollingSeconds = 30 | 60 | 120 | 300
-
-// One device's choices. `pollingSeconds` is null when the device keeps the polling interval of its
-// profile (ProfilesState.polling), 60 seconds unless the customer set another. A device the
-// customer has not touched is `snmp` with null, and that setting is not kept in `settings`.
-export interface DeviceSetting {
-  mode: MonitorMode
-  pollingSeconds: PollingSeconds | null
-}
+// The two ways a device is monitored, which step 5 sets the defaults of and a profile can override.
+export type PollKind = 'ping' | 'snmp'
 
 // What an exclusion rule looks at in step 4: the address of a device (`range`), the company that
 // owns the MAC address block (OUI) of its vendor (`mac-vendor`) or a part of its hostname
@@ -135,24 +130,25 @@ export interface ExclusionRule {
   value: string
 }
 
-// What the customer has chosen in step 4, "Review and customize", and nothing else is saved: the
-// table of devices is worked out from the devices found and these choices. `settings` is keyed by
-// device id (`dev-1`) and holds only the devices whose setting is not the default, so the save
-// stays small beside 10,214 devices. That makes it partial: a device the customer has not changed
-// has no entry, so read a device's setting with `settingOf`, which gives the default for it, rather
-// than by indexing `settings`. `rules` are the exclusion rules in the order they were added,
-// and a device is removed by the first one that matches it. `nextRuleSeq` is the counter behind
-// their ids. It never moves back, so the id of a rule that was removed is not used again.
-// `droppedInterfaces` are the flow interfaces the customer chose to drop at the edge, in the Flow
-// tab. Each is a device id and the place of the interface on the device, 1 to 6, as in `dev-1:2`.
-// They are sorted as text and each is there once, and every other interface is kept. `deferred` is
-// whether the customer pressed "Do this later".
+// What the customer has chosen about the devices discovery found, and nothing else is saved: the
+// devices that are monitored are worked out from the devices found and these choices. A device has no
+// choices of its own about how it is monitored: its profile says (ProfilesState). `rules` are the
+// exclusion rules in the order they were added, and a device is removed by the first one that
+// matches it. `nextRuleSeq` is the counter behind their ids. It never moves back, so the id of a rule
+// that was removed is not used again. `excluded` are the devices the customer excluded one by one,
+// and `included` the devices that a rule excluded and the customer included, each of which is an
+// exception to the rules: every rule leaves it, one added later too. Both hold device ids, sorted as
+// text, each id once, and no id is in both. An id is kept whether or not its device is found, for a
+// later discovery may find it. `droppedInterfaces` are the flow interfaces the customer chose to drop
+// at the edge, in the Flow tab. Each is a device id and the place of the interface on the device, 1
+// to 6, as in `dev-1:2`. They are sorted as text and each is there once, and every other interface is
+// kept.
 export interface ReviewState {
-  settings: Partial<Record<string, DeviceSetting>>
   rules: ExclusionRule[]
   nextRuleSeq: number
+  excluded: string[]
+  included: string[]
   droppedInterfaces: string[]
-  deferred: boolean
 }
 
 // Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
@@ -165,10 +161,16 @@ export type DraftStage = 'waiting' | 'walk' | 'draft' | 'monitoring'
 // request are fixed data (DRAFT_MODELS), and what the stage lines say is worked out from the stage.
 // `ticksInStage` counts the ticks done in `walk` or `draft` and is 0 in the other two stages.
 // `merged` is whether its pull request has been merged. The ticks leave it as it is.
+// `changedAtMerge` is set by the merge, to true, when the customer had already changed the draft (saved
+// a copy of it): that draft stays their Local profile, with its pull request merged. A copy saved after
+// the merge is not that. It customizes the Standard profile the draft turned into, so the state keeps
+// the two apart here. It is absent for every other model, and in a save made before it was recorded,
+// which loads as a draft that was not changed at its merge.
 export interface DraftProgress {
   stage: DraftStage
   ticksInStage: number
   merged: boolean
+  changedAtMerge?: boolean
 }
 
 // One extra tag the customer added in the profile editor: a name and a value put on everything the
@@ -205,22 +207,45 @@ export interface CustomizedProfile {
   customMetrics: number
 }
 
-// What the customer has changed about the profiles, each part keyed by profile id (`ruckus-icx`, or
-// the id of a draft model such as `northlink-lte-200`). A profile with no entry is as it ships.
-// `customized` holds the profiles they changed in the editor. A draft that is changed is copied
-// under its own id, and the draft and its pull request stay as they were. `polling` holds the
-// interval they set for a profile in the Profiles table, which every device of the profile polls at
-// unless the device has an interval of its own (DeviceSetting). A profile with no entry polls every
-// 60 seconds, and 60 seconds is never kept: setting it takes the entry out, so the save holds only
-// the intervals that differ.
+// What the customer has changed about the profiles, keyed by profile id (`ruckus-icx`, or the id of a
+// draft model such as `northlink-lte-200`). A profile with no entry is as it ships. `customized`
+// holds the profiles they changed in the editor. A draft that is changed is copied under its own id,
+// and the draft and its pull request stay as they were. How a profile polls is not here: that is the
+// setup's `polling`, and a polling override is not a change to the profile.
 export interface ProfilesState {
   customized: Record<string, CustomizedProfile>
-  polling: Partial<Record<string, PollingSeconds>>
+}
+
+// One of the two defaults, Ping or SNMP: whether it is on, and how often it runs. `seconds` is kept
+// while `on` is false, so turning it on again brings back the interval it had. It is a plain number
+// here, and PING_CHOICES and SNMP_CHOICES (logic/polling.ts) say which numbers a kind accepts.
+export interface PollSetting {
+  on: boolean
+  seconds: number
+}
+
+// What one profile does differently from the defaults. `ping` and `snmp` are each `off` or the seconds
+// that profile uses, and a kind that is missing follows the default. An override with neither is not
+// kept.
+export interface ProfileOverride {
+  ping?: 'off' | PingSeconds
+  snmp?: 'off' | SnmpSeconds
+}
+
+// How a setup polls (spec §6, step 5), and all of it that is saved. `defaults` say how every device is
+// monitored: Ping beside SNMP, each on or off and every so many seconds, and at least one of the two
+// is on. `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
+// follows the defaults. An override is a setting on a profile's row and not a change to the profile,
+// so it does not make the profile Local.
+export interface PollingState {
+  defaults: { ping: PollSetting; snmp: PollSetting }
+  overrides: Record<string, ProfileOverride>
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
-// collector for its subnet, monitored with the defaults, and `ignored` leaves it out. A device with
-// no decision is still waiting in the review list.
+// collector for its subnet, monitored with the defaults, and `ignored` excludes it, as the customer's
+// own exclusion in step 4 (`review.excluded`), where it can be included again. A device with no
+// decision is still waiting in the review list.
 export type ScheduledDecision = 'added' | 'ignored'
 
 // Which discovery ran last: `setup` is the discovery of setup, which is the last one until a later one
@@ -374,6 +399,7 @@ export interface NetworkAgentState {
   review: ReviewState
   drafts: Record<DraftModelId, DraftProgress>
   profiles: ProfilesState
+  polling: PollingState
   golive: GoLiveState
   upgrade: UpgradeState
   scheduled: ScheduledState
@@ -389,7 +415,7 @@ export interface NetworkAgentState {
 // holds the profiles the customer has changed in the profile editor, keyed by profile id as
 // ProfilesState.customized is. They belong to the account, so a profile made in one setup can be used
 // in the others, and each setup keeps its own `profiles.customized` empty. Each setup still sets its
-// own intervals (`profiles.polling`).
+// own `polling`.
 export interface NetworkAgentAccount {
   setups: NetworkAgentState[]
   pickedId: string
