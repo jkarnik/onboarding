@@ -2,7 +2,7 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type {
-  DiscoverySnapshot, ExclusionRule, Machine, NetworkAgentState, SavedVersion,
+  DiscoverySnapshot, ExclusionRule, Machine, NetworkAgentState, PollKind, PollSetting, SavedVersion,
 } from '../types'
 import {
   discoveryView, foundDevices, isMerged, liveMonitorAction, scannedBySave, snapshotDevices,
@@ -43,6 +43,13 @@ import { UPGRADE_VERSION } from './upgrade'
 // ids, so once live the step gives its versions from the state before a change and the one after it
 // (`between`). Its items are what a draft shows, and what go live saves with the other versions.
 //
+// How the setup polls (`polling`: the Ping and SNMP defaults, and the overrides of single profiles) is
+// told from the two states of a change as well, but for another reason. A default or an override that is
+// given another value is a version under the same item, and the words of an item name the profile,
+// which can change while the value does not (a draft's name changes when its pull request merges), so
+// comparing items would miss a value or save an override again. Its items are what a draft shows and go
+// live saves: each default that is not as it ships, and each override that is set.
+//
 // Step 2 is frozen once live, and a change made to it then is the step `liveEdits`. Its items are not
 // facts of their own but a difference: what step 2 is saved with now against what monitoring started
 // with. The log only grows, so a change undone does not take its version away. The item goes, and its
@@ -78,8 +85,9 @@ interface Item {
 // value, and null when it was not. A step without it appends nothing for an item the log has already,
 // and the item keeps the text it was saved with. A step with `between` is not compared by its items at
 // all once live: it gives the versions that a change made, from the state before it and the one after
-// (a step whose versions count what a single press did, which no state holds). Its items are what a
-// draft shows, and what go live saves.
+// (`byHand`, whose versions count what a single press did, which no state holds, and `polling`, whose
+// versions are worded from values and not from the words of its items). Its items are what a draft
+// shows, and what go live saves.
 interface Step {
   name: string
   items: (s: NetworkAgentState) => Item[]
@@ -223,9 +231,9 @@ function profileNameFor(s: NetworkAgentState, id: string): string | undefined {
 // "Customized the Ruckus ICX profile": one version for each profile the customer saved from the
 // profile editor, in the order they were saved, under the profile's id. The profile is named as
 // profileNameFor names it, less the kind of device that ends the name. A polling interval set in the
-// Profiles table does not save a profile, and is no version of its own. A profile saved again with a
-// change is the same version again, and one that is reset later is a version of its own, "Reset the
-// Ruckus ICX profile".
+// Profiles table does not save a profile, and is a version of its own (`polling`). A profile saved
+// again with a change is the same version again, and one that is reset later is a version of its own,
+// "Reset the Ruckus ICX profile".
 function customized(s: NetworkAgentState): Item[] {
   return Object.keys(s.profiles.customized).flatMap((id) => {
     const name = profileNameFor(s, id)
@@ -303,6 +311,86 @@ function byHandBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[]
     ...idsAdded(now.excluded, was.excluded), ...idsAdded(was.included, now.included),
   ])
   return byHandVersions(next, idsAdded(was.excluded, now.excluded).length, [...monitored])
+}
+
+// How the setup polls, in step 5, as the history tells it: "Set the Ping default to every 120 s" for a
+// default that is given another setting, "Gave Ruckus ICX its own SNMP polling: every 60 s" for a profile
+// that is given polling of its own (an override), and "Ruckus ICX follows the SNMP default again" when it
+// gives that up. An override is a setting on the profile's row and not a change to the profile, so it is
+// no "Customized ...". Every change of what a default or an override says is a version, for each default
+// and each kind of each profile, and a change that leaves it as it is is none. The versions of a change
+// are worded from the values of the two states it goes between (`pollingBetween`). The items (`polling`)
+// are what a draft shows and go live saves: each default that is not as it ships, and each override.
+
+// The two kinds of polling and their names as step 5 names them, Ping first. The list is built from the
+// record, so a kind added to the type and left out of the record fails to compile.
+const POLL_NAMES: Readonly<Record<PollKind, string>> = { ping: 'Ping', snmp: 'SNMP' }
+const POLL_KINDS = Object.keys(POLL_NAMES) as PollKind[]
+
+// What a default does in a setup the customer has not changed (initialState.ts): Ping and SNMP are both
+// on, every 60 s. A draft's history names a default that is anything else.
+const SHIPPED_DEFAULT: Readonly<PollSetting> = { on: true, seconds: 60 }
+
+// How often a kind of polling runs: the seconds between its runs, or `off`. A default that is off keeps
+// its interval for when it is turned on again, but does not run, so `off` is all that it does.
+type Interval = 'off' | number
+const intervalOf = ({ on, seconds }: PollSetting): Interval => (on ? seconds : 'off')
+
+// "every 120 s", or "off".
+const intervalWords = (interval: Interval): string =>
+  interval === 'off' ? 'off' : `every ${interval} s`
+
+// "Set the Ping default to every 120 s": a default given another setting.
+const defaultItem = (kind: PollKind, interval: Interval): Item => ({
+  key: `default:${kind}`, what: `Set the ${POLL_NAMES[kind]} default to ${intervalWords(interval)}`,
+})
+
+// A profile's override of one kind as `s` shows it: "Gave Ruckus ICX its own SNMP polling: every 60 s"
+// for one that is set (`interval`), and "Ruckus ICX follows the SNMP default again" for one that is
+// taken away (`undefined`). The profile is named as the other versions name it. An id that is no
+// profile's, which only a save edited by hand can hold, is told of by none.
+function overrideItems(s: NetworkAgentState, id: string, kind: PollKind, interval?: Interval): Item[] {
+  const name = profileNameFor(s, id)
+  if (name === undefined) return []
+  const [profile, kindName] = [productLineOf(name), POLL_NAMES[kind]]
+  const what = interval === undefined
+    ? `${profile} follows the ${kindName} default again`
+    : `Gave ${profile} its own ${kindName} polling: ${intervalWords(interval)}`
+  return [{ key: `override:${id}:${kind}`, what }]
+}
+
+// What a draft shows: the defaults that are not as they ship, Ping before SNMP, and then the overrides
+// that are set, in the order the profiles were given one and a profile's Ping before its SNMP.
+function polling(s: NetworkAgentState): Item[] {
+  const { defaults, overrides } = s.polling
+  const ofDefaults = POLL_KINDS.flatMap((kind) => {
+    const interval = intervalOf(defaults[kind])
+    return interval === intervalOf(SHIPPED_DEFAULT) ? [] : [defaultItem(kind, interval)]
+  })
+  const ofOverrides = Object.keys(overrides).flatMap((id) => POLL_KINDS.flatMap((kind) => {
+    const interval = overrides[id]?.[kind]
+    return interval === undefined ? [] : overrideItems(s, id, kind, interval)
+  }))
+  return [...ofDefaults, ...ofOverrides]
+}
+
+// The versions one change made, from the values it changed: a default that runs differently, and an
+// override that is set, given another value or taken away. The defaults come first, Ping before SNMP,
+// then the overrides: those of the profiles that had one before the change, in their order, then those
+// of the profiles that got their first, and each profile's Ping before its SNMP.
+function pollingBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  // Most ticks leave the polling as it is, the very object, and there is nothing to compare.
+  if (prev.polling === next.polling) return []
+  const ofDefaults = POLL_KINDS.flatMap((kind) => {
+    const [was, now] = [intervalOf(prev.polling.defaults[kind]), intervalOf(next.polling.defaults[kind])]
+    return was === now ? [] : [defaultItem(kind, now)]
+  })
+  const ids = new Set([...Object.keys(prev.polling.overrides), ...Object.keys(next.polling.overrides)])
+  const ofOverrides = [...ids].flatMap((id) => POLL_KINDS.flatMap((kind) => {
+    const [was, now] = [prev.polling.overrides[id]?.[kind], next.polling.overrides[id]?.[kind]]
+    return was === now ? [] : overrideItems(next, id, kind, now)
+  }))
+  return [...ofDefaults, ...ofOverrides]
 }
 
 // "Started monitoring": the press of Start monitoring. It has no count. The state does not keep how
@@ -533,7 +621,8 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 // (the version reads as the first one did), and the SNMP credentials, when the ones tried differ
 // between the two states (each change to them is a version while they differ from the baseline's,
 // and the change back to it is one too, by the item's undo). The decisions about single devices
-// (`byHand`) are an edit too, told from the two states of a change (`between`).
+// (`byHand`) and how the setup polls (`polling`, after the profiles it is set on) are edits too, told
+// from the two states of a change (`between`).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
@@ -545,6 +634,7 @@ const JOURNEY: ReadonlyArray<Step> = [
     revised: (prev, next, { key, what }) =>
       sameValue(prev.profiles.customized[key], next.profiles.customized[key]) ? null : what,
   },
+  { name: 'polling', items: polling, between: pollingBetween, edit: true },
   { name: 'mergedPullRequests', items: mergedPullRequests },
   { name: 'started', items: started },
   { name: JOINED, items: joined },

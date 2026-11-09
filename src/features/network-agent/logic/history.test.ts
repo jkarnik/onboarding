@@ -417,7 +417,7 @@ test('a saved profile that is not one of the profiles in use is passed over', ()
   }))).toEqual(['Customized the Ruckus ICX profile'])
 })
 
-test('each customized profile is a version, in the order they were saved, and an interval is none', () => {
+test('each customized profile is a version, in the order they were saved, and an interval is not one', () => {
   const base = discovered()
   const ruckus = saveCustomizedProfile(base, 'ruckus-icx', customizedOf(113, 3))
   const both = saveCustomizedProfile(ruckus, 'northlink-lte-200', customizedOf(40, 5))
@@ -427,7 +427,10 @@ test('each customized profile is a version, in the order they were saved, and an
     'Customized the Ruckus ICX profile',
     'Customized the Northlink LTE-200 (draft) profile',
   ])
-  expect(whats(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual(whats(base))
+  // A polling interval set on a profile customizes nothing: it is the polling version, not this one.
+  expect(afterDiscovery(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual([
+    'Gave Ruckus ICX its own SNMP polling: every 120 s',
+  ])
 })
 
 test('each merged pull request is a version, in the order of the models, merged or not', () => {
@@ -731,8 +734,12 @@ test('a profile saved again with a change is a version again, and saved as it wa
   }))
   expect(copy.profiles.customized['cisco-asa']).not.toBe(again.profiles.customized['cisco-asa'])
   expect(copy.history).toBe(again.history)
-  // A polling interval set in the Profiles table does not save the profile.
-  expect(recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120)).history).toBe(again.history)
+  // A polling interval set in the Profiles table does not save the profile. It is a version of its own
+  // (historyPolling.test.ts), and the profile's version is not made again.
+  const polled = recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120))
+  expect(whats(polled).slice(whats(again).length)).toEqual([
+    'Gave Cisco ASA its own SNMP polling: every 120 s',
+  ])
 })
 
 test('a profile customized before go live and saved again while live adds its version again', () => {
