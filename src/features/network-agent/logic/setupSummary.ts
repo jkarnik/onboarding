@@ -4,7 +4,7 @@ import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedM
 import { excludeCounts, rulePreviews } from './exclusions'
 import { flowDevices, interfaceKept } from './flowSources'
 import { isMachineFailed } from './machines'
-import { overrideOf } from './polling'
+import { intervalWords, overrideOf } from './polling'
 import { profileRows } from './profiles'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { addresses } from './routing'
@@ -215,9 +215,10 @@ function excludedLine(s: NetworkAgentState): string {
   ].join(' · ')
 }
 
-// A default as the line says it: "Ping every 60 s", or "Ping off" while it is off.
+// A default as the line says it: "Ping every 1 min", or "Ping off" while it is off. The interval is worded
+// as step 5 words it (intervalWords), so the summary says "every 2 min" where the defaults panel does.
 const defaultWords = (name: string, { on, seconds }: PollSetting): string =>
-  on ? `${name} every ${seconds} s` : `${name} off`
+  on ? `${name} every ${intervalWords(seconds)}` : `${name} off`
 
 // How the setup polls and what it keeps of its own: the defaults, then how many profiles poll on their
 // own and how many are Local, each line left out at 0. The profiles are counted among the rows of the

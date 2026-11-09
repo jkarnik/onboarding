@@ -84,7 +84,7 @@ test('lists the seven sections, each with its lines', () => {
   ])
   expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 3 rules · 0 by you · 0 exceptions'])
   expect(linesOf('Profiles and polling')).toEqual([
-    'Ping every 60 s · SNMP every 60 s by default', '3 Local profiles',
+    'Ping every 1 min · SNMP every 1 min by default', '3 Local profiles',
   ])
   expect(linesOf('Flow')).toEqual(['Keeping 222 interfaces · dropping 0'])
   expect(linesOf('Deployment plan')).toEqual(['Provision 23 machines · 1 vCPU / 1 GB each'])

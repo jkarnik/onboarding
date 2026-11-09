@@ -98,7 +98,7 @@ test('the sections in order', () => {
     {
       id: 'profiles',
       title: 'Profiles and polling',
-      lines: ['Ping every 60 s · SNMP every 60 s by default', '3 Local profiles'],
+      lines: ['Ping every 1 min · SNMP every 1 min by default', '3 Local profiles'],
       links: [{ label: 'Edit', to: '/network-agent/setup/review', name: 'Edit profiles and polling' }],
     },
     {
@@ -511,22 +511,27 @@ test('a decision about a device that is not found yet counts once the device is 
 // The lines of Profiles and polling: the defaults, then the profiles with their own polling and the
 // Local profiles, each left out at 0.
 const profileLines = (s: NetworkAgentState): string[] => section(s, 'profiles').lines
-const DEFAULTS = 'Ping every 60 s · SNMP every 60 s by default'
+const DEFAULTS = 'Ping every 1 min · SNMP every 1 min by default'
 
 test('profiles and polling', () => {
   expect(profileLines(acme())).toEqual([DEFAULTS, '3 Local profiles'])
+  // An interval is worded as step 5 words it: seconds below a minute, and minutes from there.
   expect(profileLines(setDefault(acme(), 'ping', { on: true, seconds: 120 }))[0]).toBe(
-    'Ping every 120 s · SNMP every 60 s by default',
+    'Ping every 2 min · SNMP every 1 min by default',
   )
   expect(profileLines(setDefault(acme(), 'snmp', { on: true, seconds: 300 }))[0]).toBe(
-    'Ping every 60 s · SNMP every 300 s by default',
+    'Ping every 1 min · SNMP every 5 min by default',
   )
+  const quick = setDefault(
+    setDefault(acme(), 'ping', { on: true, seconds: 10 }), 'snmp', { on: true, seconds: 30 },
+  )
+  expect(profileLines(quick)[0]).toBe('Ping every 10 s · SNMP every 30 s by default')
   // A default that is turned off says so, and the other stays on.
   expect(profileLines(setDefault(acme(), 'ping', { on: false, seconds: 60 }))[0]).toBe(
-    'Ping off · SNMP every 60 s by default',
+    'Ping off · SNMP every 1 min by default',
   )
   expect(profileLines(setDefault(acme(), 'snmp', { on: false, seconds: 60 }))[0]).toBe(
-    'Ping every 60 s · SNMP off by default',
+    'Ping every 1 min · SNMP off by default',
   )
 })
 
