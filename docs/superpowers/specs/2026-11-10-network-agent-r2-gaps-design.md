@@ -40,7 +40,8 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   credentials, and set up the machines that poll it.
 - **Each device's credential:** discovery records the credential each device answered to, the mock
   shows it, and polling uses only it. The mock shows what happens when it stops working.
-- **SNMP traps:** received from devices, and every trap tied to its device's entity in New Relic.
+- **SNMP traps:** received the way revision 2 receives flow and syslog, and every trap tied to its
+  device's entity in New Relic.
 - **Step 1:** a data region choice, the exact firewall rules, a proxy, and a company image registry.
 - **Devices' SNMP access lists:** the setup says which machine addresses devices must allow, and
   flags devices that won't answer a machine that may poll them.
@@ -50,7 +51,7 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   enough for the mocks (the user).
 - Podman or a Linux service: Docker only, as decided before.
 - Choosing machines by measured round-trip time or any other guess about nearness (the user).
-- Choosing engineering designs, such as which machine receives traps (the user).
+- Choosing engineering designs, such as how a trap is matched to its device (the user).
 - Registry passwords kept by New Relic (my call).
 - Building New Relic's entity pages in the mock: the notes state where traps must appear (my call).
 
@@ -72,9 +73,9 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   before phase 11's polish and the end steps (the click-through, the PR description, cleanup and the
   hand-over), so the click-through covers all of it. The plan decides the phases and their order.
 - **Screens it touches:** step 1; step 2; step 3 (discovery of clusters); step 4 (each device's
-  credential); step 6 (the plan by cluster, the cluster commands, the trap address and the
-  addresses to allow); the Overview (clusters, problems, traps and upgrades); the setup summary and
-  history; the Demo controls; and the sample data.
+  credential); step 6 (the plan by cluster, the cluster commands, the trap machines, diagram and
+  address, and the addresses to allow); the Overview (clusters, problems, traps and upgrades); the
+  setup summary and history; the Demo controls; and the sample data.
 
 ## 4. Clusters
 
@@ -183,13 +184,17 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   from a cluster's own list adds the cluster's name ("West stores · SNMPv2c community 1"). Not
   objected; the wording is my call. The table must still fit with notes on, under revision 2's
   width rules; a column or a second line is the builder's call.
-- **When it stops working** (a team changes its community string, say), the device is tried with
-  its other allowed credentials, in order (not objected):
-  - One works: the device switches to it quietly and step 4 shows the new one. No alert, since
-    nothing needs doing (my call).
-  - None works: the Overview's Problems show a device issue, "store-0142-rtr no longer answers to
-    any of West stores' credentials", with a link to those credentials through the setup summary's
-    edit links (not objected; the wording is my call).
+- **When it stops working** (a team changes its community string, say), the Overview raises an
+  alert (the user). The device is also tried with its other allowed credentials, in order, so
+  polling carries on where it can (not objected; carrying on while alerting is my call, from the
+  user's stance on failover):
+  - One works: polling carries on with it, step 4 shows the new one, and the alert says so:
+    "store-0142-rtr stopped answering to West stores · SNMPv2c community 1. It answers to
+    community 2, which polling now uses." (the wording is my call).
+  - None works: the device isn't polled, and the alert says so: "store-0142-rtr no longer answers
+    to any of West stores' credentials", with a link to those credentials through the setup
+    summary's edit links. It's also listed under Problems as a device issue (not objected; the
+    wording is my call).
 - **Editing credentials after discovery** (revision 2: new credentials are tried only on devices
   that didn't answer). A credential removed or edited sends the devices that answered to it back
   through their allowed list. A cluster switched to its own list, or back to the setup's, does the
@@ -202,29 +207,49 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 ## 6. SNMP traps
 
 - **Today:** the agent can receive traps, and sends them to New Relic as `KSnmpTrap` events that
-  aren't tied to the devices' entities (the user; New Relic's docs).
+  aren't tied to the devices' entities (the user; New Relic's docs). Each kTranslate container
+  runs one kind of job, and trap collection is part of the SNMP polling job (New Relic's docs,
+  `ktranslate-container-management.mdx`).
 - **The need** (the user): every trap is tied to its device's entity in New Relic, so it shows with
-  that device's other data and can be alerted on for that device. A dedicated trap collector or the
-  standard containers receiving traps are both acceptable; which, and how, is engineering's call.
-  The mock shows neither design.
-- **Step 2:** a third question beside flow and syslog, "Receive SNMP traps from your devices?",
-  Yes or No, behaving like the other two. There's no volume question and no separate trap
-  credentials (my calls; how much capacity trap storms need is in §12).
-- **Step 6:** once monitoring starts, the trap address shows beside the flow and syslog addresses,
-  with Copy and the DNS-name tip: "Point your devices' SNMP traps here (UDP 162)". It isn't shown
-  on a machine's card, since which machine receives traps is engineering's call (my call). The plan
-  adds no machines for traps (my call).
-- **The Overview:** a Traps line, "Traps · 1,204 today, each tied to its device · 3 devices sent
-  traps but aren't monitored · Review" (my call).
+  that device's other data and can be alerted on for that device. How is engineering's call (§12).
+- **Traps work the way flow and syslog do** (the user), under revision 2's rules for them (its §5):
+  - **Step 2:** a third question beside flow and syslog, "Receive SNMP traps from your devices?",
+    Yes or No. Yes shows **Expected traps a second at peak**, which drives sizing only. There are
+    no separate trap credentials (not objected).
+  - **Machines of their own:** a Traps role, one container per machine. One machine takes about
+    **1,700 traps a second**, syslog's figure, since New Relic's docs give none for traps alone (my
+    call; §12 asks for the real one). Roles are given in the order SNMP polling, flow, syslog,
+    traps, then failover (my call).
+  - **One address:** one trap machine holds the trap address and forwards each device's traps to the
+    trap machine the control plane picks, itself included. Devices never need to know how many
+    trap machines there are.
+  - **Step 6:** the plan gets a Traps row (load, one machine takes, machines; one holds the
+    address), and a third diagram beside the flow and syslog ones: devices → the trap address, on
+    the machine that holds it → the trap machines → New Relic. Trap machines' cards show their
+    share and the address held. Traps start when the machine holding the address connects; the
+    address then shows on its card and under its diagram, with Copy and the DNS-name tip: "Point
+    your devices' SNMP traps here (UDP 162)".
+  - **Failover and growth** as for flow and syslog: the failover machine takes over a failed trap
+    machine and any address it held, and a capacity alert ("Traps is at 92% of what its 1 machine
+    takes") asks for one more machine.
+  - **Senders are matched to discovered devices,** as flow and syslog senders are, so a device's
+    traps, flow, syslog and SNMP data land on one entity.
+  - Machines set up for a cluster don't receive traps: a cluster's devices send theirs to the trap
+    address, as they send their flow and syslog (my call, from §4: cluster machines only poll).
+- **The Overview:** the traps diagram with each machine's live share, beside the flow and syslog
+  ones, and a Traps line, "Traps · 1,204 today, each tied to its device · 3 devices sent traps but
+  aren't monitored · Review" (my call).
 - **Devices that send traps but aren't monitored** appear in revision 2's New devices review list,
   marked "Sent traps", where they can be added or ignored (not objected; the place is my call). A
   device another setup monitors isn't listed: its traps are tied to it all the same (my call).
 - The traps answer appears in the setup summary with flow and syslog, is edited the same way, and
   goes into the history (my call). Inbound UDP 162 joins the firewall rules (§7).
-- **Notes:** a behaviour note on the step 2 question, and an engineering note on the trap address
-  with *Today* (the `KSnmpTrap` events), *Must get right* (every trap reaches its device's entity,
-  whichever machine receives it, and traps from devices not monitored aren't lost) and the open
-  question of how (§12).
+- **Notes:** a behaviour note on the step 2 question. Revision 2's engineering note beside the flow
+  and syslog diagrams now covers the traps diagram too, adding *Today* (the `KSnmpTrap` events;
+  trap collection inside the SNMP polling job; v2c and v3 traps needing separate containers),
+  *Must get right* (every trap reaches its device's entity, whichever of the device's addresses
+  sent it; traps of both versions arrive at the one address; traps from devices not monitored
+  aren't lost) and the open questions (§12).
 
 ## 7. Step 1: region, firewall rules, proxy and image registry
 
@@ -301,10 +326,10 @@ Proposed by me, not objected.
   question* where needed; behaviour notes in yellow, engineering notes in blue.
 - **Behaviour notes** (my call on the set): step 1's region, firewall rules, proxy and image
   registry; step 2's clusters, a cluster's credentials and the traps question; step 4's Answered
-  to; step 6's cluster rows and commands, the trap address and the addresses to allow; the
+  to; step 6's cluster rows and commands, the Traps row and the addresses to allow; the
   Overview's Traps line and an upgrade waiting for images.
 - **Engineering notes** (my call on the set):
-  - The trap address (§6).
+  - Revision 2's note beside the flow and syslog diagrams, extended to the traps diagram (§6).
   - Clusters' machines. *Today:* kTranslate customers run a container per site by hand and give
     it that site's ranges. *Must get right:* a cluster's devices are polled only by its machines,
     by the failover machine while it stands in, or, after a change, by the machines that polled
@@ -331,18 +356,24 @@ Proposed by me, not objected.
     the alert when they outgrow it.
   - The head office stays in no cluster, with the setup's two credentials, and `10.200.0.0/16`
     stays the separate network that step 3 flags, in no cluster.
+- **Traps** (my calls): the step 2 fill expects **1,200 traps a second at peak**, so the plan has
+  one trap machine, holding `10.20.0.23 UDP 162`, and a second drawn dashed ("joins when volume
+  passes ~1,700 traps a second").
 - The builder picks the exact ranges, so that no clusters overlap and every cluster has real
   devices, and the deterministic counts and machine names (such as `la-netagent-01`). The devices
-  still add up to revision 2's totals (9,870 monitored). The machine count may rise, since clusters
-  no longer share machines with the rest; that shows what clusters cost.
+  still add up to revision 2's totals (9,870 monitored). The machine count rises: clusters no
+  longer share machines with the rest, which shows what clusters cost, and traps add a machine.
 - **Fill in Acme Retail's ranges and credentials** also fills the four clusters (my call).
 - **New Demo controls** (my calls; the exact set and wording are the builder's):
   - Connect a cluster's machine, choosing the cluster.
   - Fail a cluster's machine: the failover machine stands in and the alert shows.
-  - Change a credential on the devices: one device switches quietly to another credential;
-    another answers to none and shows as a problem.
+  - Change a credential on the devices: one device answers to another of its credentials, and its
+    alert says polling now uses that one; another answers to none, and its alert says it's no
+    longer polled.
   - Send traps: the Traps line counts them, and one from a device not monitored appears in New
     devices.
+  - Raise trap volume, like revision 2's Raise flow volume: the traps capacity alert appears, and
+    the next machine to join becomes a second trap machine.
   - Make some devices refuse the failover machine: the access-list problem shows.
   - Release a version that isn't in the company's registry yet: the upgrade waits, then one image
     arrives, then the other.
@@ -362,13 +393,19 @@ Proposed by me, not objected.
    (option B in `clusters.html`).
 7. When a cluster's machine fails, failover happens and an alert is raised. Bringing it back, or
    assigning another machine, is the customer's job.
-8. Traps are in scope, and every trap must be tied to its device's entity in New Relic. A dedicated
-   collector or the standard containers are both fine. Product states the need; execution is
-   engineering's.
+8. Traps are in scope, and every trap must be tied to its device's entity in New Relic. Product
+   states the need; execution is engineering's.
 9. The data region is chosen by the customer, never preselected.
 10. A company image registry, as in `registry.html`.
 11. SNMP versions stay as revision 2 has them.
 12. The mocks state needs, not engineering designs.
+
+**Decided by the user on 2026-11-12, after reading the draft**
+13. A device whose credential stops working raises an alert (replacing my quiet switch).
+14. Traps follow the same approach as syslog and flow (replacing my calls of no volume question, no
+    trap machines and an address apart from the machine cards).
+15. Engineering is asked whether the Network Agent can run in a common mode, rather than
+    separately for SNMP, traps, syslog and flow (§12).
 
 **Proposed by me, not objected**
 - Building this in revision 2, not a later iteration.
@@ -390,23 +427,31 @@ Proposed by me, not objected.
   which small clusters share.
 - After go live, a new cluster's devices keep being polled where they are until its machine
   connects; a machine whose clusters are all removed stops, with an alert to run its command again.
-- A quiet switch when another credential works.
-- For traps: no volume question, no machines in the plan, the address shown apart from the machine
-  cards, the Overview's Traps line, and unknown senders in New devices.
+- While a credential's alert is up, polling carrying on with another allowed credential that works.
+- For traps: syslog's ~1,700 a second as one trap machine's figure; traps given after syslog in
+  the role order; cluster machines not receiving traps; the Overview's Traps line; unknown senders
+  in New devices; the sample's 1,200 traps a second.
 - New Relic's registry as the default; the same two images for every role; the registry's address
   changeable in the setup summary.
 - The set of notes, the sample clusters and the Demo controls.
 
 ## 12. Open questions for engineering
 
-1. **Traps:** how each trap gets tied to its device's entity, and which machines receive traps. The
-   need is fixed (§6); the design is engineering's.
-2. **Trap storms:** at scale, do traps need capacity of their own in the plan?
-3. **Access lists:** how the setup learns which devices won't answer a machine before that machine
+1. **One common mode** (the user's question): can the Network Agent run in a common mode, rather
+   than separately for SNMP, traps, syslog and flow? *Today:* each kTranslate container runs one
+   kind of job: SNMP polling with trap collection, flow (one flow type per container), or syslog
+   (New Relic's docs). Revision 2 gives each machine one role, and this design gives traps a role
+   of their own, as the user asked. If a common mode is possible, the plan's machine counts and
+   revision 2's role rules (its §5) would change.
+2. **Traps:** how each trap gets tied to its device's entity, including a trap a device sends from
+   an address other than the one polled. The need is fixed (§6); the design is engineering's.
+3. **Trap capacity:** how many traps a second one trap machine takes, and how a trap storm is
+   absorbed without losing traps. The mock uses syslog's ~1,700 a second.
+4. **Access lists:** how the setup learns which devices won't answer a machine before that machine
    has to poll them (§8).
-4. **Region:** a New Relic organization's region is fixed when it's created. Should the control plane
+5. **Region:** a New Relic organization's region is fixed when it's created. Should the control plane
    refuse a setup whose region doesn't match its account's?
-5. **Registry:** how the setup knows that a version's images are in the company's registry before an
+6. **Registry:** how the setup knows that a version's images are in the company's registry before an
    upgrade starts (§7).
 
 ## 13. Left to the builder
