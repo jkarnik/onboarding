@@ -1,14 +1,15 @@
-# Network Agent mocks, revision 2 additions: clusters, credentials, traps and install — Design
+# Network Agent mocks, revision 2 additions: clusters, credentials, traps, ping, install, and simple and advanced setups — Design
 
-**Date:** 2026-11-10 · **Status:** draft for the user's review
+**Date:** 2026-11-10, updated 2026-11-13 · **Status:** draft for the user's review
 **Adds to:** `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (the "revision 2
 spec"). Where this document is silent, the revision 2 spec holds. Where they disagree, this one wins.
 **Built on:** branch `network-agent-deployment`, once the revision 2 lanes still on branches are
 merged (the branch table in `docs/superpowers/plans/2026-11-04-network-agent-r2.progress.md`).
 **Mockups agreed in the conversation:** `docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-mockups/`
-(`clusters.html`, `registry.html`). They are HTML fragments; read them as reference. This document
-wins over them on detail. In particular, `clusters.html` still shows the failover options, which §4
-settles, and `registry.html` shows three regions where §7 has four.
+(`clusters.html`, `registry.html`, `simple-advanced.html`, `ping.html`). They are HTML fragments;
+read them as reference. This document wins over them on detail. In particular, `clusters.html`
+still shows the failover options, which §4 settles, and `registry.html` shows three regions where
+§7 has four. Their "guess" tags mark what was my guess when the user saw them.
 
 "My call" marks a decision I made where the user didn't. "Not objected" marks a proposal of mine
 the user saw and let stand. Everything else here was said or agreed by the user.
@@ -30,6 +31,13 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   missing), SNMP traps, the exact firewall rules, proxies and company image registries, devices'
   SNMP access lists, and polling from machines near the devices. The user turned the last one into
   clusters.
+- **Simple and advanced** (2026-11-12). These additions make setup heavier. A simple setup leaves
+  the nuances out, such as grouping ranges to machines and credentials for specific machines; an
+  advanced one has them all (the user).
+- **Ping and device status** (2026-11-13). The agent's ping-only container type isn't in revision
+  2's plan, and a ping-only device makes an entity of its own. The user wants devices monitored
+  with ping only, never as separate entities, and ping, not the metrics stream, deciding whether a
+  device is online or offline: "a huge thing to bring it to parity with our API based integration".
 - **The mocks are for a discussion with engineering.** Product calls out what must be true;
   execution is engineering's problem (the user, on traps). Notes state needs, not designs.
 
@@ -45,6 +53,10 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 - **Step 1:** a data region choice, the exact firewall rules, a proxy, and a company image registry.
 - **Devices' SNMP access lists:** the setup says which machine addresses devices must allow, and
   flags devices that won't answer a machine that may poll them.
+- **Ping:** devices can be monitored with ping only, the plan includes the ping-only container
+  type, and ping decides whether a device is online or offline.
+- **Simple and advanced setups:** a simple setup that leaves the nuances out, and an advanced one
+  with all of them.
 
 **Non-goals**
 - SNMPv1, more SNMPv3 security levels or more protocols: v2c and v3 as revision 2 has them are
@@ -59,6 +71,10 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 - Notes that present engineering designs as alternatives instead of stating the need (the user).
 - A cluster with its own credentials whose devices are ever tried with the setup's list.
 - Two clusters that overlap.
+- A ping-only device with an entity of its own (the user).
+- A device shown offline while it still answers ping (the user), or because one of the agent's own
+  machines failed (not objected).
+- A simple setup that shows any of advanced's parts, even folded away (the user).
 - **One revision 2 anti-goal changes.** Revision 2 says no screen may ask the customer to choose
   which machine runs what: the control plane decides, and the customer only provisions machines.
   Clusters are the one exception: the cluster parameter in a machine's install command says which
@@ -72,10 +88,11 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   (the progress file lists what's left of each), since this work changes the same screens, and
   before phase 11's polish and the end steps (the click-through, the PR description, cleanup and the
   hand-over), so the click-through covers all of it. The plan decides the phases and their order.
-- **Screens it touches:** step 1; step 2; step 3 (discovery of clusters); step 4 (each device's
-  credential); step 6 (the plan by cluster, the cluster commands, the trap address and the
-  addresses to allow); the Overview (clusters, problems, traps and upgrades); the setup summary and
-  history; the Demo controls; and the sample data.
+- **Screens it touches:** step 1 (the simple or advanced choice first); step 2; step 3 (discovery
+  of clusters); step 4 (each device's credential, and Ping only); step 5 (Ping always on); step 6
+  (the plan by cluster, the Ping only row, the cluster commands, the trap address and the addresses
+  to allow); the Overview (clusters, online and offline devices, problems, traps and upgrades); the
+  setup summary and history; the Demo controls; and the sample data.
 
 ## 4. Clusters
 
@@ -191,10 +208,10 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   - One works: polling carries on with it, step 4 shows the new one, and the alert says so:
     "store-0142-rtr stopped answering to West stores · SNMPv2c community 1. It answers to
     community 2, which polling now uses." (the wording is my call).
-  - None works: the device isn't polled, and the alert says so: "store-0142-rtr no longer answers
-    to any of West stores' credentials", with a link to those credentials through the setup
-    summary's edit links. It's also listed under Problems as a device issue (not objected; the
-    wording is my call).
+  - None works: SNMP polling of the device stops, though ping still says whether it's online (§9),
+    and the alert says so: "store-0142-rtr no longer answers to any of West stores' credentials",
+    with a link to those credentials through the setup summary's edit links. It's also listed under
+    Problems as a device issue (not objected; the wording is my call).
 - **Editing credentials after discovery** (revision 2: new credentials are tried only on devices
   that didn't answer). A credential removed or edited sends the devices that answered to it back
   through their allowed list. A cluster switched to its own list, or back to the setup's, does the
@@ -211,17 +228,17 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   runs one kind of job, and trap collection is part of the SNMP polling job (New Relic's docs,
   `ktranslate-container-management.mdx`).
 - **The need** (the user): every trap is tied to its device's entity in New Relic, so it shows with
-  that device's other data and can be alerted on for that device. How is engineering's call (§12).
+  that device's other data and can be alerted on for that device. How is engineering's call (§14).
 - **No machines or containers of their own** (the user): the SNMP polling machines receive traps,
   as today's agent does. The plan adds no machines and has no Traps row.
 - **One trap address for the whole setup,** as flow and syslog have one each, so devices never need
   to know which machine polls them (my reading of the user's "same approach as syslog and flow",
   without its own machines). One SNMP polling machine in no cluster holds it (my call, keeping §4's
   rule that cluster machines only do their clusters' work). Which machine handles each device's
-  traps is engineering's (§12).
+  traps is engineering's (§14).
 - **Step 2:** a third question beside flow and syslog, "Receive SNMP traps from your devices?",
   Yes or No. There's no volume question, since New Relic's docs size trap collection with SNMP
-  polling, by devices (my call; trap storms are in §12). There are no separate trap credentials
+  polling, by devices (my call; trap storms are in §14). There are no separate trap credentials
   (not objected).
 - **Step 6:** traps start when the machine holding the trap address connects. The address then
   shows on that machine's card ("Also holds the trap address") and beside the flow and syslog
@@ -242,7 +259,7 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   traps needing separate containers), *Must get right* (every trap reaches its device's entity,
   whichever of the device's addresses sent it and whichever machine polls the device, through
   failover and changes to the plan; traps of both versions arrive at the one address; traps from
-  devices not monitored aren't lost) and the open questions (§12).
+  devices not monitored aren't lost) and the open questions (§14).
 
 ## 7. Step 1: region, firewall rules, proxy and image registry
 
@@ -269,7 +286,7 @@ the user saw and let stand. Everything else here was said or agreed by the user.
     - US FedRAMP: `gov-metric-api.newrelic.com`, `gov-log-api.newrelic.com`
     - and the control plane's address the agent registers with (its sample name is the builder's).
   - Outbound TCP 443 to the image registry: Docker Hub and Quay.io, or the company's registry.
-  - Outbound UDP 161 from each machine to the devices.
+  - Outbound UDP 161 and ICMP echo (ping) from each machine to the devices.
   - Inbound from the devices, only for what step 2 turns on: UDP 162 for traps, 9995 for flow and
     514 for syslog (New Relic's defaults, and the mock's ports today).
 - With a proxy, the 443 rules go to the proxy, which must let the same addresses through (my call).
@@ -311,17 +328,134 @@ Proposed by me, not objected.
   poll them. The Overview's Problems show it as a device or network issue: "12 devices in Stores
   don't accept SNMP from the failover machine (10.10.0.50). Add it to their access lists, or they
   go unpolled while it stands in." A device that stops answering when another machine takes it over
-  is shown the same way (my calls). How the setup finds out is engineering's (§12).
+  is shown the same way (my calls). How the setup finds out is engineering's (§14).
 
-## 9. Notes beside the UI
+## 9. Ping only, and online or offline from ping
+
+- **Today** (the user; New Relic's docs, `advanced-config.mdx`):
+  - The agent has a ping-only container type, which revision 2's plan leaves out. A ping-only
+    device (`ping_only: true`, with `provider: kentik-ping`) gets no SNMP polling. It's pinged once
+    a second by default and reports round-trip time and packet loss (`kentik.ping.*`).
+  - A ping-only device creates an entity of its own, apart from the device's.
+  - A device is judged online or offline from its metrics stream (the user). The API-based
+    integrations get it directly: the Meraki integration takes each device's status from Meraki's
+    API.
+- **What the user wants:**
+  - The plan includes the ping-only container type.
+  - Devices can be monitored with ping only, including moving a device to ping only after discovery.
+  - A ping-only device never has an entity of its own ("I don't want that at all"). It's the
+    device's one entity, however the device is monitored.
+  - Ping, not the metrics stream, decides whether a device is online or offline. That brings SNMP
+    devices to parity with the API-based integrations, and an engineering note says so.
+  - Engineering is asked whether the ping-only container type's work can be merged into the SNMP
+    poller (§14).
+- **Step 4** (not objected; the wording is my call):
+  - Besides **Exclude N selected**, a selection can be moved with **Ping only N selected**, and a
+    ping-only row has **SNMP again**. Revision 2's non-goal that devices are only excluded or
+    included gains this one choice (the user). There's still no per-device polling screen.
+  - The count line adds the devices that answer ping only: "Discovery found 10,756 devices · 10,214
+    answer SNMP · 542 answer ping only". The mock's discovery already counts them.
+  - Devices that answer ping but not SNMP are listed as "Answers ping, not SNMP", with **Monitor
+    with ping only**. They aren't monitored until the customer chooses, since many could be servers
+    or printers.
+  - A device that answers SNMP but not ping is marked "Doesn't answer ping".
+  - The status column gains "SNMP and ping", "Ping only · moved by you", "Ping only · its profile
+    has SNMP off" and "Not monitored", beside revision 2's excluded states.
+- **Step 5:** Ping can no longer be turned off, since it decides online or offline; its interval
+  still can (not objected). Revision 2's "at least one of Ping and SNMP stays on" becomes "Ping is
+  always on". SNMP off, by default or for a profile, still makes devices ping only.
+- **Step 6:** the plan gets a **Ping only** row: its devices; one machine takes about **8,750**
+  (my call: the ~875 SNMP devices one machine takes, over the mock's ping load of a tenth of an
+  SNMP device); and its machines. Ping-only devices no longer count in the SNMP machines. Ping
+  beside SNMP still does, adding nothing, as revision 2 has it. Roles are given in the order SNMP
+  polling, ping only, flow, syslog, then failover (my call).
+- **Clusters:** a cluster's ping-only devices are pinged only by its own machines, as §4's rule
+  needs, and the plan counts them there at a tenth of an SNMP device (my call). This is the one
+  place the mock assumes the merge that §14 asks about, and the note says so.
+- **Online or offline** (the user):
+  - Every monitored device is online while it answers ping and offline when it stops. How many
+    missed pings make it offline is in §14.
+  - The Overview's devices line: "10,412 devices · 10,380 online · 32 offline · online or offline
+    comes from ping" (my wording).
+  - Problems, as device issues: "32 devices are offline: they stopped answering ping", and "3
+    devices are online but stopped answering SNMP, so their metrics stopped" (not objected).
+  - A device that doesn't answer ping: "dc-fw-02 doesn't answer ping, so its status comes from its
+    SNMP data until you allow ping from your machines" (not objected). The same goes for a device
+    that stops answering ping while SNMP still answers: it's flagged, not shown offline (my call,
+    since an answer over SNMP shows it's up).
+  - A device whose credentials all stop working (§5) stays online from ping, and its alert says
+    only SNMP stopped (not objected).
+  - A failed machine doesn't make its devices offline. The failover banner adds: "Their online or
+    offline status was unknown until nyc-netagent-23 took over" (my wording).
+- **The engineering note** beside the Overview's devices line (blue), in substance:
+  - *Today:* online or offline is judged from the metrics stream, so a changed credential, an SNMP
+    timeout or an agent outage looks like the device went down. A ping-only device is a container
+    type of its own and creates an entity of its own (the user).
+  - *New:* a device is online while it answers ping, and offline when it stops. SNMP data stopping
+    while ping answers is a polling problem, not an outage. A ping-only device is the device's one
+    entity, as when SNMP polls it.
+  - *Why:* parity with the API-based integrations, such as Meraki's, which take each device's
+    status from the vendor's API (the user).
+  - *Must get right:* no ping-only device ever creates an entity of its own (the user); moving a
+    device to ping only, or back, keeps its entity and its history; an outage of the agent's own
+    machines never marks devices offline; a device that blocks ping is flagged, never shown
+    offline (not objected).
+  - *Open questions:* merging the ping-only work into the SNMP poller, the offline rule, and a
+    ping-only device's entity (§14).
+
+## 10. Simple and advanced setups
+
+- **Why** (the user): a simple setup leaves the nuances out. Grouping IP ranges to machines,
+  credentials for specific machines and that kind of nuance aren't available in it.
+- **The choice** is the first thing in step 1, "How do you want to set this up?" (not objected;
+  the wording is my call):
+  - **Simple**, recommended and preselected: "One list of SNMP credentials for all your devices.
+    New Relic decides which machine does what, and every machine runs the same command."
+  - **Advanced**: "For sites or teams with their own credentials and machines, your company's image
+    registry, and profiles and polling tuned your way."
+  - Under them: "You can switch a simple setup to advanced at any time, and nothing you've set up
+    is lost."
+  - Unlike the region, the choice is preselected, since a wrong one costs nothing (my call).
+- **Each setup is one or the other,** so one account can have both (not objected).
+- **Only advanced has:**
+  - Clusters, with their machines, credentials and install commands (§4, and the cluster parts of
+    §5, §8 and §9) (the user).
+  - The company image registry (§7) (not objected). A simple setup gets the images from New
+    Relic's registry.
+  - Exclusion rules by range, vendor or hostname (revision 2's steps 2 and 4) (not objected).
+    Simple keeps Never scan, and excluding or including devices one by one in step 4.
+  - Customizing a profile, and polling overrides per profile (revision 2's step 5) (not objected).
+    Simple keeps which profile each device got, and the polling defaults.
+- **Both have** everything else: the region, the firewall rules, the proxy (my call: without it, a
+  company that requires one can't install at all), ranges and IPs, one credentials list with each
+  device's credential remembered (§5), flow, syslog and traps, discovery, Ping only (§9), the plan
+  with one command for every machine, failover, the addresses to allow (§8), and the Overview.
+- **Not available means not shown** (the user: "will not be available"). Simple shows none of
+  advanced's parts, not even folded away (my reading).
+- **Who it's for** (not objected): a customer who doesn't need control per site or team, whatever
+  its size. Acme Retail's 9,870 devices could be a simple setup if one credentials list reaches
+  them all.
+- **A separate network still works in simple** (not objected): the machine installed inside it
+  takes its polling, as revision 2 has it. Nobody assigns it.
+- **Switching** (not objected; the wording is my call): the setup summary has **Switch to
+  advanced**, at any time, losing nothing. An advanced setup can go back to simple only while it
+  uses nothing simple lacks. Otherwise the switch says what to remove first: "Remove the 4
+  clusters and the company registry first."
+- The choice shows in the setup summary and goes into the history, like other settings (my call).
+- **Notes:** a behaviour note on the choice says what simple leaves out, and that switching later
+  is possible (my call).
+
+## 11. Notes beside the UI
 
 - New elements get notes as revision 2 §4 sets out: *What happens*, *Backend*, and an *Open
   question* where needed; behaviour notes in yellow, engineering notes in blue.
-- **Behaviour notes** (my call on the set): step 1's region, firewall rules, proxy and image
-  registry; step 2's clusters, a cluster's credentials and the traps question; step 4's Answered
-  to; step 6's cluster rows and commands, the trap address and the addresses to allow; the
-  Overview's Traps line and an upgrade waiting for images.
+- **Behaviour notes** (my call on the set): step 1's simple or advanced choice, region, firewall
+  rules, proxy and image registry; step 2's clusters, a cluster's credentials and the traps
+  question; step 4's Answered to, Ping only and the devices that answer only ping; step 5's Ping
+  always on; step 6's cluster rows and commands, the Ping only row, the trap address and the
+  addresses to allow; the Overview's devices line, its Traps line and an upgrade waiting for images.
 - **Engineering notes** (my call on the set):
+  - Online or offline from ping (§9), the one the user called most important.
   - The trap address (§6).
   - Clusters' machines. *Today:* kTranslate customers run a container per site by hand and give
     it that site's ranges. *Must get right:* a cluster's devices are polled only by its machines,
@@ -334,7 +468,7 @@ Proposed by me, not objected.
     anywhere else.
 - Every note states needs and behaviour. None presents alternative engineering designs (the user).
 
-## 10. Sample data and Demo controls
+## 12. Sample data and Demo controls
 
 - The examples in §4 to §8 (West stores, `10.20.0.0/16`, `store-0142-rtr` and so on) come from the
   mockups and only illustrate. The sample uses the clusters below.
@@ -351,11 +485,20 @@ Proposed by me, not objected.
     stays the separate network that step 3 flags, in no cluster.
 - **Traps** (my calls): the step 2 fill turns traps on, and the trap address, `10.20.0.23 UDP 162`,
   is held by one of the SNMP polling machines in no cluster.
+- **Simple and advanced** (my calls): with Simple, the step 2 fill is revision 2's sample as it
+  stands; with Advanced, it also fills the four clusters. The step 1 choice is the switch, so no
+  Demo control is needed for it.
+- **Ping** (my calls; the builder picks the counts): the 542 devices that answer only ping are in
+  step 4's list, not monitored until chosen. Once the customer monitors them with ping only and
+  moves some SNMP devices to ping only (the PDUs, say), the plan shows a Ping only row and the
+  totals rise, as in `ping.html` (600 ping-only devices, 10,412 in all). A pair of firewalls that
+  don't answer ping shows the flag.
 - The builder picks the exact ranges, so that no clusters overlap and every cluster has real
   devices, and the deterministic counts and machine names (such as `la-netagent-01`). The devices
   still add up to revision 2's totals (9,870 monitored). The machine count may rise, since clusters
   no longer share machines with the rest; that shows what clusters cost.
-- **Fill in Acme Retail's ranges and credentials** also fills the four clusters (my call).
+- **Fill in Acme Retail's ranges and credentials** also fills the four clusters in an advanced setup
+  (my call).
 - **New Demo controls** (my calls; the exact set and wording are the builder's):
   - Connect a cluster's machine, choosing the cluster.
   - Fail a cluster's machine: the failover machine stands in and the alert shows.
@@ -368,8 +511,13 @@ Proposed by me, not objected.
   - Release a version that isn't in the company's registry yet: the upgrade waits, then one image
     arrives, then the other.
   - Make a machine fail to get an image: the alert shows.
+  - Take some devices offline: they stop answering ping, and the Overview counts them offline.
+  - Stop SNMP on a device that still answers ping: it stays online, and Problems say its metrics
+    stopped.
+  - Revision 2's control that fails a machine also shows that its devices never go offline: their
+    status is unknown until the failover machine takes over.
 
-## 11. Decisions: the user's and mine
+## 13. Decisions: the user's and mine
 
 **Decided by the user in this round**
 1. Credentials can be given for a group of ranges, optionally, and are then used instead of the
@@ -396,7 +544,18 @@ Proposed by me, not objected.
     the SNMP polling containers receive them, as today (the user, correcting their first answer,
     which had given traps machines of their own).
 15. Engineering is asked whether the Network Agent can run in a common mode, rather than
-    separately for SNMP, traps, syslog and flow (§12).
+    separately for SNMP, traps, syslog and flow (§14).
+16. A simple setup and an advanced one. In simple, the nuances of grouping IP ranges to machines,
+    credentials for specific machines and that kind of nuance aren't available (§10).
+
+**Decided by the user on 2026-11-13**
+17. The plan includes the agent's ping-only container type (§9).
+18. Devices can be monitored with ping only, including moving them to ping only after discovery.
+19. Ping, not the metrics stream, decides whether a device is online or offline, for parity with
+    the API-based integrations. An engineering note says so; the user called it the most important.
+20. Engineering is asked whether the ping-only container type's work can be merged into the SNMP
+    poller (§14).
+21. A ping-only device never creates an entity of its own.
 
 **Proposed by me, not objected**
 - Building this in revision 2, not a later iteration.
@@ -409,6 +568,14 @@ Proposed by me, not objected.
   machine shown as a problem.
 - The `cluster` tag; no separate trap credentials; traps from devices not monitored listed;
   machines using their own registry login.
+- Simple and advanced: the choice first in step 1, with Simple preselected; each setup one or the
+  other; the company registry, exclusion rules, customizing profiles and polling overrides only in
+  advanced; who simple is for; a separate network still working in simple; switching to advanced
+  at any time, and back only while nothing advanced is in use.
+- Ping: step 4's Ping only and SNMP again; devices that answer only ping listed, not monitored
+  until chosen; a device that doesn't answer ping flagged, its status from its SNMP data; Ping
+  always on; a device whose credentials all fail staying online from ping; an outage of the
+  agent's own machines never making devices offline.
 
 **My calls** (also marked in place)
 - Four regions, not three. No command until a region is picked; the region locked once a machine
@@ -423,9 +590,15 @@ Proposed by me, not objected.
   shown on its card; no volume question; the Overview's Traps line; unknown senders in New devices.
 - New Relic's registry as the default; the same two images for every role; the registry's address
   changeable in the setup summary.
-- The set of notes, the sample clusters and the Demo controls.
+- Simple and advanced: the proxy in both; the choice preselected, unlike the region; "not
+  available" read as not shown; the choice in the summary and the history; the step 1 choice as
+  the sample's switch.
+- Ping: ~8,750 devices per Ping only machine; the role order; a cluster's ping-only devices on its
+  own machines, assuming the merge §14 asks about; a device that stops answering ping while SNMP
+  answers flagged, not offline; the Overview's devices line and the failover banner's wording.
+- The set of notes, the sample clusters, the sample's ping counts and the Demo controls.
 
-## 12. Open questions for engineering
+## 14. Open questions for engineering
 
 1. **One common mode** (the user's question): can the Network Agent run in a common mode, rather
    than separately for SNMP, traps, syslog and flow? *Today:* each kTranslate container runs one
@@ -444,13 +617,31 @@ Proposed by me, not objected.
    refuse a setup whose region doesn't match its account's?
 6. **Registry:** how the setup knows that a version's images are in the company's registry before an
    upgrade starts (§7).
+7. **Ping in the SNMP poller** (the user's question): can the ping-only container type's work be
+   merged into the SNMP poller, so one container polls each device with SNMP or pings it, as its
+   setting says? *Today:* ping-only devices are a container type of their own (the user), and the
+   agent's config marks them `ping_only: true` with `provider: kentik-ping` (New Relic's docs). If
+   they can be merged, the plan's Ping only row folds into SNMP polling, and a cluster's ping-only
+   devices need no machine of their own. Revision 2's §12, item 8, asked the same for ping beside
+   SNMP.
+8. **A ping-only device's entity:** how a device that has only ever answered ping gets the
+   device's one entity, of the right kind, and keeps it, with its history, when it answers SNMP
+   later or moves between ping only and SNMP (§9). The need is fixed: never an entity of its own.
+9. **The offline rule:** how many missed pings, or how long without an answer, make a device
+   offline, and whether the customer can change it.
+10. **Telling blocked ping from down:** how the setup knows that a device which stops answering ping
+    still answers SNMP, so it's flagged rather than shown offline, and how a failed machine's
+    devices show as unknown rather than offline (§9).
 
-## 13. Left to the builder
+## 15. Left to the builder
 
 - Layout and wording, within revision 2's rules: tables fit with notes on at 1280 and 1366 pixels
   wide, and notes follow revision 2 §4.
 - Where Answered to sits in step 4's table; where the addresses to allow sit in step 6; how the
   Overview's Traps line looks.
+- Step 4's status wording, and how a selection of the devices that answer only ping is made (a
+  filter and Select all, say); how the Overview's devices line and its problems look.
+- Where the simple or advanced choice sits in step 1's layout.
 - The cluster id's exact format.
 - The sample's deterministic numbers and machine names, and the Demo controls' exact set and
   wording.
