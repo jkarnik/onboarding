@@ -17,9 +17,9 @@ Planning. The user said to write the plan and not start execution yet (2026-11-1
 
 ## Planning steps
 
-- [ ] Read the code and revision 2's unbuilt plans for the interfaces the additions touch
-- [ ] Index plan (phases, order, cross-phase decisions, global constraints)
-- [ ] Phase plans, one file each (listed in the index)
+- [x] Read the code and revision 2's unbuilt plans for the interfaces the additions touch
+- [x] Index plan (7e6e41b)
+- [ ] Phase plans, one file each (listed in the index): 01 done
 - [ ] Self-review against the spec; commit
 
 ## Log
