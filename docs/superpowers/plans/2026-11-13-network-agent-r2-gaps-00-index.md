@@ -25,9 +25,10 @@ spec is silent, revision 2 holds; where they disagree, the spec wins. Mockups (r
 
 1. Revision 2's remaining lanes are merged first, in its order: 06b → 08a → 08b T2 → 08c → 09
    (`2026-11-04-network-agent-r2.progress.md`, "Where things are now" and the last branch table).
-2. Then these phases, 01 to 10, in the order and lanes below.
+2. Then these phases, 01 to 11, in the order and lanes below, except 11's Task 4.
 3. Then revision 2's phase 11 (its Demo and notes audits cover these additions too) and its end
    steps (click-through, PR description, cleanup, hand-over).
+4. Last, 11's Task 4: this project's cleanup.
 
 **Drift check.** These plans were written on 2026-11-13, before step 1 was done, from the code then
 and from revision 2's plans for what wasn't built yet. Before each phase, the controller's pre-flight
