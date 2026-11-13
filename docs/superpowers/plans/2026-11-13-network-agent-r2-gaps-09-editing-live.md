@@ -30,9 +30,11 @@ Fixtures: `live()` and `withClustersLive()` from `logic/testStates.ts`.
 **Interfaces:**
 - Produces: `carriedOver(s: NetworkAgentState): string[]`: devices monitored before the change
   that now fall in a cluster with no connected machine; they stay on the machines that polled them,
-  counted there, until the cluster's machine connects, then move to it. A device in such a cluster
-  that wasn't monitored before waits. Its credential is the cluster's list's at once
-  (`answeredTo` reads step 2 as saved), so one that answers none raises phase 07's alert.
+  counted there, until the cluster's machine connects, then move to it.
+  `clusterWaiting(s: NetworkAgentState, clusterId: string): string[]`: the cluster's devices that
+  weren't monitored before, which wait for its machine. A device's credential is the cluster's
+  list's at once (`answeredTo` reads step 2 as saved), so one that answers none raises phase 07's
+  alert.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -46,9 +48,12 @@ test('devices a new cluster takes stay where they are until its machine connects
   expect(carriedOver(joined)).toEqual([])
   expect(clusterShares(joined)[joined.machines.at(-1)!.name]).toBe(868)
 })
-test('a device the cluster takes for the first time waits for its machine', () => {
-  const widened = applyLiveMonitor(setClusterTargets(withClustersLive(), 'north', '10.64.4.0/22\n10.66.1.0/24'))
-  expect(carriedOver(widened).some((id) => id.startsWith('dev-'))).toBe(true)
+test('a device monitored for the first time in a cluster waits for its machine', () => {
+  const s = live()
+  const camera = buildInventory().find((d) => d.ip.startsWith('10.64.1.') && d.category === 'camera')!
+  const added = includeDevice(applyLiveMonitor(setClusterTargets(addCluster(s, 'West'), 'west', '10.64.0.0/22')), camera.id)
+  expect(carriedOver(added)).not.toContain(camera.id)
+  expect(clusterWaiting(added, 'west')).toContain(camera.id)
 })
 ```
 
