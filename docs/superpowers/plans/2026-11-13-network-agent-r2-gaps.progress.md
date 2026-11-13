@@ -19,7 +19,7 @@ Planning. The user said to write the plan and not start execution yet (2026-11-1
 
 - [x] Read the code and revision 2's unbuilt plans for the interfaces the additions touch
 - [x] Index plan (7e6e41b)
-- [ ] Phase plans, one file each (listed in the index): 01, 02, 03, 04 done
+- [ ] Phase plans, one file each (listed in the index): 01–07 done
 - [ ] Self-review against the spec; commit
 
 ## Log
