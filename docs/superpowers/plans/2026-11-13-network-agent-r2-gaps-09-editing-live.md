@@ -94,14 +94,17 @@ test('a device monitored for the first time in a cluster waits for its machine',
 **Interfaces:**
 - Produces: a device found in discovery whose credential is removed or edited, or whose cluster
   switches lists, is tried with its allowed list as it now stands (`answeredTo` does this already);
-  if another works, polling uses it with no alert, since the customer made the change (my call); if
-  none works, phase 07's "no longer answers to any of …" alert and problem appear. Devices discovery
+  if another works, polling uses it and phase 07's switch alert says so (every automatic switch
+  raises an alert, the user's rule), one alert with the count for several devices; if none works,
+  phase 07's "no longer answers to any of …" alert and problem appear. Devices discovery
   didn't find are tried with new credentials only by revision 2's live editing.
 
 - [ ] **Step 1: Write the failing tests** — in `live()`, removing `cred-1` leaves HQ phones with no
   answer and raises the alert for them (as one alert with the count, `${n} devices no longer answer to any of the setup's credentials.`,
   when more than one, my call); replacing `cred-1` with another v2c community they don't accept does
-  the same; moving `cred-2` above `cred-1` changes no device's answer and raises nothing.
+  the same; replacing `cred-2` with the SNMPv3 user `dc-poller` moves the data center devices to it
+  with a switch alert, and leaves the head office's routers, firewalls and switches answering none;
+  moving `cred-2` above `cred-1` changes no device's answer and raises nothing.
 - [ ] **Step 2: Run them** — FAIL. **Step 3: Implement.**
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): edited credentials send devices back through their list"`
