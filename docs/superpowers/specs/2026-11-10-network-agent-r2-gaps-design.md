@@ -9,7 +9,8 @@ merged (the branch table in `docs/superpowers/plans/2026-11-04-network-agent-r2.
 (`clusters.html`, `registry.html`, `simple-advanced.html`, `ping.html`). They are HTML fragments;
 read them as reference. This document wins over them on detail. In particular, `clusters.html`
 still shows the failover options, which §4 settles, and `registry.html` shows three regions where
-§7 has four. Their "guess" tags mark what was my guess when the user saw them.
+§7 has four. Their "guess" tags mark what was my guess when the user saw them, and
+`simple-advanced.html` shows exclusion rules as advanced only, where §10 keeps them in both.
 
 "My call" marks a decision I made where the user didn't. "Not objected" marks a proposal of mine
 the user saw and let stand. Everything else here was said or agreed by the user.
@@ -234,8 +235,14 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 - **One trap address for the whole setup,** as flow and syslog have one each, so devices never need
   to know which machine polls them (my reading of the user's "same approach as syslog and flow",
   without its own machines). One SNMP polling machine in no cluster holds it (my call, keeping §4's
-  rule that cluster machines only do their clusters' work). Which machine handles each device's
-  traps is engineering's (§14).
+  rule that cluster machines only do their clusters' work). If every SNMP polling machine belongs
+  to a cluster, one of those holds it (my call). Which machine handles each device's traps is
+  engineering's (§14).
+- **Traps need SNMP polling** (my call, from the user's decision that traps have no containers of
+  their own). With no device polled over SNMP (SNMP off for every device, by default or through
+  profiles), traps can't be received: step 6 shows no trap address, and step 2's traps question is
+  off and says why, "Traps need at least one device polled with SNMP." It comes back on, with its
+  answer kept, once a device is polled with SNMP.
 - **Step 2:** a third question beside flow and syslog, "Receive SNMP traps from your devices?",
   Yes or No. There's no volume question, since New Relic's docs size trap collection with SNMP
   polling, by devices (my call; trap storms are in §14). There are no separate trap credentials
@@ -361,6 +368,10 @@ Proposed by me, not objected.
   - A device that answers SNMP but not ping is marked "Doesn't answer ping".
   - The status column gains "SNMP and ping", "Ping only · moved by you", "Ping only · its profile
     has SNMP off" and "Not monitored", beside revision 2's excluded states.
+  - **SNMP again** shows only on devices moved by the customer. A device that's ping only because
+    its profile has SNMP off changes in step 5 (my call).
+  - A device moved to ping only after go live keeps being pinged where it is until a Ping only
+    machine can take it, as §4 does for a new cluster (my call).
 - **Step 5:** Ping can no longer be turned off, since it decides online or offline; its interval
   still can (not objected). Revision 2's "at least one of Ping and SNMP stays on" becomes "Ping is
   always on". SNMP off, by default or for a profile, still makes devices ping only.
@@ -378,7 +389,9 @@ Proposed by me, not objected.
   - The Overview's devices line: "10,412 devices · 10,380 online · 32 offline · online or offline
     comes from ping" (my wording).
   - Problems, as device issues: "32 devices are offline: they stopped answering ping", and "3
-    devices are online but stopped answering SNMP, so their metrics stopped" (not objected).
+    devices are online but stopped answering SNMP, so their metrics stopped" (not objected). Their
+    **See them** lists the devices inline, under the problem; there's no new Devices page, which
+    revision 2 removed (my call).
   - A device that doesn't answer ping: "dc-fw-02 doesn't answer ping, so its status comes from its
     SNMP data until you allow ping from your machines" (not objected). The same goes for a device
     that stops answering ping while SNMP still answers: it's flagged, not shown offline (my call,
@@ -422,12 +435,18 @@ Proposed by me, not objected.
     §5, §8 and §9) (the user).
   - The company image registry (§7) (not objected). A simple setup gets the images from New
     Relic's registry.
-  - Exclusion rules by range, vendor or hostname (revision 2's steps 2 and 4) (not objected).
-    Simple keeps Never scan, and excluding or including devices one by one in step 4.
   - Customizing a profile, and polling overrides per profile (revision 2's step 5) (not objected).
-    Simple keeps which profile each device got, and the polling defaults.
+    Simple keeps which profile each device got, and the polling defaults. A Local profile made in
+    another, advanced setup shows read-only in a simple one, and doesn't stop switching back (my
+    call).
+- **Exclusion rules stay in both** (my call, replacing my earlier guess that they were advanced
+  only, which the user saw). Excluding printers, cameras or a lab range is basic for any customer,
+  and it isn't about which machine or credential does what, the kind of nuance the user named.
+  Revision 2's sample and its several setups depend on the rules (Acme's 344 excluded devices, and
+  the Lab setup's range).
 - **Both have** everything else: the region, the firewall rules, the proxy (my call: without it, a
-  company that requires one can't install at all), ranges and IPs, one credentials list with each
+  company that requires one can't install at all), ranges and IPs, Never scan, exclusion rules,
+  excluding or including devices one by one, one credentials list with each
   device's credential remembered (§5), flow, syslog and traps, discovery, Ping only (§9), the plan
   with one command for every machine, failover, the addresses to allow (§8), and the Overview.
 - **Not available means not shown** (the user: "will not be available"). Simple shows none of
@@ -486,8 +505,10 @@ Proposed by me, not objected.
 - **Traps** (my calls): the step 2 fill turns traps on, and the trap address, `10.20.0.23 UDP 162`,
   is held by one of the SNMP polling machines in no cluster.
 - **Simple and advanced** (my calls): with Simple, the step 2 fill is revision 2's sample as it
-  stands; with Advanced, it also fills the four clusters. The step 1 choice is the switch, so no
-  Demo control is needed for it.
+  stands, rules included, so it still reaches 9,870 devices; with Advanced, it also fills the four
+  clusters. The step 1 choice is the switch, so no Demo control is needed for it. Revision 2's
+  click-through (its end steps) runs Acme as advanced, since that covers every part, and also
+  walks the simple path once.
 - **Ping** (my calls; the builder picks the counts): the 542 devices that answer only ping are in
   step 4's list, not monitored until chosen. Once the customer monitors them with ping only and
   moves some SNMP devices to ping only (the PDUs, say), the plan shows a Ping only row and the
@@ -569,9 +590,9 @@ Proposed by me, not objected.
 - The `cluster` tag; no separate trap credentials; traps from devices not monitored listed;
   machines using their own registry login.
 - Simple and advanced: the choice first in step 1, with Simple preselected; each setup one or the
-  other; the company registry, exclusion rules, customizing profiles and polling overrides only in
-  advanced; who simple is for; a separate network still working in simple; switching to advanced
-  at any time, and back only while nothing advanced is in use.
+  other; the company registry, customizing profiles and polling overrides only in advanced; who
+  simple is for; a separate network still working in simple; switching to advanced at any time,
+  and back only while nothing advanced is in use.
 - Ping: step 4's Ping only and SNMP again; devices that answer only ping listed, not monitored
   until chosen; a device that doesn't answer ping flagged, its status from its SNMP data; Ping
   always on; a device whose credentials all fail staying online from ping; an outage of the
@@ -590,12 +611,17 @@ Proposed by me, not objected.
   shown on its card; no volume question; the Overview's Traps line; unknown senders in New devices.
 - New Relic's registry as the default; the same two images for every role; the registry's address
   changeable in the setup summary.
-- Simple and advanced: the proxy in both; the choice preselected, unlike the region; "not
-  available" read as not shown; the choice in the summary and the history; the step 1 choice as
-  the sample's switch.
+- Simple and advanced: exclusion rules in both, replacing my earlier guess; the proxy in both; the
+  choice preselected, unlike the region; "not available" read as not shown; the choice in the
+  summary and the history; the step 1 choice as the sample's switch; the click-through running
+  Acme as advanced, plus one pass through simple; Local profiles read-only in simple.
+- Traps: if every SNMP polling machine belongs to a cluster, one of them holds the trap address;
+  with no device polled over SNMP, traps are off and step 2 says why.
 - Ping: ~8,750 devices per Ping only machine; the role order; a cluster's ping-only devices on its
   own machines, assuming the merge §14 asks about; a device that stops answering ping while SNMP
-  answers flagged, not offline; the Overview's devices line and the failover banner's wording.
+  answers flagged, not offline; the Overview's devices line and the failover banner's wording;
+  SNMP again only on devices the customer moved; a device moved to ping only after go live pinged
+  where it is until a Ping only machine can take it; offline devices listed under their problem.
 - The set of notes, the sample clusters, the sample's ping counts and the Demo controls.
 
 ## 14. Open questions for engineering
