@@ -142,10 +142,10 @@ test('discovery counts them once done', () => {
 
 ```ts
 const done = () => skipDiscovery(startDiscovery(fillSampleMonitor(initialState())))
-const row = (s: NetworkAgentState, hostname: string) => excludeRows(s, 'all', '').find((r) => r.hostname === hostname)!
+const row = (s: NetworkAgentState, hostname: string) => excludeRows(s, '', 'all').find((r) => r.hostname === hostname)!
 test('a device shows the credential it answered to, never the community string', () => {
   expect(row(done(), 'NY-NYC-HQ01-RTR1')).toMatchObject({ answeredTo: 'SNMPv3 user nr-poller', statusText: 'SNMP and ping', cluster: null })
-  expect(JSON.stringify(excludeRows(done(), 'all', ''))).not.toContain('acme-ro-7Rq2')
+  expect(JSON.stringify(excludeRows(done(), '', 'all'))).not.toContain('acme-ro-7Rq2')
 })
 test('moved by the customer, or by its profile', () => {
   const s = done(), rtr = row(s, 'NY-NYC-HQ01-RTR1')
@@ -154,11 +154,11 @@ test('moved by the customer, or by its profile', () => {
 })
 test('a device that answers only ping is listed, not monitored until chosen', () => {
   const s = done()
-  const responders = excludeRows(s, 'ping-only', '')
+  const responders = excludeRows(s, '', 'ping-only')
   expect(responders).toHaveLength(542)
   expect(responders[0]).toMatchObject({ kind: 'ping-responder', answeredTo: null, statusText: 'Not monitored' })
   const added = { ...s, review: { ...s.review, pingOnly: [responders[0].id] } }
-  expect(excludeRows(added, 'ping-only', '')[0].statusText).toBe('Ping only · added by you')
+  expect(excludeRows(added, '', 'ping-only')[0].statusText).toBe('Ping only · added by you')
 })
 test('an excluded device stays excluded, ping only or not', () => {
   const s = done(), rtr = row(s, 'NY-NYC-HQ01-RTR1')
