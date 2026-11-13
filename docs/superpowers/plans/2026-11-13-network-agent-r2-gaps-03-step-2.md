@@ -252,7 +252,8 @@ test('clusters\' problems come in order', () => {
     team. Its devices are polled only by the machines set up for it in step 6, named in their
     command. Clusters can't overlap." *Backend:* "The control plane gives a cluster's devices only to
     machines named for it. Machines without a cluster take the devices in no cluster and the other
-    roles."
+    roles. Every device carries a `cluster` tag with its cluster's name, so dashboards and alerts
+    can filter by site or team."
   - `monitorClusterCredentials`, title "A cluster's credentials". *What happens:* "Its own list
     replaces the setup's for this cluster: its devices are tried with only these, in order, never
     with the setup's." *Backend:* "Discovery records which credential each device answered to, and

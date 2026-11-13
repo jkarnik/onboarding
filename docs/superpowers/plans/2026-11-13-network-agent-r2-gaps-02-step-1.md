@@ -282,12 +282,12 @@ test('picking Advanced sets the mode', async () => {
 
 **Files:**
 - Modify: `notes/setupNotes.ts` (keys `installMode`, `installRegion`, `installFirewall`,
-  `installProxy`, `installRegistry`), `setup/StepInstall.tsx`, `setup/SetupModeChoice.tsx`,
+  `installProxy`, `installRegistry`, `installRegistryScope`), `setup/StepInstall.tsx`, `setup/SetupModeChoice.tsx`,
   `setup/FirewallRules.tsx`, `setup/RegistrySection.tsx` (pins with `Noted`)
 - Test: `setup/StepInstall.test.tsx`
 
 **Interfaces:**
-- Produces: the five `SetupNoteKey`s above, each a behaviour note with these parts (the text to use):
+- Produces: the six `SetupNoteKey`s above, behaviour notes unless marked, with these parts (the text to use):
   - `installMode`, title "Simple or advanced". *What happens:* "Simple leaves out clusters, the
     company registry, customizing profiles and polling per profile. A simple setup can switch to
     advanced at any time." *Backend:* "One setting per setup. Switching to advanced keeps everything;
@@ -311,9 +311,11 @@ test('picking Advanced sets the mode', async () => {
     "Machines sign in to the registry with their own login; New Relic keeps no registry password."
     *Open question:* "How does the setup know a version's images are in the registry before an
     upgrade starts?"
+  - `installRegistryScope`, an engineering note beside the registry choice, title "The company
+    registry". *Must get right:* "Once it's chosen, no machine gets an image from anywhere else."
 
 - [ ] **Step 1: Write the failing test** — with notes on (`setNotesOn(true)`) and an advanced setup
-  with a region, each of the five titles is shown inside `NotesLayout`.
+  with a region, each of the six titles is shown inside `NotesLayout`.
 - [ ] **Step 2: Run it** — FAIL. **Step 3: Add the keys and texts, and pin each note** to its element.
 - [ ] **Step 4: Run it and `npm test 2>&1 | tail -n 40`; `npm run build 2>&1 | tail -n 40`;
   look at step 1 in the running app at 1280 and 1366 pixels with notes on and off** — PASS.

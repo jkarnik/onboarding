@@ -110,7 +110,7 @@ test('the counts add up', () => {
   or offline status is unknown until a replacement joins." (without); a cluster machine's banner is
   `${cluster}'s machine ${name} is down. The failover machine is standing in. Bring ${name} back, or set up another machine for ${cluster}.`
   (clusters named together read "West and North's machine …", my call), with the cluster's command
-  and Copy under it in the panel.
+  and Copy under it in the panel. Revision 2's Demo "Fail a machine" lists cluster machines too.
 
 - [ ] **Step 1: Write the failing tests** — the two status sentences on a failed no-cluster SNMP
   machine, with and without a failover machine; the cluster banner's text and its command

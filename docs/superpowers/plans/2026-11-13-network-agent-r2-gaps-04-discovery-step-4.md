@@ -39,7 +39,7 @@ Runs in its own worktree after 01. Model: opus for Task 1 (discovery's live-edit
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-const sample = () => fillSampleMonitor(initialState())
+const sample = () => fillSampleMonitor(startSetup(initialState()))
 test('revision 2\'s sample still finds its 10,214 devices', () => {
   expect(snapshotDevices(snapshotOfStep2(sample()))).toHaveLength(10214)
 })
@@ -106,7 +106,7 @@ test('each is at a free address inside the sample\'s ranges', () => {
   expect(new Set(PING_RESPONDERS.map((r) => r.ip)).size).toBe(542)
 })
 test('discovery counts them once done', () => {
-  const done = skipDiscovery(startDiscovery(fillSampleMonitor(initialState())))
+  const done = skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
   expect(pingRespondersFound(done)).toHaveLength(542)
   expect(discoveryView(done).responding).toBe(10214 + 542)
 })
@@ -141,7 +141,7 @@ test('discovery counts them once done', () => {
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-const done = () => skipDiscovery(startDiscovery(fillSampleMonitor(initialState())))
+const done = () => skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
 const row = (s: NetworkAgentState, hostname: string) => excludeRows(s, '', 'all').find((r) => r.hostname === hostname)!
 test('a device shows the credential it answered to, never the community string', () => {
   expect(row(done(), 'NY-NYC-HQ01-RTR1')).toMatchObject({ answeredTo: 'SNMPv3 user nr-poller', statusText: 'SNMP and ping', cluster: null })
@@ -224,12 +224,12 @@ test('the count line names the devices that answer only ping', () => {
 ### Task 5: Step 4's notes
 
 **Files:**
-- Modify: `notes/setupNotes.ts` (keys `excludeAnsweredTo`, `excludePingOnly`, `excludePingResponders`),
+- Modify: `notes/setupNotes.ts` (keys `excludeAnsweredTo`, `excludePingOnly`, `excludeCredentialScope`, `excludePingResponders`),
   `setup/ExcludeTable.tsx`, `setup/StepExclude.tsx` (pins)
 - Test: `setup/StepExclude.test.tsx`
 
 **Interfaces:**
-- Produces, as behaviour notes (the text to use):
+- Produces, as behaviour notes unless marked (the text to use):
   - `excludeAnsweredTo`, title "Answered to". *What happens:* "The credential each device answered
     to in discovery, by its place in its list; a community string is never shown. From now on the
     device is polled with only that one." *Backend:* "Discovery tries a device's allowed credentials
@@ -239,12 +239,17 @@ test('the count line names the devices that answer only ping', () => {
     it stays the same entity, with its history. SNMP again moves it back." *Backend:* "Ping-only
     devices run on the plan's Ping only machines, about 8,750 a machine." *Open question:* "Can the
     ping-only work be merged into the SNMP poller?"
+  - `excludeCredentialScope`, an engineering note, title "Each device's credential". *Today:* "New
+    Relic's discovery accepts the first credential that passes and writes the device with it into
+    the agent's device list, which polling reads." *Must get right:* "No credential is ever tried
+    outside the devices it's meant for: a cluster's own list only on its devices, and the setup's
+    list never on a cluster with its own."
   - `excludePingResponders`, title "Devices that answer only ping". *What happens:* "Discovery
     found these answering ping but not SNMP. They aren't monitored until chosen, since many could be
     servers or printers." *Backend:* "Each gets one device entity, the one it keeps if it later
     answers SNMP."
 
-- [ ] **Step 1: Write the failing test** — with notes on, step 4 shows the three titles.
+- [ ] **Step 1: Write the failing test** — with notes on, step 4 shows the four titles.
 - [ ] **Step 2: Run it** — FAIL. **Step 3: Add the texts and pins.**
 - [ ] **Step 4: Run it, `npm test 2>&1 | tail -n 40`, `npm run build 2>&1 | tail -n 40`, and look at
   step 4 at 1280 and 1366 pixels with notes on and off** — PASS.

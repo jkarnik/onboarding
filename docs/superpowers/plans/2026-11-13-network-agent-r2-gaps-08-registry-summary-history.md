@@ -35,7 +35,10 @@ Paths are under `src/features/network-agent/`. Fixtures: `liveCompany()` is a li
   "Version 2.4.1 is available. Copy its 2 images into artifactory.acme.com/netops-mirror, then start
   the upgrade." with Copy the list, and Start the upgrade stays off with
   "Waiting for the images in your registry (1 of 2 found)" until both are found. With New Relic's
-  registry, the banner is revision 2's.
+  registry, the banner is revision 2's. The behaviour note `liveUpgradeImages` (`notes/liveNotes.ts`),
+  title "Waiting for the images": *What happens:* "The upgrade starts once the new version's images
+  are in the company's registry." *Open question:* "How does the setup know a version's images are
+  in the registry before an upgrade starts?"
 
 - [ ] **Step 1: Write the failing tests**
 

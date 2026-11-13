@@ -22,14 +22,18 @@ in its own worktree after 01.
 
 **Files:**
 - Modify: `logic/polling.ts` (`setDefault`, `setOverride`, `pollingProblem`, `BOTH_OFF` goes),
-  `data/normalizePolling.ts`, `review/PollingDefaults.tsx`, `review/ProfilesTable.tsx`
+  `data/normalizePolling.ts`, `review/PollingDefaults.tsx`, `review/ProfilesTable.tsx`,
+  `notes/setupNotes.ts` (key `reviewPingAlways`, pinned to the Ping default)
 - Test: `logic/polling.test.ts`, `data/normalizePolling.test.ts`, `review/PollingDefaults.test.tsx`
 
 **Interfaces:**
 - Produces: `PING_ALWAYS_ON = 'Ping is always on, since it decides whether a device is online or offline.'`;
   `setDefault(s, 'ping', { on: false, … })` and `setOverride` with Ping `'off'` leave Ping on (the
   interval still changes); SNMP can still be off, by default or per profile, which makes devices
-  ping only.
+  ping only. The behaviour note `reviewPingAlways`, title "Ping always on": *What happens:* "Ping
+  can't be turned off, since it decides whether a device is online or offline; its interval still
+  changes." *Backend:* "Every monitored device is pinged. SNMP can still be off by default or per
+  profile, which makes devices ping only."
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -81,7 +85,7 @@ test('the defaults offer no way to turn Ping off, and say why', () => {
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-const done = () => skipDiscovery(startDiscovery(fillSampleMonitor(initialState())))
+const done = () => skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
 test('one machine pings about 8,750 devices', () => expect(PING_PER_MACHINE).toBe(8750))
 test('devices moved to ping only leave the SNMP machines', () => {
   const s = done()
@@ -121,7 +125,7 @@ test('a profile with SNMP off makes its devices ping only too', () => {
 
 ```ts
 const withPingOnly = (n: number) => {
-  const s = skipDiscovery(startDiscovery(fillSampleMonitor(initialState())))
+  const s = skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
   const ids = monitoredLoads(s).filter((l) => l.device.category === 'pdu').slice(0, n).map((l) => l.device.id)
   return { ...s, review: { ...s.review, pingOnly: ids } }
 }

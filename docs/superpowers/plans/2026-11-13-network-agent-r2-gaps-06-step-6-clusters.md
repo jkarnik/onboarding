@@ -62,7 +62,7 @@ test('the plan has a row per cluster and one for the rest', () => {
     .toEqual(['SNMP polling · West', 'SNMP polling · North', 'SNMP polling · Devices in no cluster'])
 })
 test('chosen devices that answer only ping count as ping only', () => {
-  const s = skipDiscovery(startDiscovery(fillSampleMonitor(initialState())))
+  const s = skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
   expect(pingOnlyCount(moveToPingOnly(s, PING_RESPONDERS.map((r) => r.id)))).toBe(542)
 })
 ```
@@ -82,7 +82,8 @@ test('chosen devices that answer only ping count as ping only', () => {
   (the machine's `clusters` are the ids given that the setup has, once each; unknown ids are
   dropped); a machine with clusters always holds `snmp` and counts toward its clusters' machines,
   never toward the no-cluster SNMP slots, ping only, flow, syslog or failover; a machine without
-  clusters never counts toward a cluster. `clusterMachines(s, clusterId: string): string[]` (names, in join order).
+  clusters never counts toward a cluster. The rolling upgrade takes cluster machines too, the
+  failover machine standing in for each. `clusterMachines(s, clusterId: string): string[]` (names, in join order).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -97,6 +98,10 @@ test('a machine named for a cluster polls it and does nothing else', () => {
 test('a machine without a cluster never takes a cluster', () => {
   const s = settleRoles(joinMachine(withClustersLive()))
   expect(clusterMachines(s, 'west')).toEqual([])
+})
+test('the rolling upgrade takes cluster machines too', () => {
+  const s = upgradeAll(offerUpgrade(settleRoles(joinMachine(withClustersLive(), { clusters: ['west'] }))))
+  expect(s.upgrade.queue).toContain(s.machines.at(-1)!.name)
 })
 test('unknown cluster ids are dropped', () => {
   expect(joinMachine(withClustersLive(), { clusters: ['west', 'mars', 'west'] }).machines.at(-1)!.clusters).toEqual(['west'])
