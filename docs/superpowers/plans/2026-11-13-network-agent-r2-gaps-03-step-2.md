@@ -202,9 +202,9 @@ test('a line that isn\'t a range is marked like the main box\'s', () => {
 **Interfaces:**
 - Produces: `monitorTargets(s)` counts every cluster's entries with the main list's, once each, the
   never-scan list taking off from both; `startDiscoveryProblem(s)` adds, in this order after revision
-  2's "lines to correct": `CLUSTER_NO_RANGES(name) = \`Give ${name} its ranges, or remove it.\``,
-  `CLUSTERS_OVERLAP = "Clusters can't overlap. Fix the cluster marked in Clusters."`,
-  `CLUSTER_NO_CREDENTIAL(name) = \`Give ${name} a complete credential, or use the setup's.\``. A
+  2's "lines to correct": `clusterNoRanges(name: string)`, "Give <name> its ranges, or remove it.";
+  `CLUSTERS_OVERLAP = "Clusters can't overlap. Fix the cluster marked in Clusters."`;
+  `clusterNoCredential(name: string)`, "Give <name> a complete credential, or use the setup's.". A
   cluster line that can't be read counts as a line to correct. The setup's list still needs one
   complete credential.
 
