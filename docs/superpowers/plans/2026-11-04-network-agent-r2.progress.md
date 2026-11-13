@@ -8,6 +8,42 @@ Spec: `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (revi
 Branch `network-agent-deployment`. Starting point 6ea2ca4 ("Agent 2.0"): 150 test files /
 3,513 tests, type check and build clean.
 
+## Where things are now (2026-11-13, read this first)
+
+**Scratch folder:** `~/.superpowers/scratch/onboarding/network-agent-r2/`. The worktrees no longer
+sit next to the repo in `~/Code` (the user's ask; the global CLAUDE.md now says so).
+- **The 6 worktrees with unmerged work** were moved with `git worktree move` into
+  `~/.superpowers/scratch/onboarding/network-agent-r2/worktrees/`, named as the branch table at the
+  end of the log names them:
+
+  | Old folder | Now `…/network-agent-r2/worktrees/` | Branch |
+  |---|---|---|
+  | `~/Code/onboarding-r2-poll` | `poll` | `network-agent-r2-poll` |
+  | `~/Code/onboarding-r2-nm` | `nm` | `network-agent-r2-fleet` |
+  | `~/Code/onboarding-r2-disc` | `disc` | `network-agent-r2-summary-t3` |
+  | `~/Code/onboarding-r2-polish` | `polish` | `network-agent-r2-summary-t1` |
+  | `~/Code/onboarding-r2-notes` | `notes` | `network-agent-r2-setups` |
+  | `~/Code/onboarding-r2-nav` | `nav` | `network-agent-r2-setups-t11` |
+
+- **The 11 worktrees whose branches were already merged were removed** (their branches are kept):
+  `onboarding-network-golive`, `onboarding-network-management`, and `onboarding-r2-` `ex`,
+  `golive`, `golive-t3`, `notes-t4` (its branch is inside `-setups`), `notes-t5`, `orch`, `poll2`,
+  `review` and `steps23`. Their SDD ledgers, briefs, reports and review diffs are kept in
+  `…/network-agent-r2/ledgers/<old folder name>/sdd/`.
+- **New worktrees** for the remaining work go in `…/network-agent-r2/worktrees/`, and each is
+  removed once its branch is merged.
+- **Tools:** `/tmp/na-r2/` was moved to `…/network-agent-r2/tmp-na-r2/`. macOS had already
+  cleared most of it: only `task-reviewer.md` survives of the tools "How to resume" lists, and
+  `make-brief.sh`, `implementer.md`, `re-reviewer.md`, `phase-reviewer.md`, `driver.mjs`,
+  `takeover.md` and `review-reply.md` are gone. Use the SDD skill's own scripts and prompt
+  templates (`sdd-workspace`, `task-brief`, `review-package`, `implementer-prompt.md`,
+  `task-reviewer-prompt.md`, `re-review-prompt.md`) instead.
+- **Processes stopped:** the dev servers of the golive worktree (:5175) and the NM worktree
+  (:5174), and the headless Chrome on :9222 that used `/tmp/na-r2/chrome-profile`. Start them
+  again from the new folders when they're needed.
+- The status tables and log below name the old folders as they were at the time; read them with
+  the table above.
+
 ## Status (2026-11-05, ~15:10)
 
 | Phase | Plan | State | Where | Notes |
@@ -36,9 +72,13 @@ lives in main (03 T8, 07b, 08a, 08b, 09) keep their ledger in main's `.superpowe
 
 Read each ledger's last lines. A task whose last line is "dispatched" or "review dispatched" may be
 running; after a reload, check the tree (`git status`, `git log`) and resume the agent by id with
-SendMessage (ids are in the ledger), or re-dispatch from its brief. Tools in `/tmp/na-r2/`:
-`make-brief.sh`, `implementer.md`, `task-reviewer.md`, `re-reviewer.md`, `phase-reviewer.md`,
-`driver.mjs` (headless Chrome on port 9222). Dev servers: main on :5180, NM worktree on :5174.
+SendMessage (ids are in the ledger), or re-dispatch from its brief. Since 2026-11-13: each lane's
+ledger is in its worktree under `~/.superpowers/scratch/onboarding/network-agent-r2/worktrees/<name>/.superpowers/sdd/`;
+agents stopped before then worked in the old folders, so re-dispatch them fresh from their briefs
+instead of resuming them by id. The tools once in `/tmp/na-r2/` (`make-brief.sh`, `implementer.md`,
+`task-reviewer.md`, `re-reviewer.md`, `phase-reviewer.md`, `driver.mjs`, headless Chrome on port
+9222) are mostly gone; use the SDD skill's scripts and templates. Dev servers: main on :5180, from
+the repo; start a worktree's from its new folder.
 
 ## Log
 
@@ -247,7 +287,7 @@ Ruling: merges into main go one at a time, each branch taking main just before i
 
 **2026-11-09, stopped at the user's request with nothing in flight.** In main (fc51861): 01–05, 06a,
 06b T1–T3, 07a, 07b, 10, 08b T3, 08c T6, 11 T5. Done and reviewed on branches, not yet in main:
-| Branch (worktree) | Head | Done | Next |
+| Branch (worktree, now in `~/.superpowers/scratch/onboarding/network-agent-r2/worktrees/`) | Head | Done | Next |
 |---|---|---|---|
 | network-agent-r2-poll (poll) | 7d446da | 06b T4 (Flow page, nav, old links) | 06b phase review, then into main |
 | network-agent-r2-fleet (nm) | b558677 | 08a T1–T6, main merged in | T7 ∥ T9, then T8, T10–T13, phase end |
