@@ -1,12 +1,12 @@
 # Network Agent mocks, revision 2 additions: clusters, credentials, traps, ping, install, and simple and advanced setups — Design
 
-**Date:** 2026-11-10, updated 2026-11-13 · **Status:** draft for the user's review
+**Date:** 2026-11-10, updated 2026-11-16 · **Status:** draft for the user's review
 **Adds to:** `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` (the "revision 2
 spec"). Where this document is silent, the revision 2 spec holds. Where they disagree, this one wins.
 **Built on:** branch `network-agent-deployment`, once the revision 2 lanes still on branches are
 merged (the branch table in `docs/superpowers/plans/2026-11-04-network-agent-r2.progress.md`).
 **Mockups agreed in the conversation:** `docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-mockups/`
-(`clusters.html`, `registry.html`, `simple-advanced.html`, `ping.html`). They are HTML fragments;
+(`clusters.html`, `registry.html`, `simple-advanced.html`, `ping.html`, `ping-offline.html`). They are HTML fragments;
 read them as reference. This document wins over them on detail. In particular, `clusters.html`
 still shows the failover options, which §4 settles, and `registry.html` shows three regions where
 §7 has four. Their "guess" tags mark what was my guess when the user saw them, and
@@ -55,7 +55,8 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 - **Devices' SNMP access lists:** the setup says which machine addresses devices must allow, and
   flags devices that won't answer a machine that may poll them.
 - **Ping:** devices can be monitored with ping only, the plan includes the ping-only container
-  type, and ping decides whether a device is online or offline.
+  type, and ping decides whether a device is online or offline: offline after the customer's number
+  of missed pings in a row, 3 by default, with ping going out once a minute.
 - **Simple and advanced setups:** a simple setup that leaves the nuances out, and an advanced one
   with all of them.
 
@@ -342,11 +343,17 @@ Proposed by me, not objected.
 - **Today** (the user; New Relic's docs, `advanced-config.mdx`):
   - The agent has a ping-only container type, which revision 2's plan leaves out. A ping-only
     device (`ping_only: true`, with `provider: kentik-ping`) gets no SNMP polling. It's pinged once
-    a second by default and reports round-trip time and packet loss (`kentik.ping.*`).
+    a second by default (`ping_interval_sec`) and reports round-trip time and packet loss
+    (`kentik.ping.*`).
   - A ping-only device creates an entity of its own, apart from the device's.
   - A device is judged online or offline from its metrics stream (the user). The API-based
     integrations get it directly: the Meraki integration takes each device's status from Meraki's
     API.
+  - SNMP polling's interval is set only in the agent's config file, never in the onboarding:
+    `poll_time_sec` in `snmp-base.yaml`, every 5 minutes in the starter file of New Relic's setup
+    docs, every minute when it's left out, and changeable per device (`advanced-config.mdx`).
+  - New Relic's best practices note that networks give SNMP and ping a low priority, so their
+    answers can be slow (`network-monitoring-best-practices.mdx`).
 - **What the user wants:**
   - The plan includes the ping-only container type.
   - Devices can be monitored with ping only, including moving a device to ping only after discovery.
@@ -356,6 +363,9 @@ Proposed by me, not objected.
     devices to parity with the API-based integrations, and an engineering note says so.
   - Engineering is asked whether the ping-only container type's work can be merged into the SNMP
     poller (§14).
+  - On 2026-11-16: ping isn't very reliable, so customers set how many missed pings make a device
+    offline, 3 by default. Ping goes out once a minute. Step 5's SNMP polling interval, which
+    revision 2 added, stays: "I think it's good including the SNMP polling time setting. Keep it."
 - **Step 4** (not objected; the wording is my call):
   - Besides **Exclude N selected**, a selection can be moved with **Ping only N selected**, and a
     ping-only row has **SNMP again**. Revision 2's non-goal that devices are only excluded or
@@ -372,9 +382,23 @@ Proposed by me, not objected.
     its profile has SNMP off changes in step 5 (my call).
   - A device moved to ping only after go live keeps being pinged where it is until a Ping only
     machine can take it, as §4 does for a new cluster (my call).
-- **Step 5:** Ping can no longer be turned off, since it decides online or offline; its interval
-  still can (not objected). Revision 2's "at least one of Ping and SNMP stays on" becomes "Ping is
-  always on". SNMP off, by default or for a profile, still makes devices ping only.
+- **Step 5:**
+  - Ping can no longer be turned off, since it decides online or offline (not objected). Revision
+    2's "at least one of Ping and SNMP stays on" becomes "Ping is always on". SNMP off, by default
+    or for a profile, still makes devices ping only.
+  - Ping goes out once a minute (the user), which is revision 2's default. Its interval can still
+    be changed, from 10 seconds to 5 minutes, as revision 2 has it (not objected).
+  - Below Ping: "A device is offline after [3 missed pings] in a row" (the user: the customer sets
+    it, 3 by default). The list runs from 1 to 10 (not objected). Under it, worked out from the
+    Ping default's interval: "About 3 min with Ping every 1 min. One answered ping brings it back
+    online." (not objected).
+  - The count is one number for the whole setup, in simple and advanced alike, with no count per
+    profile or per cluster (not objected). A profile whose Ping interval is overridden goes offline
+    after that interval times the count (my call).
+  - SNMP polling's interval stays a step 5 setting, every minute by default, as revision 2 has it
+    (the user). Today it's only in the agent's config file.
+  - The setup summary's "Devices, profiles and flow" section shows them in one line: "Polling: Ping
+    every 1 min · offline after 3 missed pings in a row · SNMP every 1 min" (my call).
 - **Step 6:** the plan gets a **Ping only** row: its devices; one machine takes about **8,750**
   (my call: the ~875 SNMP devices one machine takes, over the mock's ping load of a tenth of an
   SNMP device); and its machines. Ping-only devices no longer count in the SNMP machines. Ping
@@ -384,11 +408,15 @@ Proposed by me, not objected.
   needs, and the plan counts them there at a tenth of an SNMP device (my call). This is the one
   place the mock assumes the merge that §14 asks about, and the note says so.
 - **Online or offline** (the user):
-  - Every monitored device is online while it answers ping and offline when it stops. How many
-    missed pings make it offline is in §14.
+  - Every monitored device is online while it answers ping, and offline after the setup's number
+    of missed pings in a row, so about 3 minutes by default (the user). Only misses in a row count,
+    and the first answered ping brings a device back online (not objected).
   - The Overview's devices line: "10,412 devices · 10,380 online · 32 offline · online or offline
-    comes from ping" (my wording).
-  - Problems, as device issues: "32 devices are offline: they stopped answering ping", and "3
+    comes from ping, offline after 3 missed pings in a row" (not objected).
+  - A changed count applies from the next ping, and after go live it's a version in the history
+    (not objected). Pings a failed machine never sent aren't misses (my call), since its devices
+    show as unknown.
+  - Problems, as device issues: "32 devices are offline: they missed 3 pings in a row", and "3
     devices are online but stopped answering SNMP, so their metrics stopped" (not objected). Their
     **See them** lists the devices inline, under the problem; there's no new Devices page, which
     revision 2 removed (my call).
@@ -403,18 +431,22 @@ Proposed by me, not objected.
 - **The engineering note** beside the Overview's devices line (blue), in substance:
   - *Today:* online or offline is judged from the metrics stream, so a changed credential, an SNMP
     timeout or an agent outage looks like the device went down. A ping-only device is a container
-    type of its own and creates an entity of its own (the user).
-  - *New:* a device is online while it answers ping, and offline when it stops. SNMP data stopping
-    while ping answers is a polling problem, not an outage. A ping-only device is the device's one
-    entity, as when SNMP polls it.
+    type of its own and creates an entity of its own (the user), and it's pinged once a second.
+  - *New:* a device is online while it answers ping, and offline after the customer's number of
+    missed pings in a row, 3 unless they change it. Ping goes out once a minute by default (the
+    user). SNMP data stopping while ping answers is a polling problem, not an outage. A ping-only
+    device is the device's one entity, as when SNMP polls it.
   - *Why:* parity with the API-based integrations, such as Meraki's, which take each device's
-    status from the vendor's API (the user).
+    status from the vendor's API (the user). The count is the customer's because ping isn't fully
+    reliable: devices and firewalls drop or rate-limit pings, so one lost ping mustn't mark a
+    device offline (the user).
   - *Must get right:* no ping-only device ever creates an entity of its own (the user); moving a
     device to ping only, or back, keeps its entity and its history; an outage of the agent's own
     machines never marks devices offline; a device that blocks ping is flagged, never shown
-    offline (not objected).
-  - *Open questions:* merging the ping-only work into the SNMP poller, the offline rule, and a
-    ping-only device's entity (§14).
+    offline (not objected); only misses in a row count, the first answered ping brings a device
+    back online, and a changed count applies from the next ping (not objected).
+  - *Open questions:* merging the ping-only work into the SNMP poller, counting missed pings, and
+    a ping-only device's entity (§14).
 
 ## 10. Simple and advanced setups
 
@@ -436,7 +468,8 @@ Proposed by me, not objected.
   - The company image registry (§7) (not objected). A simple setup gets the images from New
     Relic's registry.
   - Customizing a profile, and polling overrides per profile (revision 2's step 5) (not objected).
-    Simple keeps which profile each device got, and the polling defaults. A Local profile made in
+    Simple keeps which profile each device got, and the polling defaults, the offline count
+    included (§9). A Local profile made in
     another, advanced setup shows read-only in a simple one, and doesn't stop switching back (my
     call).
 - **Exclusion rules stay in both** (my call, replacing my earlier guess that they were advanced
@@ -471,7 +504,7 @@ Proposed by me, not objected.
 - **Behaviour notes** (my call on the set): step 1's simple or advanced choice, region, firewall
   rules, proxy and image registry; step 2's clusters, a cluster's credentials and the traps
   question; step 4's Answered to, Ping only and the devices that answer only ping; step 5's Ping
-  always on; step 6's cluster rows and commands, the Ping only row, the trap address and the
+  always on and the offline count; step 6's cluster rows and commands, the Ping only row, the trap address and the
   addresses to allow; the Overview's devices line, its Traps line and an upgrade waiting for images.
 - **Engineering notes** (my call on the set):
   - Online or offline from ping (§9), the one the user called most important.
@@ -532,7 +565,9 @@ Proposed by me, not objected.
   - Release a version that isn't in the company's registry yet: the upgrade waits, then one image
     arrives, then the other.
   - Make a machine fail to get an image: the alert shows.
-  - Take some devices offline: they stop answering ping, and the Overview counts them offline.
+  - Take some devices offline: they miss the setup's number of pings in a row, and the Overview
+    counts them offline, its line and problem naming the count. Changing the count in the
+    Profiles page's polling defaults changes both.
   - Stop SNMP on a device that still answers ping: it stays online, and Problems say its metrics
     stopped.
   - Revision 2's control that fails a machine also shows that its devices never go offline: their
@@ -578,6 +613,12 @@ Proposed by me, not objected.
     poller (§14).
 21. A ping-only device never creates an entity of its own.
 
+**Decided by the user on 2026-11-16**
+22. Ping isn't very reliable, so customers set how many missed pings make a device offline, 3 by
+    default (§9).
+23. Ping goes out once a minute.
+24. Step 5 keeps the SNMP polling interval setting, which today is only in the agent's config file.
+
 **Proposed by me, not objected**
 - Building this in revision 2, not a later iteration.
 - Clusters as the one place per-range credentials live, and a cluster taking part of a range in
@@ -597,6 +638,10 @@ Proposed by me, not objected.
   until chosen; a device that doesn't answer ping flagged, its status from its SNMP data; Ping
   always on; a device whose credentials all fail staying online from ping; an outage of the
   agent's own machines never making devices offline.
+- The offline count: only misses in a row counting; the first answered ping bringing a device
+  back; a list from 1 to 10; one number for the whole setup, in simple and advanced alike; the
+  hint giving the time it adds up to; the Overview's line and problem naming it; a change applying
+  from the next ping and being a version in the history; Ping's interval still changeable.
 
 **My calls** (also marked in place)
 - Four regions, not three. No command until a region is picked; the region locked once a machine
@@ -622,6 +667,9 @@ Proposed by me, not objected.
   answers flagged, not offline; the Overview's devices line and the failover banner's wording;
   SNMP again only on devices the customer moved; a device moved to ping only after go live pinged
   where it is until a Ping only machine can take it; offline devices listed under their problem.
+- The offline count: a profile with its own Ping interval going offline after that interval times
+  the count; pings a failed machine never sent not counting as misses; the setup summary's polling
+  line.
 - The set of notes, the sample clusters, the sample's ping counts and the Demo controls.
 
 ## 14. Open questions for engineering
@@ -653,8 +701,10 @@ Proposed by me, not objected.
 8. **A ping-only device's entity:** how a device that has only ever answered ping gets the
    device's one entity, of the right kind, and keeps it, with its history, when it answers SNMP
    later or moves between ping only and SNMP (§9). The need is fixed: never an entity of its own.
-9. **The offline rule:** how many missed pings, or how long without an answer, make a device
-   offline, and whether the customer can change it.
+9. **Counting missed pings:** what counts as one missed ping (one packet, or a few sent together
+   each minute), and how round-trip time and packet loss are measured at one ping a minute, when
+   today's ping-only container sends one a second. The rule itself is fixed (§9): the customer's
+   number of missed pings in a row, 3 by default.
 10. **Telling blocked ping from down:** how the setup knows that a device which stops answering ping
     still answers SNMP, so it's flagged rather than shown offline, and how a failed machine's
     devices show as unknown rather than offline (§9).

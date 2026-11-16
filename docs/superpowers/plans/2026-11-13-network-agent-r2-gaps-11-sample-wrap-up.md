@@ -84,9 +84,10 @@ test('the fill turns traps on, and gives an advanced setup the four clusters', (
 - Produces the click path, in two passes:
   - **Simple:** step 1 with no region picked, then EU, the firewall rules, a proxy; step 2's fill
     (traps on); discovery; step 4's Answered to, Ping only on some PDUs, the 542 that answer only
-    ping, Monitor with ping only; step 5's Ping always on; step 6's Ping only row, the trap address,
-    the addresses to allow; the Overview's devices line, then the Demo's "Take some devices
-    offline", "Stop SNMP on a device that still answers ping", "Change a credential on the devices",
+    ping, Monitor with ping only; step 5's Ping always on and the offline count, set to 5 and back
+    to 3 (the hint follows it); step 6's Ping only row, the trap address, the addresses to allow;
+    the Overview's devices line, then the Demo's "Take some devices offline" (the line and the
+    problem name 3 missed pings; 5 after changing the count on the Profiles page), "Stop SNMP on a device that still answers ping", "Change a credential on the devices",
     "Send traps" and a machine failure; the summary and the history.
   - **Advanced:** a new setup switched to advanced; step 1's company registry; step 2's fill with
     the four clusters, an overlap shown and fixed; step 6's rows and commands per cluster, "Connect a

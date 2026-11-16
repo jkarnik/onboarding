@@ -13,9 +13,9 @@ the plan on 2026-11-13, after a point-by-point check of the doc against their me
 
 ## Status
 
-Plan written: 63 tasks in 11 phases (01: 9, 02: 6, 03: 6, 04: 5, 05: 4, 06: 8, 07: 9, 08: 4, 09: 4,
+Plan written: 66 tasks in 11 phases (01: 10, 02: 6, 03: 6, 04: 5, 05: 6, 06: 8, 07: 9, 08: 4, 09: 4,
 10: 4, 11: 4). Execution has not started: the user said to write the plan and not execute yet
-(2026-11-13). When they say go: finish revision 2's remaining lanes first (its progress file), then
+(2026-11-13), and the offline count was added on 2026-11-16 (01 T10, 05 T5 and T6). When they say go: finish revision 2's remaining lanes first (its progress file), then
 these phases in the index's order and lanes, then revision 2's phase 11 and end steps, then this
 project's 11 T4 cleanup.
 
@@ -33,3 +33,8 @@ project's 11 T4 cleanup.
 **2026-11-13** — index and phase plans 01–11 written and committed; self-review fixes applied
 (missing notes for each device's credential, the company registry, Ping always on and images
 waiting; the `cluster` tag; cluster machines in the rolling upgrade). Execution waits for the user.
+
+**2026-11-16** — the user added the offline count (missed pings in a row before a device shows
+offline, 3 by default, the customer's to change), ping once a minute, and kept step 5's SNMP
+interval. Spec §9, §10–§14 and `ping-offline.html` updated; plans: index (constraint, state, review
+focus 1, phases), 01 T10, 05 T5–T6, 07 T2 and T9, 08 T3–T4, 10 T2–T3, 11 T3. Still not executing.

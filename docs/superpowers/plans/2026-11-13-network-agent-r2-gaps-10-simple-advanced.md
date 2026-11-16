@@ -75,7 +75,7 @@ test('a simple setup can always switch to advanced', () => {
 - Produces: in a simple setup the profiles table shows which profile each device got, with no
   Customize, Edit or Reset to standard, and no Ping or SNMP lists per profile (the cells say
   "Default"); a Local profile made in another setup shows read-only, its row as revision 2 draws it
-  without its actions; the polling defaults stay.
+  without its actions; the polling defaults stay, the offline count included.
 
 - [ ] **Step 1: Write the failing tests** — after the sample's discovery in a simple setup: no
   button named Customize, Edit or Reset to standard in the table; no Ping or SNMP list; the same
@@ -97,7 +97,8 @@ test('a simple setup can always switch to advanced', () => {
   the setup summary, and checks that none shows "Where machines get the agent's images", "Clusters
   (optional)", "Machines for clusters", a Cluster column, Customize, Edit, Reset to standard, a
   per-profile Ping or SNMP list, or an "Images:" line; and that the same screens in an advanced
-  setup with a cluster and the company registry show them.
+  setup with a cluster and the company registry show them. Step 5 in the simple setup still has
+  the "Missed pings before offline" list, since the offline count is in both.
 
 - [ ] **Step 1: Write the test.** **Step 2: Run it** — note each failure.
 - [ ] **Step 3: Fix each failure** in the screen it names.

@@ -83,9 +83,13 @@ test('the counts add up', () => {
 - Test: `overview/DevicesLine.test.tsx` (create), `logic/fleetAlerts.test.ts`, `overview/ProblemList.test.tsx`
 
 **Interfaces:**
+- Consumes: `missedPingsWords` and `PollingState.offlineAfter` (01 T10).
 - Produces: the line "10,412 devices · 10,380 online · 32 offline · online or offline comes from
-  ping" (counts from `deviceStatusCounts`; "· N unknown" before the last part when any) at the top of
-  the Overview; device problems: `${n} devices are offline: they stopped answering ping.`;
+  ping, offline after 3 missed pings in a row" (counts from `deviceStatusCounts`; "· N unknown"
+  before the last part when any; the count is `missedPingsWords(s.polling.offlineAfter)`) at the
+  top of the Overview; device problems: `${n} devices are offline: they missed ${count} pings in a row.`
+  ("1 device is offline: it missed …" for one device, and "a ping" in place of "1 pings in a row"
+  for a count of 1);
   `${n} devices are online but stopped answering SNMP, so their metrics stopped.`;
   for devices that don't answer ping, one: "TX-DAL-DC01-FW1 doesn't answer ping, so its status comes
   from its SNMP data until you allow ping from your machines.", or for several "TX-DAL-DC01-FW1 and
@@ -93,7 +97,10 @@ test('the counts add up', () => {
   from your machines." (names joined as revision 2 joins lists; "1 device is" for one).
 
 - [ ] **Step 1: Write the failing tests** — the line's text for `live()` with 32 devices offline; the
-  three problems' texts and their device lists; **See them** shows the 32 hostnames in the list.
+  three problems' texts and their device lists; **See them** shows the 32 hostnames in the list;
+  with `setOfflineAfter(…, 5)`, the line ends "offline after 5 missed pings in a row" and the
+  problem reads "32 devices are offline: they missed 5 pings in a row."; with a count of 1, "they
+  missed a ping."
 - [ ] **Step 2: Run them** — FAIL. **Step 3: Implement.**
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the Overview's devices line and their problems"`
@@ -264,19 +271,25 @@ test('the device that answers none stays online from ping', () => {
   - `liveDeviceStatus`, engineering, "Online or offline comes from ping, not the metrics stream",
     beside the devices line. *Today:* "Online or offline is judged from the metrics stream, so a
     changed credential, an SNMP timeout or an agent outage looks like the device went down. A
-    ping-only device is a container type of its own and creates an entity of its own." *New:* "A
-    device is online while it answers ping, and offline when it stops. SNMP data stopping while ping
-    answers is a polling problem, not an outage. A ping-only device is the device's one entity, as
-    when SNMP polls it." *Why:* "Parity with the API-based integrations, such as Meraki's, which
-    take each device's status from the vendor's API." *Must get right:* "No ping-only device ever
-    creates an entity of its own. Moving a device to ping only, or back, keeps its entity and its
-    history. An outage of the agent's own machines never marks devices offline. A device that blocks
-    ping is flagged, never shown offline." *Open questions:* "Can the ping-only work be merged into
-    the SNMP poller? How many missed pings make a device offline, and can the customer change it?
-    How does a device that has only ever answered ping get its one entity?"
-  - `liveDevicesLine`, behaviour, "Devices". *What happens:* "The counts come from ping. Devices of a
-    machine that has failed show as unknown until another machine takes over." *Backend:* "Each
-    device's status is reported with its entity."
+    ping-only device is a container type of its own and creates an entity of its own, and it's
+    pinged once a second." *New:* "A device is online while it answers ping, and offline after the
+    customer's number of missed pings in a row, 3 unless they change it. Ping goes out once a minute
+    by default. SNMP data stopping while ping answers is a polling problem, not an outage. A
+    ping-only device is the device's one entity, as when SNMP polls it." *Why:* "Parity with the
+    API-based integrations, such as Meraki's, which take each device's status from the vendor's API.
+    The count is the customer's because ping isn't fully reliable: devices and firewalls drop or
+    rate-limit pings, so one lost ping mustn't mark a device offline." *Must get right:* "No
+    ping-only device ever creates an entity of its own. Moving a device to ping only, or back, keeps
+    its entity and its history. An outage of the agent's own machines never marks devices offline.
+    A device that blocks ping is flagged, never shown offline. Only misses in a row count, the first
+    answered ping brings a device back online, and a changed count applies from the next ping."
+    *Open questions:* "Can the ping-only work be merged into the SNMP poller? What counts as one
+    missed ping, and how are round-trip time and packet loss measured at one ping a minute? How does
+    a device that has only ever answered ping get its one entity?"
+  - `liveDevicesLine`, behaviour, "Devices". *What happens:* "The counts come from ping: a device is
+    offline after the setup's number of missed pings in a row. Devices of a machine that has failed
+    show as unknown until another machine takes over." *Backend:* "Each device's status is reported
+    with its entity."
   - `liveCredentialAlerts`, behaviour, "Credential alerts". *What happens:* "When a device stops
     answering to its credential, polling carries on with another of its allowed credentials if one
     works, and an alert says so. If none works, polling stops and ping still says whether it's

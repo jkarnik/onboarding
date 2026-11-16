@@ -55,6 +55,8 @@ recreated).
   illustrate (spec §12).
 - Online or offline comes from ping. A device that still answers SNMP is never shown offline, and
   devices are never shown offline because one of the agent's own machines failed.
+- A device is offline after the setup's number of missed pings in a row: one number for the whole
+  setup, 1 to 10, 3 by default, in simple and advanced alike. Ping goes out once a minute by default.
 - A ping-only device is the device's one entity; nothing in the mock or its notes gives it another.
 - Every automatic recovery (failover, a credential switch) keeps monitoring going and raises an alert.
 - A simple setup shows no clusters, no company registry, no profile customizing and no polling
@@ -69,9 +71,9 @@ recreated).
 ## Review Focus
 
 1. **A save from before these additions** (no `mode`, region `'US'`, a profile with Ping off, no
-   clusters, traps, ping-only lists, device events or `ping` role) loads as an advanced setup with
-   its region kept, Ping on everywhere and every new field at its default. Tests in 01 T1, 01 T4,
-   01 T5 and 05 T1.
+   clusters, traps, ping-only lists, device events, `ping` role or offline count) loads as an
+   advanced setup with its region kept, Ping on everywhere, the offline count at 3 and every new
+   field at its default. Tests in 01 T1, 01 T4, 01 T5, 01 T10 and 05 T1.
 2. **Clusters typed as single IPs or dash ranges** (`10.20.0.5`, `10.20.0.5-10.20.0.9`) overlap a
    CIDR cluster that covers them, and each other, exactly as CIDRs do. Test in 01 T7.
 3. **Switching back to simple while something advanced is in use** is refused with the list of what
@@ -88,11 +90,11 @@ Each phase has its own plan, `2026-11-13-network-agent-r2-gaps-NN-<phase>.md`.
 
 | # | Phase | Delivers | Depends on |
 |---|---|---|---|
-| 01 | Groundwork | Every new state field with its normalizer: setup mode, data region, proxy, registry, clusters, machines' clusters, traps, ping only, device events, the `ping` role, registry upgrades; cluster helpers (ids, overlap, which cluster); each device's allowed and answered credential | revision 2 merged |
+| 01 | Groundwork | Every new state field with its normalizer: setup mode, data region, proxy, registry, clusters, machines' clusters, traps, ping only, device events, the `ping` role, registry upgrades, the offline count; cluster helpers (ids, overlap, which cluster); each device's allowed and answered credential | revision 2 merged |
 | 02 | Step 1 | Simple or advanced choice (the cards), four regions with none picked and no command until one is, the region locked once a machine connects, firewall rules per region, proxy, company registry with images, pinned version and its check; notes | 01 |
 | 03 | Step 2 | Traps question (off when nothing is polled over SNMP), Clusters section (cards, ids, ranges, the setup's or its own credentials), overlap and Start discovery's reasons; notes | 01 |
 | 04 | Discovery and step 4 | Discovery with each cluster's credentials, Answered to, the 542 devices that answer only ping, Ping only / SNMP again / Monitor with ping only, the new statuses; notes | 01 |
-| 05 | Ping in polling and sizing | Ping always on, ping-only devices out of the SNMP machines, the Ping only role (~8,750 a machine) in the plan and the cards | 01 |
+| 05 | Ping in polling and sizing | Ping always on, ping-only devices out of the SNMP machines, the Ping only role (~8,750 a machine) in the plan and the cards, the offline count in step 5 | 01 |
 | 06 | Step 6 with clusters | Plan rows per cluster, cluster machines and their roles, devices shared and split among a cluster's machines, a command per cluster, cards by role and cluster, the trap address, the addresses to allow; Demo "Connect a cluster's machine"; notes | 04, 05 |
 | 07 | Overview: status and alerts | Online or offline from ping, its problems and flags, unknown during failover, credential alerts, cluster alerts, the access-list problem, the Traps line and "Sent traps"; their Demo controls; notes, the online or offline note first | 06 |
 | 08 | Registry upgrades, summary, history | Upgrades waiting for images, the image alert, their Demo controls; summary sections for the new settings; history for them | 02, 03 |
@@ -139,6 +141,12 @@ starts and is merged back, and removed, when its phase ends.
 - `UpgradeState.imagesFound: number` (how many of the upgrade's two images are in the company's
   registry, 0 to 2; always 2 with New Relic's) and `UpgradeState.pullFailed: string | null` (the
   machine that can't get an image).
+- `type MissedPings = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10`; `PollingState.offlineAfter:
+  MissedPings`, how many missed pings in a row make a device offline, default `3`. A saved value
+  that isn't one of them, or none, loads as `3`. In `logic/polling.ts`, beside revision 2's interval
+  choices: `MISSED_PINGS_CHOICES` (1 to 10, built from a members record as `PING_CHOICES` is),
+  `isMissedPings(v: unknown): v is MissedPings`, and `missedPingsWords(n)`: `1 missed ping`,
+  `3 missed pings`.
 
 **Helpers**, added in 01 (`logic/clusters.ts`, `logic/deviceCredentials.ts`):
 - `clusterIdFor(name: string, taken: readonly string[]): string`: lowercase, every run of other

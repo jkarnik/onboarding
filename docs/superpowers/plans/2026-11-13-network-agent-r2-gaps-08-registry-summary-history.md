@@ -101,11 +101,15 @@ test('the banner names the images to copy and says how many are found', () => {
   field whose saved address machines use from their next image pull; "What to monitor" adds one line
   per cluster, `Cluster West stores: 10.20.0.0/16 · its own credentials` (or "· the setup's
   credentials"), and `Traps: on` or `Traps: off` beside the flow and syslog lines; "Machines" offers
-  each cluster's command where it offers revision 2's command to add a machine.
+  each cluster's command where it offers revision 2's command to add a machine; "Devices, profiles
+  and flow" adds, after its line, `Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1 min`
+  (intervals as `intervalWords` gives them, the count as `missedPingsWords`, and `SNMP off` when
+  the SNMP default is off), in simple and advanced alike.
 
 - [ ] **Step 1: Write the failing tests** — `setupSummary` lines for an advanced live setup with
   region EU, a proxy, the company registry, a West stores cluster with its own credentials and traps
-  on; the region's locked note; Edit address saves a new address that the next command uses.
+  on; the region's locked note; Edit address saves a new address that the next command uses; the
+  polling line for the sample, and again with the offline count at 5 and SNMP every 5 min.
 - [ ] **Step 2: Run them** — FAIL. **Step 3: Implement.**
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the setup summary shows the install settings, clusters and traps"`
@@ -124,12 +128,15 @@ test('the banner names the images to copy and says how many are found', () => {
   "Renamed the cluster West stores to Pacific stores"; "Changed West stores' ranges"; "West stores
   now uses its own credentials" / "West stores now uses the setup's credentials"; "Removed the cluster
   West stores"; "Turned traps on" / "Turned traps off"; "Moved 58 devices to ping only" / "Moved 1
-  device back to SNMP" (one version for the devices moved together).
+  device back to SNMP" (one version for the devices moved together); "Offline after: 3 → 5 missed
+  pings in a row", undone by "Offline after: 5 → 3 missed pings in a row" (the second number worded
+  by `missedPingsWords`, as revision 2 words a changed volume).
 
 - [ ] **Step 1: Write the failing tests** — one per change above, each `recordVersions(live, changed)`
   adding exactly that version with that `what`.
 - [ ] **Step 2: Run them** — FAIL. **Step 3: Implement** by adding items to the steps that own each
-  setting (install, monitor, exclude), as revision 2's 08c did for its new kinds.
+  setting (install, monitor, exclude, and for the offline count the step whose items include
+  `customized`), as revision 2's 08c did for its new kinds.
 - [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40`, `npm run build 2>&1 | tail -n 40`; look at the
   summary and the history in the running app** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): history for the install settings, clusters, traps and ping only"`

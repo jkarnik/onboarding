@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ping is always on; ping-only devices leave the SNMP machines for the plan's Ping only
-machines (~8,750 a machine), which join, run, fail over, upgrade and fill up like any role.
+machines (~8,750 a machine), which join, run, fail over, upgrade and fill up like any role; and
+step 5 sets how many missed pings make a device offline.
 
 **Architecture:** `logic/polling.ts` and `data/normalizePolling.ts` for the rule; `review/PollingDefaults.tsx`
 and `review/ProfilesTable.tsx` for the controls; `logic/load.ts`, `logic/plan.ts`, `logic/sizing.ts`,
@@ -13,7 +14,8 @@ in its own worktree after 01.
 
 **Tech Stack:** React 18, TypeScript, Vitest, Testing Library.
 
-**Spec:** `docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-design.md` §9 (Step 5, Step 6).
+**Spec:** `docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-design.md` §9 (Step 5, Step 6,
+Online or offline).
 **Index:** `2026-11-13-network-agent-r2-gaps-00-index.md`. Paths are under `src/features/network-agent/`.
 
 ---
@@ -176,3 +178,76 @@ test('the machine after the SNMP ones takes the ping role', () => {
 - [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40`, `npm run build 2>&1 | tail -n 40`; look at
   step 6 and the Overview with a ping-only device in the running app** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): Ping only machines run like any role"`
+
+### Task 5: The offline count's setter and hint
+
+**Files:**
+- Modify: `logic/polling.ts` (`setOfflineAfter`, `offlineAfterHint`)
+- Test: `logic/polling.test.ts`
+
+**Interfaces:**
+- Consumes: `MissedPings`, `isMissedPings`, `missedPingsWords` (01 T10); revision 2's `intervalWords`
+  and `setDefault`.
+- Produces: `setOfflineAfter(s: NetworkAgentState, n: number): NetworkAgentState`, which sets
+  `polling.offlineAfter` and gives back `s` itself when `n` isn't one of the choices or is the count
+  already; `offlineAfterHint(s: NetworkAgentState): string`, worked out from the Ping default's
+  interval: `` `About ${intervalWords(count * seconds)} with Ping every ${intervalWords(seconds)}. One answered ping brings it back online.` ``
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+test('the offline count changes to one of its choices, and to nothing else', () => {
+  const s = initialState()
+  expect(setOfflineAfter(s, 5).polling.offlineAfter).toBe(5)
+  for (const n of [3, 0, 11, 2.5]) expect(setOfflineAfter(s, n)).toBe(s)
+})
+test('the hint gives the time the count adds up to at the Ping default', () => {
+  expect(offlineAfterHint(initialState())).toBe('About 3 min with Ping every 1 min. One answered ping brings it back online.')
+  const fast = setOfflineAfter(setDefault(initialState(), 'ping', { on: true, seconds: 10 }), 5)
+  expect(offlineAfterHint(fast)).toBe('About 50 s with Ping every 10 s. One answered ping brings it back online.')
+})
+```
+
+- [ ] **Step 2: Run them** — FAIL. **Step 3: Implement.**
+- [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the offline count's setter and hint"`
+
+### Task 6: The offline count in step 5
+
+**Files:**
+- Modify: `review/PollingDefaults.tsx` (a row under Ping's), `notes/setupNotes.ts` (key
+  `reviewOfflineAfter`, pinned to the row)
+- Test: `review/PollingDefaults.test.tsx`
+
+**Interfaces:**
+- Consumes: `setOfflineAfter`, `offlineAfterHint` (T5); `MISSED_PINGS_CHOICES`, `missedPingsWords`
+  (01 T10).
+- Produces: under the Ping row, "A device is offline after [3 missed pings] in a row": a list named
+  "Missed pings before offline", its options `missedPingsWords(n)` for 1 to 10, with
+  `offlineAfterHint(s)` under the row; a change is saved as it's made, like the intervals. The
+  Profiles page's panel has it too, in simple and advanced alike. The behaviour note
+  `reviewOfflineAfter`, title "Offline after missed pings": *What happens:* "A device shows offline
+  after this many missed pings in a row, 3 unless you change it. One answered ping brings it back
+  online. Ping isn't fully reliable, so one lost ping doesn't make a device offline." *Backend:*
+  "One number for the whole setup. A profile that pings at its own interval goes offline after
+  that interval times the count."
+
+- [ ] **Step 1: Write the failing test** (render as Task 1's test does)
+
+```ts
+test('step 5 sets how many missed pings make a device offline', async () => {
+  const user = userEvent.setup()
+  render(<PollingDefaults />)
+  const list = screen.getByRole('combobox', { name: 'Missed pings before offline' })
+  expect(list).toHaveDisplayValue('3 missed pings')
+  expect(screen.getByText('About 3 min with Ping every 1 min. One answered ping brings it back online.')).toBeInTheDocument()
+  await user.selectOptions(list, '5 missed pings')
+  expect(screen.getByText('About 5 min with Ping every 1 min. One answered ping brings it back online.')).toBeInTheDocument()
+})
+```
+
+- [ ] **Step 2: Run it** — FAIL. **Step 3: Implement**, with the list built as the interval lists
+  are.
+- [ ] **Step 4: Run it, `npm test 2>&1 | tail -n 40`, `npm run build 2>&1 | tail -n 40`; look at
+  step 5 and the Profiles page in the running app, notes on and off** — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): step 5 sets how many missed pings make a device offline"`

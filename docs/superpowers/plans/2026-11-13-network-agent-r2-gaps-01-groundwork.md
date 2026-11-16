@@ -430,3 +430,41 @@ test('an incomplete credential is skipped', () => {
   note it in the report.
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`; `npm run build 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the credential each device answers to"`
+
+### Task 10: The offline count
+
+**Files:**
+- Modify: `types.ts` (`MissedPings`, `PollingState.offlineAfter`), `data/initialState.ts`,
+  `logic/polling.ts`, `data/normalizePolling.ts`
+- Test: `data/normalizePolling.test.ts`, `logic/polling.test.ts`
+
+**Interfaces:**
+- Produces: `type MissedPings = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10`; `PollingState.offlineAfter:
+  MissedPings` (how many missed pings in a row make a device offline, default `3`); in
+  `logic/polling.ts`, `MISSED_PINGS_CHOICES: readonly MissedPings[]` (built from a
+  `Record<MissedPings, true>`, as `PING_CHOICES` is), `isMissedPings(v: unknown): v is MissedPings`
+  and `missedPingsWords(n: MissedPings): string`. Phases 05, 07, 08 and 10 use them.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+// data/normalizePolling.test.ts
+test('a new setup marks a device offline after 3 missed pings', () => {
+  expect(initialState().polling.offlineAfter).toBe(3)
+})
+test.each([[1, 1], [5, 5], [10, 10], [0, 3], [11, 3], [2.5, 3], ['4', 3], [undefined, 3]])(
+  'a saved offline count of %s loads as %s', (saved, loaded) => {
+    const polling = { ...initialState().polling, offlineAfter: saved }
+    expect(normalizeNetworkAgent({ polling }, initialState()).polling.offlineAfter).toBe(loaded)
+  })
+// logic/polling.test.ts
+test('the offline count runs from 1 to 10, worded for one or more', () => {
+  expect(MISSED_PINGS_CHOICES).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  expect([missedPingsWords(1), missedPingsWords(3)]).toEqual(['1 missed ping', '3 missed pings'])
+})
+```
+
+- [ ] **Step 2: Run them** — FAIL. **Step 3: Implement:** `normalizePolling` keeps `offlineAfter`
+  when `isMissedPings` reads it, else the initial value.
+- [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40` and `npm run build 2>&1 | tail -n 40`** — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the offline count in the state"`
