@@ -1,0 +1,25 @@
+<svg xml:space="preserve" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333"><style>.p{fill:#f2f2f2;stroke:#ccc}.i{fill:#fff;stroke:#ccc}.h{font-weight:bold;font-size:14px}.s{font-size:12px}.a{fill:#1d7af3}.w{fill:#fff}.m{font-family:Courier New,monospace;font-size:12px;fill:#eee}</style><rect width="1000" height="640" fill="#fff"/><rect class="p" x="0" y="0" width="1000" height="40"/><text class="h" x="20" y="25">New Relic · Network Agent setup · Acme Retail – Production</text><text x="20" y="68">1 Install</text><text x="150" y="68" style="fill:#1d7af3;font-weight:bold">2 What to monitor</text><text x="310" y="68">3 Discover</text><text x="430" y="68">4 Exclude devices</text><text x="585" y="68">5 Review and customize</text><text x="770" y="68">6 Go live</text><rect class="a" x="150" y="74" width="115" height="3"/>
+<rect class="p" x="20" y="92" width="470" height="78"/><text class="h" x="36" y="112">IP ranges and single IPs</text>
+<rect class="i" x="36" y="124" width="100" height="28" rx="14"/><text x="86" y="143" text-anchor="middle">10.0.0.0/16</text>
+<rect class="i" x="144" y="124" width="100" height="28" rx="14"/><text x="194" y="143" text-anchor="middle">10.7.0.0/22</text>
+<rect class="i" x="252" y="124" width="110" height="28" rx="14"/><text x="307" y="143" text-anchor="middle">10.100.0.0/16</text>
+<rect class="i" x="370" y="124" width="70" height="28" rx="14"/><text x="405" y="143" text-anchor="middle">+ Add</text>
+<rect class="p" x="20" y="178" width="470" height="72"/><text class="h" x="36" y="198">Never scan</text>
+<rect class="i" x="36" y="210" width="110" height="28" rx="14"/><text x="91" y="229" text-anchor="middle">10.0.99.0/24</text>
+<rect class="p" x="20" y="258" width="470" height="96"/><text class="h" x="36" y="278">Exclude IP ranges</text>
+<rect class="i" x="36" y="290" width="438" height="30"/><text x="46" y="310">IP range 10.0.250.0/24 (lab)</text>
+<text class="s" x="36" y="338" style="fill:#777">Rules by MAC vendor or hostname come in step 4, once devices are found.</text>
+<rect class="p" x="510" y="92" width="470" height="148"/><text class="h" x="526" y="112">SNMP credentials</text><text class="s" x="526" y="128">Tried in this order · stored encrypted in your New Relic account</text>
+<rect class="i" x="526" y="138" width="438" height="28"/><text x="536" y="157">1  SNMPv3 · nr-monitor · ••••</text>
+<rect class="i" x="526" y="170" width="438" height="28"/><text x="536" y="189">2  Community string · ••••</text>
+<rect class="i" x="526" y="202" width="438" height="28"/><text x="536" y="221">3  Community string · ••••</text>
+<rect class="p" x="510" y="248" width="470" height="118"/><text class="h" x="526" y="268">Also collect</text>
+<rect class="i" x="526" y="278" width="438" height="24"/><text x="536" y="295">Flow  Yes · expected 12,000 records/s</text>
+<rect class="i" x="526" y="306" width="438" height="24"/><text x="536" y="323">Syslog  Yes · expected 3,000 messages/s</text>
+<rect class="i" x="526" y="334" width="438" height="24"/><text x="536" y="351">SNMP traps  Yes</text>
+<rect class="p" x="510" y="374" width="470" height="110"/><text class="h" x="526" y="394">Clusters (advanced)</text>
+<rect class="i" x="526" y="404" width="438" height="30"/><text x="536" y="424">West stores · 10.100.0.0/16 · own credentials (2)</text>
+<rect class="i" x="526" y="442" width="110" height="26" rx="13"/><text x="581" y="460" text-anchor="middle">+ Add cluster</text>
+<rect x="20" y="512" width="960" height="40" fill="#fff4cc" stroke="#e6d28a"/><text x="34" y="537">10.7.0.0/22 overlaps Acme Retail – Lab. Devices both setups monitor will show 'Monitored by more than one agent'.</text>
+<rect class="a" x="820" y="572" width="160" height="40" rx="3"/><text class="w" x="900" y="597" text-anchor="middle">Start discovery</text>
+</svg>

@@ -10,6 +10,10 @@ wins.
 `sites-and-live.html`). They are HTML fragments that show the agreed layouts; read them as
 reference. This document wins over them on detail. In particular, their machine sizes and counts
 predate the 1 vCPU / 1 GB decision, and their polling defaults predate §6 step 5.
+**Updated 2026-11-30:** one address for all flow and one for all syslog are removed, because the
+user decided they aren't a customer requirement. Each flow and syslog machine now has its own
+address (§5 rule 3). `plan-machines-v4.html` still shows the single address and is out of date on
+that point.
 
 "My call" marks a decision I made where the user didn't. Everything else here was said or agreed
 by the user.
@@ -31,14 +35,18 @@ re-pointed by hand when volume grows or a machine fails, and no fleet view. The 
 product without those problems, and **notes beside the UI** say what the backend has to do to make
 each screen true (§4). The notes are how the mock carries the backend direction.
 
-The clearest example is flow and syslog. Today customers shard them on their own: they run several
-containers and point different devices at different machines. In this revision every device points
-at **one address per kind of data**, and the system reroutes as needed (§5, §6 step 6).
+The clearest example is sharding. Today customers shard polling, flow and syslog on their own: they
+run several containers, split ranges between them and point different devices at different
+machines. In this revision the control plane packs SNMP devices onto machines by capacity, and the
+plan says how many flow and syslog machines to provision. Each flow and syslog machine has its own
+address, which devices point at. A failed machine's address moves to the failover machine, so no
+device is re-pointed after a failure, but a machine added for growth needs some devices pointed at
+it (§5, §6 step 6).
 
 **This part is a direction to validate, not a proven design.** It needs engineering validation of
-how far containers scale and of what the flow and syslog protocols allow: UDP drops data silently
-under load, flow templates and source addresses tie each device to one processor, and one address
-concentrates all the traffic on one forwarder. Because of those limits, massive scale may not be
+how far containers scale and of what the flow and syslog protocols allow on one machine: UDP drops
+data silently under load, and NetFlow v9 and IPFIX decode only with each device's templates, which
+a machine taking over has to learn again. Because of those limits, massive scale may not be
 feasible in this form at all. The mock shows the intended experience, and its notes say plainly
 that it is unproven (§6 step 6, §12).
 
@@ -53,8 +61,9 @@ profiles, sizing from New Relic's published figures, and site names from SD-WAN 
 - Every screen whose behaviour depends on the backend has a note saying what the user sees happen,
   what the backend must do for it, and, where the vision sets the goal but not the how, an open
   question for engineering.
-- A customer points every device at one address for flow and one for syslog, and never shards or
-  re-points devices themselves.
+- A customer never splits ranges across machines and never re-points a device after a machine
+  fails: the control plane packs SNMP devices onto machines, and the failover machine takes over a
+  failed machine's address.
 - The deployment plan tells the customer exactly which machines to provision, sized from New
   Relic's documented figures, before go live. Containers then start and stop on their own.
 - Setup is easy to move around in: Back and Continue on every step, nothing entered is lost.
@@ -70,11 +79,12 @@ profiles, sizing from New Relic's published figures, and site names from SD-WAN 
 
 **Anti-goals** (would make this a failure even if it works)
 - Notes that only restate the UI. Each note must add behaviour or backend direction.
-- Any screen that asks the customer to choose which machine runs what, or which address a device
-  should use. The control plane decides; the customer only provisions machines.
+- Any screen that asks the customer to choose which machine runs what. The control plane decides;
+  the customer only provisions machines, and points flow and syslog devices at the machines'
+  addresses (§5 rule 3).
 - Sizing numbers that contradict New Relic's documented figures (§3).
-- Presenting the one-address design, or the sizing behind it, as proven at any scale. The notes
-  must say it needs validation and may not be feasible at massive scale.
+- Presenting the sizing, or how far one container scales, as proven at any scale. The notes must
+  say it needs validation and may not be feasible at massive scale.
 - Losing what was entered when going back a step.
 
 ## 3. Constraints
@@ -188,7 +198,7 @@ Confluence doc and the New Relic docs):
 | Control plane | New Relic's side of the Network Agent. It decides which machine does what, with which containers and configs. |
 | Role | The one kind of work a machine does: **SNMP polling**, **Flow**, **Syslog** or **Failover**. |
 | Container | The one worker container on a machine: an SNMP collector, a flow processor or a syslog processor. A failover machine runs none until it's needed. |
-| Address | Where devices send flow, or syslog. One per kind of data, held by one of that role's machines. |
+| Address | Where devices send flow, or syslog. Each flow and syslog machine has its own. |
 | Profile | What to collect from a device model. **Standard** or **Local**. |
 
 **Profiles: Standard and Local** (replace the original spec's three kinds)
@@ -215,9 +225,10 @@ and ~85% fill, still hold, now per machine)
    over as 12 SNMP machines, one collector each.
 2. **SNMP devices are packed by capacity.** Devices on the same subnet stay on one machine where
    possible; a subnet is split only when it alone is too big for one machine.
-3. **One address per kind of data.** One flow machine holds the flow address and forwards each
-   device's records to the flow machine the control plane picks, itself included. The same goes
-   for syslog. Devices never need to know how many machines there are.
+3. **An address per flow and syslog machine.** Each flow and syslog machine receives on its own
+   address, as today's kTranslate containers do, and nothing is forwarded between machines. The
+   customer points each device at one of its role's machines, spreading devices so that none gets
+   more than one machine takes (my call).
 4. **The control plane assigns roles as machines connect,** in a fixed order (my call): SNMP
    polling until it has enough machines, then flow, then syslog, then failover. The customer never
    picks a machine's role. When the plan changes, roles are re-assigned the same way.
@@ -228,18 +239,19 @@ and ~85% fill, still hold, now per machine)
    other machines, which have no room by design).
 6. **Growth.** When a role nears its capacity (new devices from scheduled discovery, more flow or
    syslog, faster polling), a capacity alert asks for one more machine. It joins with the same
-   command and gets that role. For flow and syslog, the address then forwards some devices to it.
+   command and gets that role. A new flow or syslog machine has its own address, and the customer
+   points some devices at it.
 7. **Separate networks.** A machine installed inside a separate network takes that network's SNMP
-   polling, as before. Whether such a network needs its own addresses and failover machine is an
-   open question (§12).
+   polling, as before. Whether such a network needs its own flow and syslog machines and failover
+   machine is an open question (§12).
 
 **Flow and syslog** (replace the original spec's rules)
 - Step 2 asks two yes/no questions. Each Yes is followed by an expected volume: flow records a
   second, or syslog messages a second. The volumes drive sizing only.
-- No extra question for Cisco ASA, NBAR or Palo Alto flow: the flow address takes every flow type
-  and sends each to a processor that handles it.
-- Flow and syslog start at go live, when the machine holding each address connects. Each address
-  appears then, with a Copy button, and a tip recommending a DNS name or virtual IP.
+- No extra question for Cisco ASA, NBAR or Palo Alto flow: every flow machine takes every flow
+  type. Whether one container can is an open question (§12, item 10).
+- Flow and syslog start at go live, as each flow and syslog machine connects. Its address appears
+  then, with a Copy button, and a tip recommending a DNS name or virtual IP.
 - Senders are still matched to discovered devices, so a device's flow, syslog and SNMP data land on
   one entity.
 
@@ -291,7 +303,7 @@ customize · 6 Go live**. The original step 5 (Unrecognized devices) is gone; st
     second**, the same kind of number.
   - A Yes needs its number before Start discovery, with a plain message saying so (my call).
   - Removed: "Also sending Cisco ASA, NBAR or Palo Alto flow?", and the running-listener cards and
-    addresses. Instead, one line: "You'll get the address to send to when its machine connects, in
+    addresses. Instead, one line: "You'll get the addresses to send to as the machines connect, in
     step 6."
 - The main action is **Start discovery**.
 
@@ -363,14 +375,13 @@ and the Overview's "monitored with the defaults" reminder go (my call).
 
 The plan says what to provision, and machines connect on the same screen (`plan-machines-v4.html`).
 - **What to provision**, a table by role: Role · Load · One machine takes · Machines. For Acme:
-  SNMP polling, 9,870 devices, ~875, 12; Flow, 12,000 records a second, ~1,700, 8 (one holds the
-  address); Syslog, 3,000 messages a second, ~1,700, 2 (one holds the address); Failover, stands in
-  for any machine, nothing until needed, 1. Above it: "Provision 23 machines · 1 vCPU / 1 GB each".
+  SNMP polling, 9,870 devices, ~875, 12; Flow, 12,000 records a second, ~1,700, 8; Syslog, 3,000
+  messages a second, ~1,700, 2; Failover, stands in for any machine, nothing until needed, 1. Above it: "Provision 23 machines · 1 vCPU / 1 GB each".
 - **How this was sized**, in plain words under the table: the per-core figures, the ~85% fill, one
   container per machine doing about one core's work, subnets kept together (and any subnet split),
   and what polling half as often would save in SNMP machines (12 → 6).
-- **Two diagrams**, one for flow and one for syslog: devices → the address, on the machine that
-  holds it → that role's machines, one container each, with its share → New Relic. Eight flow
+- **Two diagrams**, one for flow and one for syslog: devices → each of that role's machines, at its
+  own address, one container each, with its share → New Relic. Eight flow
   machines can be drawn as a group ("8 machines · ~1,500 records a second each"). A machine that
   would join only if volume grew is drawn dashed (syslog's third machine, "joins when volume
   passes ~3,400 messages a second").
@@ -385,24 +396,24 @@ The plan says what to provision, and machines connect on the same screen (`plan-
 - **Main action:** "Start monitoring what fits now (710 devices)" while machines are missing,
   "Start monitoring (9,870 devices)" once every machine the plan needs is in. The failover machine
   isn't needed to start. What doesn't fit waits, and starts as machines connect.
-- Flow and syslog start when the machine holding their address connects. Its address then shows on
-  its card and under its diagram, with Copy and the DNS-name tip.
+- Each flow and syslog machine starts receiving when it connects. Its address then shows on its
+  card and in its diagram, with Copy and the DNS-name tip, for devices to be pointed at.
 
 **The engineering note beside the diagrams** (blue). Its content, in substance:
 - *Today:* kTranslate customers shard flow and syslog themselves. They run several containers,
   point different devices at different machines, and re-point devices when volume grows or a
   machine fails.
-- *New:* every device points at one address per kind of data. The control plane decides which
-  machine handles each device's data; the address forwards it there, and reroutes when a machine
-  fails, fills up or joins.
-- *Must get right:* each device stays on one machine (flow templates are per device, and a device's
-  syslog stays in order); the device's own source address is kept when forwarding; balancing goes
-  by each device's measured volume, not device count; syslog over TCP keeps a device's connection
-  on one machine.
+- *New:* the plan says how many flow and syslog machines to provision, and each shows its own
+  address as it connects. When a machine fails, the failover machine takes over its address, so no
+  device is re-pointed. A machine added for growth gets its own address, and some devices are
+  pointed at it.
+- *Must get right:* the address moves to the failover machine within the short gap the Overview
+  shows (§12, item 1); each machine's measured load shows on the Overview, so the customer can see
+  which machine is filling up.
 - *Needs validation:* this is a direction, not a proven design. How far containers scale and what
-  the protocols allow (§12, items 6 and 7) decide whether one address works at large scale. It may
-  not be feasible there, and the fallback is more than one address, for example one per region.
-- *Open questions:* §12, items 1, 2, 5, 6 and 7.
+  the protocols allow on one machine (§12, items 6 and 7) decide how many flow and syslog machines
+  a large customer needs, and massive scale may not be feasible.
+- *Open questions:* §12, items 1, 5, 6, 7 and 10.
 
 ## 7. Running it day to day, and editing later
 
@@ -436,7 +447,8 @@ they asked for its Flow tab, and the Overview otherwise (my call). Profiles is s
     machine for their subnet.
 - **Capacity alerts, per role,** e.g. "Flow is at 92% of what its 2 machines take": **Add a
   machine** (the command; the machine that joins gets that role) or, for SNMP polling, poll less
-  often, showing the effect.
+  often, showing the effect. For flow and syslog, where the customer decides which devices send to
+  which machine, an alert also names any machine nearing what one machine takes (my call).
 - **Upgrades:** a rolling upgrade, one machine at a time, with the failover machine standing in for
   each machine while it upgrades. Without a failover machine, each machine's work pauses for its
   own upgrade (my call).
@@ -444,8 +456,8 @@ they asked for its Flow tab, and the Overview otherwise (my call). Profiles is s
 **Recovering from a failure** (replaces the original spec's step 8 banners)
 - **With a failover machine:** "nyc-netagent-02 stopped responding. nyc-netagent-23 took over its
   SNMP polling (710 devices), restored from your saved setup (version 14, saved 2 days ago). No
-  re-discovery needed." If the failed machine held an address, the banner adds it ("…and the flow
-  address 10.20.0.21"). A short gap shows, then data continues. **Replace machine** gives the
+  re-discovery needed." If the failed machine held an address, the banner adds it ("…and its flow
+  address 10.20.0.31"). A short gap shows, then data continues. **Replace machine** gives the
   command; the replacement joins as the new failover machine.
 - **Without one:** the failed machine's work waits. **Replace machine**; the replacement takes the
   waiting work, with the same "Restored from your saved setup…" line.
@@ -536,8 +548,10 @@ Changes to the original spec's §9; the rest of it holds.
   (§5 rule 4):
   - `-01` to `-12`: SNMP polling, one of the original spec's 12 collector blocks each, in its order
     (`-01` takes `10.10.0.0/21`, 710 devices; none is over ~875).
-  - `-13` to `-20`: flow, about 1,500 records a second each. `-13` holds **`10.20.0.21 UDP 9995`**.
-  - `-21` and `-22`: syslog, about 1,500 messages a second each. `-21` holds **`10.20.0.22 UDP 514`**.
+  - `-13` to `-20`: flow, about 1,500 records a second each, on **`10.20.0.31`** to
+    **`10.20.0.38`**, UDP 9995.
+  - `-21` and `-22`: syslog, about 1,500 messages a second each, on **`10.20.0.41`** and
+    **`10.20.0.42`**, UDP 514.
   - `-23`: failover.
   - The old listener address `10.20.0.15` goes.
 - **Start now** with only `-01` connected: its SNMP share, 710 devices (it was 2,280).
@@ -573,10 +587,10 @@ Changes to the original spec's §10; the rest of it holds.
 - **Merge a draft profile's PR:** an unchanged draft turns Standard; a changed one stays Local.
 - **Offer an upgrade:** the rolling upgrade has the failover machine standing in, machine by
   machine.
-- **New: Raise flow volume** (my call), to show rerouting. Measured flow grows from 12,000 to
-  15,000 records a second, above what eight flow machines take (~13,600). The flow capacity alert
+- **New: Raise flow volume** (my call), to show growth. Measured flow grows from 12,000 to 15,000
+  records a second, above what eight flow machines take (~13,600). The flow capacity alert
   appears; when the next machine joins it becomes a ninth flow machine, and the flow diagram shows
-  the address forwarding some devices to it.
+  its address with some devices pointed at it.
 - **Run the topology job** names sites as §8 describes.
 - **Reset demo to empty:** as before. It leaves the Notes switch as it is.
 
@@ -594,10 +608,10 @@ Changes to the original spec's §10; the rest of it holds.
 - One container per machine, so flow and syslog need machines of their own, several if needed.
 - Every machine is the small host New Relic's docs cite, 1 vCPU / 1 GB, and a container is assumed
   not to scale past about one core.
-- One address per kind of data, which forwards to the other machines; the system reroutes and the
-  customer never shards or re-points devices. An engineering note explains this, with diagrams
-  for flow and for syslog.
-- That approach needs a lot of engineering validation, of how far containers scale and of the flow
+- No single address for all flow or for all syslog, because it isn't a customer requirement
+  (2026-11-30): each flow and syslog machine has its own address. An engineering note explains
+  this, with diagrams for flow and for syslog.
+- This approach needs a lot of engineering validation, of how far containers scale and of the flow
   and syslog protocols' limits, and massive scale may not be feasible. The design and the notes
   say so.
 - The control plane decides which machine runs which containers with which configs.
@@ -629,6 +643,8 @@ Changes to the original spec's §10; the rest of it holds.
   "Add every machine the plan needs" control.
 - Flow and syslog start at go live, and their addresses appear then. Step 3 loses its senders and
   per-stage panels.
+- The customer spreading flow and syslog devices across their role's machines, and capacity alerts
+  naming a flow or syslog machine that nears what one machine takes (§5 rule 3, §7).
 - Step 4's name and its include-as-exception; scheduled discovery's Ignore is an exclusion.
 - Step 5 without tabs; the Flow tab becomes a live Flow page; old Devices links redirect.
 - The defaults (Ping and SNMP every 60 seconds), the interval choices, at least one of the two on,
@@ -664,44 +680,43 @@ Changes to the original spec's §10; the rest of it holds.
 ## 12. Open questions for engineering
 
 These appear in the notes' **Open question** parts. The mock doesn't answer them; it shows one
-plausible behaviour and says so. Items 6 and 7 matter most: together they decide whether the
-one-address design is feasible at large scale, or needs more than one address.
+plausible behaviour and says so. Items 6 and 7 matter most: together they decide how many machines
+a large customer needs, and whether massive scale is feasible.
 1. **How does an address survive the failure of the machine holding it?** A virtual IP the control
    plane moves to the failover machine, or a DNS name it re-points? (Step 6, the Overview.)
-2. **Does the forwarder that holds an address need a machine of its own,** or can it run beside a
-   processor, as the mock shows? (Step 6.)
+2. Removed on 2026-11-30 with the single address.
 3. **How long does a join token stay valid, and can one token join several machines?** The mock
    shows 24 hours and any number of machines. (Step 1.)
-4. **Does a separate network need its own flow and syslog addresses and its own failover
+4. **Does a separate network need its own flow and syslog machines and its own failover
    machine?** (Step 3's separate-network callout.)
-5. **What happens to a device's flow while it is rerouted?** A new machine can't decode NetFlow v9
-   or IPFIX until the device's next template arrives. How long a gap is acceptable, and should the
-   forwarder pass templates on? (The Raise flow volume demo, failover.)
+5. **What happens to a device's flow when it moves to another machine,** after a failover or when
+   the customer points it at a new machine? That machine can't decode NetFlow v9 or IPFIX until
+   the device's next template arrives. How long a gap is acceptable? (Failover, the Raise flow
+   volume demo.)
 6. **How far does one container scale?** The plan assumes one container does about one core's
    work, so Acme needs 23 small machines. The user's Confluence doc notes that the orchestration
    work "can be eliminated if we can scale a single kTranslate container to monitor 10,000+
    devices". If a container does scale, fewer and bigger machines would do, at the cost of an
    equally big failover machine. (Step 6's sizing.)
-7. **What do the flow and syslog protocols allow at scale?** Each of these limits caps or
-   complicates one address:
-   - UDP has no delivery guarantee and no backpressure. A forwarder or processor that falls behind
-     drops data silently, and a machine's packet-rate limit caps what one forwarder can take,
-     especially on small cloud machines.
-   - NetFlow v9 and IPFIX decode only with each device's templates, so a device can't be split
-     across processors (NetFlow v5 and sFlow have no templates).
-   - Processors identify a device by its source address. Forwarding must keep it: rewriting packets
-     with the device's address needs extra privileges and can be blocked by the network's
-     anti-spoofing filters; otherwise the address has to be passed along some other way.
-   - Syslog over UDP loses messages under load. Over TCP or TLS, a device's connection stays on one
-     machine until the device reconnects, so it rebalances only slowly.
-   - One central address can pull flow from remote sites across WAN links.
-   If these limits bite, the fallback is more than one address, for example one per region or per
-   group of sites. (Step 6's engineering note, the Overview's diagrams.)
+7. **What do the flow and syslog protocols allow on one machine?** Each of these limits caps what a
+   flow or syslog machine takes:
+   - UDP has no delivery guarantee and no backpressure. A machine that falls behind drops data
+     silently, and its packet-rate limit caps what it can take, especially on small cloud machines.
+   - NetFlow v9 and IPFIX decode only with each device's templates, so a device that sends more
+     than one machine takes can't be split across machines (NetFlow v5 and sFlow have no
+     templates).
+   - Syslog over UDP loses messages under load.
+   (Step 6's engineering note, the Overview's diagrams.)
 8. **Ping and SNMP: one container or two?** Either way, a device must be one entity. If ping gets
    its own container, does it share the SNMP machine (an exception to one container per machine)
    or need machines of its own, and how does the plan size it? (Step 5's engineering note.)
 9. **Who makes sure two setups never monitor the same device,** and what happens to the device's
    entity and history if it moves from one setup to another? (Several setups, step 4.)
+10. **Can one flow container take every flow type?** Today Cisco ASA, NBAR and Palo Alto flow each
+    need a kTranslate container of their own. If one container can't take them all, a flow machine
+    needs a container per type, or step 2 asks which types the customer sends. Added on 2026-11-30,
+    when the single flow address, which sent each type to a processor that handles it, was removed.
+    (Step 2, §5's flow and syslog rules.)
 
 ## 13. Left to the builder
 

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial, Helvetica, sans-serif" fill="#333">
+<rect width="1000" height="640" fill="#fff"/><rect width="1000" height="36" fill="#f2f2f2"/><line x1="0" y1="36" x2="1000" y2="36" stroke="#ccc"/><text x="20" y="23" font-size="14" font-weight="bold">New Relic · Network Agent setup · Acme Retail – Production</text><text x="20" y="58" font-size="13">1 Install</text><text x="116" y="58" font-size="13" fill="#999">·</text><text x="130" y="58" font-size="13">2 What to monitor</text><text x="276" y="58" font-size="13" fill="#999">·</text><text x="290" y="58" font-size="13">3 Discover</text><text x="386" y="58" font-size="13" fill="#999">·</text><text x="400" y="58" font-size="13" fill="#1d7af3" font-weight="bold">4 Exclude devices</text><text x="546" y="58" font-size="13" fill="#999">·</text><text x="560" y="58" font-size="13">5 Review and customize</text><text x="746" y="58" font-size="13" fill="#999">·</text><text x="760" y="58" font-size="13">6 Go live</text><line x1="0" y1="70" x2="1000" y2="70" stroke="#ccc"/>
+<text x="20" y="100" font-size="14">Discovery found 10,214 devices · 9,870 to monitor · 344 excluded</text>
+<rect x="20" y="112" width="960" height="118" fill="#f2f2f2" stroke="#ccc"/><text x="36" y="132" font-size="14" font-weight="bold">Exclusion rules</text><text x="964" y="132" font-size="13" font-weight="bold" fill="#1d7af3" text-anchor="end">+ Add rule</text>
+<rect x="36" y="142" width="928" height="26" fill="#fff" stroke="#ccc"/><text x="46" y="160" font-size="13">MAC vendor is Zebra (printers)</text><text x="954" y="160" font-size="13" text-anchor="end">excludes 38</text>
+<rect x="36" y="172" width="928" height="26" fill="#fff" stroke="#ccc"/><text x="46" y="190" font-size="13">Hostname matches cam-*</text><text x="954" y="190" font-size="13" text-anchor="end">excludes 242</text>
+<text x="36" y="218" font-size="12" fill="#777">Also excluded: 64 devices in 10.0.250.0/24, set in step 2.</text>
+<g transform="translate(0,124)">
+<rect x="20" y="116" width="960" height="192" fill="#f2f2f2" stroke="#ccc"/><rect x="20" y="116" width="960" height="32" fill="#e0e0e0" stroke="#ccc"/>
+<g font-size="13" font-weight="bold"><text x="64" y="137">Device</text><text x="215" y="137">IP</text><text x="310" y="137">Model</text><text x="500" y="137">Answered with</text><text x="620" y="137">Note</text></g>
+<rect x="612" y="268" width="368" height="40" fill="#fff4cc" stroke="#ccc"/>
+<g fill="#fff" stroke="#666"><rect x="36" y="161" width="14" height="14"/><rect x="36" y="201" width="14" height="14"/><rect x="36" y="241" width="14" height="14"/><rect x="36" y="281" width="14" height="14"/></g>
+<g fill="none" stroke="#333" stroke-width="2"><path d="M39 168l3 3 6-7"/><path d="M39 208l3 3 6-7"/><path d="M39 288l3 3 6-7"/></g>
+<g font-size="13">
+<text x="64" y="173">sw-07-core-01</text><text x="215" y="173">10.7.0.3</text><text x="310" y="173">Cisco Catalyst 9300</text><text x="500" y="173">Credential 1</text>
+<line x1="20" y1="188" x2="980" y2="188" stroke="#ccc"/>
+<text x="64" y="213">rtr-07-edge</text><text x="215" y="213">10.7.0.2</text><text x="310" y="213">Cisco ISR 4331</text><text x="500" y="213">Credential 2</text>
+<line x1="20" y1="228" x2="980" y2="228" stroke="#ccc"/>
+<text x="64" y="253">prn-07-03</text><text x="215" y="253">10.7.0.88</text><text x="310" y="253">Zebra ZT410</text><text x="500" y="253">Credential 3</text><text x="620" y="253">Excluded by rule: printers</text>
+<line x1="20" y1="268" x2="980" y2="268" stroke="#ccc"/>
+<text x="64" y="293">sw-lab-01</text><text x="215" y="293">10.7.1.9</text><text x="310" y="293">Arista 7050</text><text x="500" y="293">Credential 1</text><text x="620" y="293">⚠ Also monitored by Acme Retail – Lab</text></g>
+<text x="20" y="332" font-size="12">Credentials are shown by their place in the list, never the secret.</text>
+<rect x="20" y="360" width="960" height="70" fill="#f2f2f2" stroke="#ccc"/>
+<text x="36" y="400" font-size="14">Answer ping but not SNMP (126)</text>
+<rect x="330" y="378" width="190" height="34" fill="#fff" stroke="#999"/><text x="425" y="400" font-size="13" text-anchor="middle">Monitor with ping only</text>
+</g>
+<rect x="840" y="570" width="140" height="42" fill="#1d7af3"/><text x="910" y="596" font-size="15" font-weight="bold" fill="#fff" text-anchor="middle">Continue</text>
+</svg>

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial,Helvetica,sans-serif" font-size="12" fill="#333">
+<style>.p{fill:#f2f2f2;stroke:#ccc}.w{fill:#fff;stroke:#ccc}.b{font-weight:bold}.h{font-size:14px;font-weight:bold}.m{font-family:Courier,monospace}</style>
+<rect width="1000" height="640" fill="#fff"/>
+<rect width="1000" height="36" fill="#e4e4e4"/>
+<text x="16" y="23" class="h">New Relic · Network management · Tagging rules</text>
+<text x="16" y="66" font-size="13">One set of rules for devices from every source: Network Agent, Cisco Meraki and Juniper Mist.</text>
+<rect x="16" y="82" width="968" height="196" class="p"/>
+<text x="30" y="106" class="h">From hostnames · all sources</text>
+<rect x="30" y="118" width="620" height="30" class="w"/>
+<text x="40" y="138" class="m">^(?&lt;state&gt;[A-Z]{2})-(?&lt;city&gt;[A-Z]{3})-(?&lt;site&gt;STR\d+)-(?&lt;type&gt;[A-Z]+)\d*$</text>
+<rect x="666" y="118" width="130" height="30" rx="15" class="w"/><text x="731" y="138" text-anchor="middle">SW → Switch</text>
+<rect x="30" y="164" width="938" height="26" fill="#e4e4e4"/>
+<text x="40" y="181" class="b">Hostname</text><text x="300" y="181" class="b">Tags</text>
+<g class="w"><rect x="30" y="190" width="938" height="36"/><rect x="30" y="226" width="938" height="36"/></g>
+<text x="40" y="213">TX-DAL-STR405-SW1</text><text x="300" y="213">state TX · city DAL · site STR405 · type Switch ✓</text>
+<text x="40" y="249">rtr-07-edge</text><text x="300" y="249">no match</text>
+<rect x="16" y="292" width="968" height="76" class="p"/>
+<text x="30" y="316" class="h">Custom tag on devices · Network Agent</text>
+<text x="30" y="342">owner = network-ops · devices in IP range 10.7.0.0/22</text>
+<rect x="16" y="382" width="968" height="76" class="p"/>
+<text x="30" y="406" class="h">Custom tag on metrics · all sources</text>
+<text x="30" y="432">owner = optics-team · Optic receive power, Optic transmit power</text>
+<text x="16" y="520" font-size="13">Rules apply to existing devices and to devices found later.</text>
+<rect x="864" y="500" width="120" height="34" rx="3" fill="#1d7af3"/><text x="924" y="522" fill="#fff" text-anchor="middle" class="b" font-size="13">+ Add rule</text>
+</svg>
