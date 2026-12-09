@@ -3,8 +3,8 @@ import type { CSSProperties, FormEvent, RefObject } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  addExclusionRule, exclusionRuleProblem, previewNewRule, removeExclusionRule, ruleLabel,
-  rulePreviews,
+  EXCLUSION_RULE_KINDS, addExclusionRule, exclusionRuleProblem, previewNewRule,
+  removeExclusionRule, ruleLabel, rulePreviews,
 } from '../logic/exclusions'
 import { countOf } from '../logic/targets'
 import type { ExclusionRule } from '../types'
@@ -110,7 +110,7 @@ function RuleRow({ rule, removes, done, editing, onEdit, onClose, onRemove }: {
     }
     return (
       <li ref={line} style={EDITING}>
-        <EditRule rule={rule} onClose={close} />
+        <EditRule rule={rule} kinds={EXCLUSION_RULE_KINDS} onClose={close} />
       </li>
     )
   }
@@ -135,13 +135,14 @@ function RuleRow({ rule, removes, done, editing, onEdit, onClose, onRemove }: {
 // removes, so the counts add up to all the devices removed. With no rules there is no list.
 // The "Remove" that is pressed leaves the screen with its rule, and the focus on it would drop to
 // the page. So the focus moves first: to the "Remove" of the rule below, or else of the rule above,
-// or else, as no rule is left, to the "Rule type" picker that starts the row for adding one. Each
-// of these is on the screen already and stays, so the focus can be moved before the rule goes. One
-// rule is edited at a time, by its id: the Edit of another rule closes the form that was open,
-// without saving it. A line below or above may be that form, which has no "Remove", and the focus
-// walks past it to the nearest line that has one. Only when no line has one does it go to the
-// "Rule type" picker, as it does when no rule is left.
-function RuleList({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
+// or else, as no rule is left, to the first field of the row for adding one: the "Rule type" picker,
+// or the value box when the card offers only one kind. Each of these is on the screen already and
+// stays, so the focus can be moved before the rule goes. One rule is edited at a time, by its id:
+// the Edit of another rule closes the form that was open, without saving it. A line below or above
+// may be that form, which has no "Remove", and the focus walks past it to the nearest line that has
+// one. Only when no line has one does it go to the first field of the add row, as it does when no
+// rule is left.
+function RuleList({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
   const state = useNetworkAgent()
   const previews = rulePreviews(state)
   const done = discoveryDone(state)
@@ -154,7 +155,7 @@ function RuleList({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
     const next =
       removeBeyond(row, 'nextElementSibling') ??
       removeBeyond(row, 'previousElementSibling') ??
-      kindField.current?.querySelector('select')
+      addRow.current?.querySelector<HTMLElement>('input, select')
     next?.focus()
     updateState((s) => removeExclusionRule(s, id))
   }
@@ -181,8 +182,9 @@ function RuleList({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
 // them a line that says what the rule would do. The kind and the value are held here. Adding a rule
 // empties the value and keeps the kind, ready for the next rule of the same kind. The button is off
 // while the rule has a problem, which includes a value not yet entered. The row is a form, so Enter
-// in the box does what the button does when it is on, and nothing when it is off.
-function AddRule({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
+// in the box does what the button does when it is on, and nothing when it is off. The form has the
+// ref that the list moves the focus into when the last rule is removed.
+function AddRule({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
   const state = useNetworkAgent()
   const { kind, value, setValue, pickKind } = useDraft({ kind: 'range', value: '' })
   const valueField = useRef<HTMLDivElement>(null)
@@ -204,13 +206,13 @@ function AddRule({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
 
   return (
     <div>
-      <form style={ADD_ROW} onSubmit={add}>
+      <form ref={addRow} style={ADD_ROW} onSubmit={add}>
         <RuleFields
+          kinds={EXCLUSION_RULE_KINDS}
           kind={kind}
           value={value}
           onKind={pickKind}
           onValue={setValue}
-          kindField={kindField}
           valueField={valueField}
         />
         <div style={ADD_BUTTON}>
@@ -231,17 +233,17 @@ function AddRule({ kindField }: { kindField: RefObject<HTMLDivElement> }) {
 // there, so a rule added here is the one the table of devices goes by, and the one the other screen
 // with this card lists. The card holds nothing of its own beyond that: what is open on it is held
 // below. The list holds which rule is being edited, by its id, the form that edits it holds the
-// draft, and the add row holds the kind and value it is typing. The "Rule type" picker is reached
-// by the list as well as the row, as that is where the focus goes when the last rule is removed, so
-// the card keeps the way to it.
+// draft, and the add row holds the kind and value it is typing. The add row is reached by the list
+// as well as by itself, as the focus goes to its first field when the last rule is removed, so the
+// card keeps the way to it. It offers every kind of rule.
 export function ExclusionRules() {
-  const kindField = useRef<HTMLDivElement>(null)
+  const addRow = useRef<HTMLFormElement>(null)
   return (
     <section style={PANEL}>
       <h3 style={SUBHEADING}>Exclusion rules</h3>
       <p style={NOTE}>Rules also apply to future discoveries.</p>
-      <RuleList kindField={kindField} />
-      <AddRule kindField={kindField} />
+      <RuleList addRow={addRow} />
+      <AddRule addRow={addRow} />
     </section>
   )
 }
