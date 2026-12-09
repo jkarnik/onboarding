@@ -100,7 +100,7 @@ test('a change saved after the merge: the line follows the Local copy that has t
   const rows = profileRows(copy).filter(({ id }) => id === R)
   expect(rows).toMatchObject([{ type: 'local', devices: 48, greyed: false }])
   expect(draftedProfileView(copy, R)).toMatchObject({ inUse: 'In use now · Local · 48 devices polled with it',
-    outcome: 'Merged: this profile is Standard now, and its local copy was removed.' })
+    outcome: 'Merged: this profile turned Standard, then you customized it, so it is Local again.' })
 })
 
 test('the line says the type of the row that has the devices, Standard until a copy is saved', () => {

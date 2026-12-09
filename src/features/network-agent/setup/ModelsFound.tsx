@@ -184,8 +184,8 @@ function ModelBody(props: {
 // with how many devices that is, the table, and under it the line about the models with no profile.
 // With no model to list, one line says why: the scan is still looking, or it ended and nothing in the
 // ranges answered. `openDraft` is the drafted profile whose model's row starts open, from the address
-// a drafted profile's screen leads back to; that row is scrolled into view once, as the list opens, so
-// the way back lands where it left, wherever the row falls in the list.
+// a drafted profile's screen leads back to; that row is scrolled into view once, just after the list
+// opens, so the way back lands where it left, wherever the row falls in the list.
 export function ModelsFound({ openDraft }: { openDraft: DraftModelId | null }) {
   const state = useNetworkAgent()
   const view = discoveryView(state)
@@ -198,8 +198,11 @@ export function ModelsFound({ openDraft }: { openDraft: DraftModelId | null }) {
   const line = noProfileLine(state)
   const reopened = openDraft === null ? null : standardNameOf(openDraft)
   const reopenedToggle = useRef<HTMLButtonElement>(null)
+  // On the next frame, not at once: the shell puts <main> back at the top when the path changes, in an
+  // effect that runs after this one's, and would scroll the row away again.
   useEffect(() => {
-    reopenedToggle.current?.scrollIntoView({ block: 'center' })
+    const frame = requestAnimationFrame(() => reopenedToggle.current?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
   }, [])
 
   const toggle = (name: string) => setOpen((was) => {

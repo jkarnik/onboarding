@@ -86,7 +86,9 @@ function stagesOf(progress: DraftProgress): DraftedProfileView['stages'] {
 }
 
 // What happens when the pull request merges: a draft nobody changed becomes Standard, and one the
-// customer changed stays their Local profile (see draftTurnedStandard).
+// customer changed stays their Local profile (see draftTurnedStandard). A draft that merged unchanged
+// and was customized after is Local again, as a copy of the Standard profile, which is the row that
+// has its devices (inUseLine), so the line says that and not that the copy was removed.
 function outcomeOf(s: NetworkAgentState, model: Readonly<DraftModelDef>): string {
   if (!isMerged(s.drafts[model.id])) {
     return (
@@ -94,9 +96,12 @@ function outcomeOf(s: NetworkAgentState, model: Readonly<DraftModelDef>): string
       'If you edit it, it stays Local and keeps working either way.'
     )
   }
-  return draftTurnedStandard(s, model.id)
+  if (!draftTurnedStandard(s, model.id)) {
+    return 'Merged: you had edited this profile, so it stays Local and keeps working.'
+  }
+  return s.profiles.customized[model.id] === undefined
     ? 'Merged: this profile is Standard now, and its local copy was removed.'
-    : 'Merged: you had edited this profile, so it stays Local and keeps working.'
+    : 'Merged: this profile turned Standard, then you customized it, so it is Local again.'
 }
 
 // The screen of a profile drafted for a model, or null for an id no draft model has and for a model

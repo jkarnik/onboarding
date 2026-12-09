@@ -1,5 +1,5 @@
-import { beforeEach, expect, test, vi } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { updateState } from '../data/networkAgentStore'
@@ -12,6 +12,8 @@ import type { NetworkAgentState } from '../types'
 import { ModelsFound } from './ModelsFound'
 
 beforeEach(() => localStorage.clear())
+// The spies on scrollIntoView, which a test puts on the prototype, go back to the setup's stub.
+afterEach(() => vi.restoreAllMocks())
 
 const ICX = 'RUCKUS ICX 8200-48PF'
 const THREE_MODELS =
@@ -161,27 +163,45 @@ test('openDraft starts its row expanded', () => {
   expect(screen.getAllByRole('button', { name: 'View drafted profile' })).toHaveLength(1)
 })
 
-test('the row that starts open is scrolled into view once, when the list opens', () => {
-  const scroll = vi.fn()
-  Element.prototype.scrollIntoView = scroll
+// Time for the frames the list may scroll on: jsdom runs them about every 16 ms.
+const frames = () => new Promise((resolve) => setTimeout(resolve, 80))
+
+test('the row that starts open is scrolled into view once, on the frame after the list opens', async () => {
+  const user = userEvent.setup()
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
   renderList(finished(), 'northlink-lte-200')
 
-  expect(scroll).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1))
   expect(scroll.mock.contexts[0]).toBe(modelButton('Northlink LTE-200'))
   expect(scroll).toHaveBeenCalledWith({ block: 'center' })
 
-  // The rows move as the scan goes on, and the list is not scrolled again.
-  act(() => updateState((s) => s))
+  // The list renders again (a row opens), and is not scrolled again.
+  await user.click(modelButton(ICX))
+  await frames()
+  expect(modelButton(ICX)).toHaveAttribute('aria-expanded', 'true')
   expect(scroll).toHaveBeenCalledTimes(1)
+})
+
+test('a list that closes before the frame cancels it and does not scroll', async () => {
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame')
+  const { unmount } = renderList(finished(), 'northlink-lte-200')
+  expect(cancel).not.toHaveBeenCalled()
+
+  unmount()
+  await frames()
+
+  expect(cancel).toHaveBeenCalledTimes(1)
+  expect(scroll).not.toHaveBeenCalled()
 })
 
 test('nothing is scrolled into view when no row starts open', async () => {
   const user = userEvent.setup()
-  const scroll = vi.fn()
-  Element.prototype.scrollIntoView = scroll
+  const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
   renderList(finished())
 
   await user.click(modelButton(ICX))
+  await frames()
 
   expect(scroll).not.toHaveBeenCalled()
 })
