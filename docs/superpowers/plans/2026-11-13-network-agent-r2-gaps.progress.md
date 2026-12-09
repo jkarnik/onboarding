@@ -84,14 +84,15 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 ### Lanes (2026-12-09, evening) — each lane's ledger holds its task lines, rulings and carries
 | Lane | Worktree (branch) | Ledger | State |
 |---|---|---|---|
-| 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**: phase review ready to merge (0 Critical/Important); its minors (with two of 08a T7's) in side task `n12-minors`, merging into nm after review |
-| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | T13, T7, T9 done; T8 running in nm, T11 running in `n08a-t11`; then T10, T12, phase end |
+| 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
+| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | T13, T7, T8, T9, T11 done; T10 in review (e80d8dc); then T12, phase end |
 | 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T4 done; T5+ wait for revision 2's merges |
 | 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
 | 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done (notes at 0f545b1); T7–T8 wait for 08a, 08b T2 and 08c in main; then 09 T12, phase end |
-| 01 groundwork (three lanes) | gaps `a01-A`, `a01-B`, `a01-C` | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | A done (T1, T2, T3, T7) · B: T4, T8, T8b done, T8c running, then T9 · C: T5, T6 done, T10 running |
+| 01 groundwork (three lanes) | gaps `a01-A`, `a01-B`, `a01-C` | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | A done (T1, T2, T3, T7) · C done (T5, T6, T10), merged into B (2b599b3) · B: T4, T8, T8b, T8c done, T9 in re-review (fix 23d98b2); then the lanes merge |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
-| 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | T1 running; T2 and T5 next in side worktrees; then T3, T4, T6 |
+| 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | T1, T5 done; T2 done in `a02-t2`, merges after T3; T3 in review (c46f9a2); then T4, T6 |
+| 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | T1 done; T5 in review (b60a70f); T2 fixing in `a05-t2`; T3, T3b, T4 wait for 08a in main and lane B's volumeLeft; T6 after T5 |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
 
