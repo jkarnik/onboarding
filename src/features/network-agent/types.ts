@@ -21,13 +21,23 @@ export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' |
 
 export type PreflightStatus = 'pending' | 'running' | 'pass' | 'warn'
 
+// The data regions step 1 offers (DATA_REGIONS, data/sampleData.ts).
+export type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'
+
+// Where the machines pull the agent's images from: New Relic's registry, or one of the company's
+// own, which `address` names as typed ('' until something is typed).
+export interface ImageRegistry {
+  source: 'new-relic' | 'company'
+  address: string
+}
+
 // Step 1, "Install the agent". The agent is waited for from the press of Copy, and `waitTicks` counts
 // that wait: `copied` is whether Copy has been pressed, and it is kept, so coming back to the step or
 // reloading the page finds the wait where it was. The account and the data region are what the
 // customer chose on the step, each one of the lists in sampleData.ts. `region` is null until one is
-// picked, and is locked once a machine has connected (regionLocked, logic/install.ts).
-export type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'
-
+// picked, and is locked once a machine has connected (regionLocked, logic/install.ts). `proxy` is the
+// address the machines reach New Relic through, as typed, '' for none (trimmed where it is used), and
+// `registry` is where they pull the agent's images from.
 export interface InstallState {
   waitTicks: number
   preflight: Record<PreflightCheckId, PreflightStatus>
@@ -35,6 +45,8 @@ export interface InstallState {
   copied: boolean
   account: string
   region: DataRegion | null
+  proxy: string
+  registry: ImageRegistry
 }
 
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was

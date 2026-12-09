@@ -35,6 +35,9 @@ export function initialState(): NetworkAgentState {
       copied: false,
       account: ACCOUNTS[0],
       region: null,
+      // No proxy, and the images come from New Relic's registry.
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: {
       targetsText: '',

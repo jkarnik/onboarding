@@ -11,7 +11,7 @@ import {
 } from './discovery'
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
-import { connectAgentNow } from './install'
+import { connectAgentNow, setInstallRegion } from './install'
 import { placement } from './machines'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
@@ -220,7 +220,7 @@ test('a credential that is not finished is not a change', () => {
 
 // The sample in setup with the agent installed and its first discovery done over these ranges.
 function discoveredOver(targetsText = SAMPLE_TARGETS_TEXT): NetworkAgentState {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
   return skipDiscovery(startDiscovery(setTargetsText(ready, targetsText)))
 }
 

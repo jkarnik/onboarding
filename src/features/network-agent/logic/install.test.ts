@@ -205,6 +205,8 @@ test('the region is locked once a machine has connected, even if it fails later'
   expect(regionLocked(s)).toBe(false)
   const joined = { ...s, machines: [{ ...FIRST_MACHINE, status: 'offline' as const }] }
   expect(regionLocked(joined)).toBe(true)
+  // Choosing another region once locked changes nothing, and hands back the same state.
+  expect(setInstallRegion(joined, 'US')).toBe(joined)
   expect(setInstallRegion(joined, 'US').install.region).toBe('EU')
 })
 

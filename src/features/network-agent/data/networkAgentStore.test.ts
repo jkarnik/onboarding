@@ -6,7 +6,8 @@ import {
 } from './networkAgentStore'
 import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
-  DATA_REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+  DATA_REGIONS, PROXY_EXAMPLE, REGISTRY_EXAMPLE, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
+  installCommand,
 } from './sampleData'
 import { CONTAINER_START_TICKS } from '../logic/containers'
 import {
@@ -20,7 +21,7 @@ import {
 } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { STARTING_TICKS, startMonitoring } from '../logic/golive'
-import { connectAgentNow } from '../logic/install'
+import { connectAgentNow, setInstallRegion } from '../logic/install'
 import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
@@ -68,6 +69,8 @@ test('initialState is empty, simple, on the install step, with every check pendi
       copied: false,
       account: 'Acme Retail – Production',
       region: null,
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: {
       targetsText: '',
@@ -221,6 +224,8 @@ test('repairs a bad field without touching the good ones around it', () => {
       copied: false,
       account: ACCOUNTS[0], // not in this save, so the default
       region: 'EU', // the one good field among the bad
+      proxy: '', // not in this save, so none
+      registry: { source: 'new-relic', address: '' }, // nor this, so New Relic's
     },
     monitor: initialState().monitor, // not in this save, so the defaults
     discovery: initialState().discovery,
@@ -424,6 +429,8 @@ test('keeps valid saved state as it is', () => {
       copied: true,
       account: ACCOUNTS[0],
       region: DATA_REGIONS[0],
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
@@ -457,6 +464,9 @@ test('keeps valid saved state as it is', () => {
       copied: false,
       account: ACCOUNTS[1],
       region: DATA_REGIONS[2],
+      // A proxy and the company's own registry, so the next load has something to keep.
+      proxy: PROXY_EXAMPLE,
+      registry: { source: 'company', address: REGISTRY_EXAMPLE },
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,
@@ -1467,9 +1477,12 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so all 10,214 devices are found.
+// the end, so all 10,214 devices are found. The region is picked first, as a machine cannot join
+// before it is, and a save with machines and none loads as US.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(fillSampleMonitor(
+    connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')),
+  )))
 
 // All of the review at the size of the sample. The reducers each take every id at once, so the state
 // is built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
@@ -3439,7 +3452,10 @@ test('keeps the fleet through a reload', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
   }
-  updateState((s) => ({ ...s, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet }))
+  // A region is picked before any machine joins, and a save with machines and none loads as US.
+  updateState((s) => ({
+    ...s, install: { ...s.install, region: 'US' }, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet,
+  }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.

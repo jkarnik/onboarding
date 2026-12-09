@@ -169,6 +169,7 @@ export function normalizeNetworkAgent(
   saved: Record<string, unknown>,
   initial: NetworkAgentState,
 ): NetworkAgentState {
+  const machines = normalizeMachines(saved.machines, initial.machines)
   const repaired: NetworkAgentState = {
     id: setupIdOr(saved.id, initial.id),
     name: setupNameOr(saved.name, initial.name),
@@ -178,8 +179,8 @@ export function normalizeNetworkAgent(
     // loading it as simple would hide what the customer set up.
     mode: isOneOf(SETUP_MODES, saved.mode) ? saved.mode : 'advanced',
     currentStep: setupStepOr(saved.currentStep, initial.currentStep),
-    machines: normalizeMachines(saved.machines, initial.machines),
-    install: normalizeInstall(saved.install, initial.install),
+    machines,
+    install: normalizeInstall(saved.install, initial.install, machines),
     monitor: normalizeMonitor(saved.monitor, initial.monitor),
     discovery: normalizeDiscovery(saved.discovery, initial.discovery),
     review: normalizeReview(saved.review, initial.review),
