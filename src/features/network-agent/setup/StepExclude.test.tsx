@@ -3,14 +3,15 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
+import { getAccount, getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeDevices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
-import { labLive } from '../logic/testStates'
+import { alsoMonitoredBy } from '../logic/sharedDevices'
+import { labLive, liveOver } from '../logic/testStates'
 import { StepExclude } from './StepExclude'
 
 beforeEach(() => localStorage.clear())
@@ -20,6 +21,14 @@ const LEAD =
 const COUNT_LINE = 'Discovery found 10,214 devices · 9,870 to monitor · 344 excluded'
 const NOT_FOUND = "Discovery hasn't found any devices yet."
 const APPLIES = 'Applies as devices are found'
+// What the line under the count line says of Production alone (its 2 routers polled from outside),
+// of Production with the Lab (the Lab's 4 core switches too), and of the Lab (those 4).
+const PRODUCTION_SHARED =
+  '2 devices are also monitored by another agent · their data is sent once by each'
+const WITH_LAB_SHARED =
+  '6 devices are also monitored by another agent · their data is sent once by each'
+const LAB_SHARED =
+  '4 devices are also monitored by another agent · their data is sent once by each'
 const ROUTER_1 = 'NY-NYC-HQ01-RTR1'
 const ROUTER_2 = 'NY-NYC-HQ01-RTR2'
 // The first of the 38 devices that the sample's rule "hostname contains printer" excludes.
@@ -308,17 +317,21 @@ const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
 // The note is on the heading over the table, not on the table: a card shown under its element would
-// otherwise land in a cell or between rows.
+// otherwise land in a cell or between rows. Production alone shares its 2 devices polled from
+// outside, so the line under the count line has its note first, and this one is the second.
 test("pins the step's note on the table", () => {
   discovered()
   renderNoted()
 
-  expect(cardNames()).toEqual(['Note 1: Exclude devices'])
+  expect(cardNames()).toEqual([
+    'Note 1: Monitored by more than one agent',
+    'Note 2: Exclude devices',
+  ])
   const heading = screen.getByRole('heading', { level: 3, name: 'Devices found' })
   const table = screen.getByRole('table', { name: 'Devices found' })
-  expect(boxOfPin(1)).toContainElement(heading)
-  expect(boxOfPin(1)).not.toContainElement(table)
-  expect(follows(boxOfPin(1), table)).toBe(true)
+  expect(boxOfPin(2)).toContainElement(heading)
+  expect(boxOfPin(2)).not.toContainElement(table)
+  expect(follows(boxOfPin(2), table)).toBe(true)
   expect(within(table).queryByRole('img')).not.toBeInTheDocument()
 })
 
@@ -345,6 +358,7 @@ test('notes off takes the pin and the card away and leaves the table as it was',
   expect(pin(1)).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { level: 3, name: 'Devices found' })).toBe(heading)
   expect(screen.getByRole('table', { name: 'Devices found' })).toBe(table)
+  expect(screen.getByText(PRODUCTION_SHARED)).toBeInTheDocument()
 })
 
 // Several setups. A device that another setup monitors too is monitored here, so the count line
@@ -387,4 +401,154 @@ test('the count line counts a shared device as monitored', () => {
   expect(screen.getByRole('option', { name: 'Monitored (68)' })).toBeInTheDocument()
   expect(screen.getByRole('option', { name: 'Monitored by more than one agent (3)' }))
     .toBeInTheDocument()
+})
+
+// The line under the count line: how many devices another agent monitors too, and that each agent
+// sends their data. Production alone shares the 2 routers an agent outside the setups polls; the
+// Lab shares its 4 core switches with Production, which makes Production's 6.
+const sharedLine = () => screen.queryByText(/also monitored by another agent/)
+
+test('the line under the count line says how many another agent monitors too', () => {
+  discovered()
+  renderStep()
+
+  // Directly under the count line (in the box its note makes) and over the rules, in amber, as a
+  // polite live region read whole like the count line, so a new number is read out.
+  const countLine = screen.getByText(COUNT_LINE)
+  const line = screen.getByText(PRODUCTION_SHARED)
+  expect(countLine.nextElementSibling).toContainElement(line)
+  expect(follows(line, rulesCard())).toBe(true)
+  expect(line).toHaveStyle({ color: 'var(--amber)', margin: '0 0 12px' })
+  expect(line).toHaveAttribute('aria-live', 'polite')
+  expect(line).toHaveAttribute('aria-atomic', 'true')
+
+  // The Lab joins and monitors the same 4 switches: the same line says 6, and the count line
+  // does not move.
+  act(() => addLab())
+  expect(line).toHaveTextContent(WITH_LAB_SHARED)
+  expect(screen.getByText(COUNT_LINE)).toBeInTheDocument()
+})
+
+// The line is of the setup that is picked: the Lab's differs from Production's on screen, so a
+// step that handed the table and the line the wrong setup's devices would show it.
+test("the line is the picked setup's own", () => {
+  discovered()
+  addLab()
+  renderStep()
+  expect(screen.getByText(WITH_LAB_SHARED)).toBeInTheDocument()
+
+  act(() => updateAccount((a) => pickSetup(a, 'setup-2')))
+  expect(screen.getByText(LAB_SHARED)).toBeInTheDocument()
+  expect(screen.queryByText(WITH_LAB_SHARED)).not.toBeInTheDocument()
+  expect(screen.queryByText(PRODUCTION_SHARED)).not.toBeInTheDocument()
+})
+
+// With only two setups, a map taken from the wrong one would count the same devices in this
+// setup's table: what two setups share, each sees. A third setup that monitors the Lab's devices
+// too tells them apart: the Lab shares its 68 devices with the Annex, and 4 of them with Production.
+test("the line is the picked setup's own when there are three setups", () => {
+  discovered()
+  addLab()
+  updateAccount((a) => ({
+    ...a,
+    setups: [...a.setups, { ...labLive(), id: 'setup-3', name: 'Acme Retail – Annex' }],
+    nextSetupSeq: 4,
+  }))
+  renderStep()
+  expect(screen.getByText(WITH_LAB_SHARED)).toBeInTheDocument()
+
+  act(() => updateAccount((a) => pickSetup(a, 'setup-2')))
+  expect(screen.getByText(
+    '68 devices are also monitored by another agent · their data is sent once by each',
+  )).toBeInTheDocument()
+})
+
+test("the line follows another setup's exclusions", () => {
+  discovered()
+  addLab()
+  renderStep()
+  expect(screen.getByText(WITH_LAB_SHARED)).toBeInTheDocument()
+
+  // The Lab excludes SW1, so only the 2 devices polled from outside and 3 switches are shared.
+  act(() => updateSetup('setup-2', (s) => excludeDevices(s, ['dev-9'])))
+  expect(screen.getByText(
+    '5 devices are also monitored by another agent · their data is sent once by each',
+  )).toBeInTheDocument()
+})
+
+// One address in step 2, the first of the 2 routers an agent outside the setups polls.
+test('says "1 device" when one is shared', () => {
+  sampled()
+  updateState((s) => setTargetsText(s, '10.10.16.1'))
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  renderStep()
+
+  expect(screen.getByText('Discovery found 1 device · 1 to monitor · 0 excluded')).toBeInTheDocument()
+  expect(screen.getByText('1 device is also monitored by another agent · its data is sent once by each'))
+    .toBeInTheDocument()
+})
+
+test('no line when the setup shares nothing, or before discovery is done', () => {
+  // Live over a range no other agent monitors a device in.
+  updateState(() => liveOver('10.64.0.0/16'))
+  renderStep()
+  expect(screen.getByText(/^Discovery found /)).toBeInTheDocument()
+  expect(sharedLine()).not.toBeInTheDocument()
+})
+
+test('no line while discovery is still under way, though the setup shares devices', () => {
+  sampled()
+  addLab()
+  updateState(startDiscovery)
+  act(() => { for (let i = 0; i < 30; i++) updateState(advanceDiscovery) })
+  expect(getState().discovery.status).toBe('running')
+  // The devices found so far already include some that the Lab monitors too, so it is the step
+  // that holds the line back, not an empty map.
+  expect(alsoMonitoredBy(getAccount(), 'setup-1').size).toBeGreaterThan(0)
+
+  renderStep()
+  expect(screen.getByText(NOT_FOUND)).toBeInTheDocument()
+  expect(sharedLine()).not.toBeInTheDocument()
+})
+
+// The line is a line of text of its own, so its note is pinned on the line and its box holds
+// nothing else: the count line before it and the rules after it are outside. Its note comes before
+// Devices found's, as the line stands above the table.
+test("the line carries its note before Devices found's", () => {
+  discovered()
+  renderNoted()
+
+  expect(cardNames()).toEqual([
+    'Note 1: Monitored by more than one agent',
+    'Note 2: Exclude devices',
+  ])
+  const line = screen.getByText(PRODUCTION_SHARED)
+  expect(boxOfPin(1)).toContainElement(line)
+  expect(boxOfPin(1)).not.toContainElement(screen.getByText(COUNT_LINE))
+  expect(boxOfPin(1)).not.toContainElement(rulesCard())
+  expect(follows(screen.getByText(COUNT_LINE), boxOfPin(1))).toBe(true)
+  expect(follows(boxOfPin(1), rulesCard())).toBe(true)
+  expect(follows(boxOfPin(1), boxOfPin(2))).toBe(true)
+})
+
+test("a setup that shares nothing has no line and only the table's note", () => {
+  updateState(() => liveOver('10.64.0.0/16'))
+  renderNoted()
+
+  expect(sharedLine()).not.toBeInTheDocument()
+  expect(cardNames()).toEqual(['Note 1: Exclude devices'])
+})
+
+// Notes off takes the pin and the card and leaves the line, with the same words, where it was.
+test('notes off leaves the line and takes its pin away', () => {
+  discovered()
+  renderNoted()
+  const line = screen.getByText(PRODUCTION_SHARED)
+
+  act(() => setNotesOn(false))
+
+  expect(cardNames()).toEqual([])
+  expect(pin(1)).not.toBeInTheDocument()
+  expect(screen.getByText(PRODUCTION_SHARED)).toBe(line)
 })
