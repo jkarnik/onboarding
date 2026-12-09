@@ -6,7 +6,7 @@ import {
 } from './networkAgentStore'
 import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
-  REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+  DATA_REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
 import { CONTAINER_START_TICKS } from '../logic/containers'
 import {
@@ -50,7 +50,7 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, simple, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
+test('initialState is empty, simple, on the install step, with every check pending, the command not copied, the first account chosen and no region, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
@@ -67,7 +67,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       clockRechecked: false,
       copied: false,
       account: 'Acme Retail – Production',
-      region: 'US',
+      region: null,
     },
     monitor: {
       targetsText: '',
@@ -288,14 +288,14 @@ test.each<[string, string]>([
 
 // Whether Copy was pressed is a yes or no, and the account and the region are kept when they are ones
 // step 1 offers. Anything else, and a save from before step 1 kept them, loads as the default: not copied,
-// and the first account and region. Each is repaired alone, so a good one beside a bad one is kept.
+// the first account and no region picked. Each is repaired alone, so a good one beside a bad one is kept.
 test('repairs copied, account and region', () => {
   const chosen = '{"copied":true,"account":"Acme Retail – Staging","region":"EU"}'
   expect(loadSaved(`{"install":${chosen}}`).install).toMatchObject({
-    copied: true, account: ACCOUNTS[1], region: REGIONS[1],
+    copied: true, account: ACCOUNTS[1], region: DATA_REGIONS[2],
   })
   expect(loadSaved('{"install":{"waitTicks":5}}').install).toMatchObject({
-    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: REGIONS[0],
+    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: null,
   })
 
   for (const bad of ['"true"', '1', 'null', '[]', '{}']) {
@@ -306,11 +306,11 @@ test('repairs copied, account and region', () => {
     expect(loadSaved(`{"install":{"account":${bad}}}`).install.account).toBe(ACCOUNTS[0])
   }
   for (const bad of ['"eu"', '"APAC"', '""', '1', 'null', '["EU"]']) {
-    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBe(REGIONS[0])
+    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBeNull()
   }
 
   const mixed = loadSaved('{"install":{"copied":"yes","account":"Acme Retail – Staging","region":"APAC"}}')
-  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: REGIONS[0] })
+  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: null })
 })
 
 const SECOND_MACHINE = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' as const }
@@ -423,7 +423,7 @@ test('keeps valid saved state as it is', () => {
       clockRechecked: false,
       copied: true,
       account: ACCOUNTS[0],
-      region: REGIONS[0],
+      region: DATA_REGIONS[0],
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
@@ -456,7 +456,7 @@ test('keeps valid saved state as it is', () => {
       // are chosen.
       copied: false,
       account: ACCOUNTS[1],
-      region: REGIONS[1],
+      region: DATA_REGIONS[2],
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,

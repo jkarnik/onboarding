@@ -1,6 +1,6 @@
 import { defaultSetupName, setupId } from '../logic/setupNames'
 import type { DraftProgress, NetworkAgentAccount, NetworkAgentState } from '../types'
-import { ACCOUNTS, REGIONS } from './sampleData'
+import { ACCOUNTS } from './sampleData'
 
 // A model whose pipeline has not started. A fresh object each time, so no state shares one.
 const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
@@ -30,11 +30,11 @@ export function initialState(): NetworkAgentState {
         clock: 'pending',
       },
       clockRechecked: false,
-      // The command has not been copied, so the agent is not being waited for yet, and step 1 offers
-      // the first account and region until the customer chooses another.
+      // The command has not been copied, so the agent is not being waited for yet. Step 1 offers the
+      // first account, and no region: the customer picks one.
       copied: false,
       account: ACCOUNTS[0],
-      region: REGIONS[0],
+      region: null,
     },
     monitor: {
       targetsText: '',

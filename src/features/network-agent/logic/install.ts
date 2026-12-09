@@ -1,5 +1,7 @@
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { Machine, NetworkAgentState, PreflightCheckId, PreflightStatus } from '../types'
+import type {
+  DataRegion, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
+} from '../types'
 import { joinReplacement } from './recovery'
 
 // How many ticks the demo waits for the agent before its first machine shows up, counted from the press
@@ -46,8 +48,14 @@ export function setInstallAccount(s: NetworkAgentState, account: string): Networ
   return { ...s, install: { ...s.install, account } }
 }
 
-export function setInstallRegion(s: NetworkAgentState, region: string): NetworkAgentState {
-  if (region === s.install.region) return s
+// Once a machine has connected, whether or not it has failed since, the machines are registered in the
+// region, so it can no longer be changed.
+export function regionLocked(s: NetworkAgentState): boolean {
+  return s.machines.length > 0
+}
+
+export function setInstallRegion(s: NetworkAgentState, region: DataRegion): NetworkAgentState {
+  if (regionLocked(s) || region === s.install.region) return s
   return { ...s, install: { ...s.install, region } }
 }
 

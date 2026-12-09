@@ -1,7 +1,7 @@
 import { PREFLIGHT_CHECKS } from '../logic/install'
 import type { InstallState, Machine, PreflightStatus } from '../types'
 import { isFiniteNumber, isOneOf, isRecord } from './normalizeHelpers'
-import { ACCOUNTS, REGIONS } from './sampleData'
+import { ACCOUNTS, DATA_REGIONS } from './sampleData'
 
 // The install part of the saved state: the machines that have connected, and the install step's own
 // progress. The rules every normalizer follows are in normalize.ts.
@@ -55,7 +55,8 @@ function normalizePreflight(
 }
 
 // The account and the region are kept when they are one the step offers, matched exactly. A save from
-// before the step kept them has neither, and loads with the first of each.
+// before the step kept them has neither, and loads with the first account and no region picked. A
+// region that isn't one of the four loads as none picked, not as a guess.
 export function normalizeInstall(saved: unknown, initial: InstallState): InstallState {
   if (!isRecord(saved)) return initial
   const { waitTicks, clockRechecked, copied, account, region } = saved
@@ -65,6 +66,6 @@ export function normalizeInstall(saved: unknown, initial: InstallState): Install
     clockRechecked: typeof clockRechecked === 'boolean' ? clockRechecked : initial.clockRechecked,
     copied: typeof copied === 'boolean' ? copied : initial.copied,
     account: isOneOf(ACCOUNTS, account) ? account : initial.account,
-    region: isOneOf(REGIONS, region) ? region : initial.region,
+    region: isOneOf(DATA_REGIONS, region) ? region : null,
   }
 }
