@@ -74,11 +74,11 @@ test("the provision table reads as the spec's", () => {
     { role: 'snmp', label: 'SNMP polling', load: '9,870 devices', takes: '~875', machines: '12' },
     {
       role: 'flow', label: 'Flow', load: '12,000 records a second', takes: '~1,700',
-      machines: '8 (one holds the address)',
+      machines: '8',
     },
     {
       role: 'syslog', label: 'Syslog', load: '3,000 messages a second', takes: '~1,700',
-      machines: '2 (one holds the address)',
+      machines: '2',
     },
     {
       role: 'failover', label: 'Failover', load: 'stands in for any machine',
@@ -148,17 +148,17 @@ test('a No leaves its kind out whatever its volume box holds', () => {
 })
 
 test.each(['', '0', '12.5', '1e4', 'plenty'])(
-  'flow on with the volume %j needs one machine, which holds the address',
+  'flow on with the volume %j needs one machine',
   (text) => {
     // The answer is Yes but there is no number to size by: the box is empty, or the save is from
-    // before volumes were asked for. The address still needs a machine. Step 2 does not save such a
-    // Yes, so it is put in force as that older save left it.
+    // before volumes were asked for. A machine is still needed to receive. Step 2 does not save
+    // such a Yes, so it is put in force as that older save left it.
     const unread = savedAs(discovered(), { flowRate: text })
     expect(roleLoads(unread).flow).toBeNull()
     expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 1, syslog: 2, failover: 1 })
     expect(provisionRows(unread)[1]).toEqual({
       role: 'flow', label: 'Flow', load: 'volume not entered', takes: '~1,700',
-      machines: '1 (holds the address)',
+      machines: '1',
     })
   },
 )
@@ -168,7 +168,7 @@ test('syslog on with no volume entered needs one machine too', () => {
   expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 8, syslog: 1, failover: 1 })
   expect(provisionRows(unread)[2]).toEqual({
     role: 'syslog', label: 'Syslog', load: 'volume not entered', takes: '~1,700',
-    machines: '1 (holds the address)',
+    machines: '1',
   })
 })
 
@@ -179,7 +179,7 @@ test('raised flow needs nine flow machines', () => {
   expect(roleNeeds(up)).toEqual({ snmp: 12, flow: 9, syslog: 2, failover: 1 })
   expect(totalNeeded(up)).toBe(24)
   expect(provisionRows(up)[1]).toMatchObject({
-    load: '15,000 records a second', machines: '9 (one holds the address)',
+    load: '15,000 records a second', machines: '9',
   })
 })
 
@@ -209,10 +209,10 @@ test.each<[flow: string, syslog: string, flowMachines: number, syslogMachines: n
   expect(needs.syslog).toBe(nSyslog)
 })
 
-test('a role of one machine holds the address itself', () => {
+test('flow and syslog rows give the count alone', () => {
   const small = expecting('1,000', '500')
   expect(provisionRows(small).map(({ machines }) => machines)).toEqual([
-    '12', '1 (holds the address)', '1 (holds the address)', '1',
+    '12', '1', '1', '1',
   ])
 })
 
