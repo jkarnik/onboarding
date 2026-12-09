@@ -7,10 +7,10 @@ import { listenerRows, machineRows } from './fleet'
 import { capacityAlerts } from './fleetAlerts'
 import { placement } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog } from './monitor'
-import { planHeader } from './planText'
 import { startSetup } from './setup'
+import { provisionHeader } from './sizing'
 import { agentIntegration, listenersDown } from './summary'
-import { running, settle } from './testStates'
+import { running } from './testStates'
 
 // Outside step 2, everything reads the listener answers in force: step 2's own until the first discovery
 // is done, and the saved ones (the snapshot's) from then on, before go live too, because a toggle of
@@ -60,38 +60,11 @@ test('a live demo with no snapshot falls back to step 2', () => {
   expect(listenersInForce(setSyslog(noSnapshot, false))).toMatchObject({ flow: true, syslog: false })
 })
 
-// The load the plan gives the first machine, which runs the listeners.
-const firstLoad = (s: NetworkAgentState): number => placement(s).machines[0].loadPercent
-
-test.each(EDITS)('while live, %s, unsaved, leaves the placement and the collectors as they were', (_name, edit) => {
+test.each(EDITS)('while live, %s, unsaved, leaves the placement as it was', (_name, edit) => {
   const before = running()
   const edited = edit(before)
   expect(edited.monitor).not.toEqual(before.monitor)
   expect(placement(edited)).toEqual(placement(before))
-  expect(settle(edited).golive.collectors).toEqual(before.golive.collectors)
-})
-
-test.each(EDITS)('once %s is saved, the placement follows it', (_name, edit) => {
-  const before = running()
-  const saved = applyLiveMonitor(edit(before))
-  expect(saved).not.toBe(before)
-  expect(firstLoad(saved)).not.toBe(firstLoad(before))
-})
-
-// The second of three machines stops responding. Its collectors find room for one of them only, so
-// the rest wait. With a listener off the first machine has room for one more, and that one starts.
-test('a collector that waits is started by the save of a listener edit, and not by the edit', () => {
-  const down = settle(failMachine(running(3), 'nyc-netagent-02'))
-  const started = (s: NetworkAgentState): number => Object.keys(s.golive.collectors).length
-  expect(started(down)).toBe(8)
-
-  const edited = setFlow(down, false)
-  expect(started(settle(edited))).toBe(8)
-  expect(settle(edited).golive.collectors).toEqual(down.golive.collectors)
-  // Turned back on, the edit is gone and nothing has started or stopped.
-  expect(settle(setFlow(edited, true)).golive.collectors).toEqual(down.golive.collectors)
-
-  expect(started(settle(applyLiveMonitor(edited)))).toBe(9)
 })
 
 test.each(EDITS)('while live, %s, unsaved, leaves the row, the listener rows and the plan as they were', (_name, edit) => {
@@ -100,7 +73,7 @@ test.each(EDITS)('while live, %s, unsaved, leaves the row, the listener rows and
   expect(agentIntegration(edited)).toEqual(agentIntegration(before))
   expect(listenerRows(edited)).toEqual(listenerRows(before))
   expect(machineRows(edited)).toEqual(machineRows(before))
-  expect(planHeader(edited)).toBe(planHeader(before))
+  expect(provisionHeader(edited)).toBe(provisionHeader(before))
 })
 
 test('once saved, the row, the listener rows, the machine rows and the plan follow the answers', () => {
@@ -108,14 +81,12 @@ test('once saved, the row, the listener rows, the machine rows and the plan foll
   const saved = applyLiveMonitor(setFlow(before, false))
   expect(agentIntegration(saved)?.summary).toBe('9,870 devices · 3 machines · syslog')
   expect(listenerRows(saved).map(({ kind }) => kind)).toEqual(['syslog'])
-  expect(planHeader(saved)).toBe(
-    '9,870 devices · 12 SNMP collectors + syslog · needs ~12 vCPU on 3 machines',
-  )
-  // Flow took CPU, memory and network of the first machine. The other two are as they were.
+  expect(provisionHeader(saved)).toBe('Provision 15 machines · 1 vCPU / 1 GB each')
+  // Flow took CPU, memory and network of the first machine, so with it off the first machine has room
+  // for a fourth collector, which the sharing gives it.
   const [now, was] = [machineRows(saved), machineRows(before)]
-  expect(now[0]).toMatchObject({ cpu: 55, memory: 62, networkIn: '1.9 MB/s', collectors: 3 })
   expect(was[0]).toMatchObject({ cpu: 70, memory: 73, networkIn: '2.3 MB/s', collectors: 3 })
-  expect(now.slice(1)).toEqual(was.slice(1))
+  expect(now[0]).toMatchObject({ cpu: 70, memory: 79, networkIn: '2.6 MB/s', collectors: 4 })
 })
 
 // The first machine runs the listeners. With it down and its collectors covered by the others, the
@@ -162,10 +133,12 @@ test('before go live, everything outside step 2 follows step 2 once its edit is 
   expect(ready.status).toBe('setup')
   const typed = setSyslog(ready, false)
   const applied = applyLiveMonitor(typed)
-  expect(planHeader(ready)).toContain('SNMP collectors + flow + syslog ·')
-  expect(planHeader(typed)).toBe(planHeader(ready))
-  expect(planHeader(applied)).toContain('SNMP collectors + flow ·')
-  expect(planHeader(applyLiveMonitor(setFlow(typed, false)))).toMatch(/SNMP collectors · needs/)
+  expect(provisionHeader(ready)).toBe('Provision 23 machines · 1 vCPU / 1 GB each')
+  expect(provisionHeader(typed)).toBe(provisionHeader(ready))
+  expect(provisionHeader(applied)).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
+  expect(provisionHeader(applyLiveMonitor(setFlow(typed, false)))).toBe(
+    'Provision 13 machines · 1 vCPU / 1 GB each',
+  )
   // Syslog off gives the first machine room for a fourth collector, once it is applied.
   const firstHolds = (s: NetworkAgentState): number => placement(s).machines[0].collectorIds.length
   expect([firstHolds(ready), firstHolds(typed), firstHolds(applied)]).toEqual([3, 3, 4])

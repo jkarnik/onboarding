@@ -314,14 +314,13 @@ test('restored: the new machine joins under the same name, Online and with its c
 
   tick(REPLACE_WAIT_TICKS)
 
-  // The collectors that waited for it: 4 of the 12, and not the 5 it had before the failure. The
-  // fifth, Collector 4, found room on the third machine while this one was down and stays there, which
-  // leaves the third machine one above its four and this one one below its five. The new machine joins
-  // on the new version, so it is up to date and has no Upgrade button. The other two can still be
-  // upgraded.
+  // The collectors it had before the failure: 5 of the 12. Collector 4, which found room on the third
+  // machine while this one was down, goes home with the rest, as round 1's placement no longer keeps a
+  // collector where it ran. The new machine joins on the new version, so it is up to date and has no
+  // Upgrade button. The other two can still be upgraded.
   expect(columnOf(1)).toEqual(['Online', 'Online', 'Online'])
-  expect(cellsOf(rowOf(TWO))[7]).toBe('4')
-  expect(cellsOf(rowOf(THREE))[7]).toBe('5')
+  expect(cellsOf(rowOf(TWO))[7]).toBe('5')
+  expect(cellsOf(rowOf(THREE))[7]).toBe('4')
   expect(columnOf(2)).toEqual(['2.4.0', '2.4.1', '2.4.0'])
   expect(cellsOf(rowOf(TWO))[8]).toBe('Up to date')
   expect(within(rowOf(TWO)).queryByRole('button')).not.toBeInTheDocument()

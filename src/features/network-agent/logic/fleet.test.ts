@@ -182,11 +182,12 @@ test('an upgrading machine runs nothing, and its collectors move to the others o
   expect(rows.map(({ machine }) => machine)).toEqual([
     ONE, ONE, ONE, THREE, null, null, null, null, THREE, THREE, THREE, THREE,
   ])
-  // Collector 4 starts again on its new machine, and Collectors 5 to 8 have none: no numbers.
+  // Collector 4 runs on its new machine, whose container is up, and polls. Collectors 5 to 8 have no
+  // machine: no numbers.
   expect(rows.slice(3, 8).map(({ status }) => status)).toEqual([
-    'starting', 'waiting', 'waiting', 'waiting', 'waiting',
+    'running', 'waiting', 'waiting', 'waiting', 'waiting',
   ])
-  expect(rows.slice(3, 8).map(({ lastPoll }) => lastPoll)).toEqual(Array(5).fill(null))
+  expect(rows.slice(3, 8).map(({ lastPoll }) => lastPoll)).toEqual(['33 s ago', null, null, null, null])
   expect(rows[0]).toMatchObject({ status: 'running', lastPoll: '12 s ago' })
 })
 
@@ -215,14 +216,13 @@ test('when the upgrade is over the machine runs its collectors again, on the new
   expect(machineRows(s).map(({ status, version }) => [status, version])).toEqual([
     ['Online', '2.4.0'], ['Online', '2.4.1'], ['Online', '2.4.0'],
   ])
-  // The second machine is back with the four collectors that waited. Collector 4 ran on the third
-  // machine meanwhile and stays there: the second is one below its five and the third one above its
-  // four. So the second machine reads like a machine with four collectors, and the third like one
-  // with five (the numbers the second one had before).
-  expect(machineRows(s).map(({ collectors }) => collectors)).toEqual([3, 4, 5])
+  // The second machine is back with its five. Round 1's placement no longer keeps a collector where it
+  // ran (nothing saves the collectors that run), so Collector 4, which ran on the third machine
+  // meanwhile, goes home with the rest: 3 / 5 / 4, as before the upgrade.
+  expect(machineRows(s).map(({ collectors }) => collectors)).toEqual([3, 5, 4])
   expect(collectorRows(s).map(({ status }) => status)).toEqual(Array(12).fill('running'))
-  expect(machineRows(s)[1]).toMatchObject({ cpu: 60, memory: 68, disk: 26, networkIn: '2.7 MB/s' })
-  expect(machineRows(s)[2]).toMatchObject({ cpu: 75, memory: 84, disk: 28, networkIn: '3.3 MB/s' })
+  expect(machineRows(s)[1]).toMatchObject({ cpu: 75, memory: 84, disk: 28, networkIn: '3.4 MB/s' })
+  expect(machineRows(s)[2]).toMatchObject({ cpu: 60, memory: 68, disk: 26, networkIn: '2.6 MB/s' })
 })
 
 // The listeners stay on the first machine while it upgrades (the placement does not move them), so
@@ -387,14 +387,14 @@ test('the listeners do not pause while another machine upgrades or the first one
 })
 
 // When the upgrade of the first machine is over it hears flow and syslog again, and takes in their
-// traffic with its collectors. It gets back the two that waited; the third, Collector 1, ran on the
-// third machine meanwhile and stays there, so the first reads like a machine with two collectors.
+// traffic with its collectors. It gets back all three: Collector 1, which ran on the third machine
+// meanwhile, goes home with the two that waited.
 test('the listeners are back when the first machine is done upgrading', () => {
   const over = settle(upgrading(running(), ONE))
   expect(listenerRows(over)).toEqual(listenerRows(running()))
   expect(machineRows(over)[0]).toMatchObject({
-    name: ONE, status: 'Online', version: '2.4.1', collectors: 2,
-    networkIn: '1.8 MB/s', networkOut: '0.3 MB/s',
+    name: ONE, status: 'Online', version: '2.4.1', collectors: 3,
+    networkIn: '2.3 MB/s', networkOut: '0.4 MB/s',
   })
 })
 

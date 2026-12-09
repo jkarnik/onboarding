@@ -6,12 +6,12 @@ import { DRAFT_MODELS } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { isDeviceId } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
   addExclusionRule, exclusionOf, includeDevice, removeExclusionRule, rulePreviews,
 } from './exclusions'
-import { startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { placement } from './machines'
@@ -25,7 +25,7 @@ import {
 import { startSetup } from './setup'
 import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver, running } from './testStates'
+import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver, running, settle } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
 // way of telling a decision about one of them from any other key, so they must follow the last of the
@@ -255,7 +255,8 @@ test('the trigger works after the customer presses Start monitoring', () => {
   const discovered = skipDiscovery(startDiscovery(sample))
   expect(triggerScheduledDiscovery(discovered)).toBe(discovered) // discovery is done, but not started
 
-  const started = startMonitoring(discovered)
+  // The ticks give the first machine the role the start needs.
+  const started = startRoles(settle(discovered))
   expect(started.golive.started).toBe(true)
   expect(triggerScheduledDiscovery(started).scheduled.found).toBe(true)
 })

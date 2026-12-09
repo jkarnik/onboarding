@@ -2,9 +2,8 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeUpgrade } from '../data/normalizeUpgrade'
 import type { NetworkAgentState, UpgradeState } from '../types'
-import { startRoles } from './containers'
+import { CONTAINER_START_TICKS, startRoles } from './containers'
 import { failMachine } from './failover'
-import { STARTING_TICKS } from './golive'
 import { connectAgentNow } from './install'
 import { joinMachine } from './joining'
 import { addMachine } from './machines'
@@ -186,11 +185,11 @@ test('each machine upgrades for UPGRADE_TICKS ticks, and the next one starts at 
 })
 
 // A collector that moves off the machine that upgrades starts on another one, and needs
-// STARTING_TICKS ticks to be running there. It moves back when the upgrade ends. So the upgrade
+// CONTAINER_START_TICKS ticks to be running there. It moves back when the upgrade ends. So the upgrade
 // has to take longer than a start, or the collector is still starting when it has to start again,
 // and never shows a number while its machine is away.
 test('an upgrade takes longer than a collector that moved takes to start', () => {
-  expect(UPGRADE_TICKS).toBeGreaterThan(STARTING_TICKS)
+  expect(UPGRADE_TICKS).toBeGreaterThan(CONTAINER_START_TICKS)
 })
 
 test('one machine: only it is upgraded, and nothing else starts when it is done', () => {

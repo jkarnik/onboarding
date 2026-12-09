@@ -4,8 +4,9 @@ import { extraScanView, liveMonitorAction } from './discovery'
 import { rulePreviews } from './exclusions'
 import { machineRows } from './fleet'
 import { flowDevices, interfaceKept } from './flowSources'
-import { machineSizeText, planHeader } from './planText'
+import { machineSizeText } from './planText'
 import { setupPath } from './setup'
+import { provisionHeader } from './sizing'
 import { listenerNames, monitoredDevices } from './summary'
 import { countOf, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
@@ -211,7 +212,7 @@ export function setupSummary(s: NetworkAgentState): SummarySection[] {
     {
       id: 'plan',
       title: 'Deployment plan',
-      lines: [planHeader(s)],
+      lines: [provisionHeader(s)],
       links: [{ label: 'View plan', to: setupPath('go-live') }],
     },
   ]

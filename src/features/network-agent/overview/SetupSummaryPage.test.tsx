@@ -75,7 +75,7 @@ test('lists the four sections, each with its lines and the links into its step',
     '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
   ])
   expect(linesOf('Deployment plan')).toEqual([
-    '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines',
+    'Provision 23 machines · 1 vCPU / 1 GB each',
   ])
 })
 

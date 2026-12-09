@@ -9,7 +9,7 @@ import {
   ACCOUNTS, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, MASKED_JOIN_TOKEN,
   REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
-import { CONTAINER_START_TICKS } from '../logic/containers'
+import { CONTAINER_START_TICKS, containerStatus, startRoles } from '../logic/containers'
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
@@ -20,7 +20,6 @@ import {
   ruleMatches,
 } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
-import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
 import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
@@ -31,6 +30,7 @@ import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logi
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
+import { settle, withMachines } from '../logic/testStates'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
@@ -340,6 +340,37 @@ test('drops a machine whose size is not a finite number', () => {
   expect(loadSaved(`{"machines":[${infiniteMemory}]}`).machines).toEqual([])
 })
 
+// Every machine is 1 vCPU / 1 GB now. Round 1 made its first machine, the agent's own, 4 vCPU / 8 GB, so
+// a save from then loads it at the size every machine has.
+test('a first machine saved at round 1\'s size, 4 vCPU / 8 GB, loads as 1 vCPU / 1 GB', () => {
+  const first = { ...FIRST_MACHINE, vcpu: 4, memoryGb: 8 }
+  const state = loadSaved(JSON.stringify({ machines: [first, SECOND_MACHINE] }))
+
+  expect(state.machines).toEqual([FIRST_MACHINE, SECOND_MACHINE])
+})
+
+// The machines after it are kept as saved: round 1's "Add a machine" made them 4 vCPU / 8 GB, and the
+// setup history words a host of that size by name, so loading them at another size would re-word it.
+test('a machine after the first that was saved at 4 vCPU / 8 GB loads as it was saved', () => {
+  const big = { ...SECOND_MACHINE, vcpu: 4, memoryGb: 8 }
+
+  expect(loadSaved(JSON.stringify({ machines: [FIRST_MACHINE, big] })).machines).toEqual([
+    FIRST_MACHINE, big,
+  ])
+})
+
+// Only round 1's size is changed. A first machine of another size is not round 1's, and loads as saved.
+test.each<[string, number, number]>([
+  ['4 vCPU / 4 GB', 4, 4],
+  ['8 vCPU / 8 GB', 8, 8],
+  ['2 vCPU / 8 GB', 2, 8],
+  ['1 vCPU / 1 GB', 1, 1],
+])('a first machine saved as %s loads as it was saved', (_size, vcpu, memoryGb) => {
+  const machine = { ...FIRST_MACHINE, vcpu, memoryGb }
+
+  expect(loadSaved(JSON.stringify({ machines: [machine] })).machines).toEqual([machine])
+})
+
 // The statuses a saved value is checked against. Each list is built from a record keyed by its
 // type, so a status added to the type and not to the record fails to compile. Without that, a
 // demo saved with the new status would load back at its default. These pin what the lists hold now.
@@ -494,15 +525,8 @@ test('keeps valid saved state as it is', () => {
     ...finished,
     status: 'live',
     currentStep: 'go-live',
-    golive: {
-      started: true,
-      collectors: {
-        '10.10.0.0/21@nyc-netagent-01': 0,
-        '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01': 1,
-        '10.64.0.0/22@nyc-netagent-02': STARTING_TICKS,
-      },
-      baseline: SNAPSHOT,
-    },
+    // Round 1 kept the collectors that had started here, and a save has none now.
+    golive: { started: true, collectors: {}, baseline: SNAPSHOT },
   }
   // A live demo that has added a range: the scan of it is under way.
   const scanning: NetworkAgentState = {
@@ -2055,10 +2079,11 @@ test('a run in progress needs monitoring started and a snapshot, or the save loa
     .toEqual(LIVE_BASE.golive)
 })
 
-// Step 6's choices: whether the customer pressed Start monitoring, and how far each collector that
-// has started has got, keyed by the collector's ranges and the machine it runs on. The two parts are
-// repaired on their own, and so is each collector. Nothing has started before the start, so the
-// collectors are kept only when it has.
+// Step 6's choices: whether the customer pressed Start monitoring, and the step 2 answers it started
+// with. Round 1 also saved how far each collector that had started had got, keyed by the collector's
+// ranges and the machine it runs on, and a save from then loads those as none: the containers of the
+// roles (the fleet part, below) are what start now. The fields are repaired on their own. Nothing has
+// started before the start, so the baseline is kept only when it has.
 const goliveOf = (golive: unknown) => loadSaved(JSON.stringify({ golive })).golive
 const ONE_RANGE = '10.10.0.0/21@nyc-netagent-01'
 const TWO_RANGES = '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01'
@@ -2110,7 +2135,7 @@ test('nothing has started before the start', () => {
 
   expect(goliveOf({ started: false, collectors })).toEqual(NOT_STARTED)
   expect(goliveOf({ collectors })).toEqual(NOT_STARTED) // the start is missing
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors, baseline: null })
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not started
@@ -2128,114 +2153,31 @@ test.each<[string, unknown]>([
   expect(goliveOf(first)).toEqual(first)
 })
 
-// Each collector is kept or dropped on its own. Its key is one or more ranges joined by commas, then
-// @ and the machine's name. Its ticks are a whole number from 0 up to the last, STARTING_TICKS,
-// where it stays.
-test('collector entries are checked', () => {
-  const state = goliveOf({
-    started: true,
-    collectors: {
-      [ONE_RANGE]: 0,
-      [TWO_RANGES]: 2,
-      'nyc-netagent-01': 1, // not shaped <ranges>@<machine>
-      '10.10.8.0/21@nyc-netagent-02': -1,
-      '10.10.16.0/21@nyc-netagent-02': 1.5,
-      '10.64.0.0/22@nyc-netagent-02': '2',
-      '10.64.4.0/22@nyc-netagent-02': 9,
-    },
-  })
-
-  expect(state).toEqual({
-    started: true,
-    collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': STARTING_TICKS },
-    baseline: null,
-  })
+// The collectors round 1 saved load as none, whatever they hold: keys of any shape, ticks of any kind,
+// or none that is valid. The start beside them is kept, and so is the save.
+test.each<[string, unknown]>([
+  ['collectors of round 1', {
+    [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': 6,
+  }],
+  ['a collector past its last tick', { [ONE_RANGE]: 9 }],
+  ['a collector with ticks that are not a count', { [ONE_RANGE]: -1, [TWO_RANGES]: 1.5, bad: '2' }],
+  ['a key that is not a collector', { 'nyc-netagent-01': 1 }],
+])('golive saved with %s loads with no collector', (_what, collectors) => {
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
 })
 
-test.each([0, 1, STARTING_TICKS - 1, STARTING_TICKS])(
-  'keeps a collector saved with %i ticks',
-  (ticks) => {
-    const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
-
-    expect(state.collectors).toEqual({ [ONE_RANGE]: ticks })
-  },
-)
-
-test.each([STARTING_TICKS + 1, 9, 99, Number.MAX_SAFE_INTEGER])(
-  'a collector saved with %i ticks has the last, STARTING_TICKS',
-  (ticks) => {
-    const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
-
-    expect(state.collectors).toEqual({ [ONE_RANGE]: STARTING_TICKS })
-  },
-)
-
-// The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
-// neither would reach the normalizer.
-test.each<[string, string]>([
-  ['a negative number', '-1'],
-  ['a fraction', '1.5'],
-  ['text', '"2"'],
-  ['null', 'null'],
-  ['true', 'true'],
-  ['a list', '[2]'],
-  ['an object', '{"ticks":2}'],
-  ['infinity', '1e999'], // JSON.parse turns this into Infinity
-  ['too big to count on', '1e300'],
-])('a collector saved with ticks as %s is dropped, and the one beside it is kept', (_what, ticks) => {
-  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":${ticks},"${TWO_RANGES}":1}}}`
-
-  expect(loadSaved(saved).golive).toEqual({
-    started: true, collectors: { [TWO_RANGES]: 1 }, baseline: null,
-  })
-})
-
-test('a collector saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
-  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":-0}}}` // JSON.parse keeps the sign
-  const ticks = loadSaved(saved).golive.collectors[ONE_RANGE]
-
-  expect(Object.is(ticks, 0)).toBe(true)
-})
-
-test.each<[string, string]>([
-  ['no machine', '10.10.0.0/21'],
-  ['no ranges', '@nyc-netagent-01'],
-  ['an empty machine name', '10.10.0.0/21@'],
-  ['a range with no prefix length', '10.10.0.0@nyc-netagent-01'],
-  ['a range that is not an address', 'banana/21@nyc-netagent-01'],
-  ['a comma with no range after it', '10.10.0.0/21,@nyc-netagent-01'],
-  ['a space in the machine name', '10.10.0.0/21@nyc netagent'],
-  ['a second @', '10.10.0.0/21@nyc@netagent'],
-  ['a line break at the end', '10.10.0.0/21@nyc-netagent-01\n'],
-  ['only a machine name', 'nyc-netagent-01'],
-  ['nothing at all', ''],
-])('a collector with %s as its key is dropped, and the one beside it is kept', (_what, key) => {
-  const state = goliveOf({ started: true, collectors: { [key]: 1, [ONE_RANGE]: 2 } })
-
-  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
-})
-
-test('keeps a collector with several ranges in its key, and a machine name with dots and dashes', () => {
-  const collectors = {
-    '10.10.24.0/22,10.64.60.0/24,10.200.0.0/16@nyc-netagent-01': 1,
-    '10.64.0.0/22@nyc_netagent.02-b': 0,
-  }
-
-  expect(goliveOf({ started: true, collectors }).collectors).toEqual(collectors)
-})
-
-test('keeps only the fields and the collector keys that are known', () => {
+test('keeps only the fields that are known, and none of the collectors', () => {
   // Written as text, because an object literal would take "__proto__" for its parent.
   const state = loadSaved(
     `{"golive":{"started":true,"extra":1,"collectors":{"__proto__":2,"constructor":1,"${ONE_RANGE}":1}}}`,
   )
 
-  expect(state.golive).toEqual({ started: true, collectors: { [ONE_RANGE]: 1 }, baseline: null })
+  expect(state.golive).toEqual({ started: true, collectors: {}, baseline: null })
   expect(Object.getPrototypeOf(state.golive.collectors)).toBe(Object.prototype)
 })
 
 test('keeps the go-live state through a reload', () => {
-  const golive = { started: true, collectors: { [ONE_RANGE]: 1, [TWO_RANGES]: 2 }, baseline: null }
+  const golive = { started: true, collectors: {}, baseline: null }
   updateState((s) => ({ ...s, status: 'live', golive }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -2251,7 +2193,7 @@ test('keeps the go-live state through a reload', () => {
 
 // The baseline is the step 2 answers monitoring started with, a snapshot like the discovery's and
 // repaired by the same rules. Nothing has started before the start, so it is kept only once it has.
-const STARTED = { started: true, collectors: { [ONE_RANGE]: 1 } }
+const STARTED = { started: true, collectors: {} }
 
 test('keeps the baseline of a demo whose monitoring has started, across a reload', () => {
   const golive = { ...STARTED, baseline: SNAPSHOT }
@@ -2318,9 +2260,9 @@ test('nothing has started before the start, so there is no baseline either', () 
   expect(goliveOf({ started: 'yes', baseline: SNAPSHOT })).toEqual(NOT_STARTED)
 })
 
-test('Reset empties it: monitoring is not started and no collector has started', () => {
+test('Reset empties it: monitoring is not started', () => {
   updateState((s) => ({
-    ...s, golive: { started: true, collectors: { [ONE_RANGE]: 2 }, baseline: SNAPSHOT },
+    ...s, golive: { started: true, collectors: {}, baseline: SNAPSHOT },
   }))
   expect(getState().golive.started).toBe(true)
 
@@ -2328,6 +2270,43 @@ test('Reset empties it: monitoring is not started and no collector has started',
 
   expect(getState().golive).toEqual(NOT_STARTED)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// A save from round 1, which kept the collectors that had started under their ranges and machines, made
+// its first machine 4 vCPU / 8 GB, and had no roles or containers (no `fleet`). It loads: the collectors
+// are none, its first machine is the size every machine is, and the ticks give each machine its role
+// and start its container.
+test('a round-1 save with collectors loads, and its machines settle into roles', () => {
+  const found = withMachines(discovered(), 2)
+  const { fleet: _fleet, ...withoutFleet } = found
+  const save = {
+    ...withoutFleet,
+    status: 'live',
+    currentStep: 'go-live',
+    machines: found.machines.map((machine, i) =>
+      i === 0 ? { ...machine, vcpu: 4, memoryGb: 8 } : machine,
+    ),
+    golive: {
+      started: true,
+      collectors: { [ONE_RANGE]: 6, [TWO_RANGES]: 3, '10.64.0.0/22@nyc-netagent-02': 0 },
+      baseline: found.discovery.snapshot,
+    },
+  }
+  const loaded = loadSaved(JSON.stringify(save))
+
+  expect(loaded.golive).toEqual({ started: true, collectors: {}, baseline: found.discovery.snapshot })
+  // The first machine is 1 vCPU / 1 GB. The two round 1's "Add a machine" made are as they were saved.
+  expect(loaded.machines.map(({ vcpu, memoryGb }) => `${vcpu} vCPU / ${memoryGb} GB`)).toEqual([
+    '1 vCPU / 1 GB', '4 vCPU / 8 GB', '4 vCPU / 8 GB',
+  ])
+  expect(loaded.fleet).toEqual(initialState().fleet)
+
+  // Each machine has a role once the ticks have settled it, and its container has come up. Nothing
+  // brings the collectors back.
+  const up = settle(loaded)
+  expect(up.fleet.roles.snmp).toEqual(['nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03'])
+  expect(up.golive.collectors).toEqual({})
+  for (const name of up.fleet.roles.snmp) expect(containerStatus(up, name)).toBe('running')
 })
 
 // The rolling upgrade (step 7): whether the presenter offered the new version, and how far the
@@ -3137,7 +3116,9 @@ test('Reset empties it: the log has no versions and nothing is saved', () => {
 // time, as the screens do it.
 function startMonitoringInTheStore(): void {
   for (const change of [
-    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery, startMonitoring,
+    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery,
+    // The ticks give the first machine its role, which the start needs.
+    (s: NetworkAgentState) => startRoles(settle(s)),
   ]) updateState(change)
 }
 
@@ -3180,7 +3161,7 @@ test('an update that changes nothing leaves the very state, and one that makes n
   expect(getState()).toBe(live)
   expect(listener).not.toHaveBeenCalled()
 
-  // A tick changes the state (the collectors count up) and makes no version.
+  // A tick changes the state (the containers count up) and makes no version.
   updateState(advance)
   expect(listener).toHaveBeenCalledTimes(1)
   expect(getState()).not.toBe(live)
