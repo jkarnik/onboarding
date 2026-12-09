@@ -88,13 +88,30 @@ export interface MonitorState {
 // which may hold an edit that is not saved yet.
 export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
 
+// A cluster as a snapshot keeps it: its id, its ranges, its own Never scan and Exclude IP lines as
+// typed, and its flow and syslog answers and volumes as typed. `credentialIds` is null while the
+// cluster tries the setup's credentials, else the ids of its complete own credentials in the order
+// they are tried, so that no secret is kept, as with the setup's list. Its name and number are not
+// kept.
+export interface SnapshotCluster {
+  id: string
+  targetsText: string
+  neverScanText: string
+  excludeText: string
+  credentialIds: string[] | null
+  flow: boolean
+  flowRate: string
+  syslog: boolean
+  syslogRate: string
+}
+
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
 // yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
 // logic/discovery.ts).
 //
-// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited once
+// The next four tell apart what the ids and answers above cannot, for the step 2 that is edited once
 // the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
 // is a short text that changes when any complete credential is edited in place (its community string,
 // say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
@@ -102,6 +119,10 @@ export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowL
 // expected volumes as typed, which the plan is sized by once the first discovery is done
 // (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
 // snapshot without one compares as unchanged in that respect.
+//
+// `clusters` keeps each of step 2's clusters, in their order (SnapshotCluster), and is `[]` for a
+// setup with none. A save made before it was kept has none, and a snapshot without it compares as
+// unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -112,6 +133,7 @@ export interface DiscoverySnapshot {
   extraFlowListener?: boolean
   flowRate?: string
   syslogRate?: string
+  clusters?: SnapshotCluster[]
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.

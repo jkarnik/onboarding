@@ -207,6 +207,7 @@ test('starting monitoring saves the snapshot it started with as the baseline', (
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    clusters: [],
   })
   expect(started.golive.baseline).toEqual(before.discovery.snapshot)
   // The collectors ticking leave it alone, and so does a change saved to step 2 after the start.

@@ -3,7 +3,8 @@ import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
 import type {
-  DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState, NetworkAgentState,
+  Cluster, DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState,
+  NetworkAgentState, SnapshotCluster,
 } from '../types'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
@@ -189,15 +190,28 @@ function credentialParts(c: SnmpCredential): string[] {
   return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
 }
 
+// A cluster as the snapshot keeps it: its answers as typed, and for its credentials null while it
+// tries the setup's, else only the ids of its own complete ones in the order they are tried.
+function snapshotCluster(c: Cluster): SnapshotCluster {
+  const { id, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate } = c
+  const complete = c.ownCredentials.filter((own) => credentialProblem(own) === null)
+  return {
+    id, targetsText, neverScanText, excludeText,
+    credentialIds: c.credentials === 'own' ? complete.map((own) => own.id) : null,
+    flow, flowRate, syslog, syslogRate,
+  }
+}
+
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, whether the extra flow listener is
-// on, and the two expected volumes as typed. It is what a discovery runs over (startDiscovery), and
-// what saving step 2 after the first discovery takes as the one in force (applyLiveMonitor). From then
-// on, the difference between it and the snapshot in force is what step 2's button would save
+// on, the two expected volumes as typed, and each cluster's answers (snapshotCluster, which keeps only
+// the ids of a cluster's own complete credentials). It is what a discovery runs over (startDiscovery),
+// and what saving step 2 after the first discovery takes as the one in force (applyLiveMonitor). From
+// then on, the difference between it and the snapshot in force is what step 2's button would save
 // (liveSaveLine in history.ts words it once live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
-  const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate } = s.monitor
+  const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate, clusters } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
     targetsText,
@@ -209,6 +223,7 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     extraFlowListener: extraFlowListenerOn(s.monitor),
     flowRate,
     syslogRate,
+    clusters: clusters.map(snapshotCluster),
   }
 }
 

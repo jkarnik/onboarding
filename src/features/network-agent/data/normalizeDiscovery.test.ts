@@ -1,0 +1,34 @@
+import { beforeEach, expect, test } from 'vitest'
+import { normalizeSnapshot } from './normalizeDiscovery'
+
+beforeEach(() => localStorage.clear())
+
+// The snapshot part of a save, read on its own. The rest of what a save does to the discovery is in
+// networkAgentStore.test.ts.
+
+const CLUSTER = { id: 'dc', targetsText: '10.10.0.0/20', neverScanText: '', excludeText: '', credentialIds: null,
+  flow: true, flowRate: '4,000', syslog: false, syslogRate: '' }
+const SNAPSHOT = { targetsText: '10.10.0.0/16', neverScanText: '', credentialIds: ['cred-1'], flow: true, syslog: false }
+
+test('a snapshot\'s clusters are kept, and what can\'t be read is dropped', () => {
+  const clusters = [CLUSTER, { id: 3 }, { ...CLUSTER }, { ...CLUSTER, id: 'b', credentialIds: ['x', 4], flowRate: 7 }]
+  expect(normalizeSnapshot({ ...SNAPSHOT, clusters })?.clusters)
+    .toEqual([CLUSTER, { ...CLUSTER, id: 'b', credentialIds: ['x'], flowRate: '' }])
+})
+
+test('a snapshot saved before clusters has none to compare', () => {
+  expect(normalizeSnapshot(SNAPSHOT)?.clusters).toBeUndefined()
+})
+
+test.each<[string, unknown]>([['text', 'dc'], ['a record', { dc: CLUSTER }], ['null', null], ['a number', 3]])(
+  'clusters saved as %s are left out, and the rest of the snapshot is kept',
+  (_name, clusters) => {
+    expect(normalizeSnapshot({ ...SNAPSHOT, clusters })).toStrictEqual(SNAPSHOT)
+  },
+)
+
+test('a cluster\'s credential ids are null unless saved as a list, and an empty list is kept', () => {
+  const saved = [{ ...CLUSTER, id: 'a', credentialIds: 'x' }, { ...CLUSTER, id: 'b', credentialIds: [] }]
+  expect(normalizeSnapshot({ ...SNAPSHOT, clusters: saved })?.clusters)
+    .toEqual([{ ...CLUSTER, id: 'a', credentialIds: null }, { ...CLUSTER, id: 'b', credentialIds: [] }])
+})
