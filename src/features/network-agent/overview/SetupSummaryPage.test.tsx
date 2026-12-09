@@ -1,21 +1,31 @@
 import { beforeEach, expect, test } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import { initialAccount } from '../data/initialState'
+import {
+  getState, initialState, resetNetworkAgent, updateAccount, updateState,
+} from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor } from '../logic/discovery'
+import { setupHistory } from '../logic/history'
 import { setSyslog, setTargetsText } from '../logic/monitor'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
 } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
+import { startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, readyToStart, running, settle } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { SetupSummaryPage } from './SetupSummaryPage'
 
-beforeEach(() => localStorage.clear())
+// The notes are off but for the tests about them, so that their cards do not stand among the lines.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 // Stands in for every page the summary leads to, and for the Overview a visit before go live is sent
 // back to. Each has tests of its own, so here it only says where the router is and how it got there.
@@ -50,6 +60,11 @@ const lastItemOf = (title: string) => {
 const linksOf = (title: string) =>
   within(sectionOf(title)).queryAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])
 
+// The field of the Name section and the button that saves it. A problem is part of the label's words, so
+// the field's name goes on past "Setup name" while it shows.
+const nameField = () => within(sectionOf('Name')).getByRole('textbox', { name: /^Setup name/ })
+const saveName = () => within(sectionOf('Name')).getByRole('button', { name: 'Save' })
+
 // The names the machines join under, and `count` ticks of the demo with the page on the screen.
 const [, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
 function tick(count: number) {
@@ -70,7 +85,9 @@ test('lists the seven sections, each with its lines', () => {
     'Name', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
     'Deployment plan',
   ])
-  expect(linesOf('Name')).toEqual(['Acme Retail – Production'])
+  // The name is a field and no list of lines.
+  expect(nameField()).toHaveValue('Acme Retail – Production')
+  expect(linesOf('Name')).toEqual([])
   // The three machines that have joined all poll SNMP so far: the plan asks for 20 more.
   expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(linesOf('What to monitor')).toEqual([
@@ -502,4 +519,137 @@ test('a demo reset under the open page sends the visitor to the Overview too', (
 
   expect(elsewhere().textContent).toBe('/network-agent')
   expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
+})
+
+// The Name section is a field, with Save beside it, and the name is saved by Save and not as it is typed:
+// the field holds what is typed until then, and Save is off while there is nothing to save. A saved name is
+// a change of the setup, a version of its history.
+test('the name is a field that saves', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  const versions = setupHistory(getState()).length
+  expect(nameField()).toHaveValue('Acme Retail – Production')
+  expect(saveName()).toBeDisabled()
+
+  await user.clear(nameField())
+  await user.type(nameField(), 'Plant 7')
+
+  expect(getState().name).toBe('Acme Retail – Production')
+  expect(saveName()).toBeEnabled()
+
+  await user.click(saveName())
+
+  expect(getState().name).toBe('Plant 7')
+  expect(nameField()).toHaveValue('Plant 7')
+  expect(saveName()).toBeDisabled()
+  const history = setupHistory(getState())
+  expect(history).toHaveLength(versions + 1)
+  expect(history[history.length - 1].what).toBe('Renamed the setup to Plant 7')
+})
+
+test('Enter in the field saves the name as Save does', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+
+  await user.clear(nameField())
+  await user.type(nameField(), 'Plant 7{Enter}')
+
+  expect(getState().name).toBe('Plant 7')
+})
+
+// The second setup is the one picked here, and the first is Acme Retail – Production. Its own name is fine.
+const NAME_IN_USE = 'Another setup is already called acme retail – production.'
+function pickLab() {
+  updateAccount(() => startNewSetup(startNewSetup(initialAccount())))
+  updateState(() => ({ ...running(), name: 'Acme Retail – Lab' }))
+}
+
+test('a name in use shows its problem and saves nothing', async () => {
+  const user = userEvent.setup()
+  pickLab()
+  renderPage()
+  const versions = setupHistory(getState()).length
+
+  fireEvent.change(nameField(), { target: { value: 'acme retail – production' } })
+
+  expect(nameField().closest('label')).toHaveTextContent(NAME_IN_USE)
+  expect(saveName()).toBeDisabled()
+  await user.click(saveName())
+  await user.type(nameField(), '{Enter}')
+  expect(getState().name).toBe('Acme Retail – Lab')
+  expect(setupHistory(getState())).toHaveLength(versions)
+
+  // Put right, the field has no problem, and Save saves.
+  fireEvent.change(nameField(), { target: { value: 'Plant 7' } })
+
+  expect(nameField().closest('label')).not.toHaveTextContent('Another setup')
+  await user.click(saveName())
+  expect(getState().name).toBe('Plant 7')
+})
+
+test('a name with no text shows its problem, and the setup keeps the name it had', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+
+  await user.clear(nameField())
+
+  expect(nameField().closest('label')).toHaveTextContent('Give the setup a name.')
+  expect(saveName()).toBeDisabled()
+  expect(getState().name).toBe('Acme Retail – Production')
+})
+
+// The Devices page is a redirect now, and step 5 has no tabs: nothing on the page leads to either.
+test('no link of the page goes to the Devices redirect or to a tab of step 5', () => {
+  updateState(() => running())
+  renderPage()
+
+  const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '')
+
+  expect(hrefs.length).toBeGreaterThan(5)
+  expect(hrefs.filter((href) => href.includes('/network-agent/devices') || href.includes('?tab='))).toEqual([])
+})
+
+// The page's notes are in a layout of its own, with the title row and the way back inside it. jsdom does no
+// layout and the layout counts a width it cannot measure as wide, so the card is in its rail.
+const cardNames = () => screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
+
+// One note: the Edit of What to monitor, which is the one Edit that is noted, its pin beside the link. The
+// note says what every Edit does. Notes off takes the pin and the card away and leaves the link as it was.
+test('the Edit note is pinned, notes off hides it', async () => {
+  const user = userEvent.setup()
+  setNotesOn(true)
+  updateState(() => running())
+  renderPage()
+  const edit = within(sectionOf('What to monitor')).getByRole('link', { name: 'Edit what to monitor' })
+
+  expect(cardNames()).toEqual(['Note 1: Edit'])
+  expect(pins()).toHaveLength(1)
+  expect(sectionOf('What to monitor')).toContainElement(pins()[0])
+  expect(edit.parentElement).toContainElement(pins()[0])
+  // The layout's column holds the title row and the sections, beside the rail with the card.
+  const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Setup summary' }))
+  expect(column).toContainElement(screen.getByRole('link', { name: 'Back to overview' }))
+  expect(column).toContainElement(sectionOf('Deployment plan'))
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(cardNames()).toEqual([])
+  expect(pins()).toEqual([])
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  expect(within(sectionOf('What to monitor')).getByRole('link', { name: 'Edit what to monitor' })).toBe(edit)
+})
+
+// The switch is on the title row, as on the other pages with notes.
+test('the Notes switch shares the title row with the heading', () => {
+  updateState(() => running())
+  renderPage()
+
+  const title = screen.getByRole('heading', { level: 1, name: 'Setup summary' })
+
+  expect(screen.getByRole('button', { name: 'Notes: Off' }).parentElement).toBe(title.parentElement)
 })

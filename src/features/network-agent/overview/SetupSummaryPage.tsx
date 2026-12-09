@@ -1,32 +1,42 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { Link, Navigate, useLocation } from 'react-router-dom'
-import { buttonLinkStyle } from '../../../components/ui/Button'
-import { useNetworkAgent } from '../data/networkAgentStore'
+import { Noted } from '../../../components/notes/Noted'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { NotesSwitch } from '../../../components/notes/NotesSwitch'
+import { Button, buttonLinkStyle } from '../../../components/ui/Button'
+import { TextField } from '../../../components/ui/TextField'
+import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { isMachineFailed } from '../logic/machines'
 import { joinToken } from '../logic/recovery'
 import { OVERVIEW_PATH } from '../logic/setup'
+import { renameSetup, setupNameProblem } from '../logic/setups'
 import { setupSummary } from '../logic/setupSummary'
+import type { SummarySection } from '../logic/setupSummary'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import type { NetworkAgentState } from '../types'
 import { InstallCommand } from '../setup/InstallCommand'
 import { ReplaceCell } from './MachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
 
 // The setup summary: the page behind Edit once the agent is live, which the Integrations row's Edit, the
-// Overview's Edit setup and step 2's button once live all open. Top to bottom: the heading; what the
-// Overview says of a machine that stopped responding and the one that takes its place (RecoveryPanel),
-// so the failure, the box for the new machine, with the focus moves that go with it, and the line about
-// where it was restored from show here too; and a section for each part of the setup (Machines, What to
-// monitor, Devices, profiles and flow, Deployment plan), each a list of its lines and the links to the
-// page or step that changes it. The page keeps nothing of its own and works nothing out. The sections, their
-// lines and their links come from the saved demo through the logic (setupSummary), so the page follows an
-// edit, the scan of an added range, a machine that fails and the one that replaces it. Before monitoring
-// has started there is nothing to summarize, so a visit goes to the Overview, which shows the pitch, with
-// a way to start setup or to resume it at the step it is on.
+// Overview's Edit setup and step 2's button once live all open. Top to bottom: the title row, with the
+// Notes switch; the way back; what the Overview says of a machine that stopped responding and the one
+// that takes its place (RecoveryPanel), so the failure, the box for the new machine, with the focus moves
+// that go with it, and the line about where it was restored from show here too; and a section for each
+// part of the setup (Name, Machines, What to monitor, Excluded devices, Profiles and polling, Flow while
+// flow is on, Deployment plan), each a list of its lines and the links to the page or step that changes
+// it. The Name section is a field, with Save beside it, in place of a list (NameField), and the page
+// keeps only what is typed in it. The sections, their lines and their links come from the saved demo
+// through the logic (setupSummary), so the page follows an edit, the scan of an added range, a machine
+// that fails and the one that replaces it. Before monitoring has started there is nothing to summarize,
+// so a visit goes to the Overview, which shows the pitch, with a way to start setup or to resume it at
+// the step it is on. The whole page is in a notes layout, which holds one note, on the Edit of What to
+// monitor (the one note for every Edit).
 //
-// Under the heading a ghost link goes back to the Overview. A save made in step 2 opens this page with the
-// router state { focus: 'monitor' }, and the page then moves the focus, once, to the heading of What to
-// monitor: the button that was pressed has left the page with the focus, and the change shows in that
+// Under the title row a ghost link goes back to the Overview. A save made in step 2 opens this page with
+// the router state { focus: 'monitor' }, and the page then moves the focus, once, to the heading of What
+// to monitor: the button that was pressed has left the page with the focus, and the change shows in that
 // section. The scan of added ranges and the note about changes that are not saved sit in a live region of
 // that section (see Lines), so a screen reader says them as their words change.
 
@@ -66,8 +76,22 @@ const NOTE: CSSProperties = { margin: 0, padding: '10px 14px', borderTop: '1px s
 const LINKS: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 8, margin: '12px 0 0' }
 const LINK: CSSProperties = buttonLinkStyle('ghost')
 
-// The way back to the Overview stands under the heading, with room under it.
+// The title and the Notes switch share a row, the switch at its right end, as on the other pages with
+// notes. The row wraps where the title and the switch do not fit.
+const TITLE_ROW: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  margin: '0 0 16px',
+}
+
+// The way back to the Overview stands under the title row, with room under it.
 const BACK: CSSProperties = { margin: '0 0 16px' }
+
+// The name field and its Save stand in a row, the field taking the room Save leaves. They start at the
+// top, so that Save keeps its place when a problem opens under the field, and Save is pushed down by the
+// height of the field's label (13px words and the 4px under them) to stand level with the box.
+const NAME_ROW: CSSProperties = { display: 'flex', alignItems: 'flex-start', gap: 12 }
+const NAME_FIELD: CSSProperties = { flex: 1 }
+const SAVE: CSSProperties = { margin: '20px 0 0' }
 
 // The command that adds a machine stands under the machines, a little clear of them, with its lead-in
 // over it.
@@ -141,6 +165,66 @@ function replaceBeside(state: NetworkAgentState, line: string): ReactNode {
   return <ReplaceCell name={machine.name} replacing={state.recovery.replacing?.name ?? null} />
 }
 
+// The Name section: the setup's name in a field, with Save beside it. What is typed is kept here, with
+// the setup it was typed for, so that another setup shows its own name; until something is typed the field
+// shows the saved name. Unlike step 1, which saves a name as it is typed, the name is saved by Save (or
+// Enter), since a save is a version of the setup's history. A name that will not do (setupNameProblem:
+// empty, or another setup's) has its problem under the field and Save off, and nothing is saved. Save is
+// off as well when the field holds the name the setup has, which is also how a saved name shows. The
+// saved name is kept as typed, spaces and all, and the field goes back to showing it.
+function NameField() {
+  const state = useNetworkAgent()
+  const account = useNetworkAgentAccount()
+  const [typed, setTyped] = useState<{ id: string; text: string } | null>(null)
+  const text = typed !== null && typed.id === state.id ? typed.text : state.name
+  const problem = setupNameProblem(account, state.id, text)
+  const unchanged = text === state.name
+  const save = () => {
+    if (problem !== null || unchanged) return
+    updateState((s) => renameSetup(s, text))
+    setTyped(null)
+  }
+  return (
+    <form
+      style={NAME_ROW}
+      onSubmit={(event) => {
+        event.preventDefault()
+        save()
+      }}
+    >
+      <div style={NAME_FIELD}>
+        <TextField
+          label="Setup name"
+          value={text}
+          onChange={(next) => setTyped({ id: state.id, text: next })}
+          error={problem ?? undefined}
+        />
+      </div>
+      <div style={SAVE}>
+        <Button type="submit" disabled={problem !== null || unchanged}>Save</Button>
+      </div>
+    </form>
+  )
+}
+
+// The links of a section, under its lines. The Edit of What to monitor carries the page's one note, which
+// says what every Edit does: the pin goes just after the link, as that is a button's place.
+function SectionLinks({ id, links }: { id: SummarySection['id']; links: SummarySection['links'] }) {
+  if (links.length === 0) return null
+  return (
+    <div style={LINKS}>
+      {links.map(({ label, to, name }) => {
+        const link = <Link to={to} aria-label={name} style={LINK}>{label}</Link>
+        return (
+          <Fragment key={label}>
+            {id === 'monitor' ? <Noted note={LIVE_NOTES.summaryEdit} inline>{link}</Noted> : link}
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
 // Whether the visit comes from a save in step 2, which opens the page with { focus: 'monitor' } as the
 // router state. State that is anything else, or none, asks for nothing.
 function asksForMonitorFocus(arrival: unknown): boolean {
@@ -163,34 +247,35 @@ export function SetupSummaryPage() {
   if (!state.golive.started) return <Navigate to={OVERVIEW_PATH} replace />
 
   return (
-    <div style={PAGE}>
-      <h1 style={{ margin: '0 0 16px' }}>Setup summary</h1>
-      <div style={BACK}>
-        <Link to={OVERVIEW_PATH} style={LINK}>Back to overview</Link>
+    <NotesLayout>
+      <div style={PAGE}>
+        <div style={TITLE_ROW}>
+          <h1 style={{ margin: 0 }}>Setup summary</h1>
+          <NotesSwitch />
+        </div>
+        <div style={BACK}>
+          <Link to={OVERVIEW_PATH} style={LINK}>Back to overview</Link>
+        </div>
+        <RecoveryPanel />
+        {setupSummary(state).map(({ id, title, lines, notes, links }) => (
+          <Section key={id} title={title} headingRef={id === 'monitor' ? monitorHeading : undefined}>
+            {id === 'name' ? <NameField /> : (
+              <Lines
+                lines={lines}
+                notes={notes}
+                beside={id === 'machines' ? (line) => replaceBeside(state, line) : undefined}
+              />
+            )}
+            <SectionLinks id={id} links={links} />
+            {id === 'machines' && state.recovery.replacing === null && (
+              <div style={INSTALL}>
+                <p style={LEAD_IN}>{ADD_MACHINE}</p>
+                <InstallCommand token={joinToken(state)} label={COPY_LABEL} />
+              </div>
+            )}
+          </Section>
+        ))}
       </div>
-      <RecoveryPanel />
-      {setupSummary(state).map(({ id, title, lines, notes, links }) => (
-        <Section key={id} title={title} headingRef={id === 'monitor' ? monitorHeading : undefined}>
-          <Lines
-            lines={lines}
-            notes={notes}
-            beside={id === 'machines' ? (line) => replaceBeside(state, line) : undefined}
-          />
-          {links.length > 0 && (
-            <div style={LINKS}>
-              {links.map(({ label, to, name }) => (
-                <Link key={label} to={to} aria-label={name} style={LINK}>{label}</Link>
-              ))}
-            </div>
-          )}
-          {id === 'machines' && state.recovery.replacing === null && (
-            <div style={INSTALL}>
-              <p style={LEAD_IN}>{ADD_MACHINE}</p>
-              <InstallCommand token={joinToken(state)} label={COPY_LABEL} />
-            </div>
-          )}
-        </Section>
-      ))}
-    </div>
+    </NotesLayout>
   )
 }
