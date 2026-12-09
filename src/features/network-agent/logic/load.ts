@@ -72,21 +72,21 @@ function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
 // The monitored devices among those found, each with how it is monitored and its load, in the order
 // they were found. A device a rule removes or the customer excluded is not monitored, so it is left
 // out (that is `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD, whatever the
-// seconds between its pings. A device is Ping only when its profile has SNMP off, or when the customer
-// moved it to ping only (`review.pingOnly`), whatever its profile polls. An SNMP device loads the
-// metrics of its profile against what the profile ships with, times how often its profile polls it
-// against once a minute, so twice the metrics, or polling twice as often, is twice the load, and the
-// sample devices at their defaults load 1 each. Ping beside SNMP adds nothing to that. Every device is
-// taken to answer as fast as the sample's 18 ms average, and no device is slower.
+// seconds between its pings. Whether a device is Ping only is for `effectiveMonitoring` to say, which
+// takes in the devices the customer moved to ping only as well as the profiles with SNMP off. An SNMP
+// device loads the metrics of its profile against what the profile ships with, times how often its
+// profile polls it against once a minute, so twice the metrics, or polling twice as often, is twice
+// the load, and the sample devices at their defaults load 1 each. Ping beside SNMP adds nothing to
+// that. Every device is taken to answer as fast as the sample's 18 ms average, and no device is
+// slower.
 function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>> {
   const factors = metricsFactors(s)
-  const moved = new Set(s.review.pingOnly)
   const loads: LoadedDevice[] = []
   for (const device of foundDevices(s)) {
     const { mode, pollingSeconds } = effectiveMonitoring(s, device)
     if (mode === 'none') continue
-    if (mode === 'ping' || moved.has(device.id)) {
-      loads.push({ device, mode: 'ping', load: PING_LOAD })
+    if (mode === 'ping') {
+      loads.push({ device, mode, load: PING_LOAD })
       continue
     }
     const metricsFactor = factors.get(profileIdOf(device)) ?? 1

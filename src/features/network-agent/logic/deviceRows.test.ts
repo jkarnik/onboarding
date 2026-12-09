@@ -194,6 +194,42 @@ test('the SNMP default moves profiles with no override, and SNMP off leaves a pr
   expect(how(excludeDevices(pingOnly, ['dev-1']), 'dev-1')).toEqual({ mode: 'none', pollingSeconds: null })
 })
 
+test('a device moved to ping only is Ping only, at its profile\'s ping interval', () => {
+  const base = discovered()
+  const how = (s: NetworkAgentState, id: string) => effectiveMonitoring(s, deviceOf(s, id))
+  const profile = profileIdOf(deviceOf(base, 'dev-1'))
+  const moved = (s: NetworkAgentState, ids: string[]): NetworkAgentState => ({
+    ...s, review: { ...s.review, pingOnly: ids },
+  })
+
+  // The profile still polls SNMP, but dev-1 was moved: it is pinged at the default Ping interval, and
+  // the table says Ping only. A device of the same profile that was not moved stays on SNMP.
+  const one = moved(base, ['dev-1'])
+  expect(how(one, 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 60 })
+  expect(rowOf(one, 'dev-1')).toMatchObject({ monitoring: 'Ping only', polling: '60 s', status: 'Ready' })
+  const sibling = foundDevices(base).find((d) => d.id !== 'dev-1' && profileIdOf(d) === profile)
+  if (sibling === undefined) throw new Error('No other device has the profile of dev-1')
+  expect(how(one, sibling.id)).toEqual({ mode: 'snmp', pollingSeconds: 60 })
+  expect(deviceCounts(one).ping).toBe(deviceCounts(base).ping + 1)
+
+  // Its Ping interval is the one its profile has, whether that is the default or its own.
+  expect(how(setDefault(one, 'ping', { on: true, seconds: 30 }), 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 30 })
+  const own = setOverride(one, profile, 'ping', 300)
+  expect(how(own, 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 300 })
+  expect(rowOf(own, 'dev-1')).toMatchObject({ monitoring: 'Ping only', polling: '300 s' })
+
+  // A device moved and also in a profile with SNMP off is Ping only once, at the same interval.
+  const both = setOverride(one, profile, 'snmp', 'off')
+  expect(how(both, 'dev-1')).toEqual({ mode: 'ping', pollingSeconds: 60 })
+
+  // A device that is excluded stays excluded, moved or not: the exclusion comes first.
+  const excluded = excludeDevices(one, ['dev-1'])
+  expect(how(excluded, 'dev-1')).toEqual({ mode: 'none', pollingSeconds: null })
+  expect(rowOf(excluded, 'dev-1')).toMatchObject({
+    monitoring: '—', polling: '—', status: 'Excluded', excludedBy: 'you',
+  })
+})
+
 test('a device the customer excluded is not monitored, and an exception to a rule is', () => {
   const base = discovered()
   const NOT_MONITORED = { mode: 'none', pollingSeconds: null }
