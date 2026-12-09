@@ -15,7 +15,7 @@ beforeEach(() => {
 const FLOW = 'Collect flow from your devices?'
 const SYSLOG = 'Collect syslog from your devices?'
 const BAD_VOLUME = 'Enter a whole number above 0.'
-const ADDRESS_LINE = "You'll get the address to send to when its machine connects, in step 6."
+const ADDRESS_LINE = "You'll get the addresses to send to as the machines connect, in step 6."
 
 // A question's Yes or No button. Both questions have the pair, so the group is found by its question.
 const answer = (question: string, name: 'Yes' | 'No') =>
