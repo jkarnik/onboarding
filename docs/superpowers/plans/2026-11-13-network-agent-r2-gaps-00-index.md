@@ -208,7 +208,9 @@ starts and is merged back, and removed, when its phase ends.
   without `mode` loads as `'advanced'`, so nothing a customer set up before disappears.
 - `type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'`; `DATA_REGIONS` in that order
   (`data/sampleData.ts`, replacing `REGIONS`); `InstallState.region: DataRegion | null`, `null`
-  until picked. A saved region that's one of the four is kept; anything else loads as `null`.
+  until picked. A saved region that's one of the four is kept; anything else loads as `null`,
+  except in a save with machines, which loads as `'US'` (the region every save had before there
+  were four; ruled at 01 Task 2's review, built in 01 Task 3).
   `regionLocked(s)` (`logic/install.ts`) is true once `s.machines.length > 0`, failed or not.
 - `InstallState.proxy: string`, `''` for none, trimmed where it's used.
 - `interface ImageRegistry { source: 'new-relic' | 'company'; address: string }`;
