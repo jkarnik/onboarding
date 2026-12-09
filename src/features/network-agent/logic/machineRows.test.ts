@@ -71,10 +71,11 @@ const NO_FIGURES = {
 test('rows in join order', () => {
   const rows = fleetMachineRows(up())
   expect(rows.map(({ name }) => name)).toEqual(named(1, 23))
+  // Each flow and syslog machine holds its slot's address.
   expect(rows.map(({ role }) => role)).toEqual([
     ...Array(12).fill('SNMP polling'),
-    'Flow · holds 10.20.0.31 UDP 9995', ...Array(7).fill('Flow'),
-    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog',
+    ...Array.from({ length: 8 }, (_, i) => `Flow · holds 10.20.0.${31 + i} UDP 9995`),
+    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog · holds 10.20.0.42 UDP 514',
     'Failover',
   ])
   // Every machine responds, on the version it came with.
@@ -88,9 +89,9 @@ test('rows in join order', () => {
   expect(snmp[3]).toMatchObject({ share: '872 devices · 10.10.24.0/22, 10.64.60.0/24', load: 85 })
 })
 
-test('the flow address holder', () => {
+test('each flow and syslog machine holds its own address', () => {
   const rows = byName(up())
-  // -13 holds the flow address and takes 1,500 of the 2,000 records a second one core takes. A
+  // -13 holds flow slot 0's address and takes 1,500 of the 2,000 records a second one core takes. A
   // machine at 100% would read 80% CPU and 90% memory, so this one reads three quarters of those;
   // its network in is 0.1 kB/s for each record a second, and out is 15% of in.
   expect(rows[THIRTEEN]).toEqual({
@@ -99,14 +100,17 @@ test('the flow address holder', () => {
     cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', networkOut: '0.0 MB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
-  // The next flow machine takes the same share and holds no address.
+  // The next flow machine takes the same share and holds the next address.
   expect(rows[nameOf(14)]).toMatchObject({
-    role: 'Flow', share: '1,500 records a second', load: 75,
+    role: 'Flow · holds 10.20.0.32 UDP 9995', share: '1,500 records a second', load: 75,
   })
-  // The syslog address is held by the first syslog machine, which takes 1,500 messages a second.
+  // The syslog machines hold syslog's addresses, and each takes 1,500 messages a second.
   expect(rows[TWENTY_ONE]).toMatchObject({
     role: 'Syslog · holds 10.20.0.41 UDP 514', share: '1,500 messages a second', load: 75,
     cpu: 60, memory: 68, networkIn: '0.5 MB/s', networkOut: '0.1 MB/s',
+  })
+  expect(rows[nameOf(22)]).toMatchObject({
+    role: 'Syslog · holds 10.20.0.42 UDP 514', share: '1,500 messages a second', load: 75,
   })
 })
 
@@ -184,7 +188,7 @@ test("a failed machine reads Offline with no figures, and the failover machine's
     successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
 
-  // The flow address goes with the slot: -13 held it, and -23 holds it now.
+  // Flow slot 0's address goes with the slot: -13 held it, and -23 holds it now.
   const flow = byName(failMachine(up(), THIRTEEN))
   expect(flow[FAILOVER]).toMatchObject({
     role: 'Flow · holds 10.20.0.31 UDP 9995', share: '1,500 records a second', load: 75,
@@ -246,8 +250,8 @@ test('upgrading and standing in', () => {
   })
   expect(timingOut(tickUpgrade(all, 10 * UPGRADE_TICKS))).toEqual([FAILOVER])
 
-  // It stands in for a machine of any role: -13 holds the flow address, and -23 takes its records,
-  // with no polls, because flow has none. The address stays on -13's row, since it is -13's slot
+  // It stands in for a machine of any role: -13 holds 10.20.0.31, and -23 takes its records, with
+  // no polls, because flow has none. The address stays on -13's row, since it is -13's slot
   // that holds it: only a takeover moves a slot, and the address with it (the failed machine's
   // test above), and a stand-in only runs the work meanwhile. -23's role is still Failover.
   const flow = byName(tickUpgrade(all, 13 * UPGRADE_TICKS))
@@ -287,7 +291,7 @@ test("without a failover machine the upgrading machine's work pauses", () => {
     status: 'Online', share: '710 devices · 10.10.8.0/21', paused: false,
   })
 
-  // A machine that holds the flow address pauses too, and keeps the address while it does.
+  // A flow machine pauses too, and keeps its address while it does.
   const flow = byName(tickUpgrade(all, 12 * UPGRADE_TICKS))[THIRTEEN]
   expect(flow).toMatchObject({
     role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Upgrading to 2.4.1',
@@ -314,7 +318,8 @@ test("a machine's load is the figure the role's capacity alert gives", () => {
   expect(taking).toHaveLength(9)
   expect(taking.map(({ share }) => share)).toEqual(Array(9).fill('1,667 records a second'))
   expect(taking.map(({ load }) => load)).toEqual(Array(9).fill(83))
-  expect(rows[23]).toMatchObject({ name: nameOf(24), role: 'Flow' })
+  // It takes flow slot 8, and holds its address.
+  expect(rows[23]).toMatchObject({ name: nameOf(24), role: 'Flow · holds 10.20.0.39 UDP 9995' })
   expect(rows[22]).toMatchObject({ name: FAILOVER, role: 'Failover' })
   expect(roleCapacityAlerts(nine)).toEqual([])
 })

@@ -678,20 +678,20 @@ test('the tick joins queued machines, settles roles and starts containers', () =
   }
   expect(advance(s).machines).toHaveLength(23)
 
-  // The roles are the table's, the first SNMP machine has the first block of ranges and the first
-  // flow and syslog machines hold their addresses.
+  // The roles are the table's, the first SNMP machine has the first block of ranges and each flow
+  // and syslog machine holds its slot's address: -13 to -20 at 10.20.0.31 to 10.20.0.38, -21 and
+  // -22 at 10.20.0.41 and 10.20.0.42.
   expect(s.fleet.roles).toEqual(ACME_ROLES)
   expect(machineShare(s, nameOf(1))).toMatchObject({ devices: 710, ranges: ['10.10.0.0/21'] })
   expect(machineShare(s, nameOf(13))).toMatchObject({ perSecond: 1500 })
   expect(machineShare(s, nameOf(21))).toMatchObject({ perSecond: 1500 })
-  expect(addresses(s)).toEqual({
-    flow: {
-      address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995, holder: nameOf(13), live: true,
-    },
-    syslog: {
-      address: '10.20.0.41 UDP 514', ip: '10.20.0.41', port: 514, holder: nameOf(21), live: true,
-    },
-  })
+  const { flow, syslog } = addresses(s)
+  expect(flow.map(({ ip, holder }) => [ip, holder])).toEqual(
+    named(13, 20).map((holder, i) => [`10.20.0.${31 + i}`, holder]),
+  )
+  expect(syslog.map(({ ip, holder }) => [ip, holder])).toEqual([
+    ['10.20.0.41', nameOf(21)], ['10.20.0.42', nameOf(22)],
+  ])
 
   // Nothing runs before the start: the machines that do work are ready, and the ticks start
   // nothing.

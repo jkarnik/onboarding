@@ -87,13 +87,13 @@ test('one row per machine with its role and share', () => {
   render(<FleetMachinesTable />)
 
   // A row for each of the 23 machines, in the order they joined, with the role each holds and, for
-  // the machine that holds the address of flow or of syslog, the address.
+  // each flow and syslog machine, the address its slot holds.
   const rows = bodyRows().map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
   expect(rows.map(([name]) => name)).toEqual(named(1, 23))
   expect(rows.map(([, role]) => role)).toEqual([
     ...Array(12).fill('SNMP polling'),
-    'Flow · holds 10.20.0.31 UDP 9995', ...Array(7).fill('Flow'),
-    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog',
+    ...Array.from({ length: 8 }, (_, i) => `Flow · holds 10.20.0.${31 + i} UDP 9995`),
+    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog · holds 10.20.0.42 UDP 514',
     'Failover',
   ])
   // The share is what its container takes: an SNMP machine's devices and the ranges they sit in, a
@@ -190,9 +190,9 @@ test('a standing-in row', () => {
   expect(rowOf(TWO).Status).toEqual(['Online'])
 })
 
-test("the flow address stays on its holder's row while the failover machine stands in", () => {
-  // -13 holds the flow address. While it upgrades, -23 runs its records, but the address is -13's
-  // slot's and only a takeover moves it: -13's role keeps it, and -23 is still the Failover.
+test("a flow machine's address stays on its row while the failover machine stands in", () => {
+  // -13 holds 10.20.0.31. While it upgrades, -23 runs its records, but the address is -13's slot's
+  // and only a takeover moves it: -13's role keeps it, and -23 is still the Failover.
   const all = upgradeAll(offerUpgrade(up()))
   updateState(() => tickUpgrade(all, 13 * UPGRADE_TICKS))
   render(<FleetMachinesTable />)

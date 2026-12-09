@@ -158,18 +158,20 @@ const NO_FIGURES = {
   successRate: null, timeouts: null, responseMs: null,
 }
 
-// The role in words: its name, and the address if the machine holds the address of flow or of
-// syslog. The machine that holds an address is the one the addresses name (addresses, routing.ts),
-// which is the one whose slot it is. A takeover moves the slot and the address with it, but a
-// failover machine that only stands in for the holder while it upgrades takes neither: the address
-// stays on the holder's row, and the row of the machine that stands in is still Failover.
+// The role in words: its name, and for a machine of flow or of syslog the address of the slot it
+// holds, the one the addresses name it for (addresses, routing.ts). A takeover moves the slot and
+// the address with it, but a failover machine that only stands in for the holder while it upgrades
+// takes neither: the address stays on the holder's row, and the row of the machine that stands in
+// is still Failover.
 function roleText(
   role: MachineRole | null, held: ReturnType<typeof addresses>, name: string,
 ): string {
   if (role === null) return NO_ROLE
-  const address = role === 'flow' || role === 'syslog' ? held[role] : null
   const label = ROLE_LABELS[role]
-  return address !== null && address.holder === name ? `${label} · holds ${address.address}` : label
+  const address = role === 'flow' || role === 'syslog'
+    ? held[role].find((info) => info.holder === name)
+    : undefined
+  return address === undefined ? label : `${label} · holds ${address.address}`
 }
 
 // The share in words: the cards' words for it, and for an SNMP machine the ranges its devices sit

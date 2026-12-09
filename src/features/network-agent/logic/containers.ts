@@ -155,31 +155,39 @@ export function startRolesLabel(s: NetworkAgentState): string {
   return `Start monitoring what fits now (${countOf(fitsNow(s), 'device')})`
 }
 
-// The machine that holds the address of flow or of syslog, which is the first machine of the kind,
-// and whether it is connected. `name` is null until a machine has joined the kind, and a holder
-// that is down keeps the address. A kind that is off has no address, and so no holder, whatever
-// its roles still list: that gives null. The start (canStartRoles) and the addresses the diagrams
-// show (routing.ts) both read the holder here, so they cannot disagree.
-export function addressHolder(
+// The machines that hold the slots of flow or of syslog, in slot order, and whether each is
+// connected. Each slot receives at an address of its own (addressIp, routing.ts), so these are the
+// holders of the kind's addresses. They are the first `need` names of the role (roleNeeds): a
+// machine past them, which the next settling gives up, holds none, so a mistyped volume that plans
+// thousands of machines lists only the ones that joined. A holder that is down keeps its slot and
+// its address. A kind that is off has no slots, whatever its roles still list: that gives null.
+// The start (canStartRoles) and the addresses the screens show (addresses, routing.ts) both read
+// the holders here, so they cannot disagree.
+export function addressHolders(
   s: NetworkAgentState, kind: DataKind,
-): { name: string | null; connected: boolean } | null {
-  if (roleNeeds(s)[kind] === 0) return null
-  const name = s.fleet.roles[kind][0] ?? null
-  return { name, connected: name !== null && isConnected(s, name) }
+): Array<{ name: string; connected: boolean }> | null {
+  const need = roleNeeds(s)[kind]
+  if (need === 0) return null
+  return s.fleet.roles[kind]
+    .slice(0, need)
+    .map((name) => ({ name, connected: isConnected(s, name) }))
 }
 
-// Whether the machine that holds the address of flow or of syslog is connected.
-function addressHolderIn(s: NetworkAgentState): boolean {
-  return (['flow', 'syslog'] as const).some((kind) => addressHolder(s, kind)?.connected === true)
+// Whether a machine of flow or of syslog is in: one that holds a slot of a kind that is on and is
+// connected, whatever its slot, since each receives at its own address.
+function dataMachineIn(s: NetworkAgentState): boolean {
+  return (['flow', 'syslog'] as const).some(
+    (kind) => addressHolders(s, kind)?.some(({ connected }) => connected) === true,
+  )
 }
 
 // Whether the customer can start monitoring now: it has not started, discovery is done, and
-// something fits, which is a device on a machine that is in or an address holder that is. Starting
-// is once: after it, the containers that are up are not started again, and the machines that join
-// later start on their own.
+// something fits, which is a device on a machine that is in or a flow or syslog machine that is.
+// Starting is once: after it, the containers that are up are not started again, and the machines
+// that join later start on their own.
 export function canStartRoles(s: NetworkAgentState): boolean {
   if (s.golive.started || s.discovery.status !== 'done') return false
-  return fitsNow(s) > 0 || addressHolderIn(s)
+  return fitsNow(s) > 0 || dataMachineIn(s)
 }
 
 // Starts monitoring: the setup is finished (`status` is live), and the container of every machine

@@ -8,8 +8,9 @@ import { joinReplacement, restoredText, setShareWithSupport, startReplacement } 
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
+import type { AddressInfo } from './routing'
 import { advance } from './simulation'
-import { discovered, nameOf, pollEvery, recorded, settle, startedFleet } from './testStates'
+import { discovered, named, nameOf, pollEvery, recorded, settle, startedFleet } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, standsInFor, upgradeAll } from './upgrade'
 
 beforeEach(() => localStorage.clear())
@@ -75,19 +76,44 @@ test('a failure with a failover machine moves the work', () => {
   ])
 })
 
+// The slot, the IP and the holder of each address of a list, and whether it is live.
+const held = (list: readonly AddressInfo[]) =>
+  list.map(({ slot, ip, holder, live }) => ({ slot, ip, holder, live }))
+
 test('the address goes with the work', () => {
-  // -13 holds the flow address. -23 takes its flow slot 0 and the address with it, so no device is
-  // pointed anywhere new.
+  // -13 holds flow slot 0 and its address. -23 takes the slot and the address with it, and the
+  // other flow machines keep theirs, so no device is pointed anywhere new.
   const s = failMachine(up(), THIRTEEN)
 
   expect(s.fleet.roles.flow[0]).toBe(FAILOVER)
-  expect(addresses(s).flow).toEqual({
-    address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995, holder: FAILOVER, live: true,
+  const flow = addresses(s).flow
+  expect(flow[0]).toEqual({
+    kind: 'flow', slot: 0, address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995,
+    holder: FAILOVER, live: true,
   })
+  // Slots 1 to 7 stay on -14 to -20, at 10.20.0.32 to 10.20.0.38.
+  expect(held(flow.slice(1))).toEqual(named(14, 20).map((holder, i) => ({
+    slot: 1 + i, ip: `10.20.0.${32 + i}`, holder, live: true,
+  })))
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-13 stopped responding. nyc-netagent-23 took over its flow processing ' +
-      `(1,500 records a second) and the flow address 10.20.0.31, restored from ${savedSetup(s)}. ` +
+      `(1,500 records a second) and its flow address 10.20.0.31, restored from ${savedSetup(s)}. ` +
       'No re-discovery needed.',
+  ])
+})
+
+test("a failed syslog machine's address moves too", () => {
+  // -22 holds syslog slot 1 and 10.20.0.42. -23 takes both, and -21 keeps 10.20.0.41.
+  const s = failMachine(up(), nameOf(22))
+
+  expect(held(addresses(s).syslog)).toEqual([
+    { slot: 0, ip: '10.20.0.41', holder: nameOf(21), live: true },
+    { slot: 1, ip: '10.20.0.42', holder: FAILOVER, live: true },
+  ])
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-22 stopped responding. nyc-netagent-23 took over its syslog processing ' +
+      '(1,500 messages a second) and its syslog address 10.20.0.42, ' +
+      `restored from ${savedSetup(s)}. No re-discovery needed.`,
   ])
 })
 

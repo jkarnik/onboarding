@@ -80,7 +80,8 @@ function latestSaved(s: NetworkAgentState): CitedVersion | null {
 // are connected, to wait offline for its replacement. The takeover is recorded, in place of any the
 // failed machine had, with the saved version the work is restored from (`saved`), which it keeps. The
 // container is keyed by the slot, so the failover machine's starts as the slot's (containers.ts), and
-// the first slot of flow or syslog holds its kind's address (addressHolder).
+// a slot of flow or syslog has an address of its own (addresses, routing.ts), which goes with it
+// while every other slot keeps its own.
 function takeOver(
   s: NetworkAgentState, failed: string, by: string, saved: CitedVersion | null,
 ): NetworkAgentState {
@@ -150,13 +151,13 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
   return share === null ? WORK_WORDS[role] : `${WORK_WORDS[role]} (${share.text})`
 }
 
-// " and the flow address 10.20.0.31" for the slot that holds the address of flow or syslog, the first
-// of its kind while the kind is on, and nothing for any other. The banner gives the address without
-// its port.
+// " and its flow address 10.20.0.31" for a slot of flow or syslog, each of which has an address of
+// its own while the kind is on (addresses, routing.ts), and nothing for SNMP polling or a slot with
+// no address. The banner gives the address without its port.
 function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string {
-  if (role === 'snmp' || slot !== 0) return ''
-  const held = addresses(s)[role]
-  return held === null ? '' : ` and the ${role} address ${held.address.split(' ')[0]}`
+  if (role === 'snmp') return ''
+  const held = addresses(s)[role].find((info) => info.slot === slot)
+  return held === undefined ? '' : ` and its ${role} address ${held.ip}`
 }
 
 // ", restored from your saved setup (version 26, saved 2 days ago)": the version the takeover kept,
@@ -171,8 +172,8 @@ function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers']
 
 // The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
 // responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
-// setup (version 26, saved 2 days ago). No re-discovery needed.", with " and the flow address
-// 10.20.0.31" after the share when the slot holds an address. Waiting in its slot: "nyc-netagent-01
+// setup (version 26, saved 2 days ago). No re-discovery needed.", with " and its flow address
+// 10.20.0.31" after the share for a slot that has an address. Waiting in its slot: "nyc-netagent-01
 // stopped responding. Its SNMP polling (710 devices) waits for a replacement." A failed machine that
 // holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
 // waiting: "nyc-netagent-23 stopped responding. It had no work to move."

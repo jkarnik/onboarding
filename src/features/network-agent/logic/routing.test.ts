@@ -4,79 +4,139 @@ import { canStartRoles, machineShare, startRoles } from './containers'
 import { applyLiveMonitor } from './discovery'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog } from './monitor'
-import { ADDRESS_PORTS, addressIp, addresses, routing } from './routing'
-import { discovered, fleetOf, nameOf, raised, sampleReady, savedAs, withStatus } from './testStates'
+import {
+  ADDRESS_PORTS, addressIp, addressOfMachine, addressSpan, addresses, routing,
+} from './routing'
+import type { AddressInfo } from './routing'
+import type { DataKind } from './sizing'
+import {
+  discovered, fleetOf, named, nameOf, raised, sampleReady, savedAs, withStatus,
+} from './testStates'
 
 beforeEach(() => localStorage.clear())
 
-// Step 6's and the Overview's diagrams of flow and syslog: devices send each kind of data to one
-// address, held by the first machine of that kind, and what the diagrams draw is worked out from
-// the state. The tests run on the presenter's sample with discovery done, whose plan asks for 23
-// machines: 12 SNMP polling, 8 flow (-13 holds 10.20.0.31 UDP 9995), 2 syslog (-21 holds
-// 10.20.0.41 UDP 514) and 1 failover. Machines join in order, as in the Demo, each given its role
+// Step 6's and the Overview's diagrams of flow and syslog, and the addresses they show: each flow
+// and syslog machine receives at an address of its own, by the slot it holds, and each device is
+// pointed at one of them. What the diagrams draw is worked out from the state. The tests run on the
+// presenter's sample with discovery done, whose plan asks for 23 machines: 12 SNMP polling, 8 flow
+// (-13 to -20 at 10.20.0.31 to 10.20.0.38 UDP 9995), 2 syslog (-21 and -22 at 10.20.0.41 and
+// 10.20.0.42 UDP 514) and 1 failover. Machines join in order, as in the Demo, each given its role
 // as it joins. With discovery done an answer of step 2 counts once step 2 is saved, so a test that
 // changes one saves it as step 2's button does (applyLiveMonitor), or with savedAs for the one answer
 // the button refuses: a Yes with no number.
 
-// The two addresses but for who holds them and whether they are live: the text the customer
-// copies, and the IP and the port it is made of.
-const FLOW = { address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995 }
-const SYSLOG = { address: '10.20.0.41 UDP 514', ip: '10.20.0.41', port: 514 }
+// The first slot's address of each kind but for who holds it and whether it is live: the kind and
+// the slot, the text the customer copies, and the IP and the port it is made of. It is the one the
+// diagram draws in its address box (routing's `address`).
+const FLOW = { kind: 'flow', slot: 0, address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995 }
+const SYSLOG = {
+  kind: 'syslog', slot: 0, address: '10.20.0.41 UDP 514', ip: '10.20.0.41', port: 514,
+}
 
-test('the flow address is on the first flow machine', () => {
-  // The first 12 machines poll SNMP, so nothing holds the address yet.
-  expect(addresses(fleetOf(12)).flow).toEqual({ ...FLOW, holder: null, live: false })
-  // -13 is the first flow machine, and the address is live as soon as it has connected.
-  const first = addresses(fleetOf(13)).flow
-  expect(first).toEqual({ ...FLOW, holder: nameOf(13), live: true })
-  // The flow machines that join after it don't take the address.
-  expect(addresses(fleetOf(23)).flow).toEqual(first)
-  // The machine that holds it keeps it while it is down, and it is live again when it is back.
-  const down = withStatus(fleetOf(20), 13, 'offline')
-  expect(addresses(down).flow).toEqual({ ...FLOW, holder: nameOf(13), live: false })
-  expect(addresses(withStatus(down, 13, 'connected')).flow).toEqual(first)
-  // The diagram says the same of it.
-  expect(routing(fleetOf(13), 'flow')?.address).toEqual(first)
+// A slot's address as the addresses list it, on `holder` and live unless said: the first ten slots
+// of flow are 10.20.0.31 to 10.20.0.40 UDP 9995, and syslog's 10.20.0.41 to 10.20.0.50 UDP 514.
+function slotAddress(kind: DataKind, slot: number, holder: string, live = true) {
+  const ip = `10.20.0.${(kind === 'flow' ? 31 : 41) + slot}`
+  const port = kind === 'flow' ? 9995 : 514
+  return { kind, slot, address: `${ip} UDP ${port}`, ip, port, holder, live }
+}
+
+test('each flow machine receives at its own address, by slot', () => {
+  // The first 12 machines poll SNMP, so no flow slot is held and there is no flow address yet.
+  expect(addresses(fleetOf(12)).flow).toEqual([])
+  // -13 is the first flow machine: it holds slot 0 and its address, live once it has connected.
+  expect(addresses(fleetOf(13)).flow).toEqual([{
+    kind: 'flow', slot: 0, address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995,
+    holder: nameOf(13), live: true,
+  }])
+  // Each flow machine that joins takes the next slot and its address: -13 to -20 at .31 to .38.
+  const eight = named(13, 20).map((holder, slot) => slotAddress('flow', slot, holder))
+  expect(addresses(fleetOf(20)).flow).toEqual(eight)
+  expect(addresses(fleetOf(23)).flow).toEqual(eight)
+  // A machine that is down keeps its address, which is not live while it is down, and the others
+  // keep theirs.
+  const down = withStatus(fleetOf(20), 15, 'offline')
+  expect(addresses(down).flow).toEqual(
+    eight.map((info) => (info.slot === 2 ? { ...info, live: false } : info)),
+  )
+  expect(addresses(withStatus(down, 15, 'connected')).flow).toEqual(eight)
+  // The diagram's address box draws the first slot's.
+  expect(routing(fleetOf(20), 'flow')?.address).toEqual(eight[0])
 })
 
-test('the syslog address is on the first syslog machine', () => {
-  expect(addresses(fleetOf(20)).syslog).toEqual({ ...SYSLOG, holder: null, live: false })
-  const first = addresses(fleetOf(21)).syslog
-  expect(first).toEqual({ ...SYSLOG, holder: nameOf(21), live: true })
-  // The second syslog machine, and the failover one after it, leave it where it is.
-  expect(addresses(fleetOf(23)).syslog).toEqual(first)
-  const down = withStatus(fleetOf(22), 21, 'offline')
-  expect(addresses(down).syslog).toEqual({ ...SYSLOG, holder: nameOf(21), live: false })
-  expect(routing(fleetOf(21), 'syslog')?.address).toEqual(first)
+test('each syslog machine receives at its own address', () => {
+  expect(addresses(fleetOf(20)).syslog).toEqual([])
+  // -21 and -22 hold syslog's two slots, at 10.20.0.41 and 10.20.0.42 UDP 514.
+  const two = [slotAddress('syslog', 0, nameOf(21)), slotAddress('syslog', 1, nameOf(22))]
+  expect(addresses(fleetOf(22)).syslog).toEqual(two)
+  // The failover machine, which joins after them, holds none.
+  expect(addresses(fleetOf(23)).syslog).toEqual(two)
+  expect(routing(fleetOf(22), 'syslog')?.address).toEqual(two[0])
 })
 
-test('no machine holds an address before roles are given', () => {
+test('no address before roles are given', () => {
   // The first machine has joined, but discovery has not ended, so no role is given.
   const early = sampleReady()
 
   expect(early.machines).toHaveLength(1)
-  expect(addresses(early)).toEqual({
-    flow: { ...FLOW, holder: null, live: false },
-    syslog: { ...SYSLOG, holder: null, live: false },
-  })
+  expect(addresses(early)).toEqual({ flow: [], syslog: [] })
 })
 
-test('the start and the addresses agree on who holds one', () => {
-  // With no SNMP machine in, the start goes by the machine that holds an address being connected,
-  // and the address is live under exactly the same conditions: one rule decides both.
+test('addressOfMachine names the address a machine holds', () => {
+  const s = fleetOf(23)
+  expect(addressOfMachine(s, nameOf(13))).toEqual(slotAddress('flow', 0, nameOf(13)))
+  expect(addressOfMachine(s, nameOf(22))).toEqual(slotAddress('syslog', 1, nameOf(22)))
+  // An SNMP machine and the failover machine hold none, and nor does a name that is no machine.
+  expect(addressOfMachine(s, nameOf(1))).toBeNull()
+  expect(addressOfMachine(s, nameOf(23))).toBeNull()
+  expect(addressOfMachine(s, nameOf(99))).toBeNull()
+})
+
+test("addressSpan says a kind's addresses in runs", () => {
+  // The addresses of a kind's slots `from` to `to` in a setup, built by the rule.
+  const slots = (kind: DataKind, from: number, to: number, s = discovered()): AddressInfo[] =>
+    Array.from({ length: to - from + 1 }, (_, i) => {
+      const ip = addressIp(s, kind, from + i)
+      const port = ADDRESS_PORTS[kind]
+      const address = `${ip} UDP ${port}`
+      return { kind, slot: from + i, address, ip, port, holder: null, live: false }
+    })
+
+  expect(addressSpan(slots('flow', 0, 7))).toBe('10.20.0.31 to 10.20.0.38 UDP 9995')
+  expect(addressSpan(slots('flow', 0, 0))).toBe('10.20.0.31 UDP 9995')
+  expect(addressSpan(slots('syslog', 0, 0))).toBe('10.20.0.41 UDP 514')
+  // Twelve flow machines: the first ten slots, then the two past the gap.
+  expect(addressSpan(slots('flow', 0, 11))).toBe(
+    '10.20.0.31 to 10.20.0.40, 10.20.0.111 to 10.20.0.112 UDP 9995',
+  )
+  // The IPs go in slot order, whatever the order of the list.
+  expect(addressSpan(slots('flow', 0, 7).reverse())).toBe('10.20.0.31 to 10.20.0.38 UDP 9995')
+  // A run also needs the same first three numbers: a list no screen makes, of two setups' slots.
+  const mixed = [...slots('flow', 0, 0), ...slots('flow', 1, 1, { ...discovered(), id: 'setup-2' })]
+  expect(addressSpan(mixed)).toBe('10.20.0.31, 10.20.1.32 UDP 9995')
+  expect(addressSpan([])).toBeNull()
+})
+
+test('the start and the addresses agree on who is in', () => {
+  // With no SNMP machine in, the start goes by a flow or syslog machine being connected, whatever
+  // its slot, and its address is live under exactly the same conditions: one rule decides both.
   const base = fleetOf(2)
   for (const kind of ['flow', 'syslog'] as const) {
     const roles = { snmp: [], flow: [], syslog: [], failover: [], [kind]: [nameOf(1), nameOf(2)] }
-    const holder = { ...base, fleet: { ...base.fleet, roles } }
-    const off = applyLiveMonitor(kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false))
+    const holders = { ...base, fleet: { ...base.fleet, roles } }
+    const off = applyLiveMonitor(
+      kind === 'flow' ? setFlow(holders, false) : setSyslog(holders, false),
+    )
     const cases: Array<[what: string, s: NetworkAgentState, starts: boolean]> = [
-      ['connected', holder, true],
-      ['the holder down', withStatus(holder, 1, 'offline'), false],
-      ['another machine of the kind down', withStatus(holder, 2, 'offline'), true],
+      ['both connected', holders, true],
+      ['the first down', withStatus(holders, 1, 'offline'), true],
+      ['the second down', withStatus(holders, 2, 'offline'), true],
+      ['both down', withStatus(withStatus(holders, 1, 'offline'), 2, 'offline'), false],
       ['the kind off', off, false],
     ]
     for (const [what, s, starts] of cases) {
-      const live = addresses(s).flow?.live === true || addresses(s).syslog?.live === true
+      const { flow, syslog } = addresses(s)
+      const live = [...flow, ...syslog].some((info) => info.live)
       expect(live, `${kind}, ${what}`).toBe(starts)
       expect(canStartRoles(s), `${kind}, ${what}`).toBe(starts)
     }
@@ -167,7 +227,7 @@ test("the group line follows the machines that are in, at §10's Raise flow beat
 
 test('a kind that is off has no address and no diagram', () => {
   const noFlow = applyLiveMonitor(setFlow(fleetOf(23), false))
-  expect(addresses(noFlow).flow).toBeNull()
+  expect(addresses(noFlow).flow).toEqual([])
   expect(routing(noFlow, 'flow')).toBeNull()
   // Syslog is as it was.
   expect(addresses(noFlow).syslog).toEqual(addresses(fleetOf(23)).syslog)
@@ -176,7 +236,7 @@ test('a kind that is off has no address and no diagram', () => {
   // Both off: neither has one, though the roles still list the machines until they are settled.
   const none = applyLiveMonitor(setSyslog(noFlow, false))
   expect(none.fleet.roles.flow).toHaveLength(8)
-  expect(addresses(none)).toEqual({ flow: null, syslog: null })
+  expect(addresses(none)).toEqual({ flow: [], syslog: [] })
   expect(routing(none, 'flow')).toBeNull()
   expect(routing(none, 'syslog')).toBeNull()
   // The Demo's raised flow does not turn flow on.
@@ -185,7 +245,9 @@ test('a kind that is off has no address and no diagram', () => {
 
 test("another setup's addresses", () => {
   // The first setup is 10.20.0.x. The setups after it take the next 10.20.<N-1>.x, so the second
-  // setup's flow address is 10.20.1.31, and an id that doesn't read as `setup-N` is the first's.
+  // setup's first flow address is 10.20.1.31, and an id that doesn't read as `setup-N` is the
+  // first's.
+  const fleet = fleetOf(23)
   const table: Array<[id: string, flowIp: string, syslogIp: string]> = [
     ['setup-1', '10.20.0.31', '10.20.0.41'],
     ['setup-2', '10.20.1.31', '10.20.1.41'],
@@ -197,9 +259,9 @@ test("another setup's addresses", () => {
     // The text the customer copies, and the IP and the port it is made of.
     const flow = { address: `${flowIp} UDP 9995`, ip: flowIp, port: 9995 }
     const syslog = { address: `${syslogIp} UDP 514`, ip: syslogIp, port: 514 }
-    const s = { ...discovered(), id }
-    expect(addresses(s).flow).toMatchObject(flow)
-    expect(addresses(s).syslog).toMatchObject(syslog)
+    const s = { ...fleet, id }
+    expect(addresses(s).flow[0]).toMatchObject(flow)
+    expect(addresses(s).syslog[0]).toMatchObject(syslog)
     expect(routing(s, 'flow')?.address).toMatchObject(flow)
     expect(routing(s, 'syslog')?.address).toMatchObject(syslog)
   }
@@ -292,7 +354,7 @@ test('a group has a box for each machine that has joined, and none for those to 
 })
 
 test('a Yes whose volume cannot be read says so and still has its address', () => {
-  // One machine holds the address, but there is no number to split among machines. Step 2 does not
+  // -13 holds its address, but there is no number to split among machines. Step 2 does not
   // save such a Yes, so it is put in force as a save from before volumes were asked for left it.
   const unread = savedAs(fleetOf(13), { flowRate: '' })
 
@@ -347,7 +409,7 @@ test('the diagrams do not wait for a discovery', () => {
 
 test('an answer of step 2 that is not saved yet moves nothing once live', () => {
   // After the start the listeners in force are the saved ones. Turning flow off in step 2 stops
-  // nothing until it is saved, so flow keeps its address and its diagram.
+  // nothing until it is saved, so flow keeps its addresses and its diagram.
   const live = startRoles(fleetOf(23))
   const edited = setFlow(live, false)
 
