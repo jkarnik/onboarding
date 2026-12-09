@@ -34,12 +34,17 @@ function bodyRows() {
 // What a row shows, cell by cell.
 const cellsOf = (row: HTMLElement) => within(row).getAllByRole('cell')
 
-test('shows the bar, time left and workers mid-way', () => {
+test('says how discovery is split above the bar, and only the time left under it', () => {
   discovering(30)
   render(<DiscoveryProgress />)
 
   expect(bar()).toHaveAttribute('aria-valuenow', '50')
-  expect(screen.getByText('About 45 min left · 96 workers in use')).toBeInTheDocument()
+  const line = screen.getByText('Discovering 3 ranges · split across 4 containers to finish faster')
+  expect(line).toHaveStyle({ color: 'var(--text)', fontSize: '14px', fontWeight: '600' })
+  // The line is the panel's first, above the bar.
+  expect(line.compareDocumentPosition(bar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByText(/^About .* left$/)).toBeInTheDocument()
+  expect(screen.queryByText(/in use/)).not.toBeInTheDocument()
 })
 
 test('shows the five running counts', () => {
@@ -50,7 +55,14 @@ test('shows the five running counts', () => {
   expect(countOf('Responding')).toBe('5,378')
   expect(countOf('Reachable over SNMP')).toBe('5,107')
   expect(countOf('Identified')).toBe('5,037')
-  expect(countOf('Unrecognized')).toBe('70')
+})
+
+test('counts the models with no profile yet in the last tile', () => {
+  discovering(60)
+  render(<DiscoveryProgress />)
+
+  expect(countOf('No profile yet')).toBe('3 models')
+  expect(screen.queryByText('Unrecognized')).not.toBeInTheDocument()
 })
 
 test('puts the five counts in the order a device passes them', () => {
@@ -59,7 +71,7 @@ test('puts the five counts in the order a device passes them', () => {
 
   // Each tile is a term over its value, so the terms read in the order the tiles sit.
   const labels = screen.getAllByRole('term').map((term) => term.textContent)
-  expect(labels).toEqual(['IPs scanned', 'Responding', 'Reachable over SNMP', 'Identified', 'Unrecognized'])
+  expect(labels).toEqual(['IPs scanned', 'Responding', 'Reachable over SNMP', 'Identified', 'No profile yet'])
 })
 
 test('lists the newest devices first', () => {
@@ -139,10 +151,10 @@ test('sets the numbers that tick in tabular figures so they do not shift', () =>
   render(<DiscoveryProgress />)
 
   const tabular = { fontVariantNumeric: 'tabular-nums' }
-  for (const label of ['IPs scanned', 'Responding', 'Reachable over SNMP', 'Identified', 'Unrecognized']) {
+  for (const label of ['IPs scanned', 'Responding', 'Reachable over SNMP', 'Identified', 'No profile yet']) {
     expect(screen.getByText(label).nextElementSibling).toHaveStyle(tabular)
   }
-  expect(screen.getByText('About 45 min left · 96 workers in use')).toHaveStyle(tabular)
+  expect(screen.getByText(/^About .* left$/)).toHaveStyle(tabular)
   expect(screen.getByText('5,107 devices')).toHaveStyle(tabular)
 })
 
@@ -151,15 +163,16 @@ test('says Finished at the end', () => {
   updateState(skipDiscovery)
   render(<DiscoveryProgress />)
 
-  // The caption is the word alone: nothing left to wait for, and no workers running.
+  // The caption is the word alone: nothing left to wait for, and the split line says it is done.
   expect(screen.getByText('Finished')).toBeInTheDocument()
-  expect(screen.queryByText(/workers in use/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/in use/)).not.toBeInTheDocument()
+  expect(screen.getByText('Discovered 3 ranges')).toBeInTheDocument()
   expect(bar()).toHaveAttribute('aria-valuenow', '100')
   expect(countOf('IPs scanned')).toBe('196,608 of 196,608')
   expect(countOf('Responding')).toBe('10,756')
   expect(countOf('Reachable over SNMP')).toBe('10,214')
   expect(countOf('Identified')).toBe('10,096')
-  expect(countOf('Unrecognized')).toBe('118')
+  expect(countOf('No profile yet')).toBe('3 models')
   expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
     'NY-NYC-LAB-AP16', '10.10.30.64', 'Aruba AP-515', 'Aruba 500 series access points',
   ])
@@ -209,19 +222,38 @@ test('moves along as the simulation ticks', () => {
   expect(bodyRows()).toHaveLength(8)
 })
 
-test('says one worker and one device in the singular', () => {
-  // A single address is one worker's share, and the one device behind it is the whole result.
+// A demo in setup with the sample in step 2 replaced by `targets`, discovery started.
+function discoveringOnly(targets: string) {
   updateState(startSetup)
   updateState(connectAgentNow)
   updateState(fillSampleMonitor)
-  updateState((s) => setTargetsText(s, '10.64.9.88'))
+  updateState((s) => setTargetsText(s, targets))
   updateState(startDiscovery)
+}
+
+test('one container makes no split', () => {
+  // A /24 is one container's share, so the line only says what is scanned.
+  discoveringOnly('10.10.24.0/24')
   render(<DiscoveryProgress />)
 
-  expect(screen.getByText('About 1 min left · 1 worker in use')).toBeInTheDocument()
+  expect(screen.getByText('Discovering 1 range')).toBeInTheDocument()
+  expect(screen.queryByText(/split across/)).not.toBeInTheDocument()
+
+  act(() => updateState(skipDiscovery))
+
+  expect(screen.getByText('Discovered 1 range')).toBeInTheDocument()
+})
+
+test('says one IP and one device in the singular', () => {
+  // A single address is one IP, and the one device behind it is the whole result.
+  discoveringOnly('10.64.9.88')
+  render(<DiscoveryProgress />)
+
+  expect(screen.getByText('Discovering 1 IP')).toBeInTheDocument()
   expect(screen.getByText('0 devices')).toBeInTheDocument()
 
   act(() => updateState(skipDiscovery))
 
+  expect(screen.getByText('Discovered 1 IP')).toBeInTheDocument()
   expect(screen.getByText('1 device')).toBeInTheDocument()
 })
