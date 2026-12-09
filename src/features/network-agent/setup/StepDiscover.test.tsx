@@ -11,6 +11,7 @@ import {
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { DraftedProfilePage } from '../review/DraftedProfilePage'
 import { SetupPage } from './SetupPage'
 import { StepDiscover } from './StepDiscover'
 
@@ -33,12 +34,13 @@ const BUILDING_SUMMARY =
 const BUILT_SUMMARY =
   'Discovery finished: 10,214 devices found. 3 device models got profiles drafted automatically'
 const NOTHING_FOUND = 'No devices answered in these ranges.'
-// The one line that stands where step 3's panel of new device types was, by how many models are found.
-const ONE_MODEL = "1 device model has no profile. A profile is being drafted for it; you'll find it in step 5."
+// The line under the list by model, by how many models found so far have no profile.
+const RAISED = 'a pull request to the public profile library is raised automatically.'
+const ONE_MODEL = `1 model has no profile. A profile is drafted for it from an SNMP walk and used at once, and ${RAISED}`
 const TWO_MODELS =
-  "2 device models have no profile. Profiles are being drafted for them; you'll find them in step 5."
+  `2 models have no profile. For each, a profile is drafted from an SNMP walk and used at once, and ${RAISED}`
 const THREE_MODELS =
-  "3 device models have no profile. Profiles are being drafted for them; you'll find them in step 5."
+  `3 models have no profile. For each, a profile is drafted from an SNMP walk and used at once, and ${RAISED}`
 
 const MODELS: DraftModelId[] = ['ruckus-icx-8200-48pf', 'northlink-lte-200', 'voltrix-pdu-24']
 
@@ -64,9 +66,9 @@ function monitorEveryDraft() {
   })
 }
 
-function renderStep() {
+function renderStep(address = '/network-agent/setup/discover') {
   return render(
-    <MemoryRouter initialEntries={['/network-agent/setup/discover']}>
+    <MemoryRouter initialEntries={[address]}>
       <Routes>
         <Route path="/network-agent/setup/:step" element={<SetupPage />} />
       </Routes>
@@ -86,6 +88,7 @@ function reload() {
 }
 
 const bar = () => screen.queryByRole('progressbar', { name: 'Discovery progress' })
+const listOfModels = () => screen.getByRole('table', { name: 'Devices found, by model' })
 // The banner's way on, which only a finished discovery has, and the footer's Continue, which is
 // always there.
 const continueButton = () => screen.queryByRole('button', { name: CONTINUE })
@@ -117,8 +120,9 @@ test('runs in the background and says so', () => {
 })
 
 // Nothing arrives before go live, so step 3 has no panel of flow and syslog senders. The panel of new device
-// types, which listed each model with its three stages, is gone too: one line takes its place (below), and the
-// stages are step 5's.
+// types, which listed each model with its three stages, is gone too: the list by model takes its place (below),
+// and the stages are step 5's. The mark and the line under that list say the profiles are drafted from an SNMP
+// walk, so the walk is not among what the step leaves out.
 test('no senders panel and no per-stage panel', () => {
   discovering(30)
   renderStep()
@@ -130,7 +134,6 @@ test('no senders panel and no per-stage panel', () => {
   expect(heading('New device types')).not.toBeInTheDocument()
   expect(screen.queryByText(/senders/)).not.toBeInTheDocument()
   expect(screen.queryByRole('region', { name: /RUCKUS|Northlink|Voltrix/ })).not.toBeInTheDocument()
-  expect(screen.queryByText(/SNMP walk/)).not.toBeInTheDocument()
   expect(screen.queryByText(/profile creation skill/)).not.toBeInTheDocument()
   expect(screen.queryByText(/PR #/)).not.toBeInTheDocument()
 })
@@ -142,15 +145,20 @@ function advanceTo(ticks: number) {
   })
 }
 
-// One line stands where the panel of new device types was: how many of the device models found so far have no
-// profile, and where their profiles will be. It is plain text under the progress panel and not in the status
-// region, so that its count changing as models are found is not read out one by one.
-test('one line says how many models get drafted', () => {
+// The list of the devices found, by model, is under the progress panel, and under it the line about the models
+// with no profile and what happens to them. The line is plain text and not in the status region, so that its
+// count changing as models are found is not read out one by one.
+test('the list by model is under the progress panel, with its line', () => {
   // The sample's first device with no profile is found on the 15th tick of 60, the second model on the 18th and
   // the third on the 41st.
   discovering(14)
   renderStep()
-  const line = () => screen.queryByText(/no profile/)
+  const line = () => screen.queryByText(/ no profile\./)
+  const table = () => screen.getByRole('table', { name: 'Devices found, by model' })
+  // The list's heading is one level under step 3's own, and comes after it.
+  expect(heading('Found so far')).toBeInTheDocument()
+  expect(follows(screen.getByRole('heading', { level: 2, name: 'Discover' }), heading('Found so far')!)).toBe(true)
+  expect(follows(bar() as HTMLElement, table())).toBe(true)
   expect(line()).not.toBeInTheDocument()
 
   advanceTo(15)
@@ -163,29 +171,33 @@ test('one line says how many models get drafted', () => {
   expect(line()?.textContent).toBe(TWO_MODELS)
   advanceTo(41)
   expect(line()?.textContent).toBe(THREE_MODELS)
-  expect(line()).toHaveStyle({ color: 'var(--muted)' })
+  expect(follows(table(), line() as HTMLElement)).toBe(true)
   expect(within(screen.getByRole('status')).queryByText(/no profile/)).not.toBeInTheDocument()
 
-  // The end of the scan finds nothing more, so the line stays what it was.
+  // The end of the scan finds nothing more, so the line and its list stay as they were, headed Found.
   act(() => updateState(skipDiscovery))
   expect(line()?.textContent).toBe(THREE_MODELS)
+  expect(heading('Found')).toBeInTheDocument()
+  expect(within(table()).getAllByRole('button', { expanded: false })).toHaveLength(32)
+
+  // The old list of the newest devices, and the line about drafts, are not on the step.
+  expect(screen.queryByRole('table', { name: 'Devices found' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/is being drafted|are being drafted|you'll find/)).not.toBeInTheDocument()
 })
 
-// The line says the profiles are being drafted, so it must not stay once the banner says they got drafted.
-test('the line goes when the banner says the profiles got drafted', () => {
+// A model has the mark until its pull request merges, which step 5 does, so the profiles all being drafted
+// changes the banner's words and not the line.
+test('the line stays when the banner says the profiles got drafted', () => {
   discovering(10)
   renderStep()
   act(() => updateState(skipDiscovery))
-
-  // The drafts have not started: the banner says the models are getting profiles drafted, and the line agrees.
   expect(within(screen.getByRole('status')).getByText(BUILDING_SUMMARY)).toBeInTheDocument()
   expect(screen.getByText(THREE_MODELS)).toBeInTheDocument()
 
-  // Once all three drafts are monitoring, the banner changes its words and the line is gone.
   act(() => monitorEveryDraft())
 
   expect(within(screen.getByRole('status')).getByText(BUILT_SUMMARY)).toBeInTheDocument()
-  expect(screen.queryByText(/no profile/)).not.toBeInTheDocument()
+  expect(screen.getByText(THREE_MODELS)).toBeInTheDocument()
 })
 
 test('one status region holds the note, then the summary, and the way on is beside it', () => {
@@ -378,7 +390,62 @@ test('reopens half way through with half the counts', () => {
   expect(within(screen.getByRole('status')).getByText(RUNNING_NOTE)).toBeInTheDocument()
 })
 
-test('puts the banner and the callout above the progress panel, and the new-types line under it', () => {
+// A drafted profile's screen leads back to this step with the model in the address, and step 3 opens that
+// model's row. Any other address leaves every row closed.
+test('Back from a drafted profile opens its model', () => {
+  discovering(30)
+  act(() => updateState(skipDiscovery))
+  renderStep('/network-agent/setup/discover?model=ruckus-icx-8200-48pf')
+
+  const button = (name: string) => within(listOfModels()).getByRole('button', { name: new RegExp(name) })
+  expect(button('RUCKUS ICX 8200-48PF')).toHaveAttribute('aria-expanded', 'true')
+  expect(
+    screen.getByRole('list', { name: 'Devices of RUCKUS ICX 8200-48PF' }).textContent,
+  ).toContain('10.64.18.138')
+  // Only that row: the other drafts' rows and the standard profiles' are closed.
+  expect(button('Northlink LTE-200')).toHaveAttribute('aria-expanded', 'false')
+  expect(button('Poly VVX 450')).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(1)
+})
+
+test('a model the address does not name for a draft opens no row', () => {
+  discovering(30)
+  act(() => updateState(skipDiscovery))
+  renderStep('/network-agent/setup/discover?model=poly-vvx-450')
+
+  expect(screen.queryByRole('button', { expanded: true })).not.toBeInTheDocument()
+})
+
+// The way there and back, through the screen: View drafted profile in an open row, then Back to Discover, which
+// opens step 3 again with that row open, though the row was closed on the way.
+test('View drafted profile and Back to Discover lead back to the open row', async () => {
+  const user = userEvent.setup()
+  discovering(30)
+  act(() => updateState(skipDiscovery))
+  // The screen is there once a draft's walk has started, which monitoring is far past.
+  act(() => monitorEveryDraft())
+  render(
+    <MemoryRouter initialEntries={['/network-agent/setup/discover']}>
+      <Routes>
+        <Route path="/network-agent/setup/:step" element={<SetupPage />} />
+        <Route path="/network-agent/profiles/:profileId/draft" element={<DraftedProfilePage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  await user.click(within(listOfModels()).getByRole('button', { name: /RUCKUS ICX 8200-48PF/ }))
+  await user.click(screen.getByRole('button', { name: 'View drafted profile' }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Drafted profile: RUCKUS ICX 8200-48PF' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('link', { name: /Back to Discover/ }))
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Discover' })).toBeInTheDocument()
+  expect(within(listOfModels()).getByRole('button', { name: /RUCKUS ICX 8200-48PF/ })).toHaveAttribute(
+    'aria-expanded', 'true',
+  )
+})
+
+test('puts the banner and the callout above the progress panel, and the list by model under it', () => {
   discovering(30)
   renderStep()
   act(() => updateState(skipDiscovery))
@@ -386,11 +453,13 @@ test('puts the banner and the callout above the progress panel, and the new-type
   const banner = screen.getByRole('status').parentElement as HTMLElement
   const callout = screen.getByRole('note')
   const progress = bar() as HTMLElement
+  const list = screen.getByRole('table', { name: 'Devices found, by model' })
   const line = screen.getByText(THREE_MODELS)
 
   expect(follows(banner, callout)).toBe(true)
   expect(follows(callout, progress)).toBe(true)
-  expect(follows(progress, line)).toBe(true)
+  expect(follows(progress, list)).toBe(true)
+  expect(follows(list, line)).toBe(true)
 })
 
 // Going back to step 2 after the first discovery is done: an added range is discovered on its own, and
@@ -479,33 +548,38 @@ const calloutOf = (range: string) =>
     .getByText(new RegExp(`^${range.replace(/[./]/g, '\\$&')} didn't answer`))
     .closest<HTMLElement>('[role="note"]')
 
-// The progress panel carries one note and each separate-network callout one of its own. Numbers follow the
-// order down the page, and the callouts come above the panel, so a callout's note is the first.
-test('pins the progress and separate-network notes', () => {
+// The progress panel carries one note, the list by model one, and each separate-network callout one of its own.
+// Numbers follow the order down the page, and the callouts come above the panel, so a callout's note is the first.
+test('pins the progress, models and separate-network notes', () => {
   setNotesOn(true)
   // A quarter of the scan is the 15th tick of 60: until then no range is called out.
   discovering(14)
   renderStep()
 
-  expect(cardNames()).toEqual(['Note 1: Discovery progress'])
+  expect(cardNames()).toEqual(['Note 1: Discovery progress', 'Note 2: Devices by model'])
   expect(boxOfPin(1)).toContainElement(bar())
+  expect(boxOfPin(1)).not.toContainElement(listOfModels())
 
   advanceTo(15)
 
-  expect(cardNames()).toEqual(['Note 1: Separate network', 'Note 2: Discovery progress'])
+  expect(cardNames()).toEqual([
+    'Note 1: Separate network', 'Note 2: Discovery progress', 'Note 3: Devices by model',
+  ])
   expect(boxOfPin(1)).toContainElement(calloutOf('10.200.0.0/16'))
   expect(boxOfPin(1)).not.toContainElement(bar())
   expect(boxOfPin(2)).toContainElement(bar())
   expect(boxOfPin(2)).not.toContainElement(calloutOf('10.200.0.0/16'))
-  // The first model with no profile is found on the same tick, and its line is in the progress note's block.
-  expect(boxOfPin(2)).toContainElement(screen.getByText(ONE_MODEL))
-  expect(boxOfPin(1)).not.toContainElement(screen.getByText(ONE_MODEL))
+  expect(boxOfPin(2)).not.toContainElement(listOfModels())
+  // The first model with no profile is found on the same tick, and its line is in the models note's block.
+  expect(boxOfPin(3)).toContainElement(listOfModels())
+  expect(boxOfPin(3)).toContainElement(screen.getByText(ONE_MODEL))
+  expect(boxOfPin(2)).not.toContainElement(screen.getByText(ONE_MODEL))
 })
 
 // In a narrow layout a note's card goes under its block, and so it does with no layout round the step, as here.
-// The progress note's block holds the panel and the new-types line, so the card comes after both and cannot
-// fall between them.
-test('the progress note holds the new-types line too, and its card comes after both', () => {
+// The models note is pinned on the list, which is a block of its own: its heading, the table and the line under
+// it, with the card after all three, and no pin inside the table.
+test('the models note is pinned on the list', () => {
   setNotesOn(true)
   discovering(30)
   render(
@@ -514,14 +588,19 @@ test('the progress note holds the new-types line too, and its card comes after b
     </MemoryRouter>,
   )
 
-  const card = screen.getByLabelText('Note 1: Discovery progress')
+  const card = screen.getByLabelText(/^Note \d+: Devices by model$/)
   const box = card.parentElement!.parentElement!
   const line = screen.getByText(TWO_MODELS)
 
-  expect(box).toContainElement(bar())
+  expect(box).toContainElement(heading('Found so far'))
+  expect(box).toContainElement(listOfModels())
   expect(box).toContainElement(line)
-  expect(follows(bar() as HTMLElement, line)).toBe(true)
+  expect(box).not.toContainElement(bar())
   expect(follows(line, card)).toBe(true)
+  expect(within(listOfModels()).queryByRole('img', { name: /^Note/ })).not.toBeInTheDocument()
+  // The heading row's margin stays inside the note's box, so the pin at the box's corner clears the count.
+  expect(box.firstElementChild).toHaveStyle({ display: 'flow-root' })
+  expect(box.firstElementChild).toContainElement(heading('Found so far'))
 })
 
 test('pins a note on each separate-network callout', () => {
@@ -532,11 +611,13 @@ test('pins a note on each separate-network callout', () => {
 
   expect(cardNames()).toEqual([
     'Note 1: Separate network', 'Note 2: Separate network', 'Note 3: Discovery progress',
+    'Note 4: Devices by model',
   ])
   expect(boxOfPin(1)).toContainElement(calloutOf('10.200.0.0/16'))
   expect(boxOfPin(1)).not.toContainElement(calloutOf('172.16.5.0/24'))
   expect(boxOfPin(2)).toContainElement(calloutOf('172.16.5.0/24'))
   expect(boxOfPin(3)).toContainElement(bar())
+  expect(boxOfPin(4)).toContainElement(listOfModels())
 })
 
 // Notes off takes the pins and the cards away and leaves the step as it was: the elements are the same ones,
@@ -546,14 +627,16 @@ test('notes off takes the step 3 notes away and leaves the step as it was', () =
   discovering(16)
   renderStep()
   const progress = bar()
+  const list = listOfModels()
   const callout = calloutOf('10.200.0.0/16')
-  expect(cardNames()).toHaveLength(2)
+  expect(cardNames()).toHaveLength(3)
 
   act(() => setNotesOn(false))
 
   expect(cardNames()).toEqual([])
-  expect([1, 2].map(pin)).toEqual([null, null])
+  expect([1, 2, 3].map(pin)).toEqual([null, null, null])
   expect(bar()).toBe(progress)
+  expect(listOfModels()).toBe(list)
   expect(calloutOf('10.200.0.0/16')).toBe(callout)
 })
 
