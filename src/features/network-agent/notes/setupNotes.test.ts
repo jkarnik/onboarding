@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest'
 import { SETUP_NOTES } from './setupNotes'
 
-// The 16 elements the design lists for the six setup steps, by the key their note is kept under.
+// The 17 elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
   'installCopy', 'installConnect',
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
   'discoverProgress', 'discoverSeparate',
   'excludeDevices',
-  'reviewDefaults', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
+  'reviewDefaults', 'reviewPingAlways', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
 ]
 

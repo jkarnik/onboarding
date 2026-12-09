@@ -6,9 +6,7 @@ import { Button } from '../../../components/ui/Button'
 import { Modal } from '../../../components/ui/Modal'
 import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import {
-  PING_CHOICES, SNMP_CHOICES, intervalWords, overrideOf, pollingProblem, setOverride,
-} from '../logic/polling'
+import { PING_CHOICES, SNMP_CHOICES, intervalWords, overrideOf, setOverride } from '../logic/polling'
 import { profileRows, resetProfile } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
 import { countOf } from '../logic/targets'
@@ -21,16 +19,15 @@ import { useRoutedNotice } from './useRoutedNotice'
 // Standard or Local, the devices that use it, the metrics it collects (the ones the customer added
 // counted under the total), how it is pinged and how it is polled with SNMP, and what can be done with
 // it. Each profile has two lines, so that the table fits beside the notes: its words in columns, and
-// under them its lists and its buttons. Ping and SNMP each have a list: Default, an interval, or Off,
-// which for SNMP says that the profile's devices are only pinged. What a list sets is an override of the
-// setup's defaults, and every device of the profile follows it. It is a setting of the row and does not
-// make a profile Local.
-// A choice that would leave the profile with neither on is not in the list (pollingProblem), and
-// changing one re-sizes the plan in step 6. Customize (Edit for a Local profile) opens the profile in
-// the editor, a page of its own that leads back to `backTo`. A draft still being drafted has nothing to
-// open yet. A standard profile the customer customized stays in the table, greyed, below the Local
-// profile that has its devices now, with nothing to set or press. Reset to standard gives that Local
-// profile back to the standard one, after they confirm it in a dialog.
+// under them its lists and its buttons. Ping and SNMP each have a list: Default, an interval, and for SNMP
+// Off, which says that the profile's devices are only pinged. Ping has no Off, since it is always on.
+// What a list sets is an override of the setup's defaults, and every device of the profile follows it.
+// It is a setting of the row and does not make a profile Local. Changing one re-sizes the plan in step 6.
+// Customize (Edit for a Local profile) opens the profile in the editor, a page of its own that leads
+// back to `backTo`. A draft still being drafted has nothing to open yet. A standard profile the customer
+// customized stays in the table, greyed, below the Local profile that has its devices now, with nothing
+// to set or press. Reset to standard gives that Local profile back to the standard one, after they
+// confirm it in a dialog.
 // Which rows there are and what each says is worked out by the logic from the saved demo, and the
 // overrides and the reset are saved there too. Only the profile being asked about in the dialog
 // belongs to the screen. A row is known by its own id: a Local profile made by customizing has the id
@@ -131,25 +128,27 @@ const RESET_LABEL = 'Reset to standard'
 // The words of the Type column.
 const TYPE_LABELS: Record<ProfileRow['type'], string> = { standard: 'Standard', local: 'Local' }
 
-// What the lists of a row are made of, for each kind: the intervals to pick from, and the words of Off.
-// SNMP off is Ping only: the profile's devices are pinged and no longer polled. Records keyed by the
-// kind, so a kind added to the type and left out here fails to compile.
+// What the lists of a row are made of, for each kind: the intervals to pick from, and the words of Off,
+// which Ping has none of, since it is always on. SNMP off is Ping only: the profile's devices are pinged
+// and no longer polled. Records keyed by the kind, so a kind added to the type and left out here fails
+// to compile.
 const KIND_NAMES: Record<PollKind, string> = { ping: 'Ping', snmp: 'SNMP' }
 const INTERVALS: Record<PollKind, readonly number[]> = { ping: PING_CHOICES, snmp: SNMP_CHOICES }
-const OFF_WORDS: Record<PollKind, string> = { ping: 'Off', snmp: 'Off · Ping only' }
+const OFF_WORDS: Record<PollKind, string | null> = { ping: null, snmp: 'Off · Ping only' }
 
 // What a list can be set to: back to the default, off, or every so many seconds.
 type Choice = 'default' | 'off' | number
 
 // The options a kind's list can have, top to bottom: Default, the intervals of the kind, shortest first,
-// and Off. The value of an option is `default`, `off` or the number of seconds.
+// and Off for a kind that can be off. The value of an option is `default`, `off` or the number of seconds.
 function optionsFor(kind: PollKind): { value: string; label: string }[] {
+  const off = OFF_WORDS[kind]
   return [
     { value: 'default', label: 'Default' },
     ...INTERVALS[kind].map((seconds) => ({
       value: String(seconds), label: `Every ${intervalWords(seconds)}`,
     })),
-    { value: 'off', label: OFF_WORDS[kind] },
+    ...(off === null ? [] : [{ value: 'off', label: off }]),
   ]
 }
 
@@ -167,16 +166,6 @@ function choiceOf(value: string): Choice | null {
 
 // The option a profile's list shows: the one for its override, or Default when it has none.
 const selectedValue = (set: 'off' | number | undefined): string => (set === undefined ? 'default' : String(set))
-
-// The options a row's list offers: all of them but the ones pollingProblem refuses, which would leave
-// the profile with neither Ping nor SNMP. The option the row has stays, whatever the defaults have
-// become since, or the list would show another choice than the one that is set.
-function offeredFor(s: NetworkAgentState, row: ProfileRow, kind: PollKind, current: string) {
-  return OPTIONS[kind].filter(({ value }) => {
-    const choice = choiceOf(value)
-    return value === current || (choice !== null && pollingProblem(s, row.id, kind, choice) === null)
-  })
-}
 
 // A draft is a Local profile that was not made by customizing a standard one. Those are the only Local
 // profiles with Reset to standard, so any other is a draft: while it is being drafted, once it is
@@ -199,8 +188,9 @@ function Line({ text, id }: { text: string; id?: string }) {
 
 // A row's list for Ping or SNMP, after the word for it. The list is named for the profile ("Ping for
 // Ruckus ICX switches") so that it stays apart from the controls of the defaults, whose names are Ping,
-// SNMP, Ping interval and SNMP interval, and its name holds the word shown beside it. Its options come
-// from the state the table was drawn from; the change is worked out from the saved state when it is made.
+// SNMP, Ping interval and SNMP interval, and its name holds the word shown beside it. It shows the
+// override from the state the table was drawn from; the change is worked out from the saved state when
+// it is made.
 function PollField({ state, row, kind, onPick }: {
   state: NetworkAgentState
   row: ProfileRow
@@ -216,7 +206,7 @@ function PollField({ state, row, kind, onPick }: {
           label={`${KIND_NAMES[kind]} for ${row.name}`}
           hideLabel
           value={current}
-          options={offeredFor(state, row, kind, current)}
+          options={OPTIONS[kind]}
           onChange={(value) => onPick(row.id, kind, value)}
         />
       </div>
@@ -335,7 +325,7 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
   const rows = profileRows(state)
 
   // A choice picked in a row's list, for Ping or for SNMP. A value that stands for no choice is ignored,
-  // and so is one the profile can't have, which setOverride passes over.
+  // and so is one setOverride passes over.
   const pick = (profileId: string, kind: PollKind, value: string) => {
     const choice = choiceOf(value)
     if (choice === null) return

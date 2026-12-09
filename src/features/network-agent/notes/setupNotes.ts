@@ -18,6 +18,7 @@ export type SetupNoteKey =
   | 'discoverSeparate'
   | 'excludeDevices'
   | 'reviewDefaults'
+  | 'reviewPingAlways'
   | 'reviewEntity'
   | 'reviewCustomize'
   | 'reviewDrafts'
@@ -217,8 +218,8 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          "A profile shows Default until it's given its own interval, or has Ping or SNMP " +
-          'turned off for it. SNMP off makes its devices ping only.',
+          "A profile shows Default until it's given its own interval, or has SNMP turned off " +
+          'for it, which makes its devices ping only.',
       },
       {
         label: 'Backend',
@@ -226,6 +227,25 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           "Each device's polling comes from its profile's override, else from the defaults. " +
           'A change reaches the machines with no restart, and the plan in step 6 re-sizes: ' +
           'polling twice as often doubles the SNMP load.',
+      },
+    ],
+  },
+  reviewPingAlways: {
+    id: 'reviewPingAlways',
+    title: 'Ping always on',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Ping can't be turned off, since it decides whether a device is online or offline; " +
+          'its interval still changes.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'Every monitored device is pinged. SNMP can still be off by default or per profile, ' +
+          'which makes devices ping only.',
       },
     ],
   },

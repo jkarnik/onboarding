@@ -226,8 +226,9 @@ test("Ping's interval doesn't change the load of an SNMP device", () => {
   const profile = profileIdOf(deviceOf(base, 'dev-1'))
   const mine = usesProfile(profile)
 
-  // Ping is on beside SNMP at the defaults, every 60 s. Pinging every 10 s or every 300 s, or not at
-  // all, by the default or for the profile, leaves every device on SNMP at the load it had.
+  // Ping is on beside SNMP at the defaults, every 60 s. Pinging every 10 s or every 300 s, by the default
+  // or for the profile, leaves every device on SNMP at the load it had, and so does asking for Ping off,
+  // which is passed over since Ping is always on.
   const asBefore = [
     setDefault(base, 'ping', { on: true, seconds: 10 }),
     setDefault(base, 'ping', { on: true, seconds: 300 }),

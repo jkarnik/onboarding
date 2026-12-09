@@ -479,7 +479,7 @@ test('keeps valid saved state as it is', () => {
     // after 5 missed pings.
     polling: {
       defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } },
-      overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
+      overrides: { 'ruckus-icx': { ping: 120, snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
       offlineAfter: 5,
     },
     golive: initialState().golive,
@@ -1719,7 +1719,7 @@ test('a save without polling loads with the defaults and no overrides', () => {
 test('keeps every interval that is a choice, for a standard profile and for a draft', () => {
   const overrides = {
     'ruckus-icx': { snmp: 30 }, 'cisco-asa': { ping: 10, snmp: 120 }, 'juniper-mx': { snmp: 300 },
-    'northlink-lte-200': { ping: 'off', snmp: 300 }, 'voltrix-pdu-24': { snmp: 'off' },
+    'northlink-lte-200': { ping: 300, snmp: 300 }, 'voltrix-pdu-24': { snmp: 'off' },
   }
 
   expect(pollingOf({ defaults: initialState().polling.defaults, overrides }).overrides).toEqual(overrides)

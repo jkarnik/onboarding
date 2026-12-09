@@ -50,9 +50,10 @@ export function intervalWords(seconds: number): string {
   return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`
 }
 
-// The one thing the customer can run into when they change how a profile polls. It is also what the
-// defaults say beside the box of the last kind that is on, so the sentence is written once.
-export const BOTH_OFF = 'Keep Ping or SNMP on.'
+// What the defaults say beside Ping, which can't be turned off, because a device is online or offline by
+// its ping (spec §9). Its interval still changes, and SNMP can still be off, by default or for a
+// profile, which makes devices ping only.
+export const PING_ALWAYS_ON = 'Ping is always on, since it decides whether a device is online or offline.'
 
 // The override set for a profile, or undefined when it follows the defaults. Only the id of a profile
 // can have one, which also keeps a name every object has, like "constructor", from being found on the
@@ -61,48 +62,42 @@ export function overrideOf(s: NetworkAgentState, profileId: string): ProfileOver
   return isProfileId(profileId) ? s.polling.overrides[profileId] : undefined
 }
 
-// How a profile is monitored: the seconds between its pings and between its SNMP polls, each null when
-// that kind is off for it.
+// How a profile is monitored: the seconds between its pings, and between its SNMP polls, which is
+// null when SNMP is off for it. Ping is always on.
 export interface ProfilePolling {
-  ping: number | null
+  ping: number
   snmp: number | null
 }
 
-// How a profile polls: the defaults, except for the kinds its override sets. SNMP off makes its devices
-// ping only. A change of a default can leave a profile with both off, which the setters would not have
-// allowed. The profile is not left unmonitored by its settings: it is pinged at the interval of the
-// default Ping, which the default keeps while it is off. An id that is no profile's follows the
-// defaults.
+// How a profile polls: the defaults, except for the kinds its override sets. Its Ping interval is its
+// override's or the default's, and SNMP off makes its devices ping only. An id that is no profile's
+// follows the defaults.
 export function profilePolling(s: NetworkAgentState, profileId: string): ProfilePolling {
   const { defaults } = s.polling
   const override = overrideOf(s, profileId)
-  const secondsOf = (kind: PollKind): number | null => {
-    const set = override?.[kind]
-    if (set === undefined) return defaults[kind].on ? defaults[kind].seconds : null
-    return set === 'off' ? null : set
-  }
-  const ping = secondsOf('ping')
-  const snmp = secondsOf('snmp')
-  return ping === null && snmp === null ? { ping: defaults.ping.seconds, snmp: null } : { ping, snmp }
+  const set = override?.snmp
+  const snmp = set === undefined ? (defaults.snmp.on ? defaults.snmp.seconds : null) : set === 'off' ? null : set
+  return { ping: override?.ping ?? defaults.ping.seconds, snmp }
 }
 
 // A default, set to `setting`: on or off, and every so many seconds. The seconds have to be one of the
-// choices of the kind. The last one that is on cannot be turned off, because at least one of the two
-// stays on (to stop monitoring devices, the customer excludes them in step 4), so that change is passed
-// over, as is a setting the default already has.
+// choices of the kind, or the change is passed over, as is a setting the default already has. Ping is
+// always on (PING_ALWAYS_ON), so asking for it off changes its interval and leaves it on. SNMP can be
+// off, which makes every profile without an override of its own ping only.
 export function setDefault(s: NetworkAgentState, kind: PollKind, setting: PollSetting): NetworkAgentState {
-  const { on, seconds } = setting
+  const { seconds } = setting
+  const on = kind === 'ping' || setting.on
   const valid = kind === 'ping' ? isPingSeconds(seconds) : isSnmpSeconds(seconds)
-  const other: PollKind = kind === 'ping' ? 'snmp' : 'ping'
-  if (!valid || (!on && !s.polling.defaults[other].on)) return s
+  if (!valid) return s
   const now = s.polling.defaults[kind]
   if (now.on === on && now.seconds === seconds) return s
   const defaults = { ...s.polling.defaults, [kind]: { on, seconds } }
   return { ...s, polling: { ...s.polling, defaults } }
 }
 
-// The override with one kind taken out and, unless `value` is `default`, set again: to `off`, or to the
-// seconds, which have to be one of the choices of the kind. It is null for a value that is not.
+// The override with one kind taken out and, unless `value` is `default`, set again: to `off` (SNMP only,
+// since Ping is always on) or to the seconds, which have to be one of the choices of the kind. It is null
+// for a value that is not.
 function overrideWith(
   override: ProfileOverride,
   kind: PollKind,
@@ -111,16 +106,8 @@ function overrideWith(
   const next: ProfileOverride = { ...override }
   delete next[kind]
   if (value === 'default') return next
-  if (kind === 'ping') return value === 'off' || isPingSeconds(value) ? { ...next, ping: value } : null
+  if (kind === 'ping') return isPingSeconds(value) ? { ...next, ping: value } : null
   return value === 'off' || isSnmpSeconds(value) ? { ...next, snmp: value } : null
-}
-
-// Whether a profile with this override has neither Ping nor SNMP on, a kind it does not set following
-// the default.
-function bothOff(s: NetworkAgentState, override: ProfileOverride): boolean {
-  const isOn = (kind: PollKind) =>
-    override[kind] === undefined ? s.polling.defaults[kind].on : override[kind] !== 'off'
-  return !isOn('ping') && !isOn('snmp')
 }
 
 // The state with the override of a profile set to `override`, which is taken out when it sets nothing.
@@ -132,11 +119,10 @@ function withOverride(s: NetworkAgentState, profileId: string, override: Profile
 }
 
 // What one profile does about Ping or SNMP, set in the Profiles table: `default` to follow the default
-// again, which takes the override out, `off` to turn that kind off for the profile, or the seconds
-// between its pings or polls. An override that equals the default is kept, so the profile stays put
-// when the default moves. The change is passed over when it could not be kept: an id that is not a
-// profile's, seconds that are not one of the choices of the kind, or an override that would leave the
-// profile with both off.
+// again, which takes the override out, `off` to turn SNMP off for the profile, or the seconds between its
+// pings or polls. An override that equals the default is kept, so the profile stays put when the default
+// moves. The change is passed over when it could not be kept: an id that is not a profile's, seconds that
+// are not one of the choices of the kind, or `off` for Ping, which is always on.
 export function setOverride(
   s: NetworkAgentState,
   profileId: string,
@@ -146,20 +132,7 @@ export function setOverride(
   if (!isProfileId(profileId)) return s
   const current = overrideOf(s, profileId) ?? {}
   const next = overrideWith(current, kind, value)
-  if (next === null || bothOff(s, next)) return s
+  if (next === null) return s
   if (next.ping === current.ping && next.snmp === current.snmp) return s
   return withOverride(s, profileId, next)
-}
-
-// Why setOverride would pass over a change to a profile, in the words the customer reads, or null when
-// it would not for this reason: the profile would be left with both off.
-export function pollingProblem(
-  s: NetworkAgentState,
-  profileId: string,
-  kind: PollKind,
-  value: 'default' | 'off' | number,
-): string | null {
-  if (!isProfileId(profileId)) return null
-  const next = overrideWith(overrideOf(s, profileId) ?? {}, kind, value)
-  return next !== null && bothOff(s, next) ? BOTH_OFF : null
 }
