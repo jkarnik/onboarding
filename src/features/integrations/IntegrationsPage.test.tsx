@@ -4,13 +4,16 @@ import { beforeEach, expect, test } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { IntegrationsPage } from './IntegrationsPage'
 import { createIntegration } from './data/integrationsStore'
-import { getAccount, getState, initialState, updateState } from '../network-agent/data/networkAgentStore'
+import {
+  getAccount, getState, initialState, updateAccount, updateState,
+} from '../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../network-agent/logic/discovery'
 import { connectAgentNow } from '../network-agent/logic/install'
 import { fillSampleMonitor } from '../network-agent/logic/monitor'
-import { startSetup } from '../network-agent/logic/setup'
-import type { NetworkAgentState } from '../network-agent/types'
+import { SETUP_SUMMARY_PATH, startSetup } from '../network-agent/logic/setup'
+import { pickSetup, startNewSetup } from '../network-agent/logic/setups'
+import type { CustomizedProfile, NetworkAgentState } from '../network-agent/types'
 
 beforeEach(() => localStorage.clear())
 
@@ -20,7 +23,7 @@ const seed = () => createIntegration({
   scope: { orgIds: ['o1'], siteIds: ['s1'], deviceIds: [] }, taggingRules: [],
 })
 
-const NAME = 'Network Agent – Acme Retail Production'
+const NAME = 'Acme Retail – Production'
 
 // What the Delete dialog says for each kind of setup, with these numbers.
 const LIVE_MESSAGE =
@@ -304,4 +307,132 @@ test('deleting the last integration leaves the Network Agent, not the empty stat
   expect(screen.getByText(NAME)).toBeInTheDocument()
   expect(screen.queryByText(/connect your first integration/i)).not.toBeInTheDocument()
   expect(getState().status).toBe('live') // the Network Agent isn't touched
+})
+
+// Several setups: Production live and the Lab still in step 1, with a profile of the customer's that
+// both can use. Production is the picked setup, as when the customer came from its pages.
+const LAB = 'Acme Retail – Lab'
+const RUCKUS: CustomizedProfile = {
+  selection: {
+    version: 1, device: 'RUCKUS ICX 7150-48P', sys_object_id: '', selected_oids: [], extends: [],
+    static_tags: [],
+  },
+  metrics: 111,
+  customMetrics: 0,
+}
+
+function twoSetups() {
+  updateState(() => live())
+  updateAccount(startNewSetup) // adds the Lab at step 1 and picks it
+  updateAccount((a) => ({ ...pickSetup(a, 'setup-1'), localProfiles: { RUCKUS } }))
+}
+
+test('one row per setup, named by the setup', () => {
+  seed()
+  twoSetups()
+  renderPage()
+
+  // The setups come first, in the order they were added, then the integrations.
+  const edits = screen.getAllByRole('button', { name: /^edit /i }).map((b) => b.getAttribute('aria-label'))
+  expect(edits).toEqual([`Edit ${NAME}`, `Edit ${LAB}`, 'Edit Live Demo Org'])
+  expect(screen.getByText('Running')).toBeInTheDocument() // Production
+  expect(screen.getByText('Setting up · step 1 of 6')).toBeInTheDocument() // the Lab
+  expect(screen.getAllByText('Network Agent')).toHaveLength(2) // the type line of each
+})
+
+test("each row follows its own setup, picked or not", () => {
+  twoSetups()
+  renderPage()
+  expect(screen.getByText('Setting up · step 1 of 6')).toBeInTheDocument()
+
+  // The Lab connects its machine while Production is the picked setup.
+  act(() => updateAccount((a) => ({
+    ...a, setups: a.setups.map((s) => (s.id === 'setup-2' ? connectAgentNow(s) : s)),
+  })))
+
+  expect(screen.getByText('1 machine')).toBeInTheDocument()
+  expect(screen.getByText('Running')).toBeInTheDocument()
+})
+
+test('Edit opens that setup: a live one at its setup summary, picked first', async () => {
+  twoSetups()
+  updateAccount((a) => pickSetup(a, 'setup-2')) // the Lab is picked, and Edit is for Production
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: `Edit ${NAME}` }))
+
+  expect(screen.getByTestId('where')).toHaveTextContent(SETUP_SUMMARY_PATH)
+  expect(getAccount().pickedId).toBe('setup-1')
+})
+
+test('Edit opens that setup: one in setup at its Overview, picked first', async () => {
+  twoSetups()
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: `Edit ${LAB}` }))
+
+  expect(screen.getByTestId('where')).toHaveTextContent(/^\/network-agent$/)
+  expect(getAccount().pickedId).toBe('setup-2')
+})
+
+test('Delete removes only that setup, with its own message', async () => {
+  twoSetups()
+  const lab = getAccount().setups[1]
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: `Delete ${LAB}` }))
+  const dialog = screen.getByRole('dialog', { name: `Delete ${LAB}?` })
+  expect(within(dialog).getByText(
+    'This stops the setup in progress. The saved setup and its history are deleted.',
+  )).toBeInTheDocument()
+  expect(getAccount().setups).toHaveLength(2) // asking deletes nothing
+
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+  const account = getAccount()
+  expect(account.setups.map((s) => s.id)).toEqual(['setup-1']) // not resetNetworkAgent
+  expect(account.setups.some((s) => s === lab)).toBe(false)
+  expect(account.setups[0].status).toBe('live') // Production is as it was
+  expect(account.localProfiles).toEqual({ RUCKUS }) // so are the profiles the setups share
+  expect(account.nextSetupSeq).toBe(3) // and the Lab's id is not used again
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByText(LAB)).not.toBeInTheDocument()
+  expect(screen.getByText(NAME)).toBeInTheDocument()
+})
+
+test('deleting the picked setup picks another, whose pages then show', async () => {
+  twoSetups()
+  expect(getAccount().pickedId).toBe('setup-1')
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: `Delete ${NAME}` }))
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+
+  expect(getAccount().pickedId).toBe('setup-2')
+  expect(getState()).toMatchObject({ id: 'setup-2', name: LAB, status: 'setup' })
+  expect(screen.queryByText(NAME)).not.toBeInTheDocument()
+  expect(screen.getByText(LAB)).toBeInTheDocument()
+})
+
+test('deleting the last setup leaves the empty state, as Reset does', async () => {
+  twoSetups()
+  renderPage()
+
+  for (const name of [NAME, LAB]) {
+    await userEvent.click(screen.getByRole('button', { name: `Delete ${name}` }))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
+  }
+
+  expect(getAccount().setups).toHaveLength(1)
+  expect(getState()).toEqual(initialState()) // the Network Agent is empty again
+  expect(screen.getByText(/connect your first integration/i)).toBeInTheDocument()
+})
+
+test('the dialog says the numbers of the setup it was opened for', async () => {
+  twoSetups()
+  renderPage()
+
+  await userEvent.click(screen.getByRole('button', { name: `Delete ${NAME}` }))
+
+  expect(within(screen.getByRole('dialog', { name: `Delete ${NAME}?` })).getByText(LIVE_MESSAGE)).toBeInTheDocument()
 })

@@ -1,8 +1,9 @@
-import type { MonitorState, NetworkAgentState, SetupStepKey } from '../types'
+import type { MonitorState, NetworkAgentAccount, NetworkAgentState, SetupStepKey } from '../types'
 import { deviceCounts } from './deviceRows'
 import { listenersInForce } from './discovery'
 import { isMachineFailed, uncoveredFailures } from './machines'
 import { SETUP_STEPS, stepIndex } from './setup'
+import { setupView } from './setups'
 import { countOf } from './targets'
 
 // How the Integrations page tells the Network Agent's state apart: a setup in progress (grey), a
@@ -13,7 +14,8 @@ export type AgentIntegrationStatus = 'setup' | 'running' | 'attention'
 // pill. `summary` is the line under the name, like "9,870 devices · 3 machines · flow + syslog". It
 // leaves out each part there is nothing to say about yet, so it is '' before the first machine
 // connects and nothing is switched on. `resumeStep` is the step Resume opens, the one setup has got
-// to, and null once setup is done. `deleteMessage` is what the confirmation dialog says.
+// to, and null once setup is done. `deleteMessage` is what the confirmation dialog says. `name` is
+// the setup's own name, which is what the row is called.
 export interface AgentIntegration {
   name: string
   status: AgentIntegrationStatus
@@ -22,9 +24,6 @@ export interface AgentIntegration {
   resumeStep: SetupStepKey | null
   deleteMessage: string
 }
-
-// The account picked in step 1 isn't saved, so the row always uses the sample account's name.
-const NAME = 'Network Agent – Acme Retail Production'
 
 // Whether the running fleet has a problem to look at: a machine has stopped responding and some of
 // its collectors found no other machine to run on, which is a failure with no failover headroom
@@ -129,20 +128,31 @@ function deleteMessageOf(status: AgentIntegrationStatus, devices: number, machin
   return `This ${stops}${disconnects}. The saved setup and its history are deleted.`
 }
 
-// The row for the Network Agent, or null while there is no setup to list (the state is empty). The
-// numbers are worked out from the saved state each time, so the row follows a discovery that is
-// running.
+// The row for one setup, or null while there is none to list (the state is empty). The numbers are
+// worked out from the saved state each time, so the row follows a discovery that is running.
 export function agentIntegration(s: NetworkAgentState): AgentIntegration | null {
   const status = statusOf(s)
   if (status === null) return null
   const devices = monitoredDevices(s)
   const machines = s.machines.length
   return {
-    name: NAME,
+    name: s.name,
     status,
     statusLabel: statusLabelOf(s, status),
     summary: summaryOf(s, devices, machines),
     resumeStep: status === 'setup' ? s.currentStep : null,
     deleteMessage: deleteMessageOf(status, devices, machines),
   }
+}
+
+// The Integrations page's rows: one per setup that has started, in the order the setups were added
+// and not the picked one first, each with the id of the setup it is for so that Edit and Delete act
+// on that setup. A setup that has not started has no row, as agentIntegration says. Each setup is
+// seen as the rest of the app sees it (setupView), so a row's numbers are the ones the setup's own
+// pages show.
+export function agentIntegrations(a: NetworkAgentAccount): Array<AgentIntegration & { setupId: string }> {
+  return a.setups.flatMap((setup) => {
+    const row = agentIntegration(setupView(a, setup))
+    return row === null ? [] : [{ ...row, setupId: setup.id }]
+  })
 }
