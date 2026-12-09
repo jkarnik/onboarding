@@ -3243,17 +3243,23 @@ test('a save from before the fleet loads with an empty fleet', () => {
   expect(state.monitor).toEqual(FILLED_MONITOR)
 })
 
-// Revision 2's additions put new fields in the state: the traps answer, the ping-only list, the Demo's
-// device events, the ping only role, the grown clusters and the offline count. A save from before them
-// has none, and loads with each at its default while everything it did save is kept. The fields of the
-// additions that are in other lanes' branches are checked where they are added.
+// Revision 2's additions put new fields in the state: the setup's mode, the data region, the proxy and
+// the image registry, the upgrade's images found and failed pull, the clusters and their counter, the
+// machines' clusters, the snapshot's clusters, the traps answer, the ping-only list, the Demo's device
+// events, the ping only role, the grown clusters and the offline count. A save from before them has
+// none, and loads with each at its default while everything it did save is kept. A save with no mode
+// is advanced, and one with machines and no region is in US (the defaults of phase 01's Task 2 and 3).
 test('a save from before the additions loads every new field at its default', () => {
   const kept: NetworkAgentState = {
     ...initialState(),
     status: 'setup',
+    mode: 'advanced',
     currentStep: 'monitor',
     machines: THREE_MACHINES,
+    install: { ...initialState().install, region: 'US' },
     monitor: FILLED_MONITOR,
+    // The snapshot of a save from before has no clusters: the key is absent, not an empty list.
+    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null },
     review: { ...EMPTY_REVIEW, nextRuleSeq: 4 },
     polling: {
       defaults: { ping: { on: true, seconds: 30 }, snmp: { on: true, seconds: 120 } },
@@ -3267,7 +3273,16 @@ test('a save from before the additions loads every new field at its default', ()
   }
   // The save as the version before had it: none of the new fields.
   const before = JSON.parse(JSON.stringify(kept))
+  delete before.mode
+  delete before.install.region
+  delete before.install.proxy
+  delete before.install.registry
+  delete before.upgrade.imagesFound
+  delete before.upgrade.pullFailed
+  delete before.monitor.clusters
+  delete before.monitor.nextClusterSeq
   delete before.monitor.traps
+  for (const machine of before.machines) delete machine.clusters
   delete before.review.pingOnly
   delete before.devices
   delete before.polling.offlineAfter
@@ -3275,6 +3290,18 @@ test('a save from before the additions loads every new field at its default', ()
   delete before.fleet.grownClusters
   const state = loadSaved(JSON.stringify(before))
 
+  expect(state.mode).toBe('advanced')
+  expect(state.install.region).toBe('US')
+  // The same save with no machine has not picked one.
+  expect(loadSaved('{"status":"setup"}').install.region).toBeNull()
+  expect(state.install.proxy).toBe('')
+  expect(state.install.registry).toEqual({ source: 'new-relic', address: '' })
+  expect(state.upgrade.imagesFound).toBe(2)
+  expect(state.upgrade.pullFailed).toBeNull()
+  expect(state.monitor.clusters).toEqual([])
+  expect(state.monitor.nextClusterSeq).toBe(1)
+  expect(state.machines.map((m) => m.clusters)).toEqual([[], [], []])
+  expect(state.discovery.snapshot).not.toHaveProperty('clusters')
   expect(state.monitor.traps).toBe(false)
   expect(state.review.pingOnly).toEqual([])
   expect(state.devices).toEqual({
