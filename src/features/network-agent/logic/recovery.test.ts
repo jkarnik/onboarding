@@ -13,8 +13,8 @@ import {
 } from './machines'
 import { resetProfile } from './profiles'
 import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, joinReplacement, joinToken, listenerNote,
-  restoredText, setShareWithSupport, startReplacement,
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, advanceReplacement, joinReplacement, joinToken, restoredText,
+  setShareWithSupport, startReplacement,
 } from './recovery'
 import { advance } from './simulation'
 import { needsAttention } from './summary'
@@ -57,10 +57,6 @@ function expectWithinOne(after: ReadonlyArray<number>, counts: ReadonlyArray<num
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
   ...s, status: 'setup', golive: { started: false, collectors: {}, baseline: null },
 })
-
-// What a note about the listeners says when `what` is what the devices send.
-const noteFor = (what: string): string =>
-  `Your devices send ${what} to 10.20.0.15. Give the new machine this IP or point your DNS name at it.`
 
 // Three machines poll SNMP and none is a failover machine, so no work moves to another (failover.ts).
 test('a machine that fails once monitoring has started goes offline, and the recovery part says so', () => {
@@ -114,7 +110,6 @@ test('covered: the collectors of the failed machine move', () => {
   expect(machinesOf(s, 4, 6)).toEqual([THREE, THREE, FOUR])
   expect(Object.values(placement(s).machineOf)).not.toContain(null)
   expect(needsAttention(s)).toBe(false)
-  expect(listenerNote(s)).toBeNull()
 })
 
 test('covered: the moved collectors start again, and the others run on', () => {
@@ -140,7 +135,6 @@ test('not covered: the machine reads Offline and the rest of its collectors wait
   // The recovery banner tells of the failure; the problems have no line for it.
   expect(problems(s)).toEqual([])
   expect(needsAttention(s)).toBe(true)
-  expect(listenerNote(s)).toBeNull()
 })
 
 // A fourth machine that joins after the failure has room for what was waiting.
@@ -153,52 +147,22 @@ test('adding a machine after a failure can cover it', () => {
   expect(needsAttention(added)).toBe(false)
 })
 
-// The listeners run on the first machine. Devices that send flow or syslog to its address keep
-// sending there, so the customer is told to give the new machine that address or point DNS at it.
-test('the first machine: the note says what the devices send to its address', () => {
-  expect(listenerNote(failMachine(running(), ONE))).toBe(noteFor('flow and syslog'))
-})
-
-test.each([
-  ['flow and syslog', { flow: true, syslog: true }],
-  ['flow', { flow: true, syslog: false }],
-  ['syslog', { flow: false, syslog: true }],
-])('the first machine: the note names the listeners that are on (%s)', (what, monitor) => {
-  expect(listenerNote(failMachine(running(3, monitor), ONE))).toBe(noteFor(what))
-})
-
-test('the first machine: with neither listener on there is no note', () => {
-  const s = failMachine(running(3, { flow: false, syslog: false }), ONE)
-  expect(s.recovery.failed).toEqual([ONE])
-  expect(listenerNote(s)).toBeNull()
-})
-
-test('another machine failing has no note, and nor has a fleet where none has failed', () => {
-  expect(listenerNote(running())).toBeNull()
-  expect(listenerNote(failMachine(running(), TWO))).toBeNull()
-  expect(listenerNote(failMachine(failMachine(running(4), TWO), FOUR))).toBeNull()
-  // The first machine and another one: the note is about the first, whichever failed first.
-  expect(listenerNote(failMachine(failMachine(running(4), TWO), ONE))).toBe(noteFor('flow and syslog'))
-})
-
 // Four machines share the collectors 3 / 3 / 3 / 3, and each of the others holds five. The three
 // collectors of the first find room: Collectors 1 and 2 on the second, and 3 on the third. The
 // listeners can't move, though: the devices keep sending to the first machine's address, so the row
-// needs attention and the note asks the customer to move the IP or the DNS name.
+// needs attention.
 test('the first machine: with room on the others its collectors move', () => {
   const s = failMachine(running(4), ONE)
 
   expect(machinesOf(s, 1, 3)).toEqual([TWO, TWO, THREE])
-  expect(listenerNote(s)).toBe(noteFor('flow and syslog'))
   expect(needsAttention(s)).toBe(true)
 })
 
-// With neither listener on there is no note, and nothing to move: the row follows its collectors.
+// With neither listener on there is nothing to move: the row follows its collectors.
 test('the first machine: with room on the others and no listener on, nothing needs attention', () => {
   const s = failMachine(running(4, { flow: false, syslog: false }), ONE)
 
   expect(uncoveredFailures(s)).toEqual([])
-  expect(listenerNote(s)).toBeNull()
   expect(needsAttention(s)).toBe(false)
 })
 
@@ -281,7 +245,7 @@ test('during an upgrade: the machine that fails stays unavailable, and the queue
 })
 
 // A save that names a failed machine before the start can only be one that was edited by hand. The
-// same names after the start give a banner for the second machine and a note for the first.
+// same names after the start give a banner for the second machine.
 test('before monitoring has started there is nothing to say, whatever the save holds', () => {
   const live = running(4)
   const early = notStarted(live)
@@ -290,9 +254,7 @@ test('before monitoring has started there is nothing to say, whatever the save h
   })
 
   expect(failureBanners(withFailed(live, TWO))).toHaveLength(1)
-  expect(listenerNote(withFailed(live, ONE))).not.toBeNull()
   expect(failureBanners(withFailed(early, TWO))).toEqual([])
-  expect(listenerNote(withFailed(early, ONE))).toBeNull()
 })
 
 // "Share with New Relic Support" is the one answer in the recovery state that the customer gives
@@ -738,15 +700,13 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
   )
 })
 
-// The machine with the listeners: when it is replaced the banner and the note about its address go.
-test('the first machine: when it is replaced the banner and the listener note go', () => {
+// The machine with the listeners: when it is replaced its banner goes.
+test('the first machine: when it is replaced the banner goes', () => {
   const failed = advance(failMachine(fourMachines(), ONE))
   expect(failureBanners(failed)).toHaveLength(1)
-  expect(listenerNote(failed)).not.toBeNull()
 
   const back = tick(startReplacement(failed, ONE), REPLACE_WAIT_TICKS)
   expect(failureBanners(back)).toEqual([])
-  expect(listenerNote(back)).toBeNull()
   expect(machinesOf(back, 1, 3)).toEqual([ONE, ONE, ONE])
   expect(back.recovery.restored).toEqual({ version: 10, machine: ONE })
   expect(needsAttention(back)).toBe(false)

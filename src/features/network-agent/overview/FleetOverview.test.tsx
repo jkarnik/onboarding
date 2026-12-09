@@ -5,14 +5,19 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { failMachine } from '../logic/failover'
-import { capacityAlerts, problems } from '../logic/fleetAlerts'
+import { problems } from '../logic/fleetAlerts'
+import { joinMachine } from '../logic/joining'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
+import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
 import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { joined, liveOver, running, savedAs, settle, withoutRules } from '../logic/testStates'
+import {
+  joined, liveOver, running, savedAs, settle, startedFleet, withoutRules,
+} from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeMachine } from '../logic/upgrade'
+import type { NetworkAgentState } from '../types'
 import { FleetOverview } from './FleetOverview'
 
 beforeEach(() => localStorage.clear())
@@ -152,7 +157,7 @@ test('an upgrade that is offered is a banner, and Upgrade all rolls it through t
   expect([second[1], second[8]]).toEqual(['Online', 'Queued'])
   expect([third[1], third[8]]).toEqual(['Online', 'Queued'])
   expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
-  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect(screen.getByRole('status')).toHaveTextContent(UPGRADE_ROLLING)
   expect(screen.getByRole('status')).toHaveFocus()
 
   // Once its ticks are over the first runs the new version, and the second takes its turn.
@@ -160,7 +165,7 @@ test('an upgrade that is offered is a banner, and Upgrade all rolls it through t
   const [done, next] = machineRowsShown()
   expect([done[1], done[2], done[8]]).toEqual(['Online', '2.4.1', 'Up to date'])
   expect([next[1], next[2], next[8]]).toEqual(['Upgrading to 2.4.1', '2.4.0', 'Upgrading…'])
-  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect(screen.getByRole('status')).toHaveTextContent(UPGRADE_ROLLING)
 
   tick(2 * UPGRADE_TICKS)
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -177,7 +182,7 @@ test('Upgrade on one machine of the table upgrades that machine, and the banner 
   expect(getState().upgrade).toMatchObject({ current: 'nyc-netagent-03', queue: [] })
   expect(machineRowsShown().map((row) => row[8])).toEqual(['Upgrade', 'Upgrade', 'Upgrading…'])
   expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
-  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect(screen.getByRole('status')).toHaveTextContent(UPGRADE_ROLLING)
   expect(screen.getByRole('status')).toHaveFocus()
 })
 
@@ -275,22 +280,22 @@ test('with one machine, the collectors table says that collectors wait and no al
   expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
 })
 
-// The presenter's three machines with every kind of alert at once: the second machine at 94% planned
-// load, the new version on offer and the 14 devices of a scheduled discovery waiting.
+// The presenter's three machines with every kind of alert at once: SNMP polling past what its machines
+// take, the new version on offer and the 14 devices of a scheduled discovery waiting.
 const everyAlert = () => triggerScheduledDiscovery(offerUpgrade(running()))
 
 const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 
 // The problem comes with the upgrade of the second machine, which pauses its work: the banner is in
-// its rolling words, and the machine is still at 94% planned load.
-test('a machine at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
+// its rolling words, and SNMP polling is still past what its machines take.
+test('a role at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
   updateState(() => upgradeMachine(everyAlert(), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
-  const [capacity] = capacityAlerts(getState())
+  const [capacity] = roleCapacityAlerts(getState())
   const text = screen.getByText(capacity.text)
-  const effect = screen.getByText(capacity.effect)
+  const effect = screen.getByText(/^Polling every 2 min /)
   expect(follows(screen.getByText(problem.label), text)).toBe(true)
   expect(follows(text, effect)).toBe(true)
   expect(follows(effect, screen.getByText(UPGRADE_ROLLING))).toBe(true)
@@ -321,33 +326,41 @@ test('the trigger brings the scheduled-discovery alert in, and its link opens th
   expect(screen.getByText('The review page')).toBeInTheDocument()
 })
 
-test('the capacity alert is gone when a fourth machine joins', () => {
-  updateState(() => running())
+// The presenter's whole fleet, started, built on first use and shared: building it ticks through
+// discovery and 22 joins, and no test changes a state in place.
+let built: NetworkAgentState | undefined
+function wholeFleet(): NetworkAgentState {
+  if (built === undefined) built = startedFleet()
+  return built
+}
+
+test('the capacity alert is gone when the machine it asks for joins', () => {
+  updateState(() => raiseFlowVolume(wholeFleet()))
   renderOverview()
-  expect(screen.getByRole('button', { name: 'Copy install command' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add a machine' })).toBeInTheDocument()
 
-  act(() => updateState(addMachine))
+  act(() => updateState((s) => settle(joinMachine(s))))
 
-  expect(screen.queryByRole('button', { name: 'Copy install command' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a machine' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Flow is at /)).not.toBeInTheDocument()
 })
 
-test('Poll less often, on the capacity alert, opens Profiles', async () => {
+test('Poll every 2 min, on the SNMP polling alert, opens Profiles', async () => {
   const user = userEvent.setup()
   updateState(() => running())
   renderOverview()
 
-  await user.click(screen.getByRole('link', { name: 'Poll less often' }))
+  await user.click(screen.getByRole('link', { name: 'Poll every 2 min' }))
 
   expect(screen.getByText('The Profiles page')).toBeInTheDocument()
 })
 
 test('a fleet with room to spare and no discovery waiting shows neither alert', () => {
-  updateState(() => running(4))
+  updateState(() => wholeFleet())
   renderOverview()
 
-  expect(screen.queryByText(/planned load/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a machine' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Poll every 2 min' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
 })
 
@@ -376,7 +389,7 @@ test('offline: the row reads Offline, and Replace machine opens the box with the
   expect(screen.getByRole('status')).toHaveTextContent(WAITS)
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
 
-  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(machinesTable()).getByRole('button', { name: 'Replace machine' }))
 
   expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
   expect(container).not.toHaveTextContent(REPLACEMENT_TOKEN)
@@ -389,7 +402,7 @@ test('restored: after the wait the box is gone, the row is Online and the page s
   const user = userEvent.setup()
   updateState(() => failedTwo(3))
   renderOverview()
-  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(machinesTable()).getByRole('button', { name: 'Replace machine' }))
 
   tick(REPLACE_WAIT_TICKS)
 
@@ -409,7 +422,7 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
   updateState(() => failedTwo(3))
   renderOverview()
 
-  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(machinesTable()).getByRole('button', { name: 'Replace machine' }))
 
   expect(screen.getByText(/^Replacing nyc-netagent-02\./)).toHaveFocus()
   expect(screen.getByText(WAITING)).toHaveAttribute('role', 'status')
@@ -502,7 +515,7 @@ test('after a replacement, the version the page restored from is in the saved se
   renderOverview()
   expect(savedVersions()[0]).toBe('Version 9 · nyc-netagent-03 joined · 2 days ago')
 
-  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(machinesTable()).getByRole('button', { name: 'Replace machine' }))
   tick(REPLACE_WAIT_TICKS)
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()

@@ -89,9 +89,28 @@ test('a machine that is down is not named', () => {
   )
 })
 
-test('one machine near what it takes is named alone', () => {
+test('one machine near what it takes is named alone, in the singular', () => {
+  // Syslog grows to 3,600 messages a second over its two machines, 1,800 each, which is 90% of the
+  // 2,000 one takes, and the plan asks for a third. With -22 not responding, only -21 is connected
+  // and near: it is named, in the singular, with the percent, since the role has another machine.
+  const grown = applyLiveMonitor(setSyslogRate(startedFleet(), '3,600'))
+  expect(roleNeeds(grown).syslog).toBe(3)
+  const syslog = roleCapacityAlerts(withOffline(grown, [nameOf(22)]))
+    .find(({ role }) => role === 'syslog')
+  expect(syslog).toEqual({
+    role: 'syslog',
+    text: 'Syslog is at 90% of what its 2 machines take',
+    percent: 90,
+    actions: ['add-machine'],
+    nearText: `${nameOf(21)} is at 90% of what one machine takes. `
+      + 'Point some of its devices at the machine you add, once it connects.',
+  })
+})
+
+test('a role held by one machine says it is the only one, and not its percent again', () => {
   // Syslog grows to 1,800 messages a second with its first machine alone in: it takes 2,000 at one
-  // core, so it is at 90%, and the plan asks for a second. The machine is named, in the singular.
+  // core, so it is at 90%, and the plan asks for a second. The alert's own text gives the 90%, so the
+  // line under it names the machine as the only one and says what to do.
   const grown = savedAs(startedWith(21), { syslogRate: '1,800' })
   expect(roleNeeds(grown).syslog).toBe(2)
   expect(roleCapacityAlerts(grown)).toEqual([{
@@ -99,7 +118,7 @@ test('one machine near what it takes is named alone', () => {
     text: 'Syslog is at 90% of what its 1 machine takes',
     percent: 90,
     actions: ['add-machine'],
-    nearText: `${nameOf(21)} is at 90% of what one machine takes. `
+    nearText: `${nameOf(21)} is the only syslog machine. `
       + 'Point some of its devices at the machine you add, once it connects.',
   }])
 })
@@ -215,14 +234,15 @@ test('a role with one machine, or none, says so', () => {
   // 13 machines are in: the 12 SNMP machines the plan asks for and the first flow machine. That one
   // takes 2,000 a second at one core against the 12,000 expected, which is 600%, and syslog has no
   // machine yet, so it has no use to give and says so. The one flow machine is past what it takes,
-  // so it is named, and the role with none names nobody.
+  // so it is named, and the role with none names nobody. The line about the one flow machine does not
+  // repeat the 600% of the alert's own text.
   expect(roleCapacityAlerts(startedWith(13))).toEqual([
     {
       role: 'flow',
       text: 'Flow is at 600% of what its 1 machine takes',
       percent: 600,
       actions: ['add-machine'],
-      nearText: `${nameOf(13)} is at 600% of what one machine takes. `
+      nearText: `${nameOf(13)} is the only flow machine. `
         + 'Point some of its devices at the machine you add, once it connects.',
     },
     { role: 'syslog', text: 'Syslog has no machines yet', percent: 100, actions: ['add-machine'] },

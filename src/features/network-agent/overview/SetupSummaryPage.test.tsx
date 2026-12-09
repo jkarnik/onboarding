@@ -173,7 +173,12 @@ test('a machine that stopped responding reads Offline, with Replace machine besi
     expect(lineOf(name).textContent).toBe(`${name} · ${size} · Online`)
     expect(within(lineOf(name)).queryByRole('button')).not.toBeInTheDocument()
   }
-  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  // The Machines section has the one button, on the line of the machine that is down. The banner above
+  // it offers its own (RecoveryPanel).
+  const inLines = itemsOf('Machines').flatMap((item) =>
+    within(item).queryAllByRole('button', { name: 'Replace machine' }))
+  expect(inLines).toHaveLength(1)
+  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(2)
 })
 
 test('Replace machine asks for a new machine, as the Machines table does, and the machine comes back', async () => {

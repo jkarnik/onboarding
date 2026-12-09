@@ -46,8 +46,9 @@ const usePercent = (load: number, takes: number): number => Math.round((100 * lo
 // Overview offers: add a machine, which takes the role's gap when it joins (settleRoles), and, for
 // SNMP polling only, poll less often, with `pollLessText` saying what that would do. For flow and
 // syslog, `nearText` names the connected machines that are at ALERT_AT or more of what one takes
-// and tells the customer to point some of their devices at the machine they add; it is not there
-// when no machine is that near, as when the role is short of a machine at under 90%.
+// and tells the customer to point some of their devices at the machine they add (a role of one
+// machine says it is the only one, as the figure is the alert's own); it is not there when no
+// machine is that near, as when the role is short of a machine at under 90%.
 export interface RoleCapacityAlert {
   role: WorkRole
   text: string
@@ -86,7 +87,9 @@ function isConnected(s: NetworkAgentState, name: string): boolean {
 // undefined when none is. They are the connected ones among the first machines the plan needs of
 // the role (the same as hold its addresses), in slot order, each at the use of its share
 // (machineShare) over what one machine takes: the live share of the kind, so they all say the same
-// percent, which the sentence gives once, and they are kept at ALERT_AT or more.
+// percent, which the sentence gives once, and they are kept at ALERT_AT or more. A role held by one
+// machine says only that it is the one: its use is the alert's own figure, so the percent would
+// repeat the line above it ("Flow is at 600% of what its 1 machine takes").
 function nearTextOf(s: NetworkAgentState, role: DataKind): string | undefined {
   const near = s.fleet.roles[role].slice(0, roleNeeds(s)[role]).flatMap((name) => {
     const perSecond = isConnected(s, name) ? machineShare(s, name)?.perSecond : undefined
@@ -95,9 +98,10 @@ function nearTextOf(s: NetworkAgentState, role: DataKind): string | undefined {
   })
   if (near.length === 0) return undefined
   const one = near.length === 1
+  const point = `Point some of ${one ? 'its' : 'their'} devices at the machine you add, once it connects.`
+  if (s.fleet.roles[role].length === 1) return `${near[0].name} is the only ${role} machine. ${point}`
   return `${listOf(near.map(({ name }) => name))} ${one ? 'is' : 'are each'} at `
-    + `${near[0].percent}% of what one machine takes. Point some of ${one ? 'its' : 'their'} `
-    + 'devices at the machine you add, once it connects.'
+    + `${near[0].percent}% of what one machine takes. ${point}`
 }
 
 // The alert of a role with its ways out: every role can have a machine added, and only SNMP polling

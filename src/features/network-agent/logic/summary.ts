@@ -94,8 +94,7 @@ export function listenerNames(monitor: Pick<MonitorState, 'flow' | 'syslog'>): s
 // (listenersInForce), while the machine that runs them, the first to join, has stopped responding.
 // Devices keep sending flow and syslog to its address and the listeners can't move to another
 // machine, so they stay down until the customer gives the new machine that IP or points their DNS
-// name at it (listenerNote, recovery.ts). None while that machine responds, and none while neither
-// listener is on.
+// name at it. None while that machine responds, and none while neither listener is on.
 export function listenersDown(s: NetworkAgentState): string[] {
   const firstIsDown = s.machines.length > 0 && isMachineFailed(s, s.machines[0].name)
   return firstIsDown ? listenerNames(listenersInForce(s)) : []

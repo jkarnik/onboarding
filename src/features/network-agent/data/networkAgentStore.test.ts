@@ -6,7 +6,7 @@ import {
   useNetworkAgent,
 } from './networkAgentStore'
 import {
-  ACCOUNTS, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
+  ACCOUNTS, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, MASKED_JOIN_TOKEN,
   REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
 import { CONTAINER_START_TICKS } from '../logic/containers'
@@ -3831,8 +3831,8 @@ test('sample data uses an en dash in account names and eight bullets in the mask
   expect(MASKED_JOIN_TOKEN).toBe(`nrjt-${bullet.repeat(8)}`)
 })
 
-test('sample data for step 2 holds the listener address, three ranges and two complete credentials', () => {
-  expect([LISTENER_IP, FLOW_PORT, SYSLOG_PORT]).toEqual(['10.20.0.15', 9995, 514])
+test('sample data for step 2 holds the flow and syslog ports, three ranges and two complete credentials', () => {
+  expect([FLOW_PORT, SYSLOG_PORT]).toEqual([9995, 514])
   expect(SAMPLE_TARGETS_TEXT).toBe('10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16')
   expect(SAMPLE_CREDENTIALS).toEqual([
     { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' },

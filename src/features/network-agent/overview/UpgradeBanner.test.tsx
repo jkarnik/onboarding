@@ -2,12 +2,16 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
+import { startRoles } from '../logic/containers'
 import { failMachine } from '../logic/failover'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { liveOver, running, withFailoverMachine } from '../logic/testStates'
+import {
+  fleetOf, liveOver, nameOf, running, settle, startedFleet, withFailoverMachine,
+} from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from '../logic/upgrade'
+import type { NetworkAgentState } from '../types'
 import { MachinesTable } from './MachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
 import { UpgradeBanner } from './UpgradeBanner'
@@ -28,11 +32,18 @@ const upgradeAllButton = () => screen.getByRole('button', { name: 'Upgrade all' 
 // the element that takes the focus after a press.
 const bannerText = () => screen.getByRole('status')
 
+// The banner's own words, the first line of its text: the line under it says who stands in.
+const bannerWords = () => bannerText().firstElementChild?.textContent
+
 // A machine's own Upgrade button, in the Machines table.
 const rowUpgrade = (name: string) => screen.getByRole('button', { name: `Upgrade ${name}` })
 
 // The banner over the Machines table, as the Overview lays them out, for the presses made in the
 // table and answered in the banner.
+// True when `later` comes after `earlier` on the page.
+const follows = (earlier: HTMLElement, later: HTMLElement) =>
+  Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
+
 const renderWithTable = () => render(<><UpgradeBanner /><MachinesTable /></>)
 
 // `count` ticks of the demo, with the banner on the page.
@@ -72,6 +83,60 @@ test('names the new version and offers Upgrade all once it is offered', () => {
   expect(upgradeAllButton()).toBeInTheDocument()
 })
 
+// What the banner says about who runs a machine's work while it upgrades: the failover machine of the
+// presenter's whole fleet, started (startedFleet), or the machines pausing where there is none.
+const STANDS_IN = 'nyc-netagent-23 stands in for each machine while it upgrades.'
+const PAUSES = "Each machine's work pauses while it upgrades."
+
+// The whole fleet, started, built on first use and shared: building it ticks through discovery and 22
+// joins, and no test changes a state in place.
+let built: NetworkAgentState | undefined
+function up(): NetworkAgentState {
+  if (built === undefined) built = startedFleet()
+  return built
+}
+
+// The plan's 22 machines and no failover machine, started: nobody stands in for a machine that upgrades.
+const withoutFailover = (): NetworkAgentState => settle(startRoles(fleetOf(22)))
+
+test('the upgrade banner says who stands in, the failover machine by name', () => {
+  updateState(() => offerUpgrade(up()))
+  render(<UpgradeBanner />)
+
+  const text = screen.getByText(BANNER)
+  const stands = screen.getByText(STANDS_IN)
+  expect(stands.parentElement).toBe(text.parentElement)
+  expect(follows(text, stands)).toBe(true)
+  expect(upgradeAllButton()).toBeInTheDocument()
+})
+
+test('the line about who stands in is the same through the roll', () => {
+  updateState(() => upgradeAll(offerUpgrade(up())))
+  render(<UpgradeBanner />)
+
+  expect(screen.getByText(ROLLING)).toBeInTheDocument()
+  expect(screen.getByText(STANDS_IN)).toBeInTheDocument()
+  tick(UPGRADE_TICKS)
+  expect(screen.getByText(STANDS_IN)).toBeInTheDocument()
+})
+
+test('with no failover machine the banner says each machine\'s work pauses', () => {
+  updateState(() => offerUpgrade(withoutFailover()))
+  render(<UpgradeBanner />)
+
+  expect(screen.getByText(BANNER)).toBeInTheDocument()
+  expect(screen.getByText(PAUSES)).toBeInTheDocument()
+  expect(screen.queryByText(/stands in/)).not.toBeInTheDocument()
+})
+
+test('the failover machine that has stopped responding stands in for nobody', () => {
+  updateState(() => failMachine(offerUpgrade(up()), nameOf(23)))
+  render(<UpgradeBanner />)
+
+  expect(screen.getByText(PAUSES)).toBeInTheDocument()
+  expect(screen.queryByText(/stands in/)).not.toBeInTheDocument()
+})
+
 test('Upgrade all starts the rolling upgrade, and the banner stays to say so, with no button', async () => {
   const user = userEvent.setup()
   updateState(offered)
@@ -82,7 +147,7 @@ test('Upgrade all starts the rolling upgrade, and the banner stays to say so, wi
   // The first machine is being upgraded and the other two wait, in the order they joined. The banner
   // stays for as long as they do, in the place of the offer, and nothing is left for a button to do.
   expect(getState().upgrade).toMatchObject({ current: ONE, queue: [TWO, THREE] })
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
@@ -109,7 +174,7 @@ test('the offer does not take the focus', () => {
 
   act(() => updateState(offerUpgrade))
 
-  expect(bannerText().textContent).toBe(BANNER)
+  expect(bannerWords()).toBe(BANNER)
   expect(bannerText()).not.toHaveFocus()
   expect(document.body).toHaveFocus()
 })
@@ -118,7 +183,7 @@ test('a banner that opens while the upgrade rolls does not take the focus', () =
   updateState(() => upgradeAll(offered()))
   render(<UpgradeBanner />)
 
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).not.toHaveFocus()
   expect(document.body).toHaveFocus()
 })
@@ -133,7 +198,7 @@ test("a machine's own Upgrade keeps the banner too, and the focus moves to it", 
   // The third machine is being upgraded on its own. The other two are still on the old version, but
   // while one machine is upgrading the banner has nothing to offer, so it says so and has no button.
   expect(getState().upgrade).toMatchObject({ current: THREE, queue: [] })
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).toHaveFocus()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
@@ -145,13 +210,13 @@ test('an Upgrade pressed while another machine is upgrading moves the focus to t
   const user = userEvent.setup()
   updateState(() => upgradeMachine(offered(), THREE))
   renderWithTable()
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).not.toHaveFocus()
 
   await user.click(rowUpgrade(ONE))
 
   expect(getState().upgrade).toMatchObject({ current: THREE, queue: [ONE] })
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).toHaveFocus()
 })
 
@@ -162,7 +227,7 @@ test('stays through the last machine of the roll, and is gone once every machine
   // The third machine is in its last tick: the roll is not over, so the banner is still there.
   tick(3 * UPGRADE_TICKS - 1)
   expect(getState().upgrade).toMatchObject({ current: THREE, done: [ONE, TWO] })
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
 
   tick(1)
 
@@ -184,7 +249,7 @@ test('a roll that ends with a machine still on the old version leaves the focus 
 
   tick(UPGRADE_TICKS)
 
-  expect(bannerText().textContent).toBe(BANNER)
+  expect(bannerWords()).toBe(BANNER)
   expect(bannerText()).toHaveFocus()
 })
 
@@ -196,18 +261,18 @@ test('offers Upgrade all again once the roll is over and a machine is still on t
   // The first two machines are upgraded on their own, one after the other. The banner is there for the
   // whole roll, saying so.
   tick(2 * UPGRADE_TICKS - 1)
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 
   // When it is over the third machine is the only one left on 2.4.0, and the banner offers it again.
   tick(1)
   expect(getState().upgrade).toMatchObject({ current: null, queue: [], done: [ONE, TWO] })
-  expect(bannerText().textContent).toBe(BANNER)
+  expect(bannerWords()).toBe(BANNER)
 
   await user.click(upgradeAllButton())
 
   expect(getState().upgrade).toMatchObject({ current: THREE, queue: [] })
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).toHaveFocus()
 })
 
@@ -235,10 +300,10 @@ test('a machine that stopped responding does not keep the banner: it goes once t
   renderWithTable()
 
   // The other three can be upgraded, so the offer stands. Upgrade all rolls through those three.
-  expect(bannerText().textContent).toBe(BANNER)
+  expect(bannerWords()).toBe(BANNER)
   await user.click(upgradeAllButton())
   expect(getState().upgrade).toMatchObject({ current: ONE, queue: [THREE, FOUR] })
-  expect(bannerText().textContent).toBe(ROLLING)
+  expect(bannerWords()).toBe(ROLLING)
 
   tick(3 * UPGRADE_TICKS)
 
@@ -260,7 +325,7 @@ test('a machine that stops responding while the offer stands leaves the focus wh
   act(() => updateState((s) => failMachine(s, TWO)))
 
   // The other three can still be upgraded, so the offer stands.
-  expect(bannerText().textContent).toBe(BANNER)
+  expect(bannerWords()).toBe(BANNER)
   expect(upgradeAllButton()).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus()
 })

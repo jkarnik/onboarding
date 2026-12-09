@@ -8,7 +8,6 @@ import { capacityAlerts } from './fleetAlerts'
 import { placement } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog } from './monitor'
 import { planHeader } from './planText'
-import { listenerNote } from './recovery'
 import { startSetup } from './setup'
 import { agentIntegration, listenersDown } from './summary'
 import { running, settle } from './testStates'
@@ -121,17 +120,16 @@ test('once saved, the row, the listener rows, the machine rows and the plan foll
 
 // The first machine runs the listeners. With it down and its collectors covered by the others, the
 // listeners are all that needs attention, and they are named by what is saved.
-test('the row and the listener note go by the listeners saved, not by an unsaved edit', () => {
+test('the row goes by the listeners saved, not by an unsaved edit', () => {
   const down = failMachine(running(4), 'nyc-netagent-01')
   expect(agentIntegration(down)).toMatchObject({
     status: 'attention', statusLabel: 'Needs attention',
     summary: '9,870 devices · 4 machines · flow + syslog',
   })
-  expect(listenerNote(down)).toMatch(/^Your devices send flow and syslog to /)
+  expect(listenersDown(down)).toEqual(['flow', 'syslog'])
 
   const edited = setSyslog(setFlow(down, false), false)
   expect(agentIntegration(edited)).toEqual(agentIntegration(down))
-  expect(listenerNote(edited)).toBe(listenerNote(down))
   expect(listenersDown(edited)).toEqual(['flow', 'syslog'])
 
   // Saved off, no listener runs, so none is down.
@@ -139,7 +137,6 @@ test('the row and the listener note go by the listeners saved, not by an unsaved
   expect(agentIntegration(saved)).toMatchObject({
     status: 'running', summary: '9,870 devices · 4 machines',
   })
-  expect(listenerNote(saved)).toBeNull()
   expect(listenersDown(saved)).toEqual([])
 })
 

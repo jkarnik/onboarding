@@ -36,10 +36,8 @@ export function installCommand(token: string): string {
   ].join('\n')
 }
 
-// The UDP ports devices send to: flow, syslog and traps each have their own. `LISTENER_IP` is round
-// 1's one listener address, which goes with `listenerNote` (08a Task 7); each flow and syslog
-// machine's address now comes from `addressIp` (logic/routing.ts).
-export const LISTENER_IP = '10.20.0.15'
+// The UDP ports devices send to: flow, syslog and traps each have their own. Each flow and syslog
+// machine's address comes from `addressIp` (logic/routing.ts).
 export const FLOW_PORT = 9995
 export const SYSLOG_PORT = 514
 export const TRAPS_PORT = 162

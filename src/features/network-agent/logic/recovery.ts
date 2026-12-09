@@ -1,10 +1,8 @@
-import { JOIN_TOKEN, LISTENER_IP } from '../data/sampleData'
+import { JOIN_TOKEN } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { takeWaitingWork } from './failover'
 import { setupHistory } from './history'
 import { isMachineFailed, upgradeOnJoin } from './machines'
-import { listOf } from './planText'
-import { listenersDown } from './summary'
 
 // Recovering from a machine that stops responding (step 8): the customer replaces it, and the new
 // machine takes its place from the setup saved in their New Relic account. Only what the customer did
@@ -37,22 +35,6 @@ export const REPLACEMENT_TOKEN = 'nrjt-acme-2b6d90e4c1f7'
 export function joinToken(s: NetworkAgentState): string {
   const { replacing, replaced } = s.recovery
   return replacing !== null || replaced.length > 0 ? REPLACEMENT_TOKEN : JOIN_TOKEN
-}
-
-// What the customer is told when the machine that holds the listeners has stopped responding:
-// "Your devices send flow and syslog to 10.20.0.15. Give the new machine this IP or point your DNS
-// name at it." Devices that send flow or syslog there keep sending to that address, so the new
-// machine needs it, or their DNS name has to point at the new machine. The first machine to join
-// holds the listeners, and the note names the ones in force. There is no note while that machine
-// responds, while neither listener is on, or before monitoring has started. The listeners that are
-// down are the row's reason to need attention too (listenersDown, summary.ts).
-export function listenerNote(s: NetworkAgentState): string | null {
-  const names = listenersDown(s)
-  if (!s.golive.started || names.length === 0) return null
-  return (
-    `Your devices send ${listOf(names)} to ${LISTENER_IP}. ` +
-    'Give the new machine this IP or point your DNS name at it.'
-  )
 }
 
 // "Replace machine": asks for a new machine to take the place of one that has stopped responding. It
