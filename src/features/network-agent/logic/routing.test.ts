@@ -105,9 +105,9 @@ test("addressSpan says a kind's addresses in runs", () => {
   expect(addressSpan(slots('flow', 0, 7))).toBe('10.20.0.31 to 10.20.0.38 UDP 9995')
   expect(addressSpan(slots('flow', 0, 0))).toBe('10.20.0.31 UDP 9995')
   expect(addressSpan(slots('syslog', 0, 0))).toBe('10.20.0.41 UDP 514')
-  // Twelve flow machines: the first ten slots, then the two past the gap.
+  // Twelve flow machines: the first ten slots, then the two in the setup's block for flow.
   expect(addressSpan(slots('flow', 0, 11))).toBe(
-    '10.20.0.31 to 10.20.0.40, 10.20.0.111 to 10.20.0.112 UDP 9995',
+    '10.20.0.31 to 10.20.0.40, 10.22.0.1 to 10.22.0.2 UDP 9995',
   )
   // The IPs go in slot order, whatever the order of the list.
   expect(addressSpan(slots('flow', 0, 7).reverse())).toBe('10.20.0.31 to 10.20.0.38 UDP 9995')
@@ -268,14 +268,22 @@ test("another setup's addresses", () => {
 })
 
 test('the address rule, by kind and slot', () => {
-  // A kind's machines each get an address of their own, by the slot they hold: ten slots at the
-  // first numbers, then a gap, so the ten-plus slots of one kind never meet another kind's.
+  // A kind's first ten machines each get an address of their own, by the slot they hold, at the
+  // kind's own numbers; past the tenth slot the setup's addresses go on in a block per kind, so
+  // the overflow of one kind never meets another kind's: flow in 10.22.<r>.x, syslog in 10.23.<r>.x.
   const s = discovered()
-  expect([0, 7, 8, 9, 10].map((slot) => addressIp(s, 'flow', slot))).toEqual([
-    '10.20.0.31', '10.20.0.38', '10.20.0.39', '10.20.0.40', '10.20.0.111',
+  expect([0, 7, 8, 9].map((slot) => addressIp(s, 'flow', slot))).toEqual([
+    '10.20.0.31', '10.20.0.38', '10.20.0.39', '10.20.0.40',
   ])
-  expect([0, 1, 9, 10].map((slot) => addressIp(s, 'syslog', slot))).toEqual([
-    '10.20.0.41', '10.20.0.42', '10.20.0.50', '10.20.0.161',
+  expect([0, 1, 9].map((slot) => addressIp(s, 'syslog', slot))).toEqual([
+    '10.20.0.41', '10.20.0.42', '10.20.0.50',
+  ])
+  // Slot 10 starts each kind's block, at .1, and the slots after count up from there.
+  expect([9, 10, 11, 60].map((slot) => addressIp(s, 'flow', slot))).toEqual([
+    '10.20.0.40', '10.22.0.1', '10.22.0.2', '10.22.0.51',
+  ])
+  expect([9, 10, 11, 60].map((slot) => addressIp(s, 'syslog', slot))).toEqual([
+    '10.20.0.50', '10.23.0.1', '10.23.0.2', '10.23.0.51',
   ])
   // Traps go to one address whatever the slot.
   expect(addressIp(s, 'traps', 0)).toBe('10.20.0.23')
@@ -293,16 +301,27 @@ test("another setup's range, and a cluster's", () => {
   expect(addressIp(one, 'syslog', 0, cluster)).toBe('10.30.1.41')
   expect(addressIp(one, 'traps', 0, cluster)).toBe('10.30.1.23')
   expect(addressIp(two, 'flow', 2, { seq: 3 })).toBe('10.31.3.33')
+  // The second setup's blocks past the tenth slot are its own: 10.22.1.x and 10.23.1.x.
+  expect(addressIp(two, 'flow', 10)).toBe('10.22.1.1')
+  expect(addressIp(two, 'syslog', 10)).toBe('10.23.1.1')
+  // A cluster keeps its own last numbers past the tenth slot, in its own range.
+  expect(addressIp(one, 'flow', 10, cluster)).toBe('10.30.1.111')
+  expect(addressIp(one, 'syslog', 10, cluster)).toBe('10.30.1.161')
 })
 
 test("no two of a setup's addresses match", () => {
   const s = discovered()
   const ips = new Set<string>([addressIp(s, 'traps', 0)])
-  for (let slot = 0; slot < 50; slot += 1) {
+  // Up to slot 200, far past the tenth, where the two kinds' overflow used to meet at .161.
+  for (let slot = 0; slot <= 200; slot += 1) {
     ips.add(addressIp(s, 'flow', slot))
     ips.add(addressIp(s, 'syslog', slot))
   }
-  expect(ips.size).toBe(101)
+  expect(ips.size).toBe(1 + 2 * 201)
+  // Every address is a real one: four numbers, each of 0 to 255.
+  for (const ip of ips) {
+    expect(ip.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255), ip).toBe(true)
+  }
 })
 
 test('a slot no machine holds is no box and has no share, and only missing counts it', () => {
