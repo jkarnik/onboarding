@@ -5,12 +5,12 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { removeExclusionRule } from '../logic/exclusions'
+import { excludeDevices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
-import { liveOver, withoutRules } from '../logic/testStates'
+import { labLive } from '../logic/testStates'
 import { StepExclude } from './StepExclude'
 
 beforeEach(() => localStorage.clear())
@@ -347,14 +347,12 @@ test('notes off takes the pin and the card away and leaves the table as it was',
   expect(screen.getByRole('table', { name: 'Devices found' })).toBe(table)
 })
 
-// Several setups. A device another setup monitors is excluded here, so the count line says so, in the
-// numbers that Show has beside its choices. The Lab is the second setup, live over 10.10.30.0/24 with
-// no rule, so it monitors the 64 devices that Production excludes.
+// Several setups. A device that another setup monitors too is monitored here, so the count line
+// counts it with the others. The Lab is the second setup, live over its two ranges with no rule: it
+// monitors the 64 devices that Production excludes and HQ01's 4 core switches, which Production
+// monitors as well.
 function addLab() {
-  const lab = {
-    ...withoutRules(liveOver('10.10.30.0/24')), id: 'setup-2', name: 'Acme Retail – Lab',
-  }
-  updateAccount((a) => ({ ...a, setups: [...a.setups, lab], nextSetupSeq: 3 }))
+  updateAccount((a) => ({ ...a, setups: [...a.setups, labLive()], nextSetupSeq: 3 }))
 }
 
 test("the count line is Production's as before with the Lab beside it", () => {
@@ -362,24 +360,31 @@ test("the count line is Production's as before with the Lab beside it", () => {
   addLab()
   renderStep()
 
-  // The Lab's 64 devices are among the 344 Production excludes by its own rule.
+  // The Lab's 64 devices are among the 344 Production excludes by its own rule, and its 4 switches
+  // are among the 9,870 it monitors, so nothing moves.
   expect(screen.getByText(COUNT_LINE)).toBeInTheDocument()
   expect(screen.getByRole('option', { name: 'Excluded (344)' })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Monitored by more than one agent (6)' }))
+    .toBeInTheDocument()
 })
 
-test('the count line counts the devices another setup monitors as excluded', () => {
+test('the count line counts a shared device as monitored', () => {
   discovered()
   addLab()
   updateAccount((a) => pickSetup(a, 'setup-2'))
   renderStep()
 
-  // Production excludes the lab's devices, so all 64 are the Lab's to monitor.
-  expect(screen.getByText('Discovery found 64 devices · 64 to monitor · 0 excluded')).toBeInTheDocument()
+  // The Lab monitors its 64 devices and the 4 switches, whatever Production does about them.
+  const labLine = 'Discovery found 68 devices · 68 to monitor · 0 excluded'
+  expect(screen.getByText(labLine)).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Monitored by more than one agent (4)' }))
+    .toBeInTheDocument()
 
-  // Production stops excluding them. It was added first, so it monitors them, and the Lab has all
-  // 64 as Production's: none to monitor and 64 excluded, as soon as it happens, and as Show says.
-  act(() => updateSetup('setup-1', (s) => removeExclusionRule(s, 'rule-3')))
-  expect(screen.getByText('Discovery found 64 devices · 0 to monitor · 64 excluded')).toBeInTheDocument()
-  expect(screen.getByRole('option', { name: 'Monitored (0)' })).toBeInTheDocument()
-  expect(screen.getByRole('option', { name: 'Excluded (64)' })).toBeInTheDocument()
+  // Production excludes SW1, which only the Lab monitors now: the line does not move, and Show's
+  // fourth choice has one device fewer.
+  act(() => updateSetup('setup-1', (s) => excludeDevices(s, ['dev-9'])))
+  expect(screen.getByText(labLine)).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Monitored (68)' })).toBeInTheDocument()
+  expect(screen.getByRole('option', { name: 'Monitored by more than one agent (3)' }))
+    .toBeInTheDocument()
 })

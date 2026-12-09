@@ -1,14 +1,14 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
-import { useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
+import { useNetworkAgent } from '../data/networkAgentStore'
 import { excludeShowCounts } from '../logic/excludeRows'
-import type { Elsewhere } from '../logic/excludeRows'
-import { monitoredElsewhere } from '../logic/ownership'
+import type { AlsoBy } from '../logic/sharedDevices'
 import { countOf, formatCount } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import { ExclusionRules } from '../review/ExclusionRules'
 import type { NetworkAgentState } from '../types'
+import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { ExcludeTable } from './ExcludeTable'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
@@ -27,11 +27,11 @@ const COUNT_STYLE: CSSProperties = { margin: '0 0 12px', fontWeight: 600 }
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
 // "Discovery found 10,214 devices · 9,870 to monitor · 344 excluded": the devices found, the ones that
-// stay monitored, and the ones a rule or the customer takes out, or another setup monitors. The last
-// two add up to the first. They are the numbers beside the choices of Show, which count the devices
-// the same way.
-function countLine(s: NetworkAgentState, elsewhere: Elsewhere) {
-  const { all, monitored, excluded } = excludeShowCounts(s, elsewhere)
+// stay monitored, and the ones a rule or the customer takes out. The last two add up to the first.
+// They are the numbers beside the choices of Show, which count the devices the same way. A device
+// that another agent monitors too is monitored here, so it is one of those to monitor.
+function countLine(s: NetworkAgentState, alsoBy: AlsoBy) {
+  const { all, monitored, excluded } = excludeShowCounts(s, alsoBy)
   return (
     `Discovery found ${countOf(all, 'device')} · ${formatCount(monitored)} to monitor · ` +
     `${formatCount(excluded)} excluded`
@@ -41,8 +41,8 @@ function countLine(s: NetworkAgentState, elsewhere: Elsewhere) {
 // Step 4: taking out of monitoring what step 2's rules missed. It lays out the pieces and works nothing
 // out itself: the line of counts comes from excludeShowCounts, the rules are the card step 2 shows (one
 // saved list), and the table keeps its own search, selection and page. What is excluded or included is
-// saved with the setup, so the profiles and the plan follow it at once. The devices another setup
-// monitors are asked of the account, as the table asks, and are excluded here.
+// saved with the setup, so the profiles and the plan follow it at once. Who else monitors a device
+// is asked of the account, as the table asks (useAlsoMonitoredBy), so the count line is the table's.
 // The count line is a polite live region, read whole. Exclude and Include move the focus on to another
 // control, which says nothing of what was done, so the new numbers are what confirm it to a screen
 // reader. It is one element throughout, even when its words change from the devices not yet found to
@@ -58,7 +58,7 @@ function countLine(s: NetworkAgentState, elsewhere: Elsewhere) {
 // screen reader does not come across two landmarks called "Devices found".
 export function StepExclude({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
-  const account = useNetworkAgentAccount()
+  const alsoBy = useAlsoMonitoredBy()
   const done = state.discovery.status === 'done'
   const headingId = useId()
 
@@ -67,7 +67,7 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
       <h2 style={{ margin: '0 0 8px' }}>Exclude devices</h2>
       <p style={LEAD_STYLE}>{LEAD}</p>
       <p aria-live="polite" aria-atomic="true" style={COUNT_STYLE}>
-        {done ? countLine(state, monitoredElsewhere(account, state.id)) : NOT_FOUND}
+        {done ? countLine(state, alsoBy) : NOT_FOUND}
       </p>
       <ExclusionRules />
       {done && (
