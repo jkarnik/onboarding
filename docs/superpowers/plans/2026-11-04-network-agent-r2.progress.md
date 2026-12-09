@@ -304,3 +304,4 @@ review (opus, `r06b-phase`); 08a T13 first (`r08a-t13`; then the additions' phas
 then T7–T12 as amended); 08c merged -summary-t1 into -summary-t3 (3f08a01), T2 running (`r08c-t2`);
 09 merged -setups-t11 into -setups (a7650d5), T6 running (`r09-t6`; then T7, the additions' phase
 15, T12 as amended, the phase end). Merge order into main unchanged: 06b → 08a → 08b T2 → 08c → 09.
+**2026-12-09.** Phase 06b merged into main (62ba21a; its phase review: ready, one Important ruled moot and carried to the additions' 05 T1; suite 173 / 4281, build clean). 08a T13 done (c350e80). 08c T2 and T7 done (cbf4c70, 1679746) → 08c phase review. 09 T6 and T7 done (8840a6e, 1fd723d) → waits for the additions' plan 15.
