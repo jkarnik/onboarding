@@ -34,3 +34,10 @@ test('a machine that is offline is not counted, and a start-end range is a range
   expect([discoveryContainers(down), discoverySplitLine(down)]).toEqual([0, 'Discovering 3 ranges'])
   expect(discoverySplitLine(scanning('10.10.0.1-10.10.0.200\n10.10.30.7\n10.10.30.9'))).toBe('Discovering 1 range and 2 IPs')
 })
+
+test('1,024 addresses are one container and the next address makes two', () => {
+  const full = scanning('10.10.0.0/22')
+  const over = scanning('10.10.0.0/22\n10.10.8.1')
+  expect([discoveryContainers(full), discoverySplitLine(full)]).toEqual([1, 'Discovering 1 range'])
+  expect([discoveryContainers(over), discoverySplitLine(over)]).toEqual([2, 'Discovering 1 range and 1 IP · split across 2 containers to finish faster'])
+})
