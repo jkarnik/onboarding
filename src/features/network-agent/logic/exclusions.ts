@@ -1,9 +1,9 @@
-import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
+import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState, SetupStepKey } from '../types'
 import { macVendorOf } from './devices'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { ipToNumber, parseTargets, type TargetEntry } from './targets'
+import { countOf, ipToNumber, parseTargets, type TargetEntry } from './targets'
 
 // Step 4's exclusion rules: a customer takes devices out of monitoring by range, by MAC vendor or
 // by a part of the hostname, and each rule shows how many devices it removes. The rules are
@@ -13,6 +13,11 @@ import { ipToNumber, parseTargets, type TargetEntry } from './targets'
 // rules after it. The rules apply to every device found, those found already and those found
 // later. Every function here is pure. A reducer takes the whole Network Agent state and gives
 // back the next one, or the very state it was handed when nothing would change.
+//
+// One list holds all the rules, and two steps make them. An IP exclusion, a `range` rule, is made
+// in step 2, before discovery. The rules by MAC vendor or by hostname are made in step 4, once the
+// devices are found. Each step shows and makes only its own kinds (kindsMadeIn), and the counting
+// does not care which step made a rule: it goes by the order of the list.
 //
 // The customer also decides about single devices, and what they decide comes before the rules. They
 // exclude a device themselves ("Excluded by you"), and they include a device a rule excludes, which
@@ -316,6 +321,50 @@ export function rulePreviews(
   if (rules.length === 0) return []
   const { removes } = matchingOf(s)
   return rules.map((rule, i) => ({ rule, removes: removes[i] }))
+}
+
+// The step that makes each kind of rule: an IP exclusion in step 2, the other two in step 4. A
+// record keyed by the type, like the members of the kinds, so a kind added to the type and left out
+// of it fails to compile.
+export type RuleStep = Extract<SetupStepKey, 'monitor' | 'exclude'>
+
+const STEP_OF_KIND: Record<ExclusionRuleKind, RuleStep> = {
+  range: 'monitor',
+  'mac-vendor': 'exclude',
+  hostname: 'exclude',
+}
+
+// The kinds of rule a step makes, in the order a customer is offered them.
+export function kindsMadeIn(step: RuleStep): readonly ExclusionRuleKind[] {
+  return EXCLUSION_RULE_KINDS.filter((kind) => STEP_OF_KIND[kind] === step)
+}
+
+// The previews of the rules a step makes, in the order of the list and with the counts of the one
+// list: a rule counts the devices no rule before it removes, whichever step made that rule.
+export function rulePreviewsIn(
+  s: NetworkAgentState,
+  step: RuleStep,
+): Array<{ rule: ExclusionRule; removes: number }> {
+  return rulePreviews(s).filter(({ rule }) => STEP_OF_KIND[rule.kind] === step)
+}
+
+// Names in a sentence: "A", "A and B", "A, B and C", as planText's listOf says them. It is said
+// again here since importing planText would make a cycle through the plan.
+function namesIn(names: readonly string[]): string {
+  if (names.length < 2) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+// The line of step 4 for the exclusions made in step 2: "Also excluded: 64 devices in 10.10.30.0/24,
+// set in step 2." It names the values of step 2's rows as typed and counts the devices they remove,
+// as the rows do. Until discovery is done there is nothing to count and it says "devices". With no
+// IP exclusion in step 2 there is no line, so null.
+export function alsoExcludedLine(s: NetworkAgentState): string | null {
+  const rows = rulePreviewsIn(s, 'monitor')
+  if (rows.length === 0) return null
+  const removed = rows.reduce((sum, { removes }) => sum + removes, 0)
+  const devices = s.discovery.status === 'done' ? countOf(removed, 'device') : 'devices'
+  return `Also excluded: ${devices} in ${namesIn(rows.map(({ rule }) => rule.value))}, set in step 2.`
 }
 
 // How many devices a rule would remove if it were added now, which is the devices it matches that

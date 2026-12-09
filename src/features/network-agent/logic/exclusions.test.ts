@@ -6,10 +6,10 @@ import { deviceCounts } from './deviceRows'
 import { devicesInRange, macVendorOf } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, excludeCounts, excludeDevices,
-  excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, macVendorChoices, previewNewRule,
-  removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews,
-  ruleText,
+  EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, alsoExcludedLine, excludeCounts,
+  excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, kindsMadeIn,
+  macVendorChoices, previewNewRule, removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel,
+  ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -18,6 +18,7 @@ import { fillSampleMonitor } from './monitor'
 import { collectorPlan } from './plan'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
+import { withoutRules } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
 // three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
@@ -859,4 +860,51 @@ test('the count of devices monitored is the number that are monitored', () => {
   const counts = deviceCounts(s)
   expect(counts.snmp + counts.ping).toBe(monitored)
   expect(counts.excluded).toBe(excluded)
+})
+
+// One list of rules, two steps: an IP exclusion (a range rule) is made in step 2, and the rules by
+// MAC vendor or hostname in step 4. Each step reads its own kinds out of the one list.
+test('each kind of rule is made in one step: ranges in step 2, MAC vendors and hostnames in step 4', () => {
+  expect(kindsMadeIn('monitor')).toEqual(['range'])
+  expect(kindsMadeIn('exclude')).toEqual(['mac-vendor', 'hostname'])
+})
+
+test("each step's previews are its own rules, in the list's order, with the one list's counts", () => {
+  const s = discovered()
+  const labelled = (step: 'monitor' | 'exclude') =>
+    rulePreviewsIn(s, step).map(({ rule, removes }) => [ruleLabel(rule), removes])
+
+  expect(labelled('monitor')).toEqual([['Range 10.10.30.0/24', 64]])
+  expect(labelled('exclude')).toEqual([
+    ['Hostname contains printer', 38],
+    ['MAC vendor Axis Communications', 242],
+  ])
+})
+
+test("step 4's line counts step 2's IP exclusions and names them", () => {
+  const found = discovered()
+  expect(alsoExcludedLine(found)).toBe('Also excluded: 64 devices in 10.10.30.0/24, set in step 2.')
+
+  // The 8 cameras of 10.64.60.0/24 are Axis's, which the rule before it already excludes.
+  const two = addExclusionRule(found, 'range', '10.64.60.0/24')
+  expect(alsoExcludedLine(two)).toBe(
+    'Also excluded: 296 devices in 10.10.30.0/24 and 10.64.60.0/24, set in step 2.',
+  )
+  const three = addExclusionRule(two, 'range', '10.99.0.0/24')
+  expect(alsoExcludedLine(three)).toBe(
+    'Also excluded: 296 devices in 10.10.30.0/24, 10.64.60.0/24 and 10.99.0.0/24, set in step 2.',
+  )
+
+  const one = addExclusionRule(withoutRules(found), 'range', '10.10.30.5')
+  expect(alsoExcludedLine(one)).toBe('Also excluded: 1 device in 10.10.30.5, set in step 2.')
+})
+
+test('before discovery is done the line has no count, and with no IP exclusion there is no line', () => {
+  expect(alsoExcludedLine(sampleReady())).toBe(
+    'Also excluded: devices in 10.10.30.0/24, set in step 2.',
+  )
+
+  expect(alsoExcludedLine(withoutRules(discovered()))).toBeNull()
+  const hostnameOnly = addExclusionRule(withoutRules(discovered()), 'hostname', 'printer')
+  expect(alsoExcludedLine(hostnameOnly)).toBeNull()
 })
