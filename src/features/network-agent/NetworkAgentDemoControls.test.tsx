@@ -17,10 +17,15 @@ import { addEveryMachine, joinMachine } from './logic/joining'
 import { addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startReplacement } from './logic/recovery'
+import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
+import { roleOf } from './logic/roles'
+import { addressOfMachine } from './logic/routing'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { DC_IDS, MONITORING_STARTED, discovered, running, withMachines } from './logic/testStates'
+import {
+  DC_IDS, MONITORING_STARTED, discovered, nameOf, running, savedAs, startedFleet, withMachines, withStatus,
+} from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { ScheduledAlert } from './overview/ScheduledAlert'
@@ -584,7 +589,7 @@ test.each<[string, string, boolean]>([
 // The last control fails a machine (step 8): one of the machines stops responding. It needs a choice
 // the buttons above don't, so it is a list of the machines that are connected and have not failed,
 // and a button that fails the one picked. The list starts on the second machine, which is the one the
-// story fails (the first holds the listeners), or on the first when that is the only one. The pick is
+// story fails, or on the first when that is the only one. The pick is
 // the panel's own and is not saved. Fail clears it: the list then reads "Pick a machine" and Fail stays
 // off until one is picked, so a double-click fails one machine and not the next as well. A reset
 // clears a pick too, and the list is off, with Fail, while no machine can fail.
@@ -715,6 +720,82 @@ test('a pick whose machine leaves the list is dropped for good, not hidden until
   expect(listedMachines()).toEqual([PICK, ONE, TWO, THREE, FOUR])
   expect(machineList()).toHaveValue('')
   expect(failButton()).toBeDisabled()
+})
+
+// The Demo's fleet events (step 8 and the Overview): "Fail a machine" offers the machines that are
+// connected, and "Raise flow volume" grows measured flow to 15,000 records a second, more than the
+// eight flow machines of the plan take. Both run on the started fleet: the whole Acme plan joined, 23
+// machines, -13 to -20 taking flow and -23 the failover machine.
+const raiseButton = () => screen.getByRole('button', { name: 'Raise flow volume' })
+
+test('Fail a machine lists connected machines only', () => {
+  // -03 has dropped off (offline) and -05 has failed, so neither is one to pick. The 21 others are.
+  updateState(() => failMachine(withStatus(startedFleet(), 3, 'offline'), nameOf(5)))
+  render(<NetworkAgentDemoControls />)
+
+  const listed = listedMachines()
+  expect(listed).toHaveLength(21)
+  expect(listed).not.toContain(nameOf(3))
+  expect(listed).not.toContain(nameOf(5))
+  expect(listed).toContain(nameOf(23)) // the failover machine is connected, so it can fail
+})
+
+test('Raise flow volume raises it once', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+  expect(getState().fleet.flowRaised).toBe(false)
+
+  await user.click(raiseButton())
+
+  // The same state the reducer gives, and the button is off for as long as flow stays raised.
+  expect(getState().fleet.flowRaised).toBe(true)
+  expect(getState()).toEqual(raiseFlowVolume(startedFleet()))
+  expect(raiseButton()).toBeDisabled()
+  // The flow capacity alert is up, naming the eight machines.
+  expect(roleCapacityAlerts(getState()).map(({ text }) => text)).toEqual([
+    'Flow is at 94% of what its 8 machines take',
+  ])
+})
+
+test('Raise flow volume is off until monitoring has started, and on after it', () => {
+  // Measured flow exists only once monitoring runs. Before the start the plan is all there is, with
+  // flow on in force, and the button waits.
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeDisabled()
+  unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+})
+
+test('Raise flow volume is off while flow is off', () => {
+  // The customer collects no flow, so more of it needs no machine and the Demo has nothing to raise.
+  const quiet = savedAs(startedFleet(), { flow: false })
+  updateState(() => quiet)
+  render(<NetworkAgentDemoControls />)
+
+  expect(raiseButton()).toBeDisabled()
+  expect(getState().fleet.flowRaised).toBe(false)
+})
+
+test('Raise flow volume, then Add a machine: the ninth flow machine gets the next address', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+
+  await user.click(raiseButton())
+  await user.click(addMachineButton())
+
+  // -24 joins as flow slot 8, after the eight flow machines (-13 to -20 at 10.20.0.31 to .38), and
+  // -23 stays the failover machine. Nine machines take the 15,000, so no alert is left.
+  expect(roleOf(getState(), nameOf(24))).toEqual({ role: 'flow', slot: 8 })
+  expect(roleOf(getState(), nameOf(23))?.role).toBe('failover')
+  expect(addressOfMachine(getState(), nameOf(24))?.ip).toBe('10.20.0.39')
+  expect(roleCapacityAlerts(getState())).toEqual([])
 })
 
 // "Reset demo to empty" is in the shared panel, and the panel does not mount the controls again: they
