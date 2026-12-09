@@ -58,14 +58,14 @@ function walkedFrom(model: Readonly<DraftModelDef>): string {
   return `From an SNMP walk of ${device === undefined ? model.walkHost : `${device.hostname} (${device.ip})`}`
 }
 
-// The line about the profile in use. The profile is the model's row of the Profiles table that is not
-// greyed, Local or Standard and with the devices it polls; with no row, or none of its devices polled,
-// it is Local (Standard once its pull request merged unchanged) with no devices.
+// The line about the profile in use. Its type is the one the profile has now: Local while the draft
+// stands, Standard once its pull request merged unchanged (draftTurnedStandard), which stays so when a
+// copy saved after that makes a Local profile of the devices, so the line never reads Local beside the
+// outcome's "Standard now". The devices are those of the model's row of the Profiles table that is not
+// greyed, the draft's or the copy's; with no such row, none of its devices are polled with it.
 function inUseLine(s: NetworkAgentState, model: Readonly<DraftModelDef>): string {
-  const row = profileRows(s).find(({ id, greyed }) => id === model.id && !greyed)
-  const standard = row === undefined ? draftTurnedStandard(s, model.id) : row.type === 'standard'
-  const devices = row?.devices ?? 0
-  const type = standard ? 'Standard' : 'Local'
+  const devices = profileRows(s).find(({ id, greyed }) => id === model.id && !greyed)?.devices ?? 0
+  const type = draftTurnedStandard(s, model.id) ? 'Standard' : 'Local'
   return devices === 0
     ? `Not in use now · ${type} · no devices polled with it`
     : `In use now · ${type} · ${countOf(devices, 'device')} polled with it`

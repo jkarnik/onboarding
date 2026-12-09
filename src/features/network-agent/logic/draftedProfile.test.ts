@@ -92,8 +92,9 @@ test('each draft names the device it was walked from and its own pull request', 
     found: 'Found in the walk: 3 MIBs · 28 metrics · 16 tags', moreMetrics: '+ 25 more', dialog: { title: 'Pull request #484' } })
 })
 
-test('a change saved after the merge leaves a draft Standard and in use as a Local copy of it', () => {
+test('a change saved after the merge leaves the draft Standard, and the line says so', () => {
   const copy = saveCustomizedProfile(mergeDraftPr(discovered(), R), R, customizedOf(112, 2))
-  expect(draftedProfileView(copy, R)).toMatchObject({ inUse: 'In use now · Local · 48 devices polled with it',
+  // The in-use line names the type the profile has now, so it never reads Local beside the outcome's Standard.
+  expect(draftedProfileView(copy, R)).toMatchObject({ inUse: 'In use now · Standard · 48 devices polled with it',
     outcome: 'Merged: this profile is Standard now, and its local copy was removed.' })
 })
