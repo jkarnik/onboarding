@@ -2,13 +2,16 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { getState, updateState } from '../data/networkAgentStore'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { capacityAlerts, problems } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
 import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
+import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running, savedAs, settle, withoutRules } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
@@ -498,4 +501,66 @@ test('after a replacement, the version the page restored from is in the saved se
     'Version 10 · Replaced nyc-netagent-02 · today',
     'Version 9 · nyc-netagent-03 joined · 2 days ago',
   ])
+})
+
+// Two live setups: Production with three machines and the Lab, over its own range, with two. The
+// Production one is picked, as it is for a customer who added the Lab and went back.
+const LAB = 'Acme Retail – Lab'
+function twoLiveSetups() {
+  updateAccount((a) => pickSetup(startNewSetup(startNewSetup(a)), 'setup-1'))
+  updateSetup('setup-1', threeMachines)
+  updateSetup('setup-2', () => ({
+    ...joined(liveOver('10.10.30.0/24'), 2), id: 'setup-2', name: LAB,
+  }))
+}
+
+const setupList = () => screen.getByRole('combobox', { name: 'Setup' })
+
+// The Overview shows the picked setup (useNetworkAgent), so the list in its title row is all it takes
+// to switch, and the page stays where it is.
+test('the Overview shows the picked setup and switches with the picker', async () => {
+  const user = userEvent.setup()
+  setNotesOn(false)
+  twoLiveSetups()
+  renderOverview()
+  const heading = screen.getByRole('heading', { level: 1, name: 'Network Agent' })
+
+  // The list and Add a setup are in the title row, between the heading and Edit setup.
+  expect(heading.parentElement).toContainElement(setupList())
+  expect(heading.parentElement).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
+  expect(heading.parentElement).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
+  expect(setupList()).toHaveDisplayValue('Acme Retail – Production')
+  expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+
+  await user.selectOptions(setupList(), LAB)
+
+  expect(setupList()).toHaveDisplayValue(LAB)
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.getByText('2 machines · flow + syslog')).toBeInTheDocument()
+  expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
+})
+
+test('with one setup the title row has neither the list nor Add a setup', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  expect(screen.queryByRole('combobox', { name: 'Setup' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
+})
+
+// The note is on the picker, and the page is drawn inside a notes layout, as the Overview will be: the
+// layout numbers it 1 and lists its card in the rail.
+test("the picker's note is Note 1 on the Overview", () => {
+  setNotesOn(true)
+  twoLiveSetups()
+  render(
+    <MemoryRouter initialEntries={['/network-agent']}>
+      <NotesLayout><FleetOverview /></NotesLayout>
+    </MemoryRouter>,
+  )
+
+  expect(screen.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Note 1: Setups')).toBeInTheDocument()
+  const heading = screen.getByRole('heading', { level: 1, name: 'Network Agent' })
+  expect(heading.parentElement).toContainElement(screen.getByRole('img', { name: 'Note 1' }))
 })

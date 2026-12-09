@@ -5,6 +5,7 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
+import { SetupPicker } from '../SetupPicker'
 import { CapacityAlerts } from './CapacityAlerts'
 import { CollectorsTable } from './CollectorsTable'
 import { Listeners } from './Listeners'
@@ -26,12 +27,12 @@ const SECTION_HEADING: CSSProperties = { margin: '32px 0 12px' }
 // customer on.
 const EDIT_LINK: CSSProperties = buttonLinkStyle('ghost')
 
-// The heading and Edit setup stand in a row, the link at the far end, and the link drops under the
-// heading where there is no room beside it. The gap under the row is the heading's own, as it was
-// before the link was there.
+// The heading, the setup picker and Edit setup stand in a row, the heading at the start and the other
+// two at the far end (the heading's auto margin takes up the room between), and the picker and the
+// link drop under the heading where there is no room beside it. The gap under the row is the
+// heading's own, as it was before the link was there.
 const HEADING_ROW: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-  margin: '0 0 8px',
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 0 8px',
 }
 
 // What scheduled discovery does, under the section's heading, in the grey of a hint.
@@ -73,7 +74,8 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
 }
 
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom: the heading, with
-// Edit setup beside it (the link to the setup summary, which the Integrations row's Edit opens too),
+// the setup picker (there while the account has several setups, and the page shows the picked one)
+// and Edit setup beside it (the link to the setup summary, which the Integrations row's Edit opens too),
 // and under it a line saying what the agent is monitoring (the Integrations page's line for it, left
 // out while there is nothing to say), the alerts, then a section each for the machines, the
 // collectors, the listeners, the discovery (it runs every 24 hours on its own, so there is no
@@ -85,7 +87,8 @@ export function FleetOverview() {
   return (
     <div>
       <div style={HEADING_ROW}>
-        <h1 style={{ margin: 0 }}>Network Agent</h1>
+        <h1 style={{ margin: '0 auto 0 0' }}>Network Agent</h1>
+        <SetupPicker />
         <Link to={SETUP_SUMMARY_PATH} style={EDIT_LINK}>Edit setup</Link>
       </div>
       {summary !== '' && <p style={SUMMARY}>{summary}</p>}

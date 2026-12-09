@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import type { Integration } from './types'
 import { listIntegrations, removeIntegration } from './data/integrationsStore'
 import { IntegrationList } from './components/IntegrationList'
@@ -12,10 +11,9 @@ import { NetworkAgentRow } from './components/NetworkAgentRow'
 import { NetworkAgentDeleteDialog } from './components/NetworkAgentDeleteDialog'
 import { CATALOG, WIZARD_SUPPORTED_TYPES } from './data/fixtures'
 import { SetupComingSoon } from './catalog/SetupComingSoon'
-import { resetNetworkAgent, updateAccount, useNetworkAgent } from '../network-agent/data/networkAgentStore'
-import { SETUP_STEPS, setupPath } from '../network-agent/logic/setup'
-import { startNewSetup } from '../network-agent/logic/setups'
+import { resetNetworkAgent, useNetworkAgent } from '../network-agent/data/networkAgentStore'
 import { agentIntegration } from '../network-agent/logic/summary'
+import { useAddSetup } from '../network-agent/useAddSetup'
 
 type View =
   | { mode: 'list' }
@@ -31,7 +29,7 @@ export function IntegrationsPage() {
   // The Network Agent's setup as a row, or null while there is none. There is one per account. It is
   // worked out here once, from the saved setup, and handed to the row and to the delete dialog.
   const agent = agentIntegration(useNetworkAgent())
-  const navigate = useNavigate()
+  const addSetup = useAddSetup()
   // The empty state is for a page with nothing at all: no integration and no Network Agent setup.
   const nothingListed = items.length === 0 && agent === null
 
@@ -41,12 +39,10 @@ export function IntegrationsPage() {
   const selectFromCatalog = (type: string) => {
     if (type === 'network-agent') {
       // The Network Agent has its own area instead of a wizard here. As the Meraki and Mist tiles do,
-      // this tile always starts a new setup: the account's first when it has none yet, otherwise
-      // another one, which becomes the picked setup. It is saved before the router moves, because
-      // a step of a setup that has not started sends the customer back to the Overview.
-      updateAccount(startNewSetup)
+      // this tile always starts a new setup, as the picker's Add a setup does (useAddSetup): the
+      // account's first when it has none yet, otherwise another one, which becomes the picked setup.
       setView({ mode: 'list' })
-      navigate(setupPath(SETUP_STEPS[0].key))
+      addSetup()
       return
     }
     setView(WIZARD_SUPPORTED_TYPES.has(type) ? { mode: 'wizard', type } : { mode: 'placeholder', type })
