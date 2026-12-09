@@ -67,5 +67,6 @@ export function normalizeMonitor(saved: unknown, initial: MonitorState): Monitor
     // number: step 2 says what is wrong with one, which is better than the load dropping it.
     flowRate: stringOr(saved.flowRate, initial.flowRate),
     syslogRate: stringOr(saved.syslogRate, initial.syslogRate),
+    traps: booleanOr(saved.traps, initial.traps),
   }
 }

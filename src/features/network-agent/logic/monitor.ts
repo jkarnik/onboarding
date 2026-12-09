@@ -145,6 +145,8 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    // The sample's devices don't send traps until the customer says so.
+    traps: false,
   }
   // The rule counter has to be past the sample's ids too, and it never moves back.
   const nextRuleSeq = Math.max(s.review.nextRuleSeq, seqPastIds(rules.map(({ id }) => id), 'rule'))

@@ -2,7 +2,7 @@ import { isDeviceId } from '../logic/devices'
 import { EXCLUSION_RULE_KINDS, ruleKey, ruleShapeProblem } from '../logic/exclusions'
 import { isInterfaceId } from '../logic/flowSources'
 import type { ExclusionRule, ReviewState } from '../types'
-import { isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
+import { deviceIdsOr, isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
 
 // The review part of the saved state: what the customer chose about the devices found. An older save
 // may hold a choice for each device (`settings`) and whether "Do this later" was pressed
@@ -88,5 +88,7 @@ export function normalizeReview(saved: unknown, initial: ReviewState): ReviewSta
       saved.droppedInterfaces,
       initial.droppedInterfaces,
     ),
+    // Unlike the two lists above, this one keeps the order the devices were chosen in.
+    pingOnly: deviceIdsOr(saved.pingOnly, initial.pingOnly),
   }
 }

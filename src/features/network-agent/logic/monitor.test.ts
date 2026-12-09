@@ -166,6 +166,7 @@ test('fills the sample values during setup, and only then', () => {
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    traps: false,
   })
   expect(filled.status).toBe('setup')
   expect(started.monitor).toEqual(initialState().monitor) // the state that went in is not changed
@@ -195,6 +196,7 @@ test('filling replaces what was typed, and the next credential still gets a new 
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    traps: false,
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
 

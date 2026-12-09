@@ -78,9 +78,12 @@ test('initialState is empty, on the install step, with every check pending, the 
       extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
+      traps: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
-    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
+    review: {
+      rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
+    },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -107,6 +110,14 @@ test('initialState is empty, on the install step, with every check pending, the 
       joining: 0,
       flowRaised: false,
       containers: {},
+    },
+    devices: {
+      offline: [],
+      snmpStopped: [],
+      pingBlocked: [],
+      credentialChanged: {},
+      refuseFailover: [],
+      traps: { today: 0, unknownSenders: [] },
     },
   })
 })
@@ -231,6 +242,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     recovery: initialState().recovery,
     history: initialState().history,
     fleet: initialState().fleet,
+    devices: initialState().devices,
   })
 })
 
@@ -367,6 +379,7 @@ const FILLED_MONITOR: MonitorState = {
   extraFlowListener: false,
   flowRate: '12,000',
   syslogRate: '3,000',
+  traps: false,
 }
 
 // Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses
@@ -433,6 +446,7 @@ test('keeps valid saved state as it is', () => {
     recovery: initialState().recovery,
     history: initialState().history,
     fleet: initialState().fleet,
+    devices: initialState().devices,
   }
   const clockWarning: NetworkAgentState = {
     id: 'setup-2',
@@ -470,6 +484,7 @@ test('keeps valid saved state as it is', () => {
     recovery: initialState().recovery,
     history: initialState().history,
     fleet: initialState().fleet,
+    devices: initialState().devices,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -1178,7 +1193,7 @@ test('the Linkwave is repaired on its own like the other models', () => {
 // "Do this later" (`deferred`), loads without them.
 const reviewOf = (review: unknown) => loadSaved(JSON.stringify({ review })).review
 const EMPTY_REVIEW: ReviewState = {
-  rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
+  rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
 }
 
 test('a save from before step 4 loads with an empty review', () => {
@@ -1207,6 +1222,7 @@ test('repairs a hand-edited review', () => {
     excluded: ['dev-2'],
     included: [],
     droppedInterfaces: ['dev-1:2'],
+    pingOnly: [],
   })
 })
 
@@ -1221,6 +1237,7 @@ test('keeps a valid review as it is', () => {
     excluded: ['dev-10', 'dev-2', 'dev-9871'],
     included: ['dev-1', 'dev-9999'],
     droppedInterfaces: ['dev-1:6', 'dev-2921:6', 'dev-641:2', 'dev-641:6'],
+    pingOnly: ['dev-9', 'dev-10229'],
   }
 
   expect(reviewOf(chosen)).toEqual(chosen)
@@ -1422,6 +1439,7 @@ test('a review saved before the dropped interfaces were kept loads with none', (
     excluded: ['dev-9'],
     included: [],
     droppedInterfaces: [],
+    pingOnly: [],
   })
   expect(initialState().review.droppedInterfaces).toEqual([])
 })
@@ -1435,7 +1453,9 @@ test('repairs dropped interfaces without touching the rules and exclusions besid
     droppedInterfaces: ['dev-2:1', 5, 'dev-1:9', 'dev-1:3', 'dev-2:1'],
   }
 
-  expect(reviewOf(review)).toEqual({ ...review, droppedInterfaces: ['dev-1:3', 'dev-2:1'] })
+  expect(reviewOf(review)).toEqual({
+    ...review, droppedInterfaces: ['dev-1:3', 'dev-2:1'], pingOnly: [],
+  })
 })
 
 test('keeps the dropped interfaces that are chosen on the screen as they are', () => {
