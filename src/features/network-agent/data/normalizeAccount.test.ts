@@ -131,7 +131,8 @@ const JUNK = { setups: [{}], pickedId: 4, nextSetupSeq: 'x', localProfiles: 5 }
 test('junk in every field still loads', () => {
   const account = load(JUNK)
 
-  expect(account.setups).toStrictEqual([initialState()])
+  // The setup has no mode, so it loads as advanced, not as the simple a new setup starts at.
+  expect(account.setups).toStrictEqual([{ ...initialState(), mode: 'advanced' }])
   expect(account.pickedId).toBe('setup-1')
   expect(account.nextSetupSeq).toBe(2)
   expect(account.localProfiles).toEqual({})

@@ -1,7 +1,7 @@
 import { MACHINE_ROLES } from '../logic/roles'
 import { isSetupStepKey, stepIndex } from '../logic/setup'
 import { hasText, setupIdNumber } from '../logic/setupNames'
-import type { AgentStatus, NetworkAgentState, SetupStepKey } from '../types'
+import type { AgentStatus, NetworkAgentState, SetupMode, SetupStepKey } from '../types'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
 import { normalizeFleet } from './normalizeFleet'
@@ -58,6 +58,11 @@ const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: tr
 
 export const AGENT_STATUSES: readonly AgentStatus[] =
   Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
+
+// The setup modes are listed the same way, so a mode added to the type must be added here too.
+const SETUP_MODE_MEMBERS: Record<SetupMode, true> = { simple: true, advanced: true }
+
+export const SETUP_MODES: readonly SetupMode[] = Object.keys(SETUP_MODE_MEMBERS) as SetupMode[]
 
 // The machine, preflight and discovery status lists and the draft stage list are built the same way,
 // in the file of the slice that checks them. They are exported from here too, so a test takes all five
@@ -168,6 +173,10 @@ export function normalizeNetworkAgent(
     id: setupIdOr(saved.id, initial.id),
     name: setupNameOr(saved.name, initial.name),
     status: isOneOf(AGENT_STATUSES, saved.status) ? saved.status : initial.status,
+    // A save with no mode, or one that is not a mode, is advanced and not `initial.mode`, which is
+    // simple: a setup made before there were modes may use anything an advanced one shows, and
+    // loading it as simple would hide what the customer set up.
+    mode: isOneOf(SETUP_MODES, saved.mode) ? saved.mode : 'advanced',
     currentStep: setupStepOr(saved.currentStep, initial.currentStep),
     machines: normalizeMachines(saved.machines, initial.machines),
     install: normalizeInstall(saved.install, initial.install),

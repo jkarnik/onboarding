@@ -15,6 +15,8 @@ export function initialState(): NetworkAgentState {
     id: setupId(1),
     name: defaultSetupName(1),
     status: 'empty',
+    // A new setup is simple. Only a save from before there were modes loads as advanced (normalize.ts).
+    mode: 'simple',
     currentStep: 'install',
     machines: [],
     install: {

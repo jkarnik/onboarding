@@ -50,11 +50,12 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
+test('initialState is empty, simple, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
     status: 'empty',
+    mode: 'simple',
     currentStep: 'install',
     machines: [],
     install: {
@@ -161,8 +162,9 @@ function loadSaved(json: string): NetworkAgentState {
 test('repairs wrong-shaped slices', () => {
   const defaults = initialState()
 
+  // A save with no mode loads as advanced, not as the simple a new setup starts at.
   expect(loadSaved('{"status":"setup","machines":null}')).toEqual({
-    ...defaults, status: 'setup', machines: [],
+    ...defaults, status: 'setup', machines: [], mode: 'advanced',
   })
   expect(loadSaved('{"status":"bogus"}').status).toBe('empty')
   expect(loadSaved('{"status":"setup","currentStep":"nope"}')).toMatchObject({
@@ -209,6 +211,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     id: initialState().id, // this save has no id or name, so the defaults
     name: initialState().name,
     status: 'empty',
+    mode: 'advanced', // this save has no mode, so it is advanced, not the new setup's simple
     currentStep: 'monitor',
     machines: [FIRST_MACHINE],
     install: {
@@ -408,6 +411,7 @@ test('keeps valid saved state as it is', () => {
     id: 'setup-1',
     name: 'Acme Retail – Production',
     status: 'setup',
+    mode: 'simple',
     currentStep: 'install',
     machines: [FIRST_MACHINE],
     install: {
@@ -438,6 +442,7 @@ test('keeps valid saved state as it is', () => {
     id: 'setup-2',
     name: 'Acme Retail – Lab',
     status: 'setup',
+    mode: 'advanced',
     currentStep: 'monitor',
     machines: [FIRST_MACHINE, SECOND_MACHINE],
     install: {

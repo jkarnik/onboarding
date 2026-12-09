@@ -5,6 +5,10 @@ export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'rev
 
 export type AgentStatus = 'empty' | 'setup' | 'live'
 
+// How much of a setup the customer is shown. A simple setup hides clusters, the company registry,
+// profile customizing and polling overrides per profile; an advanced one shows everything.
+export type SetupMode = 'simple' | 'advanced'
+
 export interface Machine {
   name: string
   vcpu: number
@@ -391,6 +395,7 @@ export interface NetworkAgentState {
   id: string
   name: string
   status: AgentStatus
+  mode: SetupMode
   currentStep: SetupStepKey
   machines: Machine[]
   install: InstallState
