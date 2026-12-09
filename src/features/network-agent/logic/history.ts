@@ -11,6 +11,7 @@ import {
 import { excludingRule, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
+import { intervalWords } from './polling'
 import { sameValue } from './profileEditor'
 import { MACHINE_SIZE } from './sizing'
 import { countOf, formatCount, parseTargets } from './targets'
@@ -326,8 +327,8 @@ function byHandBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[]
   return byHandVersions(next, idsAdded(was.excluded, now.excluded).length, [...monitored])
 }
 
-// How the setup polls, in step 5, as the history tells it: "Set the Ping default to every 120 s" for a
-// default that is given another setting, "Gave Ruckus ICX its own SNMP polling: every 60 s" for a profile
+// How the setup polls, in step 5, as the history tells it: "Set the Ping default to every 2 min" for a
+// default that is given another setting, "Gave Ruckus ICX its own SNMP polling: every 1 min" for a profile
 // that is given polling of its own (an override), and "Ruckus ICX follows the SNMP default again" when it
 // gives that up. An override is a setting on the profile's row and not a change to the profile, so it is
 // no "Customized ...". Every change of what a default or an override says is a version, for each default
@@ -341,7 +342,7 @@ const POLL_NAMES: Readonly<Record<PollKind, string>> = { ping: 'Ping', snmp: 'SN
 const POLL_KINDS = Object.keys(POLL_NAMES) as PollKind[]
 
 // What a default does in a setup the customer has not changed (initialState.ts): Ping and SNMP are both
-// on, every 60 s. A draft's history names a default that is anything else.
+// on, every 1 min. A draft's history names a default that is anything else.
 const SHIPPED_DEFAULT: Readonly<PollSetting> = { on: true, seconds: 60 }
 
 // How often a kind of polling runs: the seconds between its runs, or `off`. A default that is off keeps
@@ -349,16 +350,17 @@ const SHIPPED_DEFAULT: Readonly<PollSetting> = { on: true, seconds: 60 }
 type Interval = 'off' | number
 const intervalOf = ({ on, seconds }: PollSetting): Interval => (on ? seconds : 'off')
 
-// "every 120 s", or "off".
-const intervalWords = (interval: Interval): string =>
-  interval === 'off' ? 'off' : `every ${interval} s`
+// "every 2 min", "every 10 s", or "off": an interval worded as step 5 and the summary word it
+// (`intervalWords`), never as the seconds it is saved in.
+const howOften = (interval: Interval): string =>
+  interval === 'off' ? 'off' : `every ${intervalWords(interval)}`
 
-// "Set the Ping default to every 120 s": a default given another setting.
+// "Set the Ping default to every 2 min": a default given another setting.
 const defaultItem = (kind: PollKind, interval: Interval): Item => ({
-  key: `default:${kind}`, what: `Set the ${POLL_NAMES[kind]} default to ${intervalWords(interval)}`,
+  key: `default:${kind}`, what: `Set the ${POLL_NAMES[kind]} default to ${howOften(interval)}`,
 })
 
-// A profile's override of one kind as `s` shows it: "Gave Ruckus ICX its own SNMP polling: every 60 s"
+// A profile's override of one kind as `s` shows it: "Gave Ruckus ICX its own SNMP polling: every 1 min"
 // for one that is set (`interval`), and "Ruckus ICX follows the SNMP default again" for one that is
 // taken away (`undefined`). The profile is named as the other versions name it. An id that is no
 // profile's, which only a save edited by hand can hold, is told of by none.
@@ -368,7 +370,7 @@ function overrideItems(s: NetworkAgentState, id: string, kind: PollKind, interva
   const [profile, kindName] = [productLineOf(name), POLL_NAMES[kind]]
   const what = interval === undefined
     ? `${profile} follows the ${kindName} default again`
-    : `Gave ${profile} its own ${kindName} polling: ${intervalWords(interval)}`
+    : `Gave ${profile} its own ${kindName} polling: ${howOften(interval)}`
   return [{ key: `override:${id}:${kind}`, what }]
 }
 

@@ -9,8 +9,8 @@ import { readyToStart, recorded } from './testStates'
 import type { Change } from './testStates'
 
 // How the setup polls, in step 5, is a version of the setup history (the `polling` step of history.ts):
-// a default that is given another setting ("Set the Ping default to every 120 s") and a profile's own
-// polling ("Gave Cisco Catalyst 9300 its own SNMP polling: every 60 s"), which the profile gives up
+// a default that is given another setting ("Set the Ping default to every 2 min") and a profile's own
+// polling ("Gave Cisco Catalyst 9300 its own SNMP polling: every 1 min"), which the profile gives up
 // again ("Cisco Catalyst 9300 follows the SNMP default again"). Each change of what a default or an
 // override says is one version. The tests run on the presenter's sample and use the reducers of step 5
 // (setDefault, setOverride).
@@ -45,18 +45,18 @@ test('a changed default adds a version', () => {
   const ping = recorded(live, (s) => setDefault(s, 'ping', { on: true, seconds: 120 }))
 
   expect(newest(ping)).toEqual({
-    version: before.length + 1, what: 'Set the Ping default to every 120 s', when: 'today',
+    version: before.length + 1, what: 'Set the Ping default to every 2 min', when: 'today',
   })
   // The versions before it keep their numbers, texts and dates, and it is saved in the log under its
   // step and its key.
   expect(setupHistory(ping).slice(0, before.length)).toEqual(before)
   expect(ping.history.versions[ping.history.versions.length - 1]).toEqual({
-    step: 'polling', key: 'default:ping', what: 'Set the Ping default to every 120 s', today: true,
+    step: 'polling', key: 'default:ping', what: 'Set the Ping default to every 2 min', today: true,
   })
   // SNMP has a default of its own and a version of its own.
   const both = recorded(ping, (s) => setDefault(s, 'snmp', { on: true, seconds: 300 }))
   expect(whats(both).slice(before.length)).toEqual([
-    'Set the Ping default to every 120 s', 'Set the SNMP default to every 300 s',
+    'Set the Ping default to every 2 min', 'Set the SNMP default to every 5 min',
   ])
 })
 
@@ -73,9 +73,9 @@ test('a default turned off is a version, and so is turning it on with the interv
   )
   expect(on.polling.defaults.snmp).toEqual({ on: true, seconds: 300 })
   expect(whats(on).slice(before.length)).toEqual([
-    'Set the SNMP default to every 300 s',
+    'Set the SNMP default to every 5 min',
     'Set the SNMP default to off',
-    'Set the SNMP default to every 300 s',
+    'Set the SNMP default to every 5 min',
   ])
 })
 
@@ -97,7 +97,7 @@ test('a default set back is a version too, and the first one stays', () => {
   const back = recorded(slow, (s) => setDefault(s, 'ping', { on: true, seconds: 60 }))
 
   expect(whats(back).slice(before.length)).toEqual([
-    'Set the Ping default to every 300 s', 'Set the Ping default to every 60 s',
+    'Set the Ping default to every 5 min', 'Set the Ping default to every 1 min',
   ])
 })
 
@@ -107,18 +107,18 @@ test('an override adds a version, and its removal another', () => {
   // The profile is named as the history names a profile, less the kind of device that ends its name.
   expect(newest(own)).toEqual({
     version: before.length + 1,
-    what: 'Gave Cisco Catalyst 9300 its own SNMP polling: every 60 s',
+    what: 'Gave Cisco Catalyst 9300 its own SNMP polling: every 1 min',
     when: 'today',
   })
   expect(setupHistory(own).slice(0, before.length)).toEqual(before)
   expect(own.history.versions[own.history.versions.length - 1]).toEqual({
     step: 'polling', key: `override:${CATALYST}:snmp`,
-    what: 'Gave Cisco Catalyst 9300 its own SNMP polling: every 60 s', today: true,
+    what: 'Gave Cisco Catalyst 9300 its own SNMP polling: every 1 min', today: true,
   })
 
   const gone = recorded(own, (s) => setOverride(s, CATALYST, 'snmp', 'default'))
   expect(whats(gone).slice(before.length)).toEqual([
-    'Gave Cisco Catalyst 9300 its own SNMP polling: every 60 s',
+    'Gave Cisco Catalyst 9300 its own SNMP polling: every 1 min',
     'Cisco Catalyst 9300 follows the SNMP default again',
   ])
   expect(newest(gone).when).toBe('today')
@@ -133,8 +133,8 @@ test('an override given another value is a version again, for each kind on its o
   const off = recorded(ping, (s) => setOverride(s, CATALYST, 'snmp', 'off'))
 
   expect(whats(off).slice(before.length)).toEqual([
-    'Gave Cisco Catalyst 9300 its own SNMP polling: every 300 s',
-    'Gave Cisco Catalyst 9300 its own SNMP polling: every 120 s',
+    'Gave Cisco Catalyst 9300 its own SNMP polling: every 5 min',
+    'Gave Cisco Catalyst 9300 its own SNMP polling: every 2 min',
     'Gave Cisco Catalyst 9300 its own Ping polling: every 30 s',
     'Gave Cisco Catalyst 9300 its own SNMP polling: off',
   ])
@@ -155,7 +155,7 @@ test('a default that moves under an override is a version of the default alone',
   const moved = recorded(own, (s) => setDefault(s, 'snmp', { on: true, seconds: 120 }))
 
   // The profile polls every 60 s whatever the default does, and its override has not changed.
-  expect(whats(moved).slice(before.length + 1)).toEqual(['Set the SNMP default to every 120 s'])
+  expect(whats(moved).slice(before.length + 1)).toEqual(['Set the SNMP default to every 2 min'])
 })
 
 test('an override customizes nothing, and the profile is named as its other versions name it', () => {
@@ -172,13 +172,13 @@ test('an override customizes nothing, and the profile is named as its other vers
 test("a draft's profile is named a draft until its pull request merges, which saves no override", () => {
   const MODEL = 'northlink-lte-200'
   const own = recorded(live, (s) => setOverride(s, MODEL, 'snmp', 120))
-  expect(newest(own).what).toBe('Gave Northlink LTE-200 (draft) its own SNMP polling: every 120 s')
+  expect(newest(own).what).toBe('Gave Northlink LTE-200 (draft) its own SNMP polling: every 2 min')
 
   // The draft turns into the model's standard profile, and its override stays as it is: the merge is the
   // one version, and the words of the override's version are not made again for the new name.
   const merged = recorded(own, (s) => mergeDraftPr(s, MODEL))
   expect(whats(merged).slice(before.length)).toEqual([
-    'Gave Northlink LTE-200 (draft) its own SNMP polling: every 120 s',
+    'Gave Northlink LTE-200 (draft) its own SNMP polling: every 2 min',
     'PR #483 merged: Northlink LTE-200 is a standard profile',
   ])
   // Taking the override away is worded with the name the profile has by then.
@@ -203,7 +203,7 @@ test("before go live they are part of the setup's first version", () => {
     (s) => setOverride(s, CATALYST, 'snmp', 60),
   )
   const names = [
-    'Set the Ping default to every 120 s', 'Gave Cisco Catalyst 9300 its own SNMP polling: every 60 s',
+    'Set the Ping default to every 2 min', 'Gave Cisco Catalyst 9300 its own SNMP polling: every 1 min',
   ]
 
   // A draft saves nothing. Its history is worked out from the state, where they come after the profile
@@ -225,7 +225,7 @@ test("before go live they are part of the setup's first version", () => {
   // The next change is a version of its own, whatever the first versions hold: here the default of
   // Ping set back to what it was when the setup began.
   expect(addedBy(started, (s) => setDefault(s, 'ping', { on: true, seconds: 60 }))).toEqual([
-    'Set the Ping default to every 60 s',
+    'Set the Ping default to every 1 min',
   ])
 })
 
@@ -261,7 +261,7 @@ test("round 1's polling versions are gone", () => {
   const polled = recorded(live, ...changes)
 
   expect(whats(polled).slice(before.length)).toEqual([
-    'Set the SNMP default to every 120 s', 'Gave Cisco Catalyst 9300 its own Ping polling: every 30 s',
+    'Set the SNMP default to every 2 min', 'Gave Cisco Catalyst 9300 its own Ping polling: every 30 s',
   ])
   expect(whats(polled).filter((what) => what.startsWith('Changed how'))).toEqual([])
   expect(polled.history.versions.map(({ step }) => step)).not.toContain('reconfigured')

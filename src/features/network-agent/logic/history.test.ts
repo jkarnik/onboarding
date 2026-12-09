@@ -429,7 +429,7 @@ test('each customized profile is a version, in the order they were saved, and an
   ])
   // A polling interval set on a profile customizes nothing: it is the polling version, not this one.
   expect(afterDiscovery(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual([
-    'Gave Ruckus ICX its own SNMP polling: every 120 s',
+    'Gave Ruckus ICX its own SNMP polling: every 2 min',
   ])
 })
 
@@ -738,7 +738,7 @@ test('a profile saved again with a change is a version again, and saved as it wa
   // (historyPolling.test.ts), and the profile's version is not made again.
   const polled = recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120))
   expect(whats(polled).slice(whats(again).length)).toEqual([
-    'Gave Cisco ASA its own SNMP polling: every 120 s',
+    'Gave Cisco ASA its own SNMP polling: every 2 min',
   ])
 })
 

@@ -436,8 +436,8 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
 })
 
 const SAVED_INTRO =
-  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
-  'exclusion rules, profiles and the deployment plan.'
+  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), exclusion rules, ' +
+  'profiles and the deployment plan.'
 
 // The saved setup's section, found by its heading, and the versions it lists as their text.
 const savedSetup = () =>

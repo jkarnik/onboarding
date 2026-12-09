@@ -1,33 +1,40 @@
-import type { NetworkAgentState } from '../types'
+import type { MachineRole, NetworkAgentState, PollSetting } from '../types'
 import { credentialProblem } from './credentials'
-import { extraScanView, liveMonitorAction } from './discovery'
-import { rulePreviews } from './exclusions'
-import { machineRows } from './fleet'
+import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
+import { excludeCounts, rulePreviews } from './exclusions'
 import { flowDevices, interfaceKept } from './flowSources'
-import { machineSizeText, planHeader } from './planText'
+import { isMachineFailed } from './machines'
+import { intervalWords, overrideOf } from './polling'
+import { profileRows } from './profiles'
+import { MACHINE_ROLES, roleOf } from './roles'
+import { addresses } from './routing'
+import { discoveryLine } from './scheduled'
 import { setupPath } from './setup'
-import { listenerNames, monitoredDevices } from './summary'
-import { countOf, parseTargets } from './targets'
+import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from './sizing'
+import type { DataKind } from './sizing'
+import { countOf, formatCount, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // The setup summary: what the page behind Edit says once the agent is live. It has a section for each
-// part of the setup, a few lines of plain words and the links to the page that changes that part, which
-// are the live pages where there is one (Devices, Profiles) and the setup's steps where there is not.
-// Nothing here is saved. Every line is worked out from the state each time, and a number is the one
-// the screen of that step shows for the same state, taken from a function that screen calls and not
-// counted again here. What to monitor says the answers of step 2 that are saved (answersOf), which are
-// the ones in effect, as the devices and the plan are. Every function here is pure.
+// part of the setup (its name, the machines by role, what to monitor, the devices excluded, the profiles
+// and how they poll, flow while it is on, and the deployment plan), a few lines of plain words and the
+// links to the step or page that changes that part. Nothing here is saved. Every line is worked out from
+// the state each time, and a number is the one the screen of that step shows for the same state, taken
+// from a function that screen calls and not counted again here. What to monitor says the answers of
+// step 2 that are saved (answersOf), which are the ones in effect, as the plan is. Every function here
+// is pure.
 
-// One section of the page. `links` are the ways to the pages that change it, each with the words it is
-// shown with and the address it opens. `name` is what a screen reader calls the link when its words
-// alone would not say what it edits ("Edit"). Machines has no links: its buttons are the page's own.
+// One section of the page. `links` are the ways to the steps and pages that change it, each with the
+// words it is shown with and the address it opens. `name` is what a screen reader calls the link when
+// its words alone would not say what it edits ("Edit"). Name and Machines have no links: the page edits
+// the name in a field of its own, and the buttons of Machines are the page's own.
 // `notes` are the lines that change while the page is open, or tell of something not saved yet, which
 // the page keeps in one live region of its own so that a screen reader says them when their words
 // change. Only What to monitor has them (the scan of added ranges, and the note about changes in step 2
 // that are not saved). It has the field even when it holds nothing, so that the region is on the page
 // before a note comes to it; the other sections have none.
 export interface SummarySection {
-  id: 'machines' | 'monitor' | 'devices' | 'plan'
+  id: 'name' | 'machines' | 'monitor' | 'excluded' | 'profiles' | 'flow' | 'plan'
   title: string
   lines: string[]
   notes?: string[]
@@ -37,24 +44,43 @@ export interface SummarySection {
 // A line of the summary's lists, a range or an address, as step 2 holds it.
 const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text }) => text).join(', ')
 
-// The machines that have joined, in the order they joined, a line to each: "nyc-netagent-01 · 4 vCPU /
-// 8 GB · Online". The size is the machine's own, worded as its card on the plan words it. The status is
-// that of its row in the fleet, so a machine that is being upgraded reads as the Overview says it. Until
-// monitoring has started there is no fleet, and so no line.
-function machineLines(s: NetworkAgentState): string[] {
-  const status = new Map(machineRows(s).map((row) => [row.name, row.status]))
-  return s.machines.flatMap((machine) => {
-    const word = status.get(machine.name)
-    return word === undefined ? [] : [[machine.name, machineSizeText(machine), word].join(' · ')]
+// The machines by role, a line to each role that has machines in it, in the order roles are given out:
+// "SNMP polling · 12 machines". A machine is in the role the control plane gave it (roleOf), and keeps it
+// while it is down, so a stopped machine is counted here too. The flow and syslog lines end with the
+// address devices send that kind of data to, the one step 6 and the Overview draw (addresses).
+function roleLines(s: NetworkAgentState, names: readonly string[]): string[] {
+  const held = new Map<MachineRole, number>()
+  for (const name of names) {
+    const role = roleOf(s, name)?.role
+    if (role !== undefined) held.set(role, (held.get(role) ?? 0) + 1)
+  }
+  const where = addresses(s)
+  return MACHINE_ROLES.flatMap((role) => {
+    const count = held.get(role)
+    if (count === undefined) return []
+    const address = role === 'flow' || role === 'syslog' ? where[role]?.address : undefined
+    const parts = [ROLE_LABELS[role], countOf(count, 'machine')]
+    return [(address === undefined ? parts : [...parts, address]).join(' · ')]
   })
 }
 
-// The answers of step 2 that the lines of What to monitor state. Once live they are the saved ones: the
-// snapshot that discovery keeps, which each save of step 2 takes anew (applyLiveMonitor). It is what
-// the agents run on, and what the devices and the plan are worked out from. Step 2's own fields may hold
-// an edit that is not saved yet, so they are not read then. `credentials` is how many are tried, the
-// snapshot's complete ones. Before go live nothing is saved yet, and the fields are the answers, even if
-// a discovery has taken a snapshot of them. A live demo with no snapshot has the fields too.
+// The machines by role, then a line for each machine that has stopped responding (step 8), in the order
+// they joined: "nyc-netagent-02 · stopped responding". The page puts Replace machine beside it, finding
+// the machine by the name the line starts with. Machines are counted by name, once each.
+function machineLines(s: NetworkAgentState): string[] {
+  const names = [...new Set(s.machines.map(({ name }) => name))]
+  const stopped = names.filter((name) => isMachineFailed(s, name))
+  return [...roleLines(s, names), ...stopped.map((name) => `${name} · stopped responding`)]
+}
+
+// The answers of step 2 that the lines of What to monitor state. Once the first discovery is done they
+// are the saved ones, live or not: the snapshot that discovery keeps, which each save of step 2 takes
+// anew (applyLiveMonitor), read as savedMonitor reads it. It is what the agents run on, and what the plan
+// is worked out from. Step 2's own fields may hold an edit that is not saved yet, so they are not read
+// then. Until the first discovery is done nothing is saved, and the fields are the answers, even if a
+// discovery that has not ended has taken a snapshot of them. `credentials` is how many are tried, the
+// snapshot's complete ones: savedMonitor lists only those still in step 2, so a credential removed there
+// and not saved would drop out of the count.
 interface Answers {
   targetsText: string
   neverScanText: string
@@ -64,10 +90,11 @@ interface Answers {
 }
 
 function answersOf(s: NetworkAgentState): Answers {
+  const saved = savedMonitor(s)
   const { snapshot } = s.discovery
-  if (s.status === 'live' && snapshot !== null) {
-    const { targetsText, neverScanText, credentialIds, flow, syslog } = snapshot
-    return { targetsText, neverScanText, credentials: credentialIds.length, flow, syslog }
+  if (saved !== null && snapshot !== null) {
+    const { targetsText, neverScanText, flow, syslog } = saved
+    return { targetsText, neverScanText, credentials: snapshot.credentialIds.length, flow, syslog }
   }
   const { targetsText, neverScanText, credentials, flow, syslog } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
@@ -78,11 +105,11 @@ function answersOf(s: NetworkAgentState): Answers {
 // addresses, then each line as typed, in order. A count of 0 is left out.
 function rangesLine({ targetsText }: Answers): string {
   const { entries } = parseTargets(targetsText)
-  const addresses = entries.filter(({ kind }) => kind === 'ip').length
-  const ranges = entries.length - addresses
+  const ips = entries.filter(({ kind }) => kind === 'ip').length
+  const ranges = entries.length - ips
   const counts = [
     ranges > 0 ? countOf(ranges, 'range') : null,
-    addresses > 0 ? countOf(addresses, 'IP') : null,
+    ips > 0 ? countOf(ips, 'IP') : null,
   ].filter((count) => count !== null)
   return counts.length === 0 ? 'No ranges or IPs' : `${counts.join(' and ')}: ${textsOf(entries)}`
 }
@@ -97,19 +124,32 @@ function neverScanLine({ neverScanText }: Answers): string {
 // tried, so it is not counted).
 const credentialsLine = ({ credentials }: Answers): string => countOf(credentials, 'credential')
 
-// The listeners, said as the screens name them: "Flow and syslog listeners on", "Flow listener on",
-// "Syslog listener on", or "Flow and syslog listeners off" when neither is.
-function listenersLine(answers: Answers): string {
-  const names = listenerNames(answers)
-  if (names.length === 0) return 'Flow and syslog listeners off'
-  const text = names.join(' and ')
-  const noun = names.length === 1 ? 'listener' : 'listeners'
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)} ${noun} on`
+// The exclusion rules and the devices they remove together: "Exclusion rules: 3 · 344 devices", or "none"
+// with no rule. A rule counts the devices it is the first to match, less the ones the customer excluded
+// and the exceptions (rulePreviews), so this is what the rules take out and not what the customer did,
+// which Excluded devices adds.
+function rulesLine(s: NetworkAgentState): string {
+  const rules = rulePreviews(s)
+  if (rules.length === 0) return 'Exclusion rules: none'
+  const removed = rules.reduce((sum, { removes }) => sum + removes, 0)
+  return `Exclusion rules: ${formatCount(rules.length)} · ${countOf(removed, 'device')}`
+}
+
+// Flow or syslog, on or off, with the volume the customer expects of it when it is on: "Flow: on · 12,000
+// records a second expected". The volume is the one entered in step 2, read as sizing reads it
+// (expectedVolumes), so flow dropped on the Flow page leaves it as it is: that cuts ingest, not machines.
+// A Yes whose volume can't be read yet says so, in the words of the plan's table.
+function dataLine(s: NetworkAgentState, answers: Answers, kind: DataKind): string {
+  const label = ROLE_LABELS[kind]
+  if (!answers[kind]) return `${label}: off`
+  const volume = expectedVolumes(s)[kind]
+  if (volume === null) return `${label}: on · ${NO_VOLUME}`
+  return `${label}: on · ${volumeText(volume, VOLUME_NOUN[kind])} expected`
 }
 
 // What the scan of added ranges says, which goes after the answers: that it is under way while it
-// runs, then what it found. The devices in its ranges are not found, and not in the numbers of the
-// devices line, until it ends. Null when no scan was made. Step 3 says the same under its banner, where
+// runs, then what it found. The devices in its ranges are not found, and not in the counts of Excluded
+// devices, until it ends. Null when no scan was made. Step 3 says the same under its banner, where
 // pressing Discover the new ranges leads before go live.
 export function scanLine(s: NetworkAgentState): string | null {
   const scan = extraScanView(s)
@@ -122,10 +162,19 @@ export function scanLine(s: NetworkAgentState): string | null {
 
 const UNSAVED = "Step 2 has changes that aren't saved."
 
-// The lines of What to monitor: the saved answers.
+// The lines of What to monitor: the saved answers, then what the exclusion rules remove, flow and syslog
+// with their volumes, and last the Overview's line about the last discovery.
 function monitorLines(s: NetworkAgentState): string[] {
   const answers = answersOf(s)
-  return [rangesLine(answers), neverScanLine(answers), credentialsLine(answers), listenersLine(answers)]
+  return [
+    rangesLine(answers),
+    neverScanLine(answers),
+    credentialsLine(answers),
+    rulesLine(s),
+    dataLine(s, answers, 'flow'),
+    dataLine(s, answers, 'syslog'),
+    discoveryLine(s),
+  ]
 }
 
 // The notes of What to monitor, which go after the answers: the scan of added ranges if there is one,
@@ -141,77 +190,117 @@ function monitorNotes(s: NetworkAgentState): string[] {
   return notes
 }
 
-// How many flow interfaces are dropped, among those of the flow senders the Flow tab lists. A choice
-// for a device that is not found yet is not counted, as flowIngest does not count it.
-function droppedInterfaces(s: NetworkAgentState): number {
-  let dropped = 0
-  for (const device of flowDevices(s)) {
-    for (const { id } of device.interfaces) if (!interfaceKept(s, id)) dropped++
-  }
-  return dropped
+// How many of the devices found the customer excluded one by one, and how many they made exceptions to
+// the rules. A choice about a device that is not found yet is kept for when it is (it stays excluded in
+// later discoveries), and is not among the devices excluded until then, so it is not counted here.
+function decisionCounts(s: NetworkAgentState): { byYou: number; exceptions: number } {
+  const { excluded, included } = s.review
+  if (excluded.length === 0 && included.length === 0) return { byYou: 0, exceptions: 0 }
+  const found = new Set(foundDevices(s).map(({ id }) => id))
+  const inFound = (ids: readonly string[]): number => ids.filter((id) => found.has(id)).length
+  return { byYou: inFound(excluded), exceptions: inFound(included) }
 }
 
-// The devices found and what the customer decided about them, in one line, the numbers of the tabs of
-// Review and customize: the devices monitored (the Devices tab's SNMP and Ping only), its exclusion
-// rules, the customized profiles, and the interfaces dropped on the Flow tab. A profile is customized
-// when the customer has saved a copy of it from the editor: that makes a Local profile of a standard
-// one, and a draft they changed stays Local. A polling interval set on a profile's row does not.
-function devicesLine(s: NetworkAgentState): string {
-  const customized = Object.keys(s.profiles.customized).length
+// Step 4's count of the devices excluded and where the exclusion comes from: "344 devices excluded · 3
+// rules · 0 by you · 0 exceptions". The first is the count of step 4 (excludeCounts), a rule's or the
+// customer's, and the rest say how many rules there are, how many devices the customer excluded
+// themselves and how many a rule excludes that they included again.
+function excludedLine(s: NetworkAgentState): string {
+  const { byYou, exceptions } = decisionCounts(s)
   return [
-    `${countOf(monitoredDevices(s), 'device')} monitored`,
-    countOf(rulePreviews(s).length, 'exclusion rule'),
-    countOf(customized, 'customized profile'),
-    `${countOf(droppedInterfaces(s), 'flow interface')} dropped`,
+    `${countOf(excludeCounts(s).excluded, 'device')} excluded`,
+    countOf(s.review.rules.length, 'rule'),
+    `${formatCount(byYou)} by you`,
+    countOf(exceptions, 'exception'),
   ].join(' · ')
 }
 
-// The live Devices and Profiles pages, which the Network Agent's nav also lists. Once live they are where
-// devices, profiles and flow are edited, with no wizard around them: flow is the Flow tab of Devices.
-const LIVE_DEVICES_PATH = '/network-agent/devices'
-const LIVE_PROFILES_PATH = '/network-agent/profiles'
-const LIVE_FLOW_PATH = `${LIVE_DEVICES_PATH}?tab=flow`
+// A default as the line says it: "Ping every 1 min", or "Ping off" while it is off. The interval is worded
+// as step 5 words it (intervalWords), so the summary says "every 2 min" where the defaults panel does.
+const defaultWords = (name: string, { on, seconds }: PollSetting): string =>
+  on ? `${name} every ${intervalWords(seconds)}` : `${name} off`
 
-// A tab of Review and customize, which `?tab=` opens.
-const reviewTab = (tab: 'devices' | 'profiles' | 'flow'): string => `${setupPath('review')}?tab=${tab}`
-
-// The links of Devices, profiles and flow. Once live, Edit devices, Edit profiles and Edit flow open the
-// live pages, so the customer is not taken into the setup's steps, whose buttons lead on through them.
-// Edit flow opens the Flow tab of Devices, which is there while flow is saved on (the saved answer, as in
-// the lines above it, and not an edit of step 2 that is not saved). Before monitoring has started there
-// are no live pages to open, so all three open the tabs of Review and customize.
-function deviceLinks(s: NetworkAgentState): SummarySection['links'] {
-  const live = s.golive.started
-  const flow = { label: 'Edit flow', to: live ? LIVE_FLOW_PATH : reviewTab('flow') }
-  return [
-    { label: 'Edit devices', to: live ? LIVE_DEVICES_PATH : reviewTab('devices') },
-    { label: 'Edit profiles', to: live ? LIVE_PROFILES_PATH : reviewTab('profiles') },
-    ...(answersOf(s).flow ? [flow] : []),
-  ]
+// How the setup polls and what it keeps of its own: the defaults, then how many profiles poll on their
+// own and how many are Local, each line left out at 0. The profiles are counted among the rows of the
+// Profiles table (profileRows), which are the profiles in use, so the numbers are the ones step 5 shows.
+// A profile polls on its own when it has an override, which a Local profile can have as well as a
+// standard one. The greyed row of a standard profile the customer customized is a Standard row with an
+// id of its own, which no override is kept under, so it is counted in neither.
+function profileLines(s: NetworkAgentState): string[] {
+  const { ping, snmp } = s.polling.defaults
+  const rows = profileRows(s)
+  const own = rows.filter(({ id }) => overrideOf(s, id) !== undefined).length
+  const local = rows.filter(({ type }) => type === 'local').length
+  const lines = [`${defaultWords('Ping', ping)} · ${defaultWords('SNMP', snmp)} by default`]
+  if (own > 0) lines.push(`${countOf(own, 'profile')} with ${own === 1 ? 'its' : 'their'} own polling`)
+  if (local > 0) lines.push(countOf(local, 'Local profile'))
+  return lines
 }
 
-// The summary, a section for each part of the setup, in the order the page shows them. The plan's
-// line is the one over the plan in step 6.
+// How many flow interfaces are kept and how many are dropped, among those of the flow senders the Flow
+// page lists. A choice for a device that is not found yet is not counted, as flowIngest does not count it.
+function flowCounts(s: NetworkAgentState): { kept: number; dropped: number } {
+  let kept = 0
+  let dropped = 0
+  for (const device of flowDevices(s)) {
+    for (const { id } of device.interfaces) {
+      if (interfaceKept(s, id)) kept++
+      else dropped++
+    }
+  }
+  return { kept, dropped }
+}
+
+// "Keeping 222 interfaces · dropping 0": the keep and drop choices made on the Flow page.
+function flowLine(s: NetworkAgentState): string {
+  const { kept, dropped } = flowCounts(s)
+  return `Keeping ${countOf(kept, 'interface')} · dropping ${formatCount(dropped)}`
+}
+
+// The Flow page, where the keep and drop choices are made.
+const FLOW_PAGE_PATH = '/network-agent/flow'
+
+// The link of a section that is changed in a step or page of its own: the one word Edit, named for what
+// it edits, since the page has several.
+const editLink = (to: string, name: string): SummarySection['links'][number] => ({ label: 'Edit', to, name })
+
+// The summary, a section for each part of the setup, in the order the page shows them. Flow is there
+// only while flow is on, as the answers in force say (and not an edit of step 2 that is not saved). The
+// plan's line is the one over the plan in step 6, so it re-sizes with every change that step 6 does.
 export function setupSummary(s: NetworkAgentState): SummarySection[] {
+  const flow: SummarySection[] = answersOf(s).flow ? [{
+    id: 'flow',
+    title: 'Flow',
+    lines: [flowLine(s)],
+    links: [editLink(FLOW_PAGE_PATH, 'Edit flow')],
+  }] : []
   return [
+    { id: 'name', title: 'Name', lines: [s.name], links: [] },
     { id: 'machines', title: 'Machines', lines: machineLines(s), links: [] },
     {
       id: 'monitor',
       title: 'What to monitor',
       lines: monitorLines(s),
       notes: monitorNotes(s),
-      links: [{ label: 'Edit', to: setupPath('monitor'), name: 'Edit what to monitor' }],
+      links: [editLink(setupPath('monitor'), 'Edit what to monitor')],
     },
     {
-      id: 'devices',
-      title: 'Devices, profiles and flow',
-      lines: [devicesLine(s)],
-      links: deviceLinks(s),
+      id: 'excluded',
+      title: 'Excluded devices',
+      lines: [excludedLine(s)],
+      links: [editLink(setupPath('exclude'), 'Edit excluded devices')],
     },
+    {
+      id: 'profiles',
+      title: 'Profiles and polling',
+      lines: profileLines(s),
+      links: [editLink(setupPath('review'), 'Edit profiles and polling')],
+    },
+    ...flow,
     {
       id: 'plan',
       title: 'Deployment plan',
-      lines: [planHeader(s)],
+      lines: [provisionHeader(s)],
       links: [{ label: 'View plan', to: setupPath('go-live') }],
     },
   ]
