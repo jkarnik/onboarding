@@ -1,6 +1,6 @@
 import type { Note } from '../../../components/notes/types'
 
-// The text of the notes on the Network Agent's running screens: five on the Overview, one on the
+// The text of the notes on the Network Agent's running screens: six on the Overview, one on the
 // setup picker in the header and one on the setup summary. It lives here, apart from the screens,
 // so a note is quick to add or reword. A screen hands one of these notes to `Noted`, which pins it
 // to its element. Each note explains one element in a What happens part and a Backend part.
@@ -15,6 +15,7 @@ export type LiveNoteKey =
   | 'overviewUpgrade'
   | 'overviewCapacity'
   | 'overviewDiscovery'
+  | 'overviewShared'
   | 'headerPicker'
   | 'summaryEdit'
 
@@ -120,6 +121,33 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
     ],
   },
 
+  overviewShared: {
+    id: 'overviewShared',
+    title: 'Devices more than one agent monitors',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Lists the devices this setup monitors that another setup, or an agent outside the ' +
+          'setups, monitors too, each with who else does. Nothing blocks it; excluding a ' +
+          "device in one setup's step 4 ends it there.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'Each agent polls the device and sends its data, so its data arrives once from each, ' +
+          'and the device must stay one entity whichever setups poll it.',
+      },
+      {
+        label: 'Open question',
+        text:
+          'How does a setup learn that an agent outside the Network Agent polls a device, and ' +
+          "what happens to a device's entity and history if it moves from one setup to another?",
+      },
+    ],
+  },
+
   overviewDiscovery: {
     id: 'overviewDiscovery',
     title: 'Discovery',
@@ -155,9 +183,9 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'Backend',
         text:
-          'Each device and each machine belongs to one setup, a machine to the setup whose ' +
-          'join token it ran. Profiles belong to the account, and each setup sets its own ' +
-          'polling defaults and overrides.',
+          'Each machine belongs to one setup, the one whose join token it ran. A device can ' +
+          'be monitored by more than one setup, and then shows a warning in each. Profiles ' +
+          'belong to the account, and each setup sets its own polling defaults and overrides.',
       },
     ],
   },
