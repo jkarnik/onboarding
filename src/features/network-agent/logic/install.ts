@@ -4,7 +4,7 @@ import type {
   DataRegion, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
 } from '../types'
 import { joinReplacement } from './recovery'
-import { AGENT_VERSION, UPGRADE_VERSION } from './upgrade'
+import { AGENT_VERSION, UPGRADE_VERSION, upgradeFinished } from './upgrade'
 
 // How many ticks the demo waits for the agent before its first machine shows up, counted from the press
 // of Copy: the agent is not being installed until the command has been copied.
@@ -77,13 +77,6 @@ export function setInstallRegion(s: NetworkAgentState, region: DataRegion): Netw
 export function setInstallProxy(s: NetworkAgentState, text: string): NetworkAgentState {
   if (text === s.install.proxy) return s
   return { ...s, install: { ...s.install, proxy: text } }
-}
-
-// Whether the upgrade has finished: there are machines, and every one of them runs the new version.
-// A machine that joined after the new version was offered joins on it, so it counts as done.
-function upgradeFinished(s: NetworkAgentState): boolean {
-  const done = new Set(s.upgrade.done)
-  return s.machines.length > 0 && s.machines.every(({ name }) => done.has(name))
 }
 
 // What the install command takes from the setup: its proxy and registry, and the version its machines

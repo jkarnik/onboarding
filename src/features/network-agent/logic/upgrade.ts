@@ -46,6 +46,12 @@ export function machineVersion(s: NetworkAgentState, name: string): string {
   return s.upgrade.done.includes(name) ? UPGRADE_VERSION : AGENT_VERSION
 }
 
+// Whether the upgrade has finished: there are machines, and every one of them is on the new version.
+export function upgradeFinished(s: NetworkAgentState): boolean {
+  const done = new Set(s.upgrade.done)
+  return s.machines.length > 0 && s.machines.every(({ name }) => done.has(name))
+}
+
 // Where a machine is in the upgrade, which is what the fleet view shows beside it. `current`: it
 // runs the newest version there is, because it has been upgraded, because it joined after the new
 // version was offered, or because no new version has been offered. `upgrading`: it is being

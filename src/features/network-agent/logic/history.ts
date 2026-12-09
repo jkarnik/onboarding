@@ -14,7 +14,7 @@ import { parseVolume } from './monitor'
 import { sameValue } from './profileEditor'
 import { MACHINE_SIZE } from './sizing'
 import { countOf, formatCount, parseTargets } from './targets'
-import { UPGRADE_VERSION } from './upgrade'
+import { UPGRADE_VERSION, upgradeFinished } from './upgrade'
 
 // The saved setup's version history (step 8). The setup is saved in the customer's New Relic account,
 // and every change to it is a version that they can read and not change. The app keeps no clock, so
@@ -308,9 +308,7 @@ function addedLater(s: NetworkAgentState): Item[] {
 // "Upgraded to 2.4.1": every machine that has joined runs the new version. A machine in the upgrade's
 // list that is not a joined machine does not count either way.
 function upgraded(s: NetworkAgentState): Item[] {
-  const done = new Set(s.upgrade.done)
-  const all = s.machines.length > 0 && s.machines.every(({ name }) => done.has(name))
-  return all ? [{ key: 'upgraded', what: `Upgraded to ${UPGRADE_VERSION}` }] : []
+  return upgradeFinished(s) ? [{ key: 'upgraded', what: `Upgraded to ${UPGRADE_VERSION}` }] : []
 }
 
 // "Replaced nyc-netagent-02": one version for each time a machine was replaced, in the order they
