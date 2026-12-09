@@ -10,11 +10,16 @@ const LABEL_SHOWN: CSSProperties = { display: 'block', fontSize: 13, color: 'var
 // hidden, so that the hidden words, which are placed absolutely, stay inside it.
 //
 // `disabled` turns the list off: it still shows its value, but it can't be opened or changed.
+//
+// Words elsewhere on the page that say more about the list, such as why it can't be turned off, are tied
+// to it by their `id`, which `ariaDescribedBy` takes, as the Checkbox's does, so a screen reader reads
+// them after its name.
 export function Select({
-  label, value, onChange, options, hideLabel = false, disabled = false,
+  label, value, onChange, options, hideLabel = false, disabled = false, ariaDescribedBy,
 }: {
   label: string; value: string; onChange: (v: string) => void
   options: { value: string; label: string }[]; hideLabel?: boolean; disabled?: boolean
+  ariaDescribedBy?: string
 }) {
   return (
     <label style={{ display: 'block', position: 'relative', marginBottom: hideLabel ? 0 : 12 }}>
@@ -22,6 +27,7 @@ export function Select({
       <select
         value={value}
         disabled={disabled}
+        aria-describedby={ariaDescribedBy}
         onChange={(e) => onChange(e.target.value)}
         style={{ width: '100%', padding: '8px 10px', background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', color: 'var(--text)' }}
       >

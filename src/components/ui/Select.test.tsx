@@ -84,3 +84,18 @@ test('a hidden label stays inside its field', () => {
   // And the list is still found by that label.
   expect(screen.getByLabelText('Polling interval for Ruckus ICX switches').tagName).toBe('SELECT')
 })
+
+test('is described by the words its ariaDescribedBy points at, and by none otherwise', () => {
+  const { rerender } = render(
+    <>
+      <Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} ariaDescribedBy="polling-note" />
+      <p id="polling-note">Runs all the time.</p>
+    </>,
+  )
+  expect(screen.getByLabelText('Polling')).toHaveAccessibleDescription('Runs all the time.')
+
+  rerender(<Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} />)
+  const list = screen.getByLabelText('Polling')
+  expect(list).not.toHaveAttribute('aria-describedby')
+  expect(list).toHaveAccessibleDescription('')
+})

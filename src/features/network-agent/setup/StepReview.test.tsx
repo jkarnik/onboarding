@@ -161,7 +161,7 @@ test('the defaults keep their names beside the lists of the profiles', () => {
 
 // The step in the setup frame, with the notes on. The frame puts the notes layout round the step. jsdom
 // does no layout and the layout counts a width it cannot measure as wide, so the cards are in its rail,
-// numbered in the order of their elements down the page: the defaults' three, then the table's.
+// numbered in the order of their elements down the page: the defaults' four, then the table's.
 test('numbers its notes from the defaults down', () => {
   atReview()
   renderStep()
@@ -171,12 +171,13 @@ test('numbers its notes from the defaults down', () => {
     'Note 1: Ping and SNMP: one entity',
     'Note 2: Defaults and overrides',
     'Note 3: Ping always on',
-    'Note 4: Drafted profiles',
-    'Note 5: Customize and Local profiles',
+    'Note 4: Offline after missed pings',
+    'Note 5: Drafted profiles',
+    'Note 6: Customize and Local profiles',
   ])
   // The defaults' pins come before the heading Profiles, and the table's after it.
   const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
-  expectInOrder(screen.getByRole('img', { name: 'Note 3' }), heading, screen.getByRole('img', { name: 'Note 4' }))
+  expectInOrder(screen.getByRole('img', { name: 'Note 4' }), heading, screen.getByRole('img', { name: 'Note 5' }))
   expect(screen.getByRole('img', { name: 'Note 1' }).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy()
 })

@@ -19,6 +19,7 @@ export type SetupNoteKey =
   | 'excludeDevices'
   | 'reviewDefaults'
   | 'reviewPingAlways'
+  | 'reviewOfflineAfter'
   | 'reviewEntity'
   | 'reviewCustomize'
   | 'reviewDrafts'
@@ -246,6 +247,26 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
         text:
           'Every monitored device is pinged. SNMP can still be off by default or per profile, ' +
           'which makes devices ping only.',
+      },
+    ],
+  },
+  reviewOfflineAfter: {
+    id: 'reviewOfflineAfter',
+    title: 'Offline after missed pings',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'A device shows offline after this many missed pings in a row, 3 unless you change it. ' +
+          "One answered ping brings it back online. Ping isn't fully reliable, so one lost ping " +
+          "doesn't make a device offline.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'One number for the whole setup. A profile that pings at its own interval goes offline ' +
+          'after that interval times the count.',
       },
     ],
   },

@@ -165,7 +165,13 @@ test('shows the same defaults and table', () => {
   expect(screen.queryByRole('heading', { name: 'Unrecognized devices' })).not.toBeInTheDocument()
   expect(screen.queryAllByRole('region')).toEqual([])
 
-  // The three names of the defaults' controls are theirs alone beside the lists of the rows. Ping has the
+  // The offline count is on the page's panel too, with the line that says what it comes to.
+  expect(screen.getByRole('combobox', { name: 'Missed pings before offline' })).toHaveDisplayValue('3 missed pings')
+  expect(
+    screen.getByText('About 3 min with Ping every 1 min. One answered ping brings it back online.'),
+  ).toBeInTheDocument()
+
+  // The names of the defaults' controls are theirs alone beside the lists of the rows. Ping has the
   // word and no box.
   expect(screen.queryByLabelText('Ping')).not.toBeInTheDocument()
   expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
@@ -176,7 +182,7 @@ test('shows the same defaults and table', () => {
 
 // The page's notes are in a layout of its own under the title row, so the switch stays where it is.
 // jsdom does no layout and the layout counts a width it cannot measure as wide, so the cards are in its
-// rail, numbered down the page from the defaults: theirs are 1 to 3, and the table's follow.
+// rail, numbered down the page from the defaults: theirs are 1 to 4, and the table's follow.
 test('numbers its notes from the defaults down, and its switch hides them', async () => {
   const user = userEvent.setup()
   draftsBuilt()
@@ -186,8 +192,9 @@ test('numbers its notes from the defaults down, and its switch hides them', asyn
     'Note 1: Ping and SNMP: one entity',
     'Note 2: Defaults and overrides',
     'Note 3: Ping always on',
-    'Note 4: Drafted profiles',
-    'Note 5: Customize and Local profiles',
+    'Note 4: Offline after missed pings',
+    'Note 5: Drafted profiles',
+    'Note 6: Customize and Local profiles',
   ])
   // The layout's column, beside the rail, holds the defaults and the table, and not the title row.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
