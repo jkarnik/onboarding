@@ -84,7 +84,7 @@ test('the Devices page shows only Flow', () => {
   expect(tab('Flow')).toHaveAttribute('aria-selected', 'true')
   expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
   expect(screen.getByRole('tabpanel', { name: 'Flow' })).toHaveAttribute('id', 'panel-devices-flow')
-  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByRole('table', { name: 'Devices' })).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { level: 3, name: 'Exclusion rules' })).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Search devices')).not.toBeInTheDocument()
@@ -196,9 +196,7 @@ test("shows the Flow tab's devices", () => {
 
   const panel = screen.getByRole('tabpanel', { name: 'Flow' })
   expect(panel).toHaveAttribute('id', 'panel-devices-flow')
-  expect(
-    within(panel).getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
-  ).toBeInTheDocument()
+  expect(within(panel).getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(within(panel).getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
   expect(within(panel).getAllByRole('group')).toHaveLength(37)
   expect(within(card(ROUTER)).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()

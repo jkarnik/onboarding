@@ -6,7 +6,6 @@ import { newCredential, type SnmpCredential } from './credentials'
 import {
   addCredential,
   fillSampleMonitor,
-  listeners,
   monitorTargets,
   moveCredential,
   parseVolume,
@@ -290,20 +289,6 @@ test('reports how many of the target IPs the never-scan list skips', () => {
   expect(targetsOf('10.10.5.0/24', 'banana').skipped).toBe(0)
   expect(targetsOf('', '10.10.0.0/16').skipped).toBe(0)
   expect(targetsOf('10.10.5.0/24').skipped).toBe(0)
-})
-
-test('lists a listener for each yes: flow, then syslog', () => {
-  expect(listeners(empty.monitor)).toEqual([])
-
-  const all = setSyslog(setFlow(started, true), true)
-  expect(listeners(all.monitor)).toEqual([
-    { id: 'flow', label: 'Flow', address: '10.20.0.15 UDP 9995' },
-    { id: 'syslog', label: 'Syslog', address: '10.20.0.15 UDP 514' },
-  ])
-
-  expect(listeners(setFlow(started, true).monitor).map((l) => l.id)).toEqual(['flow'])
-  expect(listeners(setSyslog(started, true).monitor).map((l) => l.id)).toEqual(['syslog'])
-  expect(listeners(fillSampleMonitor(started).monitor).map((l) => l.id)).toEqual(['flow', 'syslog'])
 })
 
 test('seqPast is the first counter value past every cred-N id', () => {
