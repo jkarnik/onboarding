@@ -66,6 +66,11 @@ function renderAlerts() {
 // The text is the first line of the message, and the message is the first part of the row.
 const rowOf = (text: string) => screen.getByText(text).parentElement?.parentElement as HTMLElement
 
+// The near-machines line, by its whole text: each machine name sits in a span of its own, which
+// does not wrap, so the line has no text node to find the sentence by.
+const nearLine = (text: string) =>
+  screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === text)
+
 // True when `later` comes after `earlier` on the page.
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -97,7 +102,7 @@ test('raised flow alerts flow, names its machines, and Add a machine opens the c
   expect(alert.text).toBe(FLOW_ALERT)
   expect(alert.nearText).toBe(FLOW_NEAR)
   const text = screen.getByText(FLOW_ALERT)
-  const near = screen.getByText(FLOW_NEAR)
+  const near = nearLine(FLOW_NEAR)
   expect(near.parentElement).toBe(text.parentElement)
   expect(follows(text, near)).toBe(true)
 
@@ -245,7 +250,7 @@ test('a lone flow machine far past what one takes is named as the only one, with
   renderAlerts()
 
   const text = screen.getByText('Flow is at 600% of what its 1 machine takes')
-  const near = screen.getByText(
+  const near = nearLine(
     'nyc-netagent-13 is the only flow machine. ' +
       'Point some of its devices at the machine you add, once it connects.',
   )
@@ -287,6 +292,33 @@ test('flow alone short: no order line, and the command says the next machine tak
   expect(screen.queryByText(FILL_ORDER)).not.toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Add a machine' }))
   expect(screen.getByText(TAKES_FLOW)).toBeInTheDocument()
+})
+
+test('a name in the near line stays whole, so it is never broken at its hyphen', () => {
+  updateState(() => raised())
+  renderAlerts()
+
+  const names = nearLine(FLOW_NEAR).querySelectorAll('span')
+  expect([...names].map((name) => name.textContent)).toEqual(
+    ['13', '14', '15', '16', '17', '18', '19', '20'].map((n) => `nyc-netagent-${n}`),
+  )
+  names.forEach((name) => expect(name).toHaveStyle({ whiteSpace: 'nowrap' }))
+})
+
+test('a role with no machine at all says the new machine takes the work, not part of it', async () => {
+  const user = userEvent.setup()
+  // The 12 SNMP machines and no flow machine yet: flow "has no machines yet", and the next machine
+  // to join is its first. Syslog has none either, so it has an alert of its own, and the first role
+  // short is flow.
+  updateState(() => startedWith(12))
+  renderAlerts()
+
+  const flow = rowOf('Flow has no machines yet')
+  await user.click(within(flow).getByRole('button', { name: 'Add a machine' }))
+  expect(screen.getByText(
+    'Run this command on the new machine: it joins and takes on the flow processing.',
+  )).toBeInTheDocument()
+  expect(screen.queryByText(TAKES_FLOW)).not.toBeInTheDocument()
 })
 
 test('flow and syslog short: the order line shows, and flow claims the next machine, syslog not', async () => {

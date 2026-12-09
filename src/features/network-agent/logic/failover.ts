@@ -153,15 +153,16 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
 
 // The IP of a slot's address, for a slot of flow or syslog, each of which has an address of its own
 // while the kind is on (addresses, routing.ts), and null for SNMP polling or a slot with no address.
-// The banners give the address without its port.
-function addressIp(s: NetworkAgentState, role: WorkRole, slot: number): string | null {
+// It looks the IP up in those addresses; the rule that makes it is routing.ts's addressIp. The
+// banners give the address without its port.
+function slotAddressIp(s: NetworkAgentState, role: WorkRole, slot: number): string | null {
   if (role === 'snmp') return null
   return addresses(s)[role].find((info) => info.slot === slot)?.ip ?? null
 }
 
 // " and its flow address 10.20.0.31" for a slot that has an address, and nothing for one that has none.
 function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string {
-  const ip = addressIp(s, role, slot)
+  const ip = slotAddressIp(s, role, slot)
   return ip === null ? '' : ` and its ${role} address ${ip}`
 }
 
@@ -179,9 +180,12 @@ function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers']
 // responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
 // setup (version 26, saved 2 days ago). No re-discovery needed.", with " and its flow address
 // 10.20.0.31" after the share for a slot that has an address. Waiting in its slot: "nyc-netagent-01
-// stopped responding. Its SNMP polling (710 devices) waits for a replacement." A failed machine that
-// holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
-// waiting: "nyc-netagent-23 stopped responding. It had no work to move."
+// stopped responding. Its SNMP polling (710 devices) waits for a replacement." A flow or syslog
+// machine with no failover machine free has an address that waits too, and the banner names it with
+// "wait": "nyc-netagent-21 stopped responding. Its syslog processing (1,500 messages a second) and
+// its syslog address 10.20.0.41 wait for a replacement." A failed machine that holds no slot, which
+// is the failover machine itself or one whose slot the plan dropped, has nothing waiting:
+// "nyc-netagent-23 stopped responding. It had no work to move."
 function failureBanner(s: NetworkAgentState, name: string): string {
   const takeover = s.recovery.takeovers.find(({ failed }) => failed === name)
   if (takeover !== undefined && isWorkRole(takeover.role)) {
@@ -207,7 +211,7 @@ function failureBanner(s: NetworkAgentState, name: string): string {
 export function replacementTakes(s: NetworkAgentState, name: string): string {
   const held = roleOf(s, name)
   if (held === null || !isWorkRole(held.role)) return 'it joins as the new failover machine.'
-  const ip = addressIp(s, held.role, held.slot)
+  const ip = slotAddressIp(s, held.role, held.slot)
   const withAddress = ip === null ? '' : `, with the ${held.role} address ${ip}`
   return `it takes over the ${workText(s, held.role, held.slot)} waiting for it${withAddress}.`
 }

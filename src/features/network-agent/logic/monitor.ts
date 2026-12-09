@@ -88,7 +88,8 @@ export function removeCredential(s: NetworkAgentState, id: string): NetworkAgent
   return patchMonitor(s, { credentials: credentials.filter((c) => c.id !== id) })
 }
 
-// "Collect flow from your devices?" Yes starts the flow listener. No stops it.
+// "Collect flow from your devices?" Yes plans flow machines, each receiving at an address of its
+// own. No plans none, and there is no flow address.
 export function setFlow(s: NetworkAgentState, on: boolean): NetworkAgentState {
   return patchMonitor(s, { flow: on })
 }

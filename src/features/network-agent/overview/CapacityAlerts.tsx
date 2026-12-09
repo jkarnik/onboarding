@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { fillOrderLine, roleCapacityAlerts, takesNextMachine } from '../logic/roleCapacity'
@@ -36,12 +36,13 @@ const WORK_WORDS: Record<WorkRole, string> = {
 }
 
 // The lead-in over the command: the machine that joins takes on part of the role's work when this role
-// is the one it fills (`takesNext`), and the lead-in says no more than to run the command when another
-// role comes first.
-const leadInOf = (role: WorkRole, takesNext: boolean): string =>
-  takesNext
-    ? `Run this command on the new machine: it joins and takes on part of the ${WORK_WORDS[role]}.`
-    : 'Run this command on the new machine.'
+// is the one it fills (`takesNext`), all of it when the role has no machine at all (`first`), and the
+// lead-in says no more than to run the command when another role comes first.
+const leadInOf = (role: WorkRole, takesNext: boolean, first: boolean): string => {
+  if (!takesNext) return 'Run this command on the new machine.'
+  const share = first ? 'the' : 'part of the'
+  return `Run this command on the new machine: it joins and takes on ${share} ${WORK_WORDS[role]}.`
+}
 
 // How full the role is: the alert's first line, with no gap under it. The lines under it, the machines
 // that are near full and the effect of polling less often, have a little room above them; the effect
@@ -72,10 +73,25 @@ const POLLING = 'Polling every 2 min'
 const effectOf = (pollLessText: string): string =>
   pollLessText.startsWith(POLLING) ? pollLessText : `${POLLING} ${pollLessText}`
 
+// The machines of the near line each in a span that does not wrap, so a name is never broken at a hyphen
+// ("nyc-" and "netagent-19" on two lines). The text is the logic's, unchanged. The longest names are
+// matched first, so a name that starts another is not cut short.
+const NAME: CSSProperties = { whiteSpace: 'nowrap' }
+function namesKept(text: string, machines: string[]): ReactNode {
+  if (machines.length === 0) return text
+  const escaped = [...machines].sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return text.split(new RegExp(`(${escaped.join('|')})`)).map((part, i) =>
+    i % 2 === 1 ? <span key={i} style={NAME}>{part}</span> : part,
+  )
+}
+
 // One role that is nearly full: its lines, the ways out beside them, and under them the command once
 // "Add a machine" has opened it. Whether the command is open is the row's own, and goes with the row
 // when the machine joins and the alert with it.
-function CapacityAlertRow({ alert, takesNext }: { alert: RoleCapacityAlert; takesNext: boolean }) {
+function CapacityAlertRow({ alert, takesNext, machines }: {
+  alert: RoleCapacityAlert; takesNext: boolean; machines: string[]
+}) {
   const [open, setOpen] = useState(false)
   const options = (
     <>
@@ -88,11 +104,11 @@ function CapacityAlertRow({ alert, takesNext }: { alert: RoleCapacityAlert; take
   return (
     <AlertRow action={options}>
       <p style={TEXT}>{alert.text}</p>
-      {alert.nearText !== undefined && <p style={NEAR}>{alert.nearText}</p>}
+      {alert.nearText !== undefined && <p style={NEAR}>{namesKept(alert.nearText, machines)}</p>}
       {alert.pollLessText !== undefined && <p style={EFFECT}>{effectOf(alert.pollLessText)}</p>}
       {open && (
         <div style={COMMAND}>
-          <p style={LEAD}>{leadInOf(alert.role, takesNext)}</p>
+          <p style={LEAD}>{leadInOf(alert.role, takesNext, machines.length === 0)}</p>
           <InstallCommand />
         </div>
       )}
@@ -109,7 +125,10 @@ export function CapacityAlerts() {
   return (
     <>
       {roleCapacityAlerts(state).map((alert) => (
-        <CapacityAlertRow key={alert.role} alert={alert} takesNext={takesNextMachine(state, alert.role)} />
+        <CapacityAlertRow
+          key={alert.role} alert={alert} takesNext={takesNextMachine(state, alert.role)}
+          machines={state.fleet.roles[alert.role]}
+        />
       ))}
       {order !== null && (
         <AlertRow>

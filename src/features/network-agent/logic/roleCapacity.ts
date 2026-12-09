@@ -1,5 +1,5 @@
 import type { MachineRole, NetworkAgentState } from '../types'
-import { machineShare } from './containers'
+import { addressHolders, machineShare } from './containers'
 import { capacityAtSettings } from './load'
 import { collectorPlan } from './plan'
 import { listOf } from './planText'
@@ -77,22 +77,18 @@ function pollLessText(s: NetworkAgentState): string {
   return `would need ${machines}`
 }
 
-// Whether a machine has joined and is connected. A machine that is down keeps its slot, but it is
-// not taking the load, so it is not one to point devices away from.
-function isConnected(s: NetworkAgentState, name: string): boolean {
-  return s.machines.some((machine) => machine.name === name && machine.status === 'connected')
-}
-
 // The sentence that names the machines of flow or of syslog that are near what one takes, or
-// undefined when none is. They are the connected ones among the first machines the plan needs of
-// the role (the same as hold its addresses), in slot order, each at the use of its share
-// (machineShare) over what one machine takes: the live share of the kind, so they all say the same
-// percent, which the sentence gives once, and they are kept at ALERT_AT or more. A role held by one
-// machine says only that it is the one: its use is the alert's own figure, so the percent would
-// repeat the line above it ("Flow is at 600% of what its 1 machine takes").
+// undefined when none is. They are the connected ones among the holders of the role's addresses
+// (addressHolders: the first machines the plan needs of the role, a machine that is down keeps its
+// slot but is not taking the load), in slot order, each at the use of its share (machineShare) over
+// what one machine takes: the live share of the kind, so they all say the same percent, which the
+// sentence gives once, and they are kept at ALERT_AT or more. A role held by one machine says only
+// that it is the one: its use is the alert's own figure, so the percent would repeat the line above
+// it ("Flow is at 600% of what its 1 machine takes").
 function nearTextOf(s: NetworkAgentState, role: DataKind): string | undefined {
-  const near = s.fleet.roles[role].slice(0, roleNeeds(s)[role]).flatMap((name) => {
-    const perSecond = isConnected(s, name) ? machineShare(s, name)?.perSecond : undefined
+  const holders = (addressHolders(s, role) ?? []).filter(({ connected }) => connected)
+  const near = holders.flatMap(({ name }) => {
+    const perSecond = machineShare(s, name)?.perSecond
     const percent = perSecond === undefined ? 0 : usePercent(perSecond, takesOne(s, role))
     return percent >= ALERT_AT ? [{ name, percent }] : []
   })

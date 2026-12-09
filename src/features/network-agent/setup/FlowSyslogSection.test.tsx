@@ -28,8 +28,8 @@ const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog me
 
 test('asks the two questions with no flow-type question', async () => {
   const user = userEvent.setup()
-  // The note beside the section names the flow types its address takes, so it is switched off here:
-  // it is the section itself that must not ask about them.
+  // The note beside the section names the flow types every flow machine takes, so it is switched
+  // off here: it is the section itself that must not ask about them.
   setNotesOn(false)
   render(<FlowSyslogSection />)
 
