@@ -16,6 +16,11 @@ test('a snapshot\'s clusters are kept, and what can\'t be read is dropped', () =
     .toEqual([CLUSTER, { ...CLUSTER, id: 'b', credentialIds: ['x'], flowRate: '' }])
 })
 
+test('a cluster with no id is dropped, as a saved cluster of step 2 with none is', () => {
+  const clusters = [{ ...CLUSTER, id: '' }, CLUSTER]
+  expect(normalizeSnapshot({ ...SNAPSHOT, clusters })?.clusters).toEqual([CLUSTER])
+})
+
 test('a snapshot saved before clusters has none to compare', () => {
   expect(normalizeSnapshot(SNAPSHOT)?.clusters).toBeUndefined()
 })

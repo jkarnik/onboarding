@@ -23,9 +23,10 @@ const FINGERPRINT = /^[0-9a-f]{1,8}$/
 
 // A cluster of a saved snapshot: its answers as typed, with a text or rate that is missing coming
 // out as '' and an answer as false, and `credentialIds` null unless it is a list, when it holds the
-// list's strings. Null when it is not a record or its id is not text.
+// list's strings. Null when it is not a record or its id is not text or is empty, as a cluster of
+// step 2 with none is dropped (normalizeMonitor): no cluster in force has one to match.
 function normalizeSnapshotCluster(saved: unknown): SnapshotCluster | null {
-  if (!isRecord(saved) || typeof saved.id !== 'string') return null
+  if (!isRecord(saved) || typeof saved.id !== 'string' || saved.id === '') return null
   const { credentialIds } = saved
   return {
     id: saved.id,
