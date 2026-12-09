@@ -151,13 +151,18 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
   return share === null ? WORK_WORDS[role] : `${WORK_WORDS[role]} (${share.text})`
 }
 
-// " and its flow address 10.20.0.31" for a slot of flow or syslog, each of which has an address of
-// its own while the kind is on (addresses, routing.ts), and nothing for SNMP polling or a slot with
-// no address. The banner gives the address without its port.
+// The IP of a slot's address, for a slot of flow or syslog, each of which has an address of its own
+// while the kind is on (addresses, routing.ts), and null for SNMP polling or a slot with no address.
+// The banners give the address without its port.
+function addressIp(s: NetworkAgentState, role: WorkRole, slot: number): string | null {
+  if (role === 'snmp') return null
+  return addresses(s)[role].find((info) => info.slot === slot)?.ip ?? null
+}
+
+// " and its flow address 10.20.0.31" for a slot that has an address, and nothing for one that has none.
 function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string {
-  if (role === 'snmp') return ''
-  const held = addresses(s)[role].find((info) => info.slot === slot)
-  return held === undefined ? '' : ` and its ${role} address ${held.ip}`
+  const ip = addressIp(s, role, slot)
+  return ip === null ? '' : ` and its ${role} address ${ip}`
 }
 
 // ", restored from your saved setup (version 26, saved 2 days ago)": the version the takeover kept,
@@ -189,7 +194,22 @@ function failureBanner(s: NetworkAgentState, name: string): string {
     return `${name} stopped responding. It had no work to move.`
   }
   const work = workText(s, held.role, held.slot)
-  return `${name} stopped responding. Its ${work} waits for a replacement.`
+  const address = addressText(s, held.role, held.slot)
+  // The work and its address are two things that wait: "wait" with an address, "waits" without.
+  const verb = address === '' ? 'waits' : 'wait'
+  return `${name} stopped responding. Its ${work}${address} ${verb} for a replacement.`
+}
+
+// What the replacement for a failed machine takes, as the lead-in of the command it runs (step 8):
+// "it takes over the flow processing (1,500 records a second) waiting for it, with the flow address
+// 10.20.0.31." for a machine whose work waits, which is a slot it still holds, and "it joins as the
+// new failover machine." for any other, one whose work a failover machine took over or that held none.
+export function replacementTakes(s: NetworkAgentState, name: string): string {
+  const held = roleOf(s, name)
+  if (held === null || !isWorkRole(held.role)) return 'it joins as the new failover machine.'
+  const ip = addressIp(s, held.role, held.slot)
+  const withAddress = ip === null ? '' : `, with the ${held.role} address ${ip}`
+  return `it takes over the ${workText(s, held.role, held.slot)} waiting for it${withAddress}.`
 }
 
 // The banners about the machines that have stopped responding, one for each failed machine, oldest

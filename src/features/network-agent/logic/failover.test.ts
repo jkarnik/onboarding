@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { CONTAINER_START_TICKS, containerStatus, startRoles } from './containers'
-import { canFailMachine, failMachine, failureBanners } from './failover'
+import { canFailMachine, failMachine, failureBanners, replacementTakes } from './failover'
 import { setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
 import { joinReplacement, restoredText, setShareWithSupport, startReplacement } from './recovery'
@@ -132,6 +132,38 @@ test('without a failover machine the work waits', () => {
     failureBanners(first)[0],
     'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
   ])
+})
+
+test("a waiting flow machine's banner names its address", () => {
+  // -23 takes -02's work, so when -13 stops responding no failover machine is free: -13 keeps flow
+  // slot 0 and 10.20.0.31, offline, and both wait for its replacement. An SNMP machine's banner has
+  // no address to name and stays as it was.
+  const s = failMachine(failMachine(up(), TWO), THIRTEEN)
+
+  expect(addresses(s).flow[0]).toMatchObject({ slot: 0, ip: '10.20.0.31', holder: THIRTEEN, live: false })
+  expect(failureBanners(s)[1]).toBe(
+    'nyc-netagent-13 stopped responding. Its flow processing (1,500 records a second) and its flow ' +
+      'address 10.20.0.31 wait for a replacement.',
+  )
+  expect(failureBanners(failMachine(failMachine(up(), TWO), ONE))[1]).toBe(
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+  )
+})
+
+test("the replacement's lead-in says what it takes", () => {
+  // After -02's takeover its replacement joins as the new failover machine. A replacement for a
+  // machine whose work waits takes that work over, with the address a flow or syslog slot holds.
+  expect(replacementTakes(failMachine(up(), TWO), TWO)).toBe('it joins as the new failover machine.')
+
+  const flowWaits = failMachine(failMachine(up(), TWO), THIRTEEN)
+  expect(replacementTakes(flowWaits, THIRTEEN)).toBe(
+    'it takes over the flow processing (1,500 records a second) waiting for it, with the flow ' +
+      'address 10.20.0.31.',
+  )
+  const snmpWaits = failMachine(failMachine(up(), TWO), ONE)
+  expect(replacementTakes(snmpWaits, ONE)).toBe(
+    'it takes over the SNMP polling (710 devices) waiting for it.',
+  )
 })
 
 test('the replacement becomes the new failover machine', () => {
