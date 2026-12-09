@@ -544,14 +544,33 @@ test('the way back is the page it was asked for inside the Network Agent, else P
   expect(backPathFrom(null)).toBe(profiles)
   expect(backPathFrom('')).toBe(profiles)
   expect(backPathFrom('/network-agent/profiles')).toBe(profiles)
-  // The query is part of the address, so a tab reopens.
-  expect(backPathFrom('/network-agent/setup/review?tab=profiles')).toBe('/network-agent/setup/review?tab=profiles')
+  // Step 5 is the other page the editor is opened from.
+  expect(backPathFrom('/network-agent/setup/review')).toBe('/network-agent/setup/review')
+  // The rest of the query is part of the address.
+  expect(backPathFrom('/network-agent/setup/review?from=summary')).toBe('/network-agent/setup/review?from=summary')
   expect(backPathFrom('/network-agent/devices')).toBe('/network-agent/devices')
   // Anything that is not an address inside the Network Agent is not followed.
   for (const outside of ['/', '/network-agent', '/other', 'network-agent/devices', '//network-agent/x',
     'https://example.com/network-agent/', 'javascript:alert(1)', ' /network-agent/devices']) {
     expect(backPathFrom(outside)).toBe(profiles)
   }
+})
+
+// Step 5 and the Profiles page lost their tabs, and no link makes a `?tab=` now. An editor opened from
+// an address that still carries one, a bookmark or an entry of the history, leads back to the same
+// page without it, whichever page that was.
+test('an old address with ?tab= leads back to its page without the tab', () => {
+  const step5 = '/network-agent/setup/review'
+  const profiles = '/network-agent/profiles'
+
+  expect(backPathFrom(`${step5}?tab=profiles`)).toBe(step5)
+  expect(backPathFrom(`${step5}?tab=devices`)).toBe(step5)
+  expect(backPathFrom(`${profiles}?tab=profiles`)).toBe(profiles)
+  // The rest of the query and the hash stay.
+  expect(backPathFrom(`${step5}?x=1&tab=profiles&y=2`)).toBe(`${step5}?x=1&y=2`)
+  expect(backPathFrom(`${profiles}?tab=profiles#top`)).toBe(`${profiles}#top`)
+  // A word that only contains the name is not a tab.
+  expect(backPathFrom(`${profiles}?subtab=1&tabs=2`)).toBe(`${profiles}?subtab=1&tabs=2`)
 })
 
 // A `..` segment climbs out of /network-agent/ to a page of the app that is not the Network Agent's.
@@ -589,7 +608,7 @@ test('the way back is never a climb out of the Network Agent with a dot segment'
 test('the back link names the page it leads back to', () => {
   // Review and customize is named, with the query of the address or without one.
   expect(backLabelFor('/network-agent/setup/review')).toBe('Back to Review and customize')
-  expect(backLabelFor('/network-agent/setup/review?tab=profiles')).toBe('Back to Review and customize')
+  expect(backLabelFor('/network-agent/setup/review?from=summary')).toBe('Back to Review and customize')
   // Profiles, with its tab or without, and every other page of the Network Agent, are "profiles".
   for (const path of ['/network-agent/profiles', '/network-agent/profiles?tab=profiles', '/network-agent/devices',
     '/network-agent/setup/install', '/network-agent/setup/discover', '/network-agent/setup/exclude',
@@ -601,7 +620,9 @@ test('the back link names the page it leads back to', () => {
 test('the back link is named for the address the page will follow, not the one it was asked for', () => {
   const labelFor = (back: string | null) => backLabelFor(backPathFrom(back))
 
+  expect(labelFor('/network-agent/setup/review')).toBe('Back to Review and customize')
   expect(labelFor('/network-agent/setup/review?tab=profiles')).toBe('Back to Review and customize')
+  expect(labelFor('/network-agent/profiles?tab=profiles')).toBe('Back to profiles')
   // No address, one outside the Network Agent and one that climbs out of it all lead to Profiles.
   expect(labelFor(null)).toBe('Back to profiles')
   expect(labelFor('https://example.com/network-agent/setup/review')).toBe('Back to profiles')

@@ -2,13 +2,13 @@ import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { SiteKind } from '../../../sample/acmeRetail'
 import type { NetworkAgentState } from '../types'
 import { isDeviceId } from './devices'
-import { foundDevices } from './discovery'
+import { foundDevices, listenersInForce } from './discovery'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { buildSenders } from './senders'
 
-// Step 4's Flow tab: the flow senders discovery matched to devices, with a choice to keep or drop
+// The Flow page: the flow senders discovery matched to devices, with a choice to keep or drop
 // the flow of each device and of each of its interfaces, and an estimate of the ingest a month that
 // dropping the rest at the edge saves. The interfaces and the flow each carries come from fixed
 // rules over the senders: no randomness and no dates. That is generated data, so it is never saved.
@@ -168,6 +168,14 @@ function computeFlowDevices(s: NetworkAgentState): ReadonlyArray<Readonly<FlowDe
 // render to the next. The list is worked out once for a state and shared, so it and the devices in
 // it are read-only.
 export const flowDevices = oncePerState(computeFlowDevices)
+
+// Whether flow is arriving: monitoring has started and flow is on in force, which is the saved
+// answer once the first discovery is done (listenersInForce), so an edit of step 2 that is not saved
+// moves nothing. The Flow page and its link in the nav wait for it, and go when flow is turned off
+// and saved.
+export function isFlowLive(s: NetworkAgentState): boolean {
+  return s.golive.started && listenersInForce(s).flow
+}
 
 // Whether the flow of an interface is kept. Every interface is until the customer drops it.
 export function interfaceKept(s: NetworkAgentState, id: string): boolean {

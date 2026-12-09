@@ -28,19 +28,39 @@ function AppNavLink({ link, pathname }: { link: NavLinkDef; pathname: string }) 
   )
 }
 
+// A link that has a `useShown` is shown while the hook says so. NavEntry puts this component on the
+// page for a link that has one, and a plain AppNavLink for a link that hasn't, so the hook is called
+// on every render of this component and never conditionally, and the order of the hooks never
+// changes. The hook lives in the link's own component, so a store that changes renders this link
+// again and not the whole nav.
+function GatedNavLink({ link, pathname, useShown }: {
+  link: NavLinkDef
+  pathname: string
+  useShown: () => boolean
+}) {
+  return useShown() ? <AppNavLink link={link} pathname={pathname} /> : null
+}
+
+function NavEntry({ link, pathname }: { link: NavLinkDef; pathname: string }) {
+  const { useShown } = link
+  return useShown
+    ? <GatedNavLink link={link} pathname={pathname} useShown={useShown} />
+    : <AppNavLink link={link} pathname={pathname} />
+}
+
 export function AppNav() {
   const { pathname } = useLocation()
   return (
     <nav style={{ width: 240, padding: 16, borderRight: '1px solid var(--border)', height: '100%' }}>
       {allNav.map((item, i) => {
         if (item.kind === 'link') {
-          return <AppNavLink key={i} link={item} pathname={pathname} />
+          return <NavEntry key={i} link={item} pathname={pathname} />
         }
         return (
           <div key={i}>
             <SectionLabel>{item.label}</SectionLabel>
             {item.links.map((l, j) => (
-              <AppNavLink key={j} link={l} pathname={pathname} />
+              <NavEntry key={j} link={l} pathname={pathname} />
             ))}
           </div>
         )
