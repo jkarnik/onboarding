@@ -43,11 +43,15 @@ export function missedPingsWords(n: MissedPings): string {
   return `${n} missed ${n === 1 ? 'ping' : 'pings'}`
 }
 
-// An interval in the words the customer reads: seconds below a minute and minutes from there, "30 s"
-// and "2 min". The lists of the defaults and of the Profiles table, and the cells of its rows, all
-// word an interval with this.
+// An interval in the words the customer reads: seconds below a minute, whole minutes, and minutes with
+// the seconds left over, "30 s", "2 min" and "1 min 10 s". The lists of the defaults and of the Profiles
+// table, and the cells of its rows, all word an interval with this, and so does the offline hint, whose
+// time (the count times the interval) is not always a whole number of minutes.
 export function intervalWords(seconds: number): string {
-  return seconds < 60 ? `${seconds} s` : `${seconds / 60} min`
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`
 }
 
 // What the defaults say beside Ping, which can't be turned off, because a device is online or offline by

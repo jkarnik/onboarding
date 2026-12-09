@@ -47,6 +47,8 @@ test('the hint gives the time the count adds up to at the Ping default', () => {
   expect(offlineAfterHint(initialState())).toBe('About 3 min with Ping every 1 min. One answered ping brings it back online.')
   const fast = setOfflineAfter(setDefault(initialState(), 'ping', { on: true, seconds: 10 }), 5)
   expect(offlineAfterHint(fast)).toBe('About 50 s with Ping every 10 s. One answered ping brings it back online.')
+  const odd = setOfflineAfter(setDefault(initialState(), 'ping', { on: true, seconds: 10 }), 7)
+  expect(offlineAfterHint(odd)).toBe('About 1 min 10 s with Ping every 10 s. One answered ping brings it back online.')
 })
 
 test('a default sets how every profile polls, and leaves the other kind alone', () => {
@@ -157,6 +159,10 @@ test('an override equal to the default stays, so the profile stays put when the 
 test('an interval is worded in seconds up to 30 and in minutes from 60', () => {
   expect(PING_CHOICES.map(intervalWords)).toEqual(['10 s', '30 s', '1 min', '2 min', '5 min'])
   expect(SNMP_CHOICES.map(intervalWords)).toEqual(['30 s', '1 min', '2 min', '5 min'])
+})
+
+test('an interval that is not a whole number of minutes keeps its seconds', () => {
+  expect([30, 60, 70, 90, 180].map(intervalWords)).toEqual(['30 s', '1 min', '1 min 10 s', '1 min 30 s', '3 min'])
 })
 
 test('the reason Ping stays on is one sentence', () => {
