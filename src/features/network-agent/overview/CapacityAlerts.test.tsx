@@ -252,3 +252,69 @@ test('a lone flow machine far past what one takes is named as the only one, with
   expect(near.parentElement).toBe(text.parentElement)
   expect(follows(text, near)).toBe(true)
 })
+
+// When more than one role alerts, one line says the order the machines that join fill the roles in, and
+// only the first role short says the machine takes its work (takesNextMachine, roleCapacity.ts).
+const FILL_ORDER = 'Machines that join fill SNMP polling first, then flow, then syslog.'
+const TAKES_FLOW = 'Run this command on the new machine: it joins and takes on part of the flow processing.'
+const TAKES_SNMP = 'Run this command on the new machine: it joins and takes on part of the SNMP polling.'
+const TAKES_SYSLOG =
+  'Run this command on the new machine: it joins and takes on part of the syslog processing.'
+const NO_CLAIM = 'Run this command on the new machine.'
+
+test('SNMP polling and flow both short: one order line, and flow does not claim the next', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedWith(10))
+  renderAlerts()
+
+  expect(screen.getAllByText(FILL_ORDER)).toHaveLength(1)
+  // It stands under the alerts, after the last of them.
+  expect(follows(screen.getByText('Syslog has no machines yet'), screen.getByText(FILL_ORDER))).toBe(true)
+
+  await user.click(within(rowOf('Flow has no machines yet')).getByRole('button', { name: 'Add a machine' }))
+  expect(screen.getByText(NO_CLAIM)).toBeInTheDocument()
+  expect(screen.queryByText(TAKES_FLOW)).not.toBeInTheDocument()
+
+  await user.click(within(rowOf(SNMP_ALERT)).getByRole('button', { name: 'Add a machine' }))
+  expect(screen.getByText(TAKES_SNMP)).toBeInTheDocument()
+})
+
+test('flow alone short: no order line, and the command says the next machine takes flow', async () => {
+  const user = userEvent.setup()
+  updateState(() => raised())
+  renderAlerts()
+
+  expect(screen.queryByText(FILL_ORDER)).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Add a machine' }))
+  expect(screen.getByText(TAKES_FLOW)).toBeInTheDocument()
+})
+
+test('flow and syslog short: the order line shows, and flow claims the next machine, syslog not', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedWith(13))
+  renderAlerts()
+
+  expect(screen.getAllByText(FILL_ORDER)).toHaveLength(1)
+  await user.click(within(rowOf('Syslog has no machines yet')).getByRole('button', { name: 'Add a machine' }))
+  expect(screen.queryByText(TAKES_SYSLOG)).not.toBeInTheDocument()
+  expect(screen.getByText(NO_CLAIM)).toBeInTheDocument()
+
+  const flowRow = rowOf('Flow is at 600% of what its 1 machine takes')
+  await user.click(within(flowRow).getByRole('button', { name: 'Add a machine' }))
+  expect(screen.getByText(TAKES_FLOW)).toBeInTheDocument()
+})
+
+test('the order line stays while two roles are short, and is gone with the whole plan joined', () => {
+  updateState(() => startedWith(13))
+  renderAlerts()
+  expect(screen.getByText(FILL_ORDER)).toBeInTheDocument()
+
+  // The next machine joins flow, which still needs seven more, and syslog has none: two roles still alert.
+  act(() => updateState((s) => settle(joinMachine(s))))
+  expect(roleCapacityAlerts(getState()).length).toBeGreaterThan(1)
+  expect(screen.getByText(FILL_ORDER)).toBeInTheDocument()
+
+  // With the whole plan joined, no role is short and there is nothing to say.
+  act(() => updateState(() => up()))
+  expect(screen.queryByText(FILL_ORDER)).not.toBeInTheDocument()
+})

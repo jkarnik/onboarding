@@ -167,8 +167,7 @@ test('the replacement box says what the new machine takes: the waiting work and 
 // The row of a banner, with the button beside its text: the status is the text, in the row's message.
 const rowOf = (banner: HTMLElement) => banner.parentElement?.parentElement as HTMLElement
 
-// The banner of a failed machine offers Replace machine, which asks for the new machine (the table of
-// machines has no button for it).
+// The banner of a failed machine offers Replace machine, which asks for the new machine.
 test('each banner offers Replace machine, which asks for a new machine', async () => {
   const user = userEvent.setup()
   updateState(twoDown)
@@ -356,10 +355,10 @@ test('the banner, then the box, in that order', () => {
   expect(follows(banner, box)).toBe(true)
 })
 
-// The focus. "Replace machine" is a button in the Machines table that goes when it is pressed, and the
-// box it opens is above that table, so the panel moves the focus itself: to the lead-in of the box
-// when it opens, and to the restored line when the new machine has joined and the box goes. A panel
-// that opens with the box or the line already there, as a reloaded page does, leaves the focus alone.
+// The focus. "Replace machine" is a button in the banner that goes when it is pressed, and the box it
+// opens is under the banners, so the panel moves the focus itself: to the lead-in of the box when it
+// opens, and to the restored line when the new machine has joined and the box goes. A panel that opens
+// with the box or the line already there, as a reloaded page does, leaves the focus alone.
 
 test('asking for a replacement moves the focus to the lead-in of the box that opens', () => {
   updateState(() => failed(3, TWO))

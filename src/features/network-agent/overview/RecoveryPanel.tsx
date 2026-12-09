@@ -13,10 +13,10 @@ import { AlertRow } from './AlertRow'
 // work or that the work waits ("nyc-netagent-13 stopped responding. nyc-netagent-23 took over its flow
 // processing (1,500 records a second) and its flow address 10.20.0.31, …", failureBanners in
 // failover.ts), with "Replace machine" beside it; the box for a replacement that has been asked for;
-// and, once the new machine has joined, where it was restored from. The Machines table has no button,
-// so the banner is where the customer asks for the new machine. The panel keeps nothing of its own and
-// works nothing out. Every sentence comes from the saved demo through the logic, so the panel follows
-// the failure, the wait for the new machine and its join.
+// and, once the new machine has joined, where it was restored from. The banner is where the customer
+// asks for the new machine. The panel keeps nothing of its own and works nothing out. Every sentence
+// comes from the saved demo through the logic, so the panel follows the failure, the wait for the new
+// machine and its join.
 //
 // "Replace machine" is a button in the banner that goes when it is pressed, and the box it opens is
 // under the banners, so the panel moves the focus itself and a keyboard user keeps their place: to the

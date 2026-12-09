@@ -7,7 +7,9 @@ import { addEveryMachine, joinMachine } from './joining'
 import { setSyslog, setSyslogRate } from './monitor'
 import { collectorPlan } from './plan'
 import { setDefault, setOverride } from './polling'
-import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
+import {
+  fillOrderLine, raiseFlowVolume, roleCapacityAlerts, takesNextMachine,
+} from './roleCapacity'
 import { roleOf } from './roles'
 import { roleNeeds } from './sizing'
 import {
@@ -288,4 +290,49 @@ test('every role that is full alerts, in the order roles are given out', () => {
   expect(alerts.map(({ role, percent }) => [role, percent])).toEqual([
     ['snmp', 90], ['flow', 94], ['syslog', 88],
   ])
+})
+
+// The machine that joins next fills the first role that is short of a machine, in the order roles are
+// given out (settleRoles): SNMP polling, then flow, then syslog. So when more than one role alerts, one
+// line says so, and only the first role short can say the next machine takes its work.
+const FILL_ORDER = 'Machines that join fill SNMP polling first, then flow, then syslog.'
+
+test('with one role short the next machine takes its work, and no line is needed', () => {
+  // Raised flow is the only alert: flow is short a ninth machine and the roles before it are full.
+  const raised = raiseFlowVolume(startedFleet())
+  expect(roleCapacityAlerts(raised).map(({ role }) => role)).toEqual(['flow'])
+  expect(fillOrderLine(raised)).toBeNull()
+  expect(takesNextMachine(raised, 'flow')).toBe(true)
+  expect(takesNextMachine(raised, 'snmp')).toBe(false)
+  expect(takesNextMachine(raised, 'syslog')).toBe(false)
+})
+
+test('with SNMP polling and flow both short, the line is given and only SNMP polling takes the next', () => {
+  // 10 machines, all polling SNMP where the plan asks for 12: SNMP is two short, and flow and syslog
+  // have no machine yet. The next machine to join polls SNMP.
+  const ten = startedWith(10)
+  expect(roleCapacityAlerts(ten).map(({ role }) => role)).toEqual(['snmp', 'flow', 'syslog'])
+  expect(fillOrderLine(ten)).toBe(FILL_ORDER)
+  expect(takesNextMachine(ten, 'snmp')).toBe(true)
+  expect(takesNextMachine(ten, 'flow')).toBe(false)
+  expect(takesNextMachine(ten, 'syslog')).toBe(false)
+})
+
+test('with flow and syslog short, flow takes the next machine', () => {
+  // 13 machines: the 12 SNMP machines the plan asks for and the first flow machine. SNMP polling is
+  // full, so the next machine joins flow, which is short, and syslog comes after it.
+  const thirteen = startedWith(13)
+  expect(roleCapacityAlerts(thirteen).map(({ role }) => role)).toEqual(['flow', 'syslog'])
+  expect(fillOrderLine(thirteen)).toBe(FILL_ORDER)
+  expect(takesNextMachine(thirteen, 'flow')).toBe(true)
+  expect(takesNextMachine(thirteen, 'syslog')).toBe(false)
+})
+
+test('with no role short, the next machine takes no role, and there is no line', () => {
+  const fleet = startedFleet()
+  expect(roleCapacityAlerts(fleet)).toEqual([])
+  expect(fillOrderLine(fleet)).toBeNull()
+  for (const role of ['snmp', 'flow', 'syslog'] as const) {
+    expect(takesNextMachine(fleet, role)).toBe(false)
+  }
 })

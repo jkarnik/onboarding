@@ -38,12 +38,12 @@ const bannerWords = () => bannerText().firstElementChild?.textContent
 // A machine's own Upgrade button, in the Machines table.
 const rowUpgrade = (name: string) => screen.getByRole('button', { name: `Upgrade ${name}` })
 
-// The banner over the Machines table, as the Overview lays them out, for the presses made in the
-// table and answered in the banner.
 // True when `later` comes after `earlier` on the page.
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
+// The banner over the Machines table, as the Overview lays them out, for the presses made in the
+// table and answered in the banner.
 const renderWithTable = () => render(<><UpgradeBanner /><MachinesTable /></>)
 
 // `count` ticks of the demo, with the banner on the page.

@@ -3,7 +3,7 @@ import { machineShare } from './containers'
 import { capacityAtSettings } from './load'
 import { collectorPlan } from './plan'
 import { listOf } from './planText'
-import { MACHINE_ROLES } from './roles'
+import { MACHINE_ROLES, roleFill } from './roles'
 import { PER_CORE, roleLoads, roleNeeds } from './sizing'
 import type { DataKind } from './sizing'
 import { countOf } from './targets'
@@ -147,6 +147,27 @@ function alertOf(s: NetworkAgentState, role: WorkRole): RoleCapacityAlert | null
 export function roleCapacityAlerts(s: NetworkAgentState): RoleCapacityAlert[] {
   if (!s.golive.started) return []
   return WORK_ROLES.flatMap((role) => alertOf(s, role) ?? [])
+}
+
+// "Add a machine" does not pick a role: the machine that joins fills the first role that is short of a
+// machine, in the order the roles are given out (settleRoles, roles.ts), which is SNMP polling, then
+// flow, then syslog. So whether the next machine takes a role's work is true of the first role short
+// and of no other, even when the role alerts. With one role alerting that is the role, and the alert
+// can say so. With more, each alert would claim the next machine, so one line says the order instead
+// (fillOrderLine) and only the first role short says the machine takes its work.
+const FILL_ORDER = 'Machines that join fill SNMP polling first, then flow, then syslog.'
+
+// Whether the machine that joins next takes the work of `role`: the role is the first in the order
+// that has a slot no machine holds.
+export function takesNextMachine(s: NetworkAgentState, role: WorkRole): boolean {
+  const fill = roleFill(s)
+  return WORK_ROLES.find((work) => fill[work].missing > 0) === role
+}
+
+// The line under the capacity alerts that says the order the roles fill in, when more than one role
+// alerts, and null when one does or none does.
+export function fillOrderLine(s: NetworkAgentState): string | null {
+  return roleCapacityAlerts(s).length > 1 ? FILL_ORDER : null
 }
 
 // The Demo's "Raise flow volume": measured flow grows to RAISED_FLOW (sizing.ts), 15,000 records a
