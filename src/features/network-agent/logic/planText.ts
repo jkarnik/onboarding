@@ -1,41 +1,23 @@
-import type { MonitorState, NetworkAgentState } from '../types'
-import { listenersInForce } from './discovery'
+import type { NetworkAgentState } from '../types'
 import type { CollectorStatus } from './golive'
 import { FILL, filledDevices, monitoredLoads } from './load'
-import { placement } from './machines'
 import type { MachinePlan } from './machines'
 import { collectorPlan, sameLoad } from './plan'
 import type { CollectorPlan, PlanSplit, PlanUnit } from './plan'
-import { listenerNames, listenersPart } from './summary'
 import { countOf, formatCount } from './targets'
 
-// Step 6, "Go live": the collector plan in the words the screen uses for it. Every number in these
-// words comes from the plan (collectorPlan), from where its collectors run (placement) or from the
-// listeners in force (listenersInForce), and nothing here is saved, so changing a polling interval
-// or the metrics of a profile in step 4 changes the words with the plan. Every function here is
-// pure.
+// Step 6, "Go live": the words about round 1's plan of collectors that are still in use: the notes on
+// how it was sized, a range's text, and a machine's size. Every number in these words comes from the
+// plan (collectorPlan), and nothing here is saved, so changing a polling interval or the metrics of a
+// profile in step 4 changes the words with the plan. Round 1's header over the plan, and its texts for
+// a machine's load and for the start button, are gone: step 6 says them by role now (sizing.ts).
+// Every function here is pure.
 
 // Names in a sentence: "A", "A and B", "A, B and C". The sentences about a failed machine
 // (recovery.ts) say their names the same way.
 export function listOf(names: ReadonlyArray<string>): string {
   if (names.length < 2) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
-}
-
-// The line over the plan: how many devices it covers, the collectors and listeners they need, and
-// the machines to run them on, as in "9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12
-// vCPU on 3 machines". The listeners are the ones in force, said as the Integrations row says
-// them (listenersPart), and none is added when both are off. The machines are the ones the plan
-// needs, so the extra one for failover is not counted.
-export function planHeader(s: NetworkAgentState): string {
-  const { devices, collectors } = collectorPlan(s)
-  const { needed, neededVcpu } = placement(s)
-  const listeners = listenersPart(listenersInForce(s))
-  return [
-    countOf(devices, 'device'),
-    `${countOf(collectors.length, 'SNMP collector')}${listeners === null ? '' : ` + ${listeners}`}`,
-    `needs ~${formatCount(neededVcpu)} vCPU on ${countOf(needed, 'machine')}`,
-  ].join(' · ')
 }
 
 // How full a collector is filled, as a whole percent: 85.
@@ -134,8 +116,8 @@ export function rangeText({ cidr, split }: Readonly<PlanUnit>): string {
   return `${cidr} · part ${split.part} of ${split.of}: too big for one collector`
 }
 
-// What the screen says of a collector at each point it can be at. A running collector is also
-// shown with FIRST_DATA.
+// What round 1's collectors table says of a collector at each point it can be at. It goes with the
+// table (overview/CollectorsTable.tsx).
 export const STATUS_TEXT: Record<CollectorStatus, string> = {
   waiting: 'Waiting for machine',
   ready: 'Ready',
@@ -143,67 +125,7 @@ export const STATUS_TEXT: Record<CollectorStatus, string> = {
   running: 'Running',
 }
 
-// What a running collector has done: it has sent its first data.
-export const FIRST_DATA = 'First data received'
-
-// How big a machine is: "4 vCPU / 8 GB".
+// How big a machine is: "1 vCPU / 1 GB".
 export function machineSizeText({ vcpu, memoryGb }: Pick<MachinePlan, 'vcpu' | 'memoryGb'>): string {
   return `${formatCount(vcpu)} vCPU / ${formatCount(memoryGb)} GB`
-}
-
-// The title of a machine's card: the name of a machine that has joined, else what the machine the
-// customer still has to add needs: "Machine 2 · needs 4 vCPU / 8 GB".
-export function machineTitle(m: MachinePlan): string {
-  return m.joined ? m.name : `${m.name} · needs ${machineSizeText(m)}`
-}
-
-// The listeners a card is taken to run when it is not given the answers: both, which is what every
-// card said before it could be given them.
-const BOTH_LISTENERS: Pick<MonitorState, 'flow' | 'syslog'> = { flow: true, syslog: true }
-
-// The listeners a machine runs, named as the answers have them on: "flow and syslog listeners",
-// "flow listener" or "syslog listener". Null for a machine that runs none, or when none is on.
-function listenersOn(
-  m: MachinePlan,
-  monitor: Pick<MonitorState, 'flow' | 'syslog'>,
-): string | null {
-  const names = m.listeners ? listenerNames(monitor) : []
-  if (names.length === 0) return null
-  return `${listOf(names)} ${names.length === 1 ? 'listener' : 'listeners'}`
-}
-
-// What a machine runs: its collectors, and beside them the listeners on the machine that runs them,
-// as the answers in force have them (`monitor`): "3 collectors + flow and syslog listeners", "4
-// collectors + flow listener", "4 collectors + syslog listener", or "5 collectors". A machine that
-// runs listeners and no collector says only those, "Flow and syslog listeners". A machine that runs
-// nothing says "No collectors yet". Left out, `monitor` has both listeners on.
-export function machineLoadText(
-  m: MachinePlan,
-  monitor: Pick<MonitorState, 'flow' | 'syslog'> = BOTH_LISTENERS,
-): string {
-  const listeners = listenersOn(m, monitor)
-  if (m.collectorIds.length === 0) {
-    if (listeners === null) return 'No collectors yet'
-    return `${listeners.charAt(0).toUpperCase()}${listeners.slice(1)}`
-  }
-  const collectors = countOf(m.collectorIds.length, 'collector')
-  return listeners === null ? collectors : `${collectors} + ${listeners}`
-}
-
-// The extra machine the plan recommends beyond the ones it needs, and why.
-export const FAILOVER_TITLE = 'Extra machine for failover (recommended)'
-export const FAILOVER_TEXT =
-  'All machines share the work and take over for each other: if one fails, the others pick up its collectors.'
-
-// The words on the button that starts monitoring, with the devices it starts. While some collector
-// has no machine yet it starts only what fits now: "Start monitoring what fits now (2,280
-// devices)". Once every collector has a machine it starts the whole plan: "Start monitoring (9,870
-// devices)".
-export function startLabel(s: NetworkAgentState): string {
-  const { machineOf, startNow } = placement(s)
-  const everyCollectorHasAMachine = Object.values(machineOf).every((machine) => machine !== null)
-  const devices = countOf(startNow, 'device')
-  return everyCollectorHasAMachine
-    ? `Start monitoring (${devices})`
-    : `Start monitoring what fits now (${devices})`
 }

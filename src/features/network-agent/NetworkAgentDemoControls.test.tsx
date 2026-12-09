@@ -8,10 +8,10 @@ import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
 } from './data/networkAgentStore'
 import type { DraftModelId } from './data/profiles'
+import { startRoles } from './logic/containers'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { failMachine } from './logic/failover'
-import { startMonitoring } from './logic/golive'
 import { connectAgentNow } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { addMachine } from './logic/machines'
@@ -24,7 +24,8 @@ import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logi
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
 import {
-  DC_IDS, MONITORING_STARTED, discovered, nameOf, running, savedAs, startedFleet, withMachines, withStatus,
+  DC_IDS, MONITORING_STARTED, discovered, nameOf, running, savedAs, settle, startedFleet, withMachines,
+  withStatus,
 } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -436,9 +437,10 @@ test.each<[string, string]>([
 // discovery finding new devices, and a new version of the agent being offered. Both come once
 // monitoring has started, which is when the customer presses Start monitoring in step 6, so these
 // are the states either side of it: the Acme sample with its first discovery done, and the same demo
-// once monitoring has started, on its one machine.
-const discoveredState = skipDiscovery(runningState)
-const monitoringState = startMonitoring(discoveredState)
+// once monitoring has started, on its one machine. The ticks give that machine its role, which the
+// start needs, so the first state is settled.
+const discoveredState = settle(skipDiscovery(runningState))
+const monitoringState = startRoles(discoveredState)
 
 // Monitoring that has started on a demo with no snapshot of a discovery. The setup is over, but the
 // trigger has no ranges to look at again, so it stays off while the offer is on.
@@ -465,7 +467,7 @@ test('trigger a scheduled discovery waits for monitoring, then brings the alert 
   expect(triggerButton()).toBeDisabled()
 
   // Pressing Start monitoring elsewhere turns the button on. The alert waits for the trigger.
-  act(() => updateState(startMonitoring))
+  act(() => updateState(startRoles))
   expect(triggerButton()).toBeEnabled()
   expect(screen.queryByText(ALERT)).not.toBeInTheDocument()
 
@@ -537,7 +539,7 @@ test('offer an upgrade waits for monitoring, then brings the banner to the Overv
   expect(offerButton()).toBeDisabled()
 
   // Pressing Start monitoring elsewhere turns the button on. The banner waits for the offer.
-  act(() => updateState(startMonitoring))
+  act(() => updateState(startRoles))
   expect(offerButton()).toBeEnabled()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
 

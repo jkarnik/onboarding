@@ -9,7 +9,6 @@ import {
 import {
   applyLiveMonitor, listenersInForce, liveMonitorAction, startDiscovery, takeAnswersInForce,
 } from './discovery'
-import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
 import {
   addCredential, removeCredential, replaceCredential, setFlow, setFlowRate, setSyslog,
@@ -17,6 +16,7 @@ import {
 } from './monitor'
 import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
+import { advance } from './simulation'
 import { provisionHeader, provisionRows, roleNeeds } from './sizing'
 import {
   discovered, fleetOf, named, nameOf, pollEvery, raised, sampleReady, savedAs, withStatus,
@@ -121,9 +121,9 @@ test('the start sets live and starts each machine with a role', () => {
   })
   expect(started.fleet.roles).toBe(ready.fleet.roles)
   expect(started.machines).toBe(ready.machines)
-  // Round 1's go-live part says started, so its own tick still runs and fills in its collectors.
+  // Round 1's collectors are gone: none starts, and no tick brings any back.
   expect(started.golive.collectors).toEqual({})
-  expect(Object.keys(advanceGoLive(started).golive.collectors).length).toBeGreaterThan(0)
+  expect(advance(started).golive.collectors).toEqual({})
 })
 
 test('the start gives the failover machine no container, as it runs nothing until needed', () => {

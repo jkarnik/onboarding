@@ -275,14 +275,12 @@ export interface ScheduledState {
   running: number | null
 }
 
-// What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan of
-// collectors is worked out each time, so only the choices are kept. `started` is whether they
-// pressed "Start monitoring". `collectors` has an entry for each collector that has started, keyed
-// by its ranges and the machine it runs on, `<range>[,<range>…]@<machine name>` as in
-// `10.10.0.0/21@nyc-netagent-01`, and holds the ticks since it started, from 0 up to STARTING_TICKS
-// (logic/golive.ts), where it stays. A collector that moves to another machine or changes its ranges
-// has another key, so it starts again, and the entry of a key that no collector has is dropped.
-// Nothing has started before the start, so `collectors` is empty until `started` is true.
+// What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan is
+// worked out each time, so only the choices are kept. `started` is whether they pressed "Start
+// monitoring". `collectors` is round 1's, which kept how far each collector had come, and it is empty
+// always: a save that has some loads them as none, and the containers of the roles (`fleet.containers`)
+// are what start now. It stays until round 1's placement, which reads it, is removed. Nothing has
+// started before the start.
 //
 // `baseline` is the discovery's snapshot as it was when monitoring started: the step 2 answers the
 // setup went live with. What the customer changes in step 2 afterwards moves the snapshot on, and the

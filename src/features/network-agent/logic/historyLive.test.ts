@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { DiscoverySnapshot, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { startMonitoring } from './golive'
 import { setupHistory } from './history'
 import {
   addCredential, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -22,12 +22,12 @@ import type { Change } from './testStates'
 
 // The sample as the app saves it from the press of Start monitoring: the log holds the ten versions
 // up to "Started monitoring", which is the newest.
-const started = (): NetworkAgentState => recorded(readyToStart(), startMonitoring)
+const started = (): NetworkAgentState => recorded(readyToStart(), startRoles)
 
 // The same sample started with another step 2: `edit` is laid over step 2 before discovery is pressed
 // the last time (and runs to its end, if the edit made it start over), so the baseline holds it.
 const startedWith = (edit: Change): NetworkAgentState =>
-  recorded(skipDiscovery(startDiscovery(edit(readyToStart()))), startMonitoring)
+  recorded(skipDiscovery(startDiscovery(edit(readyToStart()))), startRoles)
 
 // A save of step 2 once live: the `edits` are laid over its answers, in turn, and then applied.
 function save(...edits: Change[]): Change {

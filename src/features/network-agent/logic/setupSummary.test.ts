@@ -83,7 +83,7 @@ test('the sample, live on three machines: the four sections, their lines and the
     {
       id: 'plan',
       title: 'Deployment plan',
-      lines: ['9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines'],
+      lines: ['Provision 23 machines · 1 vCPU / 1 GB each'],
       links: [{ label: 'View plan', to: '/network-agent/setup/go-live' }],
     },
   ])

@@ -1,8 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { getState, updateState } from '../data/networkAgentStore'
+import { CONTAINER_START_TICKS } from '../logic/containers'
 import { collectorRows } from '../logic/fleet'
-import { STARTING_TICKS } from '../logic/golive'
 import { addMachine } from '../logic/machines'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, running } from '../logic/testStates'
@@ -116,7 +116,7 @@ test('the pill of a collector that is not running is the quiet one', () => {
 })
 
 // Right after Start monitoring every collector has its machine and is starting. It has not polled
-// yet either, until STARTING_TICKS ticks have passed.
+// yet either, until CONTAINER_START_TICKS ticks have passed.
 test('collectors that are starting show that, and dashes, until they run', () => {
   updateState(() => joined(liveOver(), 3))
   render(<CollectorsTable />)
@@ -126,7 +126,7 @@ test('collectors that are starting show that, and dashes, until they run', () =>
     expect(cells.slice(4)).toEqual(['Starting', '—', '—', '—'])
   }
 
-  tick(STARTING_TICKS)
+  tick(CONTAINER_START_TICKS)
 
   expect(shown()[0].slice(4)).toEqual([...HEALTHY, '12 s ago'])
 })
@@ -146,7 +146,7 @@ test('follows the demo: a machine that joins takes collectors that were waiting'
   expect(waiting()).toHaveLength(stillWaiting)
   expect(shown().filter((cells) => cells[4] === 'Starting')).toHaveLength(9 - stillWaiting)
 
-  tick(STARTING_TICKS)
+  tick(CONTAINER_START_TICKS)
 
   expect(waiting()).toHaveLength(stillWaiting)
   expect(polling()).toHaveLength(12 - stillWaiting)

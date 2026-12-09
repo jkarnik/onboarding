@@ -1,12 +1,12 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { DraftProgress, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import * as discovery from './discovery'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
 import { failMachine } from './failover'
-import { startMonitoring } from './golive'
 import { recordVersions, seedVersions, setupHistory } from './history'
 import { connectAgentNow } from './install'
 import { addMachine } from './machines'
@@ -60,7 +60,7 @@ const afterStart = (s: NetworkAgentState): string[] => after(s, 'Started monitor
 // still a draft), then the start, two more machines and the 14 devices of a scheduled discovery added.
 // Nothing here is recorded either.
 function sampleJourney(): NetworkAgentState {
-  const grown = withMachines(startMonitoring(readyToStart()), 2)
+  const grown = withMachines(startRoles(readyToStart()), 2)
   return addScheduled(triggerScheduledDiscovery(grown), ALL_DEVICES)
 }
 
@@ -68,7 +68,7 @@ function sampleJourney(): NetworkAgentState {
 // log, which holds the thirteen versions.
 const recordedJourney = (): NetworkAgentState =>
   recorded(
-    readyToStart(), startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
+    readyToStart(), startRoles, (s) => withMachines(s, 2), triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES),
   )
 
@@ -360,7 +360,7 @@ test('a rule keeps its noun while the discovery runs again, before it has found 
 test('a rule is named for what it removed from the first discovery, so added devices do not rename it', () => {
   // The two Linkwave routers a scheduled discovery finds are in a range the first discovery has no
   // device in, so a rule for that range removes none of its devices.
-  const found = triggerScheduledDiscovery(startMonitoring(discovered()))
+  const found = triggerScheduledDiscovery(startRoles(discovered()))
   const ruled = addExclusionRule(found, 'range', '10.10.40.0/24')
   // The event is a version once every one of its devices is decided, so the other 12 are ignored.
   const added = ignoreScheduled(addScheduled(ruled, LINKWAVE_IDS), [...DC_IDS, ...HQ_IDS])
@@ -448,7 +448,7 @@ test('each merged pull request is a version, in the order of the models, merged 
 // The start has no count. How many devices started then is not kept, and how many can start today
 // would mislead: it grows with every machine that joins after the start.
 test('starting monitoring is a version with no count, whatever machines have joined since', () => {
-  const started = startMonitoring(discovered())
+  const started = startRoles(discovered())
 
   expect(afterDiscovery(started)).toEqual(['Started monitoring'])
   expect(afterDiscovery(withMachines(started, 2))).toEqual([
@@ -473,7 +473,7 @@ test('one device found reads in the singular', () => {
 })
 
 test('the devices a scheduled discovery adds are one version, and the discovery still counts 10,214', () => {
-  const found = triggerScheduledDiscovery(startMonitoring(discovered()))
+  const found = triggerScheduledDiscovery(startRoles(discovered()))
 
   const ignoredExcept = (s: NetworkAgentState, ids: readonly string[]) =>
     ignoreScheduled(addScheduled(s, ids), ALL_DEVICES.filter((id) => !ids.includes(id)))
@@ -491,7 +491,7 @@ test('the devices a scheduled discovery adds are one version, and the discovery 
 })
 
 test('the upgrade is a version once every machine that has joined runs the new version', () => {
-  const three = withMachines(startMonitoring(discovered()), 2)
+  const three = withMachines(startRoles(discovered()), 2)
   const names = three.machines.map(({ name }) => name)
   const upgraded = (done: string[]): NetworkAgentState => ({
     ...three, upgrade: { ...three.upgrade, offered: true, done },
@@ -549,11 +549,11 @@ test('before go live nothing is recorded: the setup is a draft', () => {
 
 test('the log starts at go live and holds the versions worked out then, read as they were before', () => {
   const draft = readyToStart()
-  const live = recorded(draft, startMonitoring)
+  const live = recorded(draft, startRoles)
 
   expect(live.history.versions).toEqual(seedVersions(live))
   expect(live.history.versions).toHaveLength(10)
-  expect(setupHistory(live)).toEqual(setupHistory(startMonitoring(draft)))
+  expect(setupHistory(live)).toEqual(setupHistory(startRoles(draft)))
   expect(setupHistory(live)).toEqual([
     { version: 1, what: 'Installed the agent on nyc-netagent-01', when: '11 days ago' },
     {
@@ -575,7 +575,7 @@ test('the log starts at go live and holds the versions worked out then, read as 
 })
 
 test('each version in the log is saved under its step and its key', () => {
-  const live = recorded(readyToStart(), startMonitoring)
+  const live = recorded(readyToStart(), startRoles)
 
   expect(live.history.versions).toEqual([
     { step: 'installed', key: 'installed', what: 'Installed the agent on nyc-netagent-01', today: false },
@@ -684,7 +684,7 @@ test('a machine that joins after the upgrade is appended after it, and the upgra
 })
 
 test('a PR that merges while live is appended after "Started monitoring"', () => {
-  const live = recorded(discovered(), startMonitoring)
+  const live = recorded(discovered(), startRoles)
   const merged = recorded(live, (s) => mergeDraftPr(s, 'ruckus-icx-8200-48pf'))
   const prText = 'PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile'
 
@@ -745,7 +745,7 @@ test('a profile customized before go live and saved again while live adds its ve
 // The devices of a scheduled discovery are decided one at a time. The event is one version, saved when
 // the last device is decided, so it is not a version for each press of Add.
 test('the scheduled discovery is one version, saved when its last device is decided', () => {
-  let now = recorded(discovered(), startMonitoring, triggerScheduledDiscovery)
+  let now = recorded(discovered(), startRoles, triggerScheduledDiscovery)
 
   for (const id of ALL_DEVICES.slice(0, -1)) {
     now = recorded(now, (s) => addScheduled(s, [id]))
@@ -758,7 +758,7 @@ test('the scheduled discovery is one version, saved when its last device is deci
 })
 
 test('the scheduled discovery counts the devices added, and saves nothing if none was', () => {
-  const found = recorded(discovered(), startMonitoring, triggerScheduledDiscovery)
+  const found = recorded(discovered(), startRoles, triggerScheduledDiscovery)
   const [first, ...rest] = ALL_DEVICES
   const mostly = recorded(found, (s) => ignoreScheduled(s, [first]), (s) => addScheduled(s, rest))
   const none = recorded(found, (s) => ignoreScheduled(s, ALL_DEVICES))

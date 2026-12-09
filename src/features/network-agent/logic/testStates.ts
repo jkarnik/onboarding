@@ -8,7 +8,6 @@ import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
-import { startMonitoring } from './golive'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
 import { addEveryMachine, joinMachine } from './joining'
@@ -252,7 +251,7 @@ export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 export function fullJourney(): NetworkAgentState {
   const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(
-    merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
+    merged, startRoles, (s) => withMachines(s, 2), triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
   )
 }

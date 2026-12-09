@@ -1,4 +1,5 @@
 import { PREFLIGHT_CHECKS } from '../logic/install'
+import { MACHINE_SIZE } from '../logic/sizing'
 import type { InstallState, Machine, PreflightStatus } from '../types'
 import { isFiniteNumber, isOneOf, isRecord } from './normalizeHelpers'
 import { ACCOUNTS, REGIONS } from './sampleData'
@@ -33,9 +34,26 @@ function isMachine(v: unknown): v is Machine {
   )
 }
 
-// Machines that are not whole are dropped; the rest are kept in their order.
+// What round 1 made its first machine, the agent's own: 4 vCPU / 8 GB. Every machine is MACHINE_SIZE
+// now, so a save from then loads its first machine at that size, and the roles are settled from the
+// machines as they are. A first machine of any other size was not made by round 1 and is kept as
+// saved. The machines after it are kept as saved too: round 1's "Add a machine" made them 4 vCPU /
+// 8 GB, and the setup history tells of such a host by name, as a version of its own, so a size that
+// changed on load would change what a saved history says (logic/history.ts, joined).
+const ROUND_1_FIRST_SIZE: Readonly<{ vcpu: number; memoryGb: number }> = { vcpu: 4, memoryGb: 8 }
+
+function atCurrentSize(machine: Machine): Machine {
+  const { vcpu, memoryGb } = ROUND_1_FIRST_SIZE
+  return machine.vcpu === vcpu && machine.memoryGb === memoryGb
+    ? { ...machine, ...MACHINE_SIZE }
+    : machine
+}
+
+// Machines that are not whole are dropped; the rest are kept in their order, the first at the size
+// every machine has if round 1 made it bigger.
 export function normalizeMachines(saved: unknown, initial: Machine[]): Machine[] {
-  return Array.isArray(saved) ? saved.filter(isMachine) : initial
+  if (!Array.isArray(saved)) return initial
+  return saved.filter(isMachine).map((machine, i) => (i === 0 ? atCurrentSize(machine) : machine))
 }
 
 // Starts from the defaults and takes each check's saved status if it is one of the four. The ids

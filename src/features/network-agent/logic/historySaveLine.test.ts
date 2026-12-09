@@ -2,8 +2,8 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { applyLiveMonitor, liveMonitorAction } from './discovery'
-import { startMonitoring } from './golive'
 import { liveSaveLine, setupHistory } from './history'
 import {
   fillSampleMonitor, replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
@@ -137,7 +137,7 @@ test.each<[string, Change[]]>([
   ['the flow volume changed and a range removed',
     [(s) => setFlowRate(s, '20,000'), dropRange('10.64.0.0/16')]],
 ])('the words agree with the versions that saving adds: %s', (_what, edits) => {
-  const before = recorded(readyToStart(), startMonitoring)
+  const before = recorded(readyToStart(), startRoles)
   const edited = edits.reduce((step2, edit) => edit(step2), before)
   const line = liveSaveLine(edited) as string
 
