@@ -37,14 +37,14 @@ given, ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 | What | Value |
 |---|---|
 | The rule (`addressIp`) | setup: `10.20.<r>.<h>`; a cluster's (06 uses it): `10.<30 + r>.<seq>.<h>`; `r` = `(setupIdNumber(s.id) ?? 1) − 1` |
-| `h` | traps 23 (any slot); flow `31 + i`, syslog `41 + i` for slot `i` < 10; flow `101 + i`, syslog `151 + i` from slot 10 |
+| `h` | traps 23 (any slot); flow `31 + i`, syslog `41 + i` for slot `i` < 10; from slot 10 the setup's go on in a block per kind, flow `10.22.<r>.<i − 9>` and syslog `10.23.<r>.<i − 9>` (ruled after Task 2's review) |
 | Ports (`ADDRESS_PORTS`) | flow 9995 (`FLOW_PORT`), syslog 514 (`SYSLOG_PORT`), traps 162 (new `TRAPS_PORT`), all UDP |
 | An address as text | `<ip> UDP <port>`: "10.20.0.31 UDP 9995" |
 | Acme, every machine in | flow `-13`…`-20` at `10.20.0.31`…`10.20.0.38`; syslog `-21`, `-22` at `10.20.0.41`, `10.20.0.42` |
 | `-13` fails | `-23` holds `10.20.0.31` (flow slot 0); `-14`…`-20` keep `.32`…`.38` |
 | Raise flow, a machine joins | `-24`, flow slot 8, `10.20.0.39`; "9 machines · ~1,667 records a second each" |
 | A second setup | `10.20.1.31`…, `10.20.1.41`… |
-| `addressSpan` | "10.20.0.31 to 10.20.0.38 UDP 9995"; one address: "10.20.0.41 UDP 514"; runs of consecutive hosts joined by ", ": "10.20.0.31 to 10.20.0.40, 10.20.0.111 to 10.20.0.112 UDP 9995" |
+| `addressSpan` | "10.20.0.31 to 10.20.0.38 UDP 9995"; one address: "10.20.0.41 UDP 514"; runs of consecutive hosts joined by ", ": "10.20.0.31 to 10.20.0.40, 10.22.0.1 to 10.22.0.2 UDP 9995" |
 | Card line (each flow and syslog machine) | "holds 10.20.0.31 UDP 9995" |
 | Machines table role | "Flow · holds 10.20.0.31 UDP 9995", "Syslog · holds 10.20.0.41 UDP 514" |
 | Provision table, Machines | the count alone: "8", "2" ("9" raised); "(one holds the address)" goes |

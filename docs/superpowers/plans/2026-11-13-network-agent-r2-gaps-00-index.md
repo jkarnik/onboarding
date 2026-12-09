@@ -77,7 +77,7 @@ recreated).
   setup's number − 1, `seq` = the cluster's `seq`), with `h` = 23 for the trap address, 31 + i for
   flow slot i and 41 + i for syslog slot i (i from 0). Past a kind's tenth slot the setup's go on in a
   block per kind, `10.22.<r>.<i − 9>` for flow and `10.23.<r>.<i − 9>` for syslog; a cluster's at
-  h = 101 + i (flow) and 151 + i (syslog) in its own block. No two ever match for any plan the mock
+  flow slot i ≥ 10 at `10.<30 + r>.<100 + seq>.<i − 9>` and syslog at `10.<30 + r>.<200 + seq>.<i − 9>`. No two ever match for any plan the mock
   can size below 264 machines of a kind (ruled 2026-12-09 after 12 T2's review). Ports: flow UDP 9995, syslog UDP 514, traps UDP 162.
   Acme as a simple setup: flow `10.20.0.31`–`.38` on `-13`–`-20` (the raised ninth `10.20.0.39`),
   syslog `10.20.0.41`–`.42` on `-21`–`-22`, traps `10.20.0.23`. A cluster that keeps flow or syslog
