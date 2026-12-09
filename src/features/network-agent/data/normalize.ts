@@ -64,10 +64,10 @@ const SETUP_MODE_MEMBERS: Record<SetupMode, true> = { simple: true, advanced: tr
 
 export const SETUP_MODES: readonly SetupMode[] = Object.keys(SETUP_MODE_MEMBERS) as SetupMode[]
 
-// The machine, preflight and discovery status lists and the draft stage list are built the same way,
-// in the file of the slice that checks them. They are exported from here too, so a test takes all five
-// from one file.
-export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
+// The machine, preflight and discovery status lists, the draft stage list and the image registry
+// sources are built the same way, in the file of the slice that checks them. They are exported from
+// here too, so a test takes all six from one file.
+export { MACHINE_STATUSES, PREFLIGHT_STATUSES, REGISTRY_SOURCES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'
 
@@ -140,6 +140,16 @@ function dropRoleNamesOfUnsavedMachines(state: NetworkAgentState): NetworkAgentS
   return { ...state, fleet: { ...state.fleet, roles: kept } }
 }
 
+// The machine that can't get an image is one of the save's machines, so a name that no machine has
+// is not kept: it loads as nobody. The upgrade slice can't check that, because it doesn't see the
+// machines, so it is decided here once both are repaired, the same way as for the roles. The rest of
+// the upgrade is kept. A save whose failed pull is nobody, or a saved machine, comes back as it is.
+function dropFailedPullOfUnsavedMachine(state: NetworkAgentState): NetworkAgentState {
+  const { pullFailed } = state.upgrade
+  if (pullFailed === null || state.machines.some(({ name }) => name === pullFailed)) return state
+  return { ...state, upgrade: { ...state.upgrade, pullFailed: null } }
+}
+
 // A setup's id is kept when it reads as `setup-N`, and its name when it is text with something in it
 // besides spaces. Anything else comes out at the default. The name is kept as it was typed, spaces
 // and all, because what is valid has to come back unchanged. This looks at one setup alone: whether
@@ -195,9 +205,11 @@ export function normalizeNetworkAgent(
     history: normalizeHistory(saved.history, initial.history),
     fleet: normalizeFleet(saved.fleet, initial.fleet),
   }
-  return dropRoleNamesOfUnsavedMachines(
-    stopContainersBeforeStart(
-      stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
+  return dropFailedPullOfUnsavedMachine(
+    dropRoleNamesOfUnsavedMachines(
+      stopContainersBeforeStart(
+        stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
+      ),
     ),
   )
 }

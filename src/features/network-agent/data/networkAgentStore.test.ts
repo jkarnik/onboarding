@@ -44,6 +44,9 @@ import {
   SCHEDULED_DECISIONS,
 } from './normalize'
 
+// A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
+const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
@@ -97,7 +100,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       overrides: {},
     },
     golive: { started: false, collectors: {}, baseline: null },
-    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK },
     scheduled: {
       found: false,
       decisions: {},
@@ -534,6 +537,7 @@ test('keeps valid saved state as it is', () => {
       current: 'nyc-netagent-02',
       ticks: 2,
       done: ['nyc-netagent-01'],
+      ...IMAGES_OK,
     },
   }
   const recovering: NetworkAgentState = {
@@ -2358,7 +2362,9 @@ const NYC_01 = 'nyc-netagent-01'
 const NYC_02 = 'nyc-netagent-02'
 const NYC_03 = 'nyc-netagent-03'
 const NYC_04 = 'nyc-netagent-04'
-const NOT_OFFERED = { offered: false, queue: [], current: null, ticks: 0, done: [] }
+const NOT_OFFERED = {
+  offered: false, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK,
+}
 
 test('a save without upgrade loads as not offered', () => {
   const state = loadSaved('{"status":"setup"}')
@@ -2375,14 +2381,14 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads upgrade saved as %s a
 })
 
 test('a save with an upgrade under way keeps it whole', () => {
-  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01] }
+  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01], ...IMAGES_OK }
 
   expect(upgradeOf(upgrade)).toEqual(upgrade)
 })
 
 // Each field is repaired on its own, so a field that is damaged does not cost the good ones beside
 // it. Every test below damages one field of an upgrade that is under way.
-const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
+const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01], ...IMAGES_OK }
 
 // The offer is repaired first, and nothing is under way before it, so the machine being upgraded and
 // the ones waiting go with an offer that is damaged, as they do with one that says false. What is
@@ -2477,7 +2483,7 @@ test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
     { queue: [NYC_03], current: null, ticks: 0, done: [NYC_01] },
   ],
 ])('a name %s', (_what, saved, expected) => {
-  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected })
+  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected, ...IMAGES_OK })
 })
 
 // The version every machine runs, the version on offer, and how long one machine takes to upgrade:
@@ -2524,7 +2530,7 @@ test.each<[string, Record<string, unknown>]>([
 ])('with %s, nobody is waiting or upgrading, and done is kept', (_what, offer) => {
   const saved = { ...offer, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
 
-  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01] })
+  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not offered
@@ -2544,7 +2550,9 @@ test.each<[string, unknown]>([
   const first = upgradeOf(upgrade)
 
   // What loads first is a whole upgrade state, so the second load has something to be compared with.
-  expect(Object.keys(first).sort()).toEqual(['current', 'done', 'offered', 'queue', 'ticks'])
+  expect(Object.keys(first).sort()).toEqual([
+    'current', 'done', 'imagesFound', 'offered', 'pullFailed', 'queue', 'ticks',
+  ])
   expect(upgradeOf(first)).toEqual(first)
 })
 
@@ -2559,12 +2567,14 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
 
   expect(state.upgrade).toEqual({
     offered: true, queue: ['__proto__', 'constructor', 'toString'], current: 'valueOf', ticks: 0,
-    done: ['hasOwnProperty'],
+    done: ['hasOwnProperty'], ...IMAGES_OK,
   })
 })
 
 test('keeps the upgrade through a reload', () => {
-  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01] }
+  const upgrade = {
+    offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01], ...IMAGES_OK,
+  }
   updateState((s) => ({ ...s, golive: LIVE_GOLIVE, upgrade }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -2579,7 +2589,9 @@ test('keeps the upgrade through a reload', () => {
 })
 
 test('Reset empties it: nothing is offered and nobody is waiting, upgrading or done', () => {
-  const upgrade = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01] }
+  const upgrade = {
+    offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01], ...IMAGES_OK,
+  }
   updateState((s) => ({ ...s, upgrade }))
   expect(getState().upgrade.offered).toBe(true)
 
@@ -3504,7 +3516,7 @@ test.each<[string, unknown]>([
 
   expect(state.golive.started).toBe(false)
   expect(state.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01],
+    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK,
   })
 })
 
@@ -3525,7 +3537,7 @@ test('an upgrade cleared for want of a start loads the same when it is loaded ag
 // Nothing under way means nothing to clear: an offer and a list of machines done, saved before the
 // start, load as they are.
 test('a save that is not started but has nothing under way loads as it is', () => {
-  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01] }
+  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK }
 
   expect(loadSaved(JSON.stringify({ upgrade })).upgrade).toEqual(upgrade)
 })

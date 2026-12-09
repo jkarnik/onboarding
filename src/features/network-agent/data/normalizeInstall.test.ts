@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from './initialState'
-import { normalizeNetworkAgent } from './normalize'
+import { normalizeNetworkAgent, REGISTRY_SOURCES } from './normalize'
 import { PROXY_EXAMPLE, REGISTRY_EXAMPLE } from './sampleData'
 
 // The repair of the install step's own fields: the data region, which no setup has picked until the
@@ -74,4 +74,8 @@ test('a proxy or registry that is not text, or not a record, loads as the defaul
 test('the example proxy and registry addresses are Acme\'s', () => {
   expect(PROXY_EXAMPLE).toBe('http://proxy.acme.com:3128')
   expect(REGISTRY_EXAMPLE).toBe('artifactory.acme.com/netops-mirror')
+})
+
+test('the registry sources are New Relic\'s and the company\'s, in that order', () => {
+  expect(REGISTRY_SOURCES).toEqual(['new-relic', 'company'])
 })

@@ -329,13 +329,17 @@ export interface GoLiveState {
 // ignore it. When its turn comes, in `queue` or as `current`, the logic consumes it: it leaves the
 // list without being upgraded and is not counted as done. Nothing is under way before the offer:
 // until `offered` is true, `queue` is empty, `current` is null and `ticks` is 0. `ticks` is also 0
-// while `current` is null.
+// while `current` is null. `imagesFound` is how many of the upgrade's two images are in the company's
+// registry, 0 to 2, and always 2 with New Relic's. `pullFailed` is the machine that can't get an
+// image, by name, or null when none can.
 export interface UpgradeState {
   offered: boolean
   queue: string[]
   current: string | null
   ticks: number
   done: string[]
+  imagesFound: number
+  pullFailed: string | null
 }
 
 // What is saved about recovering from a machine that has failed, and nothing else about it: whether a
