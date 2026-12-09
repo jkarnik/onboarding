@@ -1,8 +1,5 @@
-import {
-  FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES,
-  SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
-} from '../data/sampleData'
-import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
+import { SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import type { MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
 import {
@@ -212,29 +209,4 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   if (flow && parseVolume(flowRate) === null) return NEED_FLOW_VOLUME
   if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME
   return null
-}
-
-export type ListenerId = 'flow' | 'syslog'
-
-// A listener running on the first machine, and the address devices send their data to.
-export interface Listener {
-  id: ListenerId
-  label: string
-  address: string
-}
-
-function listener(id: ListenerId, label: string, port: number): Listener {
-  return { id, label, address: `${LISTENER_IP} UDP ${port}` }
-}
-
-// The listeners the customer's yes answers have started, in the order they are shown: flow, then
-// syslog. Each one starts at once, before discovery finishes. It is given the answers, step 2's own
-// (`s.monitor`) for step 2's screens and the answers in force (listenersInForce, discovery.ts) for
-// anything else, so which is meant is said where it is called.
-export function listeners(answers: ListenerAnswers): Listener[] {
-  const { flow, syslog } = answers
-  const list: Listener[] = []
-  if (flow) list.push(listener('flow', 'Flow', FLOW_PORT))
-  if (syslog) list.push(listener('syslog', 'Syslog', SYSLOG_PORT))
-  return list
 }
