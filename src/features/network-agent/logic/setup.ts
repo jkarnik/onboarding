@@ -1,4 +1,4 @@
-import type { NetworkAgentState, SetupStepKey } from '../types'
+import type { NetworkAgentState, SetupMode, SetupStepKey } from '../types'
 
 // The six setup steps in the order a customer works through them. `target` is the time goal
 // shown next to each step.
@@ -64,4 +64,10 @@ export function completeStep(s: NetworkAgentState, step: SetupStepKey): NetworkA
 export function isStepReachable(s: NetworkAgentState, step: SetupStepKey): boolean {
   const i = stepIndex(step)
   return i >= 0 && i <= stepIndex(s.currentStep)
+}
+
+// Step 1's simple or advanced choice. It only sets the mode: nothing the customer has set up is changed or
+// lost by it. Going back to simple from advanced has rules of its own (phase 10), which come on top of this.
+export function setSetupMode(s: NetworkAgentState, mode: SetupMode): NetworkAgentState {
+  return s.mode === mode ? s : { ...s, mode }
 }

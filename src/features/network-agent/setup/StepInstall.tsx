@@ -13,6 +13,7 @@ import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
 import { InstallCommand } from './InstallCommand'
 import { PreflightList } from './PreflightList'
+import { SetupModeChoice } from './SetupModeChoice'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
 
@@ -93,6 +94,8 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
   return (
     <section style={{ maxWidth: 640 }}>
       <h2 style={{ margin: '0 0 16px' }}>Install the agent</h2>
+      {/* The simple or advanced choice is the first thing in the step, above the name. */}
+      <SetupModeChoice />
       <TextField
         label="Setup name"
         value={name}
