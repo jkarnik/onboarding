@@ -2,6 +2,7 @@ import { MACHINE_ROLES } from '../logic/roles'
 import { isSetupStepKey, stepIndex } from '../logic/setup'
 import { hasText, setupIdNumber } from '../logic/setupNames'
 import type { AgentStatus, NetworkAgentState, SetupStepKey } from '../types'
+import { normalizeDevices } from './normalizeDevices'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
 import { normalizeFleet } from './normalizeFleet'
@@ -35,8 +36,9 @@ import { normalizeUpgrade } from './normalizeUpgrade'
 // far a rolling upgrade has come, and
 // normalizeScheduled.ts for the devices scheduled discovery found and the last discovery that ran,
 // normalizeRecovery.ts for the machines that have failed and the one being replaced, and
-// normalizeHistory.ts for the log of the versions of the saved setup, and normalizeFleet.ts for
-// which machine holds which role. A later slice adds its own file the same way, and the checks the
+// normalizeHistory.ts for the log of the versions of the saved setup, normalizeFleet.ts for
+// which machine holds which role, and normalizeDevices.ts for what the Demo has made happen to
+// devices. A later slice adds its own file the same way, and the checks the
 // slices share are in normalizeHelpers.ts.
 // A slice whose shape changes updates its normalizer in the same commit, so a save from before the
 // change still loads, with defaults where it needs them.
@@ -184,6 +186,7 @@ export function normalizeNetworkAgent(
     recovery: normalizeRecovery(saved.recovery, initial.recovery),
     history: normalizeHistory(saved.history, initial.history),
     fleet: normalizeFleet(saved.fleet, initial.fleet),
+    devices: normalizeDevices(saved.devices, initial.devices),
   }
   return dropRoleNamesOfUnsavedMachines(
     stopContainersBeforeStart(

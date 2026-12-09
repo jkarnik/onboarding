@@ -152,6 +152,8 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     // The sample puts no cluster in the setup, and leaves the ones it has as they are.
     clusters: s.monitor.clusters,
     nextClusterSeq: s.monitor.nextClusterSeq,
+    // Off until phase 11's fill turns it on.
+    traps: false,
   }
   // The rule counter has to be past the sample's ids too, and it never moves back.
   const nextRuleSeq = Math.max(s.review.nextRuleSeq, seqPastIds(rules.map(({ id }) => id), 'rule'))

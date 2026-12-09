@@ -47,11 +47,15 @@ export function initialState(): NetworkAgentState {
       // No cluster yet, and the first one will be number 1.
       clusters: [],
       nextClusterSeq: 1,
+      // The devices have not been said to send traps.
+      traps: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device
     // and made no exception to a rule, and no flow interface is dropped yet.
-    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
+    review: {
+      rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
+    },
     // Every model with no profile waits for discovery to find it: the first three for the first
     // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
     // the type, means a model added to DraftModelId must be added here too.
@@ -95,6 +99,16 @@ export function initialState(): NetworkAgentState {
       joining: 0,
       flowRaised: false,
       containers: {},
+    },
+    // The Demo has not made anything happen to a device: none is offline, none has stopped answering
+    // SNMP or ping, no credential was changed, none refuses the failover, and no trap has come in.
+    devices: {
+      offline: [],
+      snmpStopped: [],
+      pingBlocked: [],
+      credentialChanged: {},
+      refuseFailover: [],
+      traps: { today: 0, unknownSenders: [] },
     },
   }
 }

@@ -69,6 +69,8 @@ export interface Cluster {
 // kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/targets.ts).
 // `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
 // number the next one gets: past every cluster's own and never moved back.
+// `traps` is the third yes/no question: whether the devices send SNMP traps to the setup, false until
+// the customer says so.
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -81,6 +83,7 @@ export interface MonitorState {
   syslogRate: string
   clusters: Cluster[]
   nextClusterSeq: number
+  traps: boolean
 }
 
 // The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the
@@ -199,13 +202,16 @@ export interface ExclusionRule {
 // later discovery may find it. `droppedInterfaces` are the flow interfaces the customer chose to drop
 // at the edge, in the Flow tab. Each is a device id and the place of the interface on the device, 1
 // to 6, as in `dev-1:2`. They are sorted as text and each is there once, and every other interface is
-// kept.
+// kept. `pingOnly` are the devices the customer moved to ping only, or chose to monitor with ping
+// only among those that answer ping but not SNMP: device ids, each once, in the order they were
+// chosen. A monitored device is ping only when it is listed here or its profile has SNMP off.
 export interface ReviewState {
   rules: ExclusionRule[]
   nextRuleSeq: number
   excluded: string[]
   included: string[]
   droppedInterfaces: string[]
+  pingOnly: string[]
 }
 
 // Where one device model with no profile is in the automatic pipeline that gives it one (step 5).
@@ -441,6 +447,23 @@ export interface FleetState {
   containers: Record<string, number>
 }
 
+// What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the
+// devices that stopped answering ping, `snmpStopped` those that stopped answering SNMP, `pingBlocked`
+// those that answer SNMP but no longer ping, and `refuseFailover` those the failover machine can't
+// reach. `credentialChanged` has the devices whose credential was changed on the device: 'switched'
+// when another of the allowed credentials still works, 'none' when none does. `traps.today` is how
+// many traps the setup has taken today, a whole number from 0 up, and `traps.unknownSenders` the
+// addresses that sent traps and are no device the setup monitors, as dotted IP addresses. A new setup
+// has empty lists, `{}`, and `{ today: 0, unknownSenders: [] }`.
+export interface DeviceEventsState {
+  offline: string[]
+  snmpStopped: string[]
+  pingBlocked: string[]
+  credentialChanged: Record<string, 'switched' | 'none'>
+  refuseFailover: string[]
+  traps: { today: number; unknownSenders: string[] }
+}
+
 // One Network Agent setup, and everything the customer has done in it. A customer can have several,
 // to split their devices by use case. `id` tells them apart (`setup-N`, see logic/setupNames.ts), and
 // `name` is what the customer calls the setup, kept as typed.
@@ -463,6 +486,7 @@ export interface NetworkAgentState {
   recovery: RecoveryState
   history: HistoryState
   fleet: FleetState
+  devices: DeviceEventsState
 }
 
 // Everything the customer has saved about Network Agent: their setups, and what the setups share.

@@ -64,3 +64,9 @@ test('test clusters are numbered as they are added', () => {
   expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2], 3])
   expect(changeCluster(s, 'b', { flow: true }).monitor.clusters[1].flow).toBe(true)
 })
+
+// Step 2's answer about traps: the rest of the slice is covered where the store loads a whole save
+// (networkAgentStore.test.ts).
+test('a saved traps answer is kept', () => {
+  expect(normalizeNetworkAgent({ monitor: { traps: true } }, initialState()).monitor.traps).toBe(true)
+})
