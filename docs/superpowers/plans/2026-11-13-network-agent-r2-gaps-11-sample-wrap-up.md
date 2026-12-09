@@ -31,6 +31,9 @@ The picks were checked against `buildInventory()` on 2026-12-09:
 (`NJ-SEC-DC02-PDU278` to `-PDU309`). Neither has a free address, a flow or syslog sender, a draft
 model's device, a scheduled discovery's device (those start at `10.10.19.93`) or one of the first
 58 PDUs (the ones moved to ping only, up to `10.10.8.148`).
+**From phase 16 (runs before 11):** keep the fill's secret mark (16 Task 4: Acme's SNMPv3 credential
+kept in AWS Secrets Manager as `snmp/acme-retail-v3` in an advanced setup), and take the cut-off
+machine's name and device count for the click path from the running app once clusters exist.
 
 ---
 

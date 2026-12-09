@@ -92,7 +92,8 @@ recreated).
 - **Secret managers** (revision 2 §6 step 2): advanced only. An SNMPv3 credential is "Kept in New
   Relic" (preselected) or "In your secret manager" (AWS Secrets Manager, Azure Key Vault or GCP
   Secret Manager); community strings are always kept in New Relic; one secret manager per setup;
-  its access settings join every install command as placeholders filled in on the machine.
+  its access settings join every install command as placeholders filled in on the machine, except
+  Azure's vault name and GCP's project ID, which come from step 2.
 - **A cluster's machines do only its work:** its SNMP polling, its traps, and the flow and syslog it
   keeps on its own machines; they take their roles in the order SNMP polling, flow, syslog, never
   failover. Several clusters may share a machine for SNMP polling only.
@@ -323,8 +324,8 @@ Acme's clusters answer to their own lists.
 - 15: "Also monitored by <setup name>" and "Also monitored by an agent outside your setups"; the
   Lab setup monitors 4 of Production's core switches (68 devices in all).
 - 16: the fill marks Acme's SNMPv3 credential `nr-poller` as kept in AWS Secrets Manager as
-  `snmp/acme-retail-v3` in an advanced setup; 16 adds "a credential kept in a secret manager" to
-  10's switch-back rule.
+  `snmp/acme-retail-v3` in an advanced setup; while a credential is kept in a secret manager, 16 adds
+  "the secret manager" to 10's switch-back list of what to remove first.
 
 ## Click path, the part from 2026-12-09 (11 T3 folds it into the click path it writes)
 
