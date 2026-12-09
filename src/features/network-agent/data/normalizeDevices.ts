@@ -1,7 +1,8 @@
 import { isDeviceId } from '../logic/devices'
 import { ipToNumber } from '../logic/targets'
 import type { DeviceEventsState } from '../types'
-import { deviceIdsOr, isRecord, tickCountOr } from './normalizeHelpers'
+import { deviceIdsOr } from './normalizeDeviceIds'
+import { isRecord, tickCountOr } from './normalizeHelpers'
 
 // The devices part of the saved state: what the Demo has made happen to devices. The rules every
 // normalizer follows are in normalize.ts. Every list is checked an entry at a time, so one that is
