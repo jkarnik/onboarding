@@ -37,6 +37,8 @@ machine's name and device count for the click path from the running app once clu
 **From the 06 amendment:** read the trap addresses through `trapAddress` and `clusterTrapAddress`, not a
 `TRAP_ADDRESS` constant; Data center's addresses are `10.30.1.23` (traps), `10.30.1.31`–`.33` (flow)
 and `10.30.1.41` (syslog).
+**From the 04 amendment:** step 4's line names where a cluster's exclusion is edited: "Also excluded: 96
+devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2."
 
 ---
 

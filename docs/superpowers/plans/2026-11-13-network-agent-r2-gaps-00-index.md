@@ -298,10 +298,14 @@ Acme's clusters answer to their own lists.
   `Cluster.syslogRate: string`: whether the cluster keeps its flow or syslog on machines of its own,
   and its expected volume as typed, as `MonitorState` has them; default `false`, `''`. A kind the
   setup doesn't collect is never kept by a cluster, whatever is saved.
-- Helpers in `logic/clusters.ts` (01 T8, amended): `keptVolume(c: Cluster, kind: DataKind): number`
-  (0 unless kept with a whole number above 0), `volumeLeft(s, kind): number` (the setup's volume
-  less the clusters' kept volumes, never below 0) and `keptVolumeProblem(s): string | null` (the
-  message when the clusters' volumes of a kind add up to more than the setup's).
+- Helpers (01 T8–T8c, amended): in `logic/clusters.ts`, `keptVolume(c: Cluster, kind: DataKind): number`
+  (0 unless kept with a whole number above 0), `keptVolumeProblem(s): string | null` (the message
+  when the clusters' volumes of a kind add up to more than the setup's) and `possessive(name)`; in
+  `logic/sizing.ts` (not clusters.ts, which would make an import cycle), `volumeLeft(s, kind): number`
+  (the setup's volume less the clusters' kept volumes, never below 0). `clustersInForce(s)` and
+  `credentialsInForce(s)` read clusters and credentials as last saved once the first discovery is
+  done; `SnapshotCluster` and `DiscoverySnapshot.clusters` keep each cluster in the snapshot (01 T8b);
+  `DeviceExclusion` gains a cluster kind (04 T3b).
 
 **Roles and addresses:**
 - A cluster's flow and syslog machines are in `FleetState.roles.flow` and `.syslog` like the

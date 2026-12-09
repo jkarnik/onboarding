@@ -16,6 +16,17 @@ green.
 `2026-11-13-network-agent-r2-gaps-00-index.md` (its Global Constraints, Review Focus and
 Cross-phase decisions are part of every task here; the names and types below are copied from it).
 
+**Amended 2026-12-09:** a cluster keeps its own Never scan list, IP exclusions, flow and syslog, and a
+number for its addresses (spec §4, §13 items 25–27; the index's Cross-phase decisions added on
+2026-12-09). Task 4 adds the cluster fields `seq`, `neverScanText`, `excludeText`, `flow`,
+`flowRate`, `syslog`, `syslogRate` and `MonitorState.nextClusterSeq`, with test fixtures for
+clusters; Task 8 adds `keptVolume` and `keptVolumeProblem`. New Task 8b puts each cluster into the
+discovery snapshot (moved here from 04 Task 1, so 04 and 05 can both build on it at once), and new
+Task 8c reads the clusters in force (`clustersInForce`, which `deviceCluster` and `savedMonitor`
+use) and adds `volumeLeft`. `volumeLeft` lives in `logic/sizing.ts`, not `logic/clusters.ts`, and
+`parseVolume` moves to `logic/targets.ts`: `clusters.ts` must import neither `monitor.ts` nor
+`discovery.ts`, which import it, and today's code has no import cycle. Task 9's test fixture follows.
+
 All paths below are under `src/features/network-agent/` unless they start with `src/` or `docs/`.
 Tests call `normalizeNetworkAgent(saved, initialState())` from `data/normalize.ts`.
 
@@ -136,27 +147,66 @@ test('a registry with an unknown source falls back to New Relic\'s and keeps its
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): proxy and image registry state"`
 
-### Task 4: Clusters, and machines' clusters
+### Task 4: Clusters, and machines' clusters (amended 2026-12-09)
 
 **Files:**
-- Modify: `types.ts` (`Cluster`, `MonitorState.clusters`, `Machine.clusters`), `data/initialState.ts`,
-  `data/normalizeMonitor.ts` (`normalizeClusters`), `data/normalizeInstall.ts` (machines),
-  `data/sampleData.ts` (`FIRST_MACHINE.clusters = []`), every other `Machine` literal
-  (`grep -rn "dockerVersion:" src/features/network-agent`, e.g. `logic/joining.ts`)
+- Modify: `types.ts` (`Cluster`, `MonitorState.clusters`, `MonitorState.nextClusterSeq`,
+  `Machine.clusters`), `data/initialState.ts`, `data/normalizeMonitor.ts` (`normalizeClusters`),
+  `data/normalizeInstall.ts` (machines), `data/sampleData.ts` (`FIRST_MACHINE.clusters = []`), every
+  other `Machine` literal (`grep -rn "dockerVersion:" src/features/network-agent`, e.g.
+  `logic/joining.ts`), every whole `MonitorState` literal the build flags (`fillSampleMonitor` in
+  `logic/monitor.ts` keeps the setup's `clusters` and `nextClusterSeq` as they are; phase 11 fills
+  them), `logic/testStates.ts` (the cluster fixtures)
 - Test: `data/normalizeMonitor.test.ts` (create), `data/normalizeInstall.test.ts`
 
 **Interfaces:**
-- Produces: `export interface Cluster { id: string; name: string; targetsText: string; credentials: 'setup' | 'own'; ownCredentials: SnmpCredential[]; nextCredentialSeq: number }`;
-  `MonitorState.clusters: Cluster[]`; `Machine.clusters: string[]`.
+- Produces: `export interface Cluster { id: string; name: string; seq: number; targetsText: string; neverScanText: string; excludeText: string; credentials: 'setup' | 'own'; ownCredentials: SnmpCredential[]; nextCredentialSeq: number; flow: boolean; flowRate: string; syslog: boolean; syslogRate: string }`;
+  `MonitorState.clusters: Cluster[]`; `MonitorState.nextClusterSeq: number` (default `1`);
+  `Machine.clusters: string[]`. `seq` is 1, 2, 3… in the order the setup's clusters were added,
+  never reused, and only builds a cluster's addresses (06). `neverScanText` and `excludeText` are
+  the cluster's own Never scan and Exclude IP ranges, one CIDR, dash range or IP per line, as typed.
+  `flow`, `flowRate`, `syslog`, `syslogRate`: whether the cluster keeps that kind on machines of its
+  own and its expected volume as typed, as `MonitorState` has them.
+- Produces, in `logic/testStates.ts` for every later phase's tests:
+  `testCluster(id: string, name: string, targetsText: string, more: Partial<Cluster> = {}): Cluster`
+  (every other field at its default: `seq: 0`, `''` texts, the setup's credentials, none of its own,
+  `nextCredentialSeq: 1`, no flow or syslog); `withCluster(s, c: Cluster): NetworkAgentState` (adds `c`
+  at the end of step 2's clusters, giving it `s.monitor.nextClusterSeq` when its `seq` is 0, and moves
+  the counter past it); `changeCluster(s, id: string, change: Partial<Cluster>): NetworkAgentState`
+  (step 2's cluster with that id, with `change` laid over it). Phases 03 and 04 run side by side, so
+  04's and 05's tests build clusters with these and not with 03's reducers.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-const WEST = { id: 'west-stores', name: 'West stores', targetsText: '10.20.0.0/16', credentials: 'own',
-  ownCredentials: [{ id: 'west-stores-cred-1', version: 'v2c', community: 'w-ro' }], nextCredentialSeq: 2 }
-test('a new setup has no clusters', () => expect(initialState().monitor.clusters).toEqual([]))
+const WEST = { id: 'west-stores', name: 'West stores', seq: 1, targetsText: '10.20.0.0/16',
+  neverScanText: '10.20.99.0/24', excludeText: '10.20.250.0/24', credentials: 'own',
+  ownCredentials: [{ id: 'west-stores-cred-1', version: 'v2c', community: 'w-ro' }], nextCredentialSeq: 2,
+  flow: true, flowRate: '4,000', syslog: false, syslogRate: '' }
+test('a new setup has no clusters, and its first one will be number 1', () => {
+  expect([initialState().monitor.clusters, initialState().monitor.nextClusterSeq]).toEqual([[], 1])
+})
 test('a saved cluster is kept', () => {
-  expect(normalizeNetworkAgent({ monitor: { clusters: [WEST] } }, initialState()).monitor.clusters).toEqual([WEST])
+  const { monitor } = normalizeNetworkAgent({ monitor: { clusters: [WEST], nextClusterSeq: 2 } }, initialState())
+  expect([monitor.clusters, monitor.nextClusterSeq]).toEqual([[WEST], 2])
+})
+test('a cluster saved before its own lists, flow and syslog loads with none of them', () => {
+  const older = { id: WEST.id, name: WEST.name, targetsText: WEST.targetsText, credentials: WEST.credentials,
+    ownCredentials: WEST.ownCredentials, nextCredentialSeq: WEST.nextCredentialSeq }
+  const [c] = normalizeNetworkAgent({ monitor: { clusters: [older] } }, initialState()).monitor.clusters
+  expect(c).toMatchObject({ seq: 1, neverScanText: '', excludeText: '', flow: false, flowRate: '', syslog: false, syslogRate: '' })
+})
+test('a cluster without a valid number gets the counter\'s next, and the counter passes them all', () => {
+  const clusters = [{ ...WEST, seq: 2 }, { ...WEST, id: 'b', name: 'B', seq: undefined },
+    { ...WEST, id: 'c', name: 'C', seq: 2 }, { ...WEST, id: 'd', name: 'D', seq: 1.5 }]
+  const { monitor } = normalizeNetworkAgent({ monitor: { clusters, nextClusterSeq: 1 } }, initialState())
+  expect(monitor.clusters.map((c) => c.seq)).toEqual([2, 3, 4, 5])
+  expect(monitor.nextClusterSeq).toBe(6)
+  expect(normalizeNetworkAgent({ monitor: { clusters: [WEST], nextClusterSeq: 7 } }, initialState()).monitor.nextClusterSeq).toBe(7)
+})
+test('a cluster keeps its flow answer as saved, even in a setup without flow', () => {
+  const [c] = normalizeNetworkAgent({ monitor: { flow: false, clusters: [WEST] } }, initialState()).monitor.clusters
+  expect([c.flow, c.flowRate]).toEqual([true, '4,000'])
 })
 test('a cluster without an id or name, or repeating an earlier one\'s, is dropped', () => {
   const clusters = [WEST, { ...WEST, name: 'Other' }, { ...WEST, id: 'other', name: ' west STORES ' }, { ...WEST, id: '' }]
@@ -175,13 +225,29 @@ test('a saved machine without clusters loads with none, and only strings are kep
   const machines = [{ ...FIRST_MACHINE, clusters: undefined }, { ...FIRST_MACHINE, name: 'b', clusters: ['dc', 3] }]
   expect(normalizeNetworkAgent({ machines }, initialState()).machines.map((m) => m.clusters)).toEqual([[], ['dc']])
 })
+// logic/testStates.ts's fixtures, in data/normalizeMonitor.test.ts
+test('test clusters are numbered as they are added', () => {
+  const s = withCluster(withCluster(initialState(), testCluster('a', 'A', '10.1.0.0/24')), testCluster('b', 'B', '10.2.0.0/24'))
+  expect([s.monitor.clusters.map((c) => c.seq), s.monitor.nextClusterSeq]).toEqual([[1, 2], 3])
+  expect(changeCluster(s, 'b', { flow: true }).monitor.clusters[1].flow).toBe(true)
+})
 ```
 
-- [ ] **Step 2: Run them** — FAIL.
+- [ ] **Step 2: Run them:** `npx vitest run --minWorkers=1 --maxWorkers=2 src/features/network-agent/data/normalizeMonitor.test.ts src/features/network-agent/data/normalizeInstall.test.ts 2>&1 | tail -n 40` — FAIL.
 - [ ] **Step 3: Implement.** Reuse `normalizeCredential` for own credentials; names compare trimmed
-  and case-insensitively.
-- [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
-- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): clusters and machines' clusters in the state"`
+  and case-insensitively. The texts and rates are kept as typed (`stringOr`, `''`), and `flow` and
+  `syslog` with `booleanOr` (`false`). A cluster keeps its flow or syslog answer even when the setup
+  doesn't collect that kind: the readers leave it out (Tasks 8 and 8c, the index's "never kept by a
+  cluster, whatever is saved"), so turning the setup's answer back on brings the cluster's back, as
+  revision 2 keeps a volume typed under a No. Clusters are dropped first, then numbered: a `seq` is
+  valid when it's a whole number from 1 up that no earlier kept cluster has; each cluster without a
+  valid one, in list order, gets the counter's next number, the counter starting at the larger of
+  the saved `nextClusterSeq` (when it's a whole number from 1 up) and one past every valid `seq`.
+  `nextClusterSeq` ends past every cluster's number and never below the saved one. Comment both
+  rules in the file's style: why a number is never reused (a removed cluster's machines may still
+  hold its addresses). Then the fixtures in `logic/testStates.ts`, commented like the file's others.
+- [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40` and `npm run build 2>&1 | tail -n 40`** — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): clusters with their own lists, flow and syslog, and machines' clusters, in the state"`
 
 ### Task 5: Traps, ping only and the devices' Demo events
 
@@ -308,15 +374,31 @@ test('a failed pull is kept only for a saved machine', () => {
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): registry upgrade fields in the state"`
 
-### Task 8: Cluster helpers
+### Task 8: Cluster helpers (amended 2026-12-09)
 
 **Files:**
 - Create: `logic/clusters.ts`
-- Test: `logic/clusters.test.ts` (create)
+- Modify: `logic/targets.ts` (`parseVolume` and its pattern move here from `logic/monitor.ts`),
+  `logic/monitor.ts` (`export { parseVolume } from './targets'`, so no other import changes)
+- Test: `logic/clusters.test.ts` (create); `logic/monitor.test.ts` passes unchanged
 
 **Interfaces:**
-- Consumes: `parseTargets` and `TargetEntry` (`start`, `end`, `text`) from `logic/targets.ts`.
-- Produces: `clusterIdFor(name: string, taken: readonly string[]): string`;
+- Consumes: `parseTargets`, `TargetEntry` (`start`, `end`, `text`), `formatCount` and now
+  `parseVolume` from `logic/targets.ts`; `testCluster` (Task 4); `import type { DataKind } from './sizing'`.
+  `clusters.ts` imports nothing else at run time: `monitor.ts` (03 Task 5), `discovery.ts` (04 Task 1)
+  and `exclusions.ts` (04) import it, and the feature has no import cycle today.
+- Produces: `keptVolume(c: Cluster, kind: DataKind): number`: the cluster's volume of that kind when
+  it keeps it (`c.flow` or `c.syslog`) and its rate reads as a volume (`parseVolume`), else 0.
+  `keptVolumeProblem(s: NetworkAgentState): string | null`: step 2's check, on step 2's own answers
+  (`s.monitor` and `s.monitor.clusters`): for flow, then syslog, when the setup collects that kind with
+  a volume that reads, and its clusters' `keptVolume`s add up to more than it,
+  `` `Clusters keep ${formatCount(kept)} flow records a second, more than the ${formatCount(total)} expected in all.` ``
+  (`syslog messages` for syslog); else null. Equal is fine. A kind the setup doesn't collect, or
+  whose own volume doesn't read yet (step 2 says so first), isn't checked.
+  `possessive(name: string): string`: "Data center's", "West stores'" (an apostrophe alone after a
+  final s, as the spec writes "West stores' machine"); 03, 04 and 07 name a cluster's ranges,
+  exclusions and machines with it.
+- Produces (as before): `clusterIdFor(name: string, taken: readonly string[]): string`;
   `export interface ClusterOverlap { clusterId: string; otherName: string; otherEntry: string }`;
   `clusterOverlaps(clusters: readonly Cluster[]): ClusterOverlap[]`;
   `overlapMessage(o: ClusterOverlap): string`;
@@ -326,8 +408,7 @@ test('a failed pull is kept only for a saved machine', () => {
 - [ ] **Step 1: Write the failing tests**
 
 ```ts
-const c = (id: string, name: string, targetsText: string): Cluster =>
-  ({ id, name, targetsText, credentials: 'setup', ownCredentials: [], nextCredentialSeq: 1 })
+const c = testCluster
 test.each([
   ['West stores', [], 'west-stores'], ['West stores', ['west-stores'], 'west-stores-2'],
   ['West stores', ['west-stores', 'west-stores-2'], 'west-stores-3'],
@@ -356,21 +437,185 @@ test('the cluster of an address', () => {
   expect(clusterOfAddress(ipToNumber('10.64.60.200')!, [north, south])).toBe(south)
   expect(clusterOfAddress(ipToNumber('10.64.61.1')!, [north, south])).toBeNull()
 })
+const dc = c('dc', 'Data center', '10.10.0.0/20', { flow: true, flowRate: '8,000', syslog: true, syslogRate: '800' })
+const stores = c('stores', 'Stores', '10.64.0.0/19', { flow: true, flowRate: '4,000' })
+const setup = (clusters: Cluster[], monitor: Partial<MonitorState> = {}): NetworkAgentState => {
+  const s = initialState()
+  return { ...s, monitor: { ...s.monitor, flow: true, flowRate: '12,000', syslog: true, syslogRate: '3,000', clusters, ...monitor } }
+}
+test('a cluster keeps a volume only with Yes and a whole number above 0', () => {
+  expect([keptVolume(dc, 'flow'), keptVolume(dc, 'syslog'), keptVolume(stores, 'syslog')]).toEqual([8000, 800, 0])
+  expect(keptVolume({ ...dc, flowRate: '4.5' }, 'flow')).toBe(0)
+  expect(keptVolume({ ...dc, flow: false }, 'flow')).toBe(0)
+})
+test('clusters may keep all of the setup\'s volume, and no more, flow first', () => {
+  expect(keptVolumeProblem(setup([dc, stores]))).toBeNull()
+  expect(keptVolumeProblem(setup([dc, { ...stores, flowRate: '4,001' }, { ...dc, id: 'b', syslogRate: '2,500' }])))
+    .toBe('Clusters keep 20,001 flow records a second, more than the 12,000 expected in all.')
+  expect(keptVolumeProblem(setup([{ ...dc, syslogRate: '3,200' }])))
+    .toBe('Clusters keep 3,200 syslog messages a second, more than the 3,000 expected in all.')
+})
+test('a kind the setup doesn\'t collect, or has no volume for yet, isn\'t checked', () => {
+  const big = { ...dc, flowRate: '20,000' }
+  expect(keptVolumeProblem(setup([big], { flow: false }))).toBeNull()
+  expect(keptVolumeProblem(setup([big], { flowRate: '' }))).toBeNull()
+})
+test('a cluster\'s name owns its ranges', () => {
+  expect([possessive('Data center'), possessive('West stores')]).toEqual(["Data center's", "West stores'"])
+})
 ```
 
-- [ ] **Step 2: Run them** — FAIL (no module). **Step 3: Implement** the six functions; a cluster
-  overlaps an earlier one when any of its entries' `[start, end]` meets any of the earlier one's.
-- [ ] **Step 4: Run them** — PASS. **Step 5: Commit** — `git commit -m "feat(network-agent): cluster ids, overlaps and lookups"`
+- [ ] **Step 2: Run them:** `npx vitest run --minWorkers=1 --maxWorkers=2 src/features/network-agent/logic/clusters.test.ts src/features/network-agent/logic/monitor.test.ts 2>&1 | tail -n 40` — FAIL (no module).
+- [ ] **Step 3: Implement** the nine functions; a cluster overlaps an earlier one when any of its
+  entries' `[start, end]` meets any of the earlier one's. Move `parseVolume` (with `VOLUME_TEXT` and
+  their comments) to `logic/targets.ts` as it is, re-exported from `monitor.ts`.
+- [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS. **Step 5: Commit** — `git commit -m "feat(network-agent): cluster ids, overlaps, lookups and kept volumes"`
 
-### Task 9: Each device's credential
+### Task 8b: The snapshot's clusters (added 2026-12-09)
+
+**Files:**
+- Modify: `types.ts` (`SnapshotCluster`, `DiscoverySnapshot.clusters`), `data/normalizeDiscovery.ts`
+  (`normalizeSnapshot`), `logic/discovery.ts` (`snapshotOfStep2` only)
+- Test: `data/normalizeDiscovery.test.ts` (create), `logic/discovery.test.ts`
+
+**Interfaces:**
+- Consumes: Task 4's cluster fields; `credentialProblem` (`logic/credentials.ts`).
+- Produces: `export interface SnapshotCluster { id: string; targetsText: string; neverScanText: string; excludeText: string; credentialIds: string[] | null; flow: boolean; flowRate: string; syslog: boolean; syslogRate: string }`
+  (`credentialIds` is `null` for the setup's credentials, else the ids of the cluster's complete own
+  credentials in the order they're tried; no secret is kept, as for the setup's list);
+  `DiscoverySnapshot.clusters?: SnapshotCluster[]`, which `snapshotOfStep2` always sets (`[]` with
+  none) and a save made before it lacks. `golive.baseline` gets it too, being a snapshot. Nothing
+  compares it yet: 04 Task 1 adds it to the scope and to the live editing of step 2, and Task 8c
+  reads it.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+// logic/discovery.test.ts
+test('the snapshot keeps each cluster\'s answers, and only the ids of its complete own credentials', () => {
+  const own = [{ id: 'data-center-cred-1', version: 'v2c' as const, community: '' },
+    { id: 'data-center-cred-2', version: 'v2c' as const, community: 'dc-ro' }]
+  const dc = testCluster('data-center', 'Data center', '10.10.0.0/20', { neverScanText: '10.10.9.0/24',
+    excludeText: '10.10.12.0/24', credentials: 'own', ownCredentials: own, nextCredentialSeq: 3, flow: true, flowRate: '4,000' })
+  const s = withCluster(withCluster(fillSampleMonitor(startSetup(initialState())), dc), testCluster('lab', 'Lab', '10.10.30.0/24'))
+  expect(snapshotOfStep2(s).clusters).toEqual([
+    { id: 'data-center', targetsText: '10.10.0.0/20', neverScanText: '10.10.9.0/24', excludeText: '10.10.12.0/24',
+      credentialIds: ['data-center-cred-2'], flow: true, flowRate: '4,000', syslog: false, syslogRate: '' },
+    { id: 'lab', targetsText: '10.10.30.0/24', neverScanText: '', excludeText: '', credentialIds: null,
+      flow: false, flowRate: '', syslog: false, syslogRate: '' },
+  ])
+  expect(snapshotOfStep2(fillSampleMonitor(startSetup(initialState()))).clusters).toEqual([])
+})
+// data/normalizeDiscovery.test.ts
+const CLUSTER = { id: 'dc', targetsText: '10.10.0.0/20', neverScanText: '', excludeText: '', credentialIds: null,
+  flow: true, flowRate: '4,000', syslog: false, syslogRate: '' }
+const SNAPSHOT = { targetsText: '10.10.0.0/16', neverScanText: '', credentialIds: ['cred-1'], flow: true, syslog: false }
+test('a snapshot\'s clusters are kept, and what can\'t be read is dropped', () => {
+  const clusters = [CLUSTER, { id: 3 }, { ...CLUSTER }, { ...CLUSTER, id: 'b', credentialIds: ['x', 4], flowRate: 7 }]
+  expect(normalizeSnapshot({ ...SNAPSHOT, clusters })?.clusters)
+    .toEqual([CLUSTER, { ...CLUSTER, id: 'b', credentialIds: ['x'], flowRate: '' }])
+})
+test('a snapshot saved before clusters has none to compare', () => {
+  expect(normalizeSnapshot(SNAPSHOT)?.clusters).toBeUndefined()
+})
+```
+
+- [ ] **Step 2: Run them:** `npx vitest run --minWorkers=1 --maxWorkers=2 src/features/network-agent/data/normalizeDiscovery.test.ts src/features/network-agent/logic/discovery.test.ts 2>&1 | tail -n 40` — FAIL.
+- [ ] **Step 3: Implement.** `normalizeSnapshot` keeps `clusters` when it's a list, as it keeps the
+  snapshot's other later fields: an entry needs a string `id` no earlier entry has; its texts and
+  rates are strings or `''`, its answers booleans or `false`, and `credentialIds` is `null`, or the
+  strings of a list (anything else reads as `null`). Not a list: left out. Comment the new field in
+  `types.ts` in the style of the snapshot's comment (what each part keeps, and that a snapshot without
+  it compares as unchanged).
+- [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): each cluster in the discovery snapshot"`
+
+### Task 8c: The clusters in force, and the setup's share of flow and syslog (added 2026-12-09)
+
+**Controller's ruling (2026-12-09):** this task also adds `credentialsInForce(s)` beside
+`clustersInForce` (the setup's credentials as last saved once the first discovery is done, else step
+2's), and `allowedCredentials` reads it, so a credential edit after discovery moves nothing before Save.
+If `snapshotDevices(snapshot)` (04 T1) can't tell which credential a device accepts from ids alone,
+it takes the state too.
+
+**Files:**
+- Modify: `logic/clusters.ts` (`clustersInForce`; `deviceCluster` reads it), `logic/discovery.ts`
+  (`savedMonitor` lays `clusters` over), `logic/sizing.ts` (`volumeLeft`)
+- Test: `logic/clusters.test.ts`, `logic/sizing.test.ts`
+
+**Interfaces:**
+- Consumes: Task 8b's `DiscoverySnapshot.clusters`; `keptVolume` (Task 8); `oncePerState`
+  (`logic/memo.ts`); `expectedVolumes`, `listenersInForce` (`logic/discovery.ts`, in `sizing.ts` only).
+- Produces: `clustersInForce(s: NetworkAgentState): readonly Cluster[]`, memoized per state: step 2's
+  clusters (`s.monitor.clusters` itself) until the first discovery is done, and also with a snapshot
+  saved before clusters; after it, the snapshot's clusters in its order, each step 2's cluster with
+  the same id (its name, `seq`, `nextCredentialSeq` and credential values) with the snapshot's
+  `targetsText`, `neverScanText`, `excludeText`, `flow`, `flowRate`, `syslog` and `syslogRate` laid
+  over, `credentials: 'setup'` when its `credentialIds` is null, else `'own'` with `ownCredentials`
+  those of step 2's list the snapshot names, in its order. A cluster added since isn't in force; one
+  removed since isn't brought back, as `savedMonitor` treats credentials. It reads `s.discovery` with
+  `savedMonitor`'s rule (status `done` with a snapshot), so `clusters.ts` needn't import
+  `discovery.ts`. `savedMonitor(s).clusters` holds `clustersInForce(s)` (a copy of the list, since
+  `MonitorState.clusters` isn't read-only), so Discard changes in step 2 puts the clusters back too.
+  `deviceCluster(device, s)` looks the device up in `clustersInForce(s)`, each cluster's ranges read
+  once per state, since it's asked for every device: step 4, step 6 and the Overview see the
+  clusters as saved, and step 2's own screens read `s.monitor.clusters`.
+- Produces: `volumeLeft(s: NetworkAgentState, kind: DataKind): number` in `logic/sizing.ts`: 0 when
+  the setup doesn't collect that kind in force (`listenersInForce`); else its volume in force
+  (`expectedVolumes(s)[kind]`, 0 when it doesn't read) less the `keptVolume`s of `clustersInForce(s)`,
+  never below 0. 05 sizes the setup's flow and syslog machines by it; 06 sizes each cluster's.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+const firstIn = (cidr: string) => buildInventory().find((d) => inTargets(parseTargets(cidr).entries, ipToNumber(d.ip)!))!
+const filled = () => fillSampleMonitor(startSetup(initialState()))
+const discoveredWith = (...clusters: Cluster[]) =>
+  skipDiscovery(startDiscovery(clusters.reduce((s, c) => withCluster(s, c), filled())))
+const dc = testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21',
+  { flow: true, flowRate: '4,000', syslog: true, syslogRate: '800' })
+// logic/clusters.test.ts
+test('until the first discovery is done, step 2\'s clusters are in force', () => {
+  const s = withCluster(filled(), dc)
+  expect(clustersInForce(s)).toBe(s.monitor.clusters)
+})
+test('after it, the clusters as last saved: an edit and an added cluster wait for step 2\'s save', () => {
+  const s = discoveredWith(dc)
+  const edited = withCluster(changeCluster(s, 'data-center', { name: 'DC', flowRate: '6,000' }), testCluster('lab', 'Lab', '10.10.30.0/24'))
+  expect(clustersInForce(edited).map((c) => [c.id, c.name, c.flowRate])).toEqual([['data-center', 'DC', '4,000']])
+  expect(savedMonitor(edited)?.clusters).toEqual(clustersInForce(edited))
+})
+test('a device\'s cluster is the one in force', () => {
+  const device = firstIn('10.10.0.0/20')
+  expect(deviceCluster(device, withCluster(discoveredWith(), dc))).toBeNull()
+  expect(deviceCluster(device, discoveredWith(dc))?.id).toBe('data-center')
+})
+// logic/sizing.test.ts
+test('the setup keeps what its clusters don\'t, never below 0, and none of a kind it doesn\'t collect', () => {
+  expect([volumeLeft(discoveredWith(dc), 'flow'), volumeLeft(discoveredWith(dc), 'syslog')]).toEqual([8000, 2200])
+  expect(volumeLeft(withCluster(filled(), { ...dc, flowRate: '20,000' }), 'flow')).toBe(0)
+  const noFlow = skipDiscovery(startDiscovery(withCluster(setFlow(filled(), false), dc)))
+  expect(volumeLeft(noFlow, 'flow')).toBe(0)
+})
+```
+
+- [ ] **Step 2: Run them:** `npx vitest run --minWorkers=1 --maxWorkers=2 src/features/network-agent/logic/clusters.test.ts src/features/network-agent/logic/sizing.test.ts 2>&1 | tail -n 40` — FAIL.
+- [ ] **Step 3: Implement**, with comments in each file's style: in `discovery.ts`, that the clusters
+  in force follow the same rule as the rest of `savedMonitor`; in `clusters.ts`, why it reads the
+  state and not `savedMonitor` (no import cycle).
+- [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40` and `npm run build 2>&1 | tail -n 40`** — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the clusters in force, and the flow and syslog clusters leave the setup"`
+
+### Task 9: Each device's credential (amended 2026-12-09)
 
 **Files:**
 - Create: `logic/deviceCredentials.ts`
 - Test: `logic/deviceCredentials.test.ts` (create)
 
 **Interfaces:**
-- Consumes: `deviceCluster` (Task 8); `credentialProblem` (`logic/credentials.ts`); `Device`
-  (`logic/inventory.ts`); `s.devices.credentialChanged` (Task 5).
+- Consumes: `deviceCluster` (Task 8, reading the clusters in force since Task 8c, so a cluster's own
+  list is the one last saved); `credentialProblem` (`logic/credentials.ts`); `Device`
+  (`logic/inventory.ts`); `s.devices.credentialChanged` (Task 5); `testCluster` (Task 4).
 - Produces: `allowedCredentials(device: Device, s: NetworkAgentState): { list: SnmpCredential[]; cluster: Cluster | null }`
   (complete credentials only, in order: the cluster's own when `credentials === 'own'`, else the
   setup's); `acceptsCredential(device: Device, c: SnmpCredential): boolean` (the index's sample
@@ -398,7 +643,7 @@ test('a head office router answers to the SNMPv3 user, a phone to the community'
 })
 test('a cluster with its own list is tried with only that, and its label names it', () => {
   const own: SnmpCredential = { id: 'stores-cred-1', version: 'v2c', community: 'stores-ro-4Lp9' }
-  const stores: Cluster = { id: 'stores', name: 'Stores', targetsText: '10.64.0.0/19', credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 }
+  const stores = testCluster('stores', 'Stores', '10.64.0.0/19', { credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 })
   const store = buildInventory().find((d) => d.ip.startsWith('10.64.1.'))!
   const s = setupWith([stores])
   expect(allowedCredentials(store, s)).toEqual({ list: [own], cluster: stores })
@@ -468,3 +713,15 @@ test('the offline count runs from 1 to 10, worded for one or more', () => {
   when `isMissedPings` reads it, else the initial value.
 - [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40` and `npm run build 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the offline count in the state"`
+
+## Requests (added 2026-12-09)
+
+- **04 Task 1:** the snapshot's clusters come from Task 8b, so it no longer changes `types.ts` or
+  `data/normalizeDiscovery.ts`; its tests build clusters with `testCluster`, `withCluster` and
+  `changeCluster` (Task 4), since 03's reducers are built beside it (04's amendment does both).
+- **06, 07, 09:** `volumeLeft` is in `logic/sizing.ts` and `clustersInForce` in `logic/clusters.ts`;
+  outside step 2, clusters are read through `clustersInForce` or `deviceCluster`, never
+  `s.monitor.clusters`.
+- **The index:** its 2026-12-09 decisions put `volumeLeft` in `logic/clusters.ts`; it is in
+  `logic/sizing.ts` (Task 8c). They gain `SnapshotCluster` and `DiscoverySnapshot.clusters`
+  (Task 8b) and `clustersInForce` (Task 8c), and the Phases table's 04 row adds no state field.
