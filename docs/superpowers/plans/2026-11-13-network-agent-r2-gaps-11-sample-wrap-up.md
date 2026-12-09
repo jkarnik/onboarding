@@ -34,6 +34,9 @@ model's device, a scheduled discovery's device (those start at `10.10.19.93`) or
 **From phase 16 (runs before 11):** keep the fill's secret mark (16 Task 4: Acme's SNMPv3 credential
 kept in AWS Secrets Manager as `snmp/acme-retail-v3` in an advanced setup), and take the cut-off
 machine's name and device count for the click path from the running app once clusters exist.
+**From the 06 amendment:** read the trap addresses through `trapAddress` and `clusterTrapAddress`, not a
+`TRAP_ADDRESS` constant; Data center's addresses are `10.30.1.23` (traps), `10.30.1.31`–`.33` (flow)
+and `10.30.1.41` (syslog).
 
 ---
 

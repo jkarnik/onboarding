@@ -66,7 +66,8 @@ recreated).
 - Every machine is 1 vCPU / 1 GB. One machine takes ~875 SNMP devices, ~8,750 ping-only devices,
   ~1,700 flow records a second or ~1,700 syslog messages a second, at 85% fill. Capacity alerts at 90%.
 - Roles are given in the order SNMP polling, ping only, flow, syslog, failover. A machine set up for
-  a cluster only polls its clusters: never ping only, flow, syslog or failover.
+  a cluster does only its clusters' work (see "A cluster's machines do only its work" below), never
+  ping only or failover.
 - **Addresses** (changed 2026-12-09, from revision 2's change of 2026-11-30): no address is shared.
   Each flow and syslog machine receives on its own address and nothing is forwarded between
   machines; the customer points each device at one of its role's machines. An address belongs to
@@ -314,6 +315,12 @@ Acme's clusters answer to their own lists.
   cluster's addresses on top of these, never a second rule.
 - The setup's trap address is held by its first SNMP polling machine in no cluster, else by the
   first SNMP polling machine of a cluster; a cluster's by its first SNMP polling machine (06).
+- While the failover machine stands in for a cluster's machine, its place stays that cluster's until
+  the cluster has a machine again; a cluster's machine its plan doesn't need holds no role (07, 06).
+- Machines' own IPs (for the addresses devices must allow, 06 T7) are `10.21.<r>.<n>`, apart from
+  the receiving addresses.
+- `FleetState.otherNetwork` (07 T3c) marks a cluster whose network the failover machine can't reach;
+  `removedClusters` records what a removed cluster kept (09 T2). Each phase's plan gives the shape.
 
 **Names the other phases use** (each phase's plan pins the rest of its own):
 - 13: the Demo control "Add Acme Retail's exclusion rules" (step 4); step 2's line "Rules by MAC
