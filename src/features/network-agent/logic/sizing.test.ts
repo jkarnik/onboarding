@@ -9,9 +9,11 @@ import { setOverride } from './polling'
 import {
   FLOW_PER_MACHINE, MACHINE_SIZE, MACHINE_SIZE_TEXT, NO_VOLUME, PER_CORE, RAISED_FLOW, ROLE_LABELS,
   SYSLOG_PER_MACHINE, provisionHeader, provisionRows, roleLoads, roleNeeds, sizingText,
-  snmpPerMachine, totalNeeded, volumeText,
+  snmpPerMachine, totalNeeded, volumeLeft, volumeText,
 } from './sizing'
-import { discovered, idsOf, liveOver, pollEvery, raised, sampleReady, savedAs } from './testStates'
+import {
+  discovered, idsOf, liveOver, pollEvery, raised, sampleReady, savedAs, testCluster, withCluster,
+} from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
 // need, from New Relic's figures per CPU core filled to about 85%, and the words the screen uses
@@ -321,4 +323,34 @@ test('once live, sizing reads the answers saved and not an edit of step 2 that i
   const off = applyLiveMonitor(setFlow(live, false))
   expect(roleNeeds(off).flow).toBe(0)
   expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
+})
+
+// What the setup keeps of flow and syslog is what its clusters don't. Data center keeps 4,000 of the
+// sample's 12,000 flow records and 800 of its 3,000 syslog messages a second, on machines of its own.
+const dataCenter = testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21',
+  { flow: true, flowRate: '4,000', syslog: true, syslogRate: '800' })
+const discoveredWith = (s: NetworkAgentState): NetworkAgentState => skipDiscovery(startDiscovery(s))
+
+test('the setup keeps what its clusters don\'t, never below 0, and none of a kind it doesn\'t collect', () => {
+  const live = discoveredWith(withCluster(sampleReady(), dataCenter))
+  expect([volumeLeft(live, 'flow'), volumeLeft(live, 'syslog')]).toEqual([8000, 2200])
+  expect(volumeLeft(withCluster(sampleReady(), { ...dataCenter, flowRate: '20,000' }), 'flow')).toBe(0)
+  const noFlow = discoveredWith(withCluster(setFlow(sampleReady(), false), dataCenter))
+  expect(volumeLeft(noFlow, 'flow')).toBe(0)
+  expect(volumeLeft(noFlow, 'syslog')).toBe(2200)
+})
+
+test('with no cluster the setup keeps all it expects, and nothing when its volume can\'t be read', () => {
+  expect([volumeLeft(sampleReady(), 'flow'), volumeLeft(sampleReady(), 'syslog')]).toEqual([12000, 3000])
+  expect(volumeLeft(setFlowRate(withCluster(sampleReady(), dataCenter), 'plenty'), 'flow')).toBe(0)
+})
+
+test('once the first discovery is done, the volume left follows the clusters and volumes as saved', () => {
+  const live = discoveredWith(withCluster(sampleReady(), dataCenter))
+  const edited = setSyslogRate(setFlowRate(withCluster(live, testCluster('lab', 'Lab', '10.10.30.0/24', {
+    flow: true, flowRate: '5,000',
+  })), '20,000'), '9,000')
+  expect([volumeLeft(edited, 'flow'), volumeLeft(edited, 'syslog')]).toEqual([8000, 2200])
+  // Saved, the 20,000 expected less the 4,000 and the 5,000 the two clusters keep.
+  expect(volumeLeft(applyLiveMonitor(edited), 'flow')).toBe(11000)
 })

@@ -1,14 +1,16 @@
 import type { Cluster, NetworkAgentState } from '../types'
+import type { SnmpCredential } from './credentials'
 import type { Device } from './inventory'
+import { oncePerState } from './memo'
 import type { DataKind } from './sizing'
 import {
   formatCount, inTargets, ipToNumber, parseTargets, parseVolume, type TargetEntry,
 } from './targets'
 
 // Step 2's clusters: groups of addresses that are told apart by name. Every function here is pure. The
-// only code this file runs from another is targets.ts: monitor.ts, discovery.ts and exclusions.ts
-// import this file, so it must not import any of them back (the types it takes from inventory.ts and
-// sizing.ts are erased at build time, so they don't count).
+// only code this file runs from another is targets.ts and memo.ts: monitor.ts, discovery.ts and
+// exclusions.ts import this file, so it must not import any of them back (the types it takes from
+// credentials.ts, inventory.ts and sizing.ts are erased at build time, so they don't count).
 
 // The id a new cluster gets from its name: lowercase letters and digits, every run of anything else a
 // single hyphen, none at either end ("West stores" gives "west-stores"). A name with nothing to keep
@@ -61,10 +63,59 @@ export function clusterOfAddress(address: number, clusters: readonly Cluster[]):
   return clusters.find((c) => inTargets(entriesOf(c), address)) ?? null
 }
 
-// The cluster a device sits in, by its address, or null when it is in none.
+// Whether the first discovery is done with a snapshot to go by, which is when step 2's answers in
+// force are the ones last saved (savedMonitor, discovery.ts, has the same rule; it is read from the
+// state here, because discovery.ts imports this file and this file can't import it back).
+const savedSnapshot = (s: NetworkAgentState) =>
+  s.discovery.status === 'done' ? s.discovery.snapshot : null
+
+// The setup's credentials in force: step 2's own until the first discovery is done, and then the ones
+// the snapshot lists, in its order. A credential added since isn't in force, and one removed since
+// isn't brought back, as savedMonitor treats them; one edited in place stays as edited, because the
+// snapshot keeps an id and a fingerprint and not the secret. What decides which credential a device
+// answers to reads this and not step 2's list, so a credential edit moves nothing before step 2 is
+// saved.
+export const credentialsInForce = oncePerState((s): readonly SnmpCredential[] => {
+  const saved = savedSnapshot(s)
+  if (saved === null) return s.monitor.credentials
+  return saved.credentialIds.flatMap((id) => s.monitor.credentials.filter((c) => c.id === id))
+})
+
+// The clusters in force: step 2's own until the first discovery is done, and also with a snapshot
+// saved before it kept clusters. After that, the snapshot's clusters in its order, each with the
+// answers it saved (its ranges, Never scan and exclusion lines, flow and syslog) laid over the
+// cluster of step 2 with the same id, which gives its name, number, credential counter and
+// credential values (the snapshot keeps only ids). A cluster added since isn't in force, and one
+// removed since isn't brought back. The same list comes back for the same state: the devices ask for
+// it one by one.
+export const clustersInForce = oncePerState((s): readonly Cluster[] => {
+  const saved = savedSnapshot(s)
+  if (saved === null || saved.clusters === undefined) return s.monitor.clusters
+  return saved.clusters.flatMap((kept) => {
+    const own = s.monitor.clusters.find((c) => c.id === kept.id)
+    if (own === undefined) return []
+    const { targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate, credentialIds } = kept
+    return [{
+      ...own,
+      targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate,
+      credentials: credentialIds === null ? 'setup' : 'own',
+      ownCredentials: (credentialIds ?? []).flatMap((id) => own.ownCredentials.filter((c) => c.id === id)),
+    }]
+  })
+})
+
+// Each cluster in force with its ranges read, once for a state: deviceCluster is asked about every
+// device, and a cluster's lines are parsed only once for all of them.
+const rangesInForce = oncePerState((s) =>
+  clustersInForce(s).map((cluster) => ({ cluster, entries: entriesOf(cluster) })))
+
+// The cluster a device sits in, by its address, in the clusters in force (step 4, step 6 and the
+// overview see them as saved; step 2's own screens read step 2's clusters), or null when it is in
+// none. As in clusterOfAddress, the first cluster that holds the address has it.
 export function deviceCluster(device: Device, s: NetworkAgentState): Cluster | null {
   const address = ipToNumber(device.ip)
-  return address === null ? null : clusterOfAddress(address, s.monitor.clusters)
+  if (address === null) return null
+  return rangesInForce(s).find(({ entries }) => inTargets(entries, address))?.cluster ?? null
 }
 
 // What a cluster's volume of each kind is counted in, as the sentence of keptVolumeProblem says it.

@@ -1,14 +1,21 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { Cluster, MonitorState, NetworkAgentState } from '../types'
+import type { Cluster, DiscoverySnapshot, MonitorState, NetworkAgentState } from '../types'
 import {
-  clusterIdFor, clusterOfAddress, clusterOverlaps, deviceCluster, keptVolume, keptVolumeProblem,
-  overlapMessage, possessive,
+  clusterIdFor, clusterOfAddress, clusterOverlaps, clustersInForce, credentialsInForce, deviceCluster,
+  keptVolume, keptVolumeProblem, overlapMessage, possessive,
 } from './clusters'
+import { newCredential } from './credentials'
+import { savedMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { buildInventory } from './inventory'
+import { fillSampleMonitor } from './monitor'
+import { startSetup } from './setup'
 import { VOLUME_NOUN } from './sizing'
-import { ipToNumber } from './targets'
-import { testCluster, withCluster } from './testStates'
+import * as targets from './targets'
+import { inTargets, ipToNumber, parseTargets } from './targets'
+import { changeCluster, testCluster, withCluster } from './testStates'
+
+afterEach(() => vi.restoreAllMocks())
 
 const c = testCluster
 test.each([
@@ -83,4 +90,102 @@ test('a kind the setup doesn\'t collect, or has no volume for yet, isn\'t checke
 })
 test('a cluster\'s name owns its ranges', () => {
   expect([possessive('Data center'), possessive('West stores')]).toEqual(["Data center's", "West stores'"])
+})
+
+// The clusters in force: step 2's own until the first discovery is done, then the ones last saved.
+const firstIn = (cidr: string) => buildInventory().find((d) => inTargets(parseTargets(cidr).entries, ipToNumber(d.ip)!))!
+const filled = () => fillSampleMonitor(startSetup(initialState()))
+const discoveredWith = (...clusters: Cluster[]) =>
+  skipDiscovery(startDiscovery(clusters.reduce((s, cluster) => withCluster(s, cluster), filled())))
+const dataCenter = c('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21',
+  { flow: true, flowRate: '4,000', syslog: true, syslogRate: '800' })
+// A snapshot as one saved before clusters had it: none.
+const beforeClusters = (s: NetworkAgentState): NetworkAgentState => {
+  const { clusters: _kept, ...snapshot } = s.discovery.snapshot as DiscoverySnapshot
+  return { ...s, discovery: { ...s.discovery, snapshot } }
+}
+test('until the first discovery is done, step 2\'s clusters are in force', () => {
+  const s = withCluster(filled(), dataCenter)
+  expect(clustersInForce(s)).toBe(s.monitor.clusters)
+})
+test('a snapshot saved before clusters leaves step 2\'s in force', () => {
+  const s = beforeClusters(discoveredWith(dataCenter))
+  expect(clustersInForce(s)).toBe(s.monitor.clusters)
+})
+test('after it, the clusters as last saved: an edit and an added cluster wait for step 2\'s save', () => {
+  const s = discoveredWith(dataCenter)
+  const edited = withCluster(
+    changeCluster(s, 'data-center', { name: 'DC', flowRate: '6,000' }), c('lab', 'Lab', '10.10.30.0/24'),
+  )
+  expect(clustersInForce(edited).map((x) => [x.id, x.name, x.flowRate])).toEqual([['data-center', 'DC', '4,000']])
+  expect(savedMonitor(edited)?.clusters).toEqual(clustersInForce(edited))
+})
+test('a saved cluster keeps its answers from the snapshot and its name, number and counter from step 2', () => {
+  const s = discoveredWith(dataCenter)
+  const edited = changeCluster(s, 'data-center', {
+    name: 'DC', targetsText: '10.99.0.0/24', neverScanText: '10.99.0.9', excludeText: '10.99.0.8',
+    flow: false, flowRate: '1', syslog: false, syslogRate: '2', nextCredentialSeq: 7,
+  })
+  const [kept] = clustersInForce(edited)
+  expect(kept).toEqual({
+    ...dataCenter, name: 'DC', seq: 1, nextCredentialSeq: 7,
+    targetsText: '10.10.0.0/20\n10.10.16.0/21', flow: true, flowRate: '4,000', syslog: true, syslogRate: '800',
+  })
+})
+test('the snapshot\'s order is kept, a cluster removed since isn\'t brought back, and the list is a new one for savedMonitor', () => {
+  const s = discoveredWith(dataCenter, c('lab', 'Lab', '10.10.30.0/24'), c('hq', 'HQ', '10.50.0.0/24'))
+  const changed = { ...s, monitor: { ...s.monitor, clusters: [s.monitor.clusters[2], s.monitor.clusters[0]] } }
+  expect(clustersInForce(changed).map((x) => x.id)).toEqual(['data-center', 'hq'])
+  const monitor = savedMonitor(changed)!
+  expect(monitor.clusters).toEqual(clustersInForce(changed))
+  expect(monitor.clusters).not.toBe(clustersInForce(changed))
+})
+test('a cluster on the setup\'s credentials, and one on its own: only the own ones the snapshot names, in its order', () => {
+  const [a, b, d] = ['a', 'b', 'd'].map((community, i) => ({ id: `west-cred-${i + 1}`, version: 'v2c' as const, community }))
+  const west = c('west', 'West', '10.60.0.0/24', { credentials: 'own', ownCredentials: [b, a], nextCredentialSeq: 3 })
+  const s = discoveredWith(west, c('east', 'East', '10.61.0.0/24'))
+  const added = changeCluster(s, 'west', { ownCredentials: [a, d, b] })
+  const [kept, east] = clustersInForce(added)
+  expect(kept.credentials).toBe('own')
+  expect(kept.ownCredentials).toEqual([b, a])
+  expect([east.credentials, east.ownCredentials]).toEqual(['setup', []])
+  const removed = changeCluster(s, 'west', { ownCredentials: [a] })
+  expect(clustersInForce(removed)[0].ownCredentials).toEqual([a])
+})
+test('the clusters in force are worked out once for a state', () => {
+  const s = discoveredWith(dataCenter)
+  expect(clustersInForce(s)).toBe(clustersInForce(s))
+  expect(clustersInForce({ ...s })).not.toBe(clustersInForce(s))
+})
+test('a device\'s cluster is the one in force', () => {
+  const device = firstIn('10.10.0.0/20')
+  expect(deviceCluster(device, withCluster(discoveredWith(), dataCenter))).toBeNull()
+  expect(deviceCluster(device, discoveredWith(dataCenter))?.id).toBe('data-center')
+  expect(deviceCluster(device, withCluster(filled(), dataCenter))?.id).toBe('data-center')
+})
+test('a device\'s cluster takes the ranges of the cluster as last saved', () => {
+  const device = firstIn('10.10.0.0/20')
+  const moved = changeCluster(discoveredWith(dataCenter), 'data-center', { targetsText: '192.0.2.0/24' })
+  expect(deviceCluster(device, moved)?.id).toBe('data-center')
+})
+test('each cluster\'s ranges are read once for a state, however many devices are asked about', () => {
+  const s = discoveredWith(dataCenter, c('lab', 'Lab', '10.10.30.0/24'))
+  const read = vi.spyOn(targets, 'parseTargets')
+  buildInventory().slice(0, 50).forEach((device) => deviceCluster(device, s))
+  expect(read).toHaveBeenCalledTimes(2)
+})
+test('the setup\'s credentials in force are step 2\'s own until the first discovery is done', () => {
+  const s = filled()
+  expect(credentialsInForce(s)).toBe(s.monitor.credentials)
+})
+test('after it, the credentials last saved: one added waits, one removed isn\'t brought back, in the saved order', () => {
+  const s = discoveredWith()
+  const [first, second] = s.monitor.credentials
+  const added = newCredential('cred-new', 'v2c')
+  const edited = { ...s, monitor: { ...s.monitor, credentials: [added, second] } }
+  expect(credentialsInForce(edited)).toEqual([second])
+  expect(savedMonitor(edited)?.credentials).toEqual([second])
+  const reordered = { ...s, monitor: { ...s.monitor, credentials: [second, added, first] } }
+  expect(credentialsInForce(reordered)).toEqual([first, second])
+  expect(credentialsInForce(s)).toEqual(s.monitor.credentials)
 })
