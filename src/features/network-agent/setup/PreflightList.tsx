@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, isAgentConnected, recheckClock,
+  CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, isAgentConnected, passDetailOf, recheckClock,
 } from '../logic/install'
 import type { PreflightStatus } from '../types'
 
@@ -80,13 +80,14 @@ export function PreflightList() {
     <div>
       <h3 style={HEADING}>Preflight checks</h3>
       <ul style={LIST}>
-        {PREFLIGHT_CHECKS.map(({ id, label, passDetail }, i) => {
+        {PREFLIGHT_CHECKS.map((check, i) => {
+          const { id, label } = check
           const status = state.install.preflight[id]
           return (
             <li key={id} style={{ ...ROW, borderTop: i === 0 ? 'none' : '1px solid var(--border)' }}>
               <div style={ROW_LINE}>
                 <span>{label}</span>
-                <Result status={status} passDetail={passDetail} />
+                <Result status={status} passDetail={passDetailOf(state, check)} />
               </div>
               {status === 'warn' && <FixNote recheckDisabled={recheckDisabled} />}
             </li>

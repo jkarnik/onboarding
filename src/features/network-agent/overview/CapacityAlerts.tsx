@@ -4,8 +4,10 @@ import { buttonLinkStyle } from '../../../components/ui/Button'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { installCommand } from '../data/sampleData'
+import type { InstallCommandOptions } from '../data/sampleData'
 import { capacityAlerts } from '../logic/fleetAlerts'
 import type { CapacityAlert } from '../logic/fleetAlerts'
+import { commandOptions } from '../logic/install'
 import { joinToken } from '../logic/recovery'
 import { AlertRow } from './AlertRow'
 
@@ -37,11 +39,14 @@ const POLL_LINK: CSSProperties = buttonLinkStyle('ghost')
 // One machine that is nearly full: its two lines, and the two ways out beside them. The install
 // command is the one step 1 shows, the real token included, which stays off the screen. Its token is
 // the one that works now (joinToken): the first install's until a replacement has been asked for, and
-// the replacement's from then on, because the old one no longer works.
-function CapacityAlertRow({ alert, token }: { alert: CapacityAlert; token: string }) {
+// the replacement's from then on, because the old one no longer works. The command carries the setup's
+// proxy, as step 1's does.
+function CapacityAlertRow({ alert, token, command }: {
+  alert: CapacityAlert; token: string; command: InstallCommandOptions
+}) {
   const options = (
     <>
-      <CopyButton text={installCommand(token)} label={COPY_LABEL} />
+      <CopyButton text={installCommand(token, command)} label={COPY_LABEL} />
       <Link to={PROFILES_PATH} style={POLL_LINK}>{POLL_LABEL}</Link>
     </>
   )
@@ -59,10 +64,11 @@ function CapacityAlertRow({ alert, token }: { alert: CapacityAlert; token: strin
 export function CapacityAlerts() {
   const state = useNetworkAgent()
   const token = joinToken(state)
+  const command = commandOptions(state)
   return (
     <>
       {capacityAlerts(state).map((alert) => (
-        <CapacityAlertRow key={alert.machine} alert={alert} token={token} />
+        <CapacityAlertRow key={alert.machine} alert={alert} token={token} command={command} />
       ))}
     </>
   )

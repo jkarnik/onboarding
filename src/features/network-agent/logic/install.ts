@@ -1,8 +1,10 @@
 import { FIRST_MACHINE } from '../data/sampleData'
+import type { InstallCommandOptions } from '../data/sampleData'
 import type {
   DataRegion, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
 } from '../types'
 import { joinReplacement } from './recovery'
+import { AGENT_VERSION, UPGRADE_VERSION } from './upgrade'
 
 // How many ticks the demo waits for the agent before its first machine shows up, counted from the press
 // of Copy: the agent is not being installed until the command has been copied.
@@ -23,6 +25,16 @@ export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; pass
   { id: 'resources', label: 'Enough CPU and memory', passDetail: machineSize(FIRST_MACHINE) },
   { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
 ]
+
+// The outbound check's line once passed, when the setup sends its data through a proxy: the checks
+// reach New Relic through it.
+export const OUTBOUND_VIA_PROXY = 'Reached New Relic over HTTPS through the proxy'
+
+// The line a check shows once it has passed. It is the check's own, except that the outbound check says it
+// went through the proxy when the setup has one.
+export function passDetailOf(s: NetworkAgentState, check: { id: PreflightCheckId; passDetail: string }): string {
+  return check.id === 'outbound' && s.install.proxy.trim() !== '' ? OUTBOUND_VIA_PROXY : check.passDetail
+}
 
 // The one warning in the demo, shown beside the clock check, with the fix underneath.
 export const CLOCK_WARNING = 'The clock is on America/New_York.'
@@ -57,6 +69,31 @@ export function regionLocked(s: NetworkAgentState): boolean {
 export function setInstallRegion(s: NetworkAgentState, region: DataRegion): NetworkAgentState {
   if (regionLocked(s) || region === s.install.region) return s
   return { ...s, install: { ...s.install, region } }
+}
+
+// The proxy the setup's machines send their data through, kept as typed: it is trimmed where it is used
+// (installCommand), so a space typed after the address is not lost from the field. Unlike the region it
+// is not locked once a machine has connected. Typing what is there already has nothing to save.
+export function setInstallProxy(s: NetworkAgentState, text: string): NetworkAgentState {
+  if (text === s.install.proxy) return s
+  return { ...s, install: { ...s.install, proxy: text } }
+}
+
+// Whether the upgrade has finished: there are machines, and every one of them runs the new version.
+// A machine that joined after the new version was offered joins on it, so it counts as done.
+function upgradeFinished(s: NetworkAgentState): boolean {
+  const done = new Set(s.upgrade.done)
+  return s.machines.length > 0 && s.machines.every(({ name }) => done.has(name))
+}
+
+// What the install command takes from the setup: its proxy and registry, and the version its machines
+// run now, which is the new one once the upgrade has finished and the one the machines came with until
+// then. A machine set up for clusters takes their ids, which only the caller that knows the machine has,
+// so they come in as `clusters` and are left out when none are given.
+export function commandOptions(s: NetworkAgentState, clusters?: readonly string[]): InstallCommandOptions {
+  const { proxy, registry } = s.install
+  const version = upgradeFinished(s) ? UPGRADE_VERSION : AGENT_VERSION
+  return clusters === undefined ? { proxy, registry, version } : { proxy, registry, version, clusters }
 }
 
 // A setup in step 1 that has no machine and no region yet. No machine joins until a region is picked,

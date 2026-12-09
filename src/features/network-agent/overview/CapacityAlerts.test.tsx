@@ -8,6 +8,7 @@ import { capacityAlerts } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
+import { setInstallProxy } from '../logic/install'
 import { running } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { CapacityAlerts } from './CapacityAlerts'
@@ -81,6 +82,18 @@ test('Copy install command puts step 1\'s command on the clipboard, and the toke
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+test("Copy install command carries the setup's proxy, as step 1's command does", async () => {
+  const user = userEvent.setup()
+  const proxy = 'http://proxy.acme.com:3128'
+  updateState(() => setInstallProxy(running(), proxy))
+  renderAlerts()
+
+  await user.click(screen.getByRole('button', { name: 'Copy install command' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN, { proxy }))
+  expect(await navigator.clipboard.readText()).toContain(`-e HTTPS_PROXY=${proxy}`)
 })
 
 // The second machine stopped responding and its replacement was asked for (the third is nearly full

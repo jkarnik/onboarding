@@ -8,6 +8,7 @@ import {
   CONNECT_AFTER_TICKS,
   PREFLIGHT_CHECKS,
   advanceInstall,
+  commandOptions,
   connectAgentNow,
   isAgentConnected,
   machineSummary,
@@ -16,13 +17,15 @@ import {
   recheckClock,
   regionLocked,
   setInstallAccount,
+  setInstallProxy,
   setInstallRegion,
   waitingForRegion,
 } from './install'
 import { advanceReplacement, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { advance } from './simulation'
-import { running } from './testStates'
+import { running, settle } from './testStates'
+import { AGENT_VERSION, UPGRADE_VERSION, offerUpgrade, upgradeAll } from './upgrade'
 
 // A setup with no region picked yet, which is how a new one is. No machine joins until one is, so most
 // of the tests below start from `started`, the same setup with the region picked.
@@ -305,4 +308,38 @@ test('lists the six preflight checks in order, with the copy for each', () => {
   expect(CLOCK_FIX).toBe(
     "Flow records carry this machine's time, so a clock on another timezone shifts flow data. Change the machine's timezone to UTC, then re-check.",
   )
+})
+
+test('the proxy is kept as typed, and typing what is there already has nothing to save', () => {
+  expect(noRegion.install.proxy).toBe('')
+  const typed = setInstallProxy(noRegion, ' http://proxy.acme.com:3128 ')
+  expect(typed).toEqual({ ...noRegion, install: { ...noRegion.install, proxy: ' http://proxy.acme.com:3128 ' } })
+  expect(noRegion.install.proxy).toBe('') // the input is not changed
+  expect(setInstallProxy(typed, ' http://proxy.acme.com:3128 ')).toBe(typed)
+  // The proxy is not tied to the region, and it can change once a machine has connected.
+  const joined = connectAgentNow(typed)
+  expect(setInstallProxy(joined, '').install.proxy).toBe('')
+})
+
+test("the command's options are the setup's proxy, its registry and the version its machines run", () => {
+  expect(commandOptions(started)).toEqual({
+    proxy: '', registry: { source: 'new-relic', address: '' }, version: AGENT_VERSION,
+  })
+  const proxied = setInstallProxy(started, 'http://proxy.acme.com:3128')
+  const registry = { source: 'company' as const, address: 'artifactory.acme.com/netops-mirror' }
+  const set = { ...proxied, install: { ...proxied.install, registry } }
+  expect(commandOptions(set)).toEqual({ proxy: 'http://proxy.acme.com:3128', registry, version: AGENT_VERSION })
+  // Clusters come from the machine the command is for, so only a caller that has them passes them.
+  expect(commandOptions(set, ['stores-north']).clusters).toEqual(['stores-north'])
+  expect('clusters' in commandOptions(set)).toBe(false)
+})
+
+test('the command names the new version only once the upgrade has finished', () => {
+  const live = running(2)
+  expect(commandOptions(live).version).toBe(AGENT_VERSION)
+  const offered = offerUpgrade(live)
+  expect(commandOptions(offered).version).toBe(AGENT_VERSION)
+  const underWay = upgradeAll(offered)
+  expect(commandOptions(underWay).version).toBe(AGENT_VERSION)
+  expect(commandOptions(settle(underWay)).version).toBe(UPGRADE_VERSION)
 })

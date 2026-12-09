@@ -1,5 +1,5 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { DataRegion, ExclusionRule, Machine } from '../types'
+import type { DataRegion, ExclusionRule, ImageRegistry, Machine } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
@@ -33,10 +33,28 @@ export const MASKED_JOIN_TOKEN = maskedToken(JOIN_TOKEN)
 
 export const TOKEN_EXPIRY = '24 hours'
 
-export function installCommand(token: string): string {
+// What the command takes besides the token. `proxy` is the address the setup sends its data through,
+// as typed: blank adds nothing. `clusters` are the ids of the clusters a machine is set up for, the
+// machine's NR_CLUSTERS, none for a machine of the setup. `registry` and `version` are what the image
+// of a company registry is built from, and are not used yet: every command names New Relic's `latest`.
+export interface InstallCommandOptions {
+  proxy?: string
+  registry?: ImageRegistry
+  version?: string
+  clusters?: readonly string[]
+}
+
+// The command that installs the agent on a machine. Its lines are the docker run line and the socket,
+// then the proxy and the clusters when there are any, and last the join token with the image. Every line
+// but the last ends in a backslash.
+export function installCommand(token: string, options: InstallCommandOptions = {}): string {
+  const proxy = options.proxy?.trim() ?? ''
+  const clusters = options.clusters ?? []
   return [
     'docker run -d --name nr-network-agent --restart unless-stopped \\',
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
+    ...(proxy === '' ? [] : [`  -e HTTPS_PROXY=${proxy} \\`]),
+    ...(clusters.length === 0 ? [] : [`  -e NR_CLUSTERS=${clusters.join(',')} \\`]),
     `  -e NR_JOIN_TOKEN=${token} newrelic/network-agent:latest`,
   ].join('\n')
 }

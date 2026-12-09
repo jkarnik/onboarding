@@ -4,6 +4,7 @@ import type { Note } from '../../../components/notes/types'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { installCommand, maskedToken } from '../data/sampleData'
+import { commandOptions } from '../logic/install'
 import { joinToken } from '../logic/recovery'
 
 const COMMAND: CSSProperties = {
@@ -39,10 +40,11 @@ export function InstallCommand({ token, label, onCopy, note }: {
     return <div style={{ ...COMMAND, color: 'var(--muted)', fontFamily: 'inherit' }}>{REGION_NEEDED}</div>
   }
   const shown = token ?? joinToken(state)
-  const copy = <CopyButton text={installCommand(shown)} label={label} onCopy={onCopy} />
+  const options = commandOptions(state)
+  const copy = <CopyButton text={installCommand(shown, options)} label={label} onCopy={onCopy} />
   return (
     <>
-      <pre style={COMMAND}>{installCommand(maskedToken(shown))}</pre>
+      <pre style={COMMAND}>{installCommand(maskedToken(shown), options)}</pre>
       {note ? <Noted note={note} inline>{copy}</Noted> : copy}
     </>
   )

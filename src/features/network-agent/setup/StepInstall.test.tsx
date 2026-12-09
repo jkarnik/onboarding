@@ -7,9 +7,12 @@ import { initialAccount } from '../data/initialState'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
 } from '../data/networkAgentStore'
-import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import {
-  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, connectAgentNow, markCopied, setInstallRegion,
+  ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, PROXY_EXAMPLE, installCommand,
+} from '../data/sampleData'
+import {
+  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, connectAgentNow, markCopied, setInstallProxy,
+  setInstallRegion,
 } from '../logic/install'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
@@ -543,7 +546,7 @@ describe('the data region', () => {
     stepWithNoRegion()
     expect(screen.getByLabelText('Data region')).toHaveValue('')
     expect(screen.getByText(REGION_NEEDED)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /copy/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
   })
 
   test('the four regions are offered in order', () => {
@@ -556,7 +559,7 @@ describe('the data region', () => {
     stepWithNoRegion()
     await userEvent.selectOptions(screen.getByLabelText('Data region'), 'EU')
     expect(getState().install.region).toBe('EU')
-    expect(screen.getByRole('button', { name: /copy/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
     expect(screen.queryByText(REGION_NEEDED)).not.toBeInTheDocument()
   })
 
@@ -619,5 +622,62 @@ describe('the data region', () => {
     expect(screen.getByText(WAITING)).toBeInTheDocument()
     tick(CONNECT_AFTER_TICKS)
     expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+  })
+})
+
+// The proxy (phase 02 task 3): one optional address, after the region, that goes into the command as
+// HTTPS_PROXY and that the outbound check reaches New Relic through.
+describe('the proxy', () => {
+  const PROXY = 'http://proxy.acme.com:3128'
+  const proxyField = () => screen.getByLabelText('Send data through a proxy (optional)')
+
+  test('a typed proxy goes into the command', async () => {
+    updateState((s) => setInstallRegion(s, 'US'))
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    await userEvent.type(proxyField(), PROXY)
+    expect(screen.getByText(/-e HTTPS_PROXY=http:\/\/proxy\.acme\.com:3128/)).toBeInTheDocument()
+    expect(getState().install.proxy).toBe(PROXY)
+  })
+
+  test('the field is after the region, shows an example, and is empty to begin with', () => {
+    const { container } = renderStep()
+    expect(proxyField()).toHaveValue('')
+    expect(proxyField()).toHaveAttribute('placeholder', PROXY_EXAMPLE)
+    expect(isBefore(screen.getByLabelText('Data region'), proxyField())).toBe(true)
+    expect(container.querySelector('pre')?.textContent).not.toContain('HTTPS_PROXY')
+  })
+
+  test('Copy puts the proxy in the real command, and the box masks only the token', async () => {
+    const user = userEvent.setup()
+    updateState((s) => setInstallProxy(s, PROXY))
+    const { container } = renderStep()
+    expect(container.querySelector('pre')?.textContent)
+      .toBe(installCommand(MASKED_JOIN_TOKEN, { proxy: PROXY }))
+    await user.click(copyButton())
+    expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN, { proxy: PROXY }))
+  })
+
+  test('the proxy is kept, and can still change once a machine has connected', async () => {
+    updateState(startSetup) // the Demo's button only connects a demo that is in setup
+    updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    expect(getState().machines).toHaveLength(1)
+    expect(proxyField()).toBeEnabled()
+    await userEvent.type(proxyField(), PROXY)
+    expect(reload().install.proxy).toBe(PROXY)
+  })
+
+  test('the outbound check says it went through the proxy once there is one', () => {
+    updateState(startSetup)
+    updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))
+    const { unmount } = render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    tick(ALL_CHECKS_TICKS)
+    expect(screen.getByText('Reached New Relic over HTTPS')).toBeInTheDocument()
+    unmount()
+
+    updateState((s) => setInstallProxy(s, PROXY))
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    expect(screen.getByText('Reached New Relic over HTTPS through the proxy')).toBeInTheDocument()
+    expect(screen.queryByText('Reached New Relic over HTTPS')).not.toBeInTheDocument()
   })
 })

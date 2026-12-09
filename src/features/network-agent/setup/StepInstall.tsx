@@ -4,10 +4,10 @@ import { Noted } from '../../../components/notes/Noted'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
-import { ACCOUNTS, DATA_REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
+import { ACCOUNTS, DATA_REGIONS, PROXY_EXAMPLE, TOKEN_EXPIRY } from '../data/sampleData'
 import {
   REGION_FIRST, isAgentConnected, machineSummary, markCopied, preflightDone, regionLocked,
-  setInstallAccount, setInstallRegion,
+  setInstallAccount, setInstallProxy, setInstallRegion,
 } from '../logic/install'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
@@ -69,7 +69,9 @@ function MachineCard({ machine }: { machine: Machine }) {
 // Step 1: the setup's name, what the machine needs, where the data goes, and the one command that
 // installs the agent. The command is tied to the data region, so until one is picked there is no command
 // and no Copy, the footer says to choose one, and no machine joins. The region can be changed until a
-// machine has connected, then it is locked, with the reason under it. The agent is waited for from the
+// machine has connected, then it is locked, with the reason under it. The proxy, if the machines need one
+// to reach New Relic, is typed after the region and goes into the command as it is typed; it stays open
+// to change, since only the command and the outbound check use it. The agent is waited for from the
 // press of Copy, and the connection panel is there from then, or from the moment a machine has connected
 // if that comes first (the Demo can connect one at once). Once the agent connects, the preflight checks
 // run under its machine card, and Continue unlocks when they have all run. Until then it says what it is
@@ -142,6 +144,12 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
         disabled={regionLocked(state)}
       />
       {regionLocked(state) && <p style={{ ...NOTE, margin: '-4px 0 12px' }}>{REGION_LOCKED}</p>}
+      <TextField
+        label="Send data through a proxy (optional)"
+        value={state.install.proxy}
+        onChange={(text) => updateState((s) => setInstallProxy(s, text))}
+        placeholder={PROXY_EXAMPLE}
+      />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
       <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />
       <p style={NOTE}>
