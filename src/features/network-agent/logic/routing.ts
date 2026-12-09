@@ -32,9 +32,12 @@ export const ADDRESS_PORTS: Readonly<Record<AddressKind, number>> = {
   traps: TRAPS_PORT,
 }
 
-// The last number of a kind's addresses: the first slots (0 to 9) count up from `first`, and the
-// slots from 10 on count up from `past`, so a kind's two runs never meet the other kind's: flow
-// takes .31 to .40 and from .111, syslog .41 to .50 and from .161. Traps have one address, .23.
+// The last number of a kind's addresses. The first ten slots (0 to 9) count up from `first`: flow
+// takes .31 to .40 and syslog .41 to .50. A setup's slots from 10 on leave that range for a block
+// of the kind's own (OVERFLOW_NETS), counting from .1, so the two kinds' addresses never meet and
+// the numbers last to slot 264, far past what the plans ask for. A cluster's range has no such
+// block: its slots from 10 on count up from `past`, flow from .111 and syslog from .161. Traps
+// have one address, .23.
 const HOSTS: Record<DataKind, { first: number; past: number }> = {
   flow: { first: 31, past: 101 },
   syslog: { first: 41, past: 151 },
@@ -42,16 +45,21 @@ const HOSTS: Record<DataKind, { first: number; past: number }> = {
 const TRAPS_HOST = 23
 const FIRST_SLOTS = 10
 
+// The second number of the block a setup's slots from the tenth on are in: flow's slot 10 is
+// 10.22.<r>.1 and syslog's 10.23.<r>.1. Neither meets the setups' 10.20.<r> range or a cluster's
+// 10.<30 + r>.
+const OVERFLOW_NETS: Record<DataKind, number> = { flow: 22, syslog: 23 }
+
 // Devices send both kinds over UDP.
 const PROTOCOL = 'UDP'
 
 // The address of one slot of a kind of data, where devices pointed at that slot's machine send it,
 // and who holds it: `kind` and `slot` say whose address it is. `address` is the text the customer
 // copies, "10.20.0.31 UDP 9995", and `ip` and `port` are the two parts it is made of. `holder` is
-// the machine that holds the slot, and it keeps the address while it is down; it is null only for a
-// slot that no machine holds yet, which the diagram's address box draws until one joins. `live` is
-// whether the holder is connected, whether or not monitoring has started: it says the address can
-// be used, not that data arrives.
+// the machine that holds the slot, and it keeps the address while it is down; the lists here hold
+// only slots a machine holds, so it is null only for an address built for a slot no machine holds.
+// `live` is whether the holder is connected, whether or not monitoring has started: it says the
+// address can be used, not that data arrives.
 export interface AddressInfo {
   kind: AddressKind
   slot: number
@@ -65,9 +73,11 @@ export interface AddressInfo {
 // The IP address of one machine's slot of a kind of data: the one rule every screen and note takes
 // an address from. Each setup has a range of its own, so that two setups never share an address:
 // the first is 10.20.0.x, the second 10.20.1.x and so on, and an id that doesn't read as
-// `setup-N`, which a saved id always does, is taken as the first. A cluster of a setup (`seq`) has
-// 10.<30 + N-1>.<seq>.x, the same last numbers in a range of its own. The last number is the
-// kind's and the slot's (HOSTS), or 23 for traps whatever the slot.
+// `setup-N`, which a saved id always does, is taken as the first. The last number is the kind's and
+// the slot's (HOSTS), or 23 for traps whatever the slot. A setup's slots from the tenth on go on in
+// a block per kind: flow's slot i is 10.22.<N-1>.<i - 9>, syslog's 10.23.<N-1>.<i - 9>. A cluster
+// of a setup (`seq`) has 10.<30 + N-1>.<seq>.x, the same last numbers (HOSTS) in a range of its
+// own, past its tenth slot too.
 export function addressIp(
   s: NetworkAgentState,
   kind: AddressKind,
@@ -75,10 +85,11 @@ export function addressIp(
   cluster: { readonly seq: number } | null = null,
 ): string {
   const r = (setupIdNumber(s.id) ?? 1) - 1
-  const host = kind === 'traps'
-    ? TRAPS_HOST
-    : (slot < FIRST_SLOTS ? HOSTS[kind].first : HOSTS[kind].past) + slot
-  return cluster === null ? `10.20.${r}.${host}` : `10.${30 + r}.${cluster.seq}.${host}`
+  const range = cluster === null ? `10.20.${r}` : `10.${30 + r}.${cluster.seq}`
+  if (kind === 'traps') return `${range}.${TRAPS_HOST}`
+  if (slot < FIRST_SLOTS) return `${range}.${HOSTS[kind].first + slot}`
+  if (cluster === null) return `10.${OVERFLOW_NETS[kind]}.${r}.${slot - FIRST_SLOTS + 1}`
+  return `${range}.${HOSTS[kind].past + slot}`
 }
 
 // The address of one slot of a kind, by the rule (addressIp) and at the kind's port, on `holder`.
@@ -130,7 +141,7 @@ function follows(before: string, ip: string): boolean {
 // the order of the list, cut into runs of addresses that follow each other (follows), each run
 // "<first> to <last>" or its one IP, joined by ", ", then the protocol and the port. "10.20.0.31 to
 // 10.20.0.38 UDP 9995" for Acme's eight flow machines, "10.20.0.41 UDP 514" for one syslog machine,
-// and past the tenth slot "10.20.0.31 to 10.20.0.40, 10.20.0.111 to 10.20.0.112 UDP 9995".
+// and past the tenth slot "10.20.0.31 to 10.20.0.40, 10.22.0.1 to 10.22.0.2 UDP 9995".
 export function addressSpan(list: readonly AddressInfo[]): string | null {
   if (list.length === 0) return null
   const runs: string[][] = []
@@ -145,26 +156,29 @@ export function addressSpan(list: readonly AddressInfo[]): string | null {
   return `${text.join(', ')} ${PROTOCOL} ${list[0].port}`
 }
 
-// A machine in a diagram: the machine that holds a slot of the kind, and the share of the load it
-// takes, in the words its card uses (machineShare, containers.ts). It is the live share of the
-// kind, the same for every machine. A slot that no machine holds yet is not a machine here and has
-// no share, because it takes no data: `missing` in Routing counts it.
+// A machine in a diagram: the machine that holds a slot of the kind, the share of the load it
+// takes, in the words its card uses (machineShare, containers.ts), and the address of its slot,
+// which the diagram draws it at. The share is the live share of the kind, the same for every
+// machine. A slot that no machine holds yet is not a machine here, has no share and no address,
+// because it takes no data: `missing` in Routing counts it.
 export interface RoutedMachine {
   name: string
   share: string
+  address: AddressInfo
 }
 
-// What the diagram of one kind of data draws, from the devices to New Relic: `address`, the first
-// slot's and who holds it, which its address box shows, `machines`, the ones that hold the kind's
-// slots, with their share, and `total`, the load they carry together. `group` is one line for all
-// the machines when the plan has many, to draw in place of a box for each. `missing` is how many
-// machines the plan needs that no machine holds yet, which the diagram draws as machines needed
-// now. `next` is the machine drawn dashed, which would join only if volume grew, and the volume it
-// joins at.
+// What the diagram of one kind of data draws, from the devices to New Relic: `machines`, the ones
+// that hold the kind's slots, each at its own address, with its share, and `total`, the load they
+// carry together. `span` says their addresses together (addressSpan), "10.20.0.31 to 10.20.0.38
+// UDP 9995", or is null while no machine holds a slot. `group` is one line for all the machines
+// when the plan has many, to draw in place of a box for each, with `span` under it. `missing` is
+// how many machines the plan needs that no machine holds yet, which the diagram draws as machines
+// needed now. `next` is the machine drawn dashed, which would join only if volume grew, and the
+// volume it joins at.
 export interface Routing {
   total: string
-  address: AddressInfo
   machines: RoutedMachine[]
+  span: string | null
   group: string | null
   missing: number
   next: string
@@ -176,31 +190,31 @@ export interface Routing {
 export const MOST_DRAWN = 3
 
 // What the diagram of a kind of data draws, or null for a kind that is off. It counts what is
-// there. `machines` are the ones that hold the kind's slots, for a plan of any size, each with the
-// live share of the kind (liveShare, containers.ts): the load over those machines, whichever of
-// them are connected, so 1,500 for Acme's 8 flow machines, and with flow raised it is 1,875 while
-// the ninth is missing and 1,667 once it joins. A slot no machine holds carries no share and is no
-// box: `missing` counts it, plans of up to MOST_DRAWN included, so the list is never as long as a
-// mistyped volume could make the plan. A bigger plan is also drawn by `group`, which counts the
-// machines that hold slots; with none in there is no group. A kind is sized by its volume as
-// entered, not by the devices found, so the diagram stands while a discovery runs. `next` is the
-// volume the machines now planned take, which is where one more joins. A kind is off as its
-// addresses go by (addressHolders, containers.ts), and `address` is the first slot's, with no
-// holder until a machine of the kind joins.
+// there. `machines` are the ones that hold the kind's slots, for a plan of any size, each at the
+// address of its slot (kindAddresses) with the live share of the kind (liveShare, containers.ts):
+// the load over those machines, whichever of them are connected, so 1,500 for Acme's 8 flow
+// machines, and with flow raised it is 1,875 while the ninth is missing and 1,667 once it joins. A
+// slot no machine holds carries no share and is no box: `missing` counts it, plans of up to
+// MOST_DRAWN included, so the list is never as long as a mistyped volume could make the plan. A
+// bigger plan is also drawn by `group`, which counts the machines that hold slots; with none in
+// there is no group. A kind is sized by its volume as entered, not by the devices found, so the
+// diagram stands while a discovery runs. `next` is the volume the machines now planned take, which
+// is where one more joins. A kind is off as its addresses go by (addressHolders, containers.ts).
 export function routing(s: NetworkAgentState, kind: DataKind): Routing | null {
   if (addressHolders(s, kind) === null) return null
-  const address = kindAddresses(s, kind)[0] ?? slotInfo(s, kind, 0, null, false)
   const { perMachine } = KINDS[kind]
   const noun = VOLUME_NOUN[kind]
-  const { need, held, missing } = roleFill(s)[kind]
+  const { need, missing } = roleFill(s)[kind]
   const { perSecond, text } = liveShare(s, kind)
-  const holders = s.fleet.roles[kind].slice(0, held)
+  const machines = kindAddresses(s, kind).flatMap((address) =>
+    address.holder === null ? [] : [{ name: address.holder, share: text, address }],
+  )
   return {
     total: volumeText(roleLoads(s)[kind], noun),
-    address,
-    machines: holders.map((name) => ({ name, share: text })),
+    machines,
+    span: addressSpan(machines.map(({ address }) => address)),
     group: need > MOST_DRAWN && perSecond !== null
-      ? `${countOf(held, 'machine')} · ~${countOf(perSecond, noun)} a second each`
+      ? `${countOf(machines.length, 'machine')} · ~${countOf(perSecond, noun)} a second each`
       : null,
     missing,
     next: `joins when volume passes ~${countOf(need * perMachine, noun)} a second`,

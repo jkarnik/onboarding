@@ -288,7 +288,7 @@ const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
 const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 
 const FOUR_NOTES = [
-  'Note 1: What to provision', 'Note 2: One address per kind of data',
+  'Note 1: What to provision', 'Note 2: An address per flow and syslog machine',
   'Note 3: One command for every machine', 'Note 4: Start monitoring',
 ]
 
@@ -338,9 +338,11 @@ test('notes off take the pins and cards away and leave the page as it is', () =>
   expect(diagram('flow')).toBe(flow)
 })
 
-const TIP = 'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
-const COPY_FLOW = 'Copy the flow address'
-const COPY_SYSLOG = 'Copy the syslog address'
+const TIP = 'Tip: give each address a DNS name or a virtual IP, so devices never need re-pointing.'
+// The diagrams' Copy buttons say which address they copy: the first flow machine's and the first
+// syslog machine's.
+const COPY_FLOW = 'Copy 10.20.0.31'
+const COPY_SYSLOG = 'Copy 10.20.0.41'
 const connectedCount = (n: number, of = 23) => `Machines · ${n} of ${of} connected`
 
 // The Demo's "Add every machine the plan needs" queues the 22 machines still to join and the ticker
