@@ -10,6 +10,7 @@ import { skipDiscovery, startDiscovery } from '../network-agent/logic/discovery'
 import { connectAgentNow } from '../network-agent/logic/install'
 import { fillSampleMonitor } from '../network-agent/logic/monitor'
 import { startSetup } from '../network-agent/logic/setup'
+import { fleetOf } from '../network-agent/logic/testStates'
 import type { NetworkAgentState } from '../network-agent/types'
 
 beforeEach(() => localStorage.clear())
@@ -129,6 +130,25 @@ test('lists the Network Agent beside the integrations', () => {
   expect(screen.getByText('Running')).toBeInTheDocument()
   expect(screen.getByText('Connected')).toBeInTheDocument()
   expect(screen.queryByText(/connect your first integration/i)).not.toBeInTheDocument()
+})
+
+test('the Acme setup live on its 23 machines reads 9,870 devices · 23 machines · flow + syslog', () => {
+  updateState(() => ({ ...fleetOf(23), status: 'live', currentStep: 'go-live' }))
+  renderPage()
+
+  expect(screen.getByText('9,870 devices · 23 machines · flow + syslog')).toBeInTheDocument()
+})
+
+test('a setup in progress shows what it has so far, and the row follows each change', () => {
+  renderPage()
+  act(() => updateState(startSetup))
+  expect(screen.queryByText(/ machine/)).not.toBeInTheDocument() // nothing to say yet
+
+  act(() => updateState(connectAgentNow))
+  expect(screen.getByText('1 machine')).toBeInTheDocument()
+
+  act(() => updateState(fillSampleMonitor))
+  expect(screen.getByText('1 machine · flow + syslog')).toBeInTheDocument()
 })
 
 test('shows the row when there is no other integration', () => {
