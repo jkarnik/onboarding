@@ -34,7 +34,9 @@ Tasks 8b–8c (`SnapshotCluster` with `flow` and `syslog`, kept in `golive.basel
 `clustersInForce`), 05's `volumeLeft`, 06 (`clusterPlans`, `keepsKind`, `clusterRoleFill`,
 `clusterMachines`, `clusterAddresses`, `trapAddress`, `clusterTrapAddress`, a cluster's machine
 left over holding no role) and 07 (`Problem.clusters`, `dcLive`). Task 2 amended; Tasks 1b and 1c
-added; Tasks 1, 3 and 4 unchanged.
+added; Tasks 1, 3 and 4 unchanged. In every text of this plan, `${name}'s` and `${cluster}'s` are
+`possessive(name)` (01 Task 8, `logic/clusters.ts`): "Data center's", but "Stores'" for a name
+ending in s.
 
 ---
 

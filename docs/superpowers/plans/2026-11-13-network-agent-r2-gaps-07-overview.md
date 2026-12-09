@@ -41,7 +41,9 @@ Machines table show them by machine and by cluster (Tasks 5, 5b). The failover m
 the access-list problem follows 06's `machineAddress` (Task 6), and the notes follow (Task 9). Spec
 §4 Failover and Discovery, polling and the Overview, §6 (Failover), §11, §13's 2026-12-09 my calls,
 §14 item 11; revision 2 §5 rule 5 and §7. Tasks 3, 5, 6, 8 and 9 amended; Tasks 3b, 3c, 3d and 5b
-added; Tasks 1, 2, 4 and 7 unchanged.
+added; Tasks 1, 2, 4 and 7 unchanged. In every text of this plan, `${cluster}'s` and `${name}'s` are
+`possessive(name)` (01 Task 8, `logic/clusters.ts`): "Data center's", but "West stores'" for a name
+ending in s, as the spec writes "West stores' machine la-netagent-01 is down".
 
 ---
 

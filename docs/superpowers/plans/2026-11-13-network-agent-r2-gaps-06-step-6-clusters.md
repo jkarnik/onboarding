@@ -37,7 +37,9 @@ from `machineGroups` (Task 4b, plan 08's request). Builds on phase 12 (`addressI
 `addresses`, `addressOfMachine`, `addressSpan`, its wording) and the amended 01, 03 and 05
 (`Cluster.seq`, `flow`, `flowRate`, `syslog`, `syslogRate`, `clustersInForce`, `keptVolume`,
 `volumeLeft` in `logic/sizing.ts`, `saveCluster` and the cluster setters in `logic/clusterEdits.ts`).
-Tasks 1–8 amended; Tasks 2b, 4b and 5b added.
+Tasks 1–8 amended; Tasks 2b, 4b and 5b added. In every text of this plan, a cluster's name with
+"'s" is `possessive(name)` (01 Task 8, `logic/clusters.ts`): "Data center's", but "Stores'" for a
+name ending in s, as the spec writes "West stores' machine".
 
 Fixtures: `withClusters(before?: Change)` in this plan means the sample after discovery with two
 clusters, "West" (`10.64.0.0/22`, the setup's credentials) and "North" (`10.64.4.0/22`), built with
@@ -71,7 +73,9 @@ phase 12 knew. `roleOf`'s `slot`, `containerKey`'s and a takeover's `slot` stay 
 
 **Interfaces:**
 - Consumes: `deviceCluster`, `clustersInForce`, `keptVolume` (01 T8, T8c), `listenersInForce`,
-  `monitoredLoads`, `buildUnits`, `packUnits`, `COLLECTOR_LIMIT`, `PING_LOAD`, `pingRespondersFound`;
+  `monitoredLoads`, `buildUnits`, `packUnits`, `COLLECTOR_LIMIT`, `PING_LOAD`, `pingRespondersFound`,
+  and 04 Task 4b's `monitoredPingResponders(s)` (`logic/exclusions.ts`: the devices that answer only
+  ping that are chosen and not excluded), which is what `pingOnlyCount` adds;
   05's `roleLoads` (flow and syslog are the setup's share, `volumeLeft`); phase 12's Machines cell
   (the count alone).
 - Produces: `export interface ClusterPlan { cluster: Cluster; devices: number; load: number; machines: number; flowMachines: number; syslogMachines: number }`;
