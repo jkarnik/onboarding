@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { excludeShowCounts } from '../logic/excludeRows'
+import { alsoMonitoredLine } from '../logic/sharedDevices'
 import type { AlsoBy } from '../logic/sharedDevices'
 import { countOf, formatCount } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
@@ -22,6 +23,9 @@ const LEAD_STYLE: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', m
 
 // The count line is the first thing about the devices, so it is set in heavier type than the lead.
 const COUNT_STYLE: CSSProperties = { margin: '0 0 12px', fontWeight: 600 }
+
+// The line under the count line is amber, as a warning is, and keeps the count line's gap under it.
+const SHARED_STYLE: CSSProperties = { margin: '0 0 12px', color: 'var(--amber)' }
 
 // The heading over the table, at the size of the rules card's heading above it.
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
@@ -51,6 +55,10 @@ function countLine(s: NetworkAgentState, alsoBy: AlsoBy) {
 // left off: the devices found so far are only some of them, and a list that grows under the customer's
 // hand is no list to choose from. The rules stay, since a rule can be written before the devices are
 // found, and says it applies as they are.
+// While discovery is done and the setup shares a device, a line of its own under the count line says how
+// many another agent monitors too (alsoMonitoredLine), in amber, with its note. It is a live region as
+// well, so a new number is read out; it is on the page only while there is something to say, and its
+// number is the table's Show count (excludeShowCounts), so the two agree.
 // The step's note is pinned on the heading over the table and not on the table, because a card shown
 // under its element would land between the table's rows. With no table there is no heading, and so no
 // note yet. Nothing here is required, so Continue is always on, with no reason beside it.
@@ -60,6 +68,7 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const alsoBy = useAlsoMonitoredBy()
   const done = state.discovery.status === 'done'
+  const shared = done ? excludeShowCounts(state, alsoBy).shared : 0
   const headingId = useId()
 
   return (
@@ -69,6 +78,11 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
       <p aria-live="polite" aria-atomic="true" style={COUNT_STYLE}>
         {done ? countLine(state, alsoBy) : NOT_FOUND}
       </p>
+      {shared > 0 && (
+        <Noted note={SETUP_NOTES.excludeShared}>
+          <p aria-live="polite" aria-atomic="true" style={SHARED_STYLE}>{alsoMonitoredLine(shared)}</p>
+        </Noted>
+      )}
       <ExclusionRules />
       {done && (
         <>
