@@ -84,16 +84,18 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 ### Lanes (2026-12-09, evening) — each lane's ledger holds its task lines, rulings and carries
 | Lane | Worktree (branch) | Ledger | State |
 |---|---|---|---|
-| 12 addresses (in 08a's lane) | gaps `n12-int` (network-agent-r2-gaps-12-int, from nm at 08a T7) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | all 8 done; -12-t8 (with -12-t4) and 08a's fleet-t9 merged into -12-int (f4c85d3); suite and build running; then the phase review (opus) there; nm fast-forwards to it once 08a T7's review is clean |
-| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | T13, T9 done; T7 in review; then T8, T10, T11, T12, phase end |
+| 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**: phase review ready to merge (0 Critical/Important); its minors (with two of 08a T7's) in side task `n12-minors`, merging into nm after review |
+| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | T13, T7, T9 done; T8 running in nm, T11 running in `n08a-t11`; then T10, T12, phase end |
 | 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T4 done; T5+ wait for revision 2's merges |
-| 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | all 11 done; phase review and fix wave done; I1 (scroll) left open → one carry round running; lands after 13 |
-| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1, T2, T3, T5 done; T4 (notes) and T6 (gaps `n15-t6`) running; T7–T8 wait for 08a and 08c in main |
-| 01 groundwork (three lanes) | gaps `a01-A`, `a01-B`, `a01-C` | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | A: T1, T2 done, T3 in review, then T7 · B: T4, T8 done, T8b running, then T8c, T9 · C: T5 done, T6 running, then T10 |
+| 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
+| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done (notes at 0f545b1); T7–T8 wait for 08a, 08b T2 and 08c in main; then 09 T12, phase end |
+| 01 groundwork (three lanes) | gaps `a01-A`, `a01-B`, `a01-C` | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | A done (T1, T2, T3, T7) · B: T4, T8, T8b done, T8c running, then T9 · C: T5, T6 done, T10 running |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
+| 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | T1 running; T2 and T5 next in side worktrees; then T3, T4, T6 |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
 
 **2026-12-09 ~22:20 — more parallel work (user: "Can nothing else be parallelized?").** Rulings:
 - Ruling: later phases start before earlier ones merge, on branches that merge the earlier work in when it lands — 01 now, in three lanes by state slice (worktrees `a01-A` T1, T2, T3, T7; `a01-B` T4, T8, T8b, T8c, T9; `a01-C` T5, T6, T10; ledger main `.superpowers/sdd/2026-11-13-network-agent-r2-gaps-01-groundwork/`); 02 and 05 follow 01's lanes A and C early; 08a T7 ∥ T9 beside 12 T4; 08b T2 and 15 T8 start once 08a T8 lays out the Overview — why: the remaining chain was ~39 hours; this takes ~8–10 off — cost if wrong: larger merge tasks (additive state, resolved by keeping both).
 - 14: all 11 tasks done; phase review running (opus). 12: T1–T3, T5–T7 done, T4 in review, T8 next.
+- 2026-12-10 ~01:00: the machine's load reached 93 (13 test processes at once; a suite took 35 minutes). Ruling: one full suite per task or fix round, in the foreground, never two at once (implementer.md), and about six agents at a time — cost if wrong: none. ~01:30: HTTP 418 (VPN off) stopped four agents; all resumed by name once the API answered.
