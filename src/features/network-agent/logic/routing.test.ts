@@ -25,20 +25,17 @@ beforeEach(() => localStorage.clear())
 // changes one saves it as step 2's button does (applyLiveMonitor), or with savedAs for the one answer
 // the button refuses: a Yes with no number.
 
-// The first slot's address of each kind but for who holds it and whether it is live: the kind and
-// the slot, the text the customer copies, and the IP and the port it is made of. It is the one the
-// diagram draws in its address box (routing's `address`).
-const FLOW = { kind: 'flow', slot: 0, address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995 }
-const SYSLOG = {
-  kind: 'syslog', slot: 0, address: '10.20.0.41 UDP 514', ip: '10.20.0.41', port: 514,
-}
-
 // A slot's address as the addresses list it, on `holder` and live unless said: the first ten slots
 // of flow are 10.20.0.31 to 10.20.0.40 UDP 9995, and syslog's 10.20.0.41 to 10.20.0.50 UDP 514.
 function slotAddress(kind: DataKind, slot: number, holder: string, live = true) {
   const ip = `10.20.0.${(kind === 'flow' ? 31 : 41) + slot}`
   const port = kind === 'flow' ? 9995 : 514
   return { kind, slot, address: `${ip} UDP ${port}`, ip, port, holder, live }
+}
+
+// A machine of a diagram: its holder, its share, and the address of the slot it holds.
+function drawn(kind: DataKind, slot: number, holder: string, share: string, live = true) {
+  return { name: holder, share, address: slotAddress(kind, slot, holder, live) }
 }
 
 test('each flow machine receives at its own address, by slot', () => {
@@ -60,8 +57,6 @@ test('each flow machine receives at its own address, by slot', () => {
     eight.map((info) => (info.slot === 2 ? { ...info, live: false } : info)),
   )
   expect(addresses(withStatus(down, 15, 'connected')).flow).toEqual(eight)
-  // The diagram's address box draws the first slot's.
-  expect(routing(fleetOf(20), 'flow')?.address).toEqual(eight[0])
 })
 
 test('each syslog machine receives at its own address', () => {
@@ -71,7 +66,6 @@ test('each syslog machine receives at its own address', () => {
   expect(addresses(fleetOf(22)).syslog).toEqual(two)
   // The failover machine, which joins after them, holds none.
   expect(addresses(fleetOf(23)).syslog).toEqual(two)
-  expect(routing(fleetOf(22), 'syslog')?.address).toEqual(two[0])
 })
 
 test('no address before roles are given', () => {
@@ -146,12 +140,12 @@ test('the start and the addresses agree on who is in', () => {
 test('eight flow machines are drawn as a group', () => {
   // The eight flow machines are -13 to -20, each taking 12,000 over 8: 1,500 records a second.
   const share = '1,500 records a second'
-  const eight = Array.from({ length: 8 }, (_, i) => ({ name: nameOf(13 + i), share }))
+  const eight = Array.from({ length: 8 }, (_, i) => drawn('flow', i, nameOf(13 + i), share))
 
   expect(routing(fleetOf(20), 'flow')).toEqual({
     total: '12,000 records a second',
-    address: { ...FLOW, holder: nameOf(13), live: true },
     machines: eight,
+    span: '10.20.0.31 to 10.20.0.38 UDP 9995',
     group: '8 machines · ~1,500 records a second each',
     missing: 0,
     next: 'joins when volume passes ~13,600 records a second',
@@ -161,15 +155,34 @@ test('eight flow machines are drawn as a group', () => {
 test('two syslog machines are drawn one by one', () => {
   expect(routing(fleetOf(22), 'syslog')).toEqual({
     total: '3,000 messages a second',
-    address: { ...SYSLOG, holder: nameOf(21), live: true },
     machines: [
-      { name: nameOf(21), share: '1,500 messages a second' },
-      { name: nameOf(22), share: '1,500 messages a second' },
+      drawn('syslog', 0, nameOf(21), '1,500 messages a second'),
+      drawn('syslog', 1, nameOf(22), '1,500 messages a second'),
     ],
+    span: '10.20.0.41 to 10.20.0.42 UDP 514',
     group: null,
     missing: 0,
     next: 'joins when volume passes ~3,400 messages a second',
   })
+})
+
+test("the diagram's machines carry their addresses", () => {
+  // Each machine drawn comes with the address of the slot it holds, and `span` says them together.
+  const syslog = routing(fleetOf(22), 'syslog')
+  expect(syslog?.machines.map(({ address }) => address.ip)).toEqual(['10.20.0.41', '10.20.0.42'])
+  expect(syslog?.machines.map(({ address }) => address.address)).toEqual([
+    '10.20.0.41 UDP 514', '10.20.0.42 UDP 514',
+  ])
+  expect(syslog?.span).toBe('10.20.0.41 to 10.20.0.42 UDP 514')
+  // One machine's span is its address, and with no machine in there is none.
+  expect(routing(fleetOf(21), 'syslog')?.span).toBe('10.20.0.41 UDP 514')
+  expect(routing(fleetOf(12), 'flow')?.span).toBeNull()
+  // A machine that is down keeps its address in the diagram, not live; the span keeps it too.
+  const down = routing(withStatus(fleetOf(20), 13, 'offline'), 'flow')
+  expect(down?.machines[0].address).toEqual(slotAddress('flow', 0, nameOf(13), false))
+  expect(down?.span).toBe('10.20.0.31 to 10.20.0.38 UDP 9995')
+  // The diagram has no address of its own: the machines hold them.
+  expect(syslog).not.toHaveProperty('address')
 })
 
 test('more than three machines make a group, and three do not', () => {
@@ -262,8 +275,8 @@ test("another setup's addresses", () => {
     const s = { ...fleet, id }
     expect(addresses(s).flow[0]).toMatchObject(flow)
     expect(addresses(s).syslog[0]).toMatchObject(syslog)
-    expect(routing(s, 'flow')?.address).toMatchObject(flow)
-    expect(routing(s, 'syslog')?.address).toMatchObject(syslog)
+    expect(routing(s, 'flow')?.machines[0].address).toMatchObject(flow)
+    expect(routing(s, 'syslog')?.machines[0].address).toMatchObject(syslog)
   }
 })
 
@@ -333,17 +346,17 @@ test('a slot no machine holds is no box and has no share, and only missing count
   expect(syslog(13)?.missing).toBe(2)
   // -21 joins and takes the first slot, and all 3,000 messages a second until the second joins.
   // The slot still to come is not a box with a share of its own, it is one missing.
-  expect(syslog(21)?.machines).toEqual([{ name: nameOf(21), share: '3,000 messages a second' }])
+  expect(syslog(21)?.machines).toEqual([drawn('syslog', 0, nameOf(21), '3,000 messages a second')])
   expect(syslog(21)?.missing).toBe(1)
   // Both are in: each takes 1,500 and none is missing.
   expect(syslog(22)?.machines).toEqual([
-    { name: nameOf(21), share: '1,500 messages a second' },
-    { name: nameOf(22), share: '1,500 messages a second' },
+    drawn('syslog', 0, nameOf(21), '1,500 messages a second'),
+    drawn('syslog', 1, nameOf(22), '1,500 messages a second'),
   ])
   expect(syslog(22)?.missing).toBe(0)
   // A plan of three, with one machine in, is the same: one box and two missing, and no group.
   const three = routing(applyLiveMonitor(setFlowRate(fleetOf(13), '5,100')), 'flow')
-  expect(three?.machines).toEqual([{ name: nameOf(13), share: '5,100 records a second' }])
+  expect(three?.machines).toEqual([drawn('flow', 0, nameOf(13), '5,100 records a second')])
   expect(three).toMatchObject({ group: null, missing: 2 })
 })
 
@@ -353,12 +366,12 @@ test('a group has a box for each machine that has joined, and none for those to 
   // The ones still to come are not in the list, they are counted as missing.
   const flow = (count: number) => routing(fleetOf(count), 'flow')
   expect(flow(13)?.group).toBe('1 machine · ~12,000 records a second each')
-  expect(flow(13)?.machines).toEqual([{ name: nameOf(13), share: '12,000 records a second' }])
+  expect(flow(13)?.machines).toEqual([drawn('flow', 0, nameOf(13), '12,000 records a second')])
   expect(flow(15)?.group).toBe('3 machines · ~4,000 records a second each')
   expect(flow(15)?.missing).toBe(5)
   expect(flow(15)?.machines.map(({ name }) => name)).toEqual([nameOf(13), nameOf(14), nameOf(15)])
   // With none in there is nothing to group.
-  expect(flow(12)).toMatchObject({ group: null, machines: [], missing: 8 })
+  expect(flow(12)).toMatchObject({ group: null, machines: [], span: null, missing: 8 })
   // A machine that is down keeps its place, and the group still counts it.
   const down = routing(withStatus(fleetOf(20), 15, 'offline'), 'flow')
   expect(down?.machines.map(({ name }) => name)).toEqual(
@@ -379,8 +392,8 @@ test('a Yes whose volume cannot be read says so and still has its address', () =
 
   expect(routing(unread, 'flow')).toEqual({
     total: 'volume not entered',
-    address: { ...FLOW, holder: nameOf(13), live: true },
-    machines: [{ name: nameOf(13), share: 'volume not entered' }],
+    machines: [drawn('flow', 0, nameOf(13), 'volume not entered')],
+    span: '10.20.0.31 UDP 9995',
     group: null,
     missing: 0,
     next: 'joins when volume passes ~1,700 records a second',
@@ -418,8 +431,8 @@ test('the diagrams do not wait for a discovery', () => {
   // and there is no group of machines to draw.
   expect(routing(sampleReady(), 'flow')).toMatchObject({
     total: '12,000 records a second',
-    address: { ...FLOW, holder: null, live: false },
     machines: [],
+    span: null,
     group: null,
     missing: 8,
     next: 'joins when volume passes ~13,600 records a second',

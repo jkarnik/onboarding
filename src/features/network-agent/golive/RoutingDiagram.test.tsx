@@ -3,18 +3,19 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
 import { joinMachine } from '../logic/joining'
 import { setFlow, setFlowRate } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
-import { discovered, raised, savedAs } from '../logic/testStates'
+import { discovered, raised, savedAs, settle, startedFleet } from '../logic/testStates'
 import type { Machine, NetworkAgentState } from '../types'
 import { RoutingDiagram } from './RoutingDiagram'
 
 beforeEach(() => localStorage.clear())
 
 // The diagrams on the presenter's sample with discovery done, whose plan asks for 23 machines:
-// 12 SNMP polling (-01 to -12), 8 flow (-13 to -20, and -13 holds 10.20.0.31 UDP 9995), 2 syslog
-// (-21 and -22, and -21 holds 10.20.0.41 UDP 514) and 1 failover (-23). Machines join in that
+// 12 SNMP polling (-01 to -12), 8 flow (-13 to -20, at 10.20.0.31 to 10.20.0.38 UDP 9995), 2 syslog
+// (-21 and -22, at 10.20.0.41 and 10.20.0.42 UDP 514) and 1 failover (-23). Machines join in that
 // order, each given its role as it joins, as in the Demo. With discovery done an answer of step 2
 // counts once step 2 is saved, so a test that changes one saves it as step 2's button does
 // (applyLiveMonitor), or with savedAs for the one answer the button refuses: a Yes with no number.
@@ -40,22 +41,33 @@ function renderDiagram(state: NetworkAgentState, kind: 'flow' | 'syslog') {
   return render(<RoutingDiagram kind={kind} />)
 }
 
-const TIP = 'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
-const FLOW_ADDRESS = '10.20.0.31 UDP 9995'
-// Step 6 has three Copy buttons (the command's and one under each diagram), so the diagrams' say
-// which address they copy.
-const COPY_FLOW = 'Copy the flow address'
-const COPY_SYSLOG = 'Copy the syslog address'
+const TIP = 'Tip: give each address a DNS name or a virtual IP, so devices never need re-pointing.'
+const LEAD =
+  'Point each device at one of these addresses. Spread the devices so no machine gets more than it can take.'
 // A machine the plan needs now that has not joined: a dashed box with no name and no share.
 const NEEDED_FLOW = 'Another flow machine · needed now'
 const NEEDED_SYSLOG = 'Another syslog machine · needed now'
 
-// What the machines box lists, one item to a machine, with the dashed ones that are not here yet.
-const machineItems = (diagram: HTMLElement) =>
-  within(within(diagram).getByRole('list')).getAllByRole('listitem')
+// The address of flow slot i, 10.20.0.31 for the first: the diagram's text for it and for its Copy.
+const flowIp = (slot: number): string => `10.20.0.${31 + slot}`
+const syslogIp = (slot: number): string => `10.20.0.${41 + slot}`
 
-test('draws devices, the address, the machines and New Relic', () => {
-  // Every flow machine is in, so the address is live and eight machines are drawn as one line.
+// The items of the list a diagram names "Flow machines" or "Flow addresses" (or syslog's), by the
+// kind its region is named for.
+function itemsOf(diagram: HTMLElement, what: 'machines' | 'addresses'): HTMLElement[] {
+  const kind = /^How (\w+) reaches/.exec(diagram.getAttribute('aria-label') ?? '')?.[1]
+  const name = `${kind === 'syslog' ? 'Syslog' : 'Flow'} ${what}`
+  return within(within(diagram).getByRole('list', { name })).getAllByRole('listitem')
+}
+
+// What the machines box lists, one item to a machine, with the dashed ones that are not here yet.
+const machineItems = (diagram: HTMLElement) => itemsOf(diagram, 'machines')
+
+// What the addresses list lists, one item to a machine that holds a slot, in slot order.
+const addressItems = (diagram: HTMLElement) => itemsOf(diagram, 'addresses')
+
+test('draws devices, each machine at its own address, and New Relic', () => {
+  // Every flow machine is in, so the eight addresses are live and the machines are drawn as one box.
   renderDiagram(joined(20), 'flow')
 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
@@ -64,25 +76,35 @@ test('draws devices, the address, the machines and New Relic', () => {
     inside.getByText('How flow reaches New Relic · 12,000 records a second'),
   ).toBeInTheDocument()
   expect(inside.getByText('Your devices')).toBeInTheDocument()
-  expect(inside.getByText('every device sends to one address')).toBeInTheDocument()
-  // The address is in its box, on the machine that holds it, and again under the picture. The holder's
-  // box is found by its line, matched whole so that no other box can be taken for it.
-  expect(inside.getAllByText(FLOW_ADDRESS)).toHaveLength(2)
-  const holder = inside.getByText(new RegExp(`^on ${nameOf(13)}$`)).parentElement as HTMLElement
-  expect(within(holder).getByText(FLOW_ADDRESS)).toBeInTheDocument()
-  expect(within(holder).getByText("forwards each device's records")).toBeInTheDocument()
-  // The machines are one line for all eight, and the one that joins only if volume grows is dashed.
+  expect(inside.getByText("each device sends to one flow machine's address")).toBeInTheDocument()
+  // The machines are one box for all eight, over the span of their addresses in the mono face, and
+  // the one that joins only if volume grows is dashed.
   const [group, next] = machineItems(diagram)
   expect(machineItems(diagram)).toHaveLength(2)
   expect(group).toHaveTextContent('8 machines · ~1,500 records a second each')
   expect(group).toHaveStyle({ borderStyle: 'solid' })
+  expect(within(group).getByText('10.20.0.31 to 10.20.0.38 UDP 9995').tagName).toBe('CODE')
   expect(within(next).getByText('Another flow machine')).toBeInTheDocument()
   expect(next).toHaveTextContent('joins when volume passes ~13,600 records a second')
   expect(next).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
   expect(inside.getByText('New Relic')).toBeInTheDocument()
+  // Under the picture: the lead, one item for each machine in slot order, and the tip.
+  expect(inside.getByText(LEAD)).toBeInTheDocument()
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(8)
+  items.forEach((item, i) => {
+    expect(within(item).getByText(`${flowIp(i)} UDP 9995`).tagName).toBe('CODE')
+    expect(within(item).getByText(`on ${nameOf(13 + i)}`)).toBeInTheDocument()
+    expect(within(item).getByRole('button', { name: `Copy ${flowIp(i)}` })).toBeInTheDocument()
+  })
+  expect(inside.getByText(TIP)).toBeInTheDocument()
+  // No machine forwards to another, and there is no one address to copy.
+  expect(inside.queryByText(/forwards/)).not.toBeInTheDocument()
+  expect(inside.queryByText('every device sends to one address')).not.toBeInTheDocument()
+  expect(inside.queryByRole('button', { name: 'Copy the flow address' })).not.toBeInTheDocument()
 })
 
-test('syslog lists its two machines and the third dashed', () => {
+test('syslog draws each of its two machines at its address', () => {
   renderDiagram(joined(22), 'syslog')
 
   const diagram = screen.getByRole('region', { name: 'How syslog reaches New Relic' })
@@ -90,35 +112,42 @@ test('syslog lists its two machines and the third dashed', () => {
   expect(
     inside.getByText('How syslog reaches New Relic · 3,000 messages a second'),
   ).toBeInTheDocument()
-  expect(inside.getAllByText('10.20.0.41 UDP 514')).toHaveLength(2)
-  expect(inside.getByText(`on ${nameOf(21)}`)).toBeInTheDocument()
-  expect(inside.getByText("forwards each device's messages")).toBeInTheDocument()
-  // Two machines are drawn one by one, each with its container and its share of the 3,000. The
-  // third joins only if volume passes what the two take, so it is dashed and quiet.
+  expect(inside.getByText("each device sends to one syslog machine's address")).toBeInTheDocument()
+  // Two machines are drawn one by one, each with its container, its share of the 3,000 and its
+  // address. The third joins only if volume passes what the two take, so it is dashed and quiet.
   const [first, second, third] = machineItems(diagram)
   expect(machineItems(diagram)).toHaveLength(3)
-  for (const [item, n] of [[first, 21], [second, 22]] as const) {
+  for (const [item, n, slot] of [[first, 21, 0], [second, 22, 1]] as const) {
     expect(item).toHaveTextContent(`${nameOf(n)} · 1 container · ~1,500 messages a second`)
+    expect(within(item).getByText(`${syslogIp(slot)} UDP 514`).tagName).toBe('CODE')
     expect(item).toHaveStyle({ borderStyle: 'solid' })
   }
   expect(within(third).getByText('Another syslog machine')).toBeInTheDocument()
   expect(third).toHaveTextContent('joins when volume passes ~3,400 messages a second')
   expect(third).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
+  // One item for each of the two machines under the picture.
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(2)
+  expect(within(items[0]).getByText('10.20.0.41 UDP 514')).toBeInTheDocument()
+  expect(within(items[0]).getByText(`on ${nameOf(21)}`)).toBeInTheDocument()
+  expect(within(items[1]).getByText('10.20.0.42 UDP 514')).toBeInTheDocument()
+  expect(within(items[1]).getByRole('button', { name: 'Copy 10.20.0.42' })).toBeInTheDocument()
+  expect(inside.queryByText(/forwards/)).not.toBeInTheDocument()
 })
 
-test('the address shows with Copy and the tip once its machine connects', async () => {
+test('an address shows with Copy once its machine connects', async () => {
   const user = userEvent.setup()
-  // Twelve machines are in and all of them poll SNMP: no machine holds the flow address yet.
+  // Twelve machines are in and all of them poll SNMP: no machine holds a flow address yet.
   renderDiagram(joined(12), 'flow')
 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
-  expect(within(diagram).getAllByText(FLOW_ADDRESS)).toHaveLength(1)
-  expect(within(diagram).getByText('on the first flow machine to join')).toBeInTheDocument()
   // The plan is drawn before any of its machines is in: one dashed box for the 8 it needs now, and
   // no share, because no machine takes any of the load yet.
   expect(within(diagram).getByText('8 more flow machines · needed now')).toBeInTheDocument()
   expect(within(diagram).queryByText(/ each$/)).not.toBeInTheDocument()
-  // Nothing to copy yet: the diagram has no button at all.
+  // Nothing to point devices at yet: no list of addresses, no lead, no button and no tip.
+  expect(within(diagram).queryByRole('list', { name: 'Flow addresses' })).not.toBeInTheDocument()
+  expect(within(diagram).queryByText(LEAD)).not.toBeInTheDocument()
   expect(within(diagram).queryByRole('button')).not.toBeInTheDocument()
   expect(within(diagram).queryByText(TIP)).not.toBeInTheDocument()
 
@@ -130,30 +159,73 @@ test('the address shows with Copy and the tip once its machine connects', async 
     within(diagram).getByText('1 machine · ~12,000 records a second each'),
   ).toBeInTheDocument()
   expect(within(diagram).getByText('7 more flow machines · needed now')).toBeInTheDocument()
-  expect(within(diagram).getAllByText(FLOW_ADDRESS)).toHaveLength(2)
-  expect(within(diagram).getByText(`on ${nameOf(13)}`)).toBeInTheDocument()
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(1)
+  expect(within(items[0]).getByText('10.20.0.31 UDP 9995')).toBeInTheDocument()
+  expect(within(items[0]).getByText(`on ${nameOf(13)}`)).toBeInTheDocument()
+  expect(within(diagram).getByText(LEAD)).toBeInTheDocument()
   expect(within(diagram).getByText(TIP)).toBeInTheDocument()
-  await user.click(within(diagram).getByRole('button', { name: COPY_FLOW }))
-  expect(await navigator.clipboard.readText()).toBe(FLOW_ADDRESS)
-  expect(await within(diagram).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+  await user.click(within(items[0]).getByRole('button', { name: 'Copy 10.20.0.31' }))
+  expect(await navigator.clipboard.readText()).toBe('10.20.0.31 UDP 9995')
+  expect(await within(items[0]).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
 })
 
-test('the machine keeps the address while it is down, and Copy and the tip wait for it', () => {
-  // -13 goes offline: it still holds the address, so the box says so, but the address is not live
-  // until the machine is back, so there is nothing to copy and no tip.
+test('a machine that is down keeps its address, without Copy', () => {
+  // -13 goes offline: it still holds its address, so its item says so, but the address is not live
+  // until the machine is back, so there is nothing to copy. The others keep theirs, and the tip
+  // stays for them.
   renderDiagram(withStatus(joined(20), 13, 'offline'), 'flow')
 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
-  expect(within(diagram).getByText(`on ${nameOf(13)}`)).toBeInTheDocument()
-  expect(within(diagram).getAllByText(FLOW_ADDRESS)).toHaveLength(1)
-  expect(within(diagram).queryByRole('button')).not.toBeInTheDocument()
-  expect(within(diagram).queryByText(TIP)).not.toBeInTheDocument()
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(8)
+  expect(within(items[0]).getByText('10.20.0.31 UDP 9995')).toBeInTheDocument()
+  expect(within(items[0]).getByText(`on ${nameOf(13)} · offline`)).toBeInTheDocument()
+  expect(within(items[0]).queryByRole('button')).not.toBeInTheDocument()
+  expect(within(diagram).queryByRole('button', { name: 'Copy 10.20.0.31' })).not.toBeInTheDocument()
+  for (const i of [1, 7]) {
+    expect(within(items[i]).getByText(`${flowIp(i)} UDP 9995`)).toBeInTheDocument()
+    expect(within(items[i]).getByText(`on ${nameOf(13 + i)}`)).toBeInTheDocument()
+    expect(within(items[i]).getByRole('button', { name: `Copy ${flowIp(i)}` })).toBeInTheDocument()
+  }
+  expect(within(diagram).getByText(TIP)).toBeInTheDocument()
 
   act(() => updateState((s) => withStatus(s, 13, 'connected')))
 
-  expect(within(diagram).getAllByText(FLOW_ADDRESS)).toHaveLength(2)
-  expect(within(diagram).getByRole('button', { name: COPY_FLOW })).toBeInTheDocument()
-  expect(within(diagram).getByText(TIP)).toBeInTheDocument()
+  expect(within(items[0]).getByText(`on ${nameOf(13)}`)).toBeInTheDocument()
+  expect(within(items[0]).getByRole('button', { name: 'Copy 10.20.0.31' })).toBeInTheDocument()
+})
+
+test("the failover machine is at the failed machine's address", () => {
+  // -13 stops responding and -23, the failover machine, takes over its flow slot, so it is now at
+  // 10.20.0.31 and the other seven keep theirs.
+  renderDiagram(failMachine(startedFleet(), nameOf(13)), 'flow')
+
+  const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(8)
+  expect(within(items[0]).getByText('10.20.0.31 UDP 9995')).toBeInTheDocument()
+  expect(within(items[0]).getByText(`on ${nameOf(23)}`)).toBeInTheDocument()
+  expect(within(items[0]).getByRole('button', { name: 'Copy 10.20.0.31' })).toBeInTheDocument()
+  expect(within(items[1]).getByText(`${flowIp(1)} UDP 9995`)).toBeInTheDocument()
+  expect(within(items[1]).getByText(`on ${nameOf(14)}`)).toBeInTheDocument()
+  expect(within(diagram).queryByText(new RegExp(`on ${nameOf(13)}`))).not.toBeInTheDocument()
+})
+
+test('the ninth flow machine shows its address', () => {
+  // Raise flow volume needs a ninth flow machine. -24 joins, takes flow slot 8 and its address, and
+  // the group says so over the span of the nine.
+  renderDiagram(settle(joinMachine(raised(startedFleet()))), 'flow')
+
+  const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
+  const [group] = machineItems(diagram)
+  expect(group).toHaveTextContent('9 machines · ~1,667 records a second each')
+  expect(within(group).getByText('10.20.0.31 to 10.20.0.39 UDP 9995')).toBeInTheDocument()
+  const items = addressItems(diagram)
+  expect(items).toHaveLength(9)
+  expect(within(items[8]).getByText('10.20.0.39 UDP 9995')).toBeInTheDocument()
+  expect(within(items[8]).getByText(`on ${nameOf(24)}`)).toBeInTheDocument()
+  expect(within(items[8]).getByRole('button', { name: 'Copy 10.20.0.39' })).toBeInTheDocument()
 })
 
 test('a kind that is off draws nothing', () => {
@@ -171,7 +243,8 @@ test('a kind that is off draws nothing', () => {
 test('a machine the plan needs that has not joined is dashed, needed now and takes no share', () => {
   // Thirteen machines are in: 12 poll SNMP and -13 handles flow, so both syslog machines are still
   // to join. Neither is listed as a machine: each is a dashed box that says it is needed now, with
-  // no share, because it takes none of the load until it is in. The address waits for the first.
+  // no share, because it takes none of the load until it is in. No address is listed until the
+  // first is in.
   renderDiagram(joined(13), 'syslog')
 
   const diagram = screen.getByRole('region', { name: 'How syslog reaches New Relic' })
@@ -183,18 +256,18 @@ test('a machine the plan needs that has not joined is dashed, needed now and tak
   }
   expect(within(next).getByText('Another syslog machine')).toBeInTheDocument()
   expect(next).toHaveTextContent('joins when volume passes ~3,400 messages a second')
-  expect(within(diagram).getByText('on the first syslog machine to join')).toBeInTheDocument()
+  expect(within(diagram).queryByRole('list', { name: 'Syslog addresses' })).not.toBeInTheDocument()
 })
 
 // The diagram is not drawn again for a machine that joins: the slot that was needed becomes the machine.
 test('a slot still needed turns into the machine that joins it, in the same box', () => {
-  // Twenty machines are in, so both syslog machines are still to join and the address has no holder.
+  // Twenty machines are in, so both syslog machines are still to join and no address is listed.
   renderDiagram(joined(20), 'syslog')
 
   const diagram = screen.getByRole('region', { name: 'How syslog reaches New Relic' })
   const [first, second] = machineItems(diagram)
   expect(first).toHaveTextContent(new RegExp(`^${NEEDED_SYSLOG}$`))
-  expect(within(diagram).getByText('on the first syslog machine to join')).toBeInTheDocument()
+  expect(within(diagram).queryByRole('list', { name: 'Syslog addresses' })).not.toBeInTheDocument()
 
   // -21 joins with the diagram on the page and is given the first syslog slot. It is the only
   // syslog machine in, so it takes all 3,000 messages a second for now.
@@ -202,22 +275,34 @@ test('a slot still needed turns into the machine that joins it, in the same box'
 
   const [now, still] = machineItems(diagram)
   expect(now).toBe(first)
-  expect(now).toHaveTextContent(new RegExp(`^${nameOf(21)} · 1 container · ~3,000 messages a second$`))
+  expect(now.firstElementChild).toHaveTextContent(
+    new RegExp(`^${nameOf(21)} · 1 container · ~3,000 messages a second$`),
+  )
+  expect(within(now).getByText('10.20.0.41 UDP 514')).toBeInTheDocument()
   expect(now).toHaveStyle({ borderStyle: 'solid' })
-  // The slot behind it is still needed, and the address is now held and live.
+  // The slot behind it is still needed, and the first address is now held and live.
   expect(still).toBe(second)
   expect(still).toHaveTextContent(new RegExp(`^${NEEDED_SYSLOG}$`))
-  expect(within(diagram).getByText(new RegExp(`^on ${nameOf(21)}$`))).toBeInTheDocument()
-  expect(within(diagram).getAllByText('10.20.0.41 UDP 514')).toHaveLength(2)
-  expect(within(diagram).getByRole('button', { name: COPY_SYSLOG })).toBeInTheDocument()
+  const [held] = addressItems(diagram)
+  expect(addressItems(diagram)).toHaveLength(1)
+  expect(within(held).getByText('10.20.0.41 UDP 514')).toBeInTheDocument()
+  expect(within(held).getByText(`on ${nameOf(21)}`)).toBeInTheDocument()
+  expect(within(held).getByRole('button', { name: 'Copy 10.20.0.41' })).toBeInTheDocument()
 
   // -22 joins the second slot, in its box, and the two share the load: -21's share falls to 1,500.
   act(() => updateState(joinMachine))
 
   expect(machineItems(diagram)[1]).toBe(second)
-  expect(now).toHaveTextContent(new RegExp(`^${nameOf(21)} · 1 container · ~1,500 messages a second$`))
-  expect(second).toHaveTextContent(new RegExp(`^${nameOf(22)} · 1 container · ~1,500 messages a second$`))
+  expect(now.firstElementChild).toHaveTextContent(
+    new RegExp(`^${nameOf(21)} · 1 container · ~1,500 messages a second$`),
+  )
+  expect(second.firstElementChild).toHaveTextContent(
+    new RegExp(`^${nameOf(22)} · 1 container · ~1,500 messages a second$`),
+  )
+  expect(within(second).getByText('10.20.0.42 UDP 514')).toBeInTheDocument()
   expect(within(diagram).queryByText(NEEDED_SYSLOG)).not.toBeInTheDocument()
+  expect(addressItems(diagram)).toHaveLength(2)
+  expect(within(addressItems(diagram)[1]).getByText(`on ${nameOf(22)}`)).toBeInTheDocument()
 })
 
 // §10's "Raise flow volume" with all 8 flow machines in: the plan now needs a ninth. The group line
@@ -229,7 +314,7 @@ test('with the group line, a slot still needed follows it, dashed, until its mac
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
   const [group, needed, next] = machineItems(diagram)
   expect(machineItems(diagram)).toHaveLength(3)
-  expect(group).toHaveTextContent(/^8 machines · ~1,875 records a second each$/)
+  expect(group.firstElementChild).toHaveTextContent(/^8 machines · ~1,875 records a second each$/)
   expect(group).toHaveStyle({ borderStyle: 'solid' })
   expect(needed).toHaveTextContent(new RegExp(`^${NEEDED_FLOW}$`))
   expect(needed).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
@@ -240,7 +325,7 @@ test('with the group line, a slot still needed follows it, dashed, until its mac
 
   expect(machineItems(diagram)).toHaveLength(2)
   expect(machineItems(diagram)[0]).toBe(group)
-  expect(group).toHaveTextContent(/^9 machines · ~1,667 records a second each$/)
+  expect(group.firstElementChild).toHaveTextContent(/^9 machines · ~1,667 records a second each$/)
   expect(within(diagram).queryByText(NEEDED_FLOW)).not.toBeInTheDocument()
 })
 
@@ -260,13 +345,13 @@ test('a big plan counts its machines still needed in one dashed box', () => {
   // -13 joins: the group line comes, and the same box counts one fewer.
   act(() => updateState(joinMachine))
   const [group, still] = machineItems(diagram)
-  expect(group).toHaveTextContent(/^1 machine · ~12,000 records a second each$/)
+  expect(group.firstElementChild).toHaveTextContent(/^1 machine · ~12,000 records a second each$/)
   expect(still).toBe(needed)
   expect(needed).toHaveTextContent(/^7 more flow machines · needed now$/)
 
   // Six more join, so one is still needed, and the box says it as it says one machine.
   for (let i = 0; i < 6; i++) act(() => updateState(joinMachine))
-  expect(group).toHaveTextContent(/^7 machines · ~1,714 records a second each$/)
+  expect(group.firstElementChild).toHaveTextContent(/^7 machines · ~1,714 records a second each$/)
   expect(needed).toHaveTextContent(new RegExp(`^${NEEDED_FLOW}$`))
 
   // The eighth joins and the box goes: the line, then the machine that would join if volume grew.
@@ -275,7 +360,7 @@ test('a big plan counts its machines still needed in one dashed box', () => {
   expect(machineItems(diagram)).toHaveLength(2)
   expect(line).toBe(group)
   expect(last).toBe(next)
-  expect(group).toHaveTextContent(/^8 machines · ~1,500 records a second each$/)
+  expect(group.firstElementChild).toHaveTextContent(/^8 machines · ~1,500 records a second each$/)
 })
 
 test('a volume that is not entered is said so and not drawn as a share', () => {
@@ -301,7 +386,7 @@ test('a volume far past any fleet counts its machines still needed in one box', 
   const diagram = screen.getByRole('region', { name: 'How flow reaches New Relic' })
   const [group, needed, next] = machineItems(diagram)
   expect(machineItems(diagram)).toHaveLength(3)
-  expect(group).toHaveTextContent(/^8 machines · ~2,125,000 records a second each$/)
+  expect(group.firstElementChild).toHaveTextContent(/^8 machines · ~2,125,000 records a second each$/)
   expect(needed).toHaveTextContent(/^9,992 more flow machines · needed now$/)
   expect(needed).toHaveStyle({ borderStyle: 'dashed', color: 'var(--muted)' })
   expect(next).toHaveTextContent('joins when volume passes ~17,000,000 records a second')
