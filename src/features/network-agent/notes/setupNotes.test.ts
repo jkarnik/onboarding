@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 import { SETUP_NOTES } from './setupNotes'
 
-// The 16 elements the design lists for the six setup steps, by the key their note is kept under.
+// The 17 elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
   'installCopy', 'installConnect',
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
   'discoverProgress', 'discoverSeparate',
-  'excludeDevices',
+  'excludeDevices', 'excludeShared',
   'reviewDefaults', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
 ]
@@ -39,6 +39,20 @@ test('behaviour notes start with What happens, then Backend', () => {
     // Only an open question may follow them, and a note that needs none leaves it out.
     expect(labels.slice(2), key).toEqual(labels.length === 3 ? ['Open question'] : [])
   }
+})
+
+test("excludeDevices has no open question and doesn't say a device can't be included", () => {
+  const labels = SETUP_NOTES.excludeDevices.parts.map((part) => part.label)
+  expect(labels).toEqual(['What happens', 'Backend'])
+  const words = SETUP_NOTES.excludeDevices.parts.map((part) => part.text).join(' ')
+  expect(words).not.toMatch(/can't be included/i)
+})
+
+test('excludeShared is titled for step 4 and keeps its open question', () => {
+  expect(SETUP_NOTES.excludeShared.title).toBe('Monitored by more than one agent')
+  expect(SETUP_NOTES.excludeShared.parts.map((part) => part.label)).toEqual(
+    ['What happens', 'Backend', 'Open question'],
+  )
 })
 
 test('the two engineering notes are reviewEntity and goLiveEndpoints', () => {
