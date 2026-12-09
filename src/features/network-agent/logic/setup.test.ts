@@ -3,7 +3,7 @@ import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState, SetupStepKey } from '../types'
 import {
   OVERVIEW_PATH, SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, isSetupStepKey, isStepReachable,
-  previousStep, setupPath, startSetup, stepIndex,
+  previousStep, setSetupMode, setupPath, startSetup, stepIndex,
 } from './setup'
 
 // A demo partway through setup, built directly so these tests don't depend on startSetup.
@@ -138,4 +138,20 @@ test('a key that is not a step is never reachable, never advances and has no ste
 
   const stuck = inSetup(bogus)
   expect(completeStep(stuck, bogus)).toBe(stuck)
+})
+
+// The simple or advanced choice in step 1. Going back to simple has its own rules in phase 10, so this
+// only sets the mode and leaves everything else the customer set up as it was.
+test('setSetupMode sets the mode and changes nothing else', () => {
+  const simple = inSetup('monitor')
+  expect(simple.mode).toBe('simple')
+  const advanced = setSetupMode(simple, 'advanced')
+  expect(advanced.mode).toBe('advanced')
+  expect({ ...advanced, mode: 'simple' }).toEqual(simple)
+  expect(setSetupMode(advanced, 'simple').mode).toBe('simple')
+})
+
+test('setSetupMode with the mode already set comes back unchanged', () => {
+  const s = inSetup('install')
+  expect(setSetupMode(s, 'simple')).toBe(s)
 })
