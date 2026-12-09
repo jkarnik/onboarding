@@ -326,19 +326,26 @@ test('when devices load a collector differently, what it can poll is an average'
   expect(fullest).toBeGreaterThan(1478)
 })
 
-test('when doubling the interval saves nothing, the line says the devices still need the same', () => {
-  // A device that is only pinged loads a flat 0.1 whatever its interval, so with SNMP off for every
-  // profile, by the default, polling half as often changes nothing: 2 collectors still, and one
-  // collector takes the same 10,300 devices. Every device loads the same, so the first two notes keep
-  // their counts.
-  const notes = sizingNotes(setDefault(discovered(), 'snmp', { on: false, seconds: 60 }))
-  expect(notes[0]).toBe('At your current settings, one collector can poll about 10,300 devices.')
-  expect(notes[1]).toBe(
-    'Each collector is filled to about 85% (up to about 8,750 devices), leaving room for devices that later discoveries find.',
-  )
-  expect(notes[4]).toBe(
-    'Doubling the polling interval would let one collector poll about 10,300 devices, so these devices would still need 2 collectors.',
-  )
+test('devices that are only pinged are on no collector, so the notes leave them out', () => {
+  // With SNMP off for every profile, by the default, no device is on a collector: they are on the Ping
+  // only machines. There is no collector for polling half as often to save, so that line is left out,
+  // and the first two notes keep the plain counts. (They said 10,300 devices and 2 collectors while
+  // the pinged devices sat on the collectors at 0.1 each.)
+  const pinged = setDefault(discovered(), 'snmp', { on: false, seconds: 60 })
+  expect(sizingNotes(pinged)).toEqual([
+    'At your current settings, one collector can poll about 1,030 devices.',
+    'Each collector is filled to about 85% (up to about 875 devices), leaving room for devices that later discoveries find.',
+    'Devices on the same subnet stay together on one collector.',
+    'No range is too big for one collector, so none is split.',
+  ])
+
+  // The Poly phones with SNMP off: the devices left on collectors all load 1, so the notes give counts of
+  // devices and not an average, and the plan covers those 4,840 devices alone.
+  const phones = setOverride(discovered(), 'poly-vvx', 'snmp', 'off')
+  const notes = sizingNotes(phones)
+  expect(notes[0]).toBe('At your current settings, one collector can poll about 1,030 devices.')
+  expect(notes[1]).toContain('(up to about 875 devices)')
+  expect(planHeader(phones)).toMatch(/^4,840 devices · 7 SNMP collectors/)
 })
 
 test('everything fits', () => {

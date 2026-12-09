@@ -4,13 +4,16 @@ import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices } from './exclusions'
 import { flowDevices, setDeviceKept } from './flowSources'
+import { monitoredLoads } from './load'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
 import { sizingNotes } from './planText'
+import { collectorPlan } from './plan'
 import { setOverride } from './polling'
+import { profileIdOf } from './profiles'
 import {
-  FLOW_PER_MACHINE, MACHINE_SIZE, MACHINE_SIZE_TEXT, NO_VOLUME, PER_CORE, RAISED_FLOW, ROLE_LABELS,
-  SYSLOG_PER_MACHINE, provisionHeader, provisionRows, roleLoads, roleNeeds, sizingText,
-  snmpPerMachine, totalNeeded, volumeText,
+  FLOW_PER_MACHINE, MACHINE_SIZE, MACHINE_SIZE_TEXT, NO_VOLUME, PER_CORE, PING_PER_MACHINE, RAISED_FLOW,
+  ROLE_LABELS, SYSLOG_PER_MACHINE, pingOnlyCount, provisionHeader, provisionRows, roleLoads, roleNeeds,
+  sizingText, snmpPerMachine, totalNeeded, volumeText,
 } from './sizing'
 import { discovered, idsOf, liveOver, pollEvery, raised, sampleReady, savedAs } from './testStates'
 
@@ -327,4 +330,36 @@ test('once live, sizing reads the answers saved and not an edit of step 2 that i
 test('the ping only role is labelled and needs no machine yet', () => {
   expect(ROLE_LABELS.ping).toBe('Ping only')
   expect(roleNeeds(initialState()).ping).toBe(0)
+})
+
+// Ping-only devices are on the Ping only machines, so they leave the SNMP machines.
+test('one machine pings about 8,750 devices', () => expect(PING_PER_MACHINE).toBe(8750))
+
+test('devices moved to ping only leave the SNMP machines', () => {
+  const s = discovered()
+  const pdus = monitoredLoads(s).filter((l) => l.device.category === 'pdu').slice(0, 58).map((l) => l.device.id)
+  const moved = { ...s, review: { ...s.review, pingOnly: pdus } }
+  expect(collectorPlan(moved).devices).toBe(collectorPlan(s).devices - 58)
+  expect(pingOnlyCount(moved)).toBe(58)
+  // What an SNMP machine takes is the same, since the devices that are left load what they did.
+  expect(snmpPerMachine(moved)).toBe(snmpPerMachine(s))
+  expect(roleLoads(moved).snmp).toBe(9870 - 58)
+})
+
+test('a profile with SNMP off makes its devices ping only too', () => {
+  const s = discovered()
+  const pdu = monitoredLoads(s).find((l) => l.device.category === 'pdu')!.device
+  const off = setOverride(s, profileIdOf(pdu), 'snmp', 'off')
+  expect(pingOnlyCount(s)).toBe(0)
+  expect(pingOnlyCount(off)).toBeGreaterThan(0)
+  expect(collectorPlan(off).devices).toBe(9870 - pingOnlyCount(off))
+})
+
+test('a device that is moved and also in a profile with SNMP off counts once, and an excluded one not at all', () => {
+  const s = discovered()
+  const pdu = monitoredLoads(s).find((l) => l.device.category === 'pdu')!.device
+  const off = setOverride(s, profileIdOf(pdu), 'snmp', 'off')
+  const both = { ...off, review: { ...off.review, pingOnly: [pdu.id] } }
+  expect(pingOnlyCount(both)).toBe(pingOnlyCount(off))
+  expect(pingOnlyCount(excludeDevices(both, [pdu.id]))).toBe(pingOnlyCount(off) - 1)
 })

@@ -1,6 +1,8 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { expectedVolumes, listenersInForce } from './discovery'
-import { FILL, capacityAtSettings, filledDevices } from './load'
+import {
+  COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtSettings, filledDevices, monitoredLoads,
+} from './load'
 import { collectorPlan } from './plan'
 import { countOf, formatCount } from './targets'
 
@@ -31,6 +33,18 @@ export const PER_CORE: Readonly<Record<'snmp' | 'flow' | 'syslog', number>> = {
 // not a constant.
 export const FLOW_PER_MACHINE = Math.floor(PER_CORE.flow * FILL)
 export const SYSLOG_PER_MACHINE = Math.floor(PER_CORE.syslog * FILL)
+
+// What one machine takes of devices that are only pinged: what a machine is filled to (875, in load
+// units) over what a ping-only device loads (a tenth of an SNMP one), which is 8,750. It does not
+// follow the settings, because that load is flat (PING_LOAD).
+export const PING_PER_MACHINE = Math.floor(COLLECTOR_LIMIT / PING_LOAD)
+
+// How many monitored devices are only pinged: the ones the customer moved to ping only, and the ones
+// whose profile has SNMP off. They are on the Ping only machines and not on the SNMP ones, which
+// take the rest (collectorPlan). A device a rule or the customer excluded is not counted.
+export function pingOnlyCount(s: NetworkAgentState): number {
+  return monitoredLoads(s).filter(({ mode }) => mode === 'ping').length
+}
 
 // The flow records a second that the Demo's "Raise flow volume" takes flow up to: more than the
 // ~13,600 that eight flow machines take, so the plan needs a ninth.
