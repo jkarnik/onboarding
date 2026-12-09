@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import {
   MISSED_PINGS_CHOICES, PING_ALWAYS_ON, PING_CHOICES, SNMP_CHOICES, intervalWords, isMissedPings,
-  missedPingsWords, overrideOf, profilePolling, setDefault, setOverride,
+  missedPingsWords, offlineAfterHint, overrideOf, profilePolling, setDefault, setOfflineAfter, setOverride,
 } from './polling'
 
 // The polling slice: the Ping and SNMP defaults of a setup and the overrides of single profiles. What
@@ -35,6 +35,18 @@ test('the offline count runs from 1 to 10, worded for one or more', () => {
 test('only a whole number from 1 to 10 is an offline count', () => {
   expect(MISSED_PINGS_CHOICES.every(isMissedPings)).toBe(true)
   for (const bad of [0, 11, -1, 2.5, '4', null, undefined, NaN, [3]]) expect(isMissedPings(bad)).toBe(false)
+})
+
+test('the offline count changes to one of its choices, and to nothing else', () => {
+  const s = initialState()
+  expect(setOfflineAfter(s, 5).polling.offlineAfter).toBe(5)
+  for (const n of [3, 0, 11, 2.5]) expect(setOfflineAfter(s, n)).toBe(s)
+})
+
+test('the hint gives the time the count adds up to at the Ping default', () => {
+  expect(offlineAfterHint(initialState())).toBe('About 3 min with Ping every 1 min. One answered ping brings it back online.')
+  const fast = setOfflineAfter(setDefault(initialState(), 'ping', { on: true, seconds: 10 }), 5)
+  expect(offlineAfterHint(fast)).toBe('About 50 s with Ping every 10 s. One answered ping brings it back online.')
 })
 
 test('a default sets how every profile polls, and leaves the other kind alone', () => {

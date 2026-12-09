@@ -136,3 +136,22 @@ export function setOverride(
   if (next.ping === current.ping && next.snmp === current.snmp) return s
   return withOverride(s, profileId, next)
 }
+
+// How many pings in a row a device has to miss to be offline, set in step 5. The count has to be one of
+// the choices (1 to 10); anything else is passed over, as is the count the setup already has.
+export function setOfflineAfter(s: NetworkAgentState, n: number): NetworkAgentState {
+  if (!isMissedPings(n) || n === s.polling.offlineAfter) return s
+  return { ...s, polling: { ...s.polling, offlineAfter: n } }
+}
+
+// The line under the offline count: the time the count adds up to at the Ping default, and that one
+// answered ping brings a device back. A profile with its own Ping interval is offline sooner or later
+// than this, so it is the default's interval that the line is worked out from.
+export function offlineAfterHint(s: NetworkAgentState): string {
+  const { offlineAfter } = s.polling
+  const { seconds } = s.polling.defaults.ping
+  return (
+    `About ${intervalWords(offlineAfter * seconds)} with Ping every ${intervalWords(seconds)}. ` +
+    'One answered ping brings it back online.'
+  )
+}
