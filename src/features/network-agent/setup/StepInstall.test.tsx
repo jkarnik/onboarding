@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
@@ -103,10 +103,10 @@ test('shows prerequisites, the preselected account, no region picked, and the ma
   // are on and the Copy note's card is shown on the page too, so the query stays inside the panel and
   // does not take every list on the page.
   const panel = screen.getByText('Before you start').parentElement!
+  // With no region the two general network lines give way to the line that asks for one.
   expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     'A machine that runs Docker',
-    'Outbound HTTPS to New Relic',
-    'Network reach to the devices you want to monitor',
+    'Choose a data region to see the exact firewall rules.',
   ])
   expect(screen.getByLabelText('Account')).toHaveValue(ACCOUNTS[0])
   // No region is picked: the list shows its placeholder, and the four regions follow it.
@@ -527,4 +527,65 @@ test('notes off hides both', async () => {
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(WAITING)
   expect(copy).toBeInTheDocument()
+})
+
+// "Before you start": the firewall rules for the chosen region, in place of the two general network
+// lines (setup/FirewallRules.tsx). Queries stay inside the panel, the heading's parent.
+describe('the firewall rules in "Before you start"', () => {
+  const NEEDS_REGION = 'Choose a data region to see the exact firewall rules.'
+  const panel = () => screen.getByText('Before you start').parentElement!
+  const rulesCopy = () => within(panel()).queryByRole('button', { name: 'Copy rules' })
+
+  test('picking JP shows its first rule, and the line that asked for a region is gone', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    renderStep()
+    expect(within(panel()).getByText(NEEDS_REGION)).toBeInTheDocument()
+    expect(rulesCopy()).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'JP')
+
+    expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'A machine that runs Docker',
+      'Outbound TCP 443 to metric-api.jp.nr-data.net, insights-collector.jp.nr-data.net, log-api.jp.nr-data.net',
+      'Outbound TCP 443 to network-agent.service.jp.nr-data.net',
+      'Outbound TCP 443 to Docker Hub and Quay.io',
+      'Outbound UDP 161 and ICMP echo (ping) to the devices',
+    ])
+    expect(within(panel()).queryByText(NEEDS_REGION)).not.toBeInTheDocument()
+  })
+
+  test('one Copy puts every rule on the clipboard, a line each, apart from the command\'s own Copy', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    renderStep()
+    await user.selectOptions(screen.getByLabelText('Data region'), 'EU')
+
+    await user.click(rulesCopy()!)
+
+    expect((await navigator.clipboard.readText()).split('\n')).toEqual([
+      'Outbound TCP 443 to metric-api.eu.newrelic.com, insights-collector.eu01.nr-data.net, log-api.eu.newrelic.com',
+      'Outbound TCP 443 to network-agent.service.eu.newrelic.com',
+      'Outbound TCP 443 to Docker Hub and Quay.io',
+      'Outbound UDP 161 and ICMP echo (ping) to the devices',
+    ])
+    // The command's Copy is its own button and has not been pressed.
+    expect(getState().install.copied).toBe(false)
+    expect(copyButton()).toBeInTheDocument()
+  })
+
+  test('the rules follow the region when it changes', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    renderStep()
+    await user.selectOptions(screen.getByLabelText('Data region'), 'US')
+    expect(within(panel()).getByText(/^Outbound TCP 443 to metric-api\.newrelic\.com/)).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'US FedRAMP')
+
+    expect(
+      within(panel()).getByText('Outbound TCP 443 to gov-metric-api.newrelic.com, gov-log-api.newrelic.com'),
+    ).toBeInTheDocument()
+    expect(within(panel()).queryByText(/^Outbound TCP 443 to metric-api\.newrelic\.com/)).not.toBeInTheDocument()
+  })
 })
