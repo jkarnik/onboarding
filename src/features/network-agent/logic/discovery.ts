@@ -191,13 +191,13 @@ function credentialParts(c: SnmpCredential): string[] {
   return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
 }
 
-// A cluster as the snapshot keeps it: its answers as typed, and for its credentials null while it
-// tries the setup's, else only the ids of its own complete ones in the order they are tried.
+// A cluster as the snapshot keeps it: its number and answers as typed, and for its credentials null
+// while it tries the setup's, else only the ids of its own complete ones in the order they are tried.
 function snapshotCluster(c: Cluster): SnapshotCluster {
-  const { id, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate } = c
+  const { id, seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate } = c
   const complete = c.ownCredentials.filter((own) => credentialProblem(own) === null)
   return {
-    id, targetsText, neverScanText, excludeText,
+    id, seq, targetsText, neverScanText, excludeText,
     credentialIds: c.credentials === 'own' ? complete.map((own) => own.id) : null,
     flow, flowRate, syslog, syslogRate,
   }

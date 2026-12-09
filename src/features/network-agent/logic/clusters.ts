@@ -83,21 +83,23 @@ export const credentialsInForce = oncePerState((s): readonly SnmpCredential[] =>
 
 // The clusters in force: step 2's own until the first discovery is done, and also with a snapshot
 // saved before it kept clusters. After that, the snapshot's clusters in its order, each with the
-// answers it saved (its ranges, Never scan and exclusion lines, flow and syslog) laid over the
-// cluster of step 2 with the same id, which gives its name, number, credential counter and
-// credential values (the snapshot keeps only ids). A cluster added since isn't in force, and one
-// removed since isn't brought back. The same list comes back for the same state: the devices ask for
-// it one by one.
+// answers it saved (its number, ranges, Never scan and exclusion lines, flow and syslog) laid over the
+// cluster of step 2 with the same id, which gives its name, credential counter and credential values
+// (the snapshot keeps only ids). The number is the saved one, so a cluster removed and added again
+// under the same name before Save keeps the number its addresses were built from. A cluster added
+// since isn't in force, and one removed since isn't brought back. The same list comes back for the
+// same state: the devices ask for it one by one.
 export const clustersInForce = oncePerState((s): readonly Cluster[] => {
   const saved = savedSnapshot(s)
   if (saved === null || saved.clusters === undefined) return s.monitor.clusters
   return saved.clusters.flatMap((kept) => {
     const own = s.monitor.clusters.find((c) => c.id === kept.id)
     if (own === undefined) return []
-    const { targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate, credentialIds } = kept
+    const { seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate, credentialIds } =
+      kept
     return [{
       ...own,
-      targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate,
+      seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate,
       credentials: credentialIds === null ? 'setup' : 'own',
       ownCredentials: (credentialIds ?? []).flatMap((id) => own.ownCredentials.filter((c) => c.id === id)),
     }]

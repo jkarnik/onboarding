@@ -88,13 +88,15 @@ export interface MonitorState {
 // which may hold an edit that is not saved yet.
 export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
 
-// A cluster as a snapshot keeps it: its id, its ranges, its own Never scan and Exclude IP lines as
-// typed, and its flow and syslog answers and volumes as typed. `credentialIds` is null while the
-// cluster tries the setup's credentials, else the ids of its complete own credentials in the order
-// they are tried, so that no secret is kept, as with the setup's list. Its name and number are not
-// kept.
+// A cluster as a snapshot keeps it: its id, its number (`seq`, which its addresses are built from, so
+// a cluster removed and added again before step 2 is saved keeps the one it was saved with), its
+// ranges, its own Never scan and Exclude IP lines as typed, and its flow and syslog answers and
+// volumes as typed. `credentialIds` is null while the cluster tries the setup's credentials, else the
+// ids of its complete own credentials in the order they are tried, so that no secret is kept, as with
+// the setup's list. Its name is not kept.
 export interface SnapshotCluster {
   id: string
+  seq: number
   targetsText: string
   neverScanText: string
   excludeText: string

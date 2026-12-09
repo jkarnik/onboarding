@@ -2,6 +2,7 @@ import { EXTRA_SCAN_TICKS, snapshotTicks } from '../logic/discovery'
 import { parseTargets } from '../logic/targets'
 import type { DiscoverySnapshot, DiscoveryState, ExtraScan, SnapshotCluster } from '../types'
 import { booleanOr, isOneOf, isRecord, stringOr, tickCountOr } from './normalizeHelpers'
+import { isClusterSeq } from './normalizeMonitor'
 
 // The discovery part of the saved state: step 3's progress. The rules every normalizer follows are
 // in normalize.ts.
@@ -24,12 +25,17 @@ const FINGERPRINT = /^[0-9a-f]{1,8}$/
 // A cluster of a saved snapshot: its answers as typed, with a text or rate that is missing coming
 // out as '' and an answer as false, and `credentialIds` null unless it is a list, when it holds the
 // list's strings. Null when it is not a record or its id is not text or is empty, as a cluster of
-// step 2 with none is dropped (normalizeMonitor): no cluster in force has one to match.
+// step 2 with none is dropped (normalizeMonitor): no cluster in force has one to match. Its number
+// must be one a cluster of step 2 can have (isClusterSeq), and a cluster without one is dropped the
+// same way: unlike a cluster of step 2 it has no list to be numbered from, and a made-up number would
+// give the cluster other addresses than the ones it was saved with.
 function normalizeSnapshotCluster(saved: unknown): SnapshotCluster | null {
   if (!isRecord(saved) || typeof saved.id !== 'string' || saved.id === '') return null
+  if (!isClusterSeq(saved.seq)) return null
   const { credentialIds } = saved
   return {
     id: saved.id,
+    seq: saved.seq,
     targetsText: stringOr(saved.targetsText, ''),
     neverScanText: stringOr(saved.neverScanText, ''),
     excludeText: stringOr(saved.excludeText, ''),

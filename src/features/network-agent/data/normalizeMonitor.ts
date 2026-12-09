@@ -51,8 +51,9 @@ function normalizeSeq(saved: unknown, initial: number, credentials: SnmpCredenti
   return nextSeqOr(saved, initial, credentials.map(({ id }) => id), 'cred')
 }
 
-// A cluster number: a whole number from 1 up that can be counted on and added to.
-function isClusterSeq(v: unknown): v is number {
+// A cluster number: a whole number from 1 up that can be counted on and added to. A snapshot's
+// cluster (normalizeDiscovery) is read by the same rule.
+export function isClusterSeq(v: unknown): v is number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && Number.isSafeInteger(v + 1)
 }
 

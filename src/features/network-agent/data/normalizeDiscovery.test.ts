@@ -6,7 +6,7 @@ beforeEach(() => localStorage.clear())
 // The snapshot part of a save, read on its own. The rest of what a save does to the discovery is in
 // networkAgentStore.test.ts.
 
-const CLUSTER = { id: 'dc', targetsText: '10.10.0.0/20', neverScanText: '', excludeText: '', credentialIds: null,
+const CLUSTER = { id: 'dc', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '', excludeText: '', credentialIds: null,
   flow: true, flowRate: '4,000', syslog: false, syslogRate: '' }
 const SNAPSHOT = { targetsText: '10.10.0.0/16', neverScanText: '', credentialIds: ['cred-1'], flow: true, syslog: false }
 
@@ -19,6 +19,13 @@ test('a snapshot\'s clusters are kept, and what can\'t be read is dropped', () =
 test('a cluster with no id is dropped, as a saved cluster of step 2 with none is', () => {
   const clusters = [{ ...CLUSTER, id: '' }, CLUSTER]
   expect(normalizeSnapshot({ ...SNAPSHOT, clusters })?.clusters).toEqual([CLUSTER])
+})
+
+test('a cluster keeps its saved number, and one whose number isn\'t a whole number from 1 up is dropped', () => {
+  expect(normalizeSnapshot({ ...SNAPSHOT, clusters: [{ ...CLUSTER, seq: 4 }] })?.clusters).toEqual([{ ...CLUSTER, seq: 4 }])
+  const bad = [0, -1, 1.5, '2', null, NaN, Infinity, Number.MAX_SAFE_INTEGER, undefined]
+  const clusters = bad.map((seq, i) => ({ ...CLUSTER, id: `bad-${i}`, seq }))
+  expect(normalizeSnapshot({ ...SNAPSHOT, clusters: [...clusters, CLUSTER] })?.clusters).toEqual([CLUSTER])
 })
 
 test('a snapshot saved before clusters has none to compare', () => {
