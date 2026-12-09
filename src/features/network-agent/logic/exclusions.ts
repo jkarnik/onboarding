@@ -334,8 +334,8 @@ export function previewNewRule(
 
 // How many devices discovery has found, how many of them are monitored and how many are excluded,
 // by a rule or by the customer, as far as this setup's own exclusions go. The last two add up to
-// the first. Step 4's count line also counts a device another setup monitors as excluded, so it
-// asks excludeShowCounts, which gives these numbers when no other setup monitors a device found.
+// the first. Step 4's count line and its Show choices (excludeShowCounts) give the same numbers,
+// since a device another agent monitors too is monitored here.
 export function excludeCounts(
   s: NetworkAgentState,
 ): { found: number; monitored: number; excluded: number } {

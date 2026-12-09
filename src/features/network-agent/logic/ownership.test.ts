@@ -1,15 +1,12 @@
 import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
-import type { NetworkAgentAccount, NetworkAgentState } from '../types'
-import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { excludeDevices, removeExclusionRule } from './exclusions'
+import type { NetworkAgentState } from '../types'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { fillSampleMonitor, setTargetsText } from './monitor'
-import { monitoredElsewhere, rangeOverlaps } from './ownership'
-import { setDefault } from './polling'
+import { rangeOverlaps } from './ownership'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
-import { idsOf, liveOver, withoutRules } from './testStates'
+import { accountOf, liveOver, withoutRules } from './testStates'
 
-const PRODUCTION = 'Acme Retail – Production'
 const LAB = 'Acme Retail – Lab'
 
 // Production as the presenter's sample leaves it: live over the three /16 ranges, with the lab's
@@ -34,49 +31,6 @@ const beforeGoLive = (ranges: string, step: 'discover' | 'exclude'): NetworkAgen
     (acc, { key }) => completeStep(acc, key), skipDiscovery(startDiscovery(filled)),
   )
 }
-
-// An account of these setups, in this order, with nothing else in it.
-const accountOf = (...setups: NetworkAgentState[]): NetworkAgentAccount => ({
-  setups, pickedId: setups[0].id, nextSetupSeq: setups.length + 1, localProfiles: {},
-})
-
-const sorted = (ids: Iterable<string>): string[] => [...ids].sort()
-
-test('devices the other setup monitors, with its name', () => {
-  const a = accountOf(production(), lab())
-  const labIds = idsOf(foundDevices(a.setups[1]))
-  expect(labIds).toHaveLength(64)
-
-  // Production sees the lab's 64 devices as the lab's, whatever its own rules say about them.
-  const seenByProduction = monitoredElsewhere(a, 'setup-1')
-  expect(sorted(seenByProduction.keys())).toEqual(sorted(labIds))
-  expect(new Set(seenByProduction.values())).toEqual(new Set([LAB]))
-
-  // The lab sees the 9,870 devices Production monitors as Production's.
-  const seenByLab = monitoredElsewhere(a, 'setup-2')
-  expect(seenByLab.size).toBe(9870)
-  expect(seenByLab.get('dev-1')).toBe(PRODUCTION)
-  expect(new Set(seenByLab.values())).toEqual(new Set([PRODUCTION]))
-})
-
-test('a device the other setup excludes is free', () => {
-  const labIds = idsOf(foundDevices(lab()))
-
-  // Production excludes the lab's devices by its range rule, so none of them is Production's.
-  const byRule = monitoredElsewhere(accountOf(production(), lab()), 'setup-2')
-  expect(labIds.some((id) => byRule.has(id))).toBe(false)
-
-  // A device the customer excluded in Production is free too.
-  const excluded = accountOf(excludeDevices(production(), ['dev-1']), lab())
-  const byYou = monitoredElsewhere(excluded, 'setup-2')
-  expect(byYou.has('dev-1')).toBe(false)
-  expect(byYou.size).toBe(9869)
-
-  // Without the rule Production monitors the lab's devices, and they are no longer free.
-  const ruleless = accountOf(removeExclusionRule(production(), 'rule-3'), lab())
-  const noRule = monitoredElsewhere(ruleless, 'setup-2')
-  expect(labIds.every((id) => noRule.get(id) === PRODUCTION)).toBe(true)
-})
 
 test('overlapping ranges, both ways', () => {
   const a = accountOf(production(), lab())
@@ -131,24 +85,20 @@ test('a line that is not a range overlaps nothing', () => {
 })
 
 // A live setup whose step 2 holds an edit of its ranges that is not applied yet: another setup
-// reads the answers in force (the ranges the discovery's snapshot keeps, and the devices it has
-// found), so the edit counts once it is applied and not before.
+// reads the ranges in force (the ones the discovery's snapshot keeps), so the edit counts once it
+// is applied and not before.
 test("another setup's edit of its ranges counts once it is applied, not before", () => {
   // The lab is live over 10.10.30.0/24, and its step 2 now says 10.99.0.0/24.
   const edited = setTargetsText(lab(), '10.99.0.0/24')
-  const labIds = idsOf(foundDevices(edited))
   const a = accountOf(production(), edited)
 
-  expect(labIds).toHaveLength(64)
   expect(rangeOverlaps(a, 'setup-1')).toEqual([
     "10.10.0.0/16 overlaps Acme Retail – Lab",
   ])
-  expect(sorted(monitoredElsewhere(a, 'setup-1').keys())).toEqual(sorted(labIds))
 
-  // Applied, the lab no longer covers 10.10.30.0/24: no flag, and its devices are no longer its.
+  // Applied, the lab no longer covers 10.10.30.0/24: no flag.
   const applied = accountOf(production(), applyLiveMonitor(edited))
   expect(rangeOverlaps(applied, 'setup-1')).toEqual([])
-  expect(monitoredElsewhere(applied, 'setup-1').size).toBe(0)
 })
 
 test("a range another setup typed and has not applied is not flagged yet", () => {
@@ -158,9 +108,8 @@ test("a range another setup typed and has not applied is not flagged yet", () =>
   const a = accountOf(production(), edited)
 
   expect(rangeOverlaps(a, 'setup-1')).toEqual([])
-  expect(monitoredElsewhere(a, 'setup-1').size).toBe(0)
 
-  // Applied, the range is in force. Its devices are found when the scan of the new range ends.
+  // Applied, the range is in force.
   const applied = accountOf(production(), applyLiveMonitor(edited))
   expect(rangeOverlaps(applied, 'setup-1')).toEqual([
     "10.10.0.0/16 overlaps Acme Retail – Lab",
@@ -183,32 +132,27 @@ test("a setup's own flag follows what is typed in its ranges box", () => {
 
 // Going back to step 2 after discovery, before go live, saves an edit with the same button as once
 // live (applyLiveMonitor), so the edit waits to be applied there too: the others read the ranges
-// the discovery was run over and the devices it found, as they do for a live setup.
+// the discovery was run over, as they do for a live setup.
 test('a setup that is not live yet counts by its saved ranges until an edit is applied', () => {
   for (const step of ['discover', 'exclude'] as const) {
     // The lab's discovery is done over 10.10.30.0/24, and its step 2 now says 10.99.0.0/24.
     const saved = { ...withoutRules(beforeGoLive('10.10.30.0/24', step)), id: 'setup-2', name: LAB }
     const edited = setTargetsText(saved, '10.99.0.0/24')
-    const labIds = idsOf(foundDevices(edited))
     const a = accountOf(production(), edited)
 
     expect(edited).toMatchObject({ status: 'setup', currentStep: step })
-    expect(labIds).toHaveLength(64)
     expect(rangeOverlaps(a, 'setup-1')).toEqual([
       "10.10.0.0/16 overlaps Acme Retail – Lab",
     ])
-    expect(sorted(monitoredElsewhere(a, 'setup-1').keys())).toEqual(sorted(labIds))
 
-    // Applied, the lab no longer covers 10.10.30.0/24: no flag, and its devices are no longer its.
+    // Applied, the lab no longer covers 10.10.30.0/24: no flag.
     const applied = accountOf(production(), applyLiveMonitor(edited))
     expect(rangeOverlaps(applied, 'setup-1')).toEqual([])
-    expect(monitoredElsewhere(applied, 'setup-1').size).toBe(0)
   }
 })
 
 test('one setup: nothing', () => {
   for (const a of [initialAccount(), accountOf(production())]) {
-    expect(monitoredElsewhere(a, 'setup-1').size).toBe(0)
     expect(rangeOverlaps(a, 'setup-1')).toEqual([])
   }
 })
@@ -216,57 +160,12 @@ test('one setup: nothing', () => {
 test('an id that no setup has: nothing', () => {
   const a = accountOf(production(), lab())
 
-  expect(monitoredElsewhere(a, 'setup-9').size).toBe(0)
   expect(rangeOverlaps(a, 'setup-9')).toEqual([])
 })
 
-test('a device two setups would both monitor stays with the one added first', () => {
-  // Without its lab rule Production monitors the lab's devices as well as the lab does.
-  const a = accountOf(removeExclusionRule(production(), 'rule-3'), lab())
-  const labIds = idsOf(foundDevices(a.setups[1]))
-
-  const seenByProduction = monitoredElsewhere(a, 'setup-1')
-  expect(labIds.some((id) => seenByProduction.has(id))).toBe(false)
-  expect(seenByProduction.size).toBe(0)
-
-  const seenByLab = monitoredElsewhere(a, 'setup-2')
-  expect(labIds.every((id) => seenByLab.get(id) === PRODUCTION)).toBe(true)
-  expect(seenByLab.size).toBe(9870 + 64)
-})
-
-test('a device is named for the first setup that monitors it', () => {
-  const third = { ...lab(), id: 'setup-3', name: 'Acme Retail – Setup 3' }
-  const a = accountOf(production(), lab(), third)
-  const labIds = idsOf(foundDevices(third))
-
-  // Production excludes the lab's devices, so the lab (added before the third) is the first.
-  expect(labIds.every((id) => monitoredElsewhere(a, 'setup-1').get(id) === LAB)).toBe(true)
-  expect(labIds.every((id) => monitoredElsewhere(a, 'setup-3').get(id) === LAB)).toBe(true)
-  expect(labIds.some((id) => monitoredElsewhere(a, 'setup-2').has(id))).toBe(false)
-  expect(monitoredElsewhere(a, 'setup-2').size).toBe(9870)
-})
-
-test('a setup that has found no device yet monitors none', () => {
+test('a setup that has found no device yet still has its typed range flagged', () => {
   const a = accountOf(production(), typed('setup-2', LAB, '10.10.30.0/24'))
 
-  expect(monitoredElsewhere(a, 'setup-1').size).toBe(0)
-  // Its range is typed, though, and that is what step 2 flags.
+  // Step 2 flags what is typed, found devices or not.
   expect(rangeOverlaps(a, 'setup-1')).toHaveLength(1)
-})
-
-test('a device that is only pinged is still monitored', () => {
-  const pinged = setDefault(production(), 'snmp', { on: false, seconds: 60 })
-
-  expect(monitoredElsewhere(accountOf(pinged, lab()), 'setup-2').size).toBe(9870)
-})
-
-test('an account is worked out once, and a changed account on its own', () => {
-  const a = accountOf(production(), lab())
-  const first = monitoredElsewhere(a, 'setup-2')
-  expect(monitoredElsewhere(a, 'setup-2')).toBe(first)
-
-  const b = { ...a, setups: [excludeDevices(a.setups[0], ['dev-1']), a.setups[1]] }
-  expect(monitoredElsewhere(b, 'setup-2')).not.toBe(first)
-  expect(monitoredElsewhere(b, 'setup-2').has('dev-1')).toBe(false)
-  expect(monitoredElsewhere(a, 'setup-2').has('dev-1')).toBe(true)
 })
