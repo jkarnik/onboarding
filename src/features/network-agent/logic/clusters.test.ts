@@ -6,6 +6,7 @@ import {
   overlapMessage, possessive,
 } from './clusters'
 import { buildInventory } from './inventory'
+import { VOLUME_NOUN } from './sizing'
 import { ipToNumber } from './targets'
 import { testCluster, withCluster } from './testStates'
 
@@ -25,6 +26,12 @@ test('single IPs and dash ranges overlap as their addresses do', () => {
   expect(clusterOverlaps([a, c('b', 'B', '10.30.0.10-10.30.0.20')])).toHaveLength(1)
   expect(clusterOverlaps([a, c('b', 'B', '10.30.0.11-10.30.0.20')])).toEqual([])
   expect(clusterOverlaps([c('w', 'W', '10.20.0.0/16'), c('x', 'X', '10.20.0.5')])).toHaveLength(1)
+})
+test('a dash range overlaps a CIDR range when its addresses fall inside it', () => {
+  const wide = c('w', 'W', '10.20.0.0/16')
+  expect(clusterOverlaps([wide, c('x', 'X', '10.20.5.1-10.20.5.9')])).toHaveLength(1)
+  expect(clusterOverlaps([c('x', 'X', '10.20.5.1-10.20.5.9'), wide])).toHaveLength(1)
+  expect(clusterOverlaps([wide, c('x', 'X', '10.21.0.1-10.21.0.9')])).toEqual([])
 })
 test('lines that aren\'t targets are left to step 2', () => {
   expect(clusterOverlaps([c('a', 'A', 'not a range'), c('b', 'B', 'not a range')])).toEqual([])
@@ -62,6 +69,12 @@ test('clusters may keep all of the setup\'s volume, and no more, flow first', ()
     .toBe('Clusters keep 20,001 flow records a second, more than the 12,000 expected in all.')
   expect(keptVolumeProblem(setup([{ ...dc, syslogRate: '3,200' }])))
     .toBe('Clusters keep 3,200 syslog messages a second, more than the 3,000 expected in all.')
+})
+test('the message counts in the words sizing.ts counts a volume in', () => {
+  expect(keptVolumeProblem(setup([{ ...dc, flowRate: '99,000' }])))
+    .toContain(`keep 99,000 flow ${VOLUME_NOUN.flow}s a second`)
+  expect(keptVolumeProblem(setup([{ ...dc, syslogRate: '99,000' }])))
+    .toContain(`keep 99,000 syslog ${VOLUME_NOUN.syslog}s a second`)
 })
 test('a kind the setup doesn\'t collect, or has no volume for yet, isn\'t checked', () => {
   const big = { ...dc, flowRate: '20,000' }

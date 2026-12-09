@@ -66,7 +66,7 @@ export interface Cluster {
 // no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
 // the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
 // whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
-// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/targets.ts).
 // `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
 // number the next one gets: past every cluster's own and never moved back.
 export interface MonitorState {
