@@ -114,6 +114,9 @@ export interface DiscoveryState {
 export type PingSeconds = 10 | 30 | 60 | 120 | 300
 export type SnmpSeconds = 30 | 60 | 120 | 300
 
+// How many pings in a row a device has to miss to show as offline (PollingState.offlineAfter).
+export type MissedPings = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
+
 // The two ways a device is monitored, which step 5 sets the defaults of and a profile can override.
 export type PollKind = 'ping' | 'snmp'
 
@@ -242,10 +245,12 @@ export interface ProfileOverride {
 // monitored: Ping beside SNMP, each on or off and every so many seconds, and at least one of the two
 // is on. `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
 // follows the defaults. An override is a setting on a profile's row and not a change to the profile,
-// so it does not make the profile Local.
+// so it does not make the profile Local. `offlineAfter` is how many pings in a row a device has to
+// miss to show as offline: one number for the whole setup, whatever the profile's own interval.
 export interface PollingState {
   defaults: { ping: PollSetting; snmp: PollSetting }
   overrides: Record<string, ProfileOverride>
+  offlineAfter: MissedPings
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the

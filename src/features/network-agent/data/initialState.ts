@@ -65,10 +65,12 @@ export function initialState(): NetworkAgentState {
     // Every profile is as it ships until the customer saves a change to it in the profile editor.
     profiles: { customized: {} },
     // Ping and SNMP are both on, every 60 seconds, which keeps the sizing base of "about 1,000 devices
-    // at 60-second polling". No profile does otherwise until the customer sets an override for it.
+    // at 60-second polling". No profile does otherwise until the customer sets an override for it. A
+    // device is offline after 3 missed pings in a row.
     polling: {
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
+      offlineAfter: 3,
     },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
     golive: { started: false, collectors: {}, baseline: null },

@@ -94,6 +94,7 @@ test('initialState is empty, on the install step, with every check pending, the 
     polling: {
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
+      offlineAfter: 3,
     },
     golive: { started: false, collectors: {}, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
@@ -474,10 +475,12 @@ test('keeps valid saved state as it is', () => {
     drafts: initialState().drafts,
     profiles: initialState().profiles,
     // Polling that is not the default, so the next load has something to keep: Ping every 10 s beside
-    // SNMP every 2 min, one profile with its own intervals and one with SNMP off.
+    // SNMP every 2 min, one profile with its own intervals and one with SNMP off, and a device offline
+    // after 5 missed pings.
     polling: {
       defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } },
       overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
+      offlineAfter: 5,
     },
     golive: initialState().golive,
     upgrade: initialState().upgrade,
@@ -1696,11 +1699,13 @@ test('repairs saved polling', () => {
   const saved = {
     defaults: { ping: { on: true, seconds: 45 }, snmp: { on: false, seconds: 120 } },
     overrides: { 'ruckus-icx': { snmp: 120 }, nope: { snmp: 30 }, 'cisco-asa': { snmp: 45 } },
+    offlineAfter: 11,
   }
 
   expect(pollingOf(saved)).toEqual({
     defaults: { ping: { on: true, seconds: 60 }, snmp: { on: false, seconds: 120 } },
     overrides: { 'ruckus-icx': { snmp: 120 } },
+    offlineAfter: 3,
   })
 })
 
@@ -1730,7 +1735,7 @@ test('a round-1 save loads a profile polled every 120 s as an SNMP override, wit
   }))
 
   expect(state.polling).toEqual({
-    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } }, offlineAfter: 3,
   })
   expect(state.profiles).toEqual({ customized: {} })
   expect(state.review).toEqual({ ...initialState().review, nextRuleSeq: 4 })
@@ -1745,7 +1750,7 @@ test.each(['[]', 'null', '"x"', '5', '{}'])('loads the default polling for polli
 
 test('repairs the customized profiles and the polling on their own', () => {
   const polling = {
-    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } }, offlineAfter: 3,
   }
   const withProfiles = (profiles: unknown, saved: unknown) =>
     loadSaved(JSON.stringify({ profiles, polling: saved }))
@@ -1774,6 +1779,7 @@ test('keeps the polling the customer set through a reload', () => {
   expect(reloaded.polling).toEqual({
     defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 60 } },
     overrides: { 'ruckus-icx': { snmp: 120 }, 'northlink-lte-200': { snmp: 'off' } },
+    offlineAfter: 3,
   })
   expect(reloaded).toEqual(saved)
 })
@@ -3201,6 +3207,50 @@ test('a save from before the fleet loads with an empty fleet', () => {
   // The rest of the save is kept.
   expect(state).toMatchObject({ status: 'setup', currentStep: 'monitor', machines: THREE_MACHINES })
   expect(state.monitor).toEqual(FILLED_MONITOR)
+})
+
+// Revision 2's additions put new fields in the state: the traps answer, the ping-only list, the Demo's
+// device events, the ping only role, the grown clusters and the offline count. A save from before them
+// has none, and loads with each at its default while everything it did save is kept. The fields of the
+// additions that are in other lanes' branches are checked where they are added.
+test('a save from before the additions loads every new field at its default', () => {
+  const kept: NetworkAgentState = {
+    ...initialState(),
+    status: 'setup',
+    currentStep: 'monitor',
+    machines: THREE_MACHINES,
+    monitor: FILLED_MONITOR,
+    review: { ...EMPTY_REVIEW, nextRuleSeq: 4 },
+    polling: {
+      defaults: { ping: { on: true, seconds: 30 }, snmp: { on: true, seconds: 120 } },
+      overrides: { 'ruckus-icx': { snmp: 30 } },
+      offlineAfter: 3,
+    },
+    golive: LIVE_GOLIVE,
+    fleet: {
+      ...NO_FLEET, roles: { ...NO_FLEET.roles, snmp: [NYC_01], flow: [NYC_02], failover: [NYC_03] },
+    },
+  }
+  // The save as the version before had it: none of the new fields.
+  const before = JSON.parse(JSON.stringify(kept))
+  delete before.monitor.traps
+  delete before.review.pingOnly
+  delete before.devices
+  delete before.polling.offlineAfter
+  delete before.fleet.roles.ping
+  delete before.fleet.grownClusters
+  const state = loadSaved(JSON.stringify(before))
+
+  expect(state.monitor.traps).toBe(false)
+  expect(state.review.pingOnly).toEqual([])
+  expect(state.devices).toEqual({
+    offline: [], snmpStopped: [], pingBlocked: [], credentialChanged: {}, refuseFailover: [],
+    traps: { today: 0, unknownSenders: [] },
+  })
+  expect(state.polling.offlineAfter).toBe(3)
+  expect(state.fleet.roles.ping).toEqual([])
+  expect(state.fleet.grownClusters).toEqual([])
+  expect(state).toEqual(kept)
 })
 
 test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('a fleet saved as %s loads empty', (value) => {

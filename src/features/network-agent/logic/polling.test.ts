@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import {
-  BOTH_OFF, PING_CHOICES, SNMP_CHOICES, intervalWords, overrideOf, pollingProblem, profilePolling, setDefault,
-  setOverride,
+  BOTH_OFF, MISSED_PINGS_CHOICES, PING_CHOICES, SNMP_CHOICES, intervalWords, isMissedPings, missedPingsWords,
+  overrideOf, pollingProblem, profilePolling, setDefault, setOverride,
 } from './polling'
 
 // The polling slice: the Ping and SNMP defaults of a setup and the overrides of single profiles. What
@@ -17,6 +17,7 @@ test('both default to on, every 60 seconds', () => {
   expect(s.polling).toEqual({
     defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
     overrides: {},
+    offlineAfter: 3,
   })
   expect(profilePolling(s, RUCKUS)).toEqual({ ping: 60, snmp: 60 })
 })
@@ -24,6 +25,16 @@ test('both default to on, every 60 seconds', () => {
 test('Ping is every 10, 30, 60, 120 or 300 seconds, SNMP every 30, 60, 120 or 300', () => {
   expect(PING_CHOICES).toEqual([10, 30, 60, 120, 300])
   expect(SNMP_CHOICES).toEqual([30, 60, 120, 300])
+})
+
+test('the offline count runs from 1 to 10, worded for one or more', () => {
+  expect(MISSED_PINGS_CHOICES).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  expect([missedPingsWords(1), missedPingsWords(3)]).toEqual(['1 missed ping', '3 missed pings'])
+})
+
+test('only a whole number from 1 to 10 is an offline count', () => {
+  expect(MISSED_PINGS_CHOICES.every(isMissedPings)).toBe(true)
+  for (const bad of [0, 11, -1, 2.5, '4', null, undefined, NaN, [3]]) expect(isMissedPings(bad)).toBe(false)
 })
 
 test('a default sets how every profile polls, and leaves the other kind alone', () => {

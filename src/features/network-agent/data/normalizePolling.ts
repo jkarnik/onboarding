@@ -1,4 +1,4 @@
-import { isPingSeconds, isSnmpSeconds } from '../logic/polling'
+import { isMissedPings, isPingSeconds, isSnmpSeconds } from '../logic/polling'
 import { isProfileId } from '../logic/profileEditor'
 import type { PollingState, PollSetting, ProfileOverride } from '../types'
 import { booleanOr, isRecord } from './normalizeHelpers'
@@ -62,11 +62,12 @@ function roundOneOverrides(profiles: unknown): Record<string, ProfileOverride> {
   return overrides
 }
 
-// The polling a save stands for. The defaults and the overrides are repaired on their own, and each
-// override on its own, so one that is damaged is left out and the others are kept. An override is kept
-// only under the id of a profile, which also keeps a name every object has, like "constructor", out.
-// The round-1 intervals come first and an override saved in this version wins over them, a kind at a
-// time. `initial` is where a default that is missing or not valid comes from.
+// The polling a save stands for. The defaults, the overrides and the offline count are repaired on their
+// own, and each override on its own, so one that is damaged is left out and the others are kept. An
+// override is kept only under the id of a profile, which also keeps a name every object has, like
+// "constructor", out. The offline count is kept when it is one of the choices, which a save from before
+// it was kept has not. The round-1 intervals come first and an override saved in this version wins over
+// them, a kind at a time. `initial` is where a default or the count that is missing or not valid comes from.
 export function normalizePolling(saved: unknown, initial: PollingState, profiles: unknown): PollingState {
   const record = isRecord(saved) ? saved : {}
   const overrides = roundOneOverrides(profiles)
@@ -74,5 +75,9 @@ export function normalizePolling(saved: unknown, initial: PollingState, profiles
     const override = isProfileId(id) ? normalizeOverride(value) : null
     if (override !== null) overrides[id] = { ...overrides[id], ...override }
   }
-  return { defaults: normalizeDefaults(record.defaults, initial.defaults), overrides }
+  return {
+    defaults: normalizeDefaults(record.defaults, initial.defaults),
+    overrides,
+    offlineAfter: isMissedPings(record.offlineAfter) ? record.offlineAfter : initial.offlineAfter,
+  }
 }
