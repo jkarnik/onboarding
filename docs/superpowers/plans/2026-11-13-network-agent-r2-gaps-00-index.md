@@ -5,6 +5,12 @@
 **Goal:** Add clusters with their own credentials and machines, each device's remembered credential,
 SNMP traps, ping only with online or offline from ping, step 1's region, firewall rules, proxy and
 company registry, devices' access lists, and the simple and advanced setups to the revision 2 mocks.
+Since 2026-12-09 (phases 12–16, and amendments to 01–11): an address of its own for each flow and
+syslog machine, rules by MAC vendor or hostname made only in step 4, step 3's devices by model with
+discovery split among containers and a screen for each drafted profile, a device monitored by more
+than one setup with a warning, SNMPv3 credentials read from the customer's secret manager, step 1's
+note on the agent's control-plane hook, and clusters that keep their own flow, syslog, Never scan
+list and IP exclusions, added on a screen of their own.
 
 **Architecture:** The same layers revision 2 uses: state in `types.ts` with a normalizer per slice
 (`data/normalize*.ts`), pure logic in `logic/` (memoized per state with `oncePerState`), screens in
@@ -17,7 +23,11 @@ parallel worktrees don't collide in `types.ts`.
 **Spec:** `docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-design.md` ("the spec"), which adds
 to `docs/superpowers/specs/2026-11-04-network-agent-revision-design.md` ("revision 2"). Where the
 spec is silent, revision 2 holds; where they disagree, the spec wins. Mockups (reference only):
-`docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-mockups/`.
+`docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-mockups/`. The "Updated 2026-11-30" and
+"Updated 2026-12-09" notes at the top of both specs list the later design changes, which phases 12–16
+and the amendments of 2026-12-09 build; the wireframes they cite are in
+`docs/network-agent-onboarding/wireframes/` (the `.svg` files read as text). Where a mockup predates
+those notes, the notes and the sections they name win.
 **Branch:** `network-agent-deployment`. **Progress:** `2026-11-13-network-agent-r2-gaps.progress.md`
 (read first when resuming). **Scratch folder:** `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/`.
 
@@ -25,10 +35,19 @@ spec is silent, revision 2 holds; where they disagree, the spec wins. Mockups (r
 
 1. Revision 2's remaining lanes are merged first, in its order: 06b → 08a → 08b T2 → 08c → 09
    (`2026-11-04-network-agent-r2.progress.md`, "Where things are now" and the last branch table).
-2. Then these phases, 01 to 11, in the order and lanes below, except 11's Task 4.
-3. Then revision 2's phase 11 (its Demo and notes audits cover these additions too) and its end
+   Two of the new phases run inside those lanes, because the screens they change are being finished
+   there (my call, 2026-12-09): **12** on 08a's branch (`network-agent-r2-fleet`, worktree `nm`)
+   after 08a Task 13 and before Task 7, so 08a's Overview tasks build on an address per machine;
+   **15** on 09's branch (`network-agent-r2-setups`, worktree `notes`) after 09 Tasks 6–7 and before
+   Task 12, so the Lab sample is built on devices more than one setup monitors. They merge with
+   their lane. Their ledgers are their lane's (main's `.superpowers/sdd/` for 08a and 09).
+2. Beside those lanes, **13** and **14** run in worktrees of their own, branched from
+   `network-agent-deployment`, as soon as their plans are written. Each merges
+   `network-agent-deployment` in once 09 has landed, and lands before 01: 13, then 14.
+3. Then 01 to 11 and 16, in the order and lanes below, except 11's Task 4.
+4. Then revision 2's phase 11 (its Demo and notes audits cover these additions too) and its end
    steps (click-through, PR description, cleanup, hand-over).
-4. Last, 11's Task 4: this project's cleanup.
+5. Last, 11's Task 4: this project's cleanup.
 
 **Drift check.** These plans were written on 2026-11-13, before step 1 was done, from the code then
 and from revision 2's plans for what wasn't built yet. Before each phase, the controller's pre-flight
@@ -46,7 +65,35 @@ recreated).
   ~1,700 flow records a second or ~1,700 syslog messages a second, at 85% fill. Capacity alerts at 90%.
 - Roles are given in the order SNMP polling, ping only, flow, syslog, failover. A machine set up for
   a cluster only polls its clusters: never ping only, flow, syslog or failover.
-- Addresses: flow `10.20.0.21 UDP 9995`, syslog `10.20.0.22 UDP 514`, traps `10.20.0.23 UDP 162`.
+- **Addresses** (changed 2026-12-09, from revision 2's change of 2026-11-30): no address is shared.
+  Each flow and syslog machine receives on its own address and nothing is forwarded between
+  machines; the customer points each device at one of its role's machines. An address belongs to
+  its slot, so the failover machine takes over a failed machine's address and no device is
+  re-pointed; a machine added for growth gets the next slot's address. Every address is
+  `10.20.<r>.<h>` for the setup's machines and `10.<30 + r>.<seq>.<h>` for a cluster's (`r` = the
+  setup's number − 1, `seq` = the cluster's `seq`), with `h` = 23 for the trap address, 31 + i for
+  flow slot i and 41 + i for syslog slot i (i from 0; past a kind's tenth slot, 101 + i for flow and
+  151 + i for syslog), so no two ever match. Ports: flow UDP 9995, syslog UDP 514, traps UDP 162.
+  Acme as a simple setup: flow `10.20.0.31`–`.38` on `-13`–`-20` (the raised ninth `10.20.0.39`),
+  syslog `10.20.0.41`–`.42` on `-21`–`-22`, traps `10.20.0.23`. A cluster that keeps flow or syslog
+  has its own trap address; Data center's are `10.30.1.23` (traps), `10.30.1.31`–`.33` (flow) and
+  `10.30.1.41` (syslog).
+- **A device can be monitored by more than one setup** (revision 2 §7, 2026-11-23). Nothing blocks
+  it: each setup monitors, counts and sizes for it, and it shows "Also monitored by <setup name>", or
+  "Also monitored by an agent outside your setups". A machine still belongs to one setup.
+- **Exclusions** (revision 2 §6, 2026-11-30): step 2 keeps only exclusions by IP (Never scan and
+  Exclude IP ranges); rules by MAC vendor or hostname are made only in step 4, in simple and
+  advanced alike. A cluster's own Never scan list and IP exclusions cover only its ranges and add to
+  the setup's, which cover every range.
+- **Discovery** splits the ranges among several containers on the connected machines while it runs,
+  and they stop when it ends: the one exception to one container per machine (revision 2 §5 rule 1).
+- **Secret managers** (revision 2 §6 step 2): advanced only. An SNMPv3 credential is "Kept in New
+  Relic" (preselected) or "In your secret manager" (AWS Secrets Manager, Azure Key Vault or GCP
+  Secret Manager); community strings are always kept in New Relic; one secret manager per setup;
+  its access settings join every install command as placeholders filled in on the machine.
+- **A cluster's machines do only its work:** its SNMP polling, its traps, and the flow and syslog it
+  keeps on its own machines; they take their roles in the order SNMP polling, flow, syslog, never
+  failover. Several clusters may share a machine for SNMP polling only.
 - Data regions, in this order: US, US FedRAMP, EU, JP. None is preselected.
 - The cluster parameter is `-e NR_CLUSTERS=<id>` or `-e NR_CLUSTERS=<id>,<id>`; the proxy line is
   `-e HTTPS_PROXY=<address>`; a company registry pins the version the machines run, never `latest`.
@@ -83,6 +130,23 @@ recreated).
    Tests in 03 T1 and 06 T6.
 5. **A machine fails:** its devices show as unknown, never offline, until the failover machine has
    taken over, or, without one, until the replacement joins. Test in 07 T1.
+6. **A flow machine fails** (Fail a machine `-13`): the failover machine `-23` takes over
+   `10.20.0.31` and its share, no device is re-pointed, and the banner adds "…and its flow address
+   10.20.0.31"; a machine added for growth (`-24` after Raise flow volume) gets `10.20.0.39`. Tests
+   in 12.
+7. **A save from before 2026-11-30** (rules of every kind made in step 2) loads with every rule
+   kept: step 2 shows its IP exclusions, step 4 its MAC vendor and hostname rules. Test in 13.
+8. **A device two setups monitor** is polled, counted and sized by both, shows "Also monitored by …"
+   in each setup's step 4 and on each Overview, and is excluded or included in one setup without
+   changing the other. Tests in 15.
+9. **A credential in a secret manager** keeps no user name or passphrase in New Relic; the list shows
+   "AWS Secrets Manager · snmp/acme-retail-v3"; every install command, clusters' included, carries
+   the cloud's settings as placeholders; a simple setup never shows the choice, and switching back
+   to simple is refused while one is in use. Tests in 16.
+10. **A cluster's own flow or syslog**: its volumes come out of the setup's totals and are never
+    counted twice; clusters' volumes adding up to more than the setup's keep Start discovery off with
+    a message; its machines receive at the cluster's addresses, with a trap address of its own. Tests
+    in 03, 05 and 06.
 
 ## Phases
 
@@ -100,12 +164,33 @@ Each phase has its own plan, `2026-11-13-network-agent-r2-gaps-NN-<phase>.md`.
 | 08 | Registry upgrades, summary, history | Upgrades waiting for images, the image alert, their Demo controls; summary sections for the new settings; history for them | 02, 03 |
 | 09 | Editing after go live | Clusters added, widened or removed, a machine whose clusters are gone, credentials edited, devices moved to ping only after go live | 06, 07, 08 |
 | 10 | Simple and advanced | The choice's behaviour, what simple hides on every screen, switching both ways, Local profiles read-only in simple; notes | 02–09 |
-| 11 | Sample and wrap-up | Acme's four clusters and their fill, the sample's ping and credential facts, counts in both setups; the project's cleanup | 10 |
+| 11 | Sample and wrap-up | Acme's four clusters and their fill, the sample's ping and credential facts, counts in both setups; the project's cleanup | 10, 16 |
+| 12 | An address per flow and syslog machine | Revision 2's change of 2026-11-30 on the code already built: each flow and syslog machine's own address in the routing logic, step 6's diagrams, cards and plan rows, step 2's line, the takeover and the Overview's rows; the address moving to the failover machine; the notes | 08a T1–T6, T13 (runs in 08a's lane, before 08a T7) |
+| 13 | Exclusion rules in step 4 | Step 2 keeps only IP exclusions, with its line pointing to step 4; step 4's rules by MAC vendor or hostname with Add rule, edit and remove, and the line for step 2's; the fill and the new "Add Acme Retail's exclusion rules"; the notes | revision 2 in main (own worktree; lands after 09) |
+| 14 | Step 3 by model, and drafted profiles | Discovery split among containers and its progress line; the devices found by model, the finish banner; the drafted profile screen with its pull request, opened from step 3, step 5 and Profiles; the notes | revision 2 in main (own worktree; lands after 13) |
+| 15 | Devices more than one setup monitors | Revision 2 §7 of 2026-11-23 on 09's built Tasks 9–11: both setups monitor a shared device, step 2's warning, step 4's "Also monitored by …", the Overview's list, devices an agent outside the setups polls, the notes | 09 T6–T7 (runs in 09's lane, before 09 T12) |
+| 16 | SNMPv3 credentials in a secret manager | The choice per SNMPv3 credential (advanced), the list's "where it is" line, the cloud's settings in every command, machines that must run their command again, the firewall rule, the alert when a machine can't read the secret and its Demo control, the fill, summary and history, the switch-back rule, the notes | 10 |
+**Amended on 2026-12-09** (each plan's header says what changed): 01 (cluster fields `seq`,
+`neverScanText`, `excludeText`, flow and syslog of its own), 02 (step 1's engineering note on the
+command), 03 (Add cluster on a screen of its own, its Never scan, IP exclusions, flow and syslog),
+04 (discovery skips a cluster's Never scan, its IP exclusions apply), 05 (the setup's flow and
+syslog machines sized for what clusters don't keep), 06 (flow and syslog rows, machines, cards and
+addresses per cluster, a cluster's trap address, sharing for SNMP only), 07 (a cluster's address
+that can't move to the failover machine; flow and syslog by machine), 08 (summary and history of a
+cluster's new fields), 09 (a cluster's flow or syslog moved onto or off its machines after go
+live), 10 (a cluster's new parts, and the drafted profile screen's Edit, hidden in simple), 11 (Data
+center's flow, syslog, Never scan range and IP exclusion; the new sample facts; the click path).
+Revision 2's 08a Tasks 7–9 and 09 Task 12 are amended too (their plans say how).
 
 **Order and lanes** (my calls). 01 runs alone in this checkout. Then 02, 03, 04 and 05 run in four
 worktrees at once, since they change different files; their only shared file is
 `notes/setupNotes.ts`, where each adds its own entries (merge conflicts there are kept-both). 08
 runs beside 06 and 07 in a worktree. 09, 10 and 11 run in this checkout, one after another.
+Since 2026-12-09: 12 runs in 08a's lane and 15 in 09's (see When this runs); 13 and 14 run in
+worktrees `p13` and `p14` beside revision 2's lanes and land, 13 then 14, after 09 and before 01;
+16 runs in this checkout after 10 and before 11. Inside a phase, tasks the plan marks
+"parallel with" run at the same time in side worktrees branched from the lane, merged back in
+order. Every lane caps its test runs at `--minWorkers=1 --maxWorkers=2`.
 Worktrees go in `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/worktrees/` (the global
 CLAUDE.md), each with its own `npm install`; each merges `network-agent-deployment` in before it
 starts and is merged back, and removed, when its phase ends.
@@ -191,6 +276,78 @@ Acme's clusters answer to their own lists.
   6,718 devices; **Stores north** `10.64.60.0/25` and **Stores south** `10.64.60.128/25`, the
   setup's credentials, 232 devices between them, sharing one machine. The head office and the lab
   are in no cluster.
+- Data center also keeps its flow and syslog on its own machines: 4,000 of the 12,000 flow records
+  and 800 of the 3,000 syslog messages a second, so the setup's machines take 8,000 and 2,200. Flow
+  needs 5 + 3 machines and syslog 2 + 1. It has a Never scan range and an IP exclusion inside its
+  ranges, which 11's plan picks (each with real sample devices, so the counts show).
+
+## Cross-phase decisions added on 2026-12-09 (binding for every phase, the amended ones included)
+
+**State, cluster fields** (added in 01 T4, amended):
+- `Cluster.seq: number`: 1, 2, 3… in the order the setup's clusters were added, never reused;
+  `MonitorState.nextClusterSeq: number`, default `1`. A saved cluster without a valid one gets the
+  next free number in list order. It only builds the cluster's addresses.
+- `Cluster.neverScanText: string` and `Cluster.excludeText: string`: the cluster's own Never scan
+  and Exclude IP ranges, one CIDR, dash range or IP per line, as the setup's boxes take them;
+  default `''`. They cover only the cluster's ranges and add to the setup's.
+- `Cluster.flow: boolean`, `Cluster.flowRate: string`, `Cluster.syslog: boolean`,
+  `Cluster.syslogRate: string`: whether the cluster keeps its flow or syslog on machines of its own,
+  and its expected volume as typed, as `MonitorState` has them; default `false`, `''`. A kind the
+  setup doesn't collect is never kept by a cluster, whatever is saved.
+- Helpers in `logic/clusters.ts` (01 T8, amended): `keptVolume(c: Cluster, kind: DataKind): number`
+  (0 unless kept with a whole number above 0), `volumeLeft(s, kind): number` (the setup's volume
+  less the clusters' kept volumes, never below 0) and `keptVolumeProblem(s): string | null` (the
+  message when the clusters' volumes of a kind add up to more than the setup's).
+
+**Roles and addresses:**
+- A cluster's flow and syslog machines are in `FleetState.roles.flow` and `.syslog` like the
+  setup's; a machine's `clusters` say whose they are. Slots are counted per group (the setup's
+  machines, or one cluster's), in the order the machines took the role, and each slot's address
+  follows the Addresses constraint. No new role or state for them.
+- `logic/routing.ts` (12): `AddressInfo` gains `kind` and `slot`; `addressIp(s, kind, slot,
+  cluster = null)` builds the IP by the Addresses rule (`kind` `'flow' | 'syslog' | 'traps'`; the
+  slot is ignored for traps); `addresses(s)` returns `{ flow: AddressInfo[]; syslog: AddressInfo[] }`,
+  one per slot of the setup's machines, in slot order. 06 adds the setup's trap address and each
+  cluster's addresses on top of these, never a second rule.
+- The setup's trap address is held by its first SNMP polling machine in no cluster, else by the
+  first SNMP polling machine of a cluster; a cluster's by its first SNMP polling machine (06).
+
+**Names the other phases use** (each phase's plan pins the rest of its own):
+- 13: the Demo control "Add Acme Retail's exclusion rules" (step 4); step 2's line "Rules by MAC
+  vendor or hostname come in step 4, once devices are found."; step 4's "Also excluded: 64 devices
+  in 10.10.30.0/24, set in step 2."
+- 14: the progress line "Discovering 3 ranges · split across 4 containers to finish faster" for
+  Acme; the drafted profile screen, whose Edit in profile builder 10 hides in simple.
+- 15: "Also monitored by <setup name>" and "Also monitored by an agent outside your setups"; the
+  Lab setup monitors 4 of Production's core switches (68 devices in all).
+- 16: the fill marks Acme's SNMPv3 credential `nr-poller` as kept in AWS Secrets Manager as
+  `snmp/acme-retail-v3` in an advanced setup; 16 adds "a credential kept in a secret manager" to
+  10's switch-back rule.
+
+## Click path, the part from 2026-12-09 (11 T3 folds it into the click path it writes)
+
+- **Simple pass:** step 2 with only IP exclusions and the line pointing to step 4; step 3's split
+  line, the devices by model, a model expanded ("+ N more"), View drafted profile on a model with no
+  profile, the drafted profile screen (pull request #482 in review, no Edit in profile builder) and
+  Back to step 3, the finish banner to step 4; in step 4 the Demo's "Add Acme Retail's exclusion
+  rules" (printer 38, Axis Communications 242), one rule edited and removed and added back, the line
+  for step 2's 64, and the 2 devices "Also monitored by an agent outside your setups"; step 5's draft
+  row to the drafted profile screen and back; step 6's flow and syslog cards and diagrams, each
+  machine at its own address, and the engineering note; on the Overview, Fail a machine `-13` (`-23`
+  takes `10.20.0.31`), Raise flow volume (the alert names the machines over what one takes), Add a
+  machine (`-24` at `10.20.0.39`); the Profiles page's draft row, then "Merge a draft profile's PR"
+  and the screen saying which happened; a second setup, Lab, filled: step 2's overlap warning with
+  Start discovery on, step 4's 4 core switches "Also monitored by Acme Retail – Production", and
+  Production's Overview listing the devices more than one agent monitors.
+- **Advanced pass:** the fill's SNMPv3 credential "In your secret manager" (AWS Secrets Manager ·
+  snmp/acme-retail-v3), the line about the commands, step 1's command with the AWS placeholders and
+  the secret manager's firewall rule, a machine installed earlier listed to run its command again;
+  step 2's Add cluster screen for Data center (its own credentials, Never scan, IP exclusion, flow
+  4,000 and syslog 800), Save cluster and its line in the Clusters list, then clusters' flow above
+  the setup's and the message, fixed; step 6's Flow · Data center and Syslog · Data center rows and
+  cards, "Point Data center's devices here", its trap address `10.30.1.23`; the drafted profile
+  screen with Edit in profile builder; on the Overview, "A machine can't read a secret" and its
+  alert, and a Data center flow machine failed with the failover machine taking its address.
 
 ## Rules for every task and subagent brief
 

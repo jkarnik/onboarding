@@ -297,3 +297,10 @@ Ruling: merges into main go one at a time, each branch taking main just before i
 | network-agent-r2-setups-t11 (nav) | aca2049 | 09 T11 | merge into -setups |
 Still to do: 08b T2; 11 T1–T4, T6, T7; the end steps (click-through, PR description, cleanup, hand-over).
 Merge order into main: 06b → 08a → 08b T2 → 08c → 09 → 11. Each lane's ledger holds its rulings, carries and minors.
+
+**2026-12-09 — resumed from `2026-11-13-network-agent-r2-gaps-prompt.md`** (user: go, run to the
+end). Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/`. In flight: 06b phase
+review (opus, `r06b-phase`); 08a T13 first (`r08a-t13`; then the additions' phase 12 in this lane,
+then T7–T12 as amended); 08c merged -summary-t1 into -summary-t3 (3f08a01), T2 running (`r08c-t2`);
+09 merged -setups-t11 into -setups (a7650d5), T6 running (`r09-t6`; then T7, the additions' phase
+15, T12 as amended, the phase end). Merge order into main unchanged: 06b → 08a → 08b T2 → 08c → 09.
