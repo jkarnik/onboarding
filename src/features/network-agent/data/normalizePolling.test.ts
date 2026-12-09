@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import type { PollingState } from '../types'
 import { initialState } from './initialState'
+import { normalizeNetworkAgent } from './normalize'
 import { normalizePolling } from './normalizePolling'
 
 // The polling part of a save: the Ping and SNMP defaults and the overrides of single profiles. Round 1
@@ -16,6 +17,7 @@ test('a round-1 interval loads as an SNMP override', () => {
   expect(normalizePolling(undefined, initial(), profiles)).toEqual({
     defaults: initial().defaults,
     overrides: { 'ruckus-icx': { snmp: 120 }, 'northlink-lte-200': { snmp: 300 } },
+    offlineAfter: 3,
   })
 })
 
@@ -65,6 +67,7 @@ test('repairs intervals not in the choices', () => {
       'poly-vvx': { snmp: 'off' },
       'northlink-lte-200': { ping: 'off' },
     },
+    offlineAfter: 3,
   })
 })
 
@@ -114,10 +117,10 @@ test('repairs the defaults and the overrides on their own', () => {
   const snmp = { on: false, seconds: 120 }
 
   expect(normalizePolling({ defaults: 'x', overrides }, initial(), undefined)).toEqual({
-    defaults: initial().defaults, overrides,
+    defaults: initial().defaults, overrides, offlineAfter: 3,
   })
   expect(normalizePolling({ defaults: { snmp }, overrides: 'x' }, initial(), undefined)).toEqual({
-    defaults: { ping: { on: true, seconds: 60 }, snmp }, overrides: {},
+    defaults: { ping: { on: true, seconds: 60 }, snmp }, overrides: {}, offlineAfter: 3,
   })
 })
 
@@ -141,9 +144,34 @@ test('a polling that is valid already comes back as it is', () => {
   const valid: PollingState = {
     defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } },
     overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
+    offlineAfter: 6,
   }
   const once = normalizePolling(valid, initial(), undefined)
 
   expect(once).toEqual(valid)
   expect(normalizePolling(JSON.parse(JSON.stringify(once)), initial(), undefined)).toEqual(valid)
+})
+
+// How many missed pings in a row make a device offline: one number for the whole setup, 1 to 10, and
+// 3 for a new setup and for a save from before the number was kept.
+test('a new setup marks a device offline after 3 missed pings', () => {
+  expect(initialState().polling.offlineAfter).toBe(3)
+})
+
+test.each([[1, 1], [5, 5], [10, 10], [0, 3], [11, 3], [2.5, 3], ['4', 3], [undefined, 3]])(
+  'a saved offline count of %s loads as %s', (saved, loaded) => {
+    const polling = { ...initialState().polling, offlineAfter: saved }
+
+    expect(normalizeNetworkAgent({ polling }, initialState()).polling.offlineAfter).toBe(loaded)
+  })
+
+test('the offline count is repaired apart from the rest of the polling', () => {
+  const saved = { defaults: { snmp: { on: false, seconds: 120 } }, overrides: { 'ruckus-icx': { snmp: 120 } } }
+
+  expect(normalizePolling({ ...saved, offlineAfter: 7 }, initial(), undefined)).toEqual({
+    defaults: { ping: { on: true, seconds: 60 }, snmp: { on: false, seconds: 120 } },
+    overrides: { 'ruckus-icx': { snmp: 120 } },
+    offlineAfter: 7,
+  })
+  expect(normalizePolling({ ...saved, offlineAfter: 99 }, initial(), undefined).offlineAfter).toBe(3)
 })

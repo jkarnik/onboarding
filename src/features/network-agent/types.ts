@@ -190,6 +190,9 @@ export interface DiscoveryState {
 export type PingSeconds = 10 | 30 | 60 | 120 | 300
 export type SnmpSeconds = 30 | 60 | 120 | 300
 
+// How many pings in a row a device has to miss to show as offline (PollingState.offlineAfter).
+export type MissedPings = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
+
 // The two ways a device is monitored, which step 5 sets the defaults of and a profile can override.
 export type PollKind = 'ping' | 'snmp'
 
@@ -318,10 +321,12 @@ export interface ProfileOverride {
 // monitored: Ping beside SNMP, each on or off and every so many seconds, and at least one of the two
 // is on. `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
 // follows the defaults. An override is a setting on a profile's row and not a change to the profile,
-// so it does not make the profile Local.
+// so it does not make the profile Local. `offlineAfter` is how many pings in a row a device has to
+// miss to show as offline: one number for the whole setup, whatever the profile's own interval.
 export interface PollingState {
   defaults: { ping: PollSetting; snmp: PollSetting }
   overrides: Record<string, ProfileOverride>
+  offlineAfter: MissedPings
 }
 
 // What the customer decided about a device scheduled discovery found. `added` puts it on the
@@ -447,9 +452,9 @@ export interface HistoryState {
   versions: SavedVersion[]
 }
 
-// The one kind of work a machine does: SNMP polling, flow, syslog or failover. The roles are given
-// out in that order (MACHINE_ROLES in logic/roles.ts).
-export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
+// The one kind of work a machine does: SNMP polling, ping only, flow, syslog or failover. The roles
+// are given out in that order (MACHINE_ROLES in logic/roles.ts).
+export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 
 // Which machine holds which role, the two Demo choices that go with it, and how far the containers
 // on the machines have got. `roles` lists the names of the machines that hold each role, named as
@@ -461,13 +466,16 @@ export type MachineRole = 'snmp' | 'flow' | 'syslog' | 'failover'
 // (logic/containers.ts), where it stays, by the key `<role>-<slot>@<machine>` such as
 // `snmp-0@nyc-netagent-01`, so a machine that takes another slot starts a container again. The
 // failover machine runs nothing until it is needed, so it has none, and there is none before the
-// start. Nothing is held, joining, raised or started before the customer or the Demo does it, so a
-// new setup has empty lists, 0, false and no containers.
+// start. `grownClusters` are the ids of the clusters the Demo's "Grow the small store clusters" has
+// grown: their devices load four times as much, so the capacity alert of the machine they share
+// shows. Nothing is held, joining, raised, grown or started before the customer or the Demo does
+// it, so a new setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
   containers: Record<string, number>
+  grownClusters: string[]
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the

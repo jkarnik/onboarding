@@ -91,8 +91,9 @@ function dataMachines(on: boolean, load: number | null, perMachine: number): num
 }
 
 // How many machines each role needs. SNMP polling needs one for each collector of the plan, which
-// packs the devices by capacity and keeps subnets together. Flow and syslog need their load over
-// 1,700. Failover is one more machine, wanted whenever any other role needs one. The numbers mean
+// packs the devices by capacity and keeps subnets together. Ping only needs none until the devices
+// that are monitored with ping only are counted. Flow and syslog need their load over 1,700.
+// Failover is one more machine, wanted whenever any other role needs one. The numbers mean
 // something only once discovery is done: before that the devices are not all found, so a caller
 // asks first (settleRoles, provisionRows and addEveryMachine do).
 export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
@@ -100,7 +101,7 @@ export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
   const snmp = collectorPlan(s).collectors.length
   const flow = dataMachines(isOn(s, 'flow'), loads.flow, FLOW_PER_MACHINE)
   const syslog = dataMachines(isOn(s, 'syslog'), loads.syslog, SYSLOG_PER_MACHINE)
-  return { snmp, flow, syslog, failover: snmp + flow + syslog > 0 ? 1 : 0 }
+  return { snmp, ping: 0, flow, syslog, failover: snmp + flow + syslog > 0 ? 1 : 0 }
 }
 
 // How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample.
@@ -113,6 +114,7 @@ export function totalNeeded(s: NetworkAgentState): number {
 // other screens that name a role, so that none keeps a copy of its own.
 export const ROLE_LABELS: Readonly<Record<MachineRole, string>> = {
   snmp: 'SNMP polling',
+  ping: 'Ping only',
   flow: 'Flow',
   syslog: 'Syslog',
   failover: 'Failover',

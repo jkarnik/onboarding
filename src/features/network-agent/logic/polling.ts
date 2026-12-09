@@ -1,5 +1,5 @@
 import type {
-  NetworkAgentState, PingSeconds, PollKind, PollSetting, ProfileOverride, SnmpSeconds,
+  MissedPings, NetworkAgentState, PingSeconds, PollKind, PollSetting, ProfileOverride, SnmpSeconds,
 } from '../types'
 import { isProfileId } from './profileEditor'
 
@@ -14,9 +14,15 @@ import { isProfileId } from './profileEditor'
 // would still compile, and the pickers and the check on a saved interval would quietly miss it.
 const PING_MEMBERS: Record<PingSeconds, true> = { 10: true, 30: true, 60: true, 120: true, 300: true }
 const SNMP_MEMBERS: Record<SnmpSeconds, true> = { 30: true, 60: true, 120: true, 300: true }
+const MISSED_PINGS_MEMBERS: Record<MissedPings, true> = {
+  1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true, 9: true, 10: true,
+}
 
 export const PING_CHOICES: readonly PingSeconds[] = Object.keys(PING_MEMBERS).map(Number) as PingSeconds[]
 export const SNMP_CHOICES: readonly SnmpSeconds[] = Object.keys(SNMP_MEMBERS).map(Number) as SnmpSeconds[]
+// How many missed pings in a row make a device offline, from 1 to 10.
+export const MISSED_PINGS_CHOICES: readonly MissedPings[] =
+  Object.keys(MISSED_PINGS_MEMBERS).map(Number) as MissedPings[]
 
 // Whether a value is one of the intervals to choose from. They take `unknown` because the check on a
 // saved state uses them.
@@ -26,6 +32,15 @@ export function isPingSeconds(v: unknown): v is PingSeconds {
 
 export function isSnmpSeconds(v: unknown): v is SnmpSeconds {
   return SNMP_CHOICES.some((seconds) => seconds === v)
+}
+
+export function isMissedPings(v: unknown): v is MissedPings {
+  return MISSED_PINGS_CHOICES.some((count) => count === v)
+}
+
+// The offline count in the words the customer reads: "1 missed ping", "3 missed pings".
+export function missedPingsWords(n: MissedPings): string {
+  return `${n} missed ${n === 1 ? 'ping' : 'pings'}`
 }
 
 // An interval in the words the customer reads: seconds below a minute and minutes from there, "30 s"
