@@ -608,6 +608,10 @@ test('the setup keeps what its clusters don\'t, never below 0, and none of a kin
 
 ### Task 9: Each device's credential (amended 2026-12-09)
 
+**Controller's ruling (2026-12-10, from Task 8c):** `allowedCredentials` reads the credentials in
+force, `credentialsInForce(s)` (Task 8c, `logic/clusters.ts`), not `s.monitor.credentials`, so an
+edit after the first discovery moves nothing before Save.
+
 **Files:**
 - Create: `logic/deviceCredentials.ts`
 - Test: `logic/deviceCredentials.test.ts` (create)
