@@ -1,7 +1,7 @@
 import type { MonitorState, NetworkAgentState } from '../types'
 import { listenersInForce } from './discovery'
 import type { CollectorStatus } from './golive'
-import { FILL, filledDevices, monitoredLoads } from './load'
+import { FILL, filledDevices, snmpLoads } from './load'
 import { placement } from './machines'
 import type { MachinePlan } from './machines'
 import { collectorPlan, sameLoad } from './plan'
@@ -41,11 +41,12 @@ export function planHeader(s: NetworkAgentState): string {
 // How full a collector is filled, as a whole percent: 85.
 const FILL_PERCENT = Math.round(FILL * 100)
 
-// Whether every monitored device loads a collector the same: all of the sample's devices at their
-// defaults load 1, and so do all devices that share one interval and one profile. It is true with
-// nothing monitored, as there are no devices to differ.
+// Whether every device on a collector loads it the same: all of the sample's devices at their
+// defaults load 1, and so do all devices that share one interval and one profile. A device that is
+// only pinged is on no collector, so it does not count. It is true with nothing on a collector, as
+// there are no devices to differ.
 function loadsAllSame(s: NetworkAgentState): boolean {
-  const loads = monitoredLoads(s)
+  const loads = snmpLoads(s)
   return loads.every(({ load }) => sameLoad(load, loads[0].load))
 }
 

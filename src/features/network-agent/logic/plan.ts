@@ -3,7 +3,7 @@ import type { SiteKind } from '../../../sample/acmeRetail'
 import type { NetworkAgentState } from '../types'
 import { addressNumber, ipFromNumber } from './inventory'
 import {
-  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, monitoredLoads,
+  COLLECTOR_CAPACITY, COLLECTOR_LIMIT, capacityAtLoads, capacityAtSettings, snmpLoads,
   totalLoad,
 } from './load'
 import type { LoadedDevice } from './load'
@@ -11,11 +11,11 @@ import { oncePerState } from './memo'
 
 // Step 6, "Go live": the ranges of addresses the collector plan is built from. A collector takes
 // whole subnets where it can, so the plan packs ranges and not single devices. Each range is a unit:
-// the monitored devices that sit in it, and what they load together. The devices are grouped by the
+// the SNMP devices that sit in it, and what they load together. The devices are grouped by the
 // range they sit in (a block of stores, the HQ's subnet, a data center's, or a /24), but the range
 // a unit shows can be narrower than that group: see shownBlock. Nothing here is saved. The units
-// are worked out from monitoredLoads, so changing a polling interval or the metrics of a profile
-// in step 4 changes them too. Every function here is pure. The units of a state are worked out in
+// are worked out from snmpLoads, so changing a polling interval or the metrics of a profile in step 4
+// changes them too, and a device that is only pinged is in none of them. Every function here is pure. The units of a state are worked out in
 // one pass and kept for as long as the state lives.
 
 // One range of addresses to pack into a collector, and what sits in it.
@@ -29,7 +29,7 @@ export interface PlanUnit {
   // That is the same as the whole for the HQ, a data center and the rest, but a block of stores is
   // counted again for each part, so the /23 cut from a block of 15 stores says "8 stores".
   label: string
-  // How many monitored devices are in the range, and what they load together.
+  // How many SNMP devices are in the range, and what they load together.
   devices: number
   load: number
   // Null for a range kept whole. For a part of a range that was too big for one collector and was
@@ -250,9 +250,10 @@ export function buildUnits(
     .flatMap((whole) => unitsOf(whole, limit))
 }
 
-// The monitored devices of a state, in units for collectors that take COLLECTOR_LIMIT each.
+// The SNMP devices of a state, in units for collectors that take COLLECTOR_LIMIT each. The devices
+// that are only pinged are for the Ping only machines, so they are not in a unit.
 function buildPlanUnits(s: NetworkAgentState): ReadonlyArray<Readonly<PlanUnit>> {
-  return buildUnits(monitoredLoads(s), COLLECTOR_LIMIT)
+  return buildUnits(snmpLoads(s), COLLECTOR_LIMIT)
 }
 
 // The units of a state, in address order. They are worked out once for each state, so a screen that
@@ -274,14 +275,14 @@ export interface PlannedCollector {
   readonly name: string
   // The ranges it takes, in address order.
   readonly ranges: ReadonlyArray<Readonly<PlanUnit>>
-  // How many monitored devices are in those ranges, and what they load together.
+  // How many SNMP devices are in those ranges, and what they load together.
   readonly devices: number
   readonly load: number
 }
 
 // A range that was too big for one collector and is split across several: the range as a unit
 // shows it (a block of stores shows only the stores it holds), what sits in all of it ("15
-// stores", where each part says its own count), how many monitored devices it holds, and the parts
+// stores", where each part says its own count), how many SNMP devices it holds, and the parts
 // it was cut into, in address order.
 export interface PlanSplit {
   readonly cidr: string
@@ -290,10 +291,10 @@ export interface PlanSplit {
   readonly parts: ReadonlyArray<Readonly<PlanUnit>>
 }
 
-// The plan for the monitored devices of a state.
+// The plan for the SNMP devices of a state.
 export interface CollectorPlan {
-  // How many devices the plan covers (the monitored ones among those found), and what they load
-  // together.
+  // How many devices the plan covers (the monitored ones among those found that are polled with
+  // SNMP, not the ones only pinged), and what they load together.
   readonly devices: number
   readonly load: number
   // How many devices one collector can take at the settings now.
@@ -304,8 +305,8 @@ export interface CollectorPlan {
   // The ranges that are split across collectors, in address order.
   readonly splits: ReadonlyArray<Readonly<PlanSplit>>
   // What the plan would be if every device were polled half as often: one collector could take
-  // `capacity` devices, and `collectors` of them would do the work. Devices on Ping only do not
-  // gain from it, and with nothing monitored the capacity is twice the 1,030 it is now.
+  // `capacity` devices, and `collectors` of them would do the work. With no SNMP device the
+  // capacity is twice the 1,030 it is now.
   readonly whatIf: { readonly capacity: number; readonly collectors: number }
 }
 
@@ -398,17 +399,15 @@ function splitsOf(units: ReadonlyArray<Readonly<PlanUnit>>): PlanSplit[] {
 }
 
 // What the plan would be if every device were polled half as often. An SNMP device then loads half
-// as much, so a collector could take twice the devices and fewer of them would be needed. A Ping
-// only device loads what it did, because its load does not follow its interval (PING_LOAD), so it
-// gains nothing. The units are made again from the new loads before they are packed, so a range
-// that was too big for one collector and no longer is stays whole, and nothing is split that no
-// longer needs to be. With no devices, or none that loads anything, capacityAtLoads has no load to
-// divide by and gives the plain capacity, so the what-if gives twice that, as it does in every
-// other state.
+// as much, so a collector could take twice the devices and fewer of them would be needed. It takes
+// the loads of the SNMP devices only: a device that is only pinged is on no collector, and its load
+// does not follow its interval (PING_LOAD) in any case. The units are made again from the new loads
+// before they are packed, so a range that was too big for one collector and no longer is stays
+// whole, and nothing is split that no longer needs to be. With no devices, or none that loads
+// anything, capacityAtLoads has no load to divide by and gives the plain capacity, so the what-if
+// gives twice that, as it does in every other state.
 function whatIfOf(loads: ReadonlyArray<Readonly<LoadedDevice>>): CollectorPlan['whatIf'] {
-  const slowed = loads.map((entry) =>
-    entry.mode === 'snmp' ? { ...entry, load: entry.load / 2 } : entry,
-  )
+  const slowed = loads.map((entry) => ({ ...entry, load: entry.load / 2 }))
   const anythingLoads = totalLoad(slowed) > 0
   return {
     capacity: anythingLoads ? capacityAtLoads(slowed) : 2 * COLLECTOR_CAPACITY,
@@ -416,9 +415,9 @@ function whatIfOf(loads: ReadonlyArray<Readonly<LoadedDevice>>): CollectorPlan['
   }
 }
 
-// The plan for the monitored devices of a state: its units packed into collectors.
+// The plan for the SNMP devices of a state: its units packed into collectors.
 function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
-  const loads = monitoredLoads(s)
+  const loads = snmpLoads(s)
   const units = planUnits(s)
   return {
     devices: loads.length,
@@ -432,6 +431,6 @@ function buildCollectorPlan(s: NetworkAgentState): CollectorPlan {
 
 // The plan of a state. It is worked out once for each state, so a screen that asks on every render
 // does not pack the devices again. The plan and everything in it is shared by everyone who asks
-// about the state, so it is read-only. With nothing monitored there are no collectors, and no
-// splits.
+// about the state, so it is read-only. With no device polled with SNMP there are no collectors, and
+// no splits.
 export const collectorPlan = oncePerState(buildCollectorPlan)

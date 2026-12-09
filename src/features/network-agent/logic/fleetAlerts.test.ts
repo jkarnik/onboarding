@@ -503,15 +503,16 @@ const stillAlertOf = (machine: string, load: number, needs: string, after: numbe
     `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
 })
 
-// A device that is only pinged loads the same whatever its interval, so with SNMP off for every
-// profile, by the default, polling half as often saves no collector: the sample's 9,870 devices need 2
-// either way, and a machine of 1.5 vCPU and 3 GB is full with them. The effect says "still need", as
-// the notes under the plan do, and that the machine stays as full as it is.
-test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
+// A device that is only pinged is on a Ping only machine and not on a collector, so with SNMP off for
+// every profile, by the default, the plan has no collector and an SNMP machine has no planned load to
+// alert on. (The test said "still need 2 collectors" while the pinged devices sat on the collectors at
+// 0.1 each. A plural "still need" can no longer happen: with more than one collector, polling half as
+// often always saves one, so the one that is left is the singular test below.)
+test('capacity: devices that are only pinged put no planned load on an SNMP machine', () => {
   const s = setDefault(onlyMachine(1.5, 3), 'snmp', { on: false, seconds: 60 })
-  expect(collectorPlan(s).collectors).toHaveLength(2)
-  expect(collectorPlan(s).whatIf.collectors).toBe(2)
-  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '2 collectors', 100)])
+  expect(collectorPlan(s).collectors).toHaveLength(0)
+  expect(collectorPlan(s).whatIf.collectors).toBe(0)
+  expect(capacityAlerts(s)).toEqual([])
 })
 
 // One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in
