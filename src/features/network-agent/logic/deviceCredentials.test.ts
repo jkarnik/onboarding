@@ -3,6 +3,7 @@ import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS } from '../data/sampleData'
 import type { Cluster, NetworkAgentState } from '../types'
 import type { SnmpCredential } from './credentials'
+import { credentialsInForce } from './clusters'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { acceptsCredential, allowedCredentials, answeredTo, answeredToLabel } from './deviceCredentials'
 import { buildInventory } from './inventory'
@@ -146,7 +147,8 @@ test('a credential added after the first discovery waits for Save', () => {
   const edited = { ...s, monitor: { ...s.monitor, credentials: [added, ...s.monitor.credentials] } }
   const phone = firstIn('10.10.24.0/22', 'ip-phone')
   expect(allowedCredentials(phone, edited).list.map((c) => c.id)).toEqual(['cred-1', 'cred-2'])
-  expect(answeredTo(phone, edited)).toEqual({ credentialId: 'cred-1', position: 1, cluster: null })
+  // The credential in force is the same one; its place in the label is the one step 2 shows now.
+  expect(answeredTo(phone, edited)).toEqual({ credentialId: 'cred-1', position: 2, cluster: null })
 })
 test('a cluster\'s own list after the first discovery is the one last saved', () => {
   const s = discovered(stores())
@@ -155,4 +157,36 @@ test('a cluster\'s own list after the first discovery is the one last saved', ()
   const edited = changeCluster(s, 'stores', { ownCredentials: [added, own], nextCredentialSeq: 3 })
   expect(allowedCredentials(store, edited).list).toEqual([own])
   expect(allowedCredentials(store, edited).cluster?.id).toBe('stores')
+})
+
+// The place a label names is the one step 2 shows, every credential counted. The snapshot behind the
+// credentials in force keeps only the complete ones, so the place is looked up in step 2's own list by
+// the credential's id (a cluster's own list for a cluster's own credential).
+const discoveredBlankFirst = () => {
+  const s = fillSampleMonitor(startSetup(initialState()))
+  const [community, user] = s.monitor.credentials
+  const blank: SnmpCredential = { id: 'cred-3', version: 'v2c', community: '' }
+  return skipDiscovery(startDiscovery({ ...s, monitor: { ...s.monitor, credentials: [blank, user, community] } }))
+}
+test('after the first discovery a blank credential is still counted in the label\'s place, as step 2 numbers it', () => {
+  const s = discoveredBlankFirst()
+  expect(credentialsInForce(s).map((c) => c.id)).toEqual(['cred-2', 'cred-1'])
+  const phone = firstIn('10.10.24.0/22', 'ip-phone')
+  expect(answeredTo(phone, s)).toEqual({ credentialId: 'cred-1', position: 3, cluster: null })
+  expect(answeredToLabel(answeredTo(phone, s)!, COMMUNITY)).toBe('SNMPv2c community 3')
+  expect(answeredTo(host('NY-NYC-HQ01-RTR1'), s)).toEqual({ credentialId: 'cred-2', position: 2, cluster: null })
+})
+test('the same holds for a cluster\'s own list after the first discovery', () => {
+  const blank: SnmpCredential = { id: 'stores-cred-2', version: 'v2c', community: '' }
+  const s = discovered(testCluster('stores', 'Stores', '10.64.0.0/19',
+    { credentials: 'own', ownCredentials: [blank, own], nextCredentialSeq: 3 }))
+  const answered = answeredTo(firstIn('10.64.0.0/19', 'router'), s)!
+  expect(answered).toMatchObject({ credentialId: 'stores-cred-1', position: 2 })
+  expect(answeredToLabel(answered, own)).toBe('Stores · SNMPv2c community 2')
+})
+test('a credential removed from step 2 after the first discovery stops answering, and the rest keep step 2\'s places', () => {
+  const s = discoveredBlankFirst()
+  const removed = { ...s, monitor: { ...s.monitor, credentials: s.monitor.credentials.filter((c) => c.id !== 'cred-1') } }
+  expect(answeredTo(firstIn('10.10.24.0/22', 'ip-phone'), removed)).toBeNull()
+  expect(answeredTo(host('NY-NYC-HQ01-RTR1'), removed)).toMatchObject({ credentialId: 'cred-2', position: 2 })
 })

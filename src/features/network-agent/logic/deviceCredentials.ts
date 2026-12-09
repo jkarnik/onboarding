@@ -44,16 +44,21 @@ export function acceptsCredential(device: Device, c: SnmpCredential): boolean {
   return c.version === 'v2c' ? accepted.communities.includes(c.community) : accepted.users.includes(c.user)
 }
 
-// The list a device is tried with, every credential in it (the places step 2 shows are counted from
-// it), and the cluster whose own list that is, null when it is the setup's. The cluster is read as
-// deviceCluster has it and the setup's list as credentialsInForce has it, so both are as last saved
-// once the first discovery is done: an edit in step 2 moves no device before Save.
-function listFor(
-  device: Device, s: NetworkAgentState,
-): { all: readonly SnmpCredential[]; cluster: Cluster | null } {
+// The list a device is tried with, and the cluster whose own list that is, null when it is the setup's.
+// The cluster is read as deviceCluster has it and the setup's list as credentialsInForce has it, so both
+// are as last saved once the first discovery is done: an edit in step 2 moves no device before Save.
+// `shown` is the same list as step 2 shows it now, every credential in it, the incomplete ones too: the
+// snapshot behind the lists in force keeps only the complete ones, and a label names the place step 2
+// numbers.
+function listFor(device: Device, s: NetworkAgentState): {
+  all: readonly SnmpCredential[]; shown: readonly SnmpCredential[]; cluster: Cluster | null
+} {
   const cluster = deviceCluster(device, s)
-  if (cluster !== null && cluster.credentials === 'own') return { all: cluster.ownCredentials, cluster }
-  return { all: credentialsInForce(s), cluster: null }
+  if (cluster !== null && cluster.credentials === 'own') {
+    const shown = s.monitor.clusters.find((c) => c.id === cluster.id)?.ownCredentials ?? []
+    return { all: cluster.ownCredentials, shown, cluster }
+  }
+  return { all: credentialsInForce(s), shown: s.monitor.credentials, cluster: null }
 }
 
 // The credentials the device is tried with, in order, the incomplete ones left out: its cluster's own
@@ -66,9 +71,10 @@ export function allowedCredentials(
   return { list: all.filter((c) => credentialProblem(c) === null), cluster }
 }
 
-// The credential a device answers to: `position` is its place in the list as step 2 shows it, with
-// every credential counted, the incomplete ones too, from 1. `cluster` is the cluster whose own list
-// it is from, null for the setup's.
+// The credential a device answers to: `position` is its place in the list as step 2 shows it now, with
+// every credential counted, the incomplete ones too, from 1, found by the credential's id. A credential
+// that step 2 no longer lists has the place it has in the list in force. `cluster` is the cluster whose
+// own list it is from, null for the setup's.
 export interface AnsweredTo {
   credentialId: string
   position: number
@@ -80,14 +86,15 @@ export interface AnsweredTo {
 // other than the one it answered before (none, when it had none to leave or there is no other), and
 // one that is 'none' answers nothing.
 export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | null {
-  const { all, cluster } = listFor(device, s)
+  const { all, shown, cluster } = listFor(device, s)
   const allowed = all.filter((c) => credentialProblem(c) === null)
   const usual = allowed.find((c) => acceptsCredential(device, c))
   const change: 'switched' | 'none' | undefined = s.devices.credentialChanged[device.id]
   if (change === 'none' || usual === undefined) return null
   const answered = change === 'switched' ? allowed.find((c) => c !== usual) : usual
   if (answered === undefined) return null
-  return { credentialId: answered.id, position: all.indexOf(answered) + 1, cluster }
+  const placeIn = (list: readonly SnmpCredential[]) => list.findIndex((c) => c.id === answered.id) + 1
+  return { credentialId: answered.id, position: placeIn(shown) || placeIn(all), cluster }
 }
 
 // What a device's credential is called on screen: "SNMPv3 user nr-poller", or "SNMPv2c community 2"
