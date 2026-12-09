@@ -1,0 +1,43 @@
+import { beforeEach, expect, test } from 'vitest'
+import { skipDiscovery, startDiscovery } from './discovery'
+import { setTargetsText } from './monitor'
+import {
+  ADDRESSES_PER_CONTAINER, DISCOVERY_CONTAINERS_PER_MACHINE, discoveryContainers, discoverySplitLine,
+} from './discoverySplit'
+import { sampleReady, withMachines } from './testStates'
+
+beforeEach(() => localStorage.clear())
+
+const started = () => startDiscovery(sampleReady())
+const scanning = (targets: string) => startDiscovery(setTargetsText(sampleReady(), targets))
+
+test('the split is 4 containers a machine, at most one for each 1,024 addresses', () => {
+  expect([DISCOVERY_CONTAINERS_PER_MACHINE, ADDRESSES_PER_CONTAINER]).toEqual([4, 1024])
+})
+
+test("Acme's discovery: 4 containers on step 1's machine, 4 more a machine, none for a failed one", () => {
+  expect([discoveryContainers(started()), discoverySplitLine(started())]).toEqual([4, 'Discovering 3 ranges · split across 4 containers to finish faster'])
+  const two = withMachines(started(), 1)
+  expect([discoveryContainers(two), discoveryContainers({ ...two, recovery: { ...two.recovery, failed: [two.machines[1].name] } })]).toEqual([8, 4])
+})
+
+test('a small scan, a finished one whatever joins later, and none started', () => {
+  expect(discoverySplitLine(scanning('10.10.0.0/21'))).toBe('Discovering 1 range · split across 2 containers to finish faster')
+  expect(discoverySplitLine(scanning('10.10.24.0/24\n10.10.30.7'))).toBe('Discovering 1 range and 1 IP')
+  expect(discoverySplitLine(withMachines(skipDiscovery(started()), 5))).toBe('Discovered 3 ranges')
+  expect([discoveryContainers(sampleReady()), discoverySplitLine(sampleReady())]).toEqual([0, null])
+})
+
+test('a machine that is offline is not counted, and a start-end range is a range', () => {
+  const offline = started()
+  const down = { ...offline, machines: offline.machines.map((m) => ({ ...m, status: 'offline' as const })) }
+  expect([discoveryContainers(down), discoverySplitLine(down)]).toEqual([0, 'Discovering 3 ranges'])
+  expect(discoverySplitLine(scanning('10.10.0.1-10.10.0.200\n10.10.30.7\n10.10.30.9'))).toBe('Discovering 1 range and 2 IPs')
+})
+
+test('1,024 addresses are one container and the next address makes two', () => {
+  const full = scanning('10.10.0.0/22')
+  const over = scanning('10.10.0.0/22\n10.10.8.1')
+  expect([discoveryContainers(full), discoverySplitLine(full)]).toEqual([1, 'Discovering 1 range'])
+  expect([discoveryContainers(over), discoverySplitLine(over)]).toEqual([2, 'Discovering 1 range and 1 IP · split across 2 containers to finish faster'])
+})
