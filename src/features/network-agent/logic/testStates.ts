@@ -2,7 +2,7 @@ import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type {
-  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
+  Cluster, CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
 } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -102,6 +102,39 @@ export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''):
 // The state after the trigger: the scheduled discovery has found its 14 devices, and nobody has
 // decided about any of them yet.
 export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
+
+// A cluster with the id, name and ranges it is given and every other field at its default: no number
+// (0, which withCluster gives it), no Never scan or exclusion lines, the setup's credentials and none
+// of its own, and no flow or syslog of its own. `more` lays other fields over it.
+export function testCluster(
+  id: string, name: string, targetsText: string, more: Partial<Cluster> = {},
+): Cluster {
+  return {
+    id, name, seq: 0, targetsText, neverScanText: '', excludeText: '', credentials: 'setup',
+    ownCredentials: [], nextCredentialSeq: 1, flow: false, flowRate: '', syslog: false,
+    syslogRate: '', ...more,
+  }
+}
+
+// The state with the cluster added at the end of step 2's clusters. A cluster with no number takes the
+// counter's next, as the screen gives one, and the counter moves past the number the cluster has
+// either way, so the clusters of a test are numbered in the order they are added.
+export function withCluster(s: NetworkAgentState, c: Cluster): NetworkAgentState {
+  const seq = c.seq === 0 ? s.monitor.nextClusterSeq : c.seq
+  const clusters = [...s.monitor.clusters, { ...c, seq }]
+  const nextClusterSeq = Math.max(s.monitor.nextClusterSeq, seq + 1)
+  return { ...s, monitor: { ...s.monitor, clusters, nextClusterSeq } }
+}
+
+// The state with step 2's cluster `id` changed: `change` is laid over what it has. A state with no
+// cluster of that id is not one a test means to build, so it fails the test.
+export function changeCluster(
+  s: NetworkAgentState, id: string, change: Partial<Cluster>,
+): NetworkAgentState {
+  if (!s.monitor.clusters.some((c) => c.id === id)) throw new Error(`the demo has no cluster ${id}`)
+  const clusters = s.monitor.clusters.map((c) => (c.id === id ? { ...c, ...change } : c))
+  return { ...s, monitor: { ...s.monitor, clusters } }
+}
 
 // The same demo with `more` machines joined beside the ones it has.
 export function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {

@@ -145,6 +145,9 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    // The sample puts no cluster in the setup, and leaves the ones it has as they are.
+    clusters: s.monitor.clusters,
+    nextClusterSeq: s.monitor.nextClusterSeq,
   }
   // The rule counter has to be past the sample's ids too, and it never moves back.
   const nextRuleSeq = Math.max(s.review.nextRuleSeq, seqPastIds(rules.map(({ id }) => id), 'rule'))

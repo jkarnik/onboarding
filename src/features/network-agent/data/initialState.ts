@@ -44,6 +44,9 @@ export function initialState(): NetworkAgentState {
       extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
+      // No cluster yet, and the first one will be number 1.
+      clusters: [],
+      nextClusterSeq: 1,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device

@@ -11,6 +11,9 @@ export interface Machine {
   memoryGb: number
   dockerVersion: string
   status: 'connected' | 'offline'
+  // The ids of the clusters whose devices the machine is set up for: its `NR_CLUSTERS`. `[]` is a
+  // machine of no cluster, which does the setup's own work.
+  clusters: string[]
 }
 
 export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' | 'resources' | 'clock'
@@ -30,6 +33,32 @@ export interface InstallState {
   region: string
 }
 
+// A cluster, a named part of the network that the setup's machines treat on its own: `targetsText` is
+// its ranges, as typed in step 2. `seq` is its number, 1, 2, 3… in the order the setup's clusters
+// were added (MonitorState.nextClusterSeq), and it is never reused, because a removed cluster's
+// machines may still hold its addresses. It only builds the cluster's addresses. `neverScanText` and
+// `excludeText` are the cluster's own Never scan and Exclude IP ranges, one CIDR, dash range or IP
+// per line as typed, covering only its ranges and added to the setup's. `credentials` says whether
+// the cluster tries the setup's credentials or its own: `ownCredentials`, whose ids come from
+// `nextCredentialSeq`, `${id}-cred-${n}`. `flow` and `syslog` say whether the cluster keeps that kind
+// on machines of its own, and `flowRate` and `syslogRate` are its expected volume as typed, as
+// MonitorState has them.
+export interface Cluster {
+  id: string
+  name: string
+  seq: number
+  targetsText: string
+  neverScanText: string
+  excludeText: string
+  credentials: 'setup' | 'own'
+  ownCredentials: SnmpCredential[]
+  nextCredentialSeq: number
+  flow: boolean
+  flowRate: string
+  syslog: boolean
+  syslogRate: string
+}
+
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
@@ -38,6 +67,8 @@ export interface InstallState {
 // the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
 // whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
 // kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
+// number the next one gets: past every cluster's own and never moved back.
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -48,6 +79,8 @@ export interface MonitorState {
   extraFlowListener: boolean
   flowRate: string
   syslogRate: string
+  clusters: Cluster[]
+  nextClusterSeq: number
 }
 
 // The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the

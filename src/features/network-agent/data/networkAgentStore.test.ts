@@ -78,6 +78,8 @@ test('initialState is empty, on the install step, with every check pending, the 
       extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
+      clusters: [],
+      nextClusterSeq: 1,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
@@ -367,6 +369,8 @@ const FILLED_MONITOR: MonitorState = {
   extraFlowListener: false,
   flowRate: '12,000',
   syslogRate: '3,000',
+  clusters: [],
+  nextClusterSeq: 1,
 }
 
 // Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses

@@ -1,6 +1,6 @@
 import { PREFLIGHT_CHECKS } from '../logic/install'
 import type { InstallState, Machine, PreflightStatus } from '../types'
-import { isFiniteNumber, isOneOf, isRecord } from './normalizeHelpers'
+import { isFiniteNumber, isOneOf, isRecord, namesOr } from './normalizeHelpers'
 import { ACCOUNTS, REGIONS } from './sampleData'
 
 // The install part of the saved state: the machines that have connected, and the install step's own
@@ -21,8 +21,9 @@ export const PREFLIGHT_STATUSES: readonly PreflightStatus[] =
   Object.keys(PREFLIGHT_STATUS_MEMBERS) as PreflightStatus[]
 
 // A machine needs all five fields. One that is missing any, or has one of the wrong kind, would
-// show as "undefined" or crash a screen, so it is left out.
-function isMachine(v: unknown): v is Machine {
+// show as "undefined" or crash a screen, so it is left out. Its clusters are not one of them: a save
+// from before machines had any has none, and `clusters` is read apart (normalizeMachines).
+function isMachine(v: unknown): v is Omit<Machine, 'clusters'> & { clusters?: unknown } {
   return (
     isRecord(v) &&
     typeof v.name === 'string' &&
@@ -33,9 +34,11 @@ function isMachine(v: unknown): v is Machine {
   )
 }
 
-// Machines that are not whole are dropped; the rest are kept in their order.
+// Machines that are not whole are dropped; the rest are kept in their order. A machine's clusters are
+// the ids in its list that are text, as `NR_CLUSTERS` has them, and none when the save has no list.
 export function normalizeMachines(saved: unknown, initial: Machine[]): Machine[] {
-  return Array.isArray(saved) ? saved.filter(isMachine) : initial
+  if (!Array.isArray(saved)) return initial
+  return saved.filter(isMachine).map((m) => ({ ...m, clusters: namesOr(m.clusters, []) }))
 }
 
 // Starts from the defaults and takes each check's saved status if it is one of the four. The ids
