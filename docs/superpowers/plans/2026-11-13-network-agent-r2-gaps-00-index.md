@@ -40,7 +40,9 @@ those notes, the notes and the sections they name win.
    after 08a Task 13 and before Task 7, so 08a's Overview tasks build on an address per machine;
    **15** on 09's branch (`network-agent-r2-setups`, worktree `notes`) after 09 Tasks 6–7 and before
    Task 12, so the Lab sample is built on devices more than one setup monitors. They merge with
-   their lane. Their ledgers are their lane's (main's `.superpowers/sdd/` for 08a and 09).
+   their lane. Their ledgers are their lane's (main's `.superpowers/sdd/` for 08a and 09). 15's
+   Tasks 1–6 run at once; its Task 7 merges `network-agent-deployment` in once 08a, 08b T2 and 08c
+   have landed there, its Task 8 (the Overview's list) follows, and 09 Task 12 follows that.
 2. Beside those lanes, **13** and **14** run in worktrees of their own, branched from
    `network-agent-deployment`, as soon as their plans are written. Each merges
    `network-agent-deployment` in once 09 has landed, and lands before 01: 13, then 14.
