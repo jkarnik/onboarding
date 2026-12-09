@@ -28,8 +28,9 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          "Each machine shows its role, its one container's share and load, and the host's CPU, " +
-          'memory, disk and network.',
+          'Each machine shows its role, the address it holds if any, its one ' +
+          "container's share and load, and the host's CPU, memory, disk and network. A flow " +
+          "or syslog machine's load shows which one is filling up.",
       },
       {
         label: 'Backend',
@@ -108,14 +109,17 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
         text:
           'Raised for one role before it runs out, for example ' +
           '"Flow is at 92% of what its 2 machines take". ' +
-          'Add a machine, or for SNMP polling, poll less often.',
+          'Add a machine, or for SNMP polling, poll less often. For flow and syslog it also ' +
+          'names the machines near what one machine takes, since you decide which devices send ' +
+          'to which machine.',
       },
       {
         label: 'Backend',
         text:
-          "The control plane compares each role's load with what its machines take. " +
-          'A new machine joins with the same command and gets that role; for flow and syslog, ' +
-          'the address then forwards some devices to it.',
+          "The control plane compares each role's load, and each flow and syslog machine's, " +
+          'with what the machines take. A new machine joins with the same command and gets that ' +
+          'role; a new flow or syslog machine has its own address, and some devices are pointed ' +
+          'at it.',
       },
     ],
   },

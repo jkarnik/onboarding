@@ -288,7 +288,7 @@ const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
 const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 
 const FOUR_NOTES = [
-  'Note 1: What to provision', 'Note 2: One address per kind of data',
+  'Note 1: What to provision', 'Note 2: An address per flow and syslog machine',
   'Note 3: One command for every machine', 'Note 4: Start monitoring',
 ]
 
