@@ -1,6 +1,6 @@
 import { defaultSetupName, setupId } from '../logic/setupNames'
 import type { DraftProgress, NetworkAgentAccount, NetworkAgentState } from '../types'
-import { ACCOUNTS, REGIONS } from './sampleData'
+import { ACCOUNTS } from './sampleData'
 
 // A model whose pipeline has not started. A fresh object each time, so no state shares one.
 const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
@@ -15,6 +15,8 @@ export function initialState(): NetworkAgentState {
     id: setupId(1),
     name: defaultSetupName(1),
     status: 'empty',
+    // A new setup is simple. Only a save from before there were modes loads as advanced (normalize.ts).
+    mode: 'simple',
     currentStep: 'install',
     machines: [],
     install: {
@@ -28,11 +30,14 @@ export function initialState(): NetworkAgentState {
         clock: 'pending',
       },
       clockRechecked: false,
-      // The command has not been copied, so the agent is not being waited for yet, and step 1 offers
-      // the first account and region until the customer chooses another.
+      // The command has not been copied, so the agent is not being waited for yet. Step 1 offers the
+      // first account, and no region: the customer picks one.
       copied: false,
       account: ACCOUNTS[0],
-      region: REGIONS[0],
+      region: null,
+      // No proxy, and the images come from New Relic's registry.
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: {
       targetsText: '',
@@ -75,8 +80,11 @@ export function initialState(): NetworkAgentState {
     },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
     golive: { started: false, collectors: {}, baseline: null },
-    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
-    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done. Both of its
+    // images are found, and no machine has failed to pull one.
+    upgrade: {
+      offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, pullFailed: null,
+    },
     // Discovery runs every 24 hours on its own once monitoring has started. The last one was the
     // discovery of setup, at 02:14 in the sample, so the next is tomorrow at 02:14. Its one event has
     // not happened yet, so it has found no devices and there is nothing to decide, and no run the

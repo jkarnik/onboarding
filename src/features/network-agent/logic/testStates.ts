@@ -9,7 +9,7 @@ import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
 import { recordVersions } from './history'
-import { connectAgentNow } from './install'
+import { connectAgentNow, setInstallRegion } from './install'
 import { joinMachine } from './joining'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
@@ -146,7 +146,10 @@ export function withMachines(state: NetworkAgentState, more: number): NetworkAge
 // A live demo (monitoring started, discovery done) with exactly `machines` machines joined, the
 // first being the agent's own. No tick has run yet, so no collector has come up.
 export function joined(live: NetworkAgentState, machines: number): NetworkAgentState {
-  return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
+  // A region is picked before any machine joins, so the demo has one: a save with machines and none
+  // loads as US, and a state that is saved and loaded back would come back with it.
+  const inRegion = setInstallRegion(live, 'US')
+  return withMachines({ ...inRegion, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
 }
 
 // The demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and, once
@@ -187,9 +190,10 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
 // press of Start monitoring the setup is a draft, so nothing is recorded and the history is worked out
 // from the state.
 
-// A demo in setup with the agent installed and the presenter's sample in step 2.
+// A demo in setup with the agent installed and the presenter's sample in step 2. The region is picked
+// first, as a machine cannot join before it is.
 export const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
 
 // The sample with discovery run to the end and the drafts built, so a pull request can merge. The
 // ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).

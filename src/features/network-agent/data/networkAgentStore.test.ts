@@ -6,7 +6,8 @@ import {
 } from './networkAgentStore'
 import {
   ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
-  REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+  DATA_REGIONS, PROXY_EXAMPLE, REGISTRY_EXAMPLE, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
+  installCommand,
 } from './sampleData'
 import { CONTAINER_START_TICKS } from '../logic/containers'
 import {
@@ -20,7 +21,7 @@ import {
 } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { STARTING_TICKS, startMonitoring } from '../logic/golive'
-import { connectAgentNow } from '../logic/install'
+import { connectAgentNow, setInstallRegion } from '../logic/install'
 import { addMachine } from '../logic/machines'
 import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
@@ -43,6 +44,9 @@ import {
   SCHEDULED_DECISIONS,
 } from './normalize'
 
+// A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
+const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
@@ -50,11 +54,12 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
+test('initialState is empty, simple, on the install step, with every check pending, the command not copied, the first account chosen and no region, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
     status: 'empty',
+    mode: 'simple',
     currentStep: 'install',
     machines: [],
     install: {
@@ -66,7 +71,9 @@ test('initialState is empty, on the install step, with every check pending, the 
       clockRechecked: false,
       copied: false,
       account: 'Acme Retail – Production',
-      region: 'US',
+      region: null,
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: {
       targetsText: '',
@@ -98,7 +105,7 @@ test('initialState is empty, on the install step, with every check pending, the 
       overrides: {},
     },
     golive: { started: false, collectors: {}, baseline: null },
-    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK },
     scheduled: {
       found: false,
       decisions: {},
@@ -174,8 +181,9 @@ function loadSaved(json: string): NetworkAgentState {
 test('repairs wrong-shaped slices', () => {
   const defaults = initialState()
 
+  // A save with no mode loads as advanced, not as the simple a new setup starts at.
   expect(loadSaved('{"status":"setup","machines":null}')).toEqual({
-    ...defaults, status: 'setup', machines: [],
+    ...defaults, status: 'setup', machines: [], mode: 'advanced',
   })
   expect(loadSaved('{"status":"bogus"}').status).toBe('empty')
   expect(loadSaved('{"status":"setup","currentStep":"nope"}')).toMatchObject({
@@ -222,6 +230,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     id: initialState().id, // this save has no id or name, so the defaults
     name: initialState().name,
     status: 'empty',
+    mode: 'advanced', // this save has no mode, so it is advanced, not the new setup's simple
     currentStep: 'monitor',
     machines: [FIRST_MACHINE],
     install: {
@@ -231,6 +240,8 @@ test('repairs a bad field without touching the good ones around it', () => {
       copied: false,
       account: ACCOUNTS[0], // not in this save, so the default
       region: 'EU', // the one good field among the bad
+      proxy: '', // not in this save, so none
+      registry: { source: 'new-relic', address: '' }, // nor this, so New Relic's
     },
     monitor: initialState().monitor, // not in this save, so the defaults
     discovery: initialState().discovery,
@@ -299,14 +310,14 @@ test.each<[string, string]>([
 
 // Whether Copy was pressed is a yes or no, and the account and the region are kept when they are ones
 // step 1 offers. Anything else, and a save from before step 1 kept them, loads as the default: not copied,
-// and the first account and region. Each is repaired alone, so a good one beside a bad one is kept.
+// the first account and no region picked. Each is repaired alone, so a good one beside a bad one is kept.
 test('repairs copied, account and region', () => {
   const chosen = '{"copied":true,"account":"Acme Retail – Staging","region":"EU"}'
   expect(loadSaved(`{"install":${chosen}}`).install).toMatchObject({
-    copied: true, account: ACCOUNTS[1], region: REGIONS[1],
+    copied: true, account: ACCOUNTS[1], region: DATA_REGIONS[2],
   })
   expect(loadSaved('{"install":{"waitTicks":5}}').install).toMatchObject({
-    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: REGIONS[0],
+    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: null,
   })
 
   for (const bad of ['"true"', '1', 'null', '[]', '{}']) {
@@ -317,11 +328,11 @@ test('repairs copied, account and region', () => {
     expect(loadSaved(`{"install":{"account":${bad}}}`).install.account).toBe(ACCOUNTS[0])
   }
   for (const bad of ['"eu"', '"APAC"', '""', '1', 'null', '["EU"]']) {
-    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBe(REGIONS[0])
+    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBeNull()
   }
 
   const mixed = loadSaved('{"install":{"copied":"yes","account":"Acme Retail – Staging","region":"APAC"}}')
-  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: REGIONS[0] })
+  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: null })
 })
 
 const SECOND_MACHINE = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' as const }
@@ -425,6 +436,7 @@ test('keeps valid saved state as it is', () => {
     id: 'setup-1',
     name: 'Acme Retail – Production',
     status: 'setup',
+    mode: 'simple',
     currentStep: 'install',
     machines: [FIRST_MACHINE],
     install: {
@@ -436,7 +448,9 @@ test('keeps valid saved state as it is', () => {
       clockRechecked: false,
       copied: true,
       account: ACCOUNTS[0],
-      region: REGIONS[0],
+      region: DATA_REGIONS[0],
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
@@ -456,6 +470,7 @@ test('keeps valid saved state as it is', () => {
     id: 'setup-2',
     name: 'Acme Retail – Lab',
     status: 'setup',
+    mode: 'advanced',
     currentStep: 'monitor',
     machines: [FIRST_MACHINE, SECOND_MACHINE],
     install: {
@@ -469,7 +484,10 @@ test('keeps valid saved state as it is', () => {
       // are chosen.
       copied: false,
       account: ACCOUNTS[1],
-      region: REGIONS[1],
+      region: DATA_REGIONS[2],
+      // A proxy and the company's own registry, so the next load has something to keep.
+      proxy: PROXY_EXAMPLE,
+      registry: { source: 'company', address: REGISTRY_EXAMPLE },
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,
@@ -538,6 +556,7 @@ test('keeps valid saved state as it is', () => {
       current: 'nyc-netagent-02',
       ticks: 2,
       done: ['nyc-netagent-01'],
+      ...IMAGES_OK,
     },
   }
   const recovering: NetworkAgentState = {
@@ -1486,9 +1505,12 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so all 10,214 devices are found.
+// the end, so all 10,214 devices are found. The region is picked first, as a machine cannot join
+// before it is, and a save with machines and none loads as US.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(fillSampleMonitor(
+    connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')),
+  )))
 
 // All of the review at the size of the sample. The reducers each take every id at once, so the state
 // is built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
@@ -2364,7 +2386,9 @@ const NYC_01 = 'nyc-netagent-01'
 const NYC_02 = 'nyc-netagent-02'
 const NYC_03 = 'nyc-netagent-03'
 const NYC_04 = 'nyc-netagent-04'
-const NOT_OFFERED = { offered: false, queue: [], current: null, ticks: 0, done: [] }
+const NOT_OFFERED = {
+  offered: false, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK,
+}
 
 test('a save without upgrade loads as not offered', () => {
   const state = loadSaved('{"status":"setup"}')
@@ -2381,14 +2405,14 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads upgrade saved as %s a
 })
 
 test('a save with an upgrade under way keeps it whole', () => {
-  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01] }
+  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01], ...IMAGES_OK }
 
   expect(upgradeOf(upgrade)).toEqual(upgrade)
 })
 
 // Each field is repaired on its own, so a field that is damaged does not cost the good ones beside
 // it. Every test below damages one field of an upgrade that is under way.
-const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
+const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01], ...IMAGES_OK }
 
 // The offer is repaired first, and nothing is under way before it, so the machine being upgraded and
 // the ones waiting go with an offer that is damaged, as they do with one that says false. What is
@@ -2483,7 +2507,7 @@ test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
     { queue: [NYC_03], current: null, ticks: 0, done: [NYC_01] },
   ],
 ])('a name %s', (_what, saved, expected) => {
-  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected })
+  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected, ...IMAGES_OK })
 })
 
 // The version every machine runs, the version on offer, and how long one machine takes to upgrade:
@@ -2530,7 +2554,7 @@ test.each<[string, Record<string, unknown>]>([
 ])('with %s, nobody is waiting or upgrading, and done is kept', (_what, offer) => {
   const saved = { ...offer, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
 
-  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01] })
+  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not offered
@@ -2550,7 +2574,9 @@ test.each<[string, unknown]>([
   const first = upgradeOf(upgrade)
 
   // What loads first is a whole upgrade state, so the second load has something to be compared with.
-  expect(Object.keys(first).sort()).toEqual(['current', 'done', 'offered', 'queue', 'ticks'])
+  expect(Object.keys(first).sort()).toEqual([
+    'current', 'done', 'imagesFound', 'offered', 'pullFailed', 'queue', 'ticks',
+  ])
   expect(upgradeOf(first)).toEqual(first)
 })
 
@@ -2565,12 +2591,14 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
 
   expect(state.upgrade).toEqual({
     offered: true, queue: ['__proto__', 'constructor', 'toString'], current: 'valueOf', ticks: 0,
-    done: ['hasOwnProperty'],
+    done: ['hasOwnProperty'], ...IMAGES_OK,
   })
 })
 
 test('keeps the upgrade through a reload', () => {
-  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01] }
+  const upgrade = {
+    offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01], ...IMAGES_OK,
+  }
   updateState((s) => ({ ...s, golive: LIVE_GOLIVE, upgrade }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -2585,7 +2613,9 @@ test('keeps the upgrade through a reload', () => {
 })
 
 test('Reset empties it: nothing is offered and nobody is waiting, upgrading or done', () => {
-  const upgrade = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01] }
+  const upgrade = {
+    offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01], ...IMAGES_OK,
+  }
   updateState((s) => ({ ...s, upgrade }))
   expect(getState().upgrade.offered).toBe(true)
 
@@ -3458,7 +3488,10 @@ test('keeps the fleet through a reload', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
   }
-  updateState((s) => ({ ...s, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet }))
+  // A region is picked before any machine joins, and a save with machines and none loads as US.
+  updateState((s) => ({
+    ...s, install: { ...s.install, region: 'US' }, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet,
+  }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -3507,7 +3540,7 @@ test.each<[string, unknown]>([
 
   expect(state.golive.started).toBe(false)
   expect(state.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01],
+    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK,
   })
 })
 
@@ -3528,7 +3561,7 @@ test('an upgrade cleared for want of a start loads the same when it is loaded ag
 // Nothing under way means nothing to clear: an offer and a list of machines done, saved before the
 // start, load as they are.
 test('a save that is not started but has nothing under way loads as it is', () => {
-  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01] }
+  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK }
 
   expect(loadSaved(JSON.stringify({ upgrade })).upgrade).toEqual(upgrade)
 })

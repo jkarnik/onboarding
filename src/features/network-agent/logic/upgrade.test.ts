@@ -14,6 +14,9 @@ import {
 } from './upgrade'
 import type { MachineUpgradeStatus } from './upgrade'
 
+// A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
+const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+
 // The names the machines join under: the first is the agent's own, and the Demo adds the others.
 const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
 const THREE_MACHINES = [ONE, TWO, THREE]
@@ -65,7 +68,7 @@ test('offering the upgrade needs monitoring to have started, and works once', ()
 
   // Once it is, the new version is there for every machine to take, and nothing else has changed.
   const offer = offerUpgrade(live)
-  expect(offer.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: [] })
+  expect(offer.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK })
   expect({ ...offer, upgrade: live.upgrade }).toEqual(live)
   expect(statuses(offer)).toEqual(['available', 'available', 'available'])
   expect(versions(offer)).toEqual(['2.4.0', '2.4.0', '2.4.0'])
@@ -95,7 +98,7 @@ test('upgrade all is rolling: the first machine upgrades and the others wait the
   const before = offered()
   const all = upgradeAll(before)
   expect(all.upgrade).toEqual({
-    offered: true, queue: [TWO, THREE], current: ONE, ticks: 0, done: [],
+    offered: true, queue: [TWO, THREE], current: ONE, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(statuses(all)).toEqual(['upgrading', 'queued', 'queued'])
   expect(versions(all)).toEqual(['2.4.0', '2.4.0', '2.4.0'])
@@ -129,16 +132,16 @@ test('each machine upgrades for UPGRADE_TICKS ticks, and the next one starts at 
     ...all.upgrade, ticks: UPGRADE_TICKS - 1,
   })
   expect(tickUpgrade(all, UPGRADE_TICKS).upgrade).toEqual({
-    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE],
+    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE], ...IMAGES_OK,
   })
   expect(tickUpgrade(all, 2 * UPGRADE_TICKS).upgrade).toEqual({
-    offered: true, queue: [], current: THREE, ticks: 0, done: [ONE, TWO],
+    offered: true, queue: [], current: THREE, ticks: 0, done: [ONE, TWO], ...IMAGES_OK,
   })
 
   // After three machines' worth of ticks it is over, and a tick after that changes nothing.
   const end = tickUpgrade(all, 3 * UPGRADE_TICKS)
   expect(end.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, THREE],
+    offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, THREE], ...IMAGES_OK,
   })
   expect(advanceUpgrade(end)).toBe(end)
 })
@@ -153,11 +156,11 @@ test('an upgrade takes longer than a collector that moved takes to start', () =>
 
 test('one machine: only it is upgraded, and nothing else starts when it is done', () => {
   const one = upgradeMachine(offered(), THREE)
-  expect(one.upgrade).toEqual({ offered: true, queue: [], current: THREE, ticks: 0, done: [] })
+  expect(one.upgrade).toEqual({ offered: true, queue: [], current: THREE, ticks: 0, done: [], ...IMAGES_OK })
   expect(statuses(one)).toEqual(['available', 'available', 'upgrading'])
 
   const done = tickUpgrade(one, UPGRADE_TICKS)
-  expect(done.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: [THREE] })
+  expect(done.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: [THREE], ...IMAGES_OK })
   expect(statuses(done)).toEqual(['available', 'available', 'current'])
   expect(versions(done)).toEqual(['2.4.0', '2.4.0', '2.4.1'])
   expect(advanceUpgrade(done)).toBe(done)
@@ -172,7 +175,7 @@ test('a machine asked for while another upgrades waits behind it, in the order a
   // in that order, and not in the order the machines joined.
   const asked = upgradeMachine(upgradeMachine(upgradeMachine(offered(), THREE), TWO), ONE)
   expect(asked.upgrade).toEqual({
-    offered: true, queue: [TWO, ONE], current: THREE, ticks: 0, done: [],
+    offered: true, queue: [TWO, ONE], current: THREE, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(statuses(asked)).toEqual(['queued', 'queued', 'upgrading'])
   const second = tickUpgrade(asked, UPGRADE_TICKS).upgrade
@@ -192,7 +195,7 @@ test('nothing is queued or upgraded twice', () => {
   // With the first machine done and the second upgrading, the first is not queued again either.
   const part = tickUpgrade(all, UPGRADE_TICKS + 1)
   expect(part.upgrade).toEqual({
-    offered: true, queue: [THREE], current: TWO, ticks: 1, done: [ONE],
+    offered: true, queue: [THREE], current: TWO, ticks: 1, done: [ONE], ...IMAGES_OK,
   })
   expect(upgradeAll(part)).toBe(part)
   expect(upgradeMachine(part, ONE)).toBe(part)
@@ -219,7 +222,7 @@ test('a machine that joins mid-upgrade is on the new version and takes no turn',
   // The rolling upgrade goes on without it, and ends with all four on the new version.
   const rolled = tickUpgrade(grown, 3 * UPGRADE_TICKS)
   expect(rolled.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [ONE, FOUR, TWO, THREE],
+    offered: true, queue: [], current: null, ticks: 0, done: [ONE, FOUR, TWO, THREE], ...IMAGES_OK,
   })
   expect(statuses(rolled, names)).toEqual(['current', 'current', 'current', 'current'])
   expect(advanceUpgrade(rolled)).toBe(rolled)
@@ -280,13 +283,13 @@ test('a queued name that is not a machine is skipped when its turn comes', () =>
   // The first machine is done, its turn goes past 'ghost', and the second starts. 'phantom' waits.
   const next = advanceUpgrade(s)
   expect(next.upgrade).toEqual({
-    offered: true, queue: ['phantom', THREE], current: TWO, ticks: 0, done: [ONE],
+    offered: true, queue: ['phantom', THREE], current: TWO, ticks: 0, done: [ONE], ...IMAGES_OK,
   })
 
   // The same when the second is done: 'phantom' is skipped, and the third starts.
   const last = tickUpgrade(next, UPGRADE_TICKS)
   expect(last.upgrade).toEqual({
-    offered: true, queue: [], current: THREE, ticks: 0, done: [ONE, TWO],
+    offered: true, queue: [], current: THREE, ticks: 0, done: [ONE, TWO], ...IMAGES_OK,
   })
   expect(tickUpgrade(last, UPGRADE_TICKS).upgrade.done).toEqual(THREE_MACHINES)
 })
@@ -295,17 +298,17 @@ test('names that are not machines never start, are never done, and do not hold t
   // Nothing but such names is waiting and nobody upgrades: they are skipped one after the other.
   const onlyNames = saved(offered(), { queue: ['ghost', 'phantom'] })
   const skipped = advanceUpgrade(onlyNames)
-  expect(skipped.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: [] })
+  expect(skipped.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK })
   expect(advanceUpgrade(skipped)).toBe(skipped)
 
   // The machine being upgraded is a name that no machine has: it is skipped too, and is not done.
   const ghostly = saved(offered(), { queue: [TWO], current: 'ghost', ticks: 2 })
   expect(advanceUpgrade(ghostly).upgrade).toEqual({
-    offered: true, queue: [], current: TWO, ticks: 0, done: [],
+    offered: true, queue: [], current: TWO, ticks: 0, done: [], ...IMAGES_OK,
   })
   const alone = saved(offered(), { current: 'ghost', ticks: 2 })
   expect(advanceUpgrade(alone).upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [],
+    offered: true, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK,
   })
 
   // A press for a name that is no machine does nothing, and "Upgrade all" skips such a name in the
@@ -314,7 +317,7 @@ test('names that are not machines never start, are never done, and do not hold t
   expect(upgradeMachine(s, 'ghost')).toBe(s)
   const all = upgradeAll(saved(s, { queue: ['ghost'] }))
   expect(all.upgrade).toEqual({
-    offered: true, queue: [TWO, THREE], current: ONE, ticks: 0, done: [],
+    offered: true, queue: [TWO, THREE], current: ONE, ticks: 0, done: [], ...IMAGES_OK,
   })
 })
 
@@ -324,16 +327,16 @@ test('a saved queue that nobody works through starts at its head on the next tic
   const waiting = saved(offered(), { queue: [TWO, THREE], done: [ONE] })
   const next = advanceUpgrade(waiting)
   expect(next.upgrade).toEqual({
-    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE],
+    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE], ...IMAGES_OK,
   })
   expect(tickUpgrade(next, 2 * UPGRADE_TICKS).upgrade.done).toEqual(THREE_MACHINES)
 
   // A press of "Upgrade all" or "Upgrade" starts it as well, in front of what it adds.
   expect(upgradeAll(saved(offered(), { queue: [THREE, TWO] })).upgrade).toEqual({
-    offered: true, queue: [TWO, ONE], current: THREE, ticks: 0, done: [],
+    offered: true, queue: [TWO, ONE], current: THREE, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(upgradeMachine(saved(offered(), { queue: [THREE] }), ONE).upgrade).toEqual({
-    offered: true, queue: [ONE], current: THREE, ticks: 0, done: [],
+    offered: true, queue: [ONE], current: THREE, ticks: 0, done: [], ...IMAGES_OK,
   })
 })
 
@@ -358,7 +361,7 @@ test('every step of an upgrade is a state the store would load as it is', () => 
   for (let i = 0; i < 5 * UPGRADE_TICKS; i++) go(advanceUpgrade(s))
 
   expect(s.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [FOUR, TWO, ONE, THREE],
+    offered: true, queue: [], current: null, ticks: 0, done: [FOUR, TWO, ONE, THREE], ...IMAGES_OK,
   })
   const initial = initialState().upgrade
   for (const step of steps) {
@@ -397,21 +400,21 @@ test('a queued machine that fails leaves the queue, and the roll goes on to the 
   // stops responding, and it is out of the queue at the next tick.
   const failed = failMachine(rolling(4), THREE)
   expect(advanceUpgrade(failed).upgrade).toEqual({
-    offered: true, queue: [TWO, FOUR], current: ONE, ticks: 1, done: [],
+    offered: true, queue: [TWO, FOUR], current: ONE, ticks: 1, done: [], ...IMAGES_OK,
   })
 
   // The failure is not covered while the first machine is away, but it is once it is back, so the
   // second machine starts at the tick that ends the first one's turn, without waiting for another.
   expect(uncoveredFailures(failed)).toEqual([THREE])
   expect(tickUpgrade(failed, UPGRADE_TICKS).upgrade).toEqual({
-    offered: true, queue: [FOUR], current: TWO, ticks: 0, done: [ONE],
+    offered: true, queue: [FOUR], current: TWO, ticks: 0, done: [ONE], ...IMAGES_OK,
   })
 
   // Its turn never comes. The second machine is next, and then the fourth, and the third is in
   // neither list: it was not upgraded, and it is not waiting.
   const rolled = settle(failed)
   expect(rolled.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, FOUR],
+    offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, FOUR], ...IMAGES_OK,
   })
   expect(rolled.recovery.failed).toEqual([THREE])
 })
@@ -426,7 +429,7 @@ test('the roll waits while a failure is uncovered, and goes on once it is replac
   // machine does not start, now or at any later tick: the roll waits.
   const waiting = advanceUpgrade(failed)
   expect(waiting.upgrade).toEqual({
-    offered: true, queue: [TWO, THREE], current: null, ticks: 0, done: [],
+    offered: true, queue: [TWO, THREE], current: null, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(advanceUpgrade(waiting)).toBe(waiting)
   expect(tickUpgrade(waiting, 3 * UPGRADE_TICKS)).toBe(waiting)
@@ -435,13 +438,13 @@ test('the roll waits while a failure is uncovered, and goes on once it is replac
   // goes on by itself: the second machine starts at the next tick, and the third after it.
   const back = joinReplacement(startReplacement(waiting, ONE))
   expect(back.upgrade).toEqual({
-    offered: true, queue: [TWO, THREE], current: null, ticks: 0, done: [ONE],
+    offered: true, queue: [TWO, THREE], current: null, ticks: 0, done: [ONE], ...IMAGES_OK,
   })
   expect(advanceUpgrade(back).upgrade).toEqual({
-    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE],
+    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [ONE], ...IMAGES_OK,
   })
   expect(tickUpgrade(back, 3 * UPGRADE_TICKS).upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: THREE_MACHINES,
+    offered: true, queue: [], current: null, ticks: 0, done: THREE_MACHINES, ...IMAGES_OK,
   })
 })
 
@@ -454,7 +457,7 @@ test('the roll goes on when other machines make room for a failure that was not 
   expect(roomy.upgrade).toEqual({ ...waiting.upgrade, done: [FOUR] })
   expect(uncoveredFailures(roomy)).toEqual([])
   expect(advanceUpgrade(roomy).upgrade).toEqual({
-    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [FOUR],
+    offered: true, queue: [THREE], current: TWO, ticks: 0, done: [FOUR], ...IMAGES_OK,
   })
 })
 
@@ -468,7 +471,7 @@ test('a machine that fails in its turn ends it at once, and the next starts when
 
   // It does not run out its other six ticks, and it is not done. The second machine starts.
   expect(advanceUpgrade(failed).upgrade).toEqual({
-    offered: true, queue: [THREE, FOUR], current: TWO, ticks: 0, done: [],
+    offered: true, queue: [THREE, FOUR], current: TWO, ticks: 0, done: [], ...IMAGES_OK,
   })
 })
 
@@ -482,11 +485,11 @@ test('a turn under way finishes when a failure is not covered, and the next one 
   // The third machine's turn is not cut short. At its last tick it is done, and the second waits.
   const last = tickUpgrade(failed, UPGRADE_TICKS - 1)
   expect(last.upgrade).toEqual({
-    offered: true, queue: [TWO], current: THREE, ticks: UPGRADE_TICKS - 1, done: [],
+    offered: true, queue: [TWO], current: THREE, ticks: UPGRADE_TICKS - 1, done: [], ...IMAGES_OK,
   })
   const waiting = advanceUpgrade(last)
   expect(waiting.upgrade).toEqual({
-    offered: true, queue: [TWO], current: null, ticks: 0, done: [THREE],
+    offered: true, queue: [TWO], current: null, ticks: 0, done: [THREE], ...IMAGES_OK,
   })
   expect(uncoveredFailures(waiting)).toEqual([ONE])
   expect(advanceUpgrade(waiting)).toBe(waiting)
@@ -499,7 +502,7 @@ test('"Upgrade all" and "Upgrade" leave out a machine that has stopped respondin
   expect(uncoveredFailures(down)).toEqual([])
   expect(upgradeMachine(down, TWO)).toBe(down)
   expect(upgradeAll(down).upgrade).toEqual({
-    offered: true, queue: [THREE, FOUR], current: ONE, ticks: 0, done: [],
+    offered: true, queue: [THREE, FOUR], current: ONE, ticks: 0, done: [], ...IMAGES_OK,
   })
 })
 
@@ -509,17 +512,17 @@ test('a press queues machines while a failure is not covered, and starts them wh
   expect(uncoveredFailures(down)).toEqual([TWO])
   const queued = upgradeAll(down)
   expect(queued.upgrade).toEqual({
-    offered: true, queue: [ONE, THREE], current: null, ticks: 0, done: [],
+    offered: true, queue: [ONE, THREE], current: null, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(upgradeMachine(down, THREE).upgrade).toEqual({
-    offered: true, queue: [THREE], current: null, ticks: 0, done: [],
+    offered: true, queue: [THREE], current: null, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(advanceUpgrade(queued)).toBe(queued)
 
   // The second machine is replaced on the new version, and the first starts at the next tick.
   const back = joinReplacement(startReplacement(queued, TWO))
   expect(advanceUpgrade(back).upgrade).toEqual({
-    offered: true, queue: [THREE], current: ONE, ticks: 0, done: [TWO],
+    offered: true, queue: [THREE], current: ONE, ticks: 0, done: [TWO], ...IMAGES_OK,
   })
 })
 
@@ -538,7 +541,7 @@ test('every step of a roll with a failure is a state the store would load as it 
   for (let i = 0; i < 3 * UPGRADE_TICKS + 1; i++) go(advanceUpgrade(s))
 
   expect(s.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: THREE_MACHINES,
+    offered: true, queue: [], current: null, ticks: 0, done: THREE_MACHINES, ...IMAGES_OK,
   })
   const initial = initialState().upgrade
   for (const step of steps) {

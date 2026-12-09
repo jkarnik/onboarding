@@ -5,6 +5,10 @@ export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'rev
 
 export type AgentStatus = 'empty' | 'setup' | 'live'
 
+// How much of a setup the customer is shown. A simple setup hides clusters, the company registry,
+// profile customizing and polling overrides per profile; an advanced one shows everything.
+export type SetupMode = 'simple' | 'advanced'
+
 export interface Machine {
   name: string
   vcpu: number
@@ -20,17 +24,32 @@ export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' |
 
 export type PreflightStatus = 'pending' | 'running' | 'pass' | 'warn'
 
+// The data regions step 1 offers (DATA_REGIONS, data/sampleData.ts).
+export type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'
+
+// Where the machines pull the agent's images from: New Relic's registry, or one of the company's
+// own, which `address` names as typed ('' until something is typed).
+export interface ImageRegistry {
+  source: 'new-relic' | 'company'
+  address: string
+}
+
 // Step 1, "Install the agent". The agent is waited for from the press of Copy, and `waitTicks` counts
 // that wait: `copied` is whether Copy has been pressed, and it is kept, so coming back to the step or
 // reloading the page finds the wait where it was. The account and the data region are what the
-// customer chose on the step, each one of the lists in sampleData.ts.
+// customer chose on the step, each one of the lists in sampleData.ts. `region` is null until one is
+// picked, and is locked once a machine has connected (regionLocked, logic/install.ts). `proxy` is the
+// address the machines reach New Relic through, as typed, '' for none (trimmed where it is used), and
+// `registry` is where they pull the agent's images from.
 export interface InstallState {
   waitTicks: number
   preflight: Record<PreflightCheckId, PreflightStatus>
   clockRechecked: boolean
   copied: boolean
   account: string
-  region: string
+  region: DataRegion | null
+  proxy: string
+  registry: ImageRegistry
 }
 
 // A cluster, a named part of the network that the setup's machines treat on its own: `targetsText` is
@@ -373,13 +392,17 @@ export interface GoLiveState {
 // ignore it. When its turn comes, in `queue` or as `current`, the logic consumes it: it leaves the
 // list without being upgraded and is not counted as done. Nothing is under way before the offer:
 // until `offered` is true, `queue` is empty, `current` is null and `ticks` is 0. `ticks` is also 0
-// while `current` is null.
+// while `current` is null. `imagesFound` is how many of the upgrade's two images are in the company's
+// registry, 0 to 2, and always 2 with New Relic's. `pullFailed` is the machine that can't get an
+// image, by name, or null when none can.
 export interface UpgradeState {
   offered: boolean
   queue: string[]
   current: string | null
   ticks: number
   done: string[]
+  imagesFound: number
+  pullFailed: string | null
 }
 
 // What is saved about recovering from a machine that has failed, and nothing else about it: whether a
@@ -471,6 +494,7 @@ export interface NetworkAgentState {
   id: string
   name: string
   status: AgentStatus
+  mode: SetupMode
   currentStep: SetupStepKey
   machines: Machine[]
   install: InstallState
