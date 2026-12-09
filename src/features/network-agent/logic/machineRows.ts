@@ -108,7 +108,7 @@ export type FleetMachineStatus =
   | `Standing in for ${string}`
 
 // One machine of the fleet. `role` is the role it holds in words, with the address it holds if any
-// ("Flow · holds 10.20.0.21 UDP 9995"). `share` is what its one container takes: an SNMP machine's
+// ("Flow · holds 10.20.0.31 UDP 9995"). `share` is what its one container takes: an SNMP machine's
 // devices and the ranges they sit in ("710 devices · 10.10.0.0/21"), a flow or syslog machine's
 // records or messages a second, and "none; stands in for any machine" for the failover machine.
 // `paused` is whether the machine's work is paused for its own upgrade, which is when it holds

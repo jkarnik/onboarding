@@ -150,7 +150,7 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
   return share === null ? WORK_WORDS[role] : `${WORK_WORDS[role]} (${share.text})`
 }
 
-// " and the flow address 10.20.0.21" for the slot that holds the address of flow or syslog, the first
+// " and the flow address 10.20.0.31" for the slot that holds the address of flow or syslog, the first
 // of its kind while the kind is on, and nothing for any other. The banner gives the address without
 // its port.
 function addressText(s: NetworkAgentState, role: WorkRole, slot: number): string {
@@ -172,7 +172,7 @@ function restoredFrom(s: NetworkAgentState, takeover: RecoveryState['takeovers']
 // The banner about a machine that has stopped responding. Taken over: "nyc-netagent-02 stopped
 // responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
 // setup (version 26, saved 2 days ago). No re-discovery needed.", with " and the flow address
-// 10.20.0.21" after the share when the slot holds an address. Waiting in its slot: "nyc-netagent-01
+// 10.20.0.31" after the share when the slot holds an address. Waiting in its slot: "nyc-netagent-01
 // stopped responding. Its SNMP polling (710 devices) waits for a replacement." A failed machine that
 // holds no slot, which is the failover machine itself or one whose slot the plan dropped, has nothing
 // waiting: "nyc-netagent-23 stopped responding. It had no work to move."

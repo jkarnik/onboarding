@@ -82,11 +82,11 @@ test('the address goes with the work', () => {
 
   expect(s.fleet.roles.flow[0]).toBe(FAILOVER)
   expect(addresses(s).flow).toEqual({
-    address: '10.20.0.21 UDP 9995', ip: '10.20.0.21', port: 9995, holder: FAILOVER, live: true,
+    address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995, holder: FAILOVER, live: true,
   })
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-13 stopped responding. nyc-netagent-23 took over its flow processing ' +
-      `(1,500 records a second) and the flow address 10.20.0.21, restored from ${savedSetup(s)}. ` +
+      `(1,500 records a second) and the flow address 10.20.0.31, restored from ${savedSetup(s)}. ` +
       'No re-discovery needed.',
   ])
 })

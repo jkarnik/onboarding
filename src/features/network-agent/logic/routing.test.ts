@@ -4,7 +4,7 @@ import { canStartRoles, machineShare, startRoles } from './containers'
 import { applyLiveMonitor } from './discovery'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog } from './monitor'
-import { addresses, routing } from './routing'
+import { ADDRESS_PORTS, addressIp, addresses, routing } from './routing'
 import { discovered, fleetOf, nameOf, raised, sampleReady, savedAs, withStatus } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -12,16 +12,16 @@ beforeEach(() => localStorage.clear())
 // Step 6's and the Overview's diagrams of flow and syslog: devices send each kind of data to one
 // address, held by the first machine of that kind, and what the diagrams draw is worked out from
 // the state. The tests run on the presenter's sample with discovery done, whose plan asks for 23
-// machines: 12 SNMP polling, 8 flow (-13 holds 10.20.0.21 UDP 9995), 2 syslog (-21 holds
-// 10.20.0.22 UDP 514) and 1 failover. Machines join in order, as in the Demo, each given its role
+// machines: 12 SNMP polling, 8 flow (-13 holds 10.20.0.31 UDP 9995), 2 syslog (-21 holds
+// 10.20.0.41 UDP 514) and 1 failover. Machines join in order, as in the Demo, each given its role
 // as it joins. With discovery done an answer of step 2 counts once step 2 is saved, so a test that
 // changes one saves it as step 2's button does (applyLiveMonitor), or with savedAs for the one answer
 // the button refuses: a Yes with no number.
 
 // The two addresses but for who holds them and whether they are live: the text the customer
 // copies, and the IP and the port it is made of.
-const FLOW = { address: '10.20.0.21 UDP 9995', ip: '10.20.0.21', port: 9995 }
-const SYSLOG = { address: '10.20.0.22 UDP 514', ip: '10.20.0.22', port: 514 }
+const FLOW = { address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995 }
+const SYSLOG = { address: '10.20.0.41 UDP 514', ip: '10.20.0.41', port: 514 }
 
 test('the flow address is on the first flow machine', () => {
   // The first 12 machines poll SNMP, so nothing holds the address yet.
@@ -185,13 +185,13 @@ test('a kind that is off has no address and no diagram', () => {
 
 test("another setup's addresses", () => {
   // The first setup is 10.20.0.x. The setups after it take the next 10.20.<N-1>.x, so the second
-  // setup's flow address is 10.20.1.21, and an id that doesn't read as `setup-N` is the first's.
+  // setup's flow address is 10.20.1.31, and an id that doesn't read as `setup-N` is the first's.
   const table: Array<[id: string, flowIp: string, syslogIp: string]> = [
-    ['setup-1', '10.20.0.21', '10.20.0.22'],
-    ['setup-2', '10.20.1.21', '10.20.1.22'],
-    ['setup-3', '10.20.2.21', '10.20.2.22'],
-    ['setup-12', '10.20.11.21', '10.20.11.22'],
-    ['not-a-setup', '10.20.0.21', '10.20.0.22'],
+    ['setup-1', '10.20.0.31', '10.20.0.41'],
+    ['setup-2', '10.20.1.31', '10.20.1.41'],
+    ['setup-3', '10.20.2.31', '10.20.2.41'],
+    ['setup-12', '10.20.11.31', '10.20.11.41'],
+    ['not-a-setup', '10.20.0.31', '10.20.0.41'],
   ]
   for (const [id, flowIp, syslogIp] of table) {
     // The text the customer copies, and the IP and the port it is made of.
@@ -203,6 +203,44 @@ test("another setup's addresses", () => {
     expect(routing(s, 'flow')?.address).toMatchObject(flow)
     expect(routing(s, 'syslog')?.address).toMatchObject(syslog)
   }
+})
+
+test('the address rule, by kind and slot', () => {
+  // A kind's machines each get an address of their own, by the slot they hold: ten slots at the
+  // first numbers, then a gap, so the ten-plus slots of one kind never meet another kind's.
+  const s = discovered()
+  expect([0, 7, 8, 9, 10].map((slot) => addressIp(s, 'flow', slot))).toEqual([
+    '10.20.0.31', '10.20.0.38', '10.20.0.39', '10.20.0.40', '10.20.0.111',
+  ])
+  expect([0, 1, 9, 10].map((slot) => addressIp(s, 'syslog', slot))).toEqual([
+    '10.20.0.41', '10.20.0.42', '10.20.0.50', '10.20.0.161',
+  ])
+  // Traps go to one address whatever the slot.
+  expect(addressIp(s, 'traps', 0)).toBe('10.20.0.23')
+  expect(addressIp(s, 'traps', 4)).toBe('10.20.0.23')
+  expect(ADDRESS_PORTS).toEqual({ flow: 9995, syslog: 514, traps: 162 })
+})
+
+test("another setup's range, and a cluster's", () => {
+  // A setup is 10.20.<N-1>.x; a cluster of it is 10.<30 + N-1>.<seq>.x, with the same host numbers.
+  const two = { ...discovered(), id: 'setup-2' }
+  expect(addressIp(two, 'flow', 0)).toBe('10.20.1.31')
+  const cluster = { seq: 1 }
+  const one = discovered()
+  expect(addressIp(one, 'flow', 0, cluster)).toBe('10.30.1.31')
+  expect(addressIp(one, 'syslog', 0, cluster)).toBe('10.30.1.41')
+  expect(addressIp(one, 'traps', 0, cluster)).toBe('10.30.1.23')
+  expect(addressIp(two, 'flow', 2, { seq: 3 })).toBe('10.31.3.33')
+})
+
+test("no two of a setup's addresses match", () => {
+  const s = discovered()
+  const ips = new Set<string>([addressIp(s, 'traps', 0)])
+  for (let slot = 0; slot < 50; slot += 1) {
+    ips.add(addressIp(s, 'flow', slot))
+    ips.add(addressIp(s, 'syslog', slot))
+  }
+  expect(ips.size).toBe(101)
 })
 
 test('a slot no machine holds is no box and has no share, and only missing counts it', () => {

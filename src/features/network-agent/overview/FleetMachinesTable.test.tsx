@@ -92,8 +92,8 @@ test('one row per machine with its role and share', () => {
   expect(rows.map(([name]) => name)).toEqual(named(1, 23))
   expect(rows.map(([, role]) => role)).toEqual([
     ...Array(12).fill('SNMP polling'),
-    'Flow · holds 10.20.0.21 UDP 9995', ...Array(7).fill('Flow'),
-    'Syslog · holds 10.20.0.22 UDP 514', 'Syslog',
+    'Flow · holds 10.20.0.31 UDP 9995', ...Array(7).fill('Flow'),
+    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog',
     'Failover',
   ])
   // The share is what its container takes: an SNMP machine's devices and the ranges they sit in, a
@@ -117,7 +117,7 @@ test('one row per machine with its role and share', () => {
     Share: ['872 devices · 10.10.24.0/22, 10.64.60.0/24'], Load: ['85%'],
   })
   expect(rowOf(THIRTEEN)).toEqual({
-    Machine: [THIRTEEN], Role: ['Flow · holds 10.20.0.21 UDP 9995'], Status: ['Online'],
+    Machine: [THIRTEEN], Role: ['Flow · holds 10.20.0.31 UDP 9995'], Status: ['Online'],
     Version: ['2.4.0'], Share: ['1,500 records a second'], Load: ['75%'],
     Host: ['CPU 60% · Memory 68%', 'Disk 20% · 0.2 / 0.0 MB/s'], Polls: [DASH],
   })
@@ -198,7 +198,7 @@ test("the flow address stays on its holder's row while the failover machine stan
   render(<FleetMachinesTable />)
 
   expect(rowOf(THIRTEEN)).toMatchObject({
-    Role: ['Flow · holds 10.20.0.21 UDP 9995'], Status: ['Upgrading to 2.4.1'],
+    Role: ['Flow · holds 10.20.0.31 UDP 9995'], Status: ['Upgrading to 2.4.1'],
     Share: [`1,500 records a second; running on ${FAILOVER}`],
   })
   expect(rowOf(FAILOVER)).toMatchObject({

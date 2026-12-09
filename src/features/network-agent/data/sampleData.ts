@@ -36,11 +36,13 @@ export function installCommand(token: string): string {
   ].join('\n')
 }
 
-// The listener address on the first machine, and the UDP ports it listens on. Flow has its own
-// port and syslog another.
+// The UDP ports devices send to: flow, syslog and traps each have their own. `LISTENER_IP` is round
+// 1's one listener address, which goes with `listenerNote` (08a Task 7); each flow and syslog
+// machine's address now comes from `addressIp` (logic/routing.ts).
 export const LISTENER_IP = '10.20.0.15'
 export const FLOW_PORT = 9995
 export const SYSLOG_PORT = 514
+export const TRAPS_PORT = 162
 
 // What the presenter's sample control puts into step 2: three /16 ranges (196,608 IPs) and two
 // complete credentials. Their ids, cred-1 and cred-2, are the first two the credential counter

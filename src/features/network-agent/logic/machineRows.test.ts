@@ -73,8 +73,8 @@ test('rows in join order', () => {
   expect(rows.map(({ name }) => name)).toEqual(named(1, 23))
   expect(rows.map(({ role }) => role)).toEqual([
     ...Array(12).fill('SNMP polling'),
-    'Flow · holds 10.20.0.21 UDP 9995', ...Array(7).fill('Flow'),
-    'Syslog · holds 10.20.0.22 UDP 514', 'Syslog',
+    'Flow · holds 10.20.0.31 UDP 9995', ...Array(7).fill('Flow'),
+    'Syslog · holds 10.20.0.41 UDP 514', 'Syslog',
     'Failover',
   ])
   // Every machine responds, on the version it came with.
@@ -94,7 +94,7 @@ test('the flow address holder', () => {
   // machine at 100% would read 80% CPU and 90% memory, so this one reads three quarters of those;
   // its network in is 0.1 kB/s for each record a second, and out is 15% of in.
   expect(rows[THIRTEEN]).toEqual({
-    name: THIRTEEN, role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Online', version: '2.4.0',
+    name: THIRTEEN, role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Online', version: '2.4.0',
     share: '1,500 records a second', paused: false, load: 75,
     cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', networkOut: '0.0 MB/s',
     successRate: null, timeouts: null, responseMs: null,
@@ -105,7 +105,7 @@ test('the flow address holder', () => {
   })
   // The syslog address is held by the first syslog machine, which takes 1,500 messages a second.
   expect(rows[TWENTY_ONE]).toMatchObject({
-    role: 'Syslog · holds 10.20.0.22 UDP 514', share: '1,500 messages a second', load: 75,
+    role: 'Syslog · holds 10.20.0.41 UDP 514', share: '1,500 messages a second', load: 75,
     cpu: 60, memory: 68, networkIn: '0.5 MB/s', networkOut: '0.1 MB/s',
   })
 })
@@ -187,7 +187,7 @@ test("a failed machine reads Offline with no figures, and the failover machine's
   // The flow address goes with the slot: -13 held it, and -23 holds it now.
   const flow = byName(failMachine(up(), THIRTEEN))
   expect(flow[FAILOVER]).toMatchObject({
-    role: 'Flow · holds 10.20.0.21 UDP 9995', share: '1,500 records a second', load: 75,
+    role: 'Flow · holds 10.20.0.31 UDP 9995', share: '1,500 records a second', load: 75,
   })
   expect(flow[THIRTEEN]).toMatchObject({ role: 'Failover', status: 'Offline', ...NO_FIGURES })
 })
@@ -252,7 +252,7 @@ test('upgrading and standing in', () => {
   // test above), and a stand-in only runs the work meanwhile. -23's role is still Failover.
   const flow = byName(tickUpgrade(all, 13 * UPGRADE_TICKS))
   expect(flow[THIRTEEN]).toMatchObject({
-    role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Upgrading to 2.4.1',
+    role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Upgrading to 2.4.1',
     share: `1,500 records a second; running on ${FAILOVER}`, paused: false, load: 0, cpu: 0,
     disk: 18,
   })
@@ -290,7 +290,7 @@ test("without a failover machine the upgrading machine's work pauses", () => {
   // A machine that holds the flow address pauses too, and keeps the address while it does.
   const flow = byName(tickUpgrade(all, 12 * UPGRADE_TICKS))[THIRTEEN]
   expect(flow).toMatchObject({
-    role: 'Flow · holds 10.20.0.21 UDP 9995', status: 'Upgrading to 2.4.1',
+    role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Upgrading to 2.4.1',
     share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
   })
 })
@@ -377,7 +377,7 @@ test('a flow volume that cannot be read leaves the load out', () => {
   // says so, there is no load, and the host is idle.
   const unread = savedAs(up(), { flowRate: 'lots' })
   expect(byName(unread)[THIRTEEN]).toMatchObject({
-    role: 'Flow · holds 10.20.0.21 UDP 9995', share: 'volume not entered', load: null,
+    role: 'Flow · holds 10.20.0.31 UDP 9995', share: 'volume not entered', load: null,
     cpu: 0, memory: 0, disk: 20, networkIn: '0.0 MB/s',
   })
 })

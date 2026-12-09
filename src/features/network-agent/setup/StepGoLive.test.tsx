@@ -363,7 +363,7 @@ test('machines joining turn their cards Connected in order, and the start grows 
   tick(11)
   expect(screen.getByRole('heading', { level: 3, name: connectedCount(13) })).toBeInTheDocument()
   expect(within(cardOf('nyc-netagent-13')).getByText('12,000 records a second')).toBeInTheDocument()
-  expect(within(cardOf('nyc-netagent-13')).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
+  expect(within(cardOf('nyc-netagent-13')).getByText('holds 10.20.0.31 UDP 9995')).toBeInTheDocument()
   expect(within(diagram('flow')).getByRole('button', { name: COPY_FLOW })).toBeInTheDocument()
   expect(within(diagram('flow')).getByText(TIP)).toBeInTheDocument()
   expect(within(diagram('syslog')).queryByRole('button')).not.toBeInTheDocument()

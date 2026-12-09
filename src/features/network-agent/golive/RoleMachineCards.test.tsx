@@ -99,7 +99,7 @@ test('every machine in: each group full', () => {
   // holds the address that devices send flow to.
   const flow = cards('Flow · 8 of 8')
   expect(within(flow[0]).getByText(nameOf(13))).toBeInTheDocument()
-  expect(within(flow[0]).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
+  expect(within(flow[0]).getByText('holds 10.20.0.31 UDP 9995')).toBeInTheDocument()
   for (const card of flow) {
     expect(within(card).getByText('1,500 records a second')).toBeInTheDocument()
   }
@@ -107,7 +107,7 @@ test('every machine in: each group full', () => {
   // Syslog is the same with its own address: -21 holds it, and the two take 1,500 a second each.
   const syslog = cards('Syslog · 2 of 2')
   expect(within(syslog[0]).getByText(nameOf(21))).toBeInTheDocument()
-  expect(within(syslog[0]).getByText('holds 10.20.0.22 UDP 514')).toBeInTheDocument()
+  expect(within(syslog[0]).getByText('holds 10.20.0.41 UDP 514')).toBeInTheDocument()
   for (const card of syslog) {
     expect(within(card).getByText('1,500 messages a second')).toBeInTheDocument()
   }
@@ -161,7 +161,7 @@ test('the machine that holds an address shows it once it connects', () => {
   expect(within(holder).getByText(nameOf(13))).toBeInTheDocument()
   // -13 is the only flow machine in, so for now it takes all 12,000 records a second.
   expect(within(holder).getByText('12,000 records a second')).toBeInTheDocument()
-  expect(within(holder).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
+  expect(within(holder).getByText('holds 10.20.0.31 UDP 9995')).toBeInTheDocument()
 
   // The flow machine after it holds no address. The two share the load, so -13's share falls on
   // its card as the role fills.

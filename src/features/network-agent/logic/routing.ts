@@ -1,4 +1,5 @@
 import type { NetworkAgentState } from '../types'
+import { FLOW_PORT, SYSLOG_PORT, TRAPS_PORT } from '../data/sampleData'
 import { addressHolder, liveShare } from './containers'
 import { roleFill } from './roles'
 import { setupIdNumber } from './setupNames'
@@ -15,18 +16,37 @@ import { countOf } from './targets'
 // Nothing here is saved: it all comes from the roles, the machines and the plan each time. Every
 // function here is pure.
 
-// What sets the two kinds apart: the last number of the address and the port devices send to, and
-// how many records or messages a second one machine takes.
-const KINDS: Record<DataKind, { host: number; port: number; perMachine: number }> = {
-  flow: { host: 21, port: 9995, perMachine: FLOW_PER_MACHINE },
-  syslog: { host: 22, port: 514, perMachine: SYSLOG_PER_MACHINE },
+// What sets the two kinds apart: how many records or messages a second one machine takes.
+const KINDS: Record<DataKind, { perMachine: number }> = {
+  flow: { perMachine: FLOW_PER_MACHINE },
+  syslog: { perMachine: SYSLOG_PER_MACHINE },
 }
+
+// The kinds of data that have an address: flow and syslog, and the SNMP traps devices send.
+export type AddressKind = DataKind | 'traps'
+
+// The UDP port devices send each kind to.
+export const ADDRESS_PORTS: Readonly<Record<AddressKind, number>> = {
+  flow: FLOW_PORT,
+  syslog: SYSLOG_PORT,
+  traps: TRAPS_PORT,
+}
+
+// The last number of a kind's addresses: the first slots (0 to 9) count up from `first`, and the
+// slots from 10 on count up from `past`, so a kind's two runs never meet the other kind's: flow
+// takes .31 to .40 and from .111, syslog .41 to .50 and from .161. Traps have one address, .23.
+const HOSTS: Record<DataKind, { first: number; past: number }> = {
+  flow: { first: 31, past: 101 },
+  syslog: { first: 41, past: 151 },
+}
+const TRAPS_HOST = 23
+const FIRST_SLOTS = 10
 
 // Devices send both kinds over UDP.
 const PROTOCOL = 'UDP'
 
 // Where devices send a kind of data and who holds that address. `address` is the text the customer
-// copies, "10.20.0.21 UDP 9995", and `ip` and `port` are the two parts it is made of. `holder` is
+// copies, "10.20.0.31 UDP 9995", and `ip` and `port` are the two parts it is made of. `holder` is
 // the first machine of the kind, or null until one has joined, and it keeps the address while it is
 // down. `live` is whether the holder is connected, whether or not monitoring has started: it says
 // the address can be used, not that data arrives.
@@ -38,12 +58,23 @@ export interface AddressInfo {
   live: boolean
 }
 
-// The IP address a setup keeps for a kind of data. Each setup has a range of its own, so that two
-// setups never share an address: the first is 10.20.0.x, the second 10.20.1.x and so on. An id that
-// doesn't read as `setup-N`, which a saved id always does, is taken as the first.
-function addressIp(s: NetworkAgentState, kind: DataKind): string {
-  const range = (setupIdNumber(s.id) ?? 1) - 1
-  return `10.20.${range}.${KINDS[kind].host}`
+// The IP address of one machine's slot of a kind of data: the one rule every screen and note takes
+// an address from. Each setup has a range of its own, so that two setups never share an address:
+// the first is 10.20.0.x, the second 10.20.1.x and so on, and an id that doesn't read as
+// `setup-N`, which a saved id always does, is taken as the first. A cluster of a setup (`seq`) has
+// 10.<30 + N-1>.<seq>.x, the same last numbers in a range of its own. The last number is the
+// kind's and the slot's (HOSTS), or 23 for traps whatever the slot.
+export function addressIp(
+  s: NetworkAgentState,
+  kind: AddressKind,
+  slot: number,
+  cluster: { readonly seq: number } | null = null,
+): string {
+  const r = (setupIdNumber(s.id) ?? 1) - 1
+  const host = kind === 'traps'
+    ? TRAPS_HOST
+    : (slot < FIRST_SLOTS ? HOSTS[kind].first : HOSTS[kind].past) + slot
+  return cluster === null ? `10.20.${r}.${host}` : `10.${30 + r}.${cluster.seq}.${host}`
 }
 
 // The address of a kind of data, or null for a kind that is off. Who holds it, and whether that
@@ -53,8 +84,8 @@ function addressIp(s: NetworkAgentState, kind: DataKind): string {
 function addressOf(s: NetworkAgentState, kind: DataKind): AddressInfo | null {
   const held = addressHolder(s, kind)
   if (held === null) return null
-  const ip = addressIp(s, kind)
-  const { port } = KINDS[kind]
+  const ip = addressIp(s, kind, 0)
+  const port = ADDRESS_PORTS[kind]
   const address = `${ip} ${PROTOCOL} ${port}`
   return { address, ip, port, holder: held.name, live: held.connected }
 }

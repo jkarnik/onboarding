@@ -686,10 +686,10 @@ test('the tick joins queued machines, settles roles and starts containers', () =
   expect(machineShare(s, nameOf(21))).toMatchObject({ perSecond: 1500 })
   expect(addresses(s)).toEqual({
     flow: {
-      address: '10.20.0.21 UDP 9995', ip: '10.20.0.21', port: 9995, holder: nameOf(13), live: true,
+      address: '10.20.0.31 UDP 9995', ip: '10.20.0.31', port: 9995, holder: nameOf(13), live: true,
     },
     syslog: {
-      address: '10.20.0.22 UDP 514', ip: '10.20.0.22', port: 514, holder: nameOf(21), live: true,
+      address: '10.20.0.41 UDP 514', ip: '10.20.0.41', port: 514, holder: nameOf(21), live: true,
     },
   })
 

@@ -13,8 +13,8 @@ import { RoutingDiagram } from './RoutingDiagram'
 beforeEach(() => localStorage.clear())
 
 // The diagrams on the presenter's sample with discovery done, whose plan asks for 23 machines:
-// 12 SNMP polling (-01 to -12), 8 flow (-13 to -20, and -13 holds 10.20.0.21 UDP 9995), 2 syslog
-// (-21 and -22, and -21 holds 10.20.0.22 UDP 514) and 1 failover (-23). Machines join in that
+// 12 SNMP polling (-01 to -12), 8 flow (-13 to -20, and -13 holds 10.20.0.31 UDP 9995), 2 syslog
+// (-21 and -22, and -21 holds 10.20.0.41 UDP 514) and 1 failover (-23). Machines join in that
 // order, each given its role as it joins, as in the Demo. With discovery done an answer of step 2
 // counts once step 2 is saved, so a test that changes one saves it as step 2's button does
 // (applyLiveMonitor), or with savedAs for the one answer the button refuses: a Yes with no number.
@@ -41,7 +41,7 @@ function renderDiagram(state: NetworkAgentState, kind: 'flow' | 'syslog') {
 }
 
 const TIP = 'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
-const FLOW_ADDRESS = '10.20.0.21 UDP 9995'
+const FLOW_ADDRESS = '10.20.0.31 UDP 9995'
 // Step 6 has three Copy buttons (the command's and one under each diagram), so the diagrams' say
 // which address they copy.
 const COPY_FLOW = 'Copy the flow address'
@@ -90,7 +90,7 @@ test('syslog lists its two machines and the third dashed', () => {
   expect(
     inside.getByText('How syslog reaches New Relic · 3,000 messages a second'),
   ).toBeInTheDocument()
-  expect(inside.getAllByText('10.20.0.22 UDP 514')).toHaveLength(2)
+  expect(inside.getAllByText('10.20.0.41 UDP 514')).toHaveLength(2)
   expect(inside.getByText(`on ${nameOf(21)}`)).toBeInTheDocument()
   expect(inside.getByText("forwards each device's messages")).toBeInTheDocument()
   // Two machines are drawn one by one, each with its container and its share of the 3,000. The
@@ -208,7 +208,7 @@ test('a slot still needed turns into the machine that joins it, in the same box'
   expect(still).toBe(second)
   expect(still).toHaveTextContent(new RegExp(`^${NEEDED_SYSLOG}$`))
   expect(within(diagram).getByText(new RegExp(`^on ${nameOf(21)}$`))).toBeInTheDocument()
-  expect(within(diagram).getAllByText('10.20.0.22 UDP 514')).toHaveLength(2)
+  expect(within(diagram).getAllByText('10.20.0.41 UDP 514')).toHaveLength(2)
   expect(within(diagram).getByRole('button', { name: COPY_SYSLOG })).toBeInTheDocument()
 
   // -22 joins the second slot, in its box, and the two share the load: -21's share falls to 1,500.
