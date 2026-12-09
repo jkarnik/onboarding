@@ -372,3 +372,5 @@ Appended to every task brief, as in revision 2:
   file being edited. The customer-facing text names neither Kentik nor kTranslate (notes about
   today's setup may name kTranslate).
 - Every task's requirements include the Global Constraints and Cross-phase decisions above.
+- From phase 13 on, a test that needs the full sample (step 2's fill and step 4's two rules) builds it
+  with 13's `filledSample` helper, never `fillSampleMonitor` alone (added 2026-12-09).
