@@ -359,9 +359,9 @@ test('machines joining turn their cards Connected in order, and the start grows 
   expect(within(cardOf('nyc-netagent-02')).getByText('Connected')).toBeInTheDocument()
   expect(within(cardOf('nyc-netagent-02')).getByText(/devices$/)).toBeInTheDocument()
 
-  // -13 is the first flow machine, so it holds the flow address: the card says so, and the diagram
-  // shows the address with its Copy and the tip. Until the next flow machine joins it takes all
-  // 12,000 records a second. Syslog has no machine yet.
+  // -13 is the first flow machine, so it holds the first flow address, 10.20.0.31: the card says
+  // so, and the diagram shows the address with its Copy and the tip. Until the next flow machine
+  // joins it takes all 12,000 records a second. Syslog has no machine yet.
   tick(11)
   expect(screen.getByRole('heading', { level: 3, name: connectedCount(13) })).toBeInTheDocument()
   expect(within(cardOf('nyc-netagent-13')).getByText('12,000 records a second')).toBeInTheDocument()
@@ -384,7 +384,7 @@ test('machines joining turn their cards Connected in order, and the start grows 
 })
 
 // Only the first machine runs at the start. A machine that joins later gets its container on its own,
-// and the flow address shows once the machine that holds it connects.
+// and the address of a flow machine shows once that machine connects.
 test('a machine that joins after the start starts on its own', async () => {
   const user = userEvent.setup()
   atGoLive()

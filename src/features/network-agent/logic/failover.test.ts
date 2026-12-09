@@ -150,6 +150,20 @@ test("a waiting flow machine's banner names its address", () => {
   )
 })
 
+test("a waiting syslog machine's banner names its address", () => {
+  // -23 takes -02's work, so when -21 stops responding no failover machine is free: -21 keeps
+  // syslog slot 0 and 10.20.0.41, offline, and both wait for its replacement.
+  const s = failMachine(failMachine(up(), TWO), nameOf(21))
+
+  expect(addresses(s).syslog[0]).toMatchObject({
+    slot: 0, ip: '10.20.0.41', holder: nameOf(21), live: false,
+  })
+  expect(failureBanners(s)[1]).toBe(
+    'nyc-netagent-21 stopped responding. Its syslog processing (1,500 messages a second) and its ' +
+      'syslog address 10.20.0.41 wait for a replacement.',
+  )
+})
+
 test("the replacement's lead-in says what it takes", () => {
   // After -02's takeover its replacement joins as the new failover machine. A replacement for a
   // machine whose work waits takes that work over, with the address a flow or syslog slot holds.

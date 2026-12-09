@@ -65,9 +65,11 @@ const MACHINES: CSSProperties = {
 // An address in the box of its machine, or the span of the machines' addresses in the group's.
 const ADDRESS: CSSProperties = { display: 'block', fontFamily: MONO, fontWeight: 600 }
 
-// The addresses under the picture, one under the other.
+// The addresses under the picture, one under the other. They are outside the diagram's ROW, so the
+// size is set here to match the address, the lead and the tip around them.
 const ADDRESSES: CSSProperties = {
   listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 6,
+  fontSize: 13,
 }
 
 // One address: the address, the machine and, while it is live, Copy, in a row that wraps to fit the
