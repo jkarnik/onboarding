@@ -38,3 +38,9 @@ waiting; the `cluster` tag; cluster machines in the rolling upgrade). Execution 
 offline, 3 by default, the customer's to change), ping once a minute, and kept step 5's SNMP
 interval. Spec §9, §10–§14 and `ping-offline.html` updated; plans: index (constraint, state, review
 focus 1, phases), 01 T10, 05 T5–T6, 07 T2 and T9, 08 T3–T4, 10 T2–T3, 11 T3. Still not executing.
+
+**2026-12-09** — six of the user's changes from `docs/todo.md` (items 1, 2 and 12 to 15) went into
+the designs: see the "Updated 2026-12-09" notes at the top of both specs. The 2026-11-30 removal of
+the single flow and syslog address is in the design but not yet in the prototype. Neither has a
+plan yet. The kickoff prompt (`2026-11-13-network-agent-r2-gaps-prompt.md`) now has them planned
+first, as phases 12 onward, amending any unbuilt plan they touch, then the order above.

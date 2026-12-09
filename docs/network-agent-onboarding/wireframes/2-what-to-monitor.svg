@@ -18,7 +18,7 @@
 <rect class="i" x="526" y="306" width="438" height="24"/><text x="536" y="323">Syslog  Yes · expected 3,000 messages/s</text>
 <rect class="i" x="526" y="334" width="438" height="24"/><text x="536" y="351">SNMP traps  Yes</text>
 <rect class="p" x="510" y="374" width="470" height="110"/><text class="h" x="526" y="394">Clusters (advanced)</text>
-<rect class="i" x="526" y="404" width="438" height="30"/><text x="536" y="424">West stores · 10.100.0.0/16 · own credentials (2)</text>
+<rect class="i" x="526" y="404" width="438" height="30"/><text x="536" y="424">West stores · 10.110.0.0/16 · own credentials, flow and syslog</text>
 <rect class="i" x="526" y="442" width="110" height="26" rx="13"/><text x="581" y="460" text-anchor="middle">+ Add cluster</text>
 <rect x="20" y="512" width="960" height="40" fill="#fff4cc" stroke="#e6d28a"/><text x="34" y="537">10.7.0.0/22 overlaps Acme Retail – Lab. Devices both setups monitor will show 'Monitored by more than one agent'.</text>
 <rect class="a" x="820" y="572" width="160" height="40" rx="3"/><text class="w" x="900" y="597" text-anchor="middle">Start discovery</text>

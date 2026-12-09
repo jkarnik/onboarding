@@ -11,6 +11,12 @@ read them as reference. This document wins over them on detail. In particular, `
 still shows the failover options, which §4 settles, and `registry.html` shows three regions where
 §7 has four. Their "guess" tags mark what was my guess when the user saw them, and
 `simple-advanced.html` shows exclusion rules as advanced only, where §10 keeps them in both.
+**Updated 2026-12-09:** a cluster can keep its flow and syslog on machines of its own, has its own
+Never scan list and IP exclusions, and is added on a screen of its own (§4). Such a cluster gets
+its own trap address (§6). §2 and §10 to §14 follow. This is item 1 of `docs/todo.md`, with the
+user's answer on traps of 2026-12-09; the other changes of that day are in the revision 2 spec's
+header. One of them, SNMPv3 credentials read from the customer's secret manager, adds a firewall
+rule to §7 and an advanced-only part to §10. `clusters.html` predates them.
 
 "My call" marks a decision I made where the user didn't. "Not objected" marks a proposal of mine
 the user saw and let stand. Everything else here was said or agreed by the user.
@@ -45,12 +51,14 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 ## 2. Goals, non-goals, anti-goals
 
 **Goals**
-- **Clusters:** a customer can group the ranges of a site or a team into a cluster, give it its own
-  credentials, and set up the machines that poll it.
+- **Clusters:** a customer can group the ranges of a site, region or team into a cluster, give it
+  its own credentials, Never scan list and IP exclusions, set up the machines that poll it, and
+  keep its flow, syslog and traps on machines of its own.
 - **Each device's credential:** discovery records the credential each device answered to, the mock
   shows it, and polling uses only it. The mock shows what happens when it stops working.
-- **SNMP traps:** received by the SNMP polling machines, as today, at one address for the whole
-  setup, and every trap tied to its device's entity in New Relic.
+- **SNMP traps:** received by the SNMP polling machines, as today, at one address for the setup
+  and one for each cluster that keeps its flow or syslog on its own machines (§6), and every trap
+  tied to its device's entity in New Relic.
 - **Step 1:** a data region choice, the exact firewall rules, a proxy, and a company image registry.
 - **Devices' SNMP access lists:** the setup says which machine addresses devices must allow, and
   flags devices that won't answer a machine that may poll them.
@@ -80,7 +88,8 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 - **One revision 2 anti-goal changes.** Revision 2 says no screen may ask the customer to choose
   which machine runs what: the control plane decides, and the customer only provisions machines.
   Clusters are the one exception: the cluster parameter in a machine's install command says which
-  clusters it polls (the user). Everything else about machines stays the control plane's.
+  clusters it works for (the user). Which of a cluster's machines does which of its roles, and
+  everything else about machines, stays the control plane's.
 
 ## 3. Where it fits
 
@@ -107,19 +116,37 @@ the user saw and let stand. Everything else here was said or agreed by the user.
 - A cluster's ranges are monitored like the main list's and aren't repeated there. A cluster may
   take part of a range in the main list (10.20.0.0/16 out of 10.0.0.0/8); its devices then belong
   to the cluster (not objected).
-- Never scan, the exclusion rules and step 2's check against other setups' ranges (revision 2 §7)
-  cover clusters' ranges too (my call).
+- **Its own Never scan list and IP exclusions** (the user, 2026-12-04), so each site or team keeps
+  its own ignore list. They cover only the cluster's ranges and add to the setup's, which still
+  cover every range, clusters' included (my call: a range the setup never scans stays unscanned
+  whichever cluster takes it). Step 4's rules by MAC vendor or hostname apply to every device,
+  clusters' included, and step 2's check against other setups' ranges (revision 2 §7) covers
+  clusters' ranges too (my calls).
 - Each cluster has a name, unique in the setup, and an id made from the name when the cluster is
   created ("West stores" → `west-stores`), shown beside it. Renaming keeps the id, so machines
   already set up keep working (my call).
 
 **Step 2**
-- A new section, **Clusters (optional)**, after "SNMP credentials to try, in order" (as in
-  `clusters.html`): one card per cluster with its name, id, ranges (typed one per line, as in the
-  main box) and credentials, plus **Add a cluster** and remove.
-- **Credentials:** "The setup's" (the default) or "Its own", which opens an ordered list in the same
-  editor as the setup's. A cluster with its own list is tried with only those, in order, never with
-  the setup's (the user: instead of the global credentials).
+- A new section, **Clusters**, after the flow, syslog and traps questions (as in the wireframe
+  `2-what-to-monitor` in `docs/network-agent-onboarding/wireframes/`): one line per cluster, with
+  its name, its ranges and what it has of its own ("Data center · 10.10.0.0/20 + 1 more · own
+  credentials, flow and syslog"), edit and remove, then **Add cluster**.
+- **Add cluster and edit open the cluster's screen** (the user, 2026-12-04; wireframe
+  `2-1-add-cluster`), "What to monitor › Add cluster", with Cancel and **Save cluster**:
+  - **Cluster name**, with its id beside it, and its **IP ranges and single IPs**, typed one per
+    line, as in the main box.
+  - Its own **Never scan** and **Exclude IP ranges** (above).
+  - **SNMP credentials:** "The setup's" (the default) or "Its own", which opens an ordered list in
+    the same editor as the setup's, "never tried outside this cluster". A cluster with its own list
+    is tried with only those, in order, never with the setup's (the user: instead of the global
+    credentials).
+  - **Flow and syslog on this cluster's own machines** (the user, 2026-11-23): for each, Yes or
+    No, and a Yes takes the cluster's expected volume, as step 2's questions do. Each shows only
+    when the setup collects that kind of data. The setup's volume stays the total for all its
+    devices: a cluster's volume is part of it, and the setup's machines are sized for what's left.
+    Clusters' volumes can't add up to more than the setup's; step 2 says so, and Start discovery
+    stays off until it's fixed, as for overlapping clusters (my calls: nobody retypes the setup's
+    figure, so no flow or syslog is counted twice).
 - The setup's list says who uses it: "Tried on devices in no cluster, and in clusters that use the
   setup's credentials" (my call).
 
@@ -129,19 +156,32 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   or `-e NR_CLUSTERS=stores-north,stores-south` (the user: setup commands carry the machine to
   cluster assignment; the exact form is my call). Revision 2 runs one container per machine, so a
   container for a cluster means a machine for it.
-- A cluster machine polls its clusters and does nothing else: the control plane never gives it
-  flow, syslog or failover (my call). Machines without the parameter work as in revision 2: they
-  take the devices in no cluster, packed by capacity, and the other roles.
+- **A cluster's machines do only its work** (my call; until 2026-12-09 they did only its SNMP
+  polling): its SNMP polling, its traps (§6) and, when it keeps them on its own machines, its flow
+  and syslog (the user, 2026-11-23). The control plane gives them their roles as they connect, in
+  the order SNMP polling, flow, syslog, each sized by the cluster's own load, and never failover.
+  Machines without the parameter work as in revision 2: they take the devices in no cluster,
+  packed by capacity, the flow and syslog no cluster keeps, and failover.
+- **No IP ranges are asked for flow or syslog**, keeping the original spec's anti-goal (my call):
+  a cluster's flow and syslog machines take the flow and syslog of the devices in its ranges. Each
+  has its own address, as every flow and syslog machine does (revision 2 §5 rule 3), and the
+  customer points the cluster's devices at them.
 - **Step 6, What to provision:** SNMP polling gets a row per cluster ("SNMP polling · West stores ·
   1,180 devices · 2 machines") and a row for the devices in no cluster, each sized by revision 2's
-  figures (my call).
+  figures. Flow and syslog get a row per cluster that keeps them ("Flow · Data center · 4,000
+  records a second · 3 machines") and a row for the rest (my calls).
 - **Step 6, the command:** each cluster gets its own command, with its parameter and Copy, beside
-  the usual one. A small cluster's row says it can share a machine with other small clusters, by
-  naming them together in one command. The customer decides which clusters share, since only they
-  know which sites are near each other; the plan counts one machine for each cluster (my call).
-- **Machine cards** are grouped by role and, for SNMP polling, by cluster ("SNMP polling · West
-  stores · 0 of 2"). The main action is revision 2's ("Start monitoring what fits now (N devices)");
-  a cluster's devices wait for its machines.
+  the usual one, for all its machines whatever their role. A small cluster's row says it can share
+  a machine with other small clusters, by naming them together in one command. The customer
+  decides which clusters share, since only they know which sites are near each other; the plan
+  counts one machine for each cluster (my call). Sharing is for SNMP polling only: a machine named
+  for several clusters only polls them, so a cluster's flow and syslog run on machines named for it
+  alone (my call).
+- **Machine cards** are grouped by role and by cluster ("SNMP polling · West stores · 0 of 2",
+  "Flow · Data center · 0 of 3"). A cluster's flow and syslog machines show their addresses as they
+  connect, as revision 2's do, with "Point Data center's devices here" (my call). The main action
+  is revision 2's ("Start monitoring what fits now (N devices)"); a cluster's devices wait for its
+  machines.
 - Wherever revision 2 offers the command to add a machine later (the Overview, the setup summary),
   each cluster's command is offered too (my call).
 
@@ -162,11 +202,17 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   cluster's command. Bringing it back or assigning another machine is the customer's job (the user).
 - If the failover machine can't reach the cluster's devices, the alert says those devices aren't
   being polled (my call; see §8).
+- When a cluster's flow or syslog machine fails, or the machine holding its trap address, the
+  failover machine takes over its address, as revision 2 §5 rule 5 has it. If it can't, for
+  instance because it's in another network, the alert says that machine's data isn't being
+  received until the machine is back or replaced (my call; §14, item 11).
 - Upgrades stay rolling, with the failover machine standing in for cluster machines too (my call).
 
 **Discovery, polling and the Overview**
 - A cluster's ranges are discovered with the cluster's credentials, from any connected machine that
   reaches them, so the plan has their counts before the cluster's machines exist (not objected).
+  Discovery splits them among several containers, as it does every range (revision 2 §5 rule 1),
+  and skips the cluster's Never scan ranges and the setup's.
   Step 3's separate-network callout is unchanged; a separate network's ranges can also be a
   cluster, whose machine then needs the cluster parameter (my call).
 - At go live, until a cluster has a machine, its devices aren't polled, and the Overview's Problems
@@ -189,6 +235,11 @@ the user saw and let stand. Everything else here was said or agreed by the user.
     for the cluster's machine.
   - **A removed cluster's devices** go back to the machines for devices in no cluster, whose
     capacity alerts work as in revision 2.
+  - **A cluster's flow or syslog moved onto its own machines after go live:** its devices keep
+    sending to the setup's machines until the customer points them at the cluster's machines'
+    addresses, as those connect. Moved back, or the cluster removed, the customer points the
+    devices at the setup's machines, and the Overview names the cluster's machines that no longer
+    have work. A cluster's trap address goes the same way (my calls).
   - **A machine whose clusters have all been removed** stops polling, and the Overview says so:
     "la-netagent-01 was set up for West stores, which no longer exists. Run its command again
     without a cluster, or with another cluster's."
@@ -233,12 +284,17 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   that device's other data and can be alerted on for that device. How is engineering's call (§14).
 - **No machines or containers of their own** (the user): the SNMP polling machines receive traps,
   as today's agent does. The plan adds no machines and has no Traps row.
-- **One trap address for the whole setup,** as flow and syslog have one each, so devices never need
-  to know which machine polls them (my reading of the user's "same approach as syslog and flow",
-  without its own machines). One SNMP polling machine in no cluster holds it (my call, keeping §4's
-  rule that cluster machines only do their clusters' work). If every SNMP polling machine belongs
-  to a cluster, one of those holds it (my call). Which machine handles each device's traps is
-  engineering's (§14).
+- **One trap address for the setup,** so devices never need to know which machine polls them (my
+  reading of the user's "same approach as syslog and flow", without its own machines, from before
+  flow and syslog got an address per machine on 2026-11-30). One SNMP polling machine in no cluster
+  holds it (my call, keeping §4's rule that a cluster's machines do only its work). If every SNMP
+  polling machine belongs to a cluster, one of those holds it (my call). Which machine handles each
+  device's traps is engineering's (§14).
+- **A cluster that keeps its flow or syslog on its own machines gets its own trap address** (the
+  user, 2026-12-09; "or" rather than "and" is my call), held by one of its SNMP polling machines.
+  A region's traps then stay in the region, and a separate network's devices needn't reach the
+  setup's address. The cluster's devices are pointed at it, and the setup's address takes the
+  rest, including the devices of a cluster that has only its own credentials (my call).
 - **Traps need SNMP polling** (my call, from the user's decision that traps have no containers of
   their own). With no device polled over SNMP (SNMP off for every device, by default or through
   profiles), traps can't be received: step 6 shows no trap address, and step 2's traps question is
@@ -250,7 +306,9 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   (not objected).
 - **Step 6:** traps start when the machine holding the trap address connects. The address then
   shows on that machine's card ("Also holds the trap address") and beside the flow and syslog
-  addresses, with Copy and the DNS-name tip: "Point your devices' SNMP traps here (UDP 162)".
+  addresses, with Copy and the DNS-name tip: "Point your devices' SNMP traps here (UDP 162)". A
+  cluster's trap address shows the same way, on its machine's card and with the cluster's other
+  addresses: "Point Data center's SNMP traps here (UDP 162)" (my call).
 - **Failover:** revision 2's rule already covers it. The failover machine takes over a failed
   machine's container, its config and any address it held, the trap address included.
 - **Senders are matched to discovered devices,** as flow and syslog senders are, so a device's
@@ -266,7 +324,7 @@ the user saw and let stand. Everything else here was said or agreed by the user.
   with *Today* (the `KSnmpTrap` events; trap collection inside the SNMP polling job; v2c and v3
   traps needing separate containers), *Must get right* (every trap reaches its device's entity,
   whichever of the device's addresses sent it and whichever machine polls the device, through
-  failover and changes to the plan; traps of both versions arrive at the one address; traps from
+  failover and changes to the plan; traps of both versions arrive at the same address; traps from
   devices not monitored aren't lost) and the open questions (§14).
 
 ## 7. Step 1: region, firewall rules, proxy and image registry
@@ -294,6 +352,9 @@ the user saw and let stand. Everything else here was said or agreed by the user.
     - US FedRAMP: `gov-metric-api.newrelic.com`, `gov-log-api.newrelic.com`
     - and the control plane's address the agent registers with (its sample name is the builder's).
   - Outbound TCP 443 to the image registry: Docker Hub and Quay.io, or the company's registry.
+  - Outbound TCP 443 from each machine to the customer's secret manager, only when an SNMPv3
+    credential is kept in one (revision 2 §6 step 2, added 2026-12-09). The exact address for AWS,
+    Azure or GCP is the builder's to take from that cloud's docs.
   - Outbound UDP 161 and ICMP echo (ping) from each machine to the devices.
   - Inbound from the devices, only for what step 2 turns on: UDP 162 for traps, 9995 for flow and
     514 for syslog (New Relic's defaults, and the mock's ports today).
@@ -463,10 +524,13 @@ Proposed by me, not objected.
   - Unlike the region, the choice is preselected, since a wrong one costs nothing (my call).
 - **Each setup is one or the other,** so one account can have both (not objected).
 - **Only advanced has:**
-  - Clusters, with their machines, credentials and install commands (§4, and the cluster parts of
-    §5, §8 and §9) (the user).
+  - Clusters, with their machines, credentials, install commands, Never scan lists, IP exclusions,
+    flow, syslog and trap addresses (§4, §6, and the cluster parts of §5, §8 and §9) (the user).
   - The company image registry (§7) (not objected). A simple setup gets the images from New
     Relic's registry.
+  - SNMPv3 credentials read from the customer's secret manager (revision 2 §6 step 2, added
+    2026-12-09; advanced only is my call, as for the registry). A simple setup keeps every
+    credential in New Relic.
   - Customizing a profile, and polling overrides per profile (revision 2's step 5) (not objected).
     Simple keeps which profile each device got, and the polling defaults, the offline count
     included (§9). A Local profile made in
@@ -476,7 +540,8 @@ Proposed by me, not objected.
   only, which the user saw). Excluding printers, cameras or a lab range is basic for any customer,
   and it isn't about which machine or credential does what, the kind of nuance the user named.
   Revision 2's sample and its several setups depend on the rules (Acme's 344 excluded devices, and
-  the Lab setup's range).
+  the Lab setup's range). Since 2026-11-30, step 2 keeps the IP exclusions and step 4 the rules by
+  MAC vendor or hostname (revision 2 §6), in both.
 - **Both have** everything else: the region, the firewall rules, the proxy (my call: without it, a
   company that requires one can't install at all), ranges and IPs, Never scan, exclusion rules,
   excluding or including devices one by one, one credentials list with each
@@ -502,9 +567,10 @@ Proposed by me, not objected.
 - New elements get notes as revision 2 §4 sets out: *What happens*, *Backend*, and an *Open
   question* where needed; behaviour notes in yellow, engineering notes in blue.
 - **Behaviour notes** (my call on the set): step 1's simple or advanced choice, region, firewall
-  rules, proxy and image registry; step 2's clusters, a cluster's credentials and the traps
-  question; step 4's Answered to, Ping only and the devices that answer only ping; step 5's Ping
-  always on and the offline count; step 6's cluster rows and commands, the Ping only row, the trap address and the
+  rules, proxy and image registry; step 2's clusters, a cluster's credentials, its own Never scan
+  and IP exclusions, its flow and syslog, and the traps question; step 4's Answered to, Ping only
+  and the devices that answer only ping; step 5's Ping always on and the offline count; step 6's
+  cluster rows and commands, the Ping only row, the trap addresses and the
   addresses to allow; the Overview's devices line, its Traps line and an upgrade waiting for images.
 - **Engineering notes** (my call on the set):
   - Online or offline from ping (§9), the one the user called most important.
@@ -513,7 +579,8 @@ Proposed by me, not objected.
     it that site's ranges. *Must get right:* a cluster's devices are polled only by its machines,
     by the failover machine while it stands in, or, after a change, by the machines that polled
     them until the cluster's machine connects (§4, Editing later). A cluster is split only when it's
-    too big for one machine.
+    too big for one machine. The flow, syslog and traps a cluster keeps are received only by its
+    machines, or by the failover machine standing in.
   - Each device's credential. *Must get right:* no credential is ever tried outside the devices
     it's meant for.
   - The company registry. *Must get right:* once it's chosen, no machine gets an image from
@@ -527,7 +594,11 @@ Proposed by me, not objected.
 - **Acme Retail's sample** (revision 2 §9) gains four clusters on devices it already has (my calls):
   - **Data center:** Acme's two data centers, `10.10.0.0/20` and `10.10.16.0/21` (2,280 devices),
     taken out of `10.10.0.0/16`, with its own SNMPv3 user `dc-poller`. It's too big for one
-    machine, so it shows a cluster on several.
+    machine, so it shows a cluster on several. It also keeps its flow and syslog on its own
+    machines, with 4,000 of Acme's 12,000 flow records and 800 of its 3,000 syslog messages a
+    second, so the setup's machines take the other 8,000 and 2,200. Flow still needs 8 machines
+    (5 + 3) and syslog now 3 (2 + 1). That gives it a trap address of its own, and it has a Never
+    scan range and an IP exclusion inside its ranges, which the builder picks (my calls).
   - **Stores:** the store blocks in `10.64.0.0/16`, except the two small clusters below, with its
     own SNMPv2c community.
   - **Two small store clusters** of two stores each (in `10.64.60.0/24`, say), sharing one machine,
@@ -536,10 +607,11 @@ Proposed by me, not objected.
   - The head office stays in no cluster, with the setup's two credentials, and `10.200.0.0/16`
     stays the separate network that step 3 flags, in no cluster.
 - **Traps** (my calls): the step 2 fill turns traps on, and the trap address, `10.20.0.23 UDP 162`,
-  is held by one of the SNMP polling machines in no cluster.
+  is held by one of the SNMP polling machines in no cluster. The Data center's own trap address is
+  held by one of its SNMP polling machines; the builder picks it.
 - **Simple and advanced** (my calls): with Simple, the step 2 fill is revision 2's sample as it
-  stands, rules included, so it still reaches 9,870 devices; with Advanced, it also fills the four
-  clusters. The step 1 choice is the switch, so no Demo control is needed for it. Revision 2's
+  stands, with its IP exclusion, and step 4's control adds the two rules (revision 2 §10), so it
+  still reaches 9,870 devices; with Advanced, it also fills the four clusters. The step 1 choice is the switch, so no Demo control is needed for it. Revision 2's
   click-through (its end steps) runs Acme as advanced, since that covers every part, and also
   walks the simple path once.
 - **Ping** (my calls; the builder picks the counts): the 542 devices that answer only ping are in
@@ -619,6 +691,14 @@ Proposed by me, not objected.
 23. Ping goes out once a minute.
 24. Step 5 keeps the SNMP polling interval setting, which today is only in the agent's config file.
 
+**Decided by the user on 2026-11-23, 2026-12-04 and 2026-12-09** (item 1 of `docs/todo.md`)
+25. A region or zone can keep its flow and syslog on machines of its own, as a cluster already does
+    for SNMP polling (2026-11-23).
+26. A cluster has its own Never scan list and IP exclusions, and is added on a screen of its own, as
+    in the onboarding journey's step 2.1 (2026-12-04).
+27. A cluster that keeps its flow and syslog on its own machines gets its own trap address
+    (2026-12-09).
+
 **Proposed by me, not objected**
 - Building this in revision 2, not a later iteration.
 - Clusters as the one place per-range credentials live, and a cluster taking part of a range in
@@ -647,8 +727,8 @@ Proposed by me, not objected.
 - Four regions, not three. No command until a region is picked; the region locked once a machine
   has connected.
 - Cluster ids made from the name and kept on renaming; the form of `NR_CLUSTERS`; cluster machines
-  only polling their clusters; the plan counting a machine per cluster, with the customer deciding
-  which small clusters share.
+  doing only their clusters' work; the plan counting a machine per cluster, with the customer
+  deciding which small clusters share.
 - After go live, a new cluster's devices keep being polled where they are until its machine
   connects; a machine whose clusters are all removed stops, with an alert to run its command again.
 - While a credential's alert is up, polling carrying on with another allowed credential that works.
@@ -671,6 +751,12 @@ Proposed by me, not objected.
   the count; pings a failed machine never sent not counting as misses; the setup summary's polling
   line.
 - The set of notes, the sample clusters, the sample's ping counts and the Demo controls.
+- Clusters, from 2026-12-09: a cluster's lists adding to the setup's; its flow and syslog
+  questions showing only when the setup collects them, with its volumes part of the setup's total;
+  its machines taking its roles in order and never failover; sharing for SNMP polling only;
+  a trap address for a cluster that keeps flow or syslog, not only both; the alert when an address
+  can't move to the failover machine; moving flow or syslog onto or off a cluster's machines after
+  go live; the Data center sample.
 
 ## 14. Open questions for engineering
 
@@ -708,6 +794,10 @@ Proposed by me, not objected.
 10. **Telling blocked ping from down:** how the setup knows that a device which stops answering ping
     still answers SNMP, so it's flagged rather than shown offline, and how a failed machine's
     devices show as unknown rather than offline (§9).
+11. **A cluster's addresses when a machine fails** (added 2026-12-09): the failover machine takes
+    over a failed machine's flow, syslog or trap address (revision 2 §12, item 1). How, when the
+    cluster is in another region or network than the failover machine? The mock shows the alert,
+    and that machine's data not received until it's back or replaced (§4, Failover).
 
 ## 15. Left to the builder
 

@@ -1,35 +1,12 @@
 # Network Agent design: to do
 
-Changes for the next revision of the Network Agent designs. Apart from item 12's change to revision 2, the designs haven't been changed yet. Items 1, 2 and 10 to 13 are yours. Items 3 to 9 are my proposals until you agree: 3 to 7 came from comparing the designs with your Confluence vision doc and New Relic's docs on 2026-11-23, 8 from checking how the designs tag devices on 2026-11-24, and 9 from the field notes behind `docs/network-agent-onboarding/onboarding-journey.md` on 2026-11-25.
+Changes for the next revision of the Network Agent designs. Items 1, 2 and 12 to 15 went into the revision 2 designs on 2026-12-09 and are off this list, so the numbers run from 3 to 11. None of these has been written into the designs yet. Items 10 and 11 are yours. Items 3 to 9 are my proposals until you agree: 3 to 7 came from comparing the designs with your Confluence vision doc and New Relic's docs on 2026-11-23, 8 from checking how the designs tag devices on 2026-11-24, and 9 from the field notes behind `docs/network-agent-onboarding/onboarding-journey.md` on 2026-11-25.
 
-The designs are in `docs/superpowers/specs/`: the original (`2026-10-30-network-agent-deployment-design.md`), revision 2 (`2026-11-04-network-agent-revision-design.md`) and the revision 2 additions (`2026-11-10-network-agent-r2-gaps-design.md`). The summary for solutions consultants, `docs/network-agent-sc-preview.md`, already describes items 1 and 2.
-
-## 1. Clusters for flow and syslog
-
-**Need** (you, 2026-11-23): a region or zone can keep its flow and syslog on machines of its own, as a cluster already does for SNMP polling.
-
-**What the designs say now:**
-- Clusters cover SNMP polling only. A cluster's machine "polls its clusters and does nothing else: the control plane never gives it flow, syslog or failover" (additions §4). That was my call, not yours.
-- Each flow and syslog machine has its own address, which devices point at. The single flow address and single syslog address came out of revision 2 on 2026-11-30 (item 12), so a cluster's flow and syslog machines need only their roles and their addresses in the cluster's row.
-
-**To settle when designing it:**
-- The original design's anti-goal against asking customers for IP ranges for flow or syslog (original §2). My proposal: a cluster's flow and syslog machines serve the devices in the cluster's ranges, so the customer isn't asked for anything new.
-
-## 2. Warn when more than one agent monitors a device
-
-**Need** (you, 2026-11-23): the same device can be monitored by more than one setup. Nothing blocks it, and a warning says that more than one agent is monitoring the device. This replaces today's pain of devices polled more than once when customers split ranges across containers by hand.
-
-**What the designs say now:** "A device is monitored by one setup at most" (revision 2 §7, Several setups). Step 2 flags a range that overlaps another setup's. Step 4 shows the other setup's devices as "Monitored by Acme Retail – Production" and won't let them be included. Revision 2 §12 item 9 asks who makes sure two setups never monitor the same device.
-
-**What changes** (where the warning shows is my proposal):
-- Step 4 lets those devices be included, with the warning, and step 2's flag says the overlapping devices would be monitored twice.
-- The Overview lists the devices that more than one agent monitors, naming the other setups.
-- Revision 2 §12 item 9 becomes a question for engineering: what the device's entity shows when two setups poll it.
-- The warning also covers a device that a kTranslate container outside the Network Agent still polls, which item 3 makes likely while a customer moves over.
+The designs are in `docs/superpowers/specs/`: the original (`2026-10-30-network-agent-deployment-design.md`), revision 2 (`2026-11-04-network-agent-revision-design.md`) and the revision 2 additions (`2026-11-10-network-agent-r2-gaps-design.md`). The summary for solutions consultants is `docs/network-agent-sc-preview.md`.
 
 ## 3. Moving existing kTranslate customers over
 
-**Need:** a customer who runs kTranslate today can move to the Network Agent without starting over. Their ranges, credentials, devices, tags (`user_tags`) and custom profiles come across, each device keeps its entity and history, and old and new can run side by side for a while without devices being polled twice (item 2).
+**Need:** a customer who runs kTranslate today can move to the Network Agent without starting over. Their ranges, credentials, devices, tags (`user_tags`) and custom profiles come across, each device keeps its entity and history, and old and new can run side by side for a while without devices being polled twice unnoticed (revision 2 now warns when more than one agent monitors a device, §7).
 
 **Why:** the designs cover only a new deployment. The one migration they mention is the Mist and Meraki wizard's old tagging rules (original §7). A customer already running kTranslate would have to re-enter by hand everything their `snmp-base.yaml` files and profile folders hold.
 
@@ -80,17 +57,3 @@ The designs are in `docs/superpowers/specs/`: the original (`2026-10-30-network-
 **Decision** (you, 2026-11-30): a ping counts as missed when no reply arrives within its interval.
 
 **What changes:** this answers the additions' open question on how a missed ping is counted at one ping a minute.
-
-## 12. Remove the single flow and syslog address
-
-**Decision** (you, 2026-11-30): one address for all flow and one for all syslog isn't a customer requirement, so it comes out of the designs. Each flow and syslog machine gets its own address, which devices point at, and the failover machine still takes over a failed machine's address.
-
-**Done on 2026-11-30:** the revision 2 design. Devices point at each flow and syslog machine's own address and the customer spreads them across the machines, capacity alerts name a flow or syslog machine that's filling up (both my calls), open question 2 is marked removed, and a new question 10 asks whether one flow container can take every flow type, which the single address used to route. The other two designs mention only the trap address, which stays.
-
-**Still to update:** the revision 2 mockup `plan-machines-v4.html`, which the design now names as out of date; the prototype (the go-live routing diagram and machine cards, the flow and syslog setup section, the discovery logic and the setup notes); two of the revision 2 additions plans; and the SC summary, which describes it as a goal.
-
-## 13. Rules by MAC vendor or hostname only in step 4
-
-**Decision** (you, 2026-11-30): step 2 keeps only exclusions by IP: the ranges and IPs to scan, Never scan, and IP ranges to exclude from monitoring. Exclusion rules by MAC vendor or hostname pattern are added and edited only in step 4, once discovery has found the devices.
-
-**What changes:** revision 2's step 2, whose exclusion rules go "by IP range, MAC vendor (OUI) or hostname pattern" and are edited in step 4 as well, and its step 4, which shows "the same list as step 2's"; the original design's step 2 rules; the sample fill, which puts all of Acme's rules in step 2; and the prototype. Simple setup also excludes devices one by one after discovery (revision 2 additions), so it keeps the rules. The onboarding journey's Part 2 and its step 2 and step 4 wireframes already show the change.

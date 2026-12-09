@@ -115,6 +115,8 @@ Discovery doesn't set a device's own tags, polling interval or which interfaces 
       if_interface_name: "^Ten.*|^Gig.*"   # collect only these interfaces
 ```
 
+A device without its own `poll_time_sec` is polled at the file's `global.poll_time_sec`, and every 60 seconds if that isn't set either.
+
 Tagging individual interfaces, for example to alert on critical uplinks, is possible only in these files.
 
 The Network Agent reads the file when it starts, so an edit takes effect only after a restart, and the container polls nothing until it's back. The files are YAML, which is very sensitive to spaces and indentation. A line indented one space off, or with a tab, breaks the file, and a broken file can stop monitoring for every device it lists. With a tag indented one level too shallow, the file still loads, but the tag lands outside `user_tags`, so the device never gets it.
@@ -128,7 +130,7 @@ New devices are found by running discovery again, and each run rewrites the whol
 - custom tags whose key is also set for all devices;
 - edits made while discovery runs, which can take hours, because it writes back the device list it read when it started.
 
-New devices arrive with no custom tags. Teams that hand-edit their files therefore back up the file before each run, rerun discovery, merge the backup into the new file by hand, add tags to the new devices and restart the container. Scheduled discovery (P2's flags) rewrites the file on a timer, so these teams turn it off, as the docs recommend where tagging is common.
+New devices arrive with no custom tags. Teams that hand-edit their files therefore back up the file before each run, rerun discovery, merge the backup into the new file by hand, add tags to the new devices and restart the container. Scheduled discovery (P2's flags) rewrites the file on a timer, so for these reasons most customers don't enable it, as the docs recommend where tagging is common.
 
 Adding one device without discovery means writing its entry from scratch, with its sysObjectID, profile and MIBs, and adding those MIBs to `global.mibs_enabled`, or they aren't polled.
 
@@ -152,18 +154,18 @@ metrics:
 
 Then the profile has to reach the containers, in one of two ways:
 
-- **Contribute it.** Fork kentik/snmp-profiles, the public profile library, open a pull request and wait for the merge. Public profiles ship inside the image, so the device is covered only after an upgrade to an image that includes it (P10). New Relic doesn't support the repository's contents directly. A profile with a new `provider` value also needs a pull request to newrelic/entity-definitions before it gets an entity type.
+- **Contribute it.** Fork kentik/snmp-profiles, the public profile library, open a pull request and wait for the merge. Public profiles ship inside the image, so the device is covered only after an upgrade to an image that includes it (P10). New Relic doesn't support the repository's contents directly.
 - **Keep it private.** Clone the repository, add the profile, and mount the folder into the container (`-v /etc/ktranslate/profiles:/etc/ktranslate/profiles`). If several containers poll devices of that model, the file has to be copied to each of their servers and mounted into each container, which then restarts. A profile kept inside a container instead is lost when the container is removed, which every upgrade requires.
 
 ### P7. Credentials
 
-Discovery tries the community strings in `default_communities` on each device in order and keeps the first that works. Where one list covers several teams, a device can be tried with other teams' credentials before its own, and the failed logins set off security alerts (unverified: from your notes, not in the docs).
+Discovery tries the community strings in `default_communities` on each device in order and keeps the first that works. Where one list covers several teams, a device can be tried with other teams' credentials before its own, and the failed logins set off security alerts.
 
 The credential that works is copied into the device's entry (P3), so P1's plain-text secrets end up in every entry. Community strings can't come from a secret manager. SNMPv3 credentials can reference AWS Secrets Manager, Azure Key Vault or GCP Secret Manager (`default_v3: aws.sm.<name>`), but each container then needs that cloud's access keys in its environment. When a team changes a community string, polling its devices fails until the customer updates every entry that holds it and restarts those containers.
 
 ### P8. One device, several entities
 
-Syslog messages and flow records aren't tied to the device that sent them unless the customer ties them by hand. The flow and syslog containers keep their own device lists, so a device that sends syslog is listed again in the syslog container's file, and one that sends flow in the flow container's file, under exactly its SNMP name and with its tags repeated:
+Syslog messages and flow records aren't tied to the device that sent them. The flow and syslog containers keep their own device lists, so a device that sends syslog is listed again in the syslog container's file, and one that sends flow in the flow container's file, under exactly its SNMP name and with its tags repeated:
 
 ```yaml
 # /etc/ktranslate/site07/syslog.yaml
@@ -176,7 +178,7 @@ devices:
       owner: network-ops
 ```
 
-Without these entries, the data is named from a DNS lookup of the sender's address, so it lands on a different entity, as it does when the names differ. Ping entities are separate from SNMP ones too: ping-only monitoring, which uses the provider `kentik-ping`, creates an entity apart from the device's SNMP entity. Traps arrive as `KSnmpTrap` events that aren't tied to the device's entity either.
+The entry gives the data the device's name and tags. Without it, the data is named from a DNS lookup of the sender's address. Ping entities are separate from SNMP ones too: ping-only monitoring, which uses the provider `kentik-ping`, creates an entity apart from the device's SNMP entity. Traps arrive as `KSnmpTrap` events that aren't tied to the device's entity either.
 
 ### P9. Failure and high availability
 
@@ -190,7 +192,7 @@ An upgrade means pulling the new image, then removing every container and starti
 
 ## Part 2: The same onboarding with self-serve setup
 
-This part follows the advanced setup. Two terms: a *machine* is a VM or server with Docker that the customer provides, and the *control plane* is New Relic's side of the agent, which decides what each machine runs. Everything is configured in New Relic and saved in the customer's account, and changes apply without restarts, so the file edits and restarts of P1 to P5 go away.
+We plan to move the Network Agent's control plane, the part that decides what each container runs and with which settings, into New Relic. Customers will then configure their setup and manage all their Network Agent containers through New Relic, instead of through files and commands on each server. Everything is saved in the customer's account, and changes apply without restarts, so the file edits and restarts of P1 to P5 go away. This part follows the advanced setup, where a *machine* is a VM or server with Docker that the customer provides.
 
 ### Step 1. Install
 
@@ -202,13 +204,25 @@ The customer names the setup, picks a data region (US, US FedRAMP, EU or JP) and
 
 ![Step 2: ranges, IP exclusions, credentials and clusters](wireframes/2-what-to-monitor.png)
 
-Ranges and single IPs to scan, ranges never to scan, and IP ranges to exclude from monitoring replace P1's discovery sections. Rules by MAC vendor or hostname pattern come in step 4, once discovery has found the devices. The control plane gives each device to one machine, so a device is polled and ingested once however the ranges overlap, and a device that another setup also monitors gets a warning (P1). SNMP credentials go in one ordered list, each device keeps the first that works, and the list is stored encrypted in the customer's New Relic account (P1, P7). Flow, syslog and traps are yes-or-no questions, and flow and syslog also take an expected volume, used for sizing. Clusters group the ranges of a site, region or team, each with its own credentials, which are never tried on devices outside it (P7).
+Ranges and single IPs to scan, ranges never to scan, and IP ranges to exclude from monitoring replace P1's discovery sections. Rules by MAC vendor or hostname pattern come in step 4, once discovery has found the devices. The control plane gives each device to one machine, so a device is polled and ingested once however the ranges overlap, and a device that another setup also monitors gets a warning (P1). SNMP credentials go in one ordered list, each device keeps the first that works, and the list is stored encrypted in the customer's New Relic account (P1, P7). Flow, syslog and traps are yes-or-no questions, and flow and syslog also take an expected volume, used for sizing. A site, region or team that needs its own settings becomes a cluster, added in step 2.1.
+
+### Step 2.1. Add cluster
+
+![Step 2.1: a cluster with its own ranges, exclusions, credentials, and flow and syslog machines](wireframes/2-1-add-cluster.png)
+
+A cluster has its own name, IP ranges, ranges never to scan and IP ranges to exclude, so each site or team keeps its own ignore list (P1). Its SNMP credentials are its own and are never tried on devices outside it (P7). It can also have its own flow and syslog machines, so a site's or region's flow and syslog stay on machines of its own (P2).
 
 ### Step 3. Discover
 
-![Step 3: discovery progress and drafted profiles](wireframes/3-discover.png)
+![Step 3: discovery progress, devices by model, and models with no profile](wireframes/3-discover-by-model.png)
 
-Discovery runs on the step 2 ranges and splits large ones across machines, aiming for 1 to 2 hours per /16 against today's 13.65 (see Part 3). Its results go into the setup in New Relic for step 4 to review, so no file is rewritten (P3, P5). A model with no profile gets one drafted from an SNMP walk, used at once and proposed to the public profile library (P6). A range the first machine can't reach is flagged as a separate network, and a machine installed inside it joins the same setup.
+Discovery runs on the step 2 ranges and splits them among several containers to finish faster, aiming for 1 to 2 hours per /16 against today's 13.65 (see Part 3). Its results go into the setup in New Relic for step 4 to review, so no file is rewritten (P3, P5). Devices are listed by model: a collapsed row shows how many devices the model has, and an expanded one shows their IPs. A model with no profile is marked in the list, and a profile is drafted for it automatically (step 3.1). A range the first machine can't reach is flagged as a separate network, and a machine installed inside it joins the same setup.
+
+### Step 3.1. Drafted profile
+
+![Step 3.1: a profile drafted automatically, and its pull request to the public profile library](wireframes/3-1-drafted-profile.png)
+
+For a model with no profile, the agent walks one of its devices, drafts a profile from the walk and uses it at once, so the model's devices are polled from the start. It also raises the pull request to the public profile library itself, which replaces P6's fork and hand-written pull request. When the pull request merges, an unchanged draft becomes Standard, and a draft the customer has edited stays Local (P6).
 
 ### Step 4. Exclude devices
 
@@ -226,7 +240,7 @@ Polling defaults: ping and SNMP every minute, and a device shows offline after 3
 
 ![Step 6: the plan by role, one command, and where to send data](wireframes/6-go-live.png)
 
-The plan lists the machines to provision by role (SNMP polling, flow, syslog and one failover), each 1 vCPU and 1 GB, sized from New Relic's published figures. Machines join on the same screen, and "Start monitoring what fits now" begins with whatever has connected. Each flow and syslog machine shows its address as it connects, for devices to send to, and the page lists the machine addresses that devices must allow in their SNMP access lists. Each cluster gets its own row and its own command, which names the clusters that machine polls, and a cluster can have its own machines for flow and syslog too (P2).
+The plan lists the machines to provision by role (SNMP polling, flow, syslog and one failover), each 1 vCPU and 1 GB, sized from New Relic's published figures. Machines join on the same screen, and "Start monitoring what fits now" begins with whatever has connected. Each flow and syslog machine shows its address as it connects, for devices to send to, and the page lists the machine addresses that devices must allow in their SNMP access lists. Each cluster gets its own row, with its own machines, and its own command, which names the clusters that machine polls (P2).
 
 ### After go live
 
@@ -246,10 +260,8 @@ Tagging rules, shared with Juniper Mist and Cisco Meraki, turn hostname parts in
 
 ## Part 3: What is still unproven or open
 
-- **One discovery collector.** Discovery runs in step 3, before step 6's plan tells the customer how many machines to add, so it usually runs on the first machine alone. Whether one machine can meet step 3's target for a /16 is unproven.
+- **Discovery split across containers.** To finish faster, discovery splits the ranges among several containers. Whether that meets step 3's target of 1 to 2 hours per /16 is unproven.
 - **Machine sizing.** The plan assumes one container does about one core's work, which sets step 6's machine size. If a container scales further, fewer and bigger machines would do, with an equally big failover machine.
 - **Flow types.** Today Cisco ASA, Cisco NBAR and Palo Alto flow each need a container of their own (P2). Self-serve setup doesn't ask which flow types a customer sends, so whether one flow machine can take them all is still open.
 - **Ping decides status.** A ping counts as missed when no reply arrives within its one-minute interval. Devices and firewalls that drop or rate-limit pings could still show as offline, which is why step 5 lets the customer change the missed-ping count.
 - **Interface tags.** Tagging individual interfaces (P4) isn't in the design yet.
-
-Reply with anything that doesn't match what you see at customers, naming the customer type if you can.

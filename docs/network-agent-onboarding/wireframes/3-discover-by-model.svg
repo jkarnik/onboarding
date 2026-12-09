@@ -1,24 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial, Helvetica, sans-serif" fill="#333">
 <rect width="1000" height="640" fill="#fff"/><rect width="1000" height="36" fill="#f2f2f2"/><line x1="0" y1="36" x2="1000" y2="36" stroke="#ccc"/><text x="20" y="23" font-size="14" font-weight="bold">New Relic · Network Agent setup · Acme Retail – Production</text><text x="20" y="58" font-size="13">1 Install</text><text x="116" y="58" font-size="13" fill="#999">·</text><text x="130" y="58" font-size="13">2 What to monitor</text><text x="276" y="58" font-size="13" fill="#999">·</text><text x="290" y="58" font-size="13" fill="#1d7af3" font-weight="bold">3 Discover</text><text x="386" y="58" font-size="13" fill="#999">·</text><text x="400" y="58" font-size="13">4 Exclude devices</text><text x="546" y="58" font-size="13" fill="#999">·</text><text x="560" y="58" font-size="13">5 Review and customize</text><text x="746" y="58" font-size="13" fill="#999">·</text><text x="760" y="58" font-size="13">6 Go live</text><line x1="0" y1="70" x2="1000" y2="70" stroke="#ccc"/>
-<text x="20" y="100" font-size="14">Discovering 3 ranges · large ranges split across machines</text>
+<text x="20" y="100" font-size="14">Discovering 3 ranges · split across 4 containers to finish faster</text>
 <rect x="20" y="110" width="960" height="18" fill="#e4e4e4" stroke="#ccc"/><rect x="20" y="110" width="614" height="18" fill="#1d7af3"/>
 <text x="946" y="124" font-size="12" text-anchor="end" fill="#333">64%</text>
-<rect x="20" y="150" width="180" height="80" fill="#f2f2f2" stroke="#ccc"/><text x="34" y="182" font-size="13">IPs scanned</text><text x="34" y="212" font-size="16" font-weight="bold">41,900</text>
-<rect x="215" y="150" width="180" height="80" fill="#f2f2f2" stroke="#ccc"/><text x="229" y="182" font-size="13">Responding</text><text x="229" y="212" font-size="16" font-weight="bold">10,402</text>
-<rect x="410" y="150" width="180" height="80" fill="#f2f2f2" stroke="#ccc"/><text x="424" y="182" font-size="13">Reachable over SNMP</text><text x="424" y="212" font-size="16" font-weight="bold">10,214</text>
-<rect x="605" y="150" width="180" height="80" fill="#f2f2f2" stroke="#ccc"/><text x="619" y="182" font-size="13">Identified</text><text x="619" y="212" font-size="16" font-weight="bold">10,211</text>
-<rect x="800" y="150" width="180" height="80" fill="#f2f2f2" stroke="#ccc"/><text x="814" y="182" font-size="13">No profile yet</text><text x="814" y="212" font-size="16" font-weight="bold">3 models</text>
-<rect x="20" y="250" width="960" height="154" fill="#f2f2f2" stroke="#ccc"/><rect x="20" y="250" width="960" height="34" fill="#e0e0e0" stroke="#ccc"/>
-<g font-size="13" font-weight="bold"><text x="36" y="272">Device</text><text x="250" y="272">IP</text><text x="380" y="272">Model</text><text x="620" y="272">Profile</text></g>
-<g font-size="13">
-<text x="36" y="309">sw-07-core-01</text><text x="250" y="309">10.7.0.2</text><text x="380" y="309">Cisco Catalyst 9300</text><text x="620" y="309">cisco-catalyst (Standard)</text>
-<line x1="20" y1="324" x2="980" y2="324" stroke="#ccc"/>
-<text x="36" y="349">ups-07-01</text><text x="250" y="349">10.7.0.40</text><text x="380" y="349">APC Smart-UPS</text><text x="620" y="349">apc-ups (Standard)</text>
-<line x1="20" y1="364" x2="980" y2="364" stroke="#ccc"/>
-<text x="36" y="389">icx-12-02</text><text x="250" y="389">10.12.0.5</text><text x="380" y="389">Ruckus ICX 7150</text><text x="620" y="389">drafted (Local)</text></g>
-<text x="20" y="436" font-size="13">3 device models have no profile. Profiles are being drafted for them; you'll find them in step 5.</text>
-<rect x="20" y="458" width="960" height="76" fill="#e8f1fe" stroke="#1d7af3"/>
-<text x="36" y="490" font-size="14">10.200.0.0/24 doesn't answer from nyc-netagent-01. It looks like a separate network:</text>
-<text x="36" y="514" font-size="14">install a machine inside it, and it joins this setup.</text>
+<rect x="20" y="140" width="180" height="52" fill="#f2f2f2" stroke="#ccc"/><text x="34" y="161" font-size="13">IPs scanned</text><text x="34" y="182" font-size="16" font-weight="bold">41,900</text>
+<rect x="215" y="140" width="180" height="52" fill="#f2f2f2" stroke="#ccc"/><text x="229" y="161" font-size="13">Responding</text><text x="229" y="182" font-size="16" font-weight="bold">10,402</text>
+<rect x="410" y="140" width="180" height="52" fill="#f2f2f2" stroke="#ccc"/><text x="424" y="161" font-size="13">Reachable over SNMP</text><text x="424" y="182" font-size="16" font-weight="bold">10,214</text>
+<rect x="605" y="140" width="180" height="52" fill="#f2f2f2" stroke="#ccc"/><text x="619" y="161" font-size="13">Identified</text><text x="619" y="182" font-size="16" font-weight="bold">10,211</text>
+<rect x="800" y="140" width="180" height="52" fill="#f2f2f2" stroke="#ccc"/><text x="814" y="161" font-size="13">No profile yet</text><text x="814" y="182" font-size="16" font-weight="bold">3 models</text>
+<text x="20" y="212" font-size="12" fill="#777">▸ shows a model's device count · ▾ lists its devices</text>
+<rect x="20" y="222" width="960" height="318" fill="#f2f2f2" stroke="#ccc"/><rect x="20" y="222" width="960" height="28" fill="#e0e0e0" stroke="#ccc"/>
+<rect x="21" y="392" width="958" height="116" fill="#fff4cc" stroke="#e6d28a"/>
+<g font-size="13" font-weight="bold"><text x="36" y="241">Model</text><text x="330" y="241">Profile</text><text x="960" y="241" text-anchor="end">Devices</text></g>
+<g font-size="14">
+<text x="36" y="272" font-size="16" fill="#1d7af3">▸</text><text x="56" y="272" font-size="14" font-weight="bold"> Cisco Catalyst 9300</text><text x="330" y="272">cisco-catalyst (Standard)</text><text x="960" y="272" text-anchor="end" font-size="14" font-weight="bold">4,210 devices</text>
+<line x1="20" y1="282" x2="980" y2="282" stroke="#ccc"/>
+<text x="36" y="304" font-size="16" fill="#1d7af3">▾</text><text x="56" y="304" font-size="14" font-weight="bold"> APC Smart-UPS</text><text x="330" y="304">apc-ups (Standard)</text><text x="960" y="304" text-anchor="end" font-size="14" font-weight="bold">320 devices</text>
+<rect x="56" y="316" width="380" height="74" fill="#fff" stroke="#ccc"/><text x="72" y="332" font-family="Menlo, Courier, monospace" font-size="12">10.7.0.40</text><text x="172" y="332" font-family="Menlo, Courier, monospace" font-size="12">ups-07-01</text><text x="72" y="348" font-family="Menlo, Courier, monospace" font-size="12">10.7.0.41</text><text x="172" y="348" font-family="Menlo, Courier, monospace" font-size="12">ups-07-02</text><text x="72" y="364" font-family="Menlo, Courier, monospace" font-size="12">10.12.0.40</text><text x="172" y="364" font-family="Menlo, Courier, monospace" font-size="12">ups-12-01</text><text x="72" y="380" font-family="Menlo, Courier, monospace" font-size="12" fill="#888">+ 317 more</text>
+<line x1="20" y1="392" x2="980" y2="392" stroke="#ccc"/>
+<text x="36" y="414" font-size="16" fill="#1d7af3">▾</text><text x="56" y="414" font-size="14" font-weight="bold"> Ruckus ICX 7150</text><text x="330" y="414">No profile · drafting one from an SNMP walk</text><text x="960" y="414" text-anchor="end" font-size="14" font-weight="bold">12 devices</text>
+<rect x="56" y="426" width="380" height="74" fill="#fff" stroke="#ccc"/><text x="72" y="442" font-family="Menlo, Courier, monospace" font-size="12">10.12.0.5</text><text x="172" y="442" font-family="Menlo, Courier, monospace" font-size="12">icx-12-02</text><text x="72" y="458" font-family="Menlo, Courier, monospace" font-size="12">10.12.0.6</text><text x="172" y="458" font-family="Menlo, Courier, monospace" font-size="12">icx-12-03</text><text x="72" y="474" font-family="Menlo, Courier, monospace" font-size="12" fill="#888">+ 10 more</text><text x="72" y="490" font-size="12" fill="#1d7af3" text-decoration="underline">View drafted profile</text>
+<line x1="20" y1="508" x2="980" y2="508" stroke="#ccc"/>
+<text x="36" y="530" font-size="16" fill="#1d7af3">▸</text><text x="56" y="530" font-size="14" font-weight="bold"> 2 more models with no profile</text><text x="330" y="530">drafting</text><text x="960" y="530" text-anchor="end" font-size="14" font-weight="bold">9 devices</text>
+</g>
+<text x="20" y="564" font-size="13">3 models have no profile. For each, a profile is drafted from an SNMP walk and used at once, and a pull request to the public profile library is raised automatically.</text>
+<rect x="20" y="580" width="960" height="40" fill="#e8f1fe" stroke="#1d7af3"/><text x="36" y="605" font-size="14">10.200.0.0/24 doesn't answer from nyc-netagent-01. It looks like a separate network: install a machine inside it, and it joins this setup.</text>
 </svg>
