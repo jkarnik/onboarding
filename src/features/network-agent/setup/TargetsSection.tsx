@@ -47,18 +47,20 @@ function ProblemList({ problems }: { problems: TargetProblem[] }) {
   )
 }
 
-// The ranges that share an address with another setup's, in amber, a line for each pair as
-// rangeOverlaps words it. A device is monitored by one setup at most, so the sentence says what the
-// overlap comes to: the devices the other setup monitors stay with it (step 4 shows them as monitored
-// by that setup). It is a flag and not a problem to fix, so it is amber and not red, and Continue does
-// not wait for it.
+// What the overlap comes to, said after each line: the devices both setups monitor are monitored by
+// each, and step 4 shows them as "Monitored by more than one agent". The wording is the spec's.
+const BOTH = "Devices both setups monitor will show 'Monitored by more than one agent'."
+
+// The ranges that share an address with another setup's, in amber, a line for each range and setup
+// as rangeOverlaps words it, with what the overlap comes to (BOTH). Nothing is blocked: it is a
+// warning and not a problem to fix, so it is amber and not red, and Continue does not wait for it.
 function OverlapList({ overlaps }: { overlaps: string[] }) {
   if (overlaps.length === 0) return null
   return (
     <ul style={LINES}>
       {overlaps.map((overlap) => (
         <li key={overlap} style={{ padding: '2px 0', color: 'var(--amber)' }}>
-          {`${overlap}. Devices that setup monitors stay with it.`}
+          {`${overlap}. ${BOTH}`}
         </li>
       ))}
     </ul>

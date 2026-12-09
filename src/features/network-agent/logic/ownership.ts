@@ -79,16 +79,19 @@ export function monitoredElsewhere(
   return elsewhere
 }
 
-// This setup's ranges that overlap another setup's, a line for each pair that shares an address:
-// "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24". Step 2 shows them under the ranges
-// box. This setup's ranges are the lines in its box that can be read (parseTargets), because the
-// flag is about what is typed there. The other setups' are the ranges in force (savedMonitor): an
-// edit of theirs that is pending until they apply it does not count yet. Each is written as it was
-// typed. Next to each other is not overlapping. The never-scan lists and the exclusion rules are
-// not taken off, since the ranges are what the customer asked to scan. The lines follow this
-// setup's ranges in the order typed and, for each, the other setups in the order they were added,
-// and a line that comes up twice is given once. A new list comes back each time. It is empty for an
-// id that no setup has, and for an account of one setup.
+// This setup's ranges that share an address with another setup's, a line for each range of this
+// setup and each other setup it overlaps: "10.10.0.0/16 overlaps Acme Retail – Lab". Step 2 shows
+// them under the ranges box, in the spec's words, so a line names the setup and not which of its
+// ranges: it is the setup the customer has to reckon with, and when two of its ranges lie inside
+// one of mine they are still one line. This setup's ranges are the lines in its box that can be
+// read (parseTargets), because the flag is about what is typed there. The other setups' are the
+// ranges in force (savedMonitor): an edit of theirs that is pending until they apply it does not
+// count yet. This setup's range is written as it was typed. Next to each other is not overlapping.
+// The never-scan lists and the exclusion rules are not taken off, since the ranges are what the
+// customer asked to scan. The lines follow this setup's ranges in the order typed and, for each,
+// the other setups in the order they were added, and a line that comes up twice (a range typed
+// twice) is given once. A new list comes back each time. It is empty for an id that no setup has,
+// and for an account of one setup.
 export function rangeOverlaps(a: NetworkAgentAccount, setupId: string): string[] {
   const setup = a.setups.find(({ id }) => id === setupId)
   if (setup === undefined) return []
@@ -101,10 +104,8 @@ export function rangeOverlaps(a: NetworkAgentAccount, setupId: string): string[]
   const lines = new Set<string>()
   for (const mine of parseTargets(setup.monitor.targetsText).entries) {
     for (const { name, ranges } of others) {
-      for (const theirs of ranges) {
-        if (mine.start <= theirs.end && theirs.start <= mine.end) {
-          lines.add(`${mine.text} overlaps ${name}'s ${theirs.text}`)
-        }
+      if (ranges.some((theirs) => mine.start <= theirs.end && theirs.start <= mine.end)) {
+        lines.add(`${mine.text} overlaps ${name}`)
       }
     }
   }

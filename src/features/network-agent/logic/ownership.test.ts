@@ -82,10 +82,10 @@ test('overlapping ranges, both ways', () => {
   const a = accountOf(production(), lab())
 
   expect(rangeOverlaps(a, 'setup-1')).toEqual([
-    "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+    "10.10.0.0/16 overlaps Acme Retail – Lab",
   ])
   expect(rangeOverlaps(a, 'setup-2')).toEqual([
-    "10.10.30.0/24 overlaps Acme Retail – Production's 10.10.0.0/16",
+    "10.10.30.0/24 overlaps Acme Retail – Production",
   ])
 })
 
@@ -98,13 +98,13 @@ test('ranges overlap when they share an address, whatever their kind', () => {
   // Next to each other is not overlapping, but one address in common is.
   expect(overlaps('10.10.0.0/24', '10.10.1.0/24')).toEqual([])
   expect(overlaps('10.10.0.0/24', '10.10.0.255')).toEqual([
-    "10.10.0.0/24 overlaps B's 10.10.0.255",
+    "10.10.0.0/24 overlaps B",
   ])
   expect(overlaps('10.10.1.1-10.10.1.200', '10.10.1.50')).toEqual([
-    "10.10.1.1-10.10.1.200 overlaps B's 10.10.1.50",
+    "10.10.1.1-10.10.1.200 overlaps B",
   ])
   expect(overlaps('10.10.1.1 – 10.10.1.20', '10.10.1.20-10.10.2.0')).toEqual([
-    "10.10.1.1 – 10.10.1.20 overlaps B's 10.10.1.20-10.10.2.0",
+    "10.10.1.1 – 10.10.1.20 overlaps B",
   ])
   expect(overlaps('10.64.0.0/16', '10.10.0.0/16')).toEqual([])
 })
@@ -117,10 +117,9 @@ test('every overlap is listed once, my ranges first, then the other setups in or
   )
 
   expect(rangeOverlaps(a, 'setup-1')).toEqual([
-    "10.10.0.0/16 overlaps B's 10.10.30.0/24",
-    "10.10.0.0/16 overlaps B's 10.10.31.0/24",
-    "10.20.0.0/16 overlaps B's 10.20.5.0/24",
-    "10.20.0.0/16 overlaps C's 10.20.0.0/24",
+    "10.10.0.0/16 overlaps B",
+    "10.20.0.0/16 overlaps B",
+    "10.20.0.0/16 overlaps C",
   ])
 })
 
@@ -142,7 +141,7 @@ test("another setup's edit of its ranges counts once it is applied, not before",
 
   expect(labIds).toHaveLength(64)
   expect(rangeOverlaps(a, 'setup-1')).toEqual([
-    "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+    "10.10.0.0/16 overlaps Acme Retail – Lab",
   ])
   expect(sorted(monitoredElsewhere(a, 'setup-1').keys())).toEqual(sorted(labIds))
 
@@ -164,7 +163,7 @@ test("a range another setup typed and has not applied is not flagged yet", () =>
   // Applied, the range is in force. Its devices are found when the scan of the new range ends.
   const applied = accountOf(production(), applyLiveMonitor(edited))
   expect(rangeOverlaps(applied, 'setup-1')).toEqual([
-    "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+    "10.10.0.0/16 overlaps Acme Retail – Lab",
   ])
 })
 
@@ -174,11 +173,11 @@ test("a setup's own flag follows what is typed in its ranges box", () => {
   const a = accountOf(setTargetsText(production(), '10.99.0.0/24\n10.10.30.0/24'), lab())
 
   expect(rangeOverlaps(a, 'setup-1')).toEqual([
-    "10.10.30.0/24 overlaps Acme Retail – Lab's 10.10.30.0/24",
+    "10.10.30.0/24 overlaps Acme Retail – Lab",
   ])
   // The lab reads Production's ranges in force, and not the edit.
   expect(rangeOverlaps(a, 'setup-2')).toEqual([
-    "10.10.30.0/24 overlaps Acme Retail – Production's 10.10.0.0/16",
+    "10.10.30.0/24 overlaps Acme Retail – Production",
   ])
 })
 
@@ -196,7 +195,7 @@ test('a setup that is not live yet counts by its saved ranges until an edit is a
     expect(edited).toMatchObject({ status: 'setup', currentStep: step })
     expect(labIds).toHaveLength(64)
     expect(rangeOverlaps(a, 'setup-1')).toEqual([
-      "10.10.0.0/16 overlaps Acme Retail – Lab's 10.10.30.0/24",
+      "10.10.0.0/16 overlaps Acme Retail – Lab",
     ])
     expect(sorted(monitoredElsewhere(a, 'setup-1').keys())).toEqual(sorted(labIds))
 
