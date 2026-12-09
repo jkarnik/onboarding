@@ -759,6 +759,19 @@ test('Raise flow volume raises it once', async () => {
   ])
 })
 
+test('Raise flow volume is off until monitoring has started, and on after it', () => {
+  // Measured flow exists only once monitoring runs. Before the start the plan is all there is, with
+  // flow on in force, and the button waits.
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeDisabled()
+  unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+})
+
 test('Raise flow volume is off while flow is off', () => {
   // The customer collects no flow, so more of it needs no machine and the Demo has nothing to raise.
   const quiet = savedAs(startedFleet(), { flow: false })

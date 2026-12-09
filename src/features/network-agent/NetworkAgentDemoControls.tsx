@@ -22,11 +22,12 @@ function mergeNextDraftPr(s: NetworkAgentState): NetworkAgentState {
   return id === null ? s : mergeDraftPr(s, id)
 }
 
-// Raises flow volume while the customer collects flow: with flow off (in force, as the plan reads
-// it) a rise needs no machine and shows nothing, so it hands back the state it was given, which is
-// what turns the button off. Once raised, the reducer does the same.
+// Raises flow volume once monitoring has started, while the customer collects flow. Measured flow
+// exists only then, and with flow off (in force, as the plan reads it) a rise needs no machine and
+// shows nothing. Otherwise it hands back the state it was given, which is what turns the button off.
+// Once raised, the reducer does the same.
 function raiseFlow(s: NetworkAgentState): NetworkAgentState {
-  return listenersInForce(s).flow ? raiseFlowVolume(s) : s
+  return s.golive.started && listenersInForce(s).flow ? raiseFlowVolume(s) : s
 }
 
 // The machines the Demo can pick to fail: the ones that are connected and have not failed already,
