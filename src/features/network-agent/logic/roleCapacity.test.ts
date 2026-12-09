@@ -10,7 +10,9 @@ import { setDefault, setOverride } from './polling'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf } from './roles'
 import { roleNeeds } from './sizing'
-import { DATA_CENTER_ONLY, discovered, nameOf, settle, startedFleet } from './testStates'
+import {
+  DATA_CENTER_ONLY, discovered, nameOf, savedAs, settle, startedFleet,
+} from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
 // presenter's sample with its whole plan joined and started: 23 machines, with 9,870 devices over
@@ -18,6 +20,15 @@ import { DATA_CENTER_ONLY, discovered, nameOf, settle, startedFleet } from './te
 // 2,000 each takes) and 3,000 syslog messages a second over 2 (75%).
 
 beforeEach(() => localStorage.clear())
+
+// The names of the flow machines -13 to -20 as the alert says them, and -14 to -20 with -13 down.
+const EIGHT_FLOW = 'nyc-netagent-13, nyc-netagent-14, nyc-netagent-15, nyc-netagent-16, '
+  + 'nyc-netagent-17, nyc-netagent-18, nyc-netagent-19 and nyc-netagent-20'
+const SEVEN_FLOW = 'nyc-netagent-14, nyc-netagent-15, nyc-netagent-16, nyc-netagent-17, '
+  + 'nyc-netagent-18, nyc-netagent-19 and nyc-netagent-20'
+// What the alert tells the customer to do about them.
+const POINT_SOME_OF_THEIR =
+  'Point some of their devices at the machine you add, once it connects.'
 
 // The same demo with these machines not responding. Their roles stay, as a failed machine's does
 // while no failover machine has taken its work.
@@ -63,7 +74,42 @@ test('raised flow alerts flow', () => {
     text: 'Flow is at 94% of what its 8 machines take',
     percent: 94,
     actions: ['add-machine'],
+    nearText: `${EIGHT_FLOW} are each at 94% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
   }])
+})
+
+test('a machine that is down is not named', () => {
+  // -13 stops responding and keeps its slot, so the role is still at 94% of its 8 machines, but
+  // only the seven that are connected are near what one takes: they are named and -13 is not.
+  const down = withOffline(raiseFlowVolume(startedFleet()), [nameOf(13)])
+  const flow = roleCapacityAlerts(down).find(({ role }) => role === 'flow')
+  expect(flow?.percent).toBe(94)
+  expect(flow?.nearText).toBe(
+    `${SEVEN_FLOW} are each at 94% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
+  )
+})
+
+test('one machine near what it takes is named alone', () => {
+  // Syslog grows to 1,800 messages a second with its first machine alone in: it takes 2,000 at one
+  // core, so it is at 90%, and the plan asks for a second. The machine is named, in the singular.
+  const grown = savedAs(startedWith(21), { syslogRate: '1,800' })
+  expect(roleNeeds(grown).syslog).toBe(2)
+  expect(roleCapacityAlerts(grown)).toEqual([{
+    role: 'syslog',
+    text: 'Syslog is at 90% of what its 1 machine takes',
+    percent: 90,
+    actions: ['add-machine'],
+    nearText: `${nameOf(21)} is at 90% of what one machine takes. `
+      + 'Point some of its devices at the machine you add, once it connects.',
+  }])
+})
+
+test("SNMP polling's alert names no machine", () => {
+  // Its devices follow the plan's ranges, not an address the customer points them at, so the alert
+  // only offers a machine and a slower poll. It has no nearText at all, not an empty one.
+  const snmp = roleCapacityAlerts(startedWith(10)).find(({ role }) => role === 'snmp')
+  expect(snmp?.percent).toBe(96)
+  expect(snmp).not.toHaveProperty('nearText')
 })
 
 test('a ninth flow machine clears it', () => {
@@ -168,13 +214,16 @@ test('the alert starts where the plan asks for another machine', () => {
 test('a role with one machine, or none, says so', () => {
   // 13 machines are in: the 12 SNMP machines the plan asks for and the first flow machine. That one
   // takes 2,000 a second at one core against the 12,000 expected, which is 600%, and syslog has no
-  // machine yet, so it has no use to give and says so.
+  // machine yet, so it has no use to give and says so. The one flow machine is past what it takes,
+  // so it is named, and the role with none names nobody.
   expect(roleCapacityAlerts(startedWith(13))).toEqual([
     {
       role: 'flow',
       text: 'Flow is at 600% of what its 1 machine takes',
       percent: 600,
       actions: ['add-machine'],
+      nearText: `${nameOf(13)} is at 600% of what one machine takes. `
+        + 'Point some of its devices at the machine you add, once it connects.',
     },
     { role: 'syslog', text: 'Syslog has no machines yet', percent: 100, actions: ['add-machine'] },
   ])

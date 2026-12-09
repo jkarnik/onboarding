@@ -1,8 +1,11 @@
 import type { MachineRole, NetworkAgentState } from '../types'
+import { machineShare } from './containers'
 import { capacityAtSettings } from './load'
 import { collectorPlan } from './plan'
+import { listOf } from './planText'
 import { MACHINE_ROLES } from './roles'
 import { PER_CORE, roleLoads, roleNeeds } from './sizing'
+import type { DataKind } from './sizing'
 import { countOf } from './targets'
 
 // Step 7, "Fleet view": what the Overview warns about when a role is nearly full, and the Demo's
@@ -13,7 +16,10 @@ import { countOf } from './targets'
 // is the recovery banner's to say, so it raises no alert here. A role alerts at 90% or more, and
 // also whenever the plan needs more machines for it than hold it, even under 90%. Nothing here is
 // saved: the alerts are worked out from the state each time, and there are none before monitoring
-// has started. Every function here is pure.
+// has started. The alerts of flow and syslog also name the machines that are near what one takes,
+// because the customer decides which devices send to which machine (§7): the way out is to point
+// some of those devices at the machine they add, and only they can say which. SNMP polling names
+// none, since the plan gives its devices out itself. Every function here is pure.
 
 // The roles that carry a load. The failover machine carries none until it stands in for another, so
 // it has no use to be full.
@@ -32,16 +38,23 @@ const ROLE_NAMES: Record<WorkRole, string> = {
 // use that reads 90% alerts and one that reads 89% does not.
 const ALERT_AT = 90
 
+// A load as a whole percent of what is taken.
+const usePercent = (load: number, takes: number): number => Math.round((100 * load) / takes)
+
 // An alert about a role that is nearly full. `text` says how full it is ("Flow is at 94% of what
 // its 8 machines take") and `percent` is the same use as a number. `actions` are the ways out the
 // Overview offers: add a machine, which takes the role's gap when it joins (settleRoles), and, for
-// SNMP polling only, poll less often, with `pollLessText` saying what that would do.
+// SNMP polling only, poll less often, with `pollLessText` saying what that would do. For flow and
+// syslog, `nearText` names the connected machines that are at ALERT_AT or more of what one takes
+// and tells the customer to point some of their devices at the machine they add; it is not there
+// when no machine is that near, as when the role is short of a machine at under 90%.
 export interface RoleCapacityAlert {
   role: WorkRole
   text: string
   percent: number
   actions: Array<'add-machine' | 'poll-less'>
   pollLessText?: string
+  nearText?: string
 }
 
 // What one machine of the role takes at one core: devices for SNMP polling, which follow the
@@ -63,15 +76,44 @@ function pollLessText(s: NetworkAgentState): string {
   return `would need ${machines}`
 }
 
+// Whether a machine has joined and is connected. A machine that is down keeps its slot, but it is
+// not taking the load, so it is not one to point devices away from.
+function isConnected(s: NetworkAgentState, name: string): boolean {
+  return s.machines.some((machine) => machine.name === name && machine.status === 'connected')
+}
+
+// The sentence that names the machines of flow or of syslog that are near what one takes, or
+// undefined when none is. They are the connected ones among the first machines the plan needs of
+// the role (the same as hold its addresses), in slot order, each at the use of its share
+// (machineShare) over what one machine takes: the live share of the kind, so they all say the same
+// percent, which the sentence gives once, and they are kept at ALERT_AT or more.
+function nearTextOf(s: NetworkAgentState, role: DataKind): string | undefined {
+  const near = s.fleet.roles[role].slice(0, roleNeeds(s)[role]).flatMap((name) => {
+    const perSecond = isConnected(s, name) ? machineShare(s, name)?.perSecond : undefined
+    const percent = perSecond === undefined ? 0 : usePercent(perSecond, takesOne(s, role))
+    return percent >= ALERT_AT ? [{ name, percent }] : []
+  })
+  if (near.length === 0) return undefined
+  const one = near.length === 1
+  return `${listOf(near.map(({ name }) => name))} ${one ? 'is' : 'are each'} at `
+    + `${near[0].percent}% of what one machine takes. Point some of ${one ? 'its' : 'their'} `
+    + 'devices at the machine you add, once it connects.'
+}
+
 // The alert of a role with its ways out: every role can have a machine added, and only SNMP polling
-// can poll less often.
+// can poll less often. Flow and syslog say which machines are near full, when any is.
 function alertWith(
   s: NetworkAgentState, role: WorkRole, percent: number, text: string,
 ): RoleCapacityAlert {
-  if (role !== 'snmp') return { role, text, percent, actions: ['add-machine'] }
-  return {
-    role, text, percent, actions: ['add-machine', 'poll-less'], pollLessText: pollLessText(s),
+  if (role === 'snmp') {
+    return {
+      role, text, percent, actions: ['add-machine', 'poll-less'], pollLessText: pollLessText(s),
+    }
   }
+  const nearText = nearTextOf(s, role)
+  return nearText === undefined
+    ? { role, text, percent, actions: ['add-machine'] }
+    : { role, text, percent, actions: ['add-machine'], nearText }
 }
 
 // The alert of one role, or null when it has none. Every machine that holds the role counts,
@@ -87,7 +129,7 @@ function alertOf(s: NetworkAgentState, role: WorkRole): RoleCapacityAlert | null
     return need === 0 ? null : alertWith(s, role, 100, none)
   }
   const load = roleLoads(s)[role] ?? 0
-  const percent = Math.round((100 * load) / (machines * takesOne(s, role)))
+  const percent = usePercent(load, machines * takesOne(s, role))
   const short = need > machines
   if (percent < ALERT_AT && !short) return null
   const verb = machines === 1 ? 'takes' : 'take'
