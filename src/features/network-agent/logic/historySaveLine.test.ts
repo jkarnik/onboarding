@@ -6,7 +6,7 @@ import { applyLiveMonitor, liveMonitorAction } from './discovery'
 import { startMonitoring } from './golive'
 import { liveSaveLine, setupHistory } from './history'
 import {
-  fillSampleMonitor, replaceCredential, setExtraFlowListener, setFlow, setNeverScanText, setSyslog,
+  fillSampleMonitor, replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
   setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
@@ -77,8 +77,6 @@ test('changes are joined with a semicolon, and only the first starts with a capi
 
 test.each<[string, Change[], string]>([
   ['flow turned off', [(s) => setFlow(s, false)], 'Stops the flow listener.'],
-  ['the extra flow listener turned on', [(s) => setExtraFlowListener(s, true)],
-    'Starts the Cisco ASA, NBAR and Palo Alto flow listener.'],
   ['a credential changed', [rotate], 'Changes the SNMP credentials.'],
   ['an address never scanned', [neverScan('10.10.5.0/24')], 'Stops scanning 10.10.5.0/24.'],
   // Taken off the never-scan list, an entry is scanned again.
@@ -136,8 +134,8 @@ test.each<[string, Change[]]>([
     [addRange('10.20.0.0/16'), dropRange('10.200.0.0/16'), (s) => setFlow(s, false)]],
   ['syslog off, credentials changed and an address never scanned',
     [(s) => setSyslog(s, false), rotate, neverScan('10.64.60.0/24')]],
-  ['the extra flow listener and a range removed',
-    [(s) => setExtraFlowListener(s, true), dropRange('10.64.0.0/16')]],
+  ['the flow volume changed and a range removed',
+    [(s) => setFlowRate(s, '20,000'), dropRange('10.64.0.0/16')]],
 ])('the words agree with the versions that saving adds: %s', (_what, edits) => {
   const before = recorded(readyToStart(), startMonitoring)
   const edited = edits.reduce((step2, edit) => edit(step2), before)

@@ -63,7 +63,7 @@ test('lists the four sections, each with its lines and the links into its step',
   const titles = screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)
   expect(titles).toEqual(['Machines', 'What to monitor', 'Devices, profiles and flow', 'Deployment plan'])
   expect(linesOf('Machines')).toEqual([
-    `${ONE} · 4 vCPU / 8 GB · Online`, `${TWO} · 4 vCPU / 8 GB · Online`, `${THREE} · 4 vCPU / 8 GB · Online`,
+    `${ONE} · 1 vCPU / 1 GB · Online`, `${TWO} · 4 vCPU / 8 GB · Online`, `${THREE} · 4 vCPU / 8 GB · Online`,
   ])
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
@@ -169,8 +169,8 @@ test('a machine that stopped responding reads Offline, with Replace machine besi
   expect(within(lineOf(TWO)).getByText(`${TWO} · 4 vCPU / 8 GB · Offline`)).toBeInTheDocument()
   expect(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
   // The machines that respond have a line and no button.
-  for (const name of [ONE, THREE]) {
-    expect(lineOf(name).textContent).toBe(`${name} · 4 vCPU / 8 GB · Online`)
+  for (const [name, size] of [[ONE, '1 vCPU / 1 GB'], [THREE, '4 vCPU / 8 GB']]) {
+    expect(lineOf(name).textContent).toBe(`${name} · ${size} · Online`)
     expect(within(lineOf(name)).queryByRole('button')).not.toBeInTheDocument()
   }
   expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)

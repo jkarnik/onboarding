@@ -41,7 +41,6 @@ export function initialState(): NetworkAgentState {
       nextCredentialSeq: 1,
       flow: false,
       syslog: false,
-      extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
     },

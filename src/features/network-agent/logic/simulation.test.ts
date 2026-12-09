@@ -13,7 +13,9 @@ import { failMachine } from './failover'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
 import { addEveryMachine } from './joining'
-import { addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement } from './machines'
+import {
+  addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement, sizeAt,
+} from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { REPLACE_WAIT_TICKS, startReplacement } from './recovery'
@@ -402,7 +404,7 @@ function withinWhatMachinesHold(s: NetworkAgentState): boolean {
   const on = Object.values(placement(s).machineOf)
   return s.machines.every((machine, i) => {
     const listeners = i === 0 ? listenerSize(s.monitor) : { vcpu: 0, memoryGb: 0 }
-    return on.filter((name) => name === machine.name).length <= collectorsHeld(machine, listeners)
+    return on.filter((name) => name === machine.name).length <= collectorsHeld(sizeAt(s, i), listeners)
   })
 }
 

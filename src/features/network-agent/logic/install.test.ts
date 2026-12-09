@@ -18,6 +18,7 @@ import {
   setInstallAccount,
   setInstallRegion,
 } from './install'
+import { MACHINE_SIZE } from './sizing'
 import { advanceReplacement, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { advance } from './simulation'
@@ -240,10 +241,17 @@ test('connectAgentNow changes nothing for a running fleet with no replacement wa
 })
 
 test('machineSummary describes a machine on one line', () => {
-  expect(machineSummary(FIRST_MACHINE)).toBe('nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected')
+  expect(machineSummary(FIRST_MACHINE)).toBe('nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected')
   expect(machineSummary({ ...FIRST_MACHINE, status: 'offline' })).toBe(
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Offline',
+    'nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Offline',
   )
+})
+
+// Every machine is the same small host, the first one too: its card and the preflight's resources line
+// say 1 vCPU / 1 GB, the size the machines that join after it have (MACHINE_SIZE, sizing.ts).
+test("-01's card and preflight say 1 vCPU / 1 GB", () => {
+  expect(FIRST_MACHINE).toMatchObject(MACHINE_SIZE)
+  expect(PREFLIGHT_CHECKS.find(({ id }) => id === 'resources')?.passDetail).toBe('1 vCPU / 1 GB')
 })
 
 test('lists the six preflight checks in order, with the copy for each', () => {
@@ -253,7 +261,7 @@ test('lists the six preflight checks in order, with the copy for each', () => {
     // No region in the line: the Region select on the same screen also offers EU.
     { id: 'outbound', label: 'Outbound access to New Relic', passDetail: 'Reached New Relic over HTTPS' },
     { id: 'ports', label: 'Required ports free (UDP 162, 514, 9995)', passDetail: 'All three are free' },
-    { id: 'resources', label: 'Enough CPU and memory', passDetail: '4 vCPU / 8 GB' },
+    { id: 'resources', label: 'Enough CPU and memory', passDetail: '1 vCPU / 1 GB' },
     { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
   ])
   // Every check the state tracks has a row, so no check can be skipped by the tick or the done test.

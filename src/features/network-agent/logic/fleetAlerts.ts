@@ -97,8 +97,8 @@ export interface CapacityAlert {
 // as many collectors (`saves` is false): the sentence says the devices would still need them, as
 // the notes under the plan do (planText.ts), and that the machine stays about as full. It can save
 // collectors and still not relieve this machine, when `after` is still at or above
-// CAPACITY_ALERT_AT (the machine holds as many as before, say because the extra flow listener takes
-// its room): the sentence says it would need fewer but leave the machine that full, and does not
+// CAPACITY_ALERT_AT (the machine holds as many as before, say because the listeners take its room):
+// the sentence says it would need fewer but leave the machine that full, and does not
 // say it is brought down. Or it relieves it, and the sentence says how far.
 function halvingEffect(name: string, needs: string, saves: boolean, after: number): string {
   const poll = 'Polling half as often would'

@@ -49,14 +49,6 @@ test('with both off, says that no listener is on', () => {
   expect(screen.queryByRole('list')).not.toBeInTheDocument()
 })
 
-// The flow the extra listener hears is counted in the flow figure, so it has no figure of its own.
-test('the extra flow listener adds no figure', () => {
-  updateState(() => running(3, { extraFlowListener: true }))
-  render(<Listeners />)
-
-  expect(figures()).toEqual([FLOW, SYSLOG])
-})
-
 // The listeners run as step 2 was last saved. Flow turned off in step 2 is still running, and is on the
 // page, until the change is saved.
 test('follows what is saved: a listener that is turned off goes from the page with the save', () => {

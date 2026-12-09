@@ -37,8 +37,8 @@ export interface SummarySection {
 // A line of the summary's lists, a range or an address, as step 2 holds it.
 const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text }) => text).join(', ')
 
-// The machines that have joined, in the order they joined, a line to each: "nyc-netagent-01 · 4 vCPU /
-// 8 GB · Online". The size is the machine's own, worded as its card on the plan words it. The status is
+// The machines that have joined, in the order they joined, a line to each: "nyc-netagent-01 · 1 vCPU /
+// 1 GB · Online". The size is the machine's own, worded as its card on the plan words it. The status is
 // that of its row in the fleet, so a machine that is being upgraded reads as the Overview says it. Until
 // monitoring has started there is no fleet, and so no line.
 function machineLines(s: NetworkAgentState): string[] {

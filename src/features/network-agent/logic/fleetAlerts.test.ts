@@ -343,21 +343,6 @@ const butAlertOf = (machine: string, load: number, needs: string, after: number)
   effect: `Polling half as often would need ${needs} but leave ${machine} at about ${after}%.`,
 })
 
-// The extra flow listener takes the first machine's last room: it holds 3 collectors beside the
-// listeners, and with 3 is full at 100%. Polling half as often needs 6 collectors of the 12, but
-// the first machine still holds 3, so it stays at 100%, and the effect does not say it is brought
-// down. With a second machine, 5 of the 12 are on it (94%), and the 6 are shared 3 / 3: it would be
-// at 56%, which the effect does say.
-test('capacity: when half the polling needs fewer collectors but leaves the machine full', () => {
-  expect(capacityAlerts(running(1, { extraFlowListener: true }))).toEqual([
-    butAlertOf(ONE, 100, '6 collectors', 100),
-  ])
-  expect(capacityAlerts(running(2, { extraFlowListener: true }))).toEqual([
-    butAlertOf(ONE, 100, '6 collectors', 100),
-    alertOf(TWO, 94, '6 collectors', 56),
-  ])
-})
-
 // A machine of 5 vCPU and 10 GB holds 6 collectors, which is exactly 90%: an alert, and the same 6
 // collectors are what half the polling needs, so it stays at exactly the alert's 90%, which is not
 // relieved. With a little more room the 6 are at 89%, and there is no alert at all.

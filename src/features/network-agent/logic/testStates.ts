@@ -13,7 +13,7 @@ import { recordVersions } from './history'
 import { connectAgentNow } from './install'
 import { addEveryMachine, joinMachine } from './joining'
 import { addMachine } from './machines'
-import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
@@ -133,9 +133,7 @@ export function savedAs(
   const { snapshot } = demo.discovery
   if (snapshot === null) throw new Error('a demo with a discovery done has a snapshot')
   const { flow, syslog, flowRate, syslogRate } = step2
-  const kept = {
-    ...snapshot, flow, syslog, flowRate, syslogRate, extraFlowListener: extraFlowListenerOn(step2),
-  }
+  const kept = { ...snapshot, flow, syslog, flowRate, syslogRate }
   return {
     ...demo,
     monitor: step2,

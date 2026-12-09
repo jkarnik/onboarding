@@ -3,7 +3,6 @@ import type { Machine, MonitorState, NetworkAgentState, UpgradeState } from '../
 import { collectorKey } from './collectorKeys'
 import { listenersInForce } from './discovery'
 import { oncePerState } from './memo'
-import { extraFlowListenerOn } from './monitor'
 import { collectorPlan } from './plan'
 import type { PlannedCollector } from './plan'
 
@@ -39,11 +38,9 @@ export const MAX_MACHINES = 9
 // Nothing taken: the size of the listeners on a machine that runs none.
 const NOTHING: Size = { vcpu: 0, memoryGb: 0 }
 
-// What each listener takes of the first machine while step 2 has it on. The extra flow listener is
-// for Cisco ASA, NBAR and Palo Alto flow, and runs beside the flow one.
+// What each listener takes of the first machine while step 2 has it on.
 const FLOW_LISTENER: Size = { vcpu: 0.75, memoryGb: 1 }
 const SYSLOG_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
-const EXTRA_FLOW_LISTENER: Size = { vcpu: 0.5, memoryGb: 1 }
 
 // The sum of the numbers. The fleet view (fleet.ts) adds up with this too.
 export const sumOf = (numbers: ReadonlyArray<number>): number =>
@@ -58,14 +55,10 @@ function together(sizes: ReadonlyArray<Size>): Size {
 }
 
 // What the listeners in force take together (listenersInForce), all of them on the first machine.
-// Nothing is taken while flow and syslog are both off. The extra flow listener counts only when it
-// runs (extraFlowListenerOn), which is never without flow.
-export function listenerSize(
-  monitor: Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>,
-): Size {
+// Nothing is taken while flow and syslog are both off.
+export function listenerSize(monitor: Pick<MonitorState, 'flow' | 'syslog'>): Size {
   const running: Size[] = []
   if (monitor.flow) running.push(FLOW_LISTENER)
-  if (extraFlowListenerOn(monitor)) running.push(EXTRA_FLOW_LISTENER)
   if (monitor.syslog) running.push(SYSLOG_LISTENER)
   return together(running)
 }
@@ -305,9 +298,18 @@ function evenSharing(
 }
 
 // The size of the machine in place `i`, counting from 0: one that has joined, else a new one that
-// the plan still needs.
-function sizeAt(s: NetworkAgentState, i: number): Size {
-  return i < s.machines.length ? s.machines[i] : NEW_MACHINE_SIZE
+// the plan still needs. Round 1's plan was made for a first machine of NEW_MACHINE_SIZE, which holds
+// the listeners and 3 collectors, and the first machine is 1 vCPU / 1 GB now like every other
+// (FIRST_MACHINE). Until round 1's collector plan is removed, the plan sizes a first machine of that
+// default as it was made to, so the collectors and listeners it places do not move; the machine's own
+// card and the preflight say 1 vCPU / 1 GB. A first machine of any other size is sized as it is. This
+// goes with the plan.
+export function sizeAt(s: NetworkAgentState, i: number): Size {
+  if (i >= s.machines.length) return NEW_MACHINE_SIZE
+  const machine = s.machines[i]
+  const isDefaultFirst =
+    i === 0 && machine.vcpu === FIRST_MACHINE.vcpu && machine.memoryGb === FIRST_MACHINE.memoryGb
+  return isDefaultFirst ? NEW_MACHINE_SIZE : machine
 }
 
 // How many collectors the machine in place `i` holds beside the listeners that run on it.
@@ -377,8 +379,8 @@ function shareCounts(
 export function plannedLoadsWith(s: NetworkAgentState, collectorCount: number): number[] {
   const listeners = listenerSize(listenersInForce(s))
   const { counts } = shareCounts(s, collectorCount)
-  return s.machines.map((machine, i) =>
-    loadPercentOf(machine, counts[i], listenersAt(i, listeners)),
+  return s.machines.map((_machine, i) =>
+    loadPercentOf(sizeAt(s, i), counts[i], listenersAt(i, listeners)),
   )
 }
 

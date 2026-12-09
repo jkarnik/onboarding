@@ -1,5 +1,5 @@
 import {
-  EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES,
+  FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES,
   SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
 } from '../data/sampleData'
 import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
@@ -91,24 +91,14 @@ export function removeCredential(s: NetworkAgentState, id: string): NetworkAgent
   return patchMonitor(s, { credentials: credentials.filter((c) => c.id !== id) })
 }
 
-// "Collect flow from your devices?" Yes starts the flow listener. No stops it, and the extra listener
-// beside it.
+// "Collect flow from your devices?" Yes starts the flow listener. No stops it.
 export function setFlow(s: NetworkAgentState, on: boolean): NetworkAgentState {
-  return patchMonitor(s, on ? { flow: true } : { flow: false, extraFlowListener: false })
+  return patchMonitor(s, { flow: on })
 }
 
 // "Collect syslog from your devices?"
 export function setSyslog(s: NetworkAgentState, on: boolean): NetworkAgentState {
   return patchMonitor(s, { syslog: on })
-}
-
-// The extra flow listener, for Cisco ASA, NBAR and Palo Alto flow. Step 2 no longer asks about it, so
-// nothing in the app calls this: the load and the sample fill keep it off. It stays for the listener
-// code of the first round, whose tests build their states with it. Its listener runs beside the flow
-// one, so it can only be turned on while flow is on. Turning it off is always allowed.
-export function setExtraFlowListener(s: NetworkAgentState, on: boolean): NetworkAgentState {
-  if (on && !s.monitor.flow) return s
-  return patchMonitor(s, { extraFlowListener: on })
 }
 
 // "Expected flow records per second" and "Expected syslog messages per second": the text as typed,
@@ -124,11 +114,11 @@ export function setSyslogRate(s: NetworkAgentState, text: string): NetworkAgentS
 }
 
 // The presenter's shortcut: fills step 2 with the sample ranges and credentials, flow and syslog
-// on with 12,000 flow records and 3,000 syslog messages a second expected, and the extra flow
-// listener off, in place of whatever was there. The three exclusion rules of the sample are set
-// along with them, in place of the rules there were: they live in the review slice, where step 4
-// has them too, and take 344 of the devices discovery finds out of monitoring. It only works during
-// setup, and on a step 2 that is already filled in, rules included, it changes nothing.
+// on with 12,000 flow records and 3,000 syslog messages a second expected, in place of whatever
+// was there. The three exclusion rules of the sample are set along with them, in place of the rules
+// there were: they live in the review slice, where step 4 has them too, and take 344 of the devices
+// discovery finds out of monitoring. It only works during setup, and on a step 2 that is already
+// filled in, rules included, it changes nothing.
 export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
   // Copies, so the saved state never shares an object with the sample data.
@@ -142,7 +132,6 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     nextCredentialSeq: Math.max(s.monitor.nextCredentialSeq, seqPast(credentials)),
     flow: true,
     syslog: true,
-    extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
   }
@@ -225,7 +214,7 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   return null
 }
 
-export type ListenerId = 'flow' | 'flow-extra' | 'syslog'
+export type ListenerId = 'flow' | 'syslog'
 
 // A listener running on the first machine, and the address devices send their data to.
 export interface Listener {
@@ -238,26 +227,14 @@ function listener(id: ListenerId, label: string, port: number): Listener {
   return { id, label, address: `${LISTENER_IP} UDP ${port}` }
 }
 
-// Whether the extra flow listener runs. It runs beside the flow one, so it is never on without
-// flow, whatever the extra flow answer says. The listeners listed below and the room they take on
-// the first machine (listenerSize in machines.ts) both go by this.
-export function extraFlowListenerOn(
-  monitor: Pick<MonitorState, 'flow' | 'extraFlowListener'>,
-): boolean {
-  return monitor.flow && monitor.extraFlowListener
-}
-
 // The listeners the customer's yes answers have started, in the order they are shown: flow, then
-// the extra flow listener, then syslog. Each one starts at once, before discovery finishes. It is
-// given the answers, step 2's own (`s.monitor`) for step 2's screens and the answers in force
-// (listenersInForce, discovery.ts) for anything else, so which is meant is said where it is called.
+// syslog. Each one starts at once, before discovery finishes. It is given the answers, step 2's own
+// (`s.monitor`) for step 2's screens and the answers in force (listenersInForce, discovery.ts) for
+// anything else, so which is meant is said where it is called.
 export function listeners(answers: ListenerAnswers): Listener[] {
   const { flow, syslog } = answers
   const list: Listener[] = []
   if (flow) list.push(listener('flow', 'Flow', FLOW_PORT))
-  if (extraFlowListenerOn(answers)) {
-    list.push(listener('flow-extra', 'Cisco ASA, NBAR and Palo Alto flow', EXTRA_FLOW_PORT))
-  }
   if (syslog) list.push(listener('syslog', 'Syslog', SYSLOG_PORT))
   return list
 }

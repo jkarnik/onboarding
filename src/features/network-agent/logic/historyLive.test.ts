@@ -4,7 +4,7 @@ import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { startMonitoring } from './golive'
 import { setupHistory } from './history'
 import {
-  addCredential, moveCredential, removeCredential, replaceCredential, setExtraFlowListener, setFlow,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow,
   setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
@@ -42,7 +42,6 @@ const dropRange = (line: string): Change => (s) =>
 const neverScan = (text: string): Change => (s) => setNeverScanText(s, text)
 const syslog = (on: boolean): Change => (s) => setSyslog(s, on)
 const flow = (on: boolean): Change => (s) => setFlow(s, on)
-const extraFlow = (on: boolean): Change => (s) => setExtraFlowListener(s, on)
 const addCommunity = (community: string): Change => (s) =>
   replaceCredential(addCredential(s, 'v2c'), {
     id: `cred-${s.monitor.nextCredentialSeq}`, version: 'v2c', community,
@@ -51,7 +50,7 @@ const rotateCommunity = (community: string): Change => (s) =>
   replaceCredential(s, { id: 'cred-1', version: 'v2c', community })
 
 // The state with some of the baseline's answers changed. A baseline from an older save does not have
-// the credentials fingerprint or the answer about the extra flow listener, which this leaves out.
+// the credentials fingerprint, which this leaves out.
 function withBaseline(s: NetworkAgentState, change: Partial<DiscoverySnapshot>): NetworkAgentState {
   if (s.golive.baseline === null) throw new Error('monitoring has not started')
   return { ...s, golive: { ...s.golive, baseline: { ...s.golive.baseline, ...change } } }
@@ -192,29 +191,6 @@ test('a listener the baseline had off is started, and stopped, the other way rou
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
     'Started the flow listener', 'Started the syslog listener', 'Stopped the syslog listener',
   ])
-})
-
-test('the extra flow listener is a version of its own, and goes with flow when flow is turned off', () => {
-  const extra = recorded(started(), save(extraFlow(true)))
-  const without = recorded(extra, save(extraFlow(false)))
-  const label = 'Cisco ASA, NBAR and Palo Alto flow'
-
-  expect(afterStart(extra)).toEqual([`Started the ${label} listener`])
-  expect(afterStart(without)).toEqual([`Started the ${label} listener`, `Stopped the ${label} listener`])
-  // Flow off stops the extra listener beside it, which the baseline had on: two listeners, two versions.
-  const both = startedWith(extraFlow(true))
-  expect(afterStart(recorded(both, save(flow(false))))).toEqual([
-    'Stopped the flow listener', `Stopped the ${label} listener`,
-  ])
-})
-
-test('a baseline from before the extra flow listener was kept cannot tell a change to it', () => {
-  const unknown = withBaseline(started(), { extraFlowListener: undefined })
-
-  expect(afterStart(recorded(unknown, save(extraFlow(true))))).toEqual([])
-  expect(afterStart(recorded(unknown, save(flow(false))))).toEqual(['Stopped the flow listener'])
-  // Nor does the history worked out from the state show a difference that it can't tell.
-  expect(afterStart({ ...unknown, history: { versions: [] } })).toEqual([])
 })
 
 test.each<[string, Change]>([

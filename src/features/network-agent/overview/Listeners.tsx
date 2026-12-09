@@ -4,9 +4,8 @@ import { listenerRows } from '../logic/fleet'
 
 // The Overview's listeners (step 7): a figure for each listener that step 2 turned on, saying what
 // arrives at it every second, such as "Flow · 4,440 flows/s" and "Syslog · 240 messages/s", flow
-// first. A listener that is off has no figure, and with both off a line says that none is on. The
-// extra flow listener has no figure of its own: the flow it hears is counted in the flow figure.
-// The page keeps nothing of its own and works nothing out. Every label and number comes from the
+// first. A listener that is off has no figure, and with both off a line says that none is on. The page
+// keeps nothing of its own and works nothing out. Every label and number comes from the
 // saved demo through the logic, so the figures follow step 2.
 
 // What stands in place of the figures while no listener is on.

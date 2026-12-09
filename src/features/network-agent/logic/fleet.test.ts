@@ -160,8 +160,6 @@ test('listener rows: flow and syslog, each one only if step 2 has it on', () => 
   expect(listenerRows(running(3, { flow: false }))).toEqual([syslog])
   expect(listenerRows(running(3, { syslog: false }))).toEqual([flow])
   expect(listenerRows(running(3, { flow: false, syslog: false }))).toEqual([])
-  // The extra flow listener runs beside the flow one, and does not get a row of its own.
-  expect(listenerRows(running(3, { extraFlowListener: true }))).toEqual([flow, syslog])
 })
 
 // Three machines hold 3 / 5 / 4. While the second upgrades, the third has room for one more, so

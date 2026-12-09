@@ -6,7 +6,7 @@ import { failMachine } from './failover'
 import { listenerRows, machineRows } from './fleet'
 import { capacityAlerts } from './fleetAlerts'
 import { placement } from './machines'
-import { fillSampleMonitor, setExtraFlowListener, setFlow, setSyslog } from './monitor'
+import { fillSampleMonitor, setFlow, setSyslog } from './monitor'
 import { planHeader } from './planText'
 import { listenerNote } from './recovery'
 import { startSetup } from './setup'
@@ -24,7 +24,6 @@ const EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]> = [
   ['flow off', (s) => setFlow(s, false)],
   ['syslog off', (s) => setSyslog(s, false)],
   ['flow and syslog off', (s) => setSyslog(setFlow(s, false), false)],
-  ['the extra flow listener on', (s) => setExtraFlowListener(s, true)],
 ]
 
 // The sample before go live, with discovery done: it has a snapshot, and step 2's button applies an edit.
@@ -33,52 +32,33 @@ const discovered = (): NetworkAgentState =>
 
 test('while the first discovery runs the answers in force are step 2\'s, even when a snapshot says otherwise', () => {
   const running = startDiscovery(fillSampleMonitor(startSetup(initialState())))
-  const draft = setExtraFlowListener(setSyslog(running, false), true)
+  const draft = setSyslog(running, false)
   expect(draft.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
-  expect(listenersInForce(draft)).toEqual({ flow: true, syslog: false, extraFlowListener: true })
-  expect(listenersInForce(setFlow(draft, false))).toEqual({
-    flow: false, syslog: false, extraFlowListener: false,
-  })
+  expect(listenersInForce(draft)).toEqual({ flow: true, syslog: false })
+  expect(listenersInForce(setFlow(draft, false))).toEqual({ flow: false, syslog: false })
 })
 
 test('once it is done they are the snapshot\'s before go live too, until an edit is applied', () => {
-  const edited = setExtraFlowListener(setSyslog(discovered(), false), true)
+  const edited = setSyslog(discovered(), false)
   expect(edited.status).toBe('setup')
-  expect(listenersInForce(edited)).toEqual({ flow: true, syslog: true, extraFlowListener: false })
-  expect(listenersInForce(applyLiveMonitor(edited))).toEqual({
-    flow: true, syslog: false, extraFlowListener: true,
-  })
+  expect(listenersInForce(edited)).toEqual({ flow: true, syslog: true })
+  expect(listenersInForce(applyLiveMonitor(edited))).toEqual({ flow: true, syslog: false })
 })
 
 test('once live they are the snapshot\'s, whatever step 2 holds', () => {
   const live = running()
-  expect(listenersInForce(live)).toEqual({ flow: true, syslog: true, extraFlowListener: false })
-  const edited = setExtraFlowListener(setSyslog(live, false), true)
-  expect(listenersInForce(edited)).toEqual({ flow: true, syslog: true, extraFlowListener: false })
+  expect(listenersInForce(live)).toEqual({ flow: true, syslog: true })
+  const edited = setSyslog(live, false)
+  expect(listenersInForce(edited)).toEqual({ flow: true, syslog: true })
   expect(listenersInForce(setFlow(edited, false))).toEqual(listenersInForce(live))
   // Saving takes the new answers.
-  expect(listenersInForce(applyLiveMonitor(edited))).toEqual({
-    flow: true, syslog: false, extraFlowListener: true,
-  })
+  expect(listenersInForce(applyLiveMonitor(edited))).toEqual({ flow: true, syslog: false })
 })
 
-test('a live demo with no snapshot, and a snapshot with no extra answer, fall back to step 2', () => {
+test('a live demo with no snapshot falls back to step 2', () => {
   const live = running()
   const noSnapshot = { ...live, discovery: { ...live.discovery, snapshot: null } }
   expect(listenersInForce(setSyslog(noSnapshot, false))).toMatchObject({ flow: true, syslog: false })
-  // A snapshot made before the extra flow listener was kept has no answer for it: step 2's counts.
-  const { snapshot } = live.discovery
-  if (snapshot === null) throw new Error('a live demo has a snapshot')
-  const { extraFlowListener: _kept, ...older } = snapshot
-  const oldSave = { ...live, discovery: { ...live.discovery, snapshot: older } }
-  expect(listenersInForce(setExtraFlowListener(oldSave, true))).toEqual({
-    flow: true, syslog: true, extraFlowListener: true,
-  })
-  // With flow saved off there is no extra flow listener, whatever step 2 holds.
-  const flowOff = { ...oldSave, discovery: { ...oldSave.discovery, snapshot: { ...older, flow: false } } }
-  expect(listenersInForce(setExtraFlowListener(flowOff, true))).toMatchObject({
-    flow: false, extraFlowListener: false,
-  })
 })
 
 // The load the plan gives the first machine, which runs the listeners.
@@ -137,16 +117,6 @@ test('once saved, the row, the listener rows, the machine rows and the plan foll
   expect(now[0]).toMatchObject({ cpu: 55, memory: 62, networkIn: '1.9 MB/s', collectors: 3 })
   expect(was[0]).toMatchObject({ cpu: 70, memory: 73, networkIn: '2.3 MB/s', collectors: 3 })
   expect(now.slice(1)).toEqual(was.slice(1))
-})
-
-// The extra flow listener has no row of its own, but it takes room on the first machine.
-test('once saved, the extra flow listener fills the first machine more, and has no row', () => {
-  const before = running()
-  const saved = applyLiveMonitor(setExtraFlowListener(before, true))
-  expect([firstLoad(before), firstLoad(saved)]).toEqual([88, 100])
-  expect(machineRows(before)[0]).toMatchObject({ cpu: 70, memory: 73 })
-  expect(machineRows(saved)[0]).toMatchObject({ cpu: 80, memory: 84 })
-  expect(listenerRows(saved)).toEqual(listenerRows(before))
 })
 
 // The first machine runs the listeners. With it down and its collectors covered by the others, the

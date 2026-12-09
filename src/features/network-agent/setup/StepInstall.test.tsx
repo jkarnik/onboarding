@@ -40,7 +40,7 @@ const WAITING = 'Waiting for the agent to connect…'
 const NOT_CONNECTED = "The agent hasn't connected yet."
 const CHECKS_RUNNING = 'The checks are still running.'
 const NAME_MISSING = 'Give the setup a name.'
-const SUMMARY = 'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected'
+const SUMMARY = 'nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected'
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 

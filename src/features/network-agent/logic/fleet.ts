@@ -64,8 +64,7 @@ export interface CollectorRow {
 
 // One listener that is on, and how much arrives at it: "4,440 flows/s" for flow and
 // "240 messages/s" for syslog, or "paused" while the machine that runs the listeners is being
-// upgraded or has stopped responding, when nothing arrives. The extra flow listener has no row of
-// its own: the flow it hears is counted in the flow row.
+// upgraded or has stopped responding, when nothing arrives.
 export interface ListenerRow {
   readonly kind: 'flow' | 'syslog'
   readonly label: string

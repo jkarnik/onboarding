@@ -18,8 +18,8 @@ import { setupHistory } from './history'
 import { connectAgentNow } from './install'
 import { addMachine, placement } from './machines'
 import {
-  addCredential, fillSampleMonitor, replaceCredential, setExtraFlowListener, setNeverScanText,
-  setSyslog, setTargetsText,
+  addCredential, fillSampleMonitor, replaceCredential, setFlowRate, setNeverScanText, setSyslog,
+  setTargetsText,
 } from './monitor'
 import { collectorPlan } from './plan'
 import { planHeader } from './planText'
@@ -204,7 +204,6 @@ test('starting monitoring saves the snapshot it started with as the baseline', (
     flow: true,
     syslog: true,
     credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
-    extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
   })
@@ -532,10 +531,10 @@ test('a narrower scan has one collector to start, and it needs no more machines'
 })
 
 // Step 2 can change after Start discovery without pressing it again: the stepper reaches step 6 from a
-// step 2 that was edited, and an answer that scans nothing (flow, syslog, the extra flow listener, a
-// credential edited in place) needs no new discovery. So Start monitoring takes those answers into the
-// snapshot first, as Start discovery would have, and keeps that as the baseline. Otherwise it would go
-// live with the answers the customer had taken back, and step 2 would offer to save at once.
+// step 2 that was edited, and an answer that scans nothing (flow, syslog, a volume, a credential
+// edited in place) needs no new discovery. So Start monitoring takes those answers into the snapshot
+// first, as Start discovery would have, and keeps that as the baseline. Otherwise it would go live
+// with the answers the customer had taken back, and step 2 would offer to save at once.
 
 // The sample journey with two more machines, ready to start, and step 6 the step it has reached.
 const atStepSix = (): NetworkAgentState => ({ ...withMachines(readyToStart(), 2), currentStep: 'go-live' })
@@ -567,7 +566,7 @@ test('starting monitoring takes a listener answer changed in setup, so nothing i
 })
 
 test('starting monitoring takes every answer that scans nothing: the listeners and the credentials', () => {
-  const edited = replaceCredential(setExtraFlowListener(atStepSix(), true), {
+  const edited = replaceCredential(setFlowRate(atStepSix(), '20,000'), {
     id: 'cred-1', version: 'v2c', community: 'a-new-community',
   })
   const before = edited.discovery.snapshot
@@ -576,7 +575,7 @@ test('starting monitoring takes every answer that scans nothing: the listeners a
   const expected = snapshotOfStep2(edited)
   expect(expected.credentialsFingerprint).not.toBe(before?.credentialsFingerprint)
   expect(live.golive.baseline).toEqual(expected)
-  expect(live.golive.baseline).toMatchObject({ flow: true, syslog: true, extraFlowListener: true })
+  expect(live.golive.baseline).toMatchObject({ flow: true, syslog: true, flowRate: '20,000' })
   expect(live.discovery.snapshot).toEqual(expected)
   expect(liveMonitorAction(live)).toBe('none')
   // The discovery that ran is as it was.

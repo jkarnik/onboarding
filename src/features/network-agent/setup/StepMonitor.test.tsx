@@ -333,7 +333,6 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       flow: true,
       syslog: true,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
-      extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
     },

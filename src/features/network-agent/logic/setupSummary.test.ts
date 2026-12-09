@@ -50,7 +50,7 @@ test('the sample, live on three machines: the four sections, their lines and the
       id: 'machines',
       title: 'Machines',
       lines: [
-        'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
+        'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
         'nyc-netagent-02 · 4 vCPU / 8 GB · Online',
         'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
       ],
@@ -145,7 +145,7 @@ test('before monitoring has started, the links open the tabs of Review and custo
 
 test('a machine that is being upgraded says so, in the words the fleet rows use', () => {
   expect(section(upgrading(running(), 'nyc-netagent-02'), 'machines').lines).toEqual([
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
     'nyc-netagent-02 · 4 vCPU / 8 GB · Upgrading to 2.4.1',
     'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
   ])
@@ -155,14 +155,14 @@ test('a machine is listed with its own size', () => {
   const s = running()
   const machines = s.machines.map((m, i) => (i === 1 ? { ...m, vcpu: 8, memoryGb: 16 } : m))
   expect(section({ ...s, machines }, 'machines').lines).toEqual([
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
     'nyc-netagent-02 · 8 vCPU / 16 GB · Online',
     'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
   ])
 })
 
 test('one machine is one line', () => {
-  expect(section(running(1), 'machines').lines).toEqual(['nyc-netagent-01 · 4 vCPU / 8 GB · Online'])
+  expect(section(running(1), 'machines').lines).toEqual(['nyc-netagent-01 · 1 vCPU / 1 GB · Online'])
 })
 
 // A machine that stopped responding (step 8) says Offline in the words of its row in the Machines table,
@@ -172,7 +172,7 @@ test('one machine is one line', () => {
 test('a machine that has stopped responding says Offline, and Online again once it is replaced', () => {
   const failed = advance(failMachine(running(), 'nyc-netagent-02'))
   expect(section(failed, 'machines').lines).toEqual([
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
     'nyc-netagent-02 · 4 vCPU / 8 GB · Offline',
     'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
   ])

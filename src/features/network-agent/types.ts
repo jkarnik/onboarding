@@ -33,8 +33,7 @@ export interface InstallState {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. The extra flow listener was for Cisco ASA, NBAR and Palo Alto flow. Step 2
-// no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
+// "yes" starts a listener. A "yes" also asks how much to expect: `flowRate` is
 // the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
 // whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
 // kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
@@ -45,15 +44,14 @@ export interface MonitorState {
   nextCredentialSeq: number
   flow: boolean
   syslog: boolean
-  extraFlowListener: boolean
   flowRate: string
   syslogRate: string
 }
 
-// The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the
+// The answers of step 2 about the listeners. Once the first discovery is done, live or not, the
 // rest of the app reads the ones in force (listenersInForce, logic/discovery.ts) and not step 2's own,
 // which may hold an edit that is not saved yet.
-export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
+export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog'>
 
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
@@ -61,11 +59,10 @@ export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowL
 // yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
 // logic/discovery.ts).
 //
-// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited once
+// The last three tell apart what the ids and answers above cannot, for the step 2 that is edited once
 // the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
 // is a short text that changes when any complete credential is edited in place (its community string,
-// say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
-// extra flow listener was on, which it can only be with flow. `flowRate` and `syslogRate` are the
+// say) or the list is reordered, so the secrets are not kept twice. `flowRate` and `syslogRate` are the
 // expected volumes as typed, which the plan is sized by once the first discovery is done
 // (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
 // snapshot without one compares as unchanged in that respect.
@@ -76,7 +73,6 @@ export interface DiscoverySnapshot {
   flow: boolean
   syslog: boolean
   credentialsFingerprint?: string
-  extraFlowListener?: boolean
   flowRate?: string
   syslogRate?: string
 }

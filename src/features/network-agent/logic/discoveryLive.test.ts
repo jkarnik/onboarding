@@ -15,7 +15,7 @@ import { connectAgentNow } from './install'
 import { placement } from './machines'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setExtraFlowListener, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
+  setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
   setTargetsText,
 } from './monitor'
 import { collectorPlan } from './plan'
@@ -501,8 +501,7 @@ function reloaded(s: NetworkAgentState): NetworkAgentState {
 }
 
 // A saved live edit leaves the discovery done with every tick its new snapshot needs, which is what
-// loading a done discovery makes of it, so a reload gives the same state back. The extra flow listener
-// turned on is not among the edits: a load keeps it off, so it could not come back as it was.
+// loading a done discovery makes of it, so a reload gives the same state back.
 test.each<[string, (s: NetworkAgentState) => NetworkAgentState]>([
   ['a range added', (s) => withRange(s, '10.20.0.0/16')],
   ['a range taken out', (s) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16')],
@@ -572,20 +571,7 @@ test('a credential built again with the same contents is not a change', () => {
   expect(liveMonitorAction(rebuilt)).toBe('none')
 })
 
-test('the extra flow listener is a change to save, and turning flow off turns it off too', () => {
-  const before = live()
-  const on = setExtraFlowListener(before, true)
-  expect(liveMonitorAction(on)).toBe('save')
-
-  const after = applyLiveMonitor(on)
-  expect(after.discovery.snapshot).toMatchObject({ flow: true, extraFlowListener: true })
-  expect(after.discovery.extraScan).toBeNull()
-  expect(liveMonitorAction(setExtraFlowListener(after, false))).toBe('save')
-  const flowOff = applyLiveMonitor(setFlow(after, false))
-  expect(flowOff.discovery.snapshot).toMatchObject({ flow: false, extraFlowListener: false })
-})
-
-test('a snapshot made before these were kept compares as unchanged in credentials and the listener', () => {
+test('a snapshot made before the credentials fingerprint was kept compares as unchanged in credentials', () => {
   const before = live()
   const kept = before.discovery.snapshot
   if (kept === null) throw new Error('a live demo has a snapshot')
@@ -601,7 +587,7 @@ test('a snapshot made before these were kept compares as unchanged in credential
 
   // Whatever the old snapshot cannot tell apart is not offered as a change, and what it can still is.
   const edited = replaceCredential(oldSave, { id: 'cred-1', version: 'v2c', community: 'changed' })
-  expect(liveMonitorAction(setExtraFlowListener(edited, true))).toBe('none')
+  expect(liveMonitorAction(edited)).toBe('none')
   expect(liveMonitorAction(setFlow(edited, false))).toBe('save')
   // The save that follows another change writes the whole of step 2, so later edits count.
   const saved = applyLiveMonitor(setFlow(edited, false))
@@ -612,15 +598,15 @@ test('a snapshot made before these were kept compares as unchanged in credential
 test('in setup, pressing Start discovery again takes in a credential or listener edit', () => {
   const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
-  const edited = setExtraFlowListener(
+  const edited = setSyslog(
     replaceCredential(discovered, { id: 'cred-1', version: 'v2c', community: 'fixed-a-typo' }),
-    true,
+    false,
   )
   const again = startDiscovery(edited)
 
   expect(again.discovery.status).toBe('done') // the discovery is not started again
   expect(again.discovery.ticks).toBe(discovered.discovery.ticks)
-  expect(again.discovery.snapshot).toMatchObject({ extraFlowListener: true })
+  expect(again.discovery.snapshot).toMatchObject({ syslog: false })
   expect(again.discovery.snapshot?.credentialsFingerprint).not.toBe(
     discovered.discovery.snapshot?.credentialsFingerprint,
   )
@@ -1021,7 +1007,6 @@ test('after a live edit is applied, the next tick shares the collectors the same
       for (const edit of [
         (s: NetworkAgentState) => setFlow(s, false),
         (s: NetworkAgentState) => setSyslog(s, false),
-        (s: NetworkAgentState) => setExtraFlowListener(s, true),
         (s: NetworkAgentState) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16'),
       ]) {
         const edited = applyLiveMonitor(edit(base))

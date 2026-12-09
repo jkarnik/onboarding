@@ -6,7 +6,7 @@ import {
   useNetworkAgent,
 } from './networkAgentStore'
 import {
-  ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
+  ACCOUNTS, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
   REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
 import { CONTAINER_START_TICKS } from '../logic/containers'
@@ -74,7 +74,6 @@ test('initialState is empty, on the install step, with every check pending, the 
       nextCredentialSeq: 1,
       flow: false,
       syslog: false,
-      extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
     },
@@ -356,8 +355,7 @@ test('accepts the preflight statuses pending, running, pass and warn', () => {
   expect(PREFLIGHT_STATUSES).toEqual(['pending', 'running', 'pass', 'warn'])
 })
 
-// Step 2 filled in: two credentials, flow and syslog on with their expected volumes. The extra flow
-// listener is off, which is the only way a load leaves it.
+// Step 2 filled in: two credentials, flow and syslog on with their expected volumes.
 const FILLED_MONITOR: MonitorState = {
   targetsText: SAMPLE_TARGETS_TEXT,
   neverScanText: '10.10.250.0/24',
@@ -365,7 +363,6 @@ const FILLED_MONITOR: MonitorState = {
   nextCredentialSeq: 3,
   flow: true,
   syslog: true,
-  extraFlowListener: false,
   flowRate: '12,000',
   syslogRate: '3,000',
 }
@@ -579,7 +576,6 @@ test('repairs a bad monitor field without touching the good ones around it', () 
       nextCredentialSeq: 0,
       flow: 'yes',
       syslog: true,
-      extraFlowListener: 1,
     },
   }))
 
@@ -596,11 +592,11 @@ test.each<[string, string]>([['a number', '7'], ['null', 'null'], ['a list', '[]
 )
 
 test.each(['"yes"', '1', 'null', '[]'])(
-  'loads flow, syslog and the extra flow listener saved as %s as off',
+  'loads flow and syslog saved as %s as off',
   (value) => {
-    const state = loadSaved(`{"monitor":{"flow":${value},"syslog":${value},"extraFlowListener":${value}}}`)
+    const state = loadSaved(`{"monitor":{"flow":${value},"syslog":${value}}}`)
 
-    expect(state.monitor).toMatchObject({ flow: false, syslog: false, extraFlowListener: false })
+    expect(state.monitor).toMatchObject({ flow: false, syslog: false })
   },
 )
 
@@ -727,19 +723,17 @@ test('keeps the credential counter past every saved cred-N id', () => {
   expect(loadSaved(saved(40)).monitor.nextCredentialSeq).toBe(40) // far past them, as after removals
 })
 
-// Step 2 no longer asks about the extra flow listener, so a save from before that, which may have it on,
-// loads with it off, with flow on or off.
-test('turns the extra flow listener off in every save', () => {
-  const extraOf = (json: string) => loadSaved(json).monitor.extraFlowListener
+// There is no extra flow listener any more, so a save from before that, which may have it on, loads
+// without it, with flow on or off.
+test('a save with the extra listener on loads without it', () => {
+  const monitorOf = (json: string) => loadSaved(json).monitor
 
-  expect(extraOf('{"monitor":{"flow":false,"extraFlowListener":true}}')).toBe(false)
-  expect(extraOf('{"monitor":{"extraFlowListener":true}}')).toBe(false)
-  expect(loadSaved('{"monitor":{"flow":"yes","extraFlowListener":true}}').monitor).toMatchObject({
-    flow: false, extraFlowListener: false,
+  expect(monitorOf('{"monitor":{"flow":true,"extraFlowListener":true}}')).toStrictEqual({
+    ...initialState().monitor, flow: true,
   })
-  expect(loadSaved('{"monitor":{"flow":true,"extraFlowListener":true}}').monitor).toMatchObject({
-    flow: true, extraFlowListener: false,
-  })
+  expect(monitorOf('{"monitor":{"flow":false,"extraFlowListener":true}}')).toStrictEqual(initialState().monitor)
+  expect(monitorOf('{"monitor":{"extraFlowListener":true}}')).not.toHaveProperty('extraFlowListener')
+  expect(monitorOf('{"monitor":{"flow":"yes","extraFlowListener":true}}')).toStrictEqual(initialState().monitor)
 })
 
 // The expected volumes are text the customer typed, so a save keeps them as they are, even half typed
@@ -840,22 +834,19 @@ test('keeps only the known fields of a saved snapshot', () => {
   expect(discoveryOf(saved).snapshot).toStrictEqual(SNAPSHOT)
 })
 
-// A snapshot also keeps what tells apart a credential edited in place (a fingerprint of the complete
-// credentials) and the extra flow listener's answer, which the live step 2 compares. A save made before
-// they were kept has neither, which that comparison reads as unchanged, so they are never made up: a
-// field that is missing or damaged is left out, and the rest of the snapshot is kept.
+// A snapshot also keeps what tells apart a credential edited in place: a fingerprint of the complete
+// credentials, which the live step 2 compares. A save made before it was kept has none, which that
+// comparison reads as unchanged, so it is never made up: one that is missing or damaged is left out,
+// and the rest of the snapshot is kept.
 const FINGERPRINT = '1a2b3c4d'
-const WITH_BOTH = { ...SNAPSHOT, credentialsFingerprint: FINGERPRINT, extraFlowListener: true }
+const WITH_FINGERPRINT = { ...SNAPSHOT, credentialsFingerprint: FINGERPRINT }
 const snapshotOf = (snapshot: unknown) => discoveryOf({ status: 'running', ticks: 12, snapshot }).snapshot
 
-test('keeps the credentials fingerprint and the extra flow listener answer of a snapshot', () => {
-  expect(snapshotOf(WITH_BOTH)).toStrictEqual(WITH_BOTH)
-  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: false })).toStrictEqual({
-    ...WITH_BOTH, extraFlowListener: false,
-  })
+test('keeps the credentials fingerprint of a snapshot', () => {
+  expect(snapshotOf(WITH_FINGERPRINT)).toStrictEqual(WITH_FINGERPRINT)
 })
 
-test('a snapshot saved without them comes back without them', () => {
+test('a snapshot saved without it comes back without it', () => {
   expect(snapshotOf(SNAPSHOT)).toStrictEqual(SNAPSHOT)
 })
 
@@ -867,19 +858,21 @@ test.each<[string, unknown]>([
   ['text that is not a fingerprint', 'not a fingerprint'],
   ['a fingerprint too long', '1a2b3c4d5'],
 ])('a credentials fingerprint saved as %s is left out, and the rest is kept', (_name, fingerprint) => {
-  expect(snapshotOf({ ...WITH_BOTH, credentialsFingerprint: fingerprint })).toStrictEqual({
-    ...SNAPSHOT, extraFlowListener: true,
-  })
+  expect(snapshotOf({ ...SNAPSHOT, credentialsFingerprint: fingerprint })).toStrictEqual(SNAPSHOT)
 })
 
+// There is no extra flow listener any more: a snapshot saved with its answer, of any kind, comes back
+// without it, and keeps the rest.
 test.each<[string, unknown]>([
+  ['on', true],
+  ['off', false],
   ['text', 'yes'],
-  ['a number', 1],
   ['null', null],
-])('an extra flow listener answer saved as %s is left out, and the rest is kept', (_name, answer) => {
-  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: answer })).toStrictEqual({
-    ...SNAPSHOT, credentialsFingerprint: FINGERPRINT,
-  })
+])('a snapshot saved with the extra flow listener %s loads without it', (_name, answer) => {
+  const loaded = snapshotOf({ ...WITH_FINGERPRINT, extraFlowListener: answer })
+
+  expect(loaded).not.toHaveProperty('extraFlowListener')
+  expect(loaded).toStrictEqual(WITH_FINGERPRINT)
 })
 
 // The expected volumes are kept in a snapshot the same way, as typed. One saved before they were kept
@@ -893,7 +886,9 @@ test('keeps the expected volumes of a snapshot as typed', () => {
   })
   // Each is kept on its own, and beside the other two answers a snapshot may hold.
   expect(snapshotOf({ ...SNAPSHOT, flowRate: '5' })).toStrictEqual({ ...SNAPSHOT, flowRate: '5' })
-  expect(snapshotOf({ ...WITH_BOTH, ...WITH_VOLUMES })).toStrictEqual({ ...WITH_BOTH, ...WITH_VOLUMES })
+  expect(snapshotOf({ ...WITH_FINGERPRINT, ...WITH_VOLUMES })).toStrictEqual({
+    ...WITH_FINGERPRINT, ...WITH_VOLUMES,
+  })
 })
 
 test.each<[string, unknown]>([
@@ -2301,9 +2296,12 @@ test.each<[string, Partial<Record<keyof DiscoverySnapshot, unknown>>, Partial<Di
   })
 })
 
-test('the baseline keeps the fingerprint and the listener answer the same way', () => {
-  expect(goliveOf({ ...STARTED, baseline: WITH_BOTH }).baseline).toStrictEqual(WITH_BOTH)
-  const damaged = { ...WITH_BOTH, credentialsFingerprint: 7, extraFlowListener: 'yes' }
+test('the baseline keeps the fingerprint the same way, and drops a saved extra flow listener', () => {
+  expect(goliveOf({ ...STARTED, baseline: WITH_FINGERPRINT }).baseline).toStrictEqual(WITH_FINGERPRINT)
+  const withExtra = { ...WITH_FINGERPRINT, extraFlowListener: true }
+
+  expect(goliveOf({ ...STARTED, baseline: withExtra }).baseline).toStrictEqual(WITH_FINGERPRINT)
+  const damaged = { ...SNAPSHOT, credentialsFingerprint: 7 }
 
   expect(goliveOf({ ...STARTED, baseline: damaged }).baseline).toStrictEqual(SNAPSHOT)
 })
@@ -3834,7 +3832,7 @@ test('sample data uses an en dash in account names and eight bullets in the mask
 })
 
 test('sample data for step 2 holds the listener address, three ranges and two complete credentials', () => {
-  expect([LISTENER_IP, FLOW_PORT, EXTRA_FLOW_PORT, SYSLOG_PORT]).toEqual(['10.20.0.15', 9995, 9996, 514])
+  expect([LISTENER_IP, FLOW_PORT, SYSLOG_PORT]).toEqual(['10.20.0.15', 9995, 514])
   expect(SAMPLE_TARGETS_TEXT).toBe('10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16')
   expect(SAMPLE_CREDENTIALS).toEqual([
     { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' },

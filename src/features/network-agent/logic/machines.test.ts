@@ -8,11 +8,11 @@ import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } fro
 import { connectAgentNow } from './install'
 import {
   COLLECTOR_SIZE, MAX_MACHINES, NEW_MACHINE_SIZE, addMachine, collectorsHeld, isMachineAvailable,
-  isMachineFailed, listenerSize, movedFrom, placement, plannedLoadsWith, uncoveredFailures,
+  isMachineFailed, listenerSize, movedFrom, placement, plannedLoadsWith, sizeAt, uncoveredFailures,
 } from './machines'
 import type { Placement } from './machines'
 import {
-  fillSampleMonitor, setExtraFlowListener, setFlow, setSyslog, setTargetsText,
+  fillSampleMonitor, setFlow, setSyslog, setTargetsText,
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
@@ -96,21 +96,13 @@ test('the sizes the plan counts with', () => {
 })
 
 test.each([
-  [false, false, false, 0, 0],
-  [true, false, false, 0.75, 1],
-  [false, true, false, 0.5, 1],
-  [true, true, false, 1.25, 2],
-  [true, false, true, 1.25, 2],
-  [true, true, true, 1.75, 3],
-  // The extra flow listener runs beside the flow one, so it takes nothing while flow is off.
-  [false, false, true, 0, 0],
-  [false, true, true, 0.5, 1],
-])(
-  'flow %s, syslog %s and extra flow listener %s take %s vCPU and %s GB',
-  (flow, syslog, extraFlowListener, vcpu, memoryGb) => {
-    expect(listenerSize({ flow, syslog, extraFlowListener })).toEqual({ vcpu, memoryGb })
-  },
-)
+  [false, false, 0, 0],
+  [true, false, 0.75, 1],
+  [false, true, 0.5, 1],
+  [true, true, 1.25, 2],
+])('flow %s and syslog %s take %s vCPU and %s GB', (flow, syslog, vcpu, memoryGb) => {
+  expect(listenerSize({ flow, syslog })).toEqual({ vcpu, memoryGb })
+})
 
 test('the listeners of the sample take 1.25 vCPU and 2 GB of the first machine', () => {
   expect(listenerSize(discovered().monitor)).toEqual({ vcpu: 1.25, memoryGb: 2 })
@@ -121,10 +113,8 @@ test('a machine holds the collectors that fit beside the listeners', () => {
   expect(collectorsHeld(NEW_MACHINE_SIZE, NO_LISTENERS)).toBe(5)
   // Beside flow and syslog the CPU holds 3 (2.75 ÷ 0.75) and the memory 4 (6 ÷ 1.5).
   expect(collectorsHeld(NEW_MACHINE_SIZE, { vcpu: 1.25, memoryGb: 2 })).toBe(3)
-  // Beside flow alone: 4 by CPU and 4 by memory. Beside all three listeners, the extra flow one
-  // too: 3 by CPU (exactly) and 3 by memory.
+  // Beside flow alone: 4 by CPU and 4 by memory.
   expect(collectorsHeld(NEW_MACHINE_SIZE, { vcpu: 0.75, memoryGb: 1 })).toBe(4)
-  expect(collectorsHeld(NEW_MACHINE_SIZE, { vcpu: 1.75, memoryGb: 3 })).toBe(3)
 })
 
 test('a machine holds a collector only when both CPU and memory have room for it', () => {
@@ -238,13 +228,6 @@ test('listeners off', () => {
     .toEqual([[false, 94], [false, 75], [false, 56]])
 })
 
-test('the extra flow listener fills the first machine', () => {
-  // 3 collectors and the three listeners come to 4 vCPU: the whole of the machine.
-  const p = placement(applyLiveMonitor(setExtraFlowListener(discovered(), true)))
-  expect(holdings(p)[0]).toEqual(['nyc-netagent-01', true, ids(1, 3)])
-  expect(p.machines[0]).toMatchObject({ listeners: true, loadPercent: 100 })
-})
-
 test('a narrower scan', () => {
   // One block of stores is one collector, which the first machine holds with room to spare. The
   // plan needs no machine beyond the one that has joined.
@@ -289,6 +272,17 @@ test('before the first machine has joined', () => {
   ])
   expect(p.machines[0].listeners).toBe(true)
   expect(Object.values(p.machineOf).every((machine) => machine === null)).toBe(true)
+})
+
+// Every machine is 1 vCPU / 1 GB, the first one too (FIRST_MACHINE), but round 1's plan was made for a
+// first machine of NEW_MACHINE_SIZE and keeps sizing the default one so, until it is removed.
+test("round 1's plan sizes a first machine of the default size as it was made to", () => {
+  const base = discovered()
+  expect(base.machines[0]).toMatchObject({ vcpu: 1, memoryGb: 1 })
+  expect(sizeAt(base, 0)).toEqual(NEW_MACHINE_SIZE)
+  expect(placement(base).machines[0]).toMatchObject({ vcpu: 4, memoryGb: 8 })
+  const own = { ...base, machines: [{ ...base.machines[0], vcpu: 2, memoryGb: 4 }] }
+  expect(sizeAt(own, 0)).toMatchObject({ vcpu: 2, memoryGb: 4 })
 })
 
 test('a first machine of another size', () => {
@@ -433,8 +427,8 @@ test.each([0, 1, 2, 3, 8])(
     const names = s.machines.map(({ name }) => name)
     const listeners = listenerSize(s.monitor)
     // What each machine holds beside the listeners, which only the first one runs.
-    const holds = s.machines.map((machine, i) =>
-      collectorsHeld(machine, i === 0 ? listeners : NO_LISTENERS))
+    const holds = s.machines.map((_machine, i) =>
+      collectorsHeld(sizeAt(s, i), i === 0 ? listeners : NO_LISTENERS))
     // Four ways the twelve could have been running: all on the first machine, all on the last, one
     // after the other along the machines, and one after the other the other way.
     const machineOf: Array<(n: number) => string> = [
@@ -743,8 +737,8 @@ test.each([0, 1, 2, 3, 8])(
     const base = placement(s)
     const listeners = listenerSize(s.monitor)
     // What each machine holds beside the listeners, which only the first one runs.
-    const holds = s.machines.map((machine, i) =>
-      collectorsHeld(machine, i === 0 ? listeners : NO_LISTENERS))
+    const holds = s.machines.map((_machine, i) =>
+      collectorsHeld(sizeAt(s, i), i === 0 ? listeners : NO_LISTENERS))
 
     s.machines.forEach(({ name }, upgradingIndex) => {
       const p = placement(upgrading(s, name))
@@ -895,8 +889,8 @@ test.each([0, 1, 2, 3, 8])(
     const names = s.machines.map(({ name }) => name)
     const listeners = listenerSize(s.monitor)
     // What each machine holds beside the listeners, which only the first one runs.
-    const holds = s.machines.map((machine, i) =>
-      collectorsHeld(machine, i === 0 ? listeners : NO_LISTENERS))
+    const holds = s.machines.map((_machine, i) =>
+      collectorsHeld(sizeAt(s, i), i === 0 ? listeners : NO_LISTENERS))
     // Four ways the twelve could have been running: all on the first machine, all on the last, one
     // after the other along the machines, and one after the other the other way.
     const machineFor: Array<(n: number) => string> = [

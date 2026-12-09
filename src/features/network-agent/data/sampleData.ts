@@ -9,8 +9,8 @@ export const REGIONS: string[] = ['US', 'EU']
 
 export const FIRST_MACHINE: Machine = {
   name: 'nyc-netagent-01',
-  vcpu: 4,
-  memoryGb: 8,
+  vcpu: 1,
+  memoryGb: 1,
   dockerVersion: '26.1',
   status: 'connected',
 }
@@ -37,10 +37,9 @@ export function installCommand(token: string): string {
 }
 
 // The listener address on the first machine, and the UDP ports it listens on. Flow has its own
-// port, Cisco ASA, NBAR and Palo Alto flow another, and syslog a third.
+// port and syslog another.
 export const LISTENER_IP = '10.20.0.15'
 export const FLOW_PORT = 9995
-export const EXTRA_FLOW_PORT = 9996
 export const SYSLOG_PORT = 514
 
 // What the presenter's sample control puts into step 2: three /16 ranges (196,608 IPs) and two

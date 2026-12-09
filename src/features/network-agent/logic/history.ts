@@ -362,9 +362,6 @@ function listEdits(before: string, after: string, kind: string, { put, take }: L
   ]
 }
 
-// The extra flow listener is named as its card in step 2 names it.
-const EXTRA_FLOW = 'Cisco ASA, NBAR and Palo Alto flow'
-
 // A listener that is on now and was off when monitoring started is "Started the flow listener", and one
 // that was on and is off now is "Stopped ...", each the undo of the other. A snapshot made before an
 // answer was kept (it is `undefined`) can't tell, so it is no difference. `key` tells the listener.
@@ -410,7 +407,7 @@ function volumeEdit(
 }
 
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
-// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the expected
+// the ranges and addresses, the flow listener and the syslog one, the expected
 // flow and syslog volumes, the credentials, and the never-scan list. The credentials are one item,
 // "Changed the SNMP credentials", whatever changed in them. A change that is undone leaves no
 // difference, and the item's undo records that. The credentials' undo says the same words, because
@@ -423,7 +420,6 @@ function snapshotEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Ite
   return [
     ...listEdits(before.targetsText, after.targetsText, 'range', RANGES),
     ...listenerEdit('flow', 'flow', before.flow, after.flow),
-    ...listenerEdit('flow-extra', EXTRA_FLOW, before.extraFlowListener, after.extraFlowListener),
     ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
     ...volumeEdit('flow', 'records', before, after),
     ...volumeEdit('syslog', 'messages', before, after),
