@@ -2,11 +2,10 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
-import {
-  CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, connectAgentNow, recheckClock,
-} from '../logic/install'
+import { CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, recheckClock } from '../logic/install'
 import { advance } from '../logic/simulation'
 import { startSetup } from '../logic/setup'
+import { connectInRegion } from '../logic/testStates'
 import { PreflightList } from './PreflightList'
 
 beforeEach(() => localStorage.clear())
@@ -17,7 +16,7 @@ const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
 // Setup is running and the agent has connected, so the checklist is showing and no check has started.
 function connectedSetup() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 }
 
 // Applies `n` ticks of the real simulation, the way the runtime's ticker does.
@@ -35,7 +34,7 @@ test('shows nothing until the agent has connected', () => {
 
   expect(container).toBeEmptyDOMElement()
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
 
   expect(screen.getByRole('heading', { level: 3, name: 'Preflight checks' })).toBeInTheDocument()
   expect(rows()).toHaveLength(PREFLIGHT_CHECKS.length)

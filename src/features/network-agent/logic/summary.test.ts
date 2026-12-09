@@ -6,7 +6,6 @@ import {
   advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
 import { addExclusionRule, excludeDevices } from './exclusions'
-import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { uncoveredFailures } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
@@ -17,7 +16,7 @@ import {
   agentIntegration, listenerNames, listenersDown, listenersPart, needsAttention,
 } from './summary'
 import { formatCount } from './targets'
-import { running } from './testStates'
+import { connectInRegion, running } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -26,7 +25,7 @@ const NAME = 'Network Agent – Acme Retail Production'
 // A demo in setup with the agent connected (one machine) and the presenter's sample in step 2: flow
 // and syslog on. It still stands at step 1.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
 // The same demo with the first `n` steps finished, so it stands at step n + 1.
 const finished = (s: NetworkAgentState, n: number): NetworkAgentState =>

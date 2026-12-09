@@ -6,12 +6,13 @@ import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { ACCOUNTS, DATA_REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
 import {
-  isAgentConnected, machineSummary, markCopied, preflightDone, setInstallAccount, setInstallRegion,
+  REGION_FIRST, isAgentConnected, machineSummary, markCopied, preflightDone, regionLocked,
+  setInstallAccount, setInstallRegion,
 } from '../logic/install'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
-import { InstallCommand } from './InstallCommand'
+import { InstallCommand, REGION_NEEDED } from './InstallCommand'
 import { PreflightList } from './PreflightList'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
@@ -31,6 +32,13 @@ const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on 
 // connect…": that would repeat it, and this is there before the panel is.
 const NOT_CONNECTED = "The agent hasn't connected yet."
 const CHECKS_RUNNING = 'The checks are still running.'
+
+// What the command's place says until a region is picked (InstallCommand's), and what the page says under
+// the region list once it can no longer change. Continue says REGION_FIRST beside it meanwhile, not the
+// first words again.
+export { REGION_NEEDED }
+export const REGION_LOCKED =
+  "The region can't change once a machine has connected, since machines send their data there."
 
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
@@ -58,15 +66,18 @@ function MachineCard({ machine }: { machine: Machine }) {
 }
 
 // Step 1: the setup's name, what the machine needs, where the data goes, and the one command that
-// installs the agent. The agent is waited for from the press of Copy, and the connection panel is
-// there from then, or from the moment a machine has connected if that comes first (the Demo can connect
-// one at once). Once the agent connects, the preflight checks run under its machine card, and Continue
-// unlocks when they have all run. Until then it says what it is waiting for, first a name that will
-// not do, then the connection and then the checks. The name, the account and the region are saved as
-// they are chosen. The step has two notes, one on the Copy button and one on the connection panel. The
-// panel is one box, from the waiting line through the machine card to the checks, so its note stays on it
-// as the waiting line gives way to the card. Before there is a panel the box is not rendered, and its
-// note is not on the page.
+// installs the agent. The command is tied to the data region, so until one is picked there is no command
+// and no Copy, the footer says to choose one, and no machine joins. The region can be changed until a
+// machine has connected, then it is locked, with the reason under it. The agent is waited for from the
+// press of Copy, and the connection panel is there from then, or from the moment a machine has connected
+// if that comes first (the Demo can connect one at once). Once the agent connects, the preflight checks
+// run under its machine card, and Continue unlocks when they have all run. Until then it says what it is
+// waiting for: a region first, then a name that will not do, then the connection and then the checks.
+// The name, the account and the region are saved as they are chosen. The step has two notes, one on the
+// Copy button and one on the connection panel. The panel is one box, from the waiting line through the
+// machine card to the checks, so its note stays on it as the waiting line gives way to the card. Before
+// there is a panel the box is not rendered, and its note is not on the page, and the Copy note waits for
+// the button.
 export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const agentAccount = useNetworkAgentAccount()
@@ -83,11 +94,16 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
     if (setupNameProblem(agentAccount, state.id, text) === null) updateState((s) => renameSetup(s, text))
   }
   const connected = isAgentConnected(state)
-  const showPanel = state.install.copied || connected
+  // Until a region is picked there is no command to copy and nothing is waited for, so a Copy that is
+  // remembered from before shows no panel yet.
+  const regionPicked = state.install.region !== null
+  const showPanel = (state.install.copied && regionPicked) || connected
   // The checks are done when the agent has connected and every check has finished. A warning does not
   // hold Continue back.
   const checksDone = connected && preflightDone(state)
-  const reason = nameProblem ?? (checksDone ? null : connected ? CHECKS_RUNNING : NOT_CONNECTED)
+  const reason = !regionPicked
+    ? REGION_FIRST
+    : nameProblem ?? (checksDone ? null : connected ? CHECKS_RUNNING : NOT_CONNECTED)
   const hasWarning = Object.values(state.install.preflight).includes('warn')
 
   return (
@@ -120,7 +136,9 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
           if (picked) updateState((s) => setInstallRegion(s, picked))
         }}
         options={[{ value: '', label: 'Choose a region' }, ...toOptions(DATA_REGIONS)]}
+        disabled={regionLocked(state)}
       />
+      {regionLocked(state) && <p style={{ ...NOTE, margin: '-4px 0 12px' }}>{REGION_LOCKED}</p>}
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
       <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />
       <p style={NOTE}>

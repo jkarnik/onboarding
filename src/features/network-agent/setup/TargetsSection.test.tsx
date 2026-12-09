@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { startDiscoveryProblem } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { TargetsSection } from './TargetsSection'
@@ -10,7 +10,7 @@ import { TargetsSection } from './TargetsSection'
 beforeEach(() => {
   localStorage.clear()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 })
 
 type User = ReturnType<typeof userEvent.setup>

@@ -59,6 +59,17 @@ export function setInstallRegion(s: NetworkAgentState, region: DataRegion): Netw
   return { ...s, install: { ...s.install, region } }
 }
 
+// A setup in step 1 that has no machine and no region yet. No machine joins until a region is picked,
+// or the region would lock with none chosen (ruled 2026-12-09): the wait after Copy does not count its
+// ticks and the Demo's "Connect the agent now" has nothing to do, and the Demo says why with
+// REGION_FIRST.
+export function waitingForRegion(s: NetworkAgentState): boolean {
+  return s.status === 'setup' && !isAgentConnected(s) && s.install.region === null
+}
+
+// Why the Demo's "Connect the agent now" is off while the region is not picked.
+export const REGION_FIRST = 'Choose a data region first'
+
 // Adds the first machine. Waiting out the ticks and skipping the wait both end here, so both
 // leave the same state behind, and neither changes whether Copy was pressed.
 function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
@@ -71,11 +82,12 @@ function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
 }
 
 // Skips the wait for the agent: the Demo's "Connect the agent now". A demo in setup that has not
-// connected yet gets its first machine, whether or not Copy was pressed, and step 1 shows the panel
-// for the machine that is there. A replacement machine that is waiting to take the place of a
-// failed one (step 8) joins at once, and leaves the state that waiting out its ticks leaves. For any
-// other demo the same state comes back.
+// connected yet and has a region picked gets its first machine, whether or not Copy was pressed, and
+// step 1 shows the panel for the machine that is there. A replacement machine that is waiting to take
+// the place of a failed one (step 8) joins at once, and leaves the state that waiting out its ticks
+// leaves. For any other demo, and for a setup with no region yet, the same state comes back.
 export function connectAgentNow(s: NetworkAgentState): NetworkAgentState {
+  if (waitingForRegion(s)) return s
   if (s.status === 'setup' && !isAgentConnected(s)) return addFirstMachine(s)
   return joinReplacement(s)
 }
@@ -93,15 +105,15 @@ function resultOf(id: PreflightCheckId, clockRechecked: boolean): PreflightStatu
 }
 
 // One tick of the install step, and only while setup is running. Until the agent connects, a
-// tick counts the wait, once Copy has been pressed: before that nothing is being installed, so no tick
-// counts and the state comes back as it is. After the agent has connected, a tick moves the checklist
-// along one line: the first check that is not finished goes from waiting to "Checking…", then to its
-// result.
+// tick counts the wait, once Copy has been pressed and a region is picked: before that nothing is being
+// installed, so no tick counts and the state comes back as it is. After the agent has connected, a tick
+// moves the checklist along one line: the first check that is not finished goes from waiting to
+// "Checking…", then to its result.
 export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') return s
 
   if (!isAgentConnected(s)) {
-    if (!s.install.copied) return s
+    if (!s.install.copied || waitingForRegion(s)) return s
     const waitTicks = s.install.waitTicks + 1
     if (waitTicks >= CONNECT_AFTER_TICKS) return addFirstMachine(s)
     return { ...s, install: { ...s.install, waitTicks } }

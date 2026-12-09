@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
@@ -9,14 +9,14 @@ import {
 } from '../data/networkAgentStore'
 import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import {
-  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, connectAgentNow, markCopied,
+  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, connectAgentNow, markCopied, setInstallRegion,
 } from '../logic/install'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
-import { running } from '../logic/testStates'
-import { StepInstall } from './StepInstall'
+import { connectInRegion, running } from '../logic/testStates'
+import { REGION_LOCKED, REGION_NEEDED, StepInstall } from './StepInstall'
 
 beforeEach(() => localStorage.clear())
 
@@ -46,13 +46,22 @@ const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on 
 // Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
 const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
 
+// The region is picked first (US, when none is yet): the command, Copy and the wait for the agent all
+// need one, and most of this file is about them. The tests about the region itself, in their own block
+// at the end, render the step with none.
+function pickRegion() {
+  updateState((s) => (s.install.region === null ? setInstallRegion(s, 'US') : s))
+}
+
 function renderStep(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
+  pickRegion()
   return render(<StepInstall onBack={onBack} onContinue={onContinue} />)
 }
 
 // Step 1 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout
 // and the layout counts a width it cannot measure as wide, so the notes are listed in its rail.
 function renderNoted() {
+  pickRegion()
   return render(
     <NotesLayout>
       <StepInstall onBack={() => {}} onContinue={() => {}} />
@@ -94,7 +103,7 @@ const checksHeading = () => screen.queryByRole('heading', { name: 'Preflight che
 const isBefore = (a: Element, b: Element) =>
   Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('shows prerequisites, the preselected account, no region picked, and the masked command', () => {
+test('shows prerequisites, the preselected account and the masked command', () => {
   const { container } = renderStep()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
@@ -109,11 +118,6 @@ test('shows prerequisites, the preselected account, no region picked, and the ma
     'Network reach to the devices you want to monitor',
   ])
   expect(screen.getByLabelText('Account')).toHaveValue(ACCOUNTS[0])
-  // No region is picked: the list shows its placeholder, and the four regions follow it.
-  expect(screen.getByLabelText('Data region')).toHaveValue('')
-  expect(within(screen.getByLabelText('Data region')).getAllByRole('option').map((o) => o.textContent)).toEqual([
-    'Choose a region', 'US', 'US FedRAMP', 'EU', 'JP',
-  ])
 
   expect(screen.getByText('Run this command on the machine')).toBeInTheDocument()
   // Exactly the masked command, line breaks and indentation included.
@@ -281,7 +285,7 @@ test('Copy is remembered', async () => {
 // panel follows the machine.
 test('a connected machine shows the panel without Copy', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   renderStep()
 
   expect(getState().install.copied).toBe(false)
@@ -336,7 +340,7 @@ test('lists the preflight checks under the machine card once the agent has conne
   renderStep()
   expect(checksHeading()).not.toBeInTheDocument()
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
 
   // Document order: machine card, then the checklist, then the Continue button.
   const heading = screen.getByRole('heading', { level: 3, name: 'Preflight checks' })
@@ -352,7 +356,7 @@ test('continue unlocks once every check has run', async () => {
 
   // Locked while the agent connects, and through the checks, even with the last one running.
   expect(continueButton()).toBeDisabled()
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
   expect(continueButton()).toBeDisabled()
   tick(ALL_CHECKS_TICKS - 1)
   expect(continueButton()).toBeDisabled()
@@ -378,7 +382,7 @@ test('Continue waits for the connection, then for the checks', () => {
   expect(screen.getByText(NOT_CONNECTED)).toBeInTheDocument()
   expect(continueButton()).toHaveAccessibleDescription(NOT_CONNECTED)
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
 
   expect(continueButton()).toBeDisabled()
   expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
@@ -407,7 +411,7 @@ test('Back is there from the start and goes back', async () => {
 
 test('continue stays locked without a connected agent, whatever the saved checks say', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   tick(ALL_CHECKS_TICKS)
   // Copy was pressed, so the panel is there to say the agent is being waited for.
   updateState((s) => markCopied({ ...s, machines: [] }))
@@ -421,7 +425,7 @@ test('continue stays locked without a connected agent, whatever the saved checks
 test('says how the checks ended once they have all run', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   renderStep()
 
   tick(ALL_CHECKS_TICKS - 1)
@@ -501,7 +505,7 @@ test('the connection note stays on the panel from the waiting line to the last c
 // A machine that connected with nobody pressing Copy (the Demo can do that) brings the panel, and so its note.
 test('a connected machine brings the connection note without Copy', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   renderNoted()
 
   expect(getState().install.copied).toBe(false)
@@ -527,4 +531,93 @@ test('notes off hides both', async () => {
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(WAITING)
   expect(copy).toBeInTheDocument()
+})
+
+// The data region (phase 02 task 1). A setup starts with none picked, and the command, Copy and the wait
+// for the agent all wait for one: a machine that joined first would lock the region empty. These render
+// the step as it is, not through renderStep, which picks a region.
+describe('the data region', () => {
+  const stepWithNoRegion = () => render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+
+  test('no region is picked, and the command waits for one', () => {
+    stepWithNoRegion()
+    expect(screen.getByLabelText('Data region')).toHaveValue('')
+    expect(screen.getByText(REGION_NEEDED)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /copy/i })).not.toBeInTheDocument()
+  })
+
+  test('the four regions are offered in order', () => {
+    stepWithNoRegion()
+    const options = within(screen.getByLabelText('Data region')).getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Choose a region', 'US', 'US FedRAMP', 'EU', 'JP'])
+  })
+
+  test('picking a region shows the command', async () => {
+    stepWithNoRegion()
+    await userEvent.selectOptions(screen.getByLabelText('Data region'), 'EU')
+    expect(getState().install.region).toBe('EU')
+    expect(screen.getByRole('button', { name: /copy/i })).toBeInTheDocument()
+    expect(screen.queryByText(REGION_NEEDED)).not.toBeInTheDocument()
+  })
+
+  test('once a machine has connected the region is locked, and says why', () => {
+    // The Demo's button only connects a demo that is in setup.
+    updateState(startSetup)
+    updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))
+    stepWithNoRegion()
+    expect(screen.getByLabelText('Data region')).toBeDisabled()
+    expect(screen.getByText(REGION_LOCKED)).toBeInTheDocument()
+  })
+
+  test('the region can be changed until a machine connects, and the placeholder is not a choice', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    stepWithNoRegion()
+    expect(screen.getByLabelText('Data region')).toBeEnabled()
+    expect(screen.queryByText(REGION_LOCKED)).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'EU')
+    await user.selectOptions(screen.getByLabelText('Data region'), 'JP')
+    expect(getState().install.region).toBe('JP')
+    // Going back to "Choose a region" saves nothing: a region stays picked once it is.
+    await user.selectOptions(screen.getByLabelText('Data region'), '')
+    expect(getState().install.region).toBe('JP')
+    expect(screen.getByLabelText('Data region')).toHaveValue('JP')
+  })
+
+  // Continue says to choose a region before anything else, in words that do not repeat the command's
+  // place, and the page shows no panel for an agent that nothing is waiting for.
+  test('Continue says to choose a region first, ahead of a name that will not do', async () => {
+    const user = userEvent.setup()
+    stepWithNoRegion()
+    expect(continueButton()).toBeDisabled()
+    expect(continueButton()).toHaveAccessibleDescription(REGION_FIRST)
+    expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText('Setup name'))
+    expect(screen.getByText(NAME_MISSING)).toBeInTheDocument()
+    expect(continueButton()).toHaveAccessibleDescription(REGION_FIRST)
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'US')
+    expect(continueButton()).toHaveAccessibleDescription(NAME_MISSING)
+    expect(screen.queryByText(REGION_FIRST)).not.toBeInTheDocument()
+  })
+
+  test('no machine joins while no region is picked, whatever waits for it', () => {
+    updateState(startSetup)
+    updateState(markCopied) // a Copy remembered from a save that had no region
+    stepWithNoRegion()
+
+    expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+    tick(CONNECT_AFTER_TICKS * 2)
+    act(() => updateState(connectAgentNow)) // the Demo's button
+    expect(getState().machines).toEqual([])
+    expect(getState().install.waitTicks).toBe(0)
+
+    // Picking a region starts the wait, from the first tick.
+    act(() => updateState((s) => setInstallRegion(s, 'US')))
+    expect(screen.getByText(WAITING)).toBeInTheDocument()
+    tick(CONNECT_AFTER_TICKS)
+    expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+  })
 })

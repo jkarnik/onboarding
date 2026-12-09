@@ -10,7 +10,7 @@ import type { ContainerStatus } from './containers'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { collectorKey } from './collectorKeys'
 import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
-import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
+import { advanceInstall, markCopied, preflightDone, setInstallRegion } from './install'
 import { addEveryMachine } from './joining'
 import { addMachine, collectorsHeld, isMachineAvailable, listenerSize, placement } from './machines'
 import { fillSampleMonitor, setTargetsText } from './monitor'
@@ -24,7 +24,7 @@ import {
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
 import {
-  ACME_ROLES, discovered, nameOf, named, pollEvery, running, sampleReady, settle,
+  ACME_ROLES, connectInRegion, discovered, nameOf, named, pollEvery, running, sampleReady, settle,
 } from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
@@ -40,9 +40,9 @@ test('advance is a no-op when idle and ticks the install otherwise', () => {
   const live: NetworkAgentState = { ...initialState(), status: 'live' }
   expect(advance(live)).toBe(live)
 
-  // During setup each tick is one install tick, once Copy has been pressed. Before it there is nothing to
-  // wait for, so a tick has nothing to do and the store skips the write.
-  const waiting = startSetup(empty)
+  // During setup each tick is one install tick, once Copy has been pressed and a region is picked. Before
+  // it there is nothing to wait for, so a tick has nothing to do and the store skips the write.
+  const waiting = setInstallRegion(startSetup(empty), 'US')
   expect(advance(waiting)).toBe(waiting)
   const started = markCopied(waiting)
   const one = advance(started)
@@ -62,7 +62,7 @@ const settled = (s: NetworkAgentState): boolean =>
 test('advance settles once everything is done', () => {
   // A connected agent and the sample in step 2, with discovery started: the install, discovery and
   // draft steps of the chain all have work to do.
-  let s = startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState()))))
+  let s = startDiscovery(fillSampleMonitor(connectInRegion(startSetup(initialState()))))
   expect(settled(s)).toBe(false)
 
   // The sample's 60 ticks of discovery are the longest wait. The cap is for a chain that never
@@ -77,7 +77,7 @@ test('advance settles once everything is done', () => {
 
 test('advance brings the collectors up along with everything else that ticks', () => {
   // Discovery is done, so monitoring can start while the drafts still have ticks to make.
-  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const sample = fillSampleMonitor(connectInRegion(startSetup(initialState())))
   const started = startMonitoring(skipDiscovery(startDiscovery(sample)))
   expect(Object.values(started.golive.collectors)).toEqual([0, 0, 0])
   expect(started.drafts['ruckus-icx-8200-48pf'].stage).toBe('waiting')
@@ -109,7 +109,7 @@ function tick(s: NetworkAgentState, count: number): NetworkAgentState {
 // The sample with monitoring started on all twelve collectors: discovery is done, two more machines
 // have joined so that every collector has one, and everything has come up.
 function runningSample(): NetworkAgentState {
-  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const sample = fillSampleMonitor(connectInRegion(startSetup(initialState())))
   const joined = addMachine(addMachine(skipDiscovery(startDiscovery(sample))))
   return settle(startMonitoring(joined))
 }

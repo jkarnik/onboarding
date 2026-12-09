@@ -7,14 +7,13 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { addEveryMachine } from '../logic/joining'
 import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
-import { pollEvery, running } from '../logic/testStates'
+import { connectInRegion, pollEvery, running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 // The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
@@ -53,7 +52,7 @@ function settle() {
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery started.
 function discovering() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
 }

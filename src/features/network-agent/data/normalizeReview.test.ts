@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeDevices, includeDevice, ruleMatches } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import type { ReviewState } from '../types'
@@ -125,7 +125,7 @@ test('repairs the lists without touching the rest of the review', () => {
 // The lists the screen makes survive a save and a load as they are, at the scale of the sample: a
 // reload with a device excluded by the customer and an exception to a rule keeps both.
 test('keeps the lists that are made on the screen as they are', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = fillSampleMonitor(connectInRegion(startSetup(initialState())))
   const found = skipDiscovery(startDiscovery(ready))
   // A printer the sample's first rule excludes, made an exception.
   const printer = foundDevices(found).find((d) => ruleMatches(found.review.rules[0], d))

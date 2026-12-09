@@ -5,7 +5,7 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { MAC_VENDORS } from '../logic/devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { ExclusionRules } from './ExclusionRules'
@@ -21,7 +21,7 @@ const RANGE = '10.64.60.0/24'
 // own rules have a test at the end.
 function filled(sampleRules = false) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
 }
@@ -379,7 +379,7 @@ const ruleLines = () =>
 test('until discovery is done a rule applies as devices are found, and then it counts', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   render(<ExclusionRules />)
 

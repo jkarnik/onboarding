@@ -6,7 +6,7 @@ import {
 } from './networkAgentStore'
 import { initialAccount, initialState } from './initialState'
 import { startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { startSetup } from '../logic/setup'
@@ -66,7 +66,7 @@ test('updateState changes only the picked setup', () => {
   updateAccount(twoStarted)
   const [, lab] = getAccount().setups
 
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 
   const [production, after] = getAccount().setups
   expect(production.machines).toHaveLength(1)
@@ -171,7 +171,7 @@ test('updateEverySetup keeps a profile an earlier setup saved in the same write'
 
   updateEverySetup((s) => {
     seen.push(s.profiles.customized)
-    return s.id === 'setup-1' ? saveCustomizedProfile(s, 'ruckus-icx', RUCKUS) : connectAgentNow(s)
+    return s.id === 'setup-1' ? saveCustomizedProfile(s, 'ruckus-icx', RUCKUS) : connectInRegion(s)
   })
 
   expect(seen).toEqual([{}, { 'ruckus-icx': RUCKUS }])

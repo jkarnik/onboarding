@@ -8,16 +8,15 @@ import type { ExcludeRow, ExcludeShow } from './excludeRows'
 import {
   addExclusionRule, excludeCounts, excludeDevices, includeDevice, removeExclusionRule,
 } from './exclusions'
-import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
 import { addScheduled, ignoreScheduled, pendingDevices } from './scheduled'
 import { startSetup } from './setup'
-import { DC_IDS, LINKWAVE_IDS, eventFound } from './testStates'
+import { DC_IDS, LINKWAVE_IDS, connectInRegion, eventFound } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with
 // its three exclusion rules: rule-1 to rule-3, so the rule these tests add is rule-4.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 344 of them
 // excluded by the sample's three rules.

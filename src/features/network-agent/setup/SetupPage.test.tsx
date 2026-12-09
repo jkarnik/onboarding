@@ -5,11 +5,11 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { PREFLIGHT_CHECKS, setInstallRegion } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { liveOver } from '../logic/testStates'
+import { connectInRegion, liveOver } from '../logic/testStates'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
 
@@ -273,7 +273,7 @@ test('treats a saved step that is not a step as the first step', async () => {
   // Continue still works from the repaired step: once the agent has connected and every check has
   // run, it saves step 2.
   act(() => {
-    updateState(connectAgentNow)
+    updateState(connectInRegion)
     for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)
   })
   await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -396,6 +396,7 @@ test.each(BACK_STEPS)('setup page %s has the Notes switch in the title row', (st
 test('the step sits in the notes layout, with its notes in the rail beside it', async () => {
   const user = userEvent.setup()
   startAt('install')
+  updateState((s) => setInstallRegion(s, 'US')) // Copy is there once a region is picked
   renderAt('install')
   await user.click(screen.getByRole('button', { name: 'Copy' }))
 
@@ -413,6 +414,7 @@ test('the step sits in the notes layout, with its notes in the rail beside it', 
 test("the Notes switch hides the step's notes and brings them back", async () => {
   const user = userEvent.setup()
   startAt('install')
+  updateState((s) => setInstallRegion(s, 'US')) // Copy is there once a region is picked
   renderAt('install')
   await user.click(screen.getByRole('button', { name: 'Copy' }))
   expect(screen.getAllByLabelText(CARD)).toHaveLength(2)

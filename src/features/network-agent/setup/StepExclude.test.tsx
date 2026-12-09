@@ -5,7 +5,7 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { StepExclude } from './StepExclude'
@@ -25,7 +25,7 @@ const PRINTER = 'printer-hq-01'
 // The presenter's sample in step 2, before discovery has started.
 function sampled() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
 }
 

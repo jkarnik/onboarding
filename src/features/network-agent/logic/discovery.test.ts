@@ -12,7 +12,7 @@ import {
   discoveryView, foundDevices, skipDiscovery, snapshotDevices, standardNameOf, startDiscovery,
 } from './discovery'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
-import { markCopied } from './install'
+import { markCopied, setInstallRegion } from './install'
 import { buildInventory } from './inventory'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -327,8 +327,8 @@ test('a tick does not read the snapshot ranges again once they are worked out', 
 })
 
 test('the ticker runs a tick of discovery along with the install step', () => {
-  // The install step counts its wait from the press of Copy.
-  const s = markCopied(started())
+  // The install step counts its wait from the press of Copy, once a region is picked.
+  const s = markCopied(setInstallRegion(started(), 'US'))
   const one = advance(s)
 
   expect(one.install.waitTicks).toBe(1)

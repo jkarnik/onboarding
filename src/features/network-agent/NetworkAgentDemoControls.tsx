@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Select } from '../../components/ui/Select'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
 import { skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
-import { connectAgentNow } from './logic/install'
+import { REGION_FIRST, connectAgentNow, waitingForRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { isMachineFailed } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
@@ -90,8 +90,13 @@ function FailAMachine({ state }: { state: NetworkAgentState }) {
 // with nothing to do returns the very same state (the store relies on that to skip a write), so
 // `reducer(state) === state` is the whole check. New buttons do the same and never restate a
 // reducer's guard, which would let the two drift apart.
+//
+// "Connect the agent now" is off while a setup has no region picked, and says why under the button: no
+// machine joins before a region is picked, or the region would lock with none chosen.
 export function NetworkAgentDemoControls() {
   const state = useNetworkAgent()
+  const reasonId = useId()
+  const needsRegion = waitingForRegion(state)
 
   // The Button primitive has no size option, but theme.css makes buttons inherit their font, so
   // the column's font size sets how small they look.
@@ -100,10 +105,12 @@ export function NetworkAgentDemoControls() {
       <Button
         variant="ghost"
         disabled={connectAgentNow(state) === state}
+        aria-describedby={needsRegion ? reasonId : undefined}
         onClick={() => updateState(connectAgentNow)}
       >
         Connect the agent now
       </Button>
+      {needsRegion && <span id={reasonId} style={{ color: 'var(--muted)' }}>{REGION_FIRST}</span>}
       <Button
         variant="ghost"
         disabled={fillSampleMonitor(state) === state}

@@ -7,7 +7,6 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { setDefault, setOverride } from '../logic/polling'
@@ -15,7 +14,7 @@ import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { customizedOf } from '../logic/testStates'
+import { connectInRegion, customizedOf } from '../logic/testStates'
 import { PollingDefaults } from './PollingDefaults'
 import { ProfilesTable } from './ProfilesTable'
 
@@ -42,7 +41,7 @@ const ALL_MONITORING = 9
 // library and has Edit.
 function discovered(ticks = 0) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   updateState(skipDiscovery)

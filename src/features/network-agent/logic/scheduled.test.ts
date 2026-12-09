@@ -12,7 +12,6 @@ import {
   addExclusionRule, exclusionOf, includeDevice, removeExclusionRule, rulePreviews,
 } from './exclusions'
 import { startMonitoring } from './golive'
-import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
 import { placement } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
@@ -25,7 +24,9 @@ import {
 import { startSetup } from './setup'
 import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { DC_IDS, HQ_IDS, LINKWAVE_IDS, eventFound, idsOf, liveOver, running } from './testStates'
+import {
+  DC_IDS, HQ_IDS, LINKWAVE_IDS, connectInRegion, eventFound, idsOf, liveOver, running,
+} from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
 // way of telling a decision about one of them from any other key, so they must follow the last of the
@@ -251,7 +252,7 @@ test('the trigger changes nothing while there is no discovery snapshot, and keep
 })
 
 test('the trigger works after the customer presses Start monitoring', () => {
-  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const sample = fillSampleMonitor(connectInRegion(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(sample))
   expect(triggerScheduledDiscovery(discovered)).toBe(discovered) // discovery is done, but not started
 

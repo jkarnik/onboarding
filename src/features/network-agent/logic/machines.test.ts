@@ -5,7 +5,6 @@ import { collectorKey } from './collectorKeys'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices } from './exclusions'
 import { STARTING_TICKS, advanceGoLive, collectorStatuses, startMonitoring } from './golive'
-import { connectAgentNow } from './install'
 import {
   COLLECTOR_SIZE, MAX_MACHINES, NEW_MACHINE_SIZE, addMachine, collectorsHeld, isMachineAvailable,
   isMachineFailed, listenerSize, movedFrom, placement, plannedLoadsWith, uncoveredFailures,
@@ -16,11 +15,11 @@ import {
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
-import { joined, liveOver, upgrading, withMachines } from './testStates'
+import { connectInRegion, joined, liveOver, upgrading, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored,
 // in 12 collectors.

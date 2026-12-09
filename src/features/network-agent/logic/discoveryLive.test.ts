@@ -314,7 +314,7 @@ test('a volume or flow answer is a save, not a discovery', () => {
 })
 
 test('before the first discovery is done, Start discovery still restarts it on a changed scan', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
   let running = startDiscovery(ready)
   for (let i = 0; i < 10; i++) running = advanceDiscovery(running)
   expect(running.discovery).toMatchObject({ status: 'running', ticks: 10 })
@@ -610,7 +610,7 @@ test('a snapshot made before these were kept compares as unchanged in credential
 })
 
 test('in setup, pressing Start discovery again takes in a credential or listener edit', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
   const discovered = skipDiscovery(startDiscovery(ready))
   const edited = setExtraFlowListener(
     replaceCredential(discovered, { id: 'cred-1', version: 'v2c', community: 'fixed-a-typo' }),
@@ -730,7 +730,7 @@ test('savedAs carries the volumes into the snapshot and the baseline, as it does
 })
 
 test('savedAs saves a demo that has not started too, and leaves its baseline as it was', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
   const done = skipDiscovery(startDiscovery(ready))
   const saved = savedAs(done, { flowRate: '20,000' })
   expect(saved.golive.baseline).toBeNull()
@@ -744,7 +744,7 @@ test('savedAs saves a demo that has not started too, and leaves its baseline as 
 })
 
 test('in setup, pressing Start discovery again takes in a volume edit, and so does Start monitoring', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
   const discovered = skipDiscovery(startDiscovery(ready))
   const edited = setSyslogRate(setFlowRate(discovered, '20,000'), '4,500')
 

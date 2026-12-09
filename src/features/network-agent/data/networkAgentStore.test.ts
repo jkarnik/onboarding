@@ -3091,9 +3091,13 @@ test('Reset empties it: the log has no versions and nothing is saved', () => {
 // logic/history.ts), so from go live on, any change that makes a version adds it to the log, whichever
 // screen made the change. The sample setup is taken to the press of Start monitoring a change at a
 // time, as the screens do it.
+// The region is picked before the agent connects, as no machine joins before one is.
+const pickRegion = (s: NetworkAgentState): NetworkAgentState => setInstallRegion(s, 'US')
+
 function startMonitoringInTheStore(): void {
   for (const change of [
-    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery, startMonitoring,
+    startSetup, pickRegion, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery,
+    startMonitoring,
   ]) updateState(change)
 }
 
@@ -3117,9 +3121,8 @@ test('a change saved while live adds its version to the log, and the versions be
 })
 
 test('the log stays a draft until go live: a change before Start monitoring is no version', () => {
-  for (const change of [startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery]) {
-    updateState(change)
-  }
+  const changes = [startSetup, pickRegion, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery]
+  for (const change of changes) updateState(change)
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
 
   expect(getState().golive.started).toBe(false)

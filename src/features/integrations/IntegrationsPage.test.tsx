@@ -7,7 +7,7 @@ import { createIntegration } from './data/integrationsStore'
 import { getState, initialState, updateState } from '../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../network-agent/logic/discovery'
-import { connectAgentNow } from '../network-agent/logic/install'
+import { connectInRegion } from '../network-agent/logic/testStates'
 import { fillSampleMonitor } from '../network-agent/logic/monitor'
 import { startSetup } from '../network-agent/logic/setup'
 import type { NetworkAgentState } from '../network-agent/types'
@@ -31,7 +31,7 @@ const SETUP_MESSAGE =
 // A demo in setup with the agent connected (one machine) and step 2 filled in with the sample. It
 // still stands at step 1.
 const settingUp = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
 // The same demo gone live: discovery run to the end (9,870 devices) and three machines.
 const live = (): NetworkAgentState => ({
@@ -160,7 +160,7 @@ test('follows the setup as it changes', () => {
   act(() => updateState(startSetup))
   expect(screen.getByText('Setting up · step 1 of 6')).toBeInTheDocument()
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
   expect(screen.getByText('1 machine')).toBeInTheDocument()
 })
 

@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { DiscoveryProgress } from './DiscoveryProgress'
@@ -12,7 +12,7 @@ beforeEach(() => localStorage.clear())
 // A demo in setup with the presenter's sample in step 2, discovery started and `ticks` ticks in.
 function discovering(ticks: number) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advanceDiscovery)
@@ -212,7 +212,7 @@ test('moves along as the simulation ticks', () => {
 test('says one worker and one device in the singular', () => {
   // A single address is one worker's share, and the one device behind it is the whole result.
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   updateState((s) => setTargetsText(s, '10.64.9.88'))
   updateState(startDiscovery)

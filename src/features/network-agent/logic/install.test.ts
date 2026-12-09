@@ -17,13 +17,17 @@ import {
   regionLocked,
   setInstallAccount,
   setInstallRegion,
+  waitingForRegion,
 } from './install'
 import { advanceReplacement, failMachine, startReplacement } from './recovery'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import { running } from './testStates'
 
-const started = startSetup(initialState())
+// A setup with no region picked yet, which is how a new one is. No machine joins until one is, so most
+// of the tests below start from `started`, the same setup with the region picked.
+const noRegion = startSetup(initialState())
+const started = setInstallRegion(noRegion, 'US')
 
 // The same setup once the install command has been copied, which is when the agent starts to connect.
 const copied = markCopied(started)
@@ -186,13 +190,13 @@ test('connectAgentNow connects a setup whose Copy was never pressed', () => {
 })
 
 test('the account and the data region are kept as they are chosen', () => {
-  expect(started.install).toMatchObject({ account: ACCOUNTS[0], region: null })
+  expect(noRegion.install).toMatchObject({ account: ACCOUNTS[0], region: null })
 
-  const staging = setInstallAccount(started, ACCOUNTS[1])
-  expect(staging).toEqual({ ...started, install: { ...started.install, account: ACCOUNTS[1] } })
+  const staging = setInstallAccount(noRegion, ACCOUNTS[1])
+  expect(staging).toEqual({ ...noRegion, install: { ...noRegion.install, account: ACCOUNTS[1] } })
   const europe = setInstallRegion(staging, DATA_REGIONS[2])
   expect(europe).toEqual({ ...staging, install: { ...staging.install, region: 'EU' } })
-  expect(started.install.account).toBe(ACCOUNTS[0]) // the inputs are not changed
+  expect(noRegion.install.account).toBe(ACCOUNTS[0]) // the inputs are not changed
   expect(staging.install.region).toBeNull()
 
   // Choosing what is chosen already has nothing to save.
@@ -208,6 +212,34 @@ test('the region is locked once a machine has connected, even if it fails later'
   // Choosing another region once locked changes nothing, and hands back the same state.
   expect(setInstallRegion(joined, 'US')).toBe(joined)
   expect(setInstallRegion(joined, 'US').install.region).toBe('EU')
+})
+
+// A machine must not join before a region is picked, or the region would lock with none chosen (ruled
+// 2026-12-09). So neither the wait after Copy nor the Demo's "Connect the agent now" brings one.
+test('no machine joins until a region is picked', () => {
+  const pressed = markCopied(noRegion)
+  expect(waitingForRegion(noRegion)).toBe(true)
+  expect(waitingForRegion(started)).toBe(false)
+
+  // The ticks after Copy are not counted, however many pass, and hand back the very state they were given.
+  expect(ticks(pressed, CONNECT_AFTER_TICKS * 2)).toBe(pressed)
+  expect(pressed.install.waitTicks).toBe(0)
+  // The Demo's button has nothing to do either.
+  expect(connectAgentNow(noRegion)).toBe(noRegion)
+  expect(connectAgentNow(pressed)).toBe(pressed)
+
+  // Once the region is picked the wait goes on as it always did, from the first tick.
+  const picked = setInstallRegion(pressed, 'EU')
+  expect(connectAgentNow(picked).machines).toEqual([FIRST_MACHINE])
+  expect(ticks(picked, CONNECT_AFTER_TICKS).machines).toEqual([FIRST_MACHINE])
+  expect(ticks(picked, CONNECT_AFTER_TICKS - 1).install.waitTicks).toBe(CONNECT_AFTER_TICKS - 1)
+})
+
+test('only a demo in setup with no machine is waiting for a region', () => {
+  expect(waitingForRegion(initialState())).toBe(false)
+  expect(waitingForRegion({ ...noRegion, status: 'live' })).toBe(false)
+  // A machine that has joined means the region was picked, or loaded as US, so nothing waits.
+  expect(waitingForRegion({ ...noRegion, machines: [{ ...FIRST_MACHINE }] })).toBe(false)
 })
 
 // The Demo's "Connect the agent now" also skips the wait for a replacement machine (step 8): the

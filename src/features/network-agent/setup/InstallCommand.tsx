@@ -11,6 +11,10 @@ const COMMAND: CSSProperties = {
   background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
+// What the command's place says until a data region is picked: the command is tied to the region, so
+// there is nothing to copy before it. Step 1 exports it too, for the tests of the page.
+export const REGION_NEEDED = 'Choose a data region to see the command.'
+
 // The command that installs the agent: the masked command in a box, and a Copy button that puts the
 // whole command on the clipboard, real token and all. Step 1 shows it, and step 3's separate-network
 // callout offers the same one, so both come from here and cannot drift apart. It is a box and a
@@ -24,11 +28,16 @@ const COMMAND: CSSProperties = {
 // gives `onCopy`, as step 1 does to start waiting for the agent; the button calls it. A page that has a
 // note for the button gives `note`, as step 1 does: the pin goes just after the button (a button is not
 // a block, so `Noted` is inline) and nothing else about the command changes. Without a note there is no
-// wrapper at all, as step 3's callout and the setup summary have it.
+// wrapper at all, as step 3's callout and the setup summary have it. While no data region is picked
+// (`install.region` is null) there is no command: REGION_NEEDED stands in its box and there is no button
+// and no note to pin on it.
 export function InstallCommand({ token, label, onCopy, note }: {
   token?: string; label?: string; onCopy?: () => void; note?: Note
 }) {
   const state = useNetworkAgent()
+  if (state.install.region === null) {
+    return <div style={{ ...COMMAND, color: 'var(--muted)', fontFamily: 'inherit' }}>{REGION_NEEDED}</div>
+  }
   const shown = token ?? joinToken(state)
   const copy = <CopyButton text={installCommand(shown)} label={label} onCopy={onCopy} />
   return (

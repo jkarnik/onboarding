@@ -15,7 +15,6 @@ import {
 } from './golive'
 import type { CollectorStatus } from './golive'
 import { setupHistory } from './history'
-import { connectAgentNow } from './install'
 import { addMachine, placement } from './machines'
 import {
   addCredential, fillSampleMonitor, replaceCredential, setExtraFlowListener, setNeverScanText,
@@ -28,11 +27,11 @@ import { profileRows } from './profiles'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import { TICK_MS, advance } from './simulation'
-import { readyToStart, recorded, settle, withMachines } from './testStates'
+import { connectInRegion, readyToStart, recorded, settle, withMachines } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored,
 // in 12 collectors.

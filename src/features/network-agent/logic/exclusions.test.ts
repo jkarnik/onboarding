@@ -11,7 +11,7 @@ import {
   removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews,
   ruleText,
 } from './exclusions'
-import { connectAgentNow } from './install'
+import { connectInRegion } from './testStates'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
 import { fillSampleMonitor } from './monitor'
@@ -22,7 +22,7 @@ import { startSetup } from './setup'
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
 // three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))

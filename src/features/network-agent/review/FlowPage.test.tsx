@@ -5,10 +5,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor, setFlow } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { connectInRegion, liveOver } from '../logic/testStates'
 import { FlowPage } from './FlowPage'
 
 // The switch says what it is now, so the notes are on for every test, as they are in a new demo.
@@ -25,7 +24,7 @@ const SAVES = 'Dropping these at the edge saves about'
 // A demo in setup with the presenter's sample in step 2 (flow on) and discovery started.
 function discovering() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
 }

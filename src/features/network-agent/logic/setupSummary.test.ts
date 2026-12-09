@@ -7,7 +7,6 @@ import {
 } from './discovery'
 import { addExclusionRule, excludeDevices } from './exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
-import { connectAgentNow } from './install'
 import {
   fillSampleMonitor, removeCredential, setFlow, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
@@ -18,7 +17,7 @@ import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
 import type { SummarySection } from './setupSummary'
 import { advance } from './simulation'
-import { customizedOf, idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
+import { connectInRegion, customizedOf, idsOf, liveOver, running, upgrading, withoutRules } from './testStates'
 
 // The tests of the setup summary (the page behind Edit once the agent is live): what each of its four
 // sections says, on the presenter's sample, 9,870 devices in 12 collectors on three machines. The
@@ -185,7 +184,7 @@ test('a machine that has stopped responding says Offline, and Online again once 
 // The page is for a setup that is live. Before monitoring has started there is no fleet to report on,
 // so a machine that has connected is not listed yet.
 test('before monitoring has started, no machine is listed', () => {
-  const connected = connectAgentNow(startSetup(initialState()))
+  const connected = connectInRegion(startSetup(initialState()))
   expect(connected.machines).toHaveLength(1)
   expect(section(connected, 'machines').lines).toEqual([])
 })

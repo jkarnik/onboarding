@@ -7,7 +7,7 @@ import { closeEditors, openEditor, settle } from '../editor/editorTestHarness'
 import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../types'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
-import { connectAgentNow } from './install'
+import { connectInRegion } from './testStates'
 import { fillSampleMonitor } from './monitor'
 import type { OidData } from './profileEditor'
 import {
@@ -30,7 +30,7 @@ const readData = (file: string): OidData =>
 // A demo with the agent connected, the presenter's sample in step 2 and discovery run to the end,
 // so every device is found.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(fillSampleMonitor(connectInRegion(startSetup(initialState())))))
 
 // A saved selection with only the parts a test cares about filled in.
 const selectionOf = (more: Partial<SavedSelection> = {}): SavedSelection => ({

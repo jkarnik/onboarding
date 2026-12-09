@@ -103,6 +103,13 @@ export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''):
 // decided about any of them yet.
 export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
 
+// The Demo's "Connect the agent now" for a setup that may have no region yet: the region is picked first
+// (US, when none is), since no machine joins before one is. Tests that only need the agent connected use
+// this; the ones about the region itself use connectAgentNow.
+export function connectInRegion(s: NetworkAgentState): NetworkAgentState {
+  return connectAgentNow(s.install.region === null ? setInstallRegion(s, 'US') : s)
+}
+
 // The same demo with `more` machines joined beside the ones it has.
 export function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {
   let grown = state

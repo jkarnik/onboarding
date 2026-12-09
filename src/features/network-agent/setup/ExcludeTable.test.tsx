@@ -8,7 +8,7 @@ import { excludeRows } from '../logic/excludeRows'
 import {
   addExclusionRule, excludeDevices, previewNewRule, removeExclusionRule, rulePreviews,
 } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { ExcludeTable } from './ExcludeTable'
@@ -25,7 +25,7 @@ const PRINTER = 'printer-hq-01'
 // are found, 344 of them excluded by the sample's three rules.
 function discovered() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(fillSampleMonitor)
   updateState(startDiscovery)
   updateState(skipDiscovery)

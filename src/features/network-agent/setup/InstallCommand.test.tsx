@@ -1,15 +1,21 @@
-import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { setInstallRegion } from '../logic/install'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
 import { SETUP_NOTES } from '../notes/setupNotes'
-import { InstallCommand } from './InstallCommand'
+import { InstallCommand, REGION_NEEDED } from './InstallCommand'
 
-beforeEach(() => localStorage.clear())
+// The command needs a data region, so most of these tests have one picked. The tests of the command
+// before a region is picked clear it again in their own block, at the end.
+beforeEach(() => {
+  localStorage.clear()
+  updateState((s) => setInstallRegion(s, 'US'))
+})
 
 test('shows the masked command and keeps the token off the screen', () => {
   const { container } = render(<InstallCommand />)
@@ -153,4 +159,41 @@ test('a token that is given is used even while a replacement is on its way', asy
   await user.click(screen.getByRole('button', { name: 'Copy' }))
 
   expect(await navigator.clipboard.readText()).toBe(installCommand(OTHER_TOKEN))
+})
+
+// Until a region is picked there is no command: a box says so where the command would be, with no Copy
+// and nothing to pin a note on, whoever shows the command.
+describe('before a data region is picked', () => {
+  beforeEach(() => localStorage.clear())
+
+  test('the command is replaced by the words, with no Copy', () => {
+    const { container } = render(<InstallCommand />)
+
+    expect(screen.getByText(REGION_NEEDED)).toBeInTheDocument()
+    expect(container.querySelector('pre')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(container).not.toHaveTextContent('docker')
+  })
+
+  test('a token or a label that is given changes nothing, and a note has no button to sit on', () => {
+    render(
+      <NotesLayout>
+        <InstallCommand token={OTHER_TOKEN} label="Copy install command" note={SETUP_NOTES.installCopy} />
+      </NotesLayout>,
+    )
+
+    expect(screen.getByText(REGION_NEEDED)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /^Note \d+$/ })).not.toBeInTheDocument()
+  })
+
+  test('picking a region brings the command', () => {
+    render(<InstallCommand />)
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
+
+    act(() => updateState((s) => setInstallRegion(s, 'JP')))
+
+    expect(screen.queryByText(REGION_NEEDED)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  })
 })
