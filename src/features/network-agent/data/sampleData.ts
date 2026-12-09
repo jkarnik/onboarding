@@ -74,3 +74,14 @@ export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
   { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
   { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
 ]
+
+// The sample's second setup, the Lab: two ranges, the lab's own 10.10.30.0/24 (64 devices, which
+// Production's third rule excludes) and 10.10.24.9-10.10.24.12, the HQ's four core switches
+// NY-NYC-HQ01-SW1 to SW4 (dev-9 to dev-12), which Production monitors too. So the Lab finds 68
+// devices, and the 4 switches are the ones both setups monitor.
+export const LAB_TARGETS_TEXT = '10.10.30.0/24\n10.10.24.9-10.10.24.12'
+
+// The 2 devices that an agent outside the customer's setups polls from the start: the first two
+// routers of data center 2, NJ-SEC-DC02-RTR1 (10.10.16.1) and NJ-SEC-DC02-RTR2 (10.10.16.2). A fixed
+// fact of the sample, by id: any setup that monitors them shows them as also monitored by that agent.
+export const POLLED_OUTSIDE_IDS: readonly string[] = ['dev-2061', 'dev-2062']
