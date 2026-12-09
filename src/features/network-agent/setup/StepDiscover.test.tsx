@@ -373,7 +373,7 @@ test('reopens half way through with half the counts', () => {
   renderStep()
 
   expect(bar()).toHaveAttribute('aria-valuenow', '50')
-  expect(screen.getByText('About 45 min left · 96 workers in use')).toBeInTheDocument()
+  expect(screen.getByText('About 45 min left')).toBeInTheDocument()
   expect(screen.getByText('98,304 of 196,608')).toBeInTheDocument()
   expect(within(screen.getByRole('status')).getByText(RUNNING_NOTE)).toBeInTheDocument()
 })

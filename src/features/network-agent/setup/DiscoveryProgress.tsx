@@ -2,7 +2,9 @@ import type { CSSProperties } from 'react'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { BUILDING_PROFILE, discoveryView } from '../logic/discovery'
 import type { DiscoveryView, FoundDevice } from '../logic/discovery'
-import { formatCount } from '../logic/targets'
+import { discoverySplitLine } from '../logic/discoverySplit'
+import { noProfileModels } from '../logic/modelRows'
+import { countOf, formatCount } from '../logic/targets'
 
 const NOTHING_YET = 'No devices found yet.'
 const NOTHING_ANSWERED = 'No devices answered in these ranges.'
@@ -30,6 +32,9 @@ const TRACK: CSSProperties = {
 
 // The fill's width eases between ticks, so the bar glides instead of jumping.
 const FILL: CSSProperties = { height: '100%', background: 'var(--blue)', transition: 'width 0.4s' }
+
+// How discovery is split: the panel's first line, in the text colour, a step above the captions.
+const SPLIT: CSSProperties = { margin: '0 0 12px', color: 'var(--text)', fontSize: 14, fontWeight: 600 }
 
 const CAPTION: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13, ...TABULAR }
 
@@ -99,14 +104,6 @@ function Bar({ fraction }: { fraction: number }) {
   )
 }
 
-// The line under the bar: the time left and the workers busy while the scan runs, the view's closing
-// word once it is done.
-function captionOf(view: DiscoveryView, done: boolean): string {
-  if (done) return view.timeLeft
-  const workers = `${view.workers} ${view.workers === 1 ? 'worker' : 'workers'} in use`
-  return `${view.timeLeft} · ${workers}`
-}
-
 // One running count, its label over its value.
 function CountTile({ label, value }: { label: string; value: string }) {
   return (
@@ -118,14 +115,14 @@ function CountTile({ label, value }: { label: string; value: string }) {
 }
 
 // The five running counts, in the order a device passes them: scanned, answering, reachable over
-// SNMP, then identified or not.
-function Counts({ view }: { view: DiscoveryView }) {
+// SNMP, identified, then the models that have no profile yet.
+function Counts({ view, noProfile }: { view: DiscoveryView; noProfile: number }) {
   const tiles = [
     { label: 'IPs scanned', value: `${formatCount(view.ipsScanned)} of ${formatCount(view.ipCount)}` },
     { label: 'Responding', value: formatCount(view.responding) },
     { label: 'Reachable over SNMP', value: formatCount(view.snmpReachable) },
     { label: 'Identified', value: formatCount(view.identified) },
-    { label: 'Unrecognized', value: formatCount(view.unrecognized) },
+    { label: 'No profile yet', value: countOf(noProfile, 'model') },
   ]
   return (
     <dl style={COUNTS}>
@@ -190,19 +187,22 @@ function LiveList({ view, done }: { view: DiscoveryView; done: boolean }) {
   )
 }
 
-// Step 3's progress panel: the overall bar with its caption, the five running counts, and the live list
-// of devices as they are found. Everything on it comes from discoveryView; the status is read only
-// to tell a scan that is running from one that is done.
+// Step 3's progress panel: the line that says how discovery is split, the overall bar with the time
+// left under it, the five running counts, and the live list of devices as they are found. Everything on
+// it comes from discoveryView and the split and model logic; the status is read only to tell a scan that
+// is running from one that is done.
 export function DiscoveryProgress() {
   const state = useNetworkAgent()
   const view = discoveryView(state)
   const done = state.discovery.status === 'done'
+  const splitLine = discoverySplitLine(state)
 
   return (
     <div style={CARD}>
+      {splitLine !== null && <p style={SPLIT}>{splitLine}</p>}
       <Bar fraction={view.fraction} />
-      <p style={CAPTION}>{captionOf(view, done)}</p>
-      <Counts view={view} />
+      <p style={CAPTION}>{view.timeLeft}</p>
+      <Counts view={view} noProfile={noProfileModels(state)} />
       <LiveList view={view} done={done} />
     </div>
   )
