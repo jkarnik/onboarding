@@ -91,3 +91,7 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
+
+**2026-12-09 ~22:20 — more parallel work (user: "Can nothing else be parallelized?").** Rulings:
+- Ruling: later phases start before earlier ones merge, on branches that merge the earlier work in when it lands — 01 now, in three lanes by state slice (worktrees `a01-A` T1, T2, T3, T7; `a01-B` T4, T8, T8b, T8c, T9; `a01-C` T5, T6, T10; ledger main `.superpowers/sdd/2026-11-13-network-agent-r2-gaps-01-groundwork/`); 02 and 05 follow 01's lanes A and C early; 08a T7 ∥ T9 beside 12 T4; 08b T2 and 15 T8 start once 08a T8 lays out the Overview — why: the remaining chain was ~39 hours; this takes ~8–10 off — cost if wrong: larger merge tasks (additive state, resolved by keeping both).
+- 14: all 11 tasks done; phase review running (opus). 12: T1–T3, T5–T7 done, T4 in review, T8 next.
