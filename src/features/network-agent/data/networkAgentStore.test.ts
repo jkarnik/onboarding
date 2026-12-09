@@ -106,10 +106,11 @@ test('initialState is empty, on the install step, with every check pending, the 
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
     history: { versions: [] },
     fleet: {
-      roles: { snmp: [], flow: [], syslog: [], failover: [] },
+      roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
       joining: 0,
       flowRaised: false,
       containers: {},
+      grownClusters: [],
     },
     devices: {
       offline: [],
@@ -3178,10 +3179,11 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
 const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
 const NO_FLEET: FleetState = {
-  roles: { snmp: [], flow: [], syslog: [], failover: [] },
+  roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
   joining: 0,
   flowRaised: false,
   containers: {},
+  grownClusters: [],
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3210,19 +3212,32 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('a fleet saved as %s loads e
 
 test('keeps a valid fleet as it is', () => {
   const fleet: FleetState = {
-    roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [NYC_03] },
+    roles: { snmp: [NYC_01], ping: [], flow: [NYC_02], syslog: [], failover: [NYC_03] },
     joining: 4,
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
+    grownClusters: ['stores', 'stores-north'],
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
 })
 
+// The ping only role is given after SNMP polling, so a machine in both is kept in SNMP polling, and
+// a ping only machine's container is saved as `ping-<slot>@<machine>`.
+test('keeps a ping only machine and its container', () => {
+  const fleet = fleetOf({
+    roles: { snmp: [NYC_01], ping: [NYC_01, NYC_02] },
+    containers: { [`ping-0@${NYC_02}`]: 3, [`ping-0@${NYC_01}`]: 1 },
+  })
+
+  expect(fleet.roles).toEqual({ ...NO_FLEET.roles, snmp: [NYC_01], ping: [NYC_02] })
+  expect(fleet.containers).toEqual({ [`ping-0@${NYC_02}`]: 3, [`ping-0@${NYC_01}`]: 1 })
+})
+
 // The names of a role are in slot order, which is the order they were given. They are not sorted,
 // and a role can have several machines.
 test('keeps the names of a role in the order saved', () => {
-  const roles = { snmp: [NYC_03, NYC_01], flow: [NYC_02], syslog: [], failover: [] }
+  const roles = { snmp: [NYC_03, NYC_01], ping: [], flow: [NYC_02], syslog: [], failover: [] }
 
   expect(rolesOf(roles)).toEqual(roles)
 })
@@ -3248,10 +3263,11 @@ test('repairs a hand-edited fleet', () => {
   }))
 
   expect(state.fleet).toEqual({
-    roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
+    roles: { snmp: [NYC_01, NYC_02], ping: [], flow: [NYC_03], syslog: [], failover: [] },
     joining: 0,
     flowRaised: false,
     containers: {},
+    grownClusters: [],
   })
 })
 
@@ -3261,7 +3277,7 @@ test.each(['x', 5, true, null, {}])(
     const roles = { snmp: [NYC_01], flow: list, syslog: [NYC_02], failover: [NYC_03] }
 
     expect(rolesOf(roles)).toEqual({
-      snmp: [NYC_01], flow: [], syslog: [NYC_02], failover: [NYC_03],
+      snmp: [NYC_01], ping: [], flow: [], syslog: [NYC_02], failover: [NYC_03],
     })
   },
 )
@@ -3292,7 +3308,7 @@ test('keeps a name that is repeated in its list once, where it first is', () => 
   expect(rolesOf({ snmp: [NYC_02, NYC_01, NYC_02] }).snmp).toEqual([NYC_02, NYC_01])
 })
 
-// The saved order of the keys does not matter: the roles rank as they are given, snmp, flow,
+// The saved order of the keys does not matter: the roles rank as they are given, snmp, ping, flow,
 // syslog, failover, so a machine in several keeps its place in the first of them.
 test('a machine in several roles is kept in the first one given, not the first saved', () => {
   const roles = rolesOf({
@@ -3301,7 +3317,7 @@ test('a machine in several roles is kept in the first one given, not the first s
     flow: [NYC_03],
   })
 
-  expect(roles).toEqual({ snmp: [], flow: [NYC_03], syslog: [NYC_02], failover: [NYC_01] })
+  expect(roles).toEqual({ ...NO_FLEET.roles, flow: [NYC_03], syslog: [NYC_02], failover: [NYC_01] })
 })
 
 // How many machines still have to join is a whole number from 0 up that can be counted on.
@@ -3443,16 +3459,17 @@ test('keeps only the fields and the roles that are known, and __proto__ is just 
     `"cashier":["${NYC_02}"],"__proto__":["${NYC_03}"]},"joining":1,"flowRaised":true,"extra":1}}`
 
   expect(loadSaved(saved).fleet).toEqual({
-    roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true, containers: {},
+    ...NO_FLEET, roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true,
   })
 })
 
 test('keeps the fleet through a reload', () => {
   const fleet: FleetState = {
-    roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
+    roles: { snmp: [NYC_01, NYC_02], ping: [], flow: [NYC_03], syslog: [], failover: [] },
     joining: 2,
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
+    grownClusters: ['stores'],
   }
   updateState((s) => ({ ...s, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet }))
   const saved = getState()
@@ -3476,6 +3493,7 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       joining: 2,
       flowRaised: true,
       containers: { [`snmp-0@${NYC_01}`]: 4 },
+      grownClusters: ['stores'],
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3635,10 +3653,9 @@ test('drops role names that are not saved machines', () => {
   }))
 
   expect(state.fleet).toEqual({
-    roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] },
+    ...NO_FLEET, roles: { ...NO_FLEET.roles, snmp: [NYC_01], flow: [NYC_02] },
     joining: 2,
     flowRaised: true,
-    containers: {},
   })
 })
 
@@ -3647,9 +3664,7 @@ test('a save with no machines has nobody in a role, and keeps joining and the fl
   const state = loadSaved(JSON.stringify({ fleet: { roles, joining: 3, flowRaised: true } }))
 
   expect(state.machines).toEqual([])
-  expect(state.fleet).toEqual({
-    roles: NO_FLEET.roles, joining: 3, flowRaised: true, containers: {},
-  })
+  expect(state.fleet).toEqual({ ...NO_FLEET, joining: 3, flowRaised: true })
 })
 
 // A machine that is dropped for being damaged is not a saved machine, so its role goes with it.
@@ -3659,7 +3674,7 @@ test('a machine dropped for being damaged loses its role', () => {
   const state = loadSaved(JSON.stringify({ machines: [FIRST_MACHINE, damaged], fleet: { roles } }))
 
   expect(state.machines).toEqual([FIRST_MACHINE])
-  expect(state.fleet.roles).toEqual({ snmp: [NYC_01], flow: [], syslog: [], failover: [] })
+  expect(state.fleet.roles).toEqual({ ...NO_FLEET.roles, snmp: [NYC_01] })
 })
 
 // No container runs before monitoring has started, because the containers come up with the start
@@ -3668,10 +3683,11 @@ test('a machine dropped for being damaged loses its role', () => {
 // started, or says it in a way that is damaged, which loads as not started, has no containers,
 // whatever its fleet holds. The roles, joining and the flow volume are kept.
 const FLEET_WITH_CONTAINERS = {
-  roles: { snmp: [NYC_01], flow: [], syslog: [], failover: [NYC_03] },
+  roles: { snmp: [NYC_01], ping: [], flow: [], syslog: [], failover: [NYC_03] },
   joining: 2,
   flowRaised: true,
   containers: SOME_CONTAINERS,
+  grownClusters: [],
 }
 
 test.each<[string, unknown]>([
@@ -3713,7 +3729,7 @@ test('the fleet a save is repaired to is valid, so loading it again changes noth
   const saved = JSON.stringify({ machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet })
   const repaired = loadSaved(saved)
 
-  expect(repaired.fleet.roles).toEqual({ snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] })
+  expect(repaired.fleet.roles).toEqual({ ...NO_FLEET.roles, snmp: [NYC_01], flow: [NYC_02] })
   expect(repaired.fleet.containers).toEqual({ [`snmp-0@${NYC_01}`]: 2 })
   expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
 })

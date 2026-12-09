@@ -1,4 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
+import { initialState } from '../data/initialState'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices } from './exclusions'
@@ -45,7 +46,7 @@ const nothingMonitored = (): NetworkAgentState => {
 test('Acme needs 12 + 8 + 2 + 1', () => {
   // 9,870 devices in 12 blocks of ranges, 12,000 flow records a second over 1,700 each, 3,000
   // syslog messages a second over 1,700 each, and one machine to stand in for any of them.
-  expect(roleNeeds(discovered())).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(discovered())).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 2, failover: 1 })
   expect(totalNeeded(discovered())).toBe(23)
 })
 
@@ -101,7 +102,7 @@ test('a volume is said as a count a second, or as not entered', () => {
 test("the role names and the size of a machine are the screen's words", () => {
   // Exported so the cards and the diagrams say them as the table does.
   expect(ROLE_LABELS).toEqual({
-    snmp: 'SNMP polling', flow: 'Flow', syslog: 'Syslog', failover: 'Failover',
+    snmp: 'SNMP polling', ping: 'Ping only', flow: 'Flow', syslog: 'Syslog', failover: 'Failover',
   })
   expect(MACHINE_SIZE_TEXT).toBe('1 vCPU / 1 GB')
   // The table takes its row names from the same list.
@@ -127,13 +128,13 @@ test('a role that is off is left out', () => {
   // Syslog answered No: no Syslog row and no syslog machines, and the failover machine is still
   // needed because the rest need machines.
   const noSyslog = applyLiveMonitor(setSyslog(discovered(), false))
-  expect(roleNeeds(noSyslog)).toEqual({ snmp: 12, flow: 8, syslog: 0, failover: 1 })
+  expect(roleNeeds(noSyslog)).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 0, failover: 1 })
   expect(totalNeeded(noSyslog)).toBe(21)
   expect(rolesOf(noSyslog)).toEqual(['snmp', 'flow', 'failover'])
   expect(provisionHeader(noSyslog)).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
   // With flow off as well only SNMP polling and failover are left.
   const neither = applyLiveMonitor(setFlow(noSyslog, false))
-  expect(roleNeeds(neither)).toEqual({ snmp: 12, flow: 0, syslog: 0, failover: 1 })
+  expect(roleNeeds(neither)).toEqual({ snmp: 12, ping: 0, flow: 0, syslog: 0, failover: 1 })
   expect(rolesOf(neither)).toEqual(['snmp', 'failover'])
 })
 
@@ -153,7 +154,7 @@ test.each(['', '0', '12.5', '1e4', 'plenty'])(
     // Yes, so it is put in force as that older save left it.
     const unread = savedAs(discovered(), { flowRate: text })
     expect(roleLoads(unread).flow).toBeNull()
-    expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 1, syslog: 2, failover: 1 })
+    expect(roleNeeds(unread)).toEqual({ snmp: 12, ping: 0, flow: 1, syslog: 2, failover: 1 })
     expect(provisionRows(unread)[1]).toEqual({
       role: 'flow', label: 'Flow', load: 'volume not entered', takes: '~1,700',
       machines: '1 (holds the address)',
@@ -163,7 +164,7 @@ test.each(['', '0', '12.5', '1e4', 'plenty'])(
 
 test('syslog on with no volume entered needs one machine too', () => {
   const unread = savedAs(discovered(), { syslogRate: '' })
-  expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 8, syslog: 1, failover: 1 })
+  expect(roleNeeds(unread)).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 1, failover: 1 })
   expect(provisionRows(unread)[2]).toEqual({
     role: 'syslog', label: 'Syslog', load: 'volume not entered', takes: '~1,700',
     machines: '1 (holds the address)',
@@ -174,7 +175,7 @@ test('raised flow needs nine flow machines', () => {
   // 15,000 records a second is more than the 13,600 eight flow machines take.
   const up = raised(discovered())
   expect(roleLoads(up).flow).toBe(15000)
-  expect(roleNeeds(up)).toEqual({ snmp: 12, flow: 9, syslog: 2, failover: 1 })
+  expect(roleNeeds(up)).toEqual({ snmp: 12, ping: 0, flow: 9, syslog: 2, failover: 1 })
   expect(totalNeeded(up)).toBe(24)
   expect(provisionRows(up)[1]).toMatchObject({
     load: '15,000 records a second', machines: '9 (one holds the address)',
@@ -228,7 +229,7 @@ test('polling every device every 120 s halves the load, so 6 machines do the wor
   // default, and the default at 120 s is every device every 120 s.
   const slow = pollEvery(discovered(), 120)
   expect(snmpPerMachine(slow)).toBe(1750)
-  expect(roleNeeds(slow)).toEqual({ snmp: 6, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(slow)).toEqual({ snmp: 6, ping: 0, flow: 8, syslog: 2, failover: 1 })
   // The table says ~1,750, as round 1's plan notes do (the next test).
   expect(provisionRows(slow)[0]).toMatchObject({ takes: '~1,750', machines: '6' })
   // No range is too big now, and polling half as often again would still save machines.
@@ -260,7 +261,7 @@ test("the SNMP figure of the table and of the sizing text is the one round 1's p
 
 test('one block of stores is one SNMP machine, and polling less often saves none', () => {
   const block = scanned('10.64.0.0/22')
-  expect(roleNeeds(block)).toEqual({ snmp: 1, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(block)).toEqual({ snmp: 1, ping: 0, flow: 8, syslog: 2, failover: 1 })
   // The sizing text is the sample's first four sentences: no range is split, and one machine
   // cannot need fewer than one.
   expect(sizingText(block)).toEqual(sizingText(discovered()).slice(0, 4))
@@ -269,11 +270,11 @@ test('one block of stores is one SNMP machine, and polling less often saves none
 test('failover is needed only while another role needs a machine', () => {
   // Nothing monitored leaves SNMP polling with no machine, but flow and syslog still take some.
   const none = nothingMonitored()
-  expect(roleNeeds(none)).toEqual({ snmp: 0, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(none)).toEqual({ snmp: 0, ping: 0, flow: 8, syslog: 2, failover: 1 })
   expect(sizingText(none)).toHaveLength(4)
   // With both of those off as well nothing is needed, not even the machine that stands in.
   const idle = applyLiveMonitor(setSyslog(setFlow(none, false), false))
-  expect(roleNeeds(idle)).toEqual({ snmp: 0, flow: 0, syslog: 0, failover: 0 })
+  expect(roleNeeds(idle)).toEqual({ snmp: 0, ping: 0, flow: 0, syslog: 0, failover: 0 })
   expect(totalNeeded(idle)).toBe(0)
   expect(provisionHeader(idle)).toBe('Provision 0 machines · 1 vCPU / 1 GB each')
   expect(provisionRows(idle)[0]).toMatchObject({ load: '0 devices', machines: '0' })
@@ -313,7 +314,7 @@ test('each range that is split is a sentence of its own, in address order', () =
 
 test('once live, sizing reads the answers saved and not an edit of step 2 that is not saved', () => {
   const live = liveOver()
-  expect(roleNeeds(live)).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(live)).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 2, failover: 1 })
   // Flow answered No and a new volume typed: nothing runs differently until step 2 is saved.
   expect(roleNeeds(setFlow(setFlowRate(live, '20,000'), false))).toEqual(roleNeeds(live))
   // Saved with 20,000 expected, flow takes 12 machines. Saved with flow off, it takes none.
@@ -321,4 +322,9 @@ test('once live, sizing reads the answers saved and not an edit of step 2 that i
   const off = applyLiveMonitor(setFlow(live, false))
   expect(roleNeeds(off).flow).toBe(0)
   expect(rolesOf(off)).toEqual(['snmp', 'syslog', 'failover'])
+})
+
+test('the ping only role is labelled and needs no machine yet', () => {
+  expect(ROLE_LABELS.ping).toBe('Ping only')
+  expect(roleNeeds(initialState()).ping).toBe(0)
 })

@@ -164,7 +164,7 @@ test('the queue joins one machine per tick', () => {
 
   expect(namesOf(s)).toEqual(named(1, 23))
   expect(s.fleet.roles).toEqual(ACME_ROLES)
-  expect(roleNeeds(s)).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(s)).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 2, failover: 1 })
   // There is no cap: round 1's nine machines are for round 1's "Add a machine".
   expect(s.machines.length).toBeGreaterThan(MAX_MACHINES)
   // The queue is empty, so the next tick changes nothing.

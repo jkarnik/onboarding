@@ -11,11 +11,11 @@ import {
 beforeEach(() => localStorage.clear())
 
 // A machine does one kind of work, its role, and the roles are given in a fixed order: SNMP polling
-// until it has enough machines, then flow, then syslog, then failover. The list is built from a
-// record keyed by the type, so a role added to the type and left out of the record fails to
-// compile. This pins what it holds and the order.
-test('MACHINE_ROLES lists the roles in the order they are given', () => {
-  expect(MACHINE_ROLES).toEqual(['snmp', 'flow', 'syslog', 'failover'])
+// until it has enough machines, then ping only, then flow, then syslog, then failover. The list is
+// built from a record keyed by the type, so a role added to the type and left out of the record
+// fails to compile. This pins what it holds and the order.
+test('roles are given in the order SNMP polling, ping only, flow, syslog, failover', () => {
+  expect(MACHINE_ROLES).toEqual(['snmp', 'ping', 'flow', 'syslog', 'failover'])
 })
 
 test.each(MACHINE_ROLES)('isMachineRole is true for %s', (role) => {
@@ -316,6 +316,7 @@ test('machines go to a gap in the order they joined, whatever role they come fro
 test('roleFill counts the machines of each role against what the plan needs', () => {
   expect(roleFill(acme())).toEqual({
     snmp: { need: 12, held: 12, connected: 12, missing: 0 },
+    ping: { need: 0, held: 0, connected: 0, missing: 0 },
     flow: { need: 8, held: 8, connected: 8, missing: 0 },
     syslog: { need: 2, held: 2, connected: 2, missing: 0 },
     failover: { need: 1, held: 1, connected: 1, missing: 0 },
@@ -323,6 +324,7 @@ test('roleFill counts the machines of each role against what the plan needs', ()
   // Only the first machine is in: it holds the first SNMP slot, and every other slot is missing.
   expect(roleFill(settleRoles(sampleWith(1)))).toEqual({
     snmp: { need: 12, held: 1, connected: 1, missing: 11 },
+    ping: { need: 0, held: 0, connected: 0, missing: 0 },
     flow: { need: 8, held: 0, connected: 0, missing: 8 },
     syslog: { need: 2, held: 0, connected: 0, missing: 2 },
     failover: { need: 1, held: 0, connected: 0, missing: 1 },

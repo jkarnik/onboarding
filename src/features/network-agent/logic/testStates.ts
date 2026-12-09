@@ -254,7 +254,7 @@ export const named = (from: number, to: number = from): string[] =>
 // The roles of the 23 machines the plan asks for: -01 to -12 SNMP polling, -13 to -20 flow, -21 and
 // -22 syslog and -23 failover.
 export const ACME_ROLES: FleetState['roles'] = {
-  snmp: named(1, 12), flow: named(13, 20), syslog: named(21, 22), failover: named(23),
+  snmp: named(1, 12), ping: [], flow: named(13, 20), syslog: named(21, 22), failover: named(23),
 }
 
 // The state with machine `n` set to a status, for one that goes offline and comes back.

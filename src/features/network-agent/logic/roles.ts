@@ -1,18 +1,18 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { roleNeeds } from './sizing'
 
-// The roles a machine can hold: SNMP polling, flow, syslog and failover. They are given out in a
-// fixed order, SNMP polling until it has enough machines, then flow, then syslog, then failover,
-// and the order of the list is that order. The customer never picks a machine's role: the control
-// plane gives them as machines join and as the plan changes (settleRoles). Every function here is
-// pure.
+// The roles a machine can hold: SNMP polling, ping only, flow, syslog and failover. They are given
+// out in a fixed order, SNMP polling until it has enough machines, then ping only, then flow, then
+// syslog, then failover, and the order of the list is that order. The customer never picks a
+// machine's role: the control plane gives them as machines join and as the plan changes
+// (settleRoles). Every function here is pure.
 
 // The list is built from a record keyed by the type, so a role added to the type and left out of
 // the record fails to compile. A list typed out by hand would still compile, and a fleet saved
 // with the new role would load back without it. The list keeps the order of the record, so a role
 // goes in the record where it is to be given out.
 const MACHINE_ROLE_MEMBERS: Record<MachineRole, true> = {
-  snmp: true, flow: true, syslog: true, failover: true,
+  snmp: true, ping: true, flow: true, syslog: true, failover: true,
 }
 
 export const MACHINE_ROLES: readonly MachineRole[] =
@@ -66,7 +66,8 @@ export function roleFill(s: NetworkAgentState): Record<MachineRole, RoleFill> {
     }
   }
   return {
-    snmp: fill('snmp'), flow: fill('flow'), syslog: fill('syslog'), failover: fill('failover'),
+    snmp: fill('snmp'), ping: fill('ping'), flow: fill('flow'), syslog: fill('syslog'),
+    failover: fill('failover'),
   }
 }
 
