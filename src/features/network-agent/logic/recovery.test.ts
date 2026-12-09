@@ -4,10 +4,9 @@ import { JOIN_TOKEN } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { failMachine, failureBanners } from './failover'
-import { machineRows } from './fleet'
 import { problems } from './fleetAlerts'
-import { collectorStatuses } from './golive'
 import { setupHistory } from './history'
+import { fleetMachineRows } from './machineRows'
 import {
   addMachine, isMachineAvailable, isMachineFailed, placement, uncoveredFailures,
 } from './machines'
@@ -37,10 +36,6 @@ const ids = (first: number, last: number): string[] =>
 // The machine each of the collectors `first` to `last` runs on right now, or null for one that waits.
 const machinesOf = (s: NetworkAgentState, first: number, last: number): Array<string | null> =>
   ids(first, last).map((id) => placement(s).machineOf[id])
-
-// The status of every collector, in the order of the plan.
-const statusesOf = (s: NetworkAgentState): string[] =>
-  ids(1, 12).map((id) => collectorStatuses(s)[id])
 
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
@@ -107,7 +102,7 @@ test('not covered: the machine reads Offline and the rest of its collectors wait
   const s = failMachine(running(), TWO)
 
   expect(machinesOf(s, 4, 8)).toEqual([THREE, null, null, null, null])
-  expect(machineRows(s).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
+  expect(fleetMachineRows(s).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
   // The recovery banner tells of the failure; the problems have no line for it.
   expect(problems(s)).toEqual([])
   expect(needsAttention(s)).toBe(true)
@@ -154,7 +149,7 @@ test('twice: nothing runs on either machine, and neither failure is covered', ()
   expect(placed).not.toContain(THREE)
   expect(machinesOf(s, 4, 9)).toEqual([FOUR, FOUR, null, null, null, null])
   expect(uncoveredFailures(s)).toEqual([TWO, THREE])
-  expect(machineRows(s).map(({ status }) => status)).toEqual([
+  expect(fleetMachineRows(s).map(({ status }) => status)).toEqual([
     'Online', 'Offline', 'Offline', 'Online',
   ])
   expect(needsAttention(s)).toBe(true)
@@ -215,7 +210,7 @@ test('during an upgrade: the machine that fails stays unavailable, and the queue
   expect(end.upgrade.done).toHaveLength(22)
   expect(end.upgrade.done).not.toContain(ONE)
   expect(names.map((name) => isMachineAvailable(end, name))).toEqual([false, true, true, true])
-  expect(machineRows(end).slice(0, 4).map(({ status, version }) => [status, version])).toEqual([
+  expect(fleetMachineRows(end).slice(0, 4).map(({ status, version }) => [status, version])).toEqual([
     ['Offline', '2.4.0'], ['Online', '2.4.1'], ['Online', '2.4.1'], ['Online', '2.4.1'],
   ])
 })
@@ -402,7 +397,7 @@ test('replace: six ticks later the machine is back under its name, with its coll
 
   // Five ticks in, it is still down and its collectors still wait.
   expect(waiting.recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 5 })
-  expect(machineRows(waiting).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
+  expect(fleetMachineRows(waiting).map(({ status }) => status)).toEqual(['Online', 'Offline', 'Online'])
   expect(machinesOf(waiting, 4, 8)).toEqual([THREE, null, null, null, null])
   expect(restoredText(waiting)).toBeNull()
 
@@ -414,7 +409,7 @@ test('replace: six ticks later the machine is back under its name, with its coll
   })
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
   expect(back.machines[1]).toEqual({ ...before.machines[1], status: 'connected' })
-  expect(machineRows(back).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online'])
+  expect(fleetMachineRows(back).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online'])
   // Every collector has a machine again.
   expect(Object.values(placement(back).machineOf)).not.toContain(null)
   expect(needsAttention(back)).toBe(false)
@@ -430,7 +425,7 @@ test('replace: the new machine joins on the new version when one is on offer', (
   const offered = offerUpgrade(threeMachines())
   const back = joinReplacement(startReplacement(failMachine(offered, TWO), TWO))
   expect(back.upgrade).toEqual({ ...offered.upgrade, done: [TWO] })
-  expect(machineRows(back).map(({ version }) => version)).toEqual(['2.4.0', '2.4.1', '2.4.0'])
+  expect(fleetMachineRows(back).map(({ version }) => version)).toEqual(['2.4.0', '2.4.1', '2.4.0'])
 
   const early = joinReplacement(startReplacement(failMachine(threeMachines(), TWO), TWO))
   expect(early.upgrade).toBe(threeMachines().upgrade)
@@ -604,7 +599,6 @@ test('a machine added meanwhile is named as usual, and does not end the replacem
   const end = settle(back)
   expect(placement(end).machines.map(({ collectorIds }) => collectorIds.length)).toEqual([3, 3, 3, 3])
   expect(Object.values(placement(end).machineOf)).not.toContain(null)
-  expect(statusesOf(end)).toEqual(Array(12).fill('running'))
   expect(needsAttention(end)).toBe(false)
   expect(restoredText(end)).toBe(
     'Restored from your saved setup (version 10, saved 2 days ago). No re-discovery needed.',
@@ -621,11 +615,11 @@ test('two failed: replacing one leaves the other down, and its turn comes after'
   expect(first.recovery.replacing).toBeNull()
   expect(first.recovery.restored).toEqual({ version: 10, machine: TWO })
   expect([TWO, THREE].map((name) => isMachineAvailable(first, name))).toEqual([true, false])
-  expect(machineRows(first).map(({ status }) => status)).toEqual(['Online', 'Online', 'Offline', 'Online'])
+  expect(fleetMachineRows(first).map(({ status }) => status)).toEqual(['Online', 'Online', 'Offline', 'Online'])
 
   const second = tick(startReplacement(first, THREE), REPLACE_WAIT_TICKS)
   expect(second.recovery.failed).toEqual([])
-  expect(machineRows(second).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online', 'Online'])
+  expect(fleetMachineRows(second).map(({ status }) => status)).toEqual(['Online', 'Online', 'Online', 'Online'])
   // The message is about the last replacement. It was restored from the newest version of the setup
   // before it, which is the first replacement's, saved today, and the history ends with this one.
   expect(second.recovery.restored).toEqual({ version: 11, machine: THREE })

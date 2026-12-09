@@ -3,15 +3,12 @@ import type { NetworkAgentState } from '../types'
 import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
-import { CAPACITY_ALERT_AT, capacityAlerts, problems } from './fleetAlerts'
+import { problems } from './fleetAlerts'
 import { addEveryMachine, joinMachine } from './joining'
 import { setTargetsText } from './monitor'
-import { collectorPlan } from './plan'
-import { setDefault } from './polling'
 import { advance } from './simulation'
 import {
-  discovered, joined, liveOver, named, nameOf, running, sampleReady, savedAs, settle, startedFleet,
-  upgrading,
+  discovered, named, nameOf, running, sampleReady, settle, startedFleet, upgrading,
 } from './testStates'
 import {
   UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll, upgradeMachine,
@@ -19,13 +16,10 @@ import {
 
 beforeEach(() => localStorage.clear())
 
-// The tests of what the Overview warns about (step 7): the problems and the capacity alerts. The
-// problems are tested on the presenter's whole fleet, started (startedFleet): 23 machines, -01 to
-// -12 polling SNMP (9,870 devices), -13 to -20 taking flow, -21 and -22 syslog and -23 the failover
-// machine, and on the same fleet without -23. -10 polls the store 10.64.21.0/26, where 6 devices
-// don't answer. The capacity alerts are round 1's still, and are tested on its sample: 9,870
-// devices in 12 collectors, which three machines share 3 / 5 / 4, because the first one also runs
-// the listeners and so holds fewer.
+// The tests of what the Overview warns about (step 7): the problems. They are tested on the
+// presenter's whole fleet, started (startedFleet): 23 machines, -01 to -12 polling SNMP (9,870
+// devices), -13 to -20 taking flow, -21 and -22 syslog and -23 the failover machine, and on the same
+// fleet without -23. -10 polls the store 10.64.21.0/26, where 6 devices don't answer.
 const [ONE, TWO, THREE, TEN, THIRTEEN, TWENTY_ONE, FAILOVER] = [1, 2, 3, 10, 13, 21, 23].map(nameOf)
 
 // A problem as the Overview lists it, by the kind of issue it is labeled with.
@@ -231,167 +225,16 @@ test('there are no problems before monitoring has started, whatever the save say
   expect(problems(upgrading(notStarted(withoutFailover()), ONE))).toEqual([])
 })
 
-// The sample, or the scan given, live on one machine of this size with both listeners off (saved off),
-// so that nothing is set aside and the machine holds as many collectors as it has room for.
-function onlyMachine(vcpu: number, memoryGb: number, targets?: string): NetworkAgentState {
-  const s = joined(savedAs(liveOver(targets), { flow: false, syslog: false }), 1)
-  return { ...s, machines: [{ ...s.machines[0], vcpu, memoryGb }] }
-}
-
-// The alert of `machine`, which is at `load`% planned load, where polling half as often would need
-// `needs` ("6 collectors") and bring the machine to about `after`%.
-const alertOf = (machine: string, load: number, needs: string, after: number) => ({
-  machine,
-  text: `${machine} is at ${load}% planned load`,
-  effect: `Polling half as often would need ${needs} and bring ${machine} to about ${after}%.`,
-})
-
-test('capacity: of three machines the second is at 94%, and half the polling makes it 38%', () => {
-  expect(capacityAlerts(running())).toEqual([{
-    machine: TWO,
-    text: 'nyc-netagent-02 is at 94% planned load',
-    effect: 'Polling half as often would need 6 collectors and bring nyc-netagent-02 to about 38%.',
-  }])
-})
-
-// A fourth machine shares the 12 collectors 3 / 3 / 3 / 3, and the first, with the listeners, is
-// the fullest at 88%.
-test('capacity: with a fourth machine there is no alert', () => {
-  expect(capacityAlerts(running(4))).toEqual([])
-})
-
-test('capacity: the alert is from 90% planned load', () => {
-  expect(CAPACITY_ALERT_AT).toBe(90)
-})
-
-// 12 collectors take 9 vCPU and 18 GB. Of a machine with 10 and 20 that is exactly 90%, which is
-// enough for an alert. With a little more room it is 89%, which is not.
-test('capacity: 90% is enough for an alert and 89% is not', () => {
-  expect(capacityAlerts(onlyMachine(10, 20))).toEqual([alertOf(ONE, 90, '6 collectors', 45)])
-  expect(capacityAlerts(onlyMachine(10.1, 20.2))).toEqual([])
-})
-
-// Two machines of 4 vCPU hold 5 collectors each when no listener takes a share, so both are at
-// 94%, and the other 2 wait for the third machine. Polling half as often needs 6 collectors, which
-// the two machines share 3 / 3: each of them would be at 56%.
-test('capacity: every machine at the limit has an alert, in the order the machines joined', () => {
-  expect(capacityAlerts(running(2, { flow: false, syslog: false }))).toEqual([
-    alertOf(ONE, 94, '6 collectors', 56),
-    alertOf(TWO, 94, '6 collectors', 56),
-  ])
-})
-
-// The plan's second machine is at 94% too, but only a machine that has joined has an alert.
-test('capacity: a machine that has not joined yet has no alert', () => {
-  expect(capacityAlerts(running(1))).toEqual([])
-})
-
-// The effect is worked out over the machines that have joined. With two of them the second holds
-// 5 of the 12 collectors (94%), and the 6 that polling less often needs are shared 3 / 3 (56%).
-test('capacity: the effect is worked out over the machines that have joined', () => {
-  expect(capacityAlerts(running(2))).toEqual([alertOf(TWO, 94, '6 collectors', 56)])
-})
-
-// How many collectors polling less often needs is the plan's, whatever the scan is. A scan of the
-// 10.64 range has 9 collectors, and 5 at half the polling: on a machine that has room for exactly
-// 9 that is 100%, and 5 are 56%. A scan of 1,420 devices has 2 collectors and then 1, which is told
-// in the singular.
-test.each([
-  ['10.64.0.0/16', 6.75, 13.5, '5 collectors', 56],
-  ['10.10.0.0/20', 1.5, 3, '1 collector', 50],
-])('capacity: the effect follows the plan of %s', (targets, vcpu, memoryGb, needs, after) => {
-  expect(capacityAlerts(onlyMachine(vcpu, memoryGb, targets))).toEqual([
-    alertOf(ONE, 100, needs, after),
-  ])
-})
-
-// The alert of `machine` at `load`% planned load when polling half as often saves no collector: the
-// same `needs` are still needed, and the machine stays at about `after`%.
-const stillAlertOf = (machine: string, load: number, needs: string, after: number) => ({
-  machine,
-  text: `${machine} is at ${load}% planned load`,
-  effect:
-    `Polling half as often would still need ${needs} and leave ${machine} at about ${after}%.`,
-})
-
-// A device that is only pinged loads the same whatever its interval, so with SNMP off for every
-// profile, by the default, polling half as often saves no collector: the sample's 9,870 devices need 2
-// either way, and a machine of 1.5 vCPU and 3 GB is full with them. The effect says "still need", as
-// the notes under the plan do, and that the machine stays as full as it is.
-test('capacity: when half the polling saves no collector, the effect says "still need"', () => {
-  const s = setDefault(onlyMachine(1.5, 3), 'snmp', { on: false, seconds: 60 })
-  expect(collectorPlan(s).collectors).toHaveLength(2)
-  expect(collectorPlan(s).whatIf.collectors).toBe(2)
-  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '2 collectors', 100)])
-})
-
-// One store (a /26, with 58 devices) is one collector, and half the polling leaves it one: told in
-// the singular.
-test('capacity: one collector that half the polling would not save is told in the singular', () => {
-  const s = onlyMachine(0.75, 1.5, '10.64.0.0/26')
-  expect(collectorPlan(s).collectors).toHaveLength(1)
-  expect(collectorPlan(s).whatIf.collectors).toBe(1)
-  expect(capacityAlerts(s)).toEqual([stillAlertOf(ONE, 100, '1 collector', 100)])
-})
-
-// The alert of `machine` at `load`% planned load when polling half as often would need fewer
-// collectors, `needs`, but not relieve this machine: it stays at about `after`%, which is still an
-// alert.
-const butAlertOf = (machine: string, load: number, needs: string, after: number) => ({
-  machine,
-  text: `${machine} is at ${load}% planned load`,
-  effect: `Polling half as often would need ${needs} but leave ${machine} at about ${after}%.`,
-})
-
-// A machine of 5 vCPU and 10 GB holds 6 collectors, which is exactly 90%: an alert, and the same 6
-// collectors are what half the polling needs, so it stays at exactly the alert's 90%, which is not
-// relieved. With a little more room the 6 are at 89%, and there is no alert at all.
-test('capacity: staying at exactly 90% is not relief, and 89% is no alert', () => {
-  expect(capacityAlerts(onlyMachine(5, 10))).toEqual([butAlertOf(ONE, 90, '6 collectors', 90)])
-  expect(capacityAlerts(onlyMachine(5.05, 10.1))).toEqual([])
-})
-
-// The alert is about the plan's load, and the plan does not change while a machine upgrades.
-test('capacity: the alert stays while the machine upgrades', () => {
-  expect(capacityAlerts(upgrading(running(), TWO))).toEqual(capacityAlerts(running()))
-})
-
-// A machine that has stopped responding is not filling up: it runs nothing, so it has no alert,
-// though the plan would make it as full as before. The other machines keep theirs.
-test('capacity: a machine that is offline has no alert', () => {
-  expect(capacityAlerts(running())).toHaveLength(1)
-  expect(capacityAlerts(failMachine(running(), TWO))).toEqual([])
-  // Two machines at the limit: the one that is down loses its alert and the other keeps its own.
-  const both = running(2, { flow: false, syslog: false })
-  expect(capacityAlerts(failMachine(both, ONE))).toEqual([alertOf(TWO, 94, '6 collectors', 56)])
-  expect(capacityAlerts(failMachine(both, TWO))).toEqual([alertOf(ONE, 94, '6 collectors', 56)])
-  expect(capacityAlerts(failMachine(failMachine(both, ONE), TWO))).toEqual([])
-})
-
-test('capacity: a full machine keeps its alert while another machine is offline', () => {
-  expect(capacityAlerts(failMachine(running(), THREE))).toEqual(capacityAlerts(running()))
-  expect(capacityAlerts(failMachine(running(), THREE))).toHaveLength(1)
-})
-
-test('capacity: no alert before monitoring has started, or while no machine has joined', () => {
-  expect(capacityAlerts(notStarted(running()))).toEqual([])
-  expect(capacityAlerts(liveOver())).toEqual([])
-})
-
-// The problems and the alerts of a state are worked out once and kept, as the rows of the machines
-// are, so a screen that asks on every render does not work them out again. A copy of a state is
-// another state, and gives equal lines. Of three machines the second is upgrading, and it is the
-// one problem there is: its SNMP polling pauses.
-test('the problems and the capacity alerts of a state are worked out once and kept', () => {
+// The problems of a state are worked out once and kept, as the rows of the machines are, so a screen
+// that asks on every render does not work them out again. A copy of a state is another state, and
+// gives equal lines. Of three machines the second is upgrading, and it is the one problem there is:
+// its SNMP polling pauses.
+test('the problems of a state are worked out once and kept', () => {
   const s = upgrading(running(), TWO)
   expect(problems(s)).toHaveLength(1)
-  expect(capacityAlerts(s)).toHaveLength(1)
   expect(problems(s)).toBe(problems(s))
-  expect(capacityAlerts(s)).toBe(capacityAlerts(s))
 
   const copy = { ...s }
   expect(problems(copy)).not.toBe(problems(s))
   expect(problems(copy)).toEqual(problems(s))
-  expect(capacityAlerts(copy)).not.toBe(capacityAlerts(s))
-  expect(capacityAlerts(copy)).toEqual(capacityAlerts(s))
 })

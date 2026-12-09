@@ -162,37 +162,40 @@ function lineOf(name: string): HTMLElement {
   return item
 }
 
-test('a machine that stopped responding reads Offline, with Replace machine beside its line', () => {
+// The banner of the machine that stopped responding, and the row of the alert that holds it and its
+// button (RecoveryPanel): the text is in a status, one level inside the row.
+const bannerOf = (name: string) => screen.getByText(new RegExp(`^${name} stopped responding`))
+const rowOf = (banner: HTMLElement) => banner.parentElement?.parentElement as HTMLElement
+
+// The one place that asks for the new machine is the banner of the machine that is down, as on the
+// Overview, so the lines of the Machines section have no button beside them.
+test('a machine that stopped responding reads Offline, and its banner has the one Replace machine', () => {
   updateState(failedTwo)
   renderPage()
 
-  expect(within(lineOf(TWO)).getByText(`${TWO} · 4 vCPU / 8 GB · Offline`)).toBeInTheDocument()
-  expect(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Offline`)
   // The machines that respond have a line and no button.
   for (const [name, size] of [[ONE, '1 vCPU / 1 GB'], [THREE, '4 vCPU / 8 GB']]) {
     expect(lineOf(name).textContent).toBe(`${name} · ${size} · Online`)
-    expect(within(lineOf(name)).queryByRole('button')).not.toBeInTheDocument()
   }
-  // The Machines section has the one button, on the line of the machine that is down. The banner above
-  // it offers its own (RecoveryPanel).
-  const inLines = itemsOf('Machines').flatMap((item) =>
-    within(item).queryAllByRole('button', { name: 'Replace machine' }))
-  expect(inLines).toHaveLength(1)
-  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(2)
+  expect(within(sectionOf('Machines')).queryByRole('button', { name: 'Replace machine' }))
+    .not.toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  expect(within(rowOf(bannerOf(TWO))).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
 })
 
-test('Replace machine asks for a new machine, as the Machines table does, and the machine comes back', async () => {
+test('Replace machine, on the banner, asks for a new machine, and the machine comes back', async () => {
   const user = userEvent.setup()
   updateState(failedTwo)
   renderPage()
 
-  await user.click(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(rowOf(bannerOf(TWO))).getByRole('button', { name: 'Replace machine' }))
 
-  // Saved as the table saves it. The machine stays down until the new one joins, and its line says so
-  // in place of the button.
+  // The machine stays down until the new one joins, and its line says so. The button has gone from
+  // the banner, which has the box for the new machine below it.
   expect(getState().recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
-  expect(within(lineOf(TWO)).getByText('Replacing…')).toBeInTheDocument()
-  expect(within(lineOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Offline`)
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   // The box for the new machine opens at the top of the page, and the focus goes to it, because the
   // button that was pressed has gone.
   const leadIn = screen.getByText(/^Replacing nyc-netagent-02\. Run this command on the new machine/)
@@ -263,7 +266,7 @@ test('with a replacement on its way, the Replace machine of another machine that
   updateState(() => advance(failMachine(failMachine(running(4), THREE), TWO)))
   renderPage()
   const replaceOf = (name: string) =>
-    within(lineOf(name)).getByRole('button', { name: 'Replace machine' })
+    within(rowOf(bannerOf(name))).getByRole('button', { name: 'Replace machine' })
   expect(replaceOf(THREE)).toBeEnabled()
 
   await user.click(replaceOf(TWO))

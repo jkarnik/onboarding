@@ -3,10 +3,10 @@ import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, listenersInForce, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
-import { listenerRows, machineRows } from './fleet'
-import { capacityAlerts } from './fleetAlerts'
+import { fleetMachineRows } from './machineRows'
 import { placement } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog } from './monitor'
+import { routing } from './routing'
 import { startSetup } from './setup'
 import { provisionHeader } from './sizing'
 import { agentIntegration, listenersDown } from './summary'
@@ -67,26 +67,24 @@ test.each(EDITS)('while live, %s, unsaved, leaves the placement as it was', (_na
   expect(placement(edited)).toEqual(placement(before))
 })
 
-test.each(EDITS)('while live, %s, unsaved, leaves the row, the listener rows and the plan as they were', (_name, edit) => {
+test.each(EDITS)('while live, %s, unsaved, leaves the row, the diagrams, the machine rows and the plan as they were', (_name, edit) => {
   const before = running()
   const edited = edit(before)
   expect(agentIntegration(edited)).toEqual(agentIntegration(before))
-  expect(listenerRows(edited)).toEqual(listenerRows(before))
-  expect(machineRows(edited)).toEqual(machineRows(before))
+  expect(routing(edited, 'flow')).toEqual(routing(before, 'flow'))
+  expect(routing(edited, 'syslog')).toEqual(routing(before, 'syslog'))
+  expect(fleetMachineRows(edited)).toEqual(fleetMachineRows(before))
   expect(provisionHeader(edited)).toBe(provisionHeader(before))
 })
 
-test('once saved, the row, the listener rows, the machine rows and the plan follow the answers', () => {
+test('once saved, the row, the diagrams and the plan follow the answers', () => {
   const before = running()
   const saved = applyLiveMonitor(setFlow(before, false))
   expect(agentIntegration(saved)?.summary).toBe('9,870 devices · 3 machines · syslog')
-  expect(listenerRows(saved).map(({ kind }) => kind)).toEqual(['syslog'])
+  expect(routing(before, 'flow')).not.toBeNull()
+  expect(routing(saved, 'flow')).toBeNull()
+  expect(routing(saved, 'syslog')).not.toBeNull()
   expect(provisionHeader(saved)).toBe('Provision 15 machines · 1 vCPU / 1 GB each')
-  // Flow took CPU, memory and network of the first machine, so with it off the first machine has room
-  // for a fourth collector, which the sharing gives it.
-  const [now, was] = [machineRows(saved), machineRows(before)]
-  expect(was[0]).toMatchObject({ cpu: 70, memory: 73, networkIn: '2.3 MB/s', collectors: 3 })
-  expect(now[0]).toMatchObject({ cpu: 70, memory: 79, networkIn: '2.6 MB/s', collectors: 4 })
 })
 
 // The first machine runs the listeners. With it down and its collectors covered by the others, the
@@ -109,21 +107,6 @@ test('the row goes by the listeners saved, not by an unsaved edit', () => {
     status: 'running', summary: '9,870 devices · 4 machines',
   })
   expect(listenersDown(saved)).toEqual([])
-})
-
-// Two machines hold 8 of the 12 collectors beside the listeners. The second is at 94%, and polling
-// half as often would bring it to 56%. That is worked out over the shares the machines have now,
-// which the listeners decide.
-test('the capacity warnings go by the listeners in force, not an unsaved edit', () => {
-  const two = running(2)
-  const alerts = capacityAlerts(two)
-  expect(alerts.map(({ machine }) => machine)).toEqual(['nyc-netagent-02'])
-  const edited = setSyslog(setFlow(two, false), false)
-  expect(capacityAlerts(edited)).toEqual(alerts)
-  // Saved, the first machine has the room the listeners took, and is as full as the second.
-  expect(capacityAlerts(applyLiveMonitor(edited)).map(({ machine }) => machine)).toEqual([
-    'nyc-netagent-01', 'nyc-netagent-02',
-  ])
 })
 
 // Before go live, once discovery is done, step 2's button applies an edit as Save changes does once live,

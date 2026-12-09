@@ -4,7 +4,6 @@ import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from '.
 import { excludeDevices } from './exclusions'
 import { flowDevices, setDeviceKept } from './flowSources'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
-import { sizingNotes } from './planText'
 import { setOverride } from './polling'
 import {
   FLOW_PER_MACHINE, MACHINE_SIZE, MACHINE_SIZE_TEXT, NO_VOLUME, PER_CORE, RAISED_FLOW, ROLE_LABELS,
@@ -231,7 +230,7 @@ test('polling every device every 120 s halves the load, so 6 machines do the wor
   const slow = pollEvery(discovered(), 120)
   expect(snmpPerMachine(slow)).toBe(1750)
   expect(roleNeeds(slow)).toEqual({ snmp: 6, flow: 8, syslog: 2, failover: 1 })
-  // The table says ~1,750, as round 1's plan notes do (the next test).
+  // The table says ~1,750 (the next test).
   expect(provisionRows(slow)[0]).toMatchObject({ takes: '~1,750', machines: '6' })
   // No range is too big now, and polling half as often again would still save machines.
   const text = sizingText(slow)
@@ -239,10 +238,10 @@ test('polling every device every 120 s halves the load, so 6 machines do the wor
   expect(text.slice(4)).toEqual(['Polling half as often would need 3 SNMP machines instead of 6.'])
 })
 
-test("the SNMP figure of the table and of the sizing text is the one round 1's plan notes give", () => {
-  // At 120 s round 1 says "up to about 1,750 devices": its limit of 875 scaled with the capacity of
-  // 2,060. 85% of 2,060 is 1,751, which is not taken as it is, so the table, the sizing text and the
-  // notes say the same figure, and it is the one snmpPerMachine gives.
+test('the SNMP figure of the table and of the sizing text is the one snmpPerMachine gives', () => {
+  // At 120 s the limit of 875 scales with the capacity of 2,060. 85% of 2,060 is 1,751, which is not
+  // taken as it is, so the table and the sizing text say the same figure, and it is the one
+  // snmpPerMachine gives.
   const base = discovered()
   const everyDevice = (seconds: 30 | 120) => pollEvery(base, seconds)
   const cases: Array<[settings: string, s: NetworkAgentState, devices: number, figure: string]> = [
@@ -254,9 +253,6 @@ test("the SNMP figure of the table and of the sizing text is the one round 1's p
     expect(snmpPerMachine(s), settings).toBe(devices)
     expect(provisionRows(s)[0].takes, settings).toBe(`~${figure}`)
     expect(sizingText(s)[1], settings).toContain(`takes about ${figure} SNMP devices, `)
-    expect(sizingNotes(s), settings).toContain(
-      `Each collector is filled to about 85% (up to about ${figure} devices), leaving room for devices that later discoveries find.`,
-    )
   }
 })
 

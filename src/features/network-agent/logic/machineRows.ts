@@ -21,11 +21,9 @@ import { UPGRADE_VERSION, machineUpgradeStatus, machineVersion, standsInFor } fr
 // show before monitoring has started, and until then the list is empty. Every function here is
 // pure. The rows of a state are worked out once and kept for as long as the state lives.
 //
-// The rules for the figures are round 1's. fleet.ts made its rows of machines, collectors and
-// listeners with them and still does, until those rows go, so they live here and both ask the same
-// code. Every machine is the same host, so a machine's figures follow how much of one core its
-// container takes, and where the container runs: on the failover machine while the machine it
-// belongs to upgrades.
+// The rules for the figures are round 1's, kept as they were. Every machine is the same host, so a
+// machine's figures follow how much of one core its container takes, and where the container runs:
+// on the failover machine while the machine it belongs to upgrades.
 
 // A number with one decimal place, a 0 too: 2.34 reads "2.3" and 100 reads "100.0".
 const oneDecimal = (n: number): string => (Math.round(n * 10) / 10).toFixed(1)

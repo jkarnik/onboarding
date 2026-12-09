@@ -12,7 +12,7 @@ import {
 } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
-import { MachinesTable } from './MachinesTable'
+import { FleetMachinesTable } from './FleetMachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
 import { UpgradeBanner } from './UpgradeBanner'
 
@@ -35,16 +35,17 @@ const bannerText = () => screen.getByRole('status')
 // The banner's own words, the first line of its text: the line under it says who stands in.
 const bannerWords = () => bannerText().firstElementChild?.textContent
 
-// A machine's own Upgrade button, in the Machines table.
-const rowUpgrade = (name: string) => screen.getByRole('button', { name: `Upgrade ${name}` })
-
 // True when `later` comes after `earlier` on the page.
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-// The banner over the Machines table, as the Overview lays them out, for the presses made in the
-// table and answered in the banner.
-const renderWithTable = () => render(<><UpgradeBanner /><MachinesTable /></>)
+// The banner over the Machines table, as the Overview lays them out, for the changes that the table
+// shows in its rows and the banner answers.
+const renderWithTable = () => render(<><UpgradeBanner /><FleetMachinesTable /></>)
+
+// The row of a machine in the table, by its name and the words of its status.
+const rowOf = (name: string, status: string) =>
+  screen.getByRole('row', { name: new RegExp(`^${name} .*${status}`) })
 
 // `count` ticks of the demo, with the banner on the page.
 function tick(count: number) {
@@ -188,32 +189,34 @@ test('a banner that opens while the upgrade rolls does not take the focus', () =
   expect(document.body).toHaveFocus()
 })
 
-test("a machine's own Upgrade keeps the banner too, and the focus moves to it", async () => {
-  const user = userEvent.setup()
+// One machine is handed to the roll on its own, as it is when "Upgrade all" is pressed, and the table's
+// row for it says so. The machines that can be upgraded are one fewer and nothing has the focus, so the
+// banner takes it.
+test("a machine upgraded on its own keeps the banner too, and the focus moves to it", () => {
   updateState(offered)
   renderWithTable()
 
-  await user.click(rowUpgrade(THREE))
+  act(() => updateState((s) => upgradeMachine(s, THREE)))
 
   // The third machine is being upgraded on its own. The other two are still on the old version, but
   // while one machine is upgrading the banner has nothing to offer, so it says so and has no button.
   expect(getState().upgrade).toMatchObject({ current: THREE, queue: [] })
+  expect(rowOf(THREE, 'Upgrading to 2.4.1')).toBeInTheDocument()
   expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).toHaveFocus()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
 })
 
-// The banner is on the page already, saying the same words before and after the press, and the
-// button that was pressed is still gone from the table, so the focus has to move all the same.
-test('an Upgrade pressed while another machine is upgrading moves the focus to the banner as well', async () => {
-  const user = userEvent.setup()
+// The banner is on the page already, saying the same words before and after, and one machine fewer
+// can be upgraded with the focus on the page's body, so the focus has to move all the same.
+test('a machine handed to the roll while another is upgrading moves the focus to the banner as well', () => {
   updateState(() => upgradeMachine(offered(), THREE))
-  renderWithTable()
+  render(<UpgradeBanner />)
   expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).not.toHaveFocus()
 
-  await user.click(rowUpgrade(ONE))
+  act(() => updateState((s) => upgradeMachine(s, ONE)))
 
   expect(getState().upgrade).toMatchObject({ current: THREE, queue: [ONE] })
   expect(bannerWords()).toBe(ROLLING)
@@ -240,11 +243,10 @@ test('stays through the last machine of the roll, and is gone once every machine
 
 // The focus moves off the banner only when the banner goes. When the roll ends and a machine is still on
 // the old version, the banner stays, with the offer in place of "Upgrading…", and keeps the focus.
-test('a roll that ends with a machine still on the old version leaves the focus on the banner', async () => {
-  const user = userEvent.setup()
+test('a roll that ends with a machine still on the old version leaves the focus on the banner', () => {
   updateState(offered)
-  renderWithTable()
-  await user.click(rowUpgrade(THREE))
+  render(<UpgradeBanner />)
+  act(() => updateState((s) => upgradeMachine(s, THREE)))
   expect(bannerText()).toHaveFocus()
 
   tick(UPGRADE_TICKS)
@@ -310,7 +312,7 @@ test('a machine that stopped responding does not keep the banner: it goes once t
   // Every machine that responds runs the new version. The one that failed is still Offline, and there
   // is nothing the banner can offer it until it is replaced.
   expect(getState().upgrade).toMatchObject({ current: null, queue: [], done: [ONE, THREE, FOUR] })
-  expect(screen.getByRole('row', { name: new RegExp(`^${TWO} Offline`) })).toBeInTheDocument()
+  expect(rowOf(TWO, 'Offline')).toBeInTheDocument()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
   expect(screen.queryByRole('status')).not.toBeInTheDocument()

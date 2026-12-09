@@ -242,8 +242,8 @@ export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
 // `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials
 // and the expected volumes as typed. What `snapshot` scans is not read:
-// Start discovery and takeUnscannedAnswers call this only when it scans what `current` does (sameScan),
-// and takeAnswersInForce whatever it scans. If `current` has them already, the same state comes back.
+// Start discovery calls this only when it scans what `current` does (sameScan), and takeAnswersInForce
+// whatever it scans. If `current` has them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
@@ -261,21 +261,6 @@ function takeUnscanned(
     ...current, flow, syslog, credentialsFingerprint, flowRate, syslogRate,
   }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
-}
-
-// What pressing Start discovery again would do for a step 2 that scans what the snapshot does, and
-// nothing else: the snapshot takes step 2's flow and syslog answers, expected volumes and
-// credentials fingerprint (takeUnscanned). Start monitoring does it first (golive.ts). The
-// setup's stepper reaches step 6 from a step 2 that was edited without a press of its button, so
-// without this the collectors would start on the answers the customer had changed since, with the new
-// ones waiting to be saved. The same state comes back with no snapshot, for a step 2 that can't start a
-// discovery, and for one that scans something else. Step 6's start does not use it (takeAnswersInForce
-// below).
-export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
-  const current = s.discovery.snapshot
-  if (current === null || startDiscoveryProblem(s) !== null) return s
-  const snapshot = snapshotOfStep2(s)
-  return sameScan(current, snapshot) ? takeUnscanned(s, current, snapshot) : s
 }
 
 // What Start monitoring in step 6 takes into the snapshot (startRoles): the answers in force, the ones

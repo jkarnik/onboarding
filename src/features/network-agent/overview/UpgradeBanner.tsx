@@ -38,10 +38,10 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // The Overview's banner for a new version of the Network Agent (step 7). What it says is the logic's
 // (upgradeBanner, upgrade.ts), which follows the machines that have joined by their status in the
 // upgrade (machineUpgradeStatus):
-// - While some machine is upgrading or waiting for its turn, however the roll was started, by
-//   "Upgrade all" or by one machine's own "Upgrade": "Upgrading to 2.4.1…", with no button. The banner
-//   stays for the whole roll. When it went at the press, the focus fell with the button, the alerts
-//   below moved up under the second click of a double-click, and the press had no answer.
+// - While some machine is upgrading or waiting for its turn: "Upgrading to 2.4.1…", with no button.
+//   The banner stays for the whole roll. When it went at the press of "Upgrade all", the focus fell
+//   with the button, the alerts below moved up under the second click of a double-click, and the
+//   press had no answer.
 // - Otherwise, while some machine can still be upgraded: "Network Agent 2.4.1 is available", with
 //   "Upgrade all" beside it. It comes back after a roll if a machine is still on the old version,
 //   because only some were upgraded, one by one. A machine that has stopped responding can't be
@@ -61,11 +61,11 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // "Upgrading to 2.4.1…". The region takes the focus by script and is no stop on the Tab key
 // (`tabIndex={-1}`).
 //
-// The button that is pressed leaves the page with the focus, "Upgrade all" from the banner and a
-// machine's own "Upgrade", so the focus moves to the banner's text and a keyboard user keeps their
-// place. A press is what hands machines to the roll, so it is what makes fewer machines able to be
-// upgraded, and that count moves the focus, not whether a roll is under way: an "Upgrade" pressed
-// while another machine is upgrading finds the banner saying the same before and after. The
+// The button that is pressed leaves the page with the focus, "Upgrade all" from the banner, so the
+// focus moves to the banner's text and a keyboard user keeps their place. A press is what hands
+// machines to the roll, so it is what makes fewer machines able to be upgraded, and that count moves
+// the focus, not whether a roll is under way: machines handed to the roll while another machine is
+// upgrading find the banner saying the same before and after. The
 // offer, which makes more machines able to be upgraded, and a page that opens in the middle of a roll
 // leave the focus alone, and so does a machine that stops responding: it is no press, so it stays in
 // that count, though it does not keep the banner up. As in StepGoLive's `Started`, a layout effect moves

@@ -140,7 +140,7 @@ test('the start gives the failover machine no container, as it runs nothing unti
 test('the start takes no step 2 answer that is not saved, unlike round 1', () => {
   // Syslog was turned off in step 2 after discovery and not saved. Step 6 sizes by the saved answers,
   // so it still shows syslog, and syslog is what starts: the snapshot and the baseline keep it on, and
-  // the edit waits for step 2's own button. Round 1's start took it (takeUnscannedAnswers).
+  // the edit waits for step 2's own button. Round 1's start took it.
   const edited = setSyslog(fleetOf(3), false)
   expect(edited.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
   const started = startRoles(edited)

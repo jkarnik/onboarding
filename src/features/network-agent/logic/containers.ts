@@ -197,7 +197,7 @@ export function canStartRoles(s: NetworkAgentState): boolean {
 // screen sized the plan by (takeAnswersInForce), so the press starts what step 6 showed: the answers
 // step 2 saved, as discovery is done by the time it can start, and never an edit of step 2 that is not
 // saved, which the screen did not show and which stays waiting for step 2's own button. Round 1's
-// start took step 2's as the customer left it instead (takeUnscannedAnswers). The go-live part is
+// start took step 2's as the customer left it instead. The go-live part is
 // marked started, with the baseline and no collectors, which round 1 saved there. If monitoring
 // cannot be started, the same state comes back.
 export function startRoles(s: NetworkAgentState): NetworkAgentState {
