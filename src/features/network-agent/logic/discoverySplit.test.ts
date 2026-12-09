@@ -1,5 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
-import { skipDiscovery, startDiscovery } from './discovery'
+import {
+  advanceExtraScan, applyLiveMonitor, EXTRA_SCAN_TICKS, extraScanView, skipDiscovery, startDiscovery,
+} from './discovery'
 import { setTargetsText } from './monitor'
 import {
   ADDRESSES_PER_CONTAINER, DISCOVERY_CONTAINERS_PER_MACHINE, discoveryContainers, discoverySplitLine,
@@ -40,4 +42,27 @@ test('1,024 addresses are one container and the next address makes two', () => {
   const over = scanning('10.10.0.0/22\n10.10.8.1')
   expect([discoveryContainers(full), discoverySplitLine(full)]).toEqual([1, 'Discovering 1 range'])
   expect([discoveryContainers(over), discoverySplitLine(over)]).toEqual([2, 'Discovering 1 range and 1 IP · split across 2 containers to finish faster'])
+})
+
+// The first discovery done, then a range added in step 2 and saved: a scan of only that range runs.
+const adding = (range: string) => {
+  const done = skipDiscovery(started())
+  return applyLiveMonitor(setTargetsText(done, `${done.monitor.targetsText}\n${range}`))
+}
+
+test('while a scan of added ranges runs, the line is about that scan and not the finished discovery', () => {
+  const added = adding('10.20.0.0/16')
+  expect(extraScanView(added)?.running).toBe(true)
+  expect([discoveryContainers(added), discoverySplitLine(added)])
+    .toEqual([4, 'Discovering 1 range · split across 4 containers to finish faster'])
+  // Its containers are worked out from its own addresses: a /24 is not split, and a machine adds 4 more.
+  expect(discoverySplitLine(adding('172.16.5.0/24'))).toBe('Discovering 1 range')
+  expect(discoverySplitLine(withMachines(added, 1))).toBe('Discovering 1 range · split across 8 containers to finish faster')
+})
+
+test('once the scan of added ranges ends, the line is of everything discovered', () => {
+  let scanned = adding('10.20.0.0/16')
+  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) scanned = advanceExtraScan(scanned)
+  expect(extraScanView(scanned)?.running).toBe(false)
+  expect(discoverySplitLine(scanned)).toBe('Discovered 4 ranges')
 })

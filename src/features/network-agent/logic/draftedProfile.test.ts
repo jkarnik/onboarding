@@ -4,6 +4,7 @@ import type { DraftStage, NetworkAgentState } from '../types'
 import { draftedModelOf, draftedProfilePath, draftedProfileView } from './draftedProfile'
 import { mergeDraftPr } from './drafts'
 import { backLabelFor, backPathFrom, editorPath, saveCustomizedProfile } from './profileEditor'
+import { profileRows } from './profiles'
 import { customizedOf, discovered } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -92,9 +93,21 @@ test('each draft names the device it was walked from and its own pull request', 
     found: 'Found in the walk: 3 MIBs · 28 metrics · 16 tags', moreMetrics: '+ 25 more', dialog: { title: 'Pull request #484' } })
 })
 
-test('a change saved after the merge leaves the draft Standard, and the line says so', () => {
+test('a change saved after the merge: the line follows the Local copy that has the devices', () => {
   const copy = saveCustomizedProfile(mergeDraftPr(discovered(), R), R, customizedOf(112, 2))
-  // The in-use line names the type the profile has now, so it never reads Local beside the outcome's Standard.
-  expect(draftedProfileView(copy, R)).toMatchObject({ inUse: 'In use now · Standard · 48 devices polled with it',
+  // The draft turned Standard at the merge, and the copy is a Local profile that extends it, which the
+  // Profiles table gives the 48 devices (the Standard row is greyed with none), so the line says Local.
+  const rows = profileRows(copy).filter(({ id }) => id === R)
+  expect(rows).toMatchObject([{ type: 'local', devices: 48, greyed: false }])
+  expect(draftedProfileView(copy, R)).toMatchObject({ inUse: 'In use now · Local · 48 devices polled with it',
     outcome: 'Merged: this profile is Standard now, and its local copy was removed.' })
+})
+
+test('the line says the type of the row that has the devices, Standard until a copy is saved', () => {
+  const merged = mergeDraftPr(discovered(), R)
+  expect(profileRows(merged).find(({ id }) => id === R)).toMatchObject({ type: 'standard', devices: 48 })
+  expect(draftedProfileView(merged, R)!.inUse).toBe('In use now · Standard · 48 devices polled with it')
+  // A merged draft that no device uses, with no copy, has no row: it is Standard, and uses none.
+  const unused = mergeDraftPr(at('monitoring', L), L)
+  expect(draftedProfileView(unused, L)!.inUse).toBe('Not in use now · Standard · no devices polled with it')
 })

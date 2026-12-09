@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -159,6 +159,31 @@ test('openDraft starts its row expanded', () => {
   expect(screen.getAllByRole('button', { expanded: true })).toHaveLength(1)
   expect(modelButton(ICX)).toHaveAttribute('aria-expanded', 'false')
   expect(screen.getAllByRole('button', { name: 'View drafted profile' })).toHaveLength(1)
+})
+
+test('the row that starts open is scrolled into view once, when the list opens', () => {
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  renderList(finished(), 'northlink-lte-200')
+
+  expect(scroll).toHaveBeenCalledTimes(1)
+  expect(scroll.mock.contexts[0]).toBe(modelButton('Northlink LTE-200'))
+  expect(scroll).toHaveBeenCalledWith({ block: 'center' })
+
+  // The rows move as the scan goes on, and the list is not scrolled again.
+  act(() => updateState((s) => s))
+  expect(scroll).toHaveBeenCalledTimes(1)
+})
+
+test('nothing is scrolled into view when no row starts open', async () => {
+  const user = userEvent.setup()
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
+  renderList(finished())
+
+  await user.click(modelButton(ICX))
+
+  expect(scroll).not.toHaveBeenCalled()
 })
 
 test('a row stays open, with its devices shown, when the rows move as the scan fills them in', async () => {

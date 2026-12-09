@@ -1,5 +1,5 @@
-import { useId, useMemo, useState } from 'react'
-import type { CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, Ref } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
@@ -144,16 +144,24 @@ function ModelBody(props: {
   row: ModelRow
   open: boolean
   shown: number
+  toggleRef?: Ref<HTMLButtonElement>
   onToggle: () => void
   onMore: () => void
 }) {
-  const { row, open, shown, onToggle, onMore } = props
+  const { row, open, shown, toggleRef, onToggle, onMore } = props
   const detailsId = useId()
   return (
     <tbody>
       <tr>
         <td style={CELL}>
-          <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={onToggle} style={TOGGLE}>
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={onToggle}
+            style={TOGGLE}
+          >
             <span aria-hidden="true" style={ARROW}>{open ? '▾' : '▸'}</span>
             {row.name}
           </button>
@@ -176,7 +184,8 @@ function ModelBody(props: {
 // with how many devices that is, the table, and under it the line about the models with no profile.
 // With no model to list, one line says why: the scan is still looking, or it ended and nothing in the
 // ranges answered. `openDraft` is the drafted profile whose model's row starts open, from the address
-// a drafted profile's screen leads back to.
+// a drafted profile's screen leads back to; that row is scrolled into view once, as the list opens, so
+// the way back lands where it left, wherever the row falls in the list.
 export function ModelsFound({ openDraft }: { openDraft: DraftModelId | null }) {
   const state = useNetworkAgent()
   const view = discoveryView(state)
@@ -187,6 +196,11 @@ export function ModelsFound({ openDraft }: { openDraft: DraftModelId | null }) {
   )
   const [shown, setShown] = useState<Readonly<Record<string, number>>>({})
   const line = noProfileLine(state)
+  const reopened = openDraft === null ? null : standardNameOf(openDraft)
+  const reopenedToggle = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    reopenedToggle.current?.scrollIntoView({ block: 'center' })
+  }, [])
 
   const toggle = (name: string) => setOpen((was) => {
     const next = new Set(was)
@@ -211,6 +225,7 @@ export function ModelsFound({ openDraft }: { openDraft: DraftModelId | null }) {
                 row={row}
                 open={open.has(row.name)}
                 shown={shown[row.name] ?? FIRST_DEVICES}
+                toggleRef={row.name === reopened ? reopenedToggle : undefined}
                 onToggle={() => toggle(row.name)}
                 onMore={() => more(row.name)}
               />

@@ -90,7 +90,7 @@ const CELL: CSSProperties = { padding: '6px 10px', textAlign: 'left', borderTop:
 
 const MORE: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }
 
-// The stages in a row. A stage that is done is blue and bold, one that is not is muted, and a line joins each
+// The stages in a row, every one bold. A stage that is done is blue, one that is not is muted, and a line joins each
 // to the next. Each stage is `position: relative` for the words that are only read out.
 const STAGES: CSSProperties = {
   margin: '12px 0', padding: 0, listStyle: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8,

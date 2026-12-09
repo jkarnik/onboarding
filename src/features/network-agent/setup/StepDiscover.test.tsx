@@ -522,6 +522,9 @@ test('an added range is neither counted nor called out until its scan has ended'
   expect(screen.getByText('131,072 of 131,072')).toBeInTheDocument()
   expect(screen.getAllByRole('note')).toHaveLength(1)
   expect(screen.queryByText(answer('10.11.0.0/16'))).not.toBeInTheDocument()
+  // The line under the bar is about the scan that runs, not the discovery that finished.
+  expect(screen.getByText('Discovering 1 range · split across 4 containers to finish faster')).toBeInTheDocument()
+  expect(screen.queryByText('Discovered 3 ranges')).not.toBeInTheDocument()
 
   // When the scan ends the range's addresses are counted, and nothing in it answered.
   act(() => {
@@ -531,6 +534,7 @@ test('an added range is neither counted nor called out until its scan has ended'
   expect(screen.getByText('196,608 of 196,608')).toBeInTheDocument()
   expect(screen.getAllByRole('note')).toHaveLength(2)
   expect(screen.getByText(answer('10.11.0.0/16'))).toBeInTheDocument()
+  expect(screen.getByText('Discovered 3 ranges')).toBeInTheDocument()
 })
 
 // The notes of step 3, in the notes layout the setup page puts the step in. jsdom does no layout and the layout
