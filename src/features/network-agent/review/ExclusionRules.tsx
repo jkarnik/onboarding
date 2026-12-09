@@ -3,26 +3,28 @@ import type { CSSProperties, FormEvent, RefObject } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  EXCLUSION_RULE_KINDS, addExclusionRule, exclusionRuleProblem, previewNewRule,
-  removeExclusionRule, ruleLabel, rulePreviews,
+  EXCLUSION_RULE_KINDS, addExclusionRule, exclusionRuleProblem, kindsMadeIn, previewNewRule,
+  removeExclusionRule, ruleLabel, rulePreviews, rulePreviewsIn,
 } from '../logic/exclusions'
 import { countOf } from '../logic/targets'
-import type { ExclusionRule } from '../types'
+import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 import {
   ADD_BUTTON, ADD_ROW, EditRule, LIVE_LINE, PROBLEM_LINE, RuleFields, discoveryDone, useDraft,
 } from './RuleForm'
 
-// The exclusion rules: the rules that take devices out of monitoring, each with the number of
-// devices it removes, and a row to add another. Step 2 shows the card under Never scan and step 4
-// shows it again, and both read and change the one saved list. Before a rule is added, the row says
-// how many devices it would remove, or what is wrong with it. Each rule has an Edit that turns its
-// line into the fields of the add row, filled in with the rule, and Save and Cancel. Which devices a
-// rule removes is worked out by the logic; this card only shows it. The rules are saved with the
-// demo. What is picked and typed in the add row or in a form being edited is not, and is gone when
-// the card leaves the screen or the form closes. The card works from the keyboard: Enter in the box
-// adds the rule or saves the edit, Escape in the form leaves the edit unsaved, and after a rule is
-// added, removed, saved or left unsaved the focus goes to where the next step is, instead of being
-// left on a button that is off or gone. The fields and the form are in RuleForm.tsx.
+// The exclusion cards: the rules that take devices out of monitoring, each with the number of devices
+// it removes, and a row to add another. There are two cards over the one saved list of rules, each
+// showing and making only the kinds of its own step (kindsMadeIn): step 2's IP exclusions, the rules by
+// range, and the rules of step 4. Until step 4's card is split off, ExclusionRules still shows every
+// kind. Before a rule is added, the row says how many devices it would remove, or what is wrong with
+// it. Each rule has an Edit that turns its line into the fields of the add row, filled in with the
+// rule, and Save and Cancel. Which devices a rule removes is worked out by the logic; these cards only
+// show it. The rules are saved with the demo. What is picked and typed in the add row or in a form
+// being edited is not, and is gone when the card leaves the screen or the form closes. The cards work
+// from the keyboard: Enter in the box adds the rule or saves the edit, Escape in the form leaves the
+// edit unsaved, and after a rule is added, removed, saved or left unsaved the focus goes to where the
+// next step is, instead of being left on a button that is off or gone. The fields and the form are in
+// RuleForm.tsx.
 
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
@@ -32,6 +34,9 @@ const PANEL: CSSProperties = {
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
 const NOTE: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSize: 13 }
+
+// The line that ends step 2's card, in the card's note style, close under the add row's own line.
+const TO_STEP_4: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize: 13 }
 
 // The rules, one to a line, with a line between them.
 const RULES: CSSProperties = { listStyle: 'none', margin: '0 0 12px', padding: 0 }
@@ -72,6 +77,10 @@ function removeBeyond(
   return null
 }
 
+// The rules a card lists, as the one list's previews of the kinds it offers.
+type Previews = Array<{ rule: ExclusionRule; removes: number }>
+type PreviewsOf = (s: NetworkAgentState) => Previews
+
 // What the line under the add row says: how many devices the rule would remove, or what is wrong
 // with it. A box with nothing in it is not wrong yet, so the line waits for something to be typed.
 // Until discovery is done a rule that could be added says when it applies, like the rules in the list.
@@ -86,8 +95,9 @@ function previewLine(removes: number | null, problem: string | null, value: stri
 // apart. What taking the rule away does is up to the list. While the rule is edited its line is the
 // form for that. When the form closes the line comes back with a new "Edit", and the focus goes to
 // it, as the button that opened the form is not there to keep it.
-function RuleRow({ rule, removes, done, editing, onEdit, onClose, onRemove }: {
+function RuleRow({ rule, kinds, removes, done, editing, onEdit, onClose, onRemove }: {
   rule: ExclusionRule
+  kinds: readonly ExclusionRuleKind[]
   removes: number
   done: boolean
   editing: boolean
@@ -110,7 +120,7 @@ function RuleRow({ rule, removes, done, editing, onEdit, onClose, onRemove }: {
     }
     return (
       <li ref={line} style={EDITING}>
-        <EditRule rule={rule} kinds={EXCLUSION_RULE_KINDS} onClose={close} />
+        <EditRule rule={rule} kinds={kinds} onClose={close} />
       </li>
     )
   }
@@ -131,8 +141,9 @@ function RuleRow({ rule, removes, done, editing, onEdit, onClose, onRemove }: {
   )
 }
 
-// The rules in the order they were added. Each counts only the devices that no rule before it
-// removes, so the counts add up to all the devices removed. With no rules there is no list.
+// The rules of a card in the order they were added, which `previewsOf` takes from the one list with
+// the counts of the one list. Each counts only the devices that no rule before it removes, so the
+// counts add up to all the devices removed. With no rules there is no list.
 // The "Remove" that is pressed leaves the screen with its rule, and the focus on it would drop to
 // the page. So the focus moves first: to the "Remove" of the rule below, or else of the rule above,
 // or else, as no rule is left, to the first field of the row for adding one: the "Rule type" picker,
@@ -142,9 +153,13 @@ function RuleRow({ rule, removes, done, editing, onEdit, onClose, onRemove }: {
 // may be that form, which has no "Remove", and the focus walks past it to the nearest line that has
 // one. Only when no line has one does it go to the first field of the add row, as it does when no
 // rule is left.
-function RuleList({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
+function RuleList({ kinds, previewsOf, addRow }: {
+  kinds: readonly ExclusionRuleKind[]
+  previewsOf: PreviewsOf
+  addRow: RefObject<HTMLFormElement>
+}) {
   const state = useNetworkAgent()
-  const previews = rulePreviews(state)
+  const previews = previewsOf(state)
   const done = discoveryDone(state)
   const list = useRef<HTMLUListElement>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -166,6 +181,7 @@ function RuleList({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
         <RuleRow
           key={rule.id}
           rule={rule}
+          kinds={kinds}
           removes={removes}
           done={done}
           editing={editing === rule.id}
@@ -178,15 +194,20 @@ function RuleList({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
   )
 }
 
-// The row that adds a rule: the kind, then the value for that kind, then "Add rule", and under
-// them a line that says what the rule would do. The kind and the value are held here. Adding a rule
-// empties the value and keeps the kind, ready for the next rule of the same kind. The button is off
-// while the rule has a problem, which includes a value not yet entered. The row is a form, so Enter
-// in the box does what the button does when it is on, and nothing when it is off. The form has the
-// ref that the list moves the focus into when the last rule is removed.
-function AddRule({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
+// The row that adds a rule: the kind, then the value for that kind, then the button worded `addLabel`,
+// and under them a line that says what the rule would do. The kind is picked from the `kinds` of the
+// card, the first to start with, and with one kind there is no picker. The kind and the value are held
+// here. Adding a rule empties the value and keeps the kind, ready for the next rule of the same kind.
+// The button is off while the rule has a problem, which includes a value not yet entered. The row is a
+// form, so Enter in the box does what the button does when it is on, and nothing when it is off. The
+// form has the ref that the list moves the focus into when the last rule is removed.
+function AddRule({ kinds, addLabel, addRow }: {
+  kinds: readonly ExclusionRuleKind[]
+  addLabel: string
+  addRow: RefObject<HTMLFormElement>
+}) {
   const state = useNetworkAgent()
-  const { kind, value, setValue, pickKind } = useDraft({ kind: 'range', value: '' })
+  const { kind, value, setValue, pickKind } = useDraft({ kind: kinds[0], value: '' })
   const valueField = useRef<HTMLDivElement>(null)
 
   // The number is null when the rule cannot be added, and only then is there a problem to name.
@@ -208,7 +229,7 @@ function AddRule({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
     <div>
       <form ref={addRow} style={ADD_ROW} onSubmit={add}>
         <RuleFields
-          kinds={EXCLUSION_RULE_KINDS}
+          kinds={kinds}
           kind={kind}
           value={value}
           onKind={pickKind}
@@ -217,7 +238,7 @@ function AddRule({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
         />
         <div style={ADD_BUTTON}>
           <Button type="submit" variant="ghost" disabled={removes === null}>
-            Add rule
+            {addLabel}
           </Button>
         </div>
       </form>
@@ -228,22 +249,43 @@ function AddRule({ addRow }: { addRow: RefObject<HTMLFormElement> }) {
   )
 }
 
-// The card above step 4's table of devices and under Never scan in step 2: the rules so far, each with
-// the devices it removes, and the row to add one. The rules are read from the saved demo and changed
-// there, so a rule added here is the one the table of devices goes by, and the one the other screen
-// with this card lists. The card holds nothing of its own beyond that: what is open on it is held
-// below. The list holds which rule is being edited, by its id, the form that edits it holds the
-// draft, and the add row holds the kind and value it is typing. The add row is reached by the list
-// as well as by itself, as the focus goes to its first field when the last rule is removed, so the
-// card keeps the way to it. It offers every kind of rule.
+// What step 2's card offers and lists: the kinds made in step 2 and the rules of those kinds.
+const IP_KINDS = kindsMadeIn('monitor')
+const IP_PREVIEWS: PreviewsOf = (s) => rulePreviewsIn(s, 'monitor')
+
+// Step 2's card, under Never scan: the IP exclusions so far, each with the devices it removes, and the
+// row to add one, which offers only a range, so it has no rule type. The exclusions are the rules by range
+// of the saved list that step 4's table of devices goes by, so one added, edited or removed here applies
+// at once, as one of step 4's does. The card holds nothing of its own beyond that: what is open on it is
+// held below. The list holds which rule is being edited, by its id, the form that edits it holds the
+// draft, and the add row holds the value it is typing. The add row is reached by the list as well as by
+// itself, as the focus goes to its box for the range when the last exclusion is removed, so the card keeps
+// the way to it. Its last line says that the other rules are made in step 4.
+export function IpExclusions() {
+  const addRow = useRef<HTMLFormElement>(null)
+  return (
+    <section style={PANEL}>
+      <h3 style={SUBHEADING}>Exclude IP ranges (optional)</h3>
+      <p style={NOTE}>Devices in these ranges are discovered but not monitored, such as a lab.</p>
+      <RuleList kinds={IP_KINDS} previewsOf={IP_PREVIEWS} addRow={addRow} />
+      <AddRule kinds={IP_KINDS} addLabel="Add range" addRow={addRow} />
+      <p style={TO_STEP_4}>Rules by MAC vendor or hostname come in step 4, once devices are found.</p>
+    </section>
+  )
+}
+
+// The card above step 4's table of devices: the rules so far, each with the devices it removes, and the
+// row to add one. The rules are read from the saved demo and changed there, so a rule added here is the
+// one the table of devices goes by. The card holds nothing of its own beyond that: what is open on it is
+// held below, as on step 2's card. It offers every kind of rule for now.
 export function ExclusionRules() {
   const addRow = useRef<HTMLFormElement>(null)
   return (
     <section style={PANEL}>
       <h3 style={SUBHEADING}>Exclusion rules</h3>
       <p style={NOTE}>Rules also apply to future discoveries.</p>
-      <RuleList addRow={addRow} />
-      <AddRule addRow={addRow} />
+      <RuleList kinds={EXCLUSION_RULE_KINDS} previewsOf={rulePreviews} addRow={addRow} />
+      <AddRule kinds={EXCLUSION_RULE_KINDS} addLabel="Add rule" addRow={addRow} />
     </section>
   )
 }

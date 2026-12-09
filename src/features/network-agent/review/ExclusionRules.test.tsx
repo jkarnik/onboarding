@@ -8,7 +8,7 @@ import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { ExclusionRules } from './ExclusionRules'
+import { ExclusionRules, IpExclusions } from './ExclusionRules'
 
 beforeEach(() => localStorage.clear())
 
@@ -796,4 +796,91 @@ test('with no other Remove, the focus goes to the rule type of the add row', asy
   await user.click(removeButton(PRINTERS))
   const [, addRowKind] = screen.getAllByLabelText('Rule type')
   expect(addRowKind).toHaveFocus()
+})
+
+// Step 2's card, which lists, adds, edits and removes only the IP exclusions: the rules by range of
+// the one list. It has no "Rule type", as it offers one kind, and its last line says where the other
+// rules are made. The sample's rules are the printers, the Axis cameras and the lab's range, so the
+// card lists the range and the 8 Axis cameras in 10.64.60.0/24 are already out of the count.
+const TO_STEP_4 = 'Rules by MAC vendor or hostname come in step 4, once devices are found.'
+const addRangeButton = () => screen.getByRole('button', { name: 'Add range' })
+
+test("step 2's card lists only the IP exclusions and points to step 4", () => {
+  discovered(true)
+  render(<IpExclusions />)
+
+  expect(
+    screen.getByRole('heading', { level: 3, name: 'Exclude IP ranges (optional)' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByText('Devices in these ranges are discovered but not monitored, such as a lab.'),
+  ).toBeInTheDocument()
+
+  // The one range of the sample, and neither of the rules step 4 makes.
+  expect(ruleLines()).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
+  expect(screen.queryByText(/printer|Axis/)).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Rule type')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add rule' })).not.toBeInTheDocument()
+  expect(addRangeButton()).toBeDisabled()
+
+  // The line to step 4 is the last thing in the card.
+  const card = screen.getByRole('heading', { level: 3 }).parentElement
+  expect(card?.lastElementChild).toHaveTextContent(TO_STEP_4)
+})
+
+test('step 2 adds, edits and removes an IP exclusion', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<IpExclusions />)
+
+  // Add: the range says what it would remove, less the 8 Axis cameras the sample's rule has taken.
+  await enter(user, screen.getByLabelText('Range'), RANGE)
+  expect(screen.getByText('Removes 232 devices')).toBeInTheDocument()
+  await user.click(addRangeButton())
+  expect(ruleLines()).toEqual([
+    'Range 10.10.30.0/24 · removes 64 devices',
+    'Range 10.64.60.0/24 · removes 232 devices',
+  ])
+  expect(getState().review.rules[3]).toEqual({ id: 'rule-4', kind: 'range', value: RANGE })
+
+  // Edit: only the Range box, with the rule in it, and Save puts the new value in the one list.
+  await user.click(editButton(RANGE_RULE))
+  const form = editForm(RANGE_RULE)
+  expect(within(form).queryByLabelText('Rule type')).not.toBeInTheDocument()
+  const range = within(form).getByLabelText('Range')
+  expect(range).toHaveValue(RANGE)
+  await enter(user, range, '10.64.61.0/24')
+  await user.click(saveButton(RANGE_RULE))
+  expect(ruleLines()[1]).toMatch(/^Range 10\.64\.61\.0\/24 · removes /)
+  expect(getState().review.rules[3]).toEqual({ id: 'rule-4', kind: 'range', value: '10.64.61.0/24' })
+
+  // Remove: the rule goes from the card and from the list, and the others stay.
+  await user.click(removeButton('Range 10.64.61.0/24'))
+  expect(ruleLines()).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
+  expect(getState().review.rules.map((rule) => rule.id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
+})
+
+test('removing the only IP exclusion moves the focus to the Range box', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<IpExclusions />)
+
+  // There is no rule type here, so the first field of the add row is the box for the range.
+  await user.click(removeButton(SAMPLE_RANGE))
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('Range')).toHaveFocus()
+})
+
+test('with no other Remove, the focus goes to the Range box of the add row', async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  updateState((s) => addExclusionRule(s, 'range', RANGE))
+  render(<IpExclusions />)
+
+  // The other range is edited, so it has a form and no Remove, and the Range box of the add row is
+  // where the picker would be. With a rule being edited there are two Range boxes, the add row's last.
+  await user.click(editButton(RANGE_RULE))
+  await user.click(removeButton(SAMPLE_RANGE))
+  const [, addRowRange] = screen.getAllByLabelText('Range')
+  expect(addRowRange).toHaveFocus()
 })
