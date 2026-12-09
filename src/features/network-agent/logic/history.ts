@@ -691,6 +691,15 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
   return `${APPLIES_AT_ONCE} ${list.join('; ')}.`
 }
 
+// "Renamed the setup to Plant 7": the setup was given another name on the setup summary. The name is no
+// fact of a draft (step 1 names the setup, and nothing is saved before go live), so the step has no
+// items, and each rename is told from the two states of a change (`between`): the name the setup had and
+// the name it has. The name is worded without the spaces around it, though it is saved as typed.
+function renamedBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  if (prev.name === next.name) return []
+  return [{ key: 'name', what: `Renamed the setup to ${next.name.trim()}` }]
+}
+
 // The steps of the journey, in the order they go. Each gives the items its facts show have happened,
 // and none when they show that nothing has. Rules and profiles are edits: made after go live they
 // are saved today. Step 2 and the discovery are frozen once live: what step 2 is saved with then is
@@ -702,7 +711,7 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 // and the change back to it is one too, by the item's undo). The decisions about single devices
 // (`byHand`), how the setup polls (`polling`, after the profiles it is set on) and the expected volumes
 // (`volumes`, after the rest of what step 2 is saved with) are edits too, told from the two states of a
-// change (`between`).
+// change (`between`), and so is a new name for the setup (`renamed`, which has no items at all).
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
   { name: 'chose', items: chose, frozen: true },
@@ -729,6 +738,7 @@ const JOURNEY: ReadonlyArray<Step> = [
     },
   },
   { name: 'volumes', items: volumes, between: volumesBetween, edit: true },
+  { name: 'renamed', items: () => [], between: renamedBetween, edit: true },
   { name: 'replaced', items: replaced, today: true },
 ]
 
