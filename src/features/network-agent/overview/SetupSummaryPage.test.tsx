@@ -589,6 +589,22 @@ test('a name in use shows its problem and saves nothing', async () => {
   expect(getState().name).toBe('Plant 7')
 })
 
+// Spaces round a name make no other name: the version would read as the one before it.
+test('a change of the spaces round the name saves nothing', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  const versions = setupHistory(getState()).length
+
+  await user.type(nameField(), '  ')
+
+  expect(nameField()).toHaveValue('Acme Retail – Production  ')
+  expect(saveName()).toBeDisabled()
+  await user.type(nameField(), '{Enter}')
+  expect(getState().name).toBe('Acme Retail – Production')
+  expect(setupHistory(getState())).toHaveLength(versions)
+})
+
 test('a name with no text shows its problem, and the setup keeps the name it had', async () => {
   const user = userEvent.setup()
   updateState(() => running())

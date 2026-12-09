@@ -694,9 +694,10 @@ export function liveSaveLine(s: NetworkAgentState): string | null {
 // "Renamed the setup to Plant 7": the setup was given another name on the setup summary. The name is no
 // fact of a draft (step 1 names the setup, and nothing is saved before go live), so the step has no
 // items, and each rename is told from the two states of a change (`between`): the name the setup had and
-// the name it has. The name is worded without the spaces around it, though it is saved as typed.
+// the name it has. The name is worded without the spaces around it, though it is saved as typed, and a
+// change of those spaces alone is no rename: the version would read as the one before it.
 function renamedBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
-  if (prev.name === next.name) return []
+  if (prev.name.trim() === next.name.trim()) return []
   return [{ key: 'name', what: `Renamed the setup to ${next.name.trim()}` }]
 }
 

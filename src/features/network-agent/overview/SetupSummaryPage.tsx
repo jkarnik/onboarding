@@ -170,7 +170,8 @@ function replaceBeside(state: NetworkAgentState, line: string): ReactNode {
 // shows the saved name. Unlike step 1, which saves a name as it is typed, the name is saved by Save (or
 // Enter), since a save is a version of the setup's history. A name that will not do (setupNameProblem:
 // empty, or another setup's) has its problem under the field and Save off, and nothing is saved. Save is
-// off as well when the field holds the name the setup has, which is also how a saved name shows. The
+// off as well when the field holds the name the setup has, spaces round it aside (they make no other
+// name, and a version of them would read as the one before), which is also how a saved name shows. The
 // saved name is kept as typed, spaces and all, and the field goes back to showing it.
 function NameField() {
   const state = useNetworkAgent()
@@ -178,7 +179,7 @@ function NameField() {
   const [typed, setTyped] = useState<{ id: string; text: string } | null>(null)
   const text = typed !== null && typed.id === state.id ? typed.text : state.name
   const problem = setupNameProblem(account, state.id, text)
-  const unchanged = text === state.name
+  const unchanged = text.trim() === state.name.trim()
   const save = () => {
     if (problem !== null || unchanged) return
     updateState((s) => renameSetup(s, text))

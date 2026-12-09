@@ -52,6 +52,15 @@ test('a name saved with spaces around it is worded without them', () => {
   expect(last(whats(renamed))).toBe('Renamed the setup to Plant 7')
 })
 
+// A name that differs only in the spaces round it reads the same, so it is no new version.
+test('a change of the spaces round the name is no version', () => {
+  const renamed = recorded(live, (s) => renameSetup(s, 'Plant 7'))
+  const spaced = recorded(renamed, (s) => renameSetup(s, ' Plant 7 '))
+
+  expect(spaced.name).toBe(' Plant 7 ')
+  expect(whats(spaced)).toEqual(whats(renamed))
+})
+
 // A draft keeps no log, and a rename in step 1 is no change to a setup that is monitoring nothing.
 test('a rename before go live adds no version', () => {
   const renamed = recorded(draft, (s) => renameSetup(s, 'Plant 7'))
