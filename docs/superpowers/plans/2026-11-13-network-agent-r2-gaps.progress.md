@@ -80,3 +80,14 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 - plan12 done (8 tasks, 21b6a48; 08a T7–T9 and T12 amended) → executing in the 08a lane (T1 ∥ T5 ∥ T6).
 - amendA1 done (01: T8b snapshot clusters, T8c clustersInForce + volumeLeft; 03: T2b cluster draft and Save, T3b ClusterScreen.tsx, T5b other setups' check covers clusters; 04: T1b a cluster's Never scan, T3b a cluster's IP exclusions, T4b ping-only devices count as shared; 05: T3b the setup's flow and syslog machines take what clusters don't keep). Rulings: clusters (and, by my ruling, credentials through a new `credentialsInForce`) are read as last saved once the first discovery is done, so an edit moves nothing before Save; `volumeLeft` lives in sizing.ts (import cycle); step 2's Yes/No are aria-pressed buttons in 03's tests; `snapshotDevices` may take the state — cost if wrong: one helper's home.
 - **All plans written** (12–16 new; 01–11, 08a T7–T12 and 09 T12 amended). Every plan is committed on network-agent-deployment.
+
+### Lanes (2026-12-09, evening) — each lane's ledger holds its task lines, rulings and carries
+| Lane | Worktree (branch) | Ledger | State |
+|---|---|---|---|
+| 12 addresses (in 08a's lane) | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | T1, T5, T6 done (T6 on -12-t6, merges after T2); T2 running (opus) |
+| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T3 done; T4 running; T5+ wait for revision 2's merges |
+| 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | T1–T7, T9, T10 done; T8 running; then T11, phase end |
+| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1, T2, T5 done; T3 in review; T4, T6 next; T7–T8 wait for 08a and 08c in main |
+| 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
+| 06b | — | — | merged (62ba21a) |
+Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
