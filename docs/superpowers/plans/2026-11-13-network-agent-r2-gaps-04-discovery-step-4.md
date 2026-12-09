@@ -52,6 +52,12 @@ DC02's PDUs, from `NJ-SEC-DC02-PDU278` (`10.10.19.0`). Step 2's IP exclusion `10
 
 ### Task 1: Discovery with each device's allowed credentials (amended 2026-12-09)
 
+**Controller's ruling (2026-12-10, from 01 Tasks 8c and 9):** until Save, a device's Answered to and the
+credential it accepts come from the last discovery's answers, so a credential edited in place (its
+community string, say) shows as waiting for Save and moves nothing; the snapshot keeps its
+`credentialsFingerprint`, never the secrets. Test it: edit a credential's secret in place after the
+first discovery, and step 4's Answered to is unchanged until Save.
+
 **Files:**
 - Modify: `logic/discovery.ts` (`snapshotOfStep2`'s fingerprint, the scope and its cache, `sameScan`,
   `sameAnswers`, and `scopeRuns` and `addedRanges` for clusters' ranges)
