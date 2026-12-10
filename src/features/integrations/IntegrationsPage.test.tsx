@@ -9,7 +9,6 @@ import {
 } from '../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../network-agent/logic/discovery'
-import { connectAgentNow } from '../network-agent/logic/install'
 import { SETUP_SUMMARY_PATH, startSetup } from '../network-agent/logic/setup'
 import { pickSetup, startNewSetup } from '../network-agent/logic/setups'
 import { connectInRegion, filledSample, fleetOf } from '../network-agent/logic/testStates'
@@ -183,7 +182,7 @@ test('a setup in progress shows what it has so far, and the row follows each cha
   act(() => updateState(startSetup))
   expect(screen.queryByText(/ machine/)).not.toBeInTheDocument() // nothing to say yet
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
   expect(screen.getByText('1 machine')).toBeInTheDocument()
 
   act(() => updateState(filledSample))
@@ -366,7 +365,7 @@ test("each row follows its own setup, picked or not", () => {
 
   // The Lab connects its machine while Production is the picked setup.
   act(() => updateAccount((a) => ({
-    ...a, setups: a.setups.map((s) => (s.id === 'setup-2' ? connectAgentNow(s) : s)),
+    ...a, setups: a.setups.map((s) => (s.id === 'setup-2' ? connectInRegion(s) : s)),
   })))
 
   expect(screen.getByText('1 machine')).toBeInTheDocument()

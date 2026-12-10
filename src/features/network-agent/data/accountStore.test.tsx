@@ -6,7 +6,6 @@ import {
 } from './networkAgentStore'
 import { initialAccount, initialState } from './initialState'
 import { startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
@@ -68,7 +67,7 @@ test("another setup's change keeps the picked view", () => {
   updateAccount(twoStarted) // the first setup is picked
   const view = getState()
 
-  updateSetup('setup-2', connectAgentNow)
+  updateSetup('setup-2', connectInRegion)
 
   expect(getAccount().setups[1].machines).toHaveLength(1)
   expect(getState()).toBe(view)
@@ -78,7 +77,7 @@ test("another setup's change keeps the picked view", () => {
   updateAccount((a) => pickSetup(a, 'setup-1'))
   expect(getState()).toBe(view)
 
-  updateState(connectAgentNow) // a change in the picked setup itself
+  updateState(connectInRegion) // a change in the picked setup itself
   const connected = getState()
   expect(connected).not.toBe(view)
   expect(connected.machines).toHaveLength(1)
@@ -101,10 +100,10 @@ test("a page on the picked setup is not rendered again by another setup's change
   render(<RenderProbe onRender={onRender} />)
   expect(onRender).toHaveBeenCalledTimes(1)
 
-  act(() => updateSetup('setup-2', connectAgentNow))
+  act(() => updateSetup('setup-2', connectInRegion))
   expect(onRender).toHaveBeenCalledTimes(1)
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
   expect(onRender).toHaveBeenCalledTimes(2)
 })
 
@@ -128,7 +127,7 @@ test('updateSetup changes only that setup', () => {
 
   updateSetup('setup-2', (s) => {
     seen.push(s)
-    return connectAgentNow(s)
+    return connectInRegion(s)
   })
 
   const [first, second] = getAccount().setups
@@ -149,7 +148,7 @@ test('updateSetup writes nothing for an id no setup has or a view given back', (
   const unsubscribe = subscribe(listener)
   const setItem = vi.spyOn(Storage.prototype, 'setItem')
 
-  updateSetup('setup-9', connectAgentNow)
+  updateSetup('setup-9', connectInRegion)
   updateSetup('setup-2', (s) => s)
 
   expect(listener).not.toHaveBeenCalled()
@@ -279,7 +278,7 @@ test("updateEverySetup goes through each setup's view", () => {
 
   updateEverySetup((s) => {
     seen.push(s)
-    return s.id === 'setup-1' ? connectAgentNow(s) : s
+    return s.id === 'setup-1' ? connectInRegion(s) : s
   })
 
   expect(seen).toHaveLength(2)

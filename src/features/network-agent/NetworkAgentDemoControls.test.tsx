@@ -251,7 +251,7 @@ test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup,
   // Step 2 after Fill in: the IP exclusion is the one rule, and step 4 is still out of reach.
   act(() => {
     updateState(startSetup)
-    updateState(connectAgentNow)
+    updateState(connectInRegion)
   })
   await user.click(fillButton())
   act(() => updateState((s) => ({ ...s, currentStep: 'monitor' })))
@@ -276,7 +276,7 @@ test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup,
 // The button follows its reducer the same way: off exactly when adding the rules would change
 // nothing. Only a setup that has reached step 4 offers them, and a setup that has them already, or
 // one that has gone live, has nothing to add. The base is the fill alone, with rule-1 only.
-const filledOnly = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+const filledOnly = fillSampleMonitor(connectInRegion(startSetup(initialState())))
 const atStep = (step: NetworkAgentState['currentStep']): NetworkAgentState => ({
   ...filledOnly, currentStep: step,
 })
@@ -1068,7 +1068,10 @@ test('the Demo acts on the picked setup: the Lab first, then Production', async 
   render(<NetworkAgentDemoControls />)
   const production = getAccount().setups[0]
 
-  // The Lab is picked, so Connect and Fill in are the Lab's: its machine, and its sample.
+  // The Lab is picked, so Connect and Fill in are the Lab's: its machine, and its sample. A new setup
+  // has no region, and no machine joins before one is picked (its step 1 asks for it).
+  expect(connectButton()).toBeDisabled()
+  act(() => updateState((s) => setInstallRegion(s, 'US')))
   await user.click(connectButton())
   await user.click(fillButton())
   expect(getState().id).toBe('setup-2')
@@ -1095,6 +1098,7 @@ test('the Demo acts on the picked setup: the Lab first, then Production', async 
 test('Add a machine joins the picked setup its own machine', async () => {
   const user = userEvent.setup()
   twoSetups()
+  act(() => updateState((s) => setInstallRegion(s, 'US'))) // the Lab's machine joins only in a region
   render(<NetworkAgentDemoControls />)
   await user.click(connectButton())
   expect(addMachineButton()).toBeEnabled()
