@@ -118,7 +118,7 @@ test('the links of each section are the ones into its step', () => {
   renderPage()
 
   expect(linksOf('Name')).toEqual([])
-  expect(linksOf('Install')).toEqual([])
+  expect(linksOf('Install')).toEqual([['Edit', '/network-agent/setup/install']])
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
   expect(linksOf('Excluded devices')).toEqual([['Edit', '/network-agent/setup/exclude']])
@@ -129,6 +129,7 @@ test('the links of each section are the ones into its step', () => {
 
 // The name of an Edit link is longer than its word, so a list of the page's links says what it edits.
 test.each([
+  ['Install', 'Edit install settings', '/network-agent/setup/install'],
   ['What to monitor', 'Edit what to monitor', '/network-agent/setup/monitor'],
   ['Excluded devices', 'Edit excluded devices', '/network-agent/setup/exclude'],
   ['Profiles and polling', 'Edit profiles and polling', '/network-agent/setup/review'],

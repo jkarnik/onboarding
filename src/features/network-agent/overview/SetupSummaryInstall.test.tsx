@@ -156,6 +156,70 @@ test('Cancel closes the field and keeps the address', async () => {
   expect(addressField()).toHaveValue(REGISTRY)
 })
 
+// The field is a form: Enter saves, as the press of Save does, and Escape cancels, as Cancel does.
+test('Enter in the field saves the new address, as Save does', async () => {
+  const user = userEvent.setup()
+  updateState(() => advancedLive())
+  renderPage()
+
+  await user.click(editAddress())
+  await user.clear(addressField())
+  await user.type(addressField(), `${NEW_ADDRESS}{Enter}`)
+
+  expect(getState().install.registry.address).toBe(NEW_ADDRESS)
+  expect(screen.queryByRole('textbox', { name: /^Registry address/ })).not.toBeInTheDocument()
+  expect(editAddress()).toHaveFocus()
+  expect(setupHistory(getState()).filter(({ what }) => what === 'Changed the registry address')).toHaveLength(1)
+})
+
+test('Enter saves nothing while the address is blank or as it was', async () => {
+  const user = userEvent.setup()
+  updateState(() => advancedLive())
+  renderPage()
+
+  await user.click(editAddress())
+  await user.type(addressField(), '{Enter}')
+  expect(addressField()).toHaveValue(REGISTRY)
+  await user.clear(addressField())
+  await user.type(addressField(), '{Enter}')
+
+  expect(addressField()).toHaveValue('')
+  expect(getState().install.registry.address).toBe(REGISTRY)
+})
+
+test('Escape in the field cancels, as Cancel does', async () => {
+  const user = userEvent.setup()
+  updateState(() => advancedLive())
+  renderPage()
+
+  await user.click(editAddress())
+  await user.clear(addressField())
+  await user.type(addressField(), `${NEW_ADDRESS}{Escape}`)
+
+  expect(getState().install.registry.address).toBe(REGISTRY)
+  expect(screen.queryByRole('textbox', { name: /^Registry address/ })).not.toBeInTheDocument()
+  expect(editAddress()).toHaveFocus()
+  await user.click(editAddress())
+  expect(addressField()).toHaveValue(REGISTRY)
+})
+
+// A closing slash is no other image: the command names the address without it.
+test('the address with a closing slash added is the same one, so Save stays off', async () => {
+  const user = userEvent.setup()
+  updateState(() => advancedLive())
+  renderPage()
+
+  await user.click(editAddress())
+  await user.type(addressField(), '/')
+  expect(save()).toBeDisabled()
+  await user.type(addressField(), '{Enter}')
+  expect(getState().install.registry.address).toBe(REGISTRY)
+  // Another address is saved.
+  await user.clear(addressField())
+  await user.type(addressField(), `${NEW_ADDRESS}/`)
+  expect(save()).toBeEnabled()
+})
+
 test('an address that is blank can not be saved, and the field says why', async () => {
   const user = userEvent.setup()
   updateState(() => advancedLive())

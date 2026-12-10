@@ -74,7 +74,7 @@ test('the sections in order', () => {
         'Data region: US · Locked: machines send their data there',
         'Proxy: none',
       ],
-      links: [],
+      links: [{ label: 'Edit', to: '/network-agent/setup/install', name: 'Edit install settings' }],
     },
     {
       id: 'machines',
@@ -761,11 +761,12 @@ test('the plan line re-sizes after a change', () => {
   expect(planLines(dropped)).toEqual(planLines(acme()))
 })
 
-// Four sections open a step or the Flow page with the one word Edit, so each is named for what it edits,
+// Five sections open a step or the Flow page with the one word Edit, so each is named for what it edits,
 // as a list of the page's links would not say of what. No link opens a tab: step 5 is one screen.
 test('every Edit link is named for what it edits, and none opens a tab', () => {
   const links = setupSummary(acme()).flatMap((one) => one.links)
   expect(links.map(({ label, name }) => [label, name])).toEqual([
+    ['Edit', 'Edit install settings'],
     ['Edit', 'Edit what to monitor'],
     ['Edit', 'Edit excluded devices'],
     ['Edit', 'Edit profiles and polling'],

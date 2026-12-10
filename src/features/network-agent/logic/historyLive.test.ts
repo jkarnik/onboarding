@@ -453,13 +453,27 @@ test('the registry address changed is a version, and a space after it is none', 
     .toBe(changed.history)
 })
 
+// A closing slash is not part of the address as the install command uses it, so no image changes.
+test('a closing slash added to or dropped from the registry address is no version', () => {
+  const live = withRegistry(started())
+  const slash = recorded(live, (s) => setRegistryAddress(s, 'artifactory.acme.com/netops/'))
+  expect(slash.history).toBe(live.history)
+  const slashes = recorded(slash, (s) => setRegistryAddress(s, ' artifactory.acme.com/netops// '))
+  expect(slashes.history).toBe(live.history)
+  expect(recorded(slashes, (s) => setRegistryAddress(s, 'artifactory.acme.com/netops')).history)
+    .toBe(live.history)
+  // Another address is still a version.
+  expect(afterStart(recorded(slash, (s) => setRegistryAddress(s, 'artifactory.acme.com/other/'))))
+    .toEqual(['Changed the registry address'])
+})
+
 test('pulling from New Relic\'s registry or the company\'s instead changes where the images come from', () => {
   const live = withRegistry(started())
   const back = recorded(live, (s) => setRegistrySource(s, 'new-relic'))
   const again = recorded(back, (s) => setRegistrySource(s, 'company'))
 
-  expect(afterStart(back)).toEqual(['Changed the registry address'])
-  expect(afterStart(again)).toEqual(['Changed the registry address', 'Changed the registry address'])
+  expect(afterStart(back)).toEqual(["Switched to New Relic's registry"])
+  expect(afterStart(again)).toEqual(["Switched to New Relic's registry", "Switched to your company's registry"])
   // An address typed while New Relic's registry is the one in use changes nothing yet.
   expect(recorded(back, (s) => setRegistryAddress(s, 'other.acme.com/x')).history).toBe(back.history)
 })

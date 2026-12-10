@@ -4,7 +4,7 @@ import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
 import { excludeCounts, ruleMatches, rulePreviewsIn } from './exclusions'
 import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
-import { installVersion, regionLocked } from './install'
+import { commandAddress, installVersion, regionLocked } from './install'
 import { isMachineFailed } from './machines'
 import { intervalWords, missedPingsWords, overrideOf } from './polling'
 import { profileRows } from './profiles'
@@ -64,7 +64,7 @@ function installLines(s: NetworkAgentState): string[] {
     ? "New Relic's registry"
     : registry.address.trim() === ''
       ? "your company's registry · no address yet"
-      : `${registry.address.trim().replace(/\/+$/, '')} (version ${installVersion(s)})`
+      : `${commandAddress(registry.address)} (version ${installVersion(s)})`
   return [
     `Setup type: ${s.mode === 'advanced' ? 'Advanced' : 'Simple'}`,
     regionLocked(s) ? `Data region: ${where} · ${REGION_LOCK}` : `Data region: ${where}`,
@@ -367,7 +367,12 @@ export function setupSummary(s: NetworkAgentState): SummarySection[] {
   }] : []
   return [
     { id: 'name', title: 'Name', lines: [s.name], links: [] },
-    { id: 'install', title: 'Install', lines: installLines(s), links: [] },
+    {
+      id: 'install',
+      title: 'Install',
+      lines: installLines(s),
+      links: [editLink(setupPath('install'), 'Edit install settings')],
+    },
     { id: 'machines', title: 'Machines', lines: machineLines(s), links: [] },
     {
       id: 'monitor',

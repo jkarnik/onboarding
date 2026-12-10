@@ -75,10 +75,14 @@ const DATA_CENTER_LINE =
   'Never scan: 10.10.8.61-10.10.8.110 · IP exclusions: 10.10.19.0/27 · ' +
   'Flow on its own machines: 4,000 records a second · Syslog on its own machines: 800 messages a second'
 
-test('the Install section comes right after Name, and has no link', () => {
+// Step 1 changes them once the setup is live (the proxy, the registry), so the section links to it.
+test('the Install section comes right after Name, and links to step 1', () => {
   const ids = setupSummary(advancedLive()).map(({ id }) => id)
   expect(ids.slice(0, 3)).toEqual(['name', 'install', 'machines'])
-  expect(section(advancedLive(), 'install')).toMatchObject({ title: 'Install', links: [] })
+  expect(section(advancedLive(), 'install')).toMatchObject({
+    title: 'Install',
+    links: [{ label: 'Edit', to: '/network-agent/setup/install', name: 'Edit install settings' }],
+  })
 })
 
 test('an advanced setup in the EU behind a proxy, with the company registry', () => {

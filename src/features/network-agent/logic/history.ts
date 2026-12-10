@@ -10,6 +10,7 @@ import {
   snapshotOfStep2, standardNameOf,
 } from './discovery'
 import { excludingRule, ruleLabel } from './exclusions'
+import { commandAddress } from './install'
 import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
 import { intervalWords, missedPingsWords } from './polling'
@@ -145,16 +146,29 @@ function installed(s: NetworkAgentState): Item[] {
   return [{ key: 'installed', what: `Installed the agent on ${s.machines[0].name}` }]
 }
 
-// Where the machines pull the agent's images from, as an address: the company's registry's, trimmed, and
-// none for New Relic's, which has no address of its own to set. A switch of the one for the other moves it.
+// Where the machines pull the agent's images from, as an address: the company's registry's, as the
+// install command names it (commandAddress: trimmed, no closing slash, so a slash added or dropped makes
+// no other image), and none for New Relic's, which has no address of its own to set.
 const registryAddress = ({ install }: NetworkAgentState): string =>
-  install.registry.source === 'company' ? install.registry.address.trim() : ''
+  install.registry.source === 'company' ? commandAddress(install.registry.address) : ''
+
+// What a change of the registry says: "Switched to your company's registry" and "Switched to New Relic's
+// registry" for a switch between the two, which moves every machine's pull, and "Changed the registry
+// address" for a change of the company's address. None when the images come from the same place.
+function registryChange(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  const [was, now] = [prev.install.registry.source, next.install.registry.source]
+  const what = was !== now
+    ? `Switched to ${now === 'company' ? "your company's" : "New Relic's"} registry`
+    : registryAddress(prev) === registryAddress(next) ? null : 'Changed the registry address'
+  return what === null ? [] : [{ key: 'registry', what }]
+}
 
 // The settings of step 1 that a live setup can still change, as the history tells them, each from the two
 // states of a change (`between`): the setup's mode ("Switched to an advanced setup", "Switched to a simple
 // setup"), the proxy ("Set the proxy", "Changed the proxy", "Removed the proxy": the address is compared
-// without the spaces round it, as the install command uses it), and the address the images are pulled from
-// ("Changed the registry address", which a switch between New Relic's registry and the company's is too).
+// without the spaces round it, as the install command uses it), and where the images are pulled from
+// (registryChange: "Switched to your company's registry", "Switched to New Relic's registry", "Changed the
+// registry address").
 // A draft shows none: what the install settings were when monitoring started is the setup itself.
 function installSettingsBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
   // Most ticks leave the install and the mode as they are, the very objects, and there is nothing to compare.
@@ -166,8 +180,7 @@ function installSettingsBetween(prev: NetworkAgentState, next: NetworkAgentState
       key: 'mode', what: `Switched to ${next.mode === 'advanced' ? 'an advanced' : 'a simple'} setup`,
     }]),
     ...(was === now ? [] : [{ key: 'proxy', what: proxy }]),
-    ...(registryAddress(prev) === registryAddress(next)
-      ? [] : [{ key: 'registry', what: 'Changed the registry address' }]),
+    ...registryChange(prev, next),
   ]
 }
 

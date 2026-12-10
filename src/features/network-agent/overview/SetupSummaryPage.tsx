@@ -8,7 +8,7 @@ import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { clustersInForce } from '../logic/clusters'
-import { setRegistryAddress } from '../logic/install'
+import { REGISTRY_ADDRESS_NEEDED, commandAddress, setRegistryAddress } from '../logic/install'
 import { joinToken } from '../logic/recovery'
 import { OVERVIEW_PATH } from '../logic/setup'
 import { renameSetup, setupNameProblem } from '../logic/setups'
@@ -207,8 +207,8 @@ function NameField() {
   )
 }
 
-// What the field of Edit address says under it, and why Save is off, while it holds no address.
-const ADDRESS_NEEDED = "Enter your registry's address."
+// What the field of Edit address says under it while it holds an address: when the machines use it. While
+// it holds none, it says REGISTRY_ADDRESS_NEEDED, which is also why Save is off.
 const ADDRESS_HINT = 'Machines use the saved address from their next image pull.'
 
 // The field Edit address opens takes a row of its own under the Images line, with Save and Cancel under it.
@@ -220,8 +220,10 @@ const EDITOR_BUTTONS: CSSProperties = { display: 'flex', gap: 8 }
 // live as before), so the machines use it from their next image pull and every command after this one
 // names it. Nothing is saved until Save, Save is off while the address is as it was and while it is
 // blank (an address that is no address would leave the setup with no command), and Cancel leaves the
-// address alone. The focus goes into the field when it opens and back to Edit address when it closes,
-// since the button that was pressed has gone.
+// address alone. Save is off as well for the address with a closing slash added or dropped, which names
+// the same image (commandAddress). The field is a form, so Enter saves, as the press of Save does, and
+// Escape cancels, as Cancel does. The focus goes into the field when it opens and back to Edit address
+// when it closes, since the button that was pressed has gone.
 function EditAddress() {
   const address = useNetworkAgent().install.registry.address
   const [text, setText] = useState<string | null>(null)
@@ -237,31 +239,36 @@ function EditAddress() {
     setText(null)
   }
   const blank = open && text.trim() === ''
-  const unchanged = open && text.trim() === address.trim()
+  const unchanged = open && commandAddress(text) === commandAddress(address)
+  const save = () => {
+    if (!open || blank || unchanged) return
+    updateState((s) => setRegistryAddress(s, text))
+    close()
+  }
   return (
     <div ref={root} style={open ? EDITOR : undefined}>
       {open ? (
-        <>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') close()
+          }}
+        >
           <TextField
             label="Registry address"
             value={text}
             onChange={setText}
-            error={blank ? ADDRESS_NEEDED : undefined}
+            error={blank ? REGISTRY_ADDRESS_NEEDED : undefined}
             hint={ADDRESS_HINT}
           />
           <div style={EDITOR_BUTTONS}>
-            <Button
-              disabled={blank || unchanged}
-              onClick={() => {
-                updateState((s) => setRegistryAddress(s, text))
-                close()
-              }}
-            >
-              Save
-            </Button>
-            <Button variant="ghost" onClick={close}>Cancel</Button>
+            <Button type="submit" disabled={blank || unchanged}>Save</Button>
+            <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
           </div>
-        </>
+        </form>
       ) : (
         <Button variant="ghost" onClick={() => setText(address)}>Edit address</Button>
       )}
