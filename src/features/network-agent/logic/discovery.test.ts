@@ -11,7 +11,7 @@ import type { SnmpCredential } from './credentials'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
   discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, skipDiscovery,
-  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery,
+  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery, takeUnscannedAnswers,
 } from './discovery'
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
@@ -1270,4 +1270,69 @@ test('a cluster\'s own credential removed after the first discovery stops answer
   expect(hostnames(removed)).not.toContain('TX-DAL-DC01-SW1')
   expect(liveMonitorAction(removed)).toBe('save')
   expect(discardLiveMonitor(removed).monitor.clusters[0].ownCredentials).toEqual([])
+})
+
+// A cluster's Never scan skips addresses of its own ranges only, where the setup's skips them wherever they
+// are. A cluster's IP exclusions, flow and syslog scan nothing: they are answers, taken in or saved.
+const dataCenter = (more: Partial<ReturnType<typeof testCluster>> = {}) =>
+  testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', more)
+const found = (s: NetworkAgentState) => snapshotDevices(snapshotOfStep2(s))
+test('discovery skips a cluster\'s Never scan, only inside its own ranges, and the setup\'s everywhere', () => {
+  const ups = (s: NetworkAgentState) => found(s).filter((d) => d.hostname.startsWith('TX-DAL-DC01-UPS')).length
+  expect(found(withCluster(sample(), dataCenter()))).toHaveLength(10214)
+  const skipped = withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.8.110\n10.64.1.0/24' }))
+  expect([found(skipped).length, ups(skipped)]).toEqual([10214 - 50, ups(sample()) - 50])
+  expect(found(setNeverScanText(withCluster(sample(), dataCenter()), '10.10.8.61-10.10.8.110'))).toHaveLength(10214 - 50)
+})
+test('after the first discovery, a cluster\'s Never scan taken off is scanned, and added is saved', () => {
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.8.110' }))))
+  expect(liveMonitorAction(changeCluster(done, 'data-center', { neverScanText: '' }))).toBe('discover')
+  expect(liveMonitorAction(changeCluster(done, 'data-center', { neverScanText: '10.10.8.0/24' }))).toBe('save')
+})
+test('a cluster\'s IP exclusions, flow and syslog are changes to save, never a scan', () => {
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter())))
+  expect(liveMonitorAction(changeCluster(done, 'data-center', { excludeText: '10.10.19.0/27' }))).toBe('save')
+  expect(liveMonitorAction(changeCluster(done, 'data-center', { flow: true, flowRate: '4,000' }))).toBe('save')
+  expect(liveMonitorAction(changeCluster(done, 'data-center', { flowRate: '4,000' }))).toBe('none')
+})
+test('while the first discovery runs, a cluster\'s flow answer is taken in, a changed Never scan isn\'t', () => {
+  const running = startDiscovery(withCluster(sample(), dataCenter()))
+  const taken = takeUnscannedAnswers(changeCluster(running, 'data-center', { flow: true, flowRate: '4,000' }))
+  expect(taken.discovery.snapshot?.clusters?.[0]).toMatchObject({ flow: true, flowRate: '4,000' })
+  const rescan = takeUnscannedAnswers(changeCluster(running, 'data-center', { neverScanText: '10.10.8.0/24' }))
+  expect(rescan.discovery.snapshot).toBe(running.discovery.snapshot)
+})
+test('a Never scan entry taken off a cluster is scanned by itself, named by the entry, and only inside the cluster', () => {
+  // The entry reaches past the cluster's ranges, into the main list's, which scanned those addresses already.
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.9.110' }))))
+  const widerEntry = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.32.110' }))))
+  expect(applyLiveMonitor(changeCluster(done, 'data-center', { neverScanText: '' })).discovery.extraScan?.ranges)
+    .toEqual(['10.10.8.61-10.10.9.110'])
+  expect(applyLiveMonitor(changeCluster(widerEntry, 'data-center', { neverScanText: '' })).discovery.extraScan?.ranges)
+    .toEqual(['10.10.8.61-10.10.23.255'])
+})
+test('a cluster\'s Never scan lines in another order, or a line twice, change nothing', () => {
+  const lines = '10.10.8.61-10.10.8.110\n10.10.9.0/24'
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: lines }))))
+  const reordered = changeCluster(done, 'data-center', { neverScanText: ' 10.10.9.0/24\n\n10.10.8.61-10.10.8.110\n10.10.9.0/24' })
+  expect(liveMonitorAction(reordered)).toBe('none')
+  expect(startDiscovery(reordered).discovery).toBe(reordered.discovery)
+})
+test('a cluster\'s Never scan takes addresses off the count, and a cluster removed gives them back to the main list', () => {
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter({ neverScanText: '10.10.8.61-10.10.8.110' }))))
+  expect(discoveryView(done).ipCount).toBe(196608 - 50)
+  const without = { ...done, monitor: { ...done.monitor, clusters: [] } }
+  expect(liveMonitorAction(without)).toBe('discover')
+  const scanning = applyLiveMonitor(without)
+  expect(foundDevices(scanning)).toHaveLength(10214 - 50)
+  const ended = Array.from({ length: EXTRA_SCAN_TICKS }).reduce<NetworkAgentState>(advanceExtraScan, scanning)
+  expect(foundDevices(ended)).toHaveLength(10214)
+})
+test('a cluster\'s IP exclusions and flow answers, saved, move nothing found and scan nothing', () => {
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), dataCenter())))
+  const saved = applyLiveMonitor(changeCluster(done, 'data-center', { excludeText: '10.10.19.0/27', syslog: true, syslogRate: '900' }))
+  expect(saved.discovery.extraScan).toBeNull()
+  expect(saved.discovery.snapshot?.clusters?.[0]).toMatchObject({ excludeText: '10.10.19.0/27', syslog: true, syslogRate: '900' })
+  expect(foundDevices(saved)).toHaveLength(10214)
+  expect(liveMonitorAction(saved)).toBe('none')
 })

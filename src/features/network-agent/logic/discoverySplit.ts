@@ -25,13 +25,23 @@ function startedSnapshot(s: NetworkAgentState): DiscoverySnapshot | null {
   return s.discovery.status === 'idle' ? null : s.discovery.snapshot
 }
 
+// The lines a discovery scans: the main list's, and each cluster's, less a cluster line that is inside a
+// range of the main list, which is one range already. Every other line counts, as typed.
+function scannedLines(snapshot: DiscoverySnapshot): string {
+  const main = parseTargets(snapshot.targetsText).entries
+  const own = (snapshot.clusters ?? [])
+    .flatMap((cluster) => parseTargets(cluster.targetsText).entries)
+    .filter(({ start, end }) => !main.some((range) => start >= range.start && end <= range.end))
+  return [snapshot.targetsText, ...own.map(({ text }) => text)].join('\n')
+}
+
 // What the containers are scanning now: the lines and how many addresses they hold. That is the
-// discovery's targets, or, while a scan of added ranges is running, only those ranges (discoveryView
-// leaves their addresses out until the scan ends).
+// discovery's targets and its clusters' (scannedLines), or, while a scan of added ranges is running, only
+// those ranges (discoveryView leaves their addresses out until the scan ends).
 function scannedNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): { lines: string; addresses: number } {
   const added = extraScanView(s)
   if (added === null || !added.running) {
-    return { lines: snapshot.targetsText, addresses: discoveryView(s).ipCount }
+    return { lines: scannedLines(snapshot), addresses: discoveryView(s).ipCount }
   }
   const lines = added.ranges.join('\n')
   const addresses = countTargetIps(parseTargets(lines).entries, parseTargets(snapshot.neverScanText).entries)
@@ -54,8 +64,8 @@ export function discoveryContainers(s: NetworkAgentState): number {
 // What is scanned, in words: ranges (a CIDR or start–end) counted apart from single addresses, joined
 // by " and ", as the setup summary says the lines of step 2 (rangesLine in setupSummary.ts). A count of 0
 // is left out, and a scan with nothing to read says "0 ranges".
-function scannedWords(targetsText: string): string {
-  const { ranges, ips } = countTargetLines(targetsText)
+function scannedWords(lines: string): string {
+  const { ranges, ips } = countTargetLines(lines)
   const counts = [
     ranges > 0 ? countOf(ranges, 'range') : null,
     ips > 0 ? countOf(ips, 'IP') : null,
@@ -67,12 +77,14 @@ function scannedWords(targetsText: string): string {
 // ranges · split across 4 containers to finish faster", the split part only from 2 containers. Done:
 // "Discovered 3 ranges", with no count of containers, which a machine joining at step 6 would make
 // wrong. While a scan of added ranges runs, it is that scan the line describes, "Discovering 1 range ·
-// split across 4 containers to finish faster", and not the first discovery, which has finished.
+// split across 4 containers to finish faster", and not the first discovery, which has finished. A
+// cluster's lines count with the main list's (scannedLines), so the line says 4 ranges for 3 and a
+// cluster's own.
 export function discoverySplitLine(s: NetworkAgentState): string | null {
   const snapshot = startedSnapshot(s)
   if (snapshot === null) return null
   const scanning = extraScanView(s)?.running === true
-  if (s.discovery.status === 'done' && !scanning) return `Discovered ${scannedWords(snapshot.targetsText)}`
+  if (s.discovery.status === 'done' && !scanning) return `Discovered ${scannedWords(scannedLines(snapshot))}`
   const containers = discoveryContainers(s)
   const split = containers >= 2 ? ` · split across ${containers} containers to finish faster` : ''
   return `Discovering ${scannedWords(scannedNow(s, snapshot).lines)}${split}`

@@ -6,7 +6,7 @@ import { setTargetsText } from './monitor'
 import {
   ADDRESSES_PER_CONTAINER, DISCOVERY_CONTAINERS_PER_MACHINE, discoveryContainers, discoverySplitLine,
 } from './discoverySplit'
-import { sampleReady, withMachines } from './testStates'
+import { sampleReady, testCluster, withCluster, withMachines } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -65,4 +65,15 @@ test('once the scan of added ranges ends, the line is of everything discovered',
   for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) scanned = advanceExtraScan(scanned)
   expect(extraScanView(scanned)?.running).toBe(false)
   expect(discoverySplitLine(scanned)).toBe('Discovered 4 ranges')
+})
+
+test('a cluster\'s ranges count as ranges, except inside the main list\'s', () => {
+  const dataCenter = testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21')
+  expect(discoverySplitLine(startDiscovery(withCluster(sampleReady(), dataCenter)))).toMatch(/^Discovering 3 ranges/)
+  const outside = withCluster(sampleReady(), testCluster('dr', 'DR site', '10.220.0.0/22'))
+  expect(discoverySplitLine(startDiscovery(outside))).toMatch(/^Discovering 4 ranges/)
+})
+test('a finished discovery counts a cluster outside the main list too', () => {
+  const outside = withCluster(sampleReady(), testCluster('dr', 'DR site', '10.220.0.0/22\n10.220.8.7'))
+  expect(discoverySplitLine(skipDiscovery(startDiscovery(outside)))).toBe('Discovered 4 ranges and 1 IP')
 })
