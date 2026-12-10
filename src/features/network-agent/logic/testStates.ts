@@ -8,6 +8,7 @@ import type {
   SnmpSeconds,
 } from '../types'
 import { newClusterDraft, saveCluster } from './clusterEdits'
+import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -268,6 +269,28 @@ export function withDataCenter(monitor: Partial<MonitorState> = {}): NetworkAgen
   return settle(skipDiscovery(startDiscovery(saved)))
 }
 
+// The sample with West and North (withClusters), live: monitoring started with the first machine,
+// which polls for the setup, and ticked until its container runs. No machine is named for West or
+// North yet. A start that is refused fails the test, as a fixture that is quietly not live would pass
+// for the wrong reason.
+export function withClustersLive(before: Change = (s) => s): NetworkAgentState {
+  const started = startRoles(withClusters(before))
+  if (!started.golive.started) throw new Error('the demo with clusters could not start monitoring')
+  return settle(started)
+}
+
+// withDataCenter with Data center's machines joined after the first, as many as its plan needs, each
+// named for it (`-e NR_CLUSTERS=data-center`): its k SNMP polling machines, then 3 for its flow and 1
+// for its syslog, in that order. The first machine polls for the setup, and monitoring has not started.
+export function dcJoined(): NetworkAgentState {
+  let s = withDataCenter()
+  const [dc] = clusterPlans(s)
+  for (let i = 0; i < dc.machines + dc.flowMachines + dc.syslogMachines; i++) {
+    s = joinMachine(s, { clusters: [dc.cluster.id] })
+  }
+  return s
+}
+
 // The same state with no role given, as it is before the control plane settles the roles: for the
 // tests of the logic that gives them, which need a machine that has none. The ticks give the first
 // machine its role as soon as discovery is done, so a test that needs it bare takes the roles away.
@@ -425,6 +448,9 @@ export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState
 
 // The name of the nth machine to join the first setup, counting from 1: `nyc-netagent-05`.
 export const nameOf = (n: number): string => `nyc-netagent-${String(n).padStart(2, '0')}`
+
+// The machine that joined last. (The project builds against ES2020, which has no `Array.at`.)
+export const lastMachine = (s: NetworkAgentState): Machine => s.machines[s.machines.length - 1]
 
 // The names of machines `from` to `to`, as a role lists them.
 export const named = (from: number, to: number = from): string[] =>

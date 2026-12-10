@@ -5,15 +5,18 @@ import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
 import { startDiscovery } from './discovery'
 import { addEveryMachine, advanceJoining, joinMachine } from './joining'
-import { MACHINE_ROLES, roleOf } from './roles'
+import { clusterMachines } from './places'
+import { MACHINE_ROLES, clusterRoleFill, roleFill, roleOf, settleRoles } from './roles'
 import { startSetup } from './setup'
 import { pickedSetup, startNewSetup } from './setups'
 import { MACHINE_SIZE, roleNeeds, totalNeeded } from './sizing'
 import {
   ACME_ROLES, MONITORING_STARTED, connectInRegion, discovered, nameOf, named, pollEvery, raised, sampleReady,
+  lastMachine, withClusters, withClustersLive, withFailoverMachine,
 } from './testStates'
 import {
-  AGENT_VERSION, UPGRADE_VERSION, machineUpgradeStatus, machineVersion, offerUpgrade, upgradeAll,
+  AGENT_VERSION, UPGRADE_VERSION, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade,
+  standsInFor, upgradeAll,
 } from './upgrade'
 
 beforeEach(() => localStorage.clear())
@@ -289,4 +292,72 @@ test('a machine that is offline has joined, so the queue does not call for anoth
   expect(done.machines).toBe(down.machines)
   expect(done.fleet.joining).toBe(0)
   expect(addEveryMachine(queued(down, 4)).fleet.joining).toBe(0)
+})
+
+// Machines set up for a cluster: the command with `-e NR_CLUSTERS=<id>` joins a machine named for the
+// cluster, which does only its work. These run on the sample with two clusters, West and North, each
+// of whose devices one SNMP polling machine of its own takes, and neither keeping flow or syslog.
+
+test('unknown cluster ids are dropped', () => {
+  const s = joinMachine(withClustersLive(), { clusters: ['west', 'mars', 'west'] })
+  expect(lastMachine(s).clusters).toEqual(['west'])
+  // The ids keep the order they were given in.
+  const both = joinMachine(withClustersLive(), { clusters: ['north', 'west'] })
+  expect(lastMachine(both).clusters).toEqual(['north', 'west'])
+})
+
+test('a machine without a cluster never takes a cluster', () => {
+  const s = settleRoles(joinMachine(withClustersLive()))
+  expect(lastMachine(s).clusters).toEqual([])
+  expect(clusterMachines(s, 'west')).toEqual([])
+})
+
+test('the rolling upgrade takes cluster machines too, the failover machine standing in for each', () => {
+  const s = upgradeAll(offerUpgrade(settleRoles(joinMachine(withClustersLive(), { clusters: ['west'] }))))
+  expect(lastMachine(s).clusters).toEqual(['west'])
+  expect(s.upgrade.queue).toContain(lastMachine(s).name)
+
+  // With a failover machine, the roll starts with it, and it stands in for West's machine in turn.
+  const west = joinMachine(withClustersLive(), { clusters: ['west'] })
+  const name = lastMachine(west).name
+  let rolling = upgradeAll(offerUpgrade(withFailoverMachine(joinMachine(west))))
+  const [failover] = rolling.fleet.roles.failover
+  expect(rolling.upgrade.current).toBe(failover)
+  for (let tick = 0; tick < 50 && rolling.upgrade.current !== name; tick++) rolling = advanceUpgrade(rolling)
+  expect(standsInFor(rolling)).toEqual({ by: failover, for: name })
+})
+
+test("Add every machine joins the setup's missing machines first, then each cluster's in order", () => {
+  // The setup's own plan, failover included, less the first machine, then one for West and one for
+  // North: each joins named for its cluster, so it takes that cluster's place and none of the setup's.
+  const start = withClusters()
+  const setup = Object.values(roleNeeds(start)).reduce((sum, n) => sum + n, 0)
+  let s = addEveryMachine(start)
+  expect(s.fleet.joining).toBe(setup - 1 + 2)
+  expect(totalNeeded(start)).toBe(setup + 2)
+  for (let tick = 0; tick < 60 && s.fleet.joining > 0; tick++) s = advanceJoining(s)
+
+  expect(s.machines.map(({ clusters }) => clusters)).toEqual([
+    ...Array.from({ length: setup }, () => []), ['west'], ['north'],
+  ])
+  const fill = roleFill(s)
+  expect(MACHINE_ROLES.every((role) => fill[role].connected === fill[role].need)).toBe(true)
+  expect(clusterRoleFill(s, 'west').snmp).toMatchObject({ need: 1, connected: 1, missing: 0 })
+  expect(clusterRoleFill(s, 'north').snmp).toMatchObject({ need: 1, connected: 1, missing: 0 })
+  expect(addEveryMachine(s)).toBe(s)
+  expect(advanceJoining(s)).toBe(s)
+})
+
+test("a cluster's machine never counts for the setup, nor the setup's for a cluster", () => {
+  // Every machine the setup needs is in, and one more machine with no cluster joins: the clusters
+  // still need theirs. A machine named for West, and one more, leave North's still to join.
+  let s = withClusters()
+  const setup = Object.values(roleNeeds(s)).reduce((sum, n) => sum + n, 0)
+  for (let i = 1; i <= setup; i++) s = joinMachine(s)
+  expect(addEveryMachine(s).fleet.joining).toBe(2)
+  s = joinMachine(joinMachine(s, { clusters: ['west'] }), { clusters: ['west'] })
+  expect(addEveryMachine(s).fleet.joining).toBe(1)
+  const last = advanceJoining(addEveryMachine(s))
+  expect(lastMachine(last).clusters).toEqual(['north'])
+  expect(last.fleet.joining).toBe(0)
 })
