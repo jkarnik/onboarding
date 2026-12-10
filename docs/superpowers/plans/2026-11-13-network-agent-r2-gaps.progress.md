@@ -86,15 +86,15 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 |---|---|---|---|
 | 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
 | 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
-| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T4 done; T5 (merge of 09's lane at be61be9, with T12) running; then T6–T13 |
+| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T6 done (T5 merged 09's lane with T12, 51ffdf4); T7, T9, T10, T11 running in side worktrees p13-t7, -t9, -t10, -t11; then T8, T12, T13, phase end |
 | 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
 | 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | **done** (T1–T8, T7's fix round clean); 09 T12 merged in (82bd15f); 09 and 15's phase end (opus) running; then fix wave, land |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
-| 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | every task done (head 01de2cc, T3b merged in); phase end (opus) running; lands after 01 |
+| 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | every task done; phase end: fix first (a Ping only machine's network-in, five stale lines), fix wave running; lands after 01 |
 | 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done; phase end and fix wave clean (6e2944b); 5b waits for 09; lands after 01 |
-| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b done; merging 01's lane (d39ff04) and 09's lane (be61be9) now, then T2; T3, T3b, T4, T4b, T5 wait for 13 |
+| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2 done, 01's lane and 09's lane merged in (head f941b33, reviews clean); T3, T3b, T4, T4b, T5 wait for 13 (merged in once 13 is done) |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
@@ -127,3 +127,4 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 01, at its second merge of network-agent-deployment (09 in): 09 Task 12's `fillLabSample` (logic/monitor.ts) builds a MonitorState without 01's `clusters`, `nextClusterSeq` and `traps`, and the Lab's role counts lack the Ping only role; take 04's fixes (30a2ba2, 133bbec: the same code), so 04's later merge agrees.
 - 04, at its merge of 13: its new tests that call `fillSampleMonitor` only to build the sample switch to 13 T6's `filledSample`.
 - Any later phase that adds sample devices or ranges at a store address (06, 09, 11's clusters and fill): 04 T2's ping-only responders take every store's free address (250 of 250); cap a site in `quotas` (logic/pingResponders.ts) first, or pick addresses at the HQ or a data center.
+- 11: its fill turns traps on for Production's sample only; the Lab (`fillLabSample`, logic/monitor.ts) keeps traps off, and its comment says so (ruled at 04's merge review: the Lab is the small sample).
