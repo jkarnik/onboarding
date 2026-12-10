@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { DataRegion, MonitorState } from '../types'
+import type { DataRegion, MonitorState, NetworkAgentState } from '../types'
 import { CONTROL_PLANE, REGION_ENDPOINTS, RULES_NEED_REGION, firewallRules } from './firewall'
+import { setDefault } from './polling'
 
 const withRegion = (
   region: DataRegion, monitor: Partial<MonitorState> = {}, proxy = '',
@@ -31,6 +32,17 @@ test('inbound rules come only for what step 2 turns on', () => {
   const rules = firewallRules(withRegion('US', { traps: true, flow: true, syslog: false }))
   expect(rules.filter((r) => r.direction === 'in').map((r) => r.text))
     .toEqual(['Inbound UDP 162 from the devices (traps)', 'Inbound UDP 9995 from the devices (flow)'])
+})
+
+test('traps answered Yes with no device polled over SNMP give no inbound traps rule, and come back with SNMP', () => {
+  const asked = withRegion('US', { traps: true })
+  const inbound = (s: NetworkAgentState) => firewallRules(s).filter((r) => r.direction === 'in').map((r) => r.text)
+  expect(inbound(asked)).toEqual(['Inbound UDP 162 from the devices (traps)'])
+  const snmpOff = setDefault(asked, 'snmp', { on: false, seconds: 60 })
+  expect(snmpOff.monitor.traps).toBe(true) // the answer is kept, it is just not in force
+  expect(inbound(snmpOff)).toEqual([])
+  expect(inbound(setDefault(snmpOff, 'snmp', { on: true, seconds: 60 })))
+    .toEqual(['Inbound UDP 162 from the devices (traps)'])
 })
 
 test('syslog turns on its own inbound rule, and traps stay off unless step 2 turns them on', () => {

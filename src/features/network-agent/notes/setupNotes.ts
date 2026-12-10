@@ -22,6 +22,11 @@ export type SetupNoteKey =
   | 'monitorCredentials'
   | 'monitorExclusions'
   | 'monitorVolumes'
+  | 'monitorTraps'
+  | 'monitorClusters'
+  | 'monitorClusterCredentials'
+  | 'monitorClusterLists'
+  | 'monitorClusterData'
   | 'discoverProgress'
   | 'discoverModels'
   | 'discoverSeparate'
@@ -231,15 +236,14 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'List as many as you need. Discovery tries them in order on each device, and each ' +
-          'device keeps the first one that works.',
+          'Each device keeps the credential it answered to and is polled with only that one, so ' +
+          'no credential is tried across the whole network.',
       },
       {
         label: 'Backend',
         text:
-          'Discovery takes community strings and SNMPv3 users as lists, accepts the first that ' +
-          'passes and records which one answered for each device, so polling uses that one. ' +
-          'Credentials are stored encrypted in the account.',
+          "Today New Relic's discovery accepts the first credential that passes and writes the " +
+          "device with it into the agent's device list, which polling reads.",
       },
     ],
   },
@@ -286,6 +290,119 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           'Can one flow container take every flow type? Today Cisco ASA, NBAR and Palo Alto ' +
           "flow each need a kTranslate container of their own. If one can't take them all, a " +
           'flow machine needs a container per type, or this step asks which types you send.',
+      },
+    ],
+  },
+  monitorTraps: {
+    id: 'monitorTraps',
+    title: 'SNMP traps',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Devices send their traps to a trap address shown in step 6, and each trap is tied to ' +
+          'its device.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "The SNMP polling machines receive traps, as today's agent does, so no machines are " +
+          'added for them.',
+      },
+      {
+        label: 'Open question',
+        text:
+          "How is each trap tied to its device's entity, including a trap sent from another of " +
+          "the device's addresses?",
+      },
+    ],
+  },
+  monitorClusters: {
+    id: 'monitorClusters',
+    title: 'Clusters',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'A cluster groups the ranges of a site or a team, with its own credentials, Never scan ' +
+          'list and IP exclusions if it needs them, and its flow and syslog on machines of its ' +
+          'own. Its devices are polled only by the machines set up for it in step 6, named in ' +
+          "their command. Clusters can't overlap.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "The control plane gives a cluster's devices only to machines named for it. Machines " +
+          'without a cluster take the devices in no cluster, the flow and syslog no cluster ' +
+          "keeps, and failover. Every device carries a cluster tag with its cluster's name, so " +
+          'dashboards and alerts can filter by site or team.',
+      },
+    ],
+  },
+  monitorClusterCredentials: {
+    id: 'monitorClusterCredentials',
+    title: "A cluster's credentials",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Its own list replaces the setup's for this cluster: its devices are tried with only " +
+          "these, in order, never with the setup's.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'Discovery records which credential each device answered to, and polling uses only ' +
+          'that one.',
+      },
+    ],
+  },
+  monitorClusterLists: {
+    id: 'monitorClusterLists',
+    title: "A cluster's Never scan and IP exclusions",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "They cover only this cluster's ranges and add to the setup's, which cover every " +
+          "range, this cluster's included. Never scan sends no packets at all; an excluded " +
+          "range's devices are found, then left unmonitored.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "Discovery skips the setup's Never scan list and the cluster's own. The IP exclusions " +
+          "are saved with the setup and applied to the cluster's devices, in this discovery and " +
+          "later ones. Step 4's rules by MAC vendor or hostname apply to every device, " +
+          "clusters' included.",
+      },
+    ],
+  },
+  monitorClusterData: {
+    id: 'monitorClusterData',
+    title: "A cluster's flow and syslog",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "With Yes, this cluster's devices send that data to machines set up for the cluster, " +
+          'each at its own address shown in step 6, and the cluster gets a trap address of its ' +
+          "own. Its volume is part of the setup's total, so the setup's machines are sized for " +
+          'the rest.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "No ranges are asked: the cluster's machines take the flow and syslog of the devices " +
+          'in its ranges. The control plane gives them their roles in the order SNMP polling, ' +
+          "flow, syslog, each sized by the cluster's own load, and never failover. A machine " +
+          "named for several clusters only polls them, so a cluster's flow and syslog run on " +
+          'machines named for it alone.',
       },
     ],
   },
