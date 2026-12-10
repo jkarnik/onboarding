@@ -18,7 +18,10 @@ beforeEach(() => localStorage.clear())
 
 const LEAD =
   "Exclude what you don't want monitored. Excluded devices stay excluded in later discoveries."
-const COUNT_LINE = 'Discovery found 10,214 devices · 9,870 to monitor · 344 excluded'
+// The count line, with the devices that answer SNMP and those that answer only ping, and under it the
+// line of what is monitored and what is excluded, which says so of ping only when any device is.
+const FOUND_LINE = 'Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only'
+const COUNT_LINE = '9,870 to monitor · 344 excluded'
 const NOT_FOUND = "Discovery hasn't found any devices yet."
 const APPLIES = 'Applies as devices are found'
 // What step 4's card says of step 2's IP exclusion in the sample, once discovery is done and before.
@@ -94,6 +97,7 @@ test('shows the count line, the rules and the devices', () => {
 
   // The rules are the card's two, each with the devices it excludes, and under them one line for the
   // range of step 2, as the card of step 2 shows it: 38 + 242 + 64 are the 344.
+  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
   expect(screen.getByText(COUNT_LINE)).toBeInTheDocument()
   expect(ruleLines()).toEqual([
     'Hostname contains printer · removes 38 devices',
@@ -108,7 +112,7 @@ test('shows the count line, the rules and the devices', () => {
   const rows = within(body).getAllByRole('row')
   expect(rows).toHaveLength(50)
   expect(within(rows[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMP and ping',
+    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMPv3 user nr-poller', 'SNMP and ping',
   ])
   // The 542 devices that answer only ping follow the 10,214 that answer SNMP.
   expect(screen.getByText('Showing 1–50 of 10,756')).toBeInTheDocument()
@@ -125,6 +129,7 @@ test('puts the count line over the rules, the table under them and the footer la
   const order = [
     screen.getByRole('heading', { level: 2, name: 'Exclude devices' }),
     screen.getByText(LEAD),
+    screen.getByText(FOUND_LINE),
     screen.getByText(COUNT_LINE),
     rulesCard(),
     screen.getByRole('heading', { level: 3, name: 'Devices found' }),
@@ -148,28 +153,82 @@ test('names the table by the heading over it, not by a label of its own', () => 
   expect(table).not.toHaveAttribute('aria-label')
 })
 
-// Exclude and Include give no spoken confirmation of their own, so the line that follows them is a
-// polite live region, read whole: a change in one number is announced with the other two.
-test('the count line is a polite live region, read whole', () => {
+// The two lines of counts, in the element that holds them.
+const countRegion = () => screen.getByText(FOUND_LINE).closest('[aria-live]') as HTMLElement
+
+// The first line names the devices that answer SNMP and those that answer only ping, which add up to the
+// devices found. The second says what is monitored and what is excluded, and names the monitored
+// devices that are ping only once there are any.
+test('the count line names the devices that answer only ping', () => {
   discovered()
   renderStep()
-
-  const line = screen.getByText(COUNT_LINE)
-  expect(line).toHaveAttribute('aria-live', 'polite')
-  expect(line).toHaveAttribute('aria-atomic', 'true')
+  expect(screen.getByText('Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only'))
+    .toBeInTheDocument()
+  expect(screen.queryByText(/to monitor · \d[\d,]* excluded · /)).not.toBeInTheDocument()
 })
 
-// Each way of taking a device out or bringing it back changes the line as soon as it is done, and
-// the line stays the one element throughout: a region that is replaced is not announced.
-test('excluding updates the count line at once', async () => {
+test('the count lines follow devices moved to ping only, and chosen from those that answer only ping', async () => {
   const user = userEvent.setup()
   discovered()
   renderStep()
-  const line = screen.getByText(COUNT_LINE)
-  const says = (monitored: string, excluded: string) =>
-    expect(line).toHaveTextContent(
-      `Discovery found 10,214 devices · ${monitored} to monitor · ${excluded} excluded`,
-    )
+
+  // Two devices moved to ping only are still monitored: they are in the 9,870, and named after.
+  await user.click(box(ROUTER_1))
+  await user.click(box(ROUTER_2))
+  await user.click(press('Ping only 2 selected'))
+  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(screen.getByText('9,870 to monitor · 344 excluded · 2 ping only')).toBeInTheDocument()
+
+  // One of those that answer only ping is chosen: it is one more to monitor, and one more ping only,
+  // and the devices found and those that answer only ping do not move.
+  await user.selectOptions(screen.getByLabelText('Show'), 'Answer only ping (542)')
+  await user.click(screen.getAllByRole('button', { name: 'Monitor with ping only' })[0])
+  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(screen.getByText('9,871 to monitor · 344 excluded · 3 ping only')).toBeInTheDocument()
+
+  // Moved back, the router leaves the count.
+  await user.selectOptions(screen.getByLabelText('Show'), 'Monitored (9,871)')
+  await user.click(screen.getAllByRole('button', { name: 'SNMP again' })[0])
+  expect(screen.getByText('9,871 to monitor · 344 excluded · 2 ping only')).toBeInTheDocument()
+})
+
+test('a device that answers only ping and is excluded by a rule is counted once, as excluded', async () => {
+  const user = userEvent.setup()
+  discovered()
+  renderStep()
+
+  // The rule's hostname for a device that answers only ping is its address.
+  await user.selectOptions(screen.getByLabelText('Rule type'), 'Hostname contains')
+  await enter(user, screen.getByLabelText('Hostname contains'), '10.10.2.199')
+  await user.click(press('Add rule'))
+  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(screen.getByText('9,870 to monitor · 345 excluded')).toBeInTheDocument()
+})
+
+// Exclude and Include give no spoken confirmation of their own, so the lines that follow them are a
+// polite live region, read whole: a change in one number is announced with the other two.
+test('the count lines are one polite live region, read whole', () => {
+  discovered()
+  renderStep()
+
+  const region = countRegion()
+  expect(region).toHaveAttribute('aria-live', 'polite')
+  expect(region).toHaveAttribute('aria-atomic', 'true')
+  expect(region).toContainElement(screen.getByText(FOUND_LINE))
+  expect(region).toContainElement(screen.getByText(COUNT_LINE))
+})
+
+// Each way of taking a device out or bringing it back changes the lines as soon as it is done, and
+// the region stays the one element throughout: a region that is replaced is not announced.
+test('excluding updates the count lines at once', async () => {
+  const user = userEvent.setup()
+  discovered()
+  renderStep()
+  const region = countRegion()
+  const says = (monitored: string, excluded: string) => {
+    expect(region).toHaveTextContent(FOUND_LINE)
+    expect(region).toHaveTextContent(`${monitored} to monitor · ${excluded} excluded`)
+  }
 
   // Two devices excluded one by one, then one of them back.
   await user.click(box(ROUTER_1))
@@ -192,7 +251,7 @@ test('excluding updates the count line at once', async () => {
   await user.click(press('Select'))
   await user.click(press('Exclude 232 selected'))
   says('9,638', '576')
-  expect(screen.getByText(/^Discovery found /)).toBe(line)
+  expect(countRegion()).toBe(region)
 })
 
 // The rules are one list with step 2's, so a rule added here counts like one added there: in the line
@@ -207,9 +266,7 @@ test('a rule added here is in the count line and in the table', async () => {
   await enter(user, screen.getByLabelText('Hostname contains'), 'kiosk')
   await user.click(press('Add rule'))
 
-  expect(screen.getByText(/^Discovery found /)).toHaveTextContent(
-    'Discovery found 10,214 devices · 9,812 to monitor · 402 excluded',
-  )
+  expect(countRegion()).toHaveTextContent('9,812 to monitor · 402 excluded')
   expect(ruleLines()[2]).toBe('Hostname contains kiosk · removes 58 devices')
 
   // None of the kiosks is monitored now: the first page of them is all excluded by a rule.
@@ -228,7 +285,9 @@ test('says "1 device" when discovery found one', () => {
   updateState(skipDiscovery)
   renderStep()
 
-  expect(screen.getByText('Discovery found 1 device · 1 to monitor · 0 excluded')).toBeInTheDocument()
+  expect(screen.getByText('Discovery found 1 device · 1 answers SNMP · 0 answer ping only'))
+    .toBeInTheDocument()
+  expect(screen.getByText('1 to monitor · 0 excluded')).toBeInTheDocument()
   expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument()
 })
 
@@ -248,9 +307,7 @@ test('Continue is always available', async () => {
   await enter(user, rangeBox(), '10.0.0.0/8')
   await user.click(press('Select'))
   await user.click(press('Exclude 9,870 selected'))
-  expect(
-    screen.getByText('Discovery found 10,214 devices · 0 to monitor · 10,214 excluded'),
-  ).toBeInTheDocument()
+  expect(screen.getByText('0 to monitor · 10,214 excluded')).toBeInTheDocument()
   expect(next).toBeEnabled()
   expect(next).not.toHaveAttribute('aria-describedby')
 
@@ -398,7 +455,9 @@ test('the count line counts a shared device as monitored', () => {
   renderStep()
 
   // The Lab monitors its 64 devices and the 4 switches, whatever Production does about them.
-  const labLine = 'Discovery found 68 devices · 68 to monitor · 0 excluded'
+  const labLine = '68 to monitor · 0 excluded'
+  expect(screen.getByText('Discovery found 68 devices · 68 answer SNMP · 0 answer ping only'))
+    .toBeInTheDocument()
   expect(screen.getByText(labLine)).toBeInTheDocument()
   expect(screen.getByRole('option', { name: 'Monitored by more than one agent (4)' }))
     .toBeInTheDocument()
@@ -423,7 +482,7 @@ test('the line under the count line says how many another agent monitors too', (
 
   // Directly under the count line (in the box its note makes) and over the rules, in amber, as a
   // polite live region read whole like the count line, so a new number is read out.
-  const countLine = screen.getByText(COUNT_LINE)
+  const countLine = countRegion()
   const line = screen.getByText(PRODUCTION_SHARED)
   expect(countLine.nextElementSibling).toContainElement(line)
   expect(follows(line, rulesCard())).toBe(true)
@@ -493,7 +552,7 @@ test('says "1 device" when one is shared', () => {
   updateState(skipDiscovery)
   renderStep()
 
-  expect(screen.getByText('Discovery found 1 device · 1 to monitor · 0 excluded')).toBeInTheDocument()
+  expect(screen.getByText('1 to monitor · 0 excluded')).toBeInTheDocument()
   expect(screen.getByText('1 device is also monitored by another agent · its data is sent once by each'))
     .toBeInTheDocument()
 })

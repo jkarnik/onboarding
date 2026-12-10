@@ -3,7 +3,10 @@ import { initialState } from '../data/networkAgentStore'
 import type { Cluster, NetworkAgentState } from '../types'
 import { PAGE_SIZE, effectiveMonitoring, pageOf } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { excludeRows, excludeShowCounts, monitoredIds } from './excludeRows'
+import {
+  excludeLineCounts, excludeRows, excludeShowCounts, monitoredIds, movedIds, selectableIds,
+  selectionActions,
+} from './excludeRows'
 import type { ExcludeRow, ExcludeShow } from './excludeRows'
 import {
   addExclusionRule, excludeCounts, excludeDevices, includeDevice, removeExclusionRule,
@@ -847,4 +850,87 @@ test("a rule's device keeps its rule's words, and a device outside the cluster's
     statusText === 'Excluded in step 2: 10.10.30.0/24')
   expect(rule).toHaveLength(64)
   expect(excludeShowCounts(s).excluded).toBe(96)
+})
+
+// The numbers of the count lines, taken from the rows that Show counts.
+test('the count lines add up from the same rows', () => {
+  // The fill's one exclusion, step 2's range of 64 devices, leaves 10,150 of the 10,214 to monitor.
+  const s = fillDone()
+  expect(excludeLineCounts(s)).toEqual({
+    found: 10756, answerSnmp: 10214, answerPingOnly: 542, monitored: 10150, excluded: 64, pingOnly: 0,
+  })
+})
+
+test('the count lines count the devices that are ping only, whatever their words say', () => {
+  const s = fillDone()
+  const [first, second] = excludeRows(s, '', 'ping-only')
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  // A device moved, one chosen, and the devices whose profile has SNMP off.
+  const profileId = foundDevices(s).find((d) => d.hostname === 'NY-NYC-HQ01-RTR2')!.profileId!
+  const off = setOverride(withPingOnly(s, rtr.id, first.id), profileId, 'snmp', 'off')
+  const before = excludeLineCounts(s)
+  const after = excludeLineCounts(off)
+  // The two, and each device whose profile has SNMP off (the router's own move is named before the profile's).
+  const byProfile = excludeRows(off, '', 'all').filter((r) => r.status === 'ping-profile').map((r) => r.id)
+  expect(byProfile.length).toBeGreaterThan(0)
+  expect(after.pingOnly).toBe(new Set([rtr.id, first.id, ...byProfile]).size)
+  // Who monitors a device with it does not change that: the row says "Also monitored by", and counts.
+  const shared = excludeLineCounts(off, new Map([[rtr.id, LAB_SETUP], [second.id, LAB_SETUP]]))
+  expect(shared.pingOnly).toBe(after.pingOnly)
+  // A chosen device that answers only ping is one more to monitor; the rest do not move.
+  expect(after.monitored).toBe(before.monitored + 1)
+  expect({ ...after, monitored: 0, pingOnly: 0 }).toEqual({ ...before, monitored: 0, pingOnly: 0 })
+})
+
+test('a device that answers only ping and a rule excludes is one of the excluded, and of the devices found', () => {
+  const s = fillDone()
+  const [first] = excludeRows(s, '', 'ping-only')
+  const ruled = addExclusionRule(s, 'hostname', first.ip)
+  expect(excludeShowCounts(ruled)).toMatchObject({ all: 10756, excluded: 65 })
+  expect(excludeLineCounts(ruled)).toMatchObject({ found: 10756, answerSnmp: 10214, answerPingOnly: 542 })
+})
+
+test('a moved device that another setup monitors too is still one SNMP again can move back', () => {
+  const s = fillDone()
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  const alsoBy = new Map([[rtr.id, LAB_SETUP]])
+  expect(movedIds(withPingOnly(s, rtr.id), alsoBy).has(rtr.id)).toBe(true)
+  expect(movedIds(withPingOnly(s, rtr.id)).has(rtr.id)).toBe(true)
+  expect(movedIds(s, alsoBy).has(rtr.id)).toBe(false)
+  // One excluded is not monitored, so there is nothing to move back; one chosen among those that answer
+  // only ping answers no SNMP, so nothing to go back to.
+  const [first] = excludeRows(s, '', 'ping-only')
+  expect(movedIds(excludeDevices(withPingOnly(s, rtr.id), [rtr.id])).has(rtr.id)).toBe(false)
+  expect(movedIds(withPingOnly(s, first.id)).has(first.id)).toBe(false)
+})
+
+test('a selection can hold every device nobody excludes, those that answer only ping included', () => {
+  const s = excludeDevices(discovered(), ['dev-1'])
+  const [first] = excludeRows(s, '', 'ping-only')
+  const selectable = selectableIds(s)
+  expect(selectable.has('dev-2')).toBe(true)
+  expect(selectable.has(first.id)).toBe(true)
+  expect(selectable.has('dev-1')).toBe(false)
+  // One a rule excludes, and a device that is not in the table, are no choice.
+  expect(selectable.has(PRINTER)).toBe(false)
+  expect(selectable.has('dev-99999')).toBe(false)
+  expect(selectable.size).toBe(10756 - 344 - 1)
+})
+
+test('what a selection does: Exclude takes the devices that answer SNMP, Ping only those not ping only yet', () => {
+  const s = withPingOnly(discovered(), 'dev-1')
+  const [first, second] = excludeRows(s, '', 'ping-only')
+  const chosen = withPingOnly(s, 'dev-1', second.id)
+  const ids = ['dev-2', 'dev-1', first.id, second.id, PRINTER, 'dev-99999']
+  // dev-1 is ping only, and answers SNMP, so it is excluded and not moved. The device chosen from those
+  // that answer only ping has nothing for Exclude and nothing to move. The printer is excluded by a rule
+  // and the last id is no device, so neither does anything.
+  expect(selectionActions(chosen, ids)).toEqual({
+    exclude: ['dev-2', 'dev-1'],
+    pingOnly: ['dev-2', first.id],
+  })
+  expect(selectionActions(s, [])).toEqual({ exclude: [], pingOnly: [] })
+  // A device another agent monitors too is moved and excluded like any other.
+  expect(selectionActions(s, ['dev-9'], new Map([['dev-9', LAB_SETUP]])))
+    .toEqual({ exclude: ['dev-9'], pingOnly: ['dev-9'] })
 })

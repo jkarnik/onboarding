@@ -1,12 +1,14 @@
 import { SAMPLE_RULES } from '../data/sampleData'
+import { SCHEDULED_DEVICES } from '../data/scheduled'
 import type {
   Cluster, ExclusionRule, ExclusionRuleKind, NetworkAgentState, SetupStepKey,
 } from '../types'
 import { clustersInForce, deviceCluster, possessive } from './clusters'
 import { macVendorOf } from './devices'
 import { foundDevices } from './discovery'
-import type { Device } from './inventory'
+import { buildInventory, type Device } from './inventory'
 import { oncePerState } from './memo'
+import { PING_RESPONDERS } from './pingResponders'
 import { rangeOf, ruleKey } from './ruleKey'
 import { isStepReachable } from './setup'
 import { countOf, ipToNumber, parseTargets, type TargetEntry } from './targets'
@@ -501,6 +503,39 @@ export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentSta
       included: exception ? [...review.included, id].sort() : review.included,
     },
   }
+}
+
+// Every id a device can have in the sample: those of the inventory, of the scheduled discovery's
+// devices and of the devices that answer only ping. Built on the first ask.
+let knownIds: ReadonlySet<string> | null = null
+function isKnownDevice(id: string): boolean {
+  if (knownIds === null) {
+    knownIds = new Set([
+      ...buildInventory().map((device) => device.id),
+      ...SCHEDULED_DEVICES.map((device) => device.id),
+      ...PING_RESPONDERS.map((responder) => responder.id),
+    ])
+  }
+  return knownIds.has(id)
+}
+
+// "Ping only N selected" and "Monitor with ping only": these devices are monitored with ping only. Each
+// is a device of the sample, one that answers SNMP or one that answers only ping, so it is not looked up
+// among the devices found: a selection was made from the table, which lists them. They are kept in the
+// order they were chosen, once each, and one that is there already or is no device is passed over. The
+// very state comes back when no device would change.
+export function moveToPingOnly(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
+  const have = new Set(s.review.pingOnly)
+  const adding = [...new Set(ids)].filter((id) => !have.has(id) && isKnownDevice(id))
+  if (adding.length === 0) return s
+  return { ...s, review: { ...s.review, pingOnly: [...s.review.pingOnly, ...adding] } }
+}
+
+// "SNMP again": the device is polled over SNMP again, as it was before it was moved. An id that was
+// not moved is passed over, and the very state comes back.
+export function snmpAgain(s: NetworkAgentState, id: string): NetworkAgentState {
+  if (!s.review.pingOnly.includes(id)) return s
+  return { ...s, review: { ...s.review, pingOnly: s.review.pingOnly.filter((other) => other !== id) } }
 }
 
 // Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order. The

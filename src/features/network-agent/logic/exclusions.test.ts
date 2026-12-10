@@ -14,8 +14,8 @@ import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, addSampleExclusionRules,
   alsoExcludedLine, excludeCounts,
   excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, kindsMadeIn,
-  macVendorChoices, previewNewRule, removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel,
-  ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
+  macVendorChoices, moveToPingOnly, previewNewRule, removeExclusionRule, replaceExclusionRule,
+  ruleKey, ruleLabel, ruleMatches, rulePreviews, rulePreviewsIn, ruleText, snmpAgain,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -1113,4 +1113,29 @@ test("a setup whose only exclusion is a cluster's has the line, with every clust
   )
   expect(alsoExcludedLine(withoutRules(withCluster(startSetup(initialState()), dataCenter('')))))
     .toBeNull()
+})
+
+test('moving to ping only and back', () => {
+  const s = moveToPingOnly(initialState(), ['dev-1', 'dev-1', 'dev-10229'])
+  expect(s.review.pingOnly).toEqual(['dev-1', 'dev-10229'])
+  expect(snmpAgain(s, 'dev-1').review.pingOnly).toEqual(['dev-10229'])
+})
+
+test('moving to ping only keeps the order chosen, passes over ids that are no device, and adds each once', () => {
+  const first = moveToPingOnly(initialState(), ['dev-5', 'dev-3'])
+  expect(first.review.pingOnly).toEqual(['dev-5', 'dev-3'])
+  // dev-5 is there already, dev-9999999 and "banana" are no device of the inventory or the responders.
+  const next = moveToPingOnly(first, ['dev-5', 'dev-9999999', 'banana', 'dev-4'])
+  expect(next.review.pingOnly).toEqual(['dev-5', 'dev-3', 'dev-4'])
+  // A device the scheduled discovery found can be moved too.
+  expect(moveToPingOnly(initialState(), ['dev-10215']).review.pingOnly).toEqual(['dev-10215'])
+})
+
+test('moving to ping only and back give the very state when nothing would change', () => {
+  const s = moveToPingOnly(initialState(), ['dev-1'])
+  expect(moveToPingOnly(s, ['dev-1'])).toBe(s)
+  expect(moveToPingOnly(s, [])).toBe(s)
+  expect(moveToPingOnly(s, ['banana'])).toBe(s)
+  expect(snmpAgain(s, 'dev-2')).toBe(s)
+  expect(snmpAgain(snmpAgain(s, 'dev-1'), 'dev-1')).toEqual(initialState())
 })
