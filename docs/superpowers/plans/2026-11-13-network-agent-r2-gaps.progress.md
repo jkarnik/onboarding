@@ -86,9 +86,9 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 |---|---|---|---|
 | 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
 | 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
-| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T6 done (T5 merged 09's lane with T12, 51ffdf4); T7, T9, T10, T11 running in side worktrees p13-t7, -t9, -t10, -t11; then T8, T12, T13, phase end |
+| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T7, T9–T11, T13 done and merged (5723d91, suite 4,341); T8 and T12 running in p13-t8, p13-t12; then phase end (opus), and a second merge of network-agent-deployment once 09 lands |
 | 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
-| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | **done** (T1–T8, T7's fix round clean); 09 T12 merged in (82bd15f); 09 and 15's phase end (opus) running; then fix wave, land |
+| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | **done** (T1–T8); 09 T12 merged in (82bd15f); 09 and 15's phase end: fix first (three fit problems, the ruled W1–W3), fix wave running; then re-review, land |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
