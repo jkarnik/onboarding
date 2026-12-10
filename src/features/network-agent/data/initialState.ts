@@ -41,7 +41,6 @@ export function initialState(): NetworkAgentState {
       nextCredentialSeq: 1,
       flow: false,
       syslog: false,
-      extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
     },
@@ -67,7 +66,7 @@ export function initialState(): NetworkAgentState {
       overrides: {},
     },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
-    golive: { started: false, collectors: {}, baseline: null },
+    golive: { started: false, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     // Discovery runs every 24 hours on its own once monitoring has started. The last one was the
@@ -80,9 +79,12 @@ export function initialState(): NetworkAgentState {
       lastRun: { kind: 'setup', time: '02:14', found: 0 },
       running: null,
     },
-    // No machine has failed, so none is being replaced, none has been replaced and no setup has been
-    // restored. New Relic Support cannot read the saved setup until the customer turns sharing on.
-    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
+    // No machine has failed, so none is being replaced, none has been replaced, no setup has been
+    // restored and no work has been taken over. New Relic Support cannot read the saved setup until
+    // the customer turns sharing on.
+    recovery: {
+      failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [], takeovers: [],
+    },
     // No change has been saved yet, so the setup history has no versions.
     history: { versions: [] },
     // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, and with

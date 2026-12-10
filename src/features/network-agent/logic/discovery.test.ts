@@ -16,20 +16,20 @@ import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied } from './install'
 import { buildInventory } from './inventory'
 import {
-  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
-  setNeverScanText, setSyslog, setTargetsText,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setNeverScanText,
+  setSyslog, setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import * as targets from './targets'
-import { decided, eventFound, idsOf, liveOver } from './testStates'
+import { decided, eventFound, filledSample, idsOf, liveOver } from './testStates'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
 // A demo in setup with the presenter's sample in step 2: three /16 ranges (196,608 addresses), two
 // complete credentials, and flow and syslog on.
-const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const sampleReady = (): NetworkAgentState => filledSample(startSetup(initialState()))
 const started = (): NetworkAgentState => startDiscovery(sampleReady())
 
 // The state after `n` ticks of discovery.
@@ -84,7 +84,6 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       flow: true,
       syslog: true,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
-      extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
     },
@@ -641,8 +640,8 @@ test('a merged flag saved at the draft stage is ignored, and counts once the dra
   expect(profileNameAt(flagged('monitoring'), '10.64.21.14')).toBe('RUCKUS ICX 8200-48PF')
 })
 
-const separateNetworkMessage = (text: string) =>
-  `${text} didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.`
+const separateNetworkMessage = (text: string, machine = 'nyc-netagent-01') =>
+  `${text} didn't answer from ${machine}. It looks like a separate network. Install an agent inside it.`
 
 const endOf = (s: NetworkAgentState) => discoveryView(skipDiscovery(s))
 
@@ -653,6 +652,25 @@ test('the sample ends with 10.200.0.0/16 flagged as a separate network', () => {
   expect(separateNetworkMessage('10.200.0.0/16')).toBe(
     "10.200.0.0/16 didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.",
   )
+})
+
+// The note names the machine the scan runs from, which is the setup's own first machine, so the Lab's
+// says lab-netagent-01. Both setups here scan the same ranges, so they share the scan that is kept
+// (scopeOf in discovery.ts), and each note still names its own setup's machine, whichever is read first.
+test("a separate network is flagged from the setup's own first machine", () => {
+  const production = started()
+  const lab: NetworkAgentState = { ...production, id: 'setup-2' }
+
+  expect(endOf(lab).separateNetworks).toEqual([
+    { text: '10.200.0.0/16', message: separateNetworkMessage('10.200.0.0/16', 'lab-netagent-01') },
+  ])
+  expect(endOf(lab).separateNetworks[0].message).toBe(
+    "10.200.0.0/16 didn't answer from lab-netagent-01. It looks like a separate network. Install an agent inside it.",
+  )
+  expect(endOf(production).separateNetworks).toEqual([
+    { text: '10.200.0.0/16', message: separateNetworkMessage('10.200.0.0/16') },
+  ])
+  expect(endOf(lab).separateNetworks[0].message).toContain('lab-netagent-01')
 })
 
 test('a separate network is flagged once a quarter of the scan is done', () => {
@@ -834,7 +852,7 @@ function reload(): NetworkAgentState {
 
 test('a reload part of the way through keeps the tick, and discovery carries on from it', () => {
   updateState(startSetup)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < 30; i++) updateState(advance) // 30 ticks of the ticker
   const before = getState()
@@ -852,7 +870,7 @@ test('a reload part of the way through keeps the tick, and discovery carries on 
 
 test('a reload after discovery is done keeps it done', () => {
   updateState(startSetup)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
 

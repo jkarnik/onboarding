@@ -8,20 +8,25 @@ import { VISUALLY_HIDDEN } from '../../../components/ui/visuallyHidden'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { pageOf } from '../logic/deviceRows'
 import { devicesInRange } from '../logic/devices'
-import { excludeRows, excludeShowCounts } from '../logic/excludeRows'
+import { excludeRows, excludeShowCounts, monitoredIds } from '../logic/excludeRows'
 import type { ExcludeRow, ExcludeShow } from '../logic/excludeRows'
 import { excludeDevices, includeDevice } from '../logic/exclusions'
-import { oncePerState } from '../logic/memo'
+import type { AlsoBy } from '../logic/sharedDevices'
 import { countOf, formatCount } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
+import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 
 // Step 4's table of the devices discovery found, with what is needed to work on it. The toolbar
 // over the table searches it, keeps the devices with one status, and selects the monitored devices
 // in a range. "Exclude N selected" takes the devices selected out of monitoring, and an excluded
-// device has an Include beside its status to bring it back. Which rows there are and what each says
-// is worked out by the logic from the saved setup, and what is excluded or included here is saved
-// there too. What is searched, shown, paged and selected, and what is typed in the range box, is
-// not saved. It belongs to the screen, and lasts as long as the table stays on it.
+// device has an Include beside its status to bring it back. A device that another agent monitors
+// too is monitored here like any other, with its box and no Include, and its status says who else
+// monitors it, "Also monitored by Acme Retail – Lab", in amber: excluding it here is the customer's
+// to do, and leaves the other agent as it is. Which rows there are and what each says is worked out
+// by the logic from the saved setup and, for who else monitors a device, from the account, and what
+// is excluded or included here is saved to the setup. What is searched, shown, paged and selected,
+// and what is typed in the range box, is not saved. It belongs to the screen, and lasts as long as
+// the table stays on it.
 //
 // Only a monitored device can be selected, since an excluded one is out already. The selection is a
 // pick made against the list as it was searched and shown, though a range pick takes the devices of
@@ -29,7 +34,8 @@ import type { NetworkAgentState } from '../types'
 // be hidden by the new list, and Exclude would take it by surprise. A device that stops being
 // monitored while it is selected, as it does when a rule added since takes it, leaves the
 // selection. Otherwise it would become a device excluded by the customer, and the rule that took it
-// would remove fewer devices than it said it would.
+// would remove fewer devices than it said it would. Another agent starting or ending its own
+// monitoring of a device changes what the row says and nothing else, so the selection stays.
 
 const NOTHING = 'No devices match.'
 
@@ -91,21 +97,33 @@ const BOX_HEAD: CSSProperties = {
   ...HEAD_CELL, width: BOX_WIDTH, padding: BOX_PADDING, position: 'relative',
 }
 
-// A device that is excluded is not monitored, so its whole row goes quiet.
+// A device that is excluded is not monitored here, so its whole row goes quiet.
 const MUTED_ROW: CSSProperties = { color: 'var(--muted)' }
 
+// The height of the box a monitored row has in its first cell (the 13px checkbox and its 3px
+// margins above and below). The Status cell keeps that height, so the rows are as tall as each
+// other.
+const BOX_HEIGHT = 19
+
 // The Status cell: the words, which wrap beside the Include when they do not fit, and the Include
-// after them, which keeps its size and its place at the end of the line.
-const STATUS: CSSProperties = { display: 'flex', alignItems: 'center', columnGap: 8 }
+// after them, which keeps its size and its place at the end of the line. A status with no Include,
+// like "Also monitored by Acme Retail – Lab", is as tall as one with it, though it may take a second
+// line.
+const STATUS: CSSProperties = {
+  display: 'flex', alignItems: 'center', columnGap: 8, minHeight: BOX_HEIGHT,
+}
 
 const STATUS_TEXT: CSSProperties = { flex: '1 1 auto', minWidth: 0 }
 
-// The Include stands in a slot as tall as the box it takes the place of (the 13px checkbox and its
-// 3px margins above and below). That makes an excluded row as tall as a monitored one, so the rows
-// don't shift when a device changes from one to the other. The button is a little taller than the
-// slot and runs over into the cell's padding, which has room for it.
+// The words of a device that another agent monitors too are a warning, in amber.
+const STATUS_ALSO: CSSProperties = { ...STATUS_TEXT, color: 'var(--amber)' }
+
+// The Include stands in a slot as tall as the box it takes the place of. That makes an excluded row
+// as tall as a monitored one, so the rows don't shift when a device changes from one to the other.
+// The button is a little taller than the slot and runs over into the cell's padding, which has room
+// for it.
 const INCLUDE: CSSProperties = {
-  flex: '0 0 auto', display: 'flex', alignItems: 'center', height: 19,
+  flex: '0 0 auto', display: 'flex', alignItems: 'center', height: BOX_HEIGHT,
 }
 
 const PAGER: CSSProperties = {
@@ -159,6 +177,7 @@ const SHOW_LABELS: Record<ExcludeShow, string> = {
   all: 'All',
   monitored: 'Monitored',
   excluded: 'Excluded',
+  shared: 'Monitored by more than one agent',
 }
 
 // The choices, in the order of the record above.
@@ -192,19 +211,12 @@ function changed(selected: ReadonlySet<string>, ids: readonly string[], on: bool
   return next
 }
 
-// The ids of the devices that are monitored as far as exclusions go, to look them up in. Worked out
-// once for a state, and shared, so it is read-only.
-const monitoredIdsOf = oncePerState(
-  (s: NetworkAgentState): ReadonlySet<string> =>
-    new Set(excludeRows(s, '', 'monitored').map((row) => row.id)),
-)
-
 // The selection less the devices that are not monitored in this state, such as one that a rule has
 // excluded since it was selected. The very set comes back when every device in it is monitored, and
 // an empty selection does not ask who is.
-function monitoredOnly(selected: ReadonlySet<string>, s: NetworkAgentState) {
+function monitoredOnly(selected: ReadonlySet<string>, s: NetworkAgentState, alsoBy: AlsoBy) {
   if (selected.size === 0) return selected
-  const monitored = monitoredIdsOf(s)
+  const monitored = monitoredIds(s, alsoBy)
   for (const id of selected) {
     if (!monitored.has(id)) return new Set([...selected].filter((other) => monitored.has(other)))
   }
@@ -221,10 +233,10 @@ interface InRange {
 }
 
 // What a range holds, or null for text that is no range, which an empty box is as well.
-function inRange(s: NetworkAgentState, entry: string): InRange | null {
+function inRange(s: NetworkAgentState, entry: string, alsoBy: AlsoBy): InRange | null {
   const found = devicesInRange(s, entry)
   if (found === null) return null
-  const monitored = monitoredIdsOf(s)
+  const monitored = monitoredIds(s, alsoBy)
   return { found: found.length, ids: found.filter((id) => monitored.has(id)) }
 }
 
@@ -248,19 +260,21 @@ function rangeLine(range: InRange | null, entry: string, selected: ReadonlySet<s
 // the line under them. A bad entry is pointed out as it is typed, and the button waits for a range
 // that has a device to select. The row is a form, so Enter in the box does what the button does
 // when it is on, and nothing when it is off. Every monitored device found in the range is added,
-// including those that the search or Show hides from the table. The text in the box is held here.
-// `fieldRef` is given the box's holder, so the table can move the focus to the box.
+// including those that the search or Show hides from the table, and one that another agent
+// monitors too (`alsoBy`), which is monitored here like any other. The text in the box is held
+// here. `fieldRef` is given the box's holder, so the table can move the focus to the box.
 function RangeSelect({
-  selected, onPick, fieldRef,
+  selected, alsoBy, onPick, fieldRef,
 }: {
   selected: ReadonlySet<string>
+  alsoBy: AlsoBy
   onPick: (ids: string[]) => void
   fieldRef: RefObject<HTMLDivElement>
 }) {
   const state = useNetworkAgent()
   const [text, setText] = useState('')
   const entry = text.trim()
-  const range = useMemo(() => inRange(state, entry), [state, entry])
+  const range = useMemo(() => inRange(state, entry, alsoBy), [state, entry, alsoBy])
   const problem = range === null && entry !== ''
   // What the button and Enter can pick: the monitored devices of a range that has some, and else
   // nothing.
@@ -336,10 +350,12 @@ function Pager({
 }
 
 // One device: its box when it is monitored, then a cell for each column. An excluded device has no
-// box, since it can't be selected, and an Include after its status instead. The button is named for
-// its device, like "Include printer-hq-01", so a screen reader can tell the buttons apart, and it
-// is marked `data-include`, so the table finds the Includes and not any other button in the rows.
-// The click hands over the button itself, so the table can move the focus off it before it goes.
+// box, since it can't be selected, and an Include after its status instead. A device that another
+// agent monitors too is monitored here, so it has its box and no Include, and its status is amber.
+// The button is named for its device, like "Include printer-hq-01", so a screen reader can tell the
+// buttons apart, and it is marked `data-include`, so the table finds the Includes and not any
+// other button in the rows. The click hands over the button itself, so the table can move the
+// focus off it before it goes.
 function BodyRow({
   row, selected, onSelect, onInclude,
 }: {
@@ -349,6 +365,7 @@ function BodyRow({
   onInclude: (id: string, button: HTMLButtonElement) => void
 }) {
   const monitored = row.status === 'monitored'
+  const canInclude = !monitored
   return (
     <tr style={monitored ? undefined : MUTED_ROW}>
       <td style={{ ...CELL, padding: BOX_PADDING }}>
@@ -365,8 +382,8 @@ function BodyRow({
       <td style={CELL}>{row.vendorModel}</td>
       <td style={CELL}>
         <div style={STATUS}>
-          <span style={STATUS_TEXT}>{row.statusText}</span>
-          {!monitored && (
+          <span style={row.alsoBy === null ? STATUS_TEXT : STATUS_ALSO}>{row.statusText}</span>
+          {canInclude && (
             <span style={INCLUDE}>
               <Button
                 type="button"
@@ -456,8 +473,11 @@ function Devices({
 // or else the search, which is always there. The Includes are found by their `data-include`.
 // The table is named by the heading over it, the id of which the step gives as `labelledBy`. The
 // heading is the one name for the list, so the table has no label of its own to read out again.
+// Who else monitors a device is asked of the account and not of the picked setup, which knows
+// nothing of the others, so the rows follow a change in another setup as well.
 export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
   const state = useNetworkAgent()
+  const alsoBy = useAlsoMonitoredBy()
   const [search, setSearch] = useState('')
   const [show, setShow] = useState<ExcludeShow>('all')
   const [page, setPage] = useState(1)
@@ -475,13 +495,13 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
     row.querySelector('input')?.focus()
   })
 
-  const rows = excludeRows(state, search, show)
+  const rows = excludeRows(state, search, show, alsoBy)
   // The page held is the page shown, unless it is past the last one: then the last is held.
   const shown = pageOf(rows, page).page
   if (shown !== page) setPage(shown)
   // What is selected is only what is monitored now. Setting the state while drawing is allowed for
   // a component's own state when the condition holds, and draws again at once.
-  const selected = monitoredOnly(chosen, state)
+  const selected = monitoredOnly(chosen, state, alsoBy)
   if (selected !== chosen) setChosen(selected)
 
   const searchFor = (text: string) => {
@@ -538,10 +558,15 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
             label="Show"
             value={show}
             onChange={showOnly}
-            options={showOptions(excludeShowCounts(state))}
+            options={showOptions(excludeShowCounts(state, alsoBy))}
           />
         </div>
-        <RangeSelect selected={selected} onPick={pickRange} fieldRef={rangeField} />
+        <RangeSelect
+          selected={selected}
+          alsoBy={alsoBy}
+          onPick={pickRange}
+          fieldRef={rangeField}
+        />
       </div>
       <div style={BAR}>
         <Button type="button" variant="ghost" disabled={selected.size === 0} onClick={exclude}>

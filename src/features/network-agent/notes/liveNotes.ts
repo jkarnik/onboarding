@@ -1,6 +1,6 @@
 import type { Note } from '../../../components/notes/types'
 
-// The text of the notes on the Network Agent's running screens: five on the Overview, one on the
+// The text of the notes on the Network Agent's running screens: six on the Overview, one on the
 // setup picker in the header and one on the setup summary. It lives here, apart from the screens,
 // so a note is quick to add or reword. A screen hands one of these notes to `Noted`, which pins it
 // to its element. Each note explains one element in a What happens part and a Backend part.
@@ -15,6 +15,7 @@ export type LiveNoteKey =
   | 'overviewUpgrade'
   | 'overviewCapacity'
   | 'overviewDiscovery'
+  | 'overviewShared'
   | 'headerPicker'
   | 'summaryEdit'
 
@@ -28,8 +29,9 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          "Each machine shows its role, its one container's share and load, and the host's CPU, " +
-          'memory, disk and network.',
+          'Each machine shows its role, the address it holds if any, its one ' +
+          "container's share and load, and the host's CPU, memory, disk and network. A flow " +
+          "or syslog machine's load shows which one is filling up.",
       },
       {
         label: 'Backend',
@@ -108,14 +110,44 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
         text:
           'Raised for one role before it runs out, for example ' +
           '"Flow is at 92% of what its 2 machines take". ' +
-          'Add a machine, or for SNMP polling, poll less often.',
+          'Add a machine, or for SNMP polling, poll less often. For flow and syslog it also ' +
+          'names the machines near what one machine takes, since you decide which devices send ' +
+          'to which machine.',
       },
       {
         label: 'Backend',
         text:
-          "The control plane compares each role's load with what its machines take. " +
-          'A new machine joins with the same command and gets that role; for flow and syslog, ' +
-          'the address then forwards some devices to it.',
+          "The control plane compares each role's load, and each flow and syslog machine's, " +
+          'with what the machines take. A new machine joins with the same command and gets that ' +
+          'role; a new flow or syslog machine has its own address, and some devices are pointed ' +
+          'at it.',
+      },
+    ],
+  },
+
+  overviewShared: {
+    id: 'overviewShared',
+    title: 'Devices more than one agent monitors',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Lists the devices this setup monitors that another setup, or an agent outside the ' +
+          'setups, monitors too, each with who else does. Nothing blocks it; excluding a ' +
+          "device in one setup's step 4 ends it there.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'Each agent polls the device and sends its data, so its data arrives once from each, ' +
+          'and the device must stay one entity whichever setups poll it.',
+      },
+      {
+        label: 'Open question',
+        text:
+          'How does a setup learn that an agent outside the Network Agent polls a device, and ' +
+          "what happens to a device's entity and history if it moves from one setup to another?",
       },
     ],
   },
@@ -155,9 +187,9 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'Backend',
         text:
-          'Each device and each machine belongs to one setup, a machine to the setup whose ' +
-          'join token it ran. Profiles belong to the account, and each setup sets its own ' +
-          'polling defaults and overrides.',
+          'Each machine belongs to one setup, the one whose join token it ran. A device can ' +
+          'be monitored by more than one setup, and then shows a warning in each. Profiles ' +
+          'belong to the account, and each setup sets its own polling defaults and overrides.',
       },
     ],
   },
@@ -170,7 +202,7 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'Each Edit opens the step the section came from. ' +
+          'Each Edit opens the step or page where that part is changed. ' +
           'Changes apply live, and each saved change adds a version to the history.',
       },
       {

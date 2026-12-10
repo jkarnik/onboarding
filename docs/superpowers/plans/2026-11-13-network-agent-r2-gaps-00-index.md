@@ -40,7 +40,9 @@ those notes, the notes and the sections they name win.
    after 08a Task 13 and before Task 7, so 08a's Overview tasks build on an address per machine;
    **15** on 09's branch (`network-agent-r2-setups`, worktree `notes`) after 09 Tasks 6–7 and before
    Task 12, so the Lab sample is built on devices more than one setup monitors. They merge with
-   their lane. Their ledgers are their lane's (main's `.superpowers/sdd/` for 08a and 09).
+   their lane. Their ledgers are their lane's (main's `.superpowers/sdd/` for 08a and 09). 15's
+   Tasks 1–6 run at once; its Task 7 merges `network-agent-deployment` in once 08a, 08b T2 and 08c
+   have landed there, its Task 8 (the Overview's list) follows, and 09 Task 12 follows that.
 2. Beside those lanes, **13** and **14** run in worktrees of their own, branched from
    `network-agent-deployment`, as soon as their plans are written. Each merges
    `network-agent-deployment` in once 09 has landed, and lands before 01: 13, then 14.
@@ -64,7 +66,8 @@ recreated).
 - Every machine is 1 vCPU / 1 GB. One machine takes ~875 SNMP devices, ~8,750 ping-only devices,
   ~1,700 flow records a second or ~1,700 syslog messages a second, at 85% fill. Capacity alerts at 90%.
 - Roles are given in the order SNMP polling, ping only, flow, syslog, failover. A machine set up for
-  a cluster only polls its clusters: never ping only, flow, syslog or failover.
+  a cluster does only its clusters' work (see "A cluster's machines do only its work" below), never
+  ping only or failover.
 - **Addresses** (changed 2026-12-09, from revision 2's change of 2026-11-30): no address is shared.
   Each flow and syslog machine receives on its own address and nothing is forwarded between
   machines; the customer points each device at one of its role's machines. An address belongs to
@@ -72,8 +75,10 @@ recreated).
   re-pointed; a machine added for growth gets the next slot's address. Every address is
   `10.20.<r>.<h>` for the setup's machines and `10.<30 + r>.<seq>.<h>` for a cluster's (`r` = the
   setup's number − 1, `seq` = the cluster's `seq`), with `h` = 23 for the trap address, 31 + i for
-  flow slot i and 41 + i for syslog slot i (i from 0; past a kind's tenth slot, 101 + i for flow and
-  151 + i for syslog), so no two ever match. Ports: flow UDP 9995, syslog UDP 514, traps UDP 162.
+  flow slot i and 41 + i for syslog slot i (i from 0). Past a kind's tenth slot the setup's go on in a
+  block per kind, `10.22.<r>.<i − 9>` for flow and `10.23.<r>.<i − 9>` for syslog; a cluster's at
+  flow slot i ≥ 10 at `10.<30 + r>.<100 + seq>.<i − 9>` and syslog at `10.<30 + r>.<200 + seq>.<i − 9>`. No two ever match for any plan the mock
+  can size below 264 machines of a kind (ruled 2026-12-09 after 12 T2's review). Ports: flow UDP 9995, syslog UDP 514, traps UDP 162.
   Acme as a simple setup: flow `10.20.0.31`–`.38` on `-13`–`-20` (the raised ninth `10.20.0.39`),
   syslog `10.20.0.41`–`.42` on `-21`–`-22`, traps `10.20.0.23`. A cluster that keeps flow or syslog
   has its own trap address; Data center's are `10.30.1.23` (traps), `10.30.1.31`–`.33` (flow) and
@@ -90,7 +95,8 @@ recreated).
 - **Secret managers** (revision 2 §6 step 2): advanced only. An SNMPv3 credential is "Kept in New
   Relic" (preselected) or "In your secret manager" (AWS Secrets Manager, Azure Key Vault or GCP
   Secret Manager); community strings are always kept in New Relic; one secret manager per setup;
-  its access settings join every install command as placeholders filled in on the machine.
+  its access settings join every install command as placeholders filled in on the machine, except
+  Azure's vault name and GCP's project ID, which come from step 2.
 - **A cluster's machines do only its work:** its SNMP polling, its traps, and the flow and syslog it
   keeps on its own machines; they take their roles in the order SNMP polling, flow, syslog, never
   failover. Several clusters may share a machine for SNMP polling only.
@@ -202,7 +208,9 @@ starts and is merged back, and removed, when its phase ends.
   without `mode` loads as `'advanced'`, so nothing a customer set up before disappears.
 - `type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'`; `DATA_REGIONS` in that order
   (`data/sampleData.ts`, replacing `REGIONS`); `InstallState.region: DataRegion | null`, `null`
-  until picked. A saved region that's one of the four is kept; anything else loads as `null`.
+  until picked. A saved region that's one of the four is kept; anything else loads as `null`,
+  except in a save with machines, which loads as `'US'` (before there were four, the regions were US
+  and EU with US the default; ruled at 01 Task 2's review, built in 01 Task 3).
   `regionLocked(s)` (`logic/install.ts`) is true once `s.machines.length > 0`, failed or not.
 - `InstallState.proxy: string`, `''` for none, trimmed where it's used.
 - `interface ImageRegistry { source: 'new-relic' | 'company'; address: string }`;
@@ -294,10 +302,17 @@ Acme's clusters answer to their own lists.
   `Cluster.syslogRate: string`: whether the cluster keeps its flow or syslog on machines of its own,
   and its expected volume as typed, as `MonitorState` has them; default `false`, `''`. A kind the
   setup doesn't collect is never kept by a cluster, whatever is saved.
-- Helpers in `logic/clusters.ts` (01 T8, amended): `keptVolume(c: Cluster, kind: DataKind): number`
-  (0 unless kept with a whole number above 0), `volumeLeft(s, kind): number` (the setup's volume
-  less the clusters' kept volumes, never below 0) and `keptVolumeProblem(s): string | null` (the
-  message when the clusters' volumes of a kind add up to more than the setup's).
+- Helpers (01 T8–T8c, amended): in `logic/clusters.ts`, `keptVolume(c: Cluster, kind: DataKind): number`
+  (0 unless kept with a whole number above 0), `keptVolumeProblem(s): string | null` (the message
+  when the clusters' volumes of a kind add up to more than the setup's) and `possessive(name)`; in
+  `logic/sizing.ts` (not clusters.ts, which would make an import cycle), `volumeLeft(s, kind): number`
+  (the setup's volume less the clusters' kept volumes, never below 0). `clustersInForce(s)` and
+  `credentialsInForce(s)` read clusters and credentials as last saved once the first discovery is
+  done; `SnapshotCluster` and `DiscoverySnapshot.clusters` keep each cluster in the snapshot, with its
+  `seq` (01 T8b, T9; a snapshot cluster without a valid seq is dropped on load, so fixtures give one);
+  after the first discovery, removing a credential, a cluster or a cluster's own credential acts at
+  once, and Discard doesn't bring it back (01's phase end ruling);
+  `DeviceExclusion` gains a cluster kind (04 T3b).
 
 **Roles and addresses:**
 - A cluster's flow and syslog machines are in `FleetState.roles.flow` and `.syslog` like the
@@ -311,6 +326,12 @@ Acme's clusters answer to their own lists.
   cluster's addresses on top of these, never a second rule.
 - The setup's trap address is held by its first SNMP polling machine in no cluster, else by the
   first SNMP polling machine of a cluster; a cluster's by its first SNMP polling machine (06).
+- While the failover machine stands in for a cluster's machine, its place stays that cluster's until
+  the cluster has a machine again; a cluster's machine its plan doesn't need holds no role (07, 06).
+- Machines' own IPs (for the addresses devices must allow, 06 T7) are `10.21.<r>.<n>`, apart from
+  the receiving addresses.
+- `FleetState.otherNetwork` (07 T3c) marks a cluster whose network the failover machine can't reach;
+  `removedClusters` records what a removed cluster kept (09 T2). Each phase's plan gives the shape.
 
 **Names the other phases use** (each phase's plan pins the rest of its own):
 - 13: the Demo control "Add Acme Retail's exclusion rules" (step 4); step 2's line "Rules by MAC
@@ -321,8 +342,8 @@ Acme's clusters answer to their own lists.
 - 15: "Also monitored by <setup name>" and "Also monitored by an agent outside your setups"; the
   Lab setup monitors 4 of Production's core switches (68 devices in all).
 - 16: the fill marks Acme's SNMPv3 credential `nr-poller` as kept in AWS Secrets Manager as
-  `snmp/acme-retail-v3` in an advanced setup; 16 adds "a credential kept in a secret manager" to
-  10's switch-back rule.
+  `snmp/acme-retail-v3` in an advanced setup; while a credential is kept in a secret manager, 16 adds
+  "the secret manager" to 10's switch-back list of what to remove first.
 
 ## Click path, the part from 2026-12-09 (11 T3 folds it into the click path it writes)
 
@@ -370,3 +391,5 @@ Appended to every task brief, as in revision 2:
   file being edited. The customer-facing text names neither Kentik nor kTranslate (notes about
   today's setup may name kTranslate).
 - Every task's requirements include the Global Constraints and Cross-phase decisions above.
+- From phase 13 on, a test that needs the full sample (step 2's fill and step 4's two rules) builds it
+  with 13's `filledSample` helper, never `fillSampleMonitor` alone (added 2026-12-09).

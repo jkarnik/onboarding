@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialAccount } from '../data/initialState'
@@ -8,12 +9,14 @@ import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
 } from '../data/networkAgentStore'
 import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { failMachine } from '../logic/failover'
+import { setupHistory } from '../logic/history'
 import {
   CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, connectAgentNow, markCopied,
 } from '../logic/install'
-import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
+import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { startSetup } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { running } from '../logic/testStates'
 import { StepInstall } from './StepInstall'
@@ -39,24 +42,31 @@ const WAITING = 'Waiting for the agent to connect…'
 const NOT_CONNECTED = "The agent hasn't connected yet."
 const CHECKS_RUNNING = 'The checks are still running.'
 const NAME_MISSING = 'Give the setup a name.'
-const SUMMARY = 'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected'
+const SUMMARY = 'nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected'
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 
 // Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
 const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
 
+// In a router, which the name's link to the setup summary needs once the setup is live.
 function renderStep(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
-  return render(<StepInstall onBack={onBack} onContinue={onContinue} />)
+  return render(
+    <MemoryRouter>
+      <StepInstall onBack={onBack} onContinue={onContinue} />
+    </MemoryRouter>,
+  )
 }
 
 // Step 1 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout
 // and the layout counts a width it cannot measure as wide, so the notes are listed in its rail.
 function renderNoted() {
   return render(
-    <NotesLayout>
-      <StepInstall onBack={() => {}} onContinue={() => {}} />
-    </NotesLayout>,
+    <MemoryRouter>
+      <NotesLayout>
+        <StepInstall onBack={() => {}} onContinue={() => {}} />
+      </NotesLayout>
+    </MemoryRouter>,
   )
 }
 
@@ -182,6 +192,44 @@ test('a name that another setup has is not saved either', () => {
   expect(field.closest('label')).toHaveTextContent(problem)
   expect(continueButton()).toHaveAccessibleDescription(problem)
   expect(getState().name).toBe('Acme Retail – Lab')
+})
+
+// Every change of a live setup's name is a version of its history, so step 1, which saves the name at each
+// key it is typed, cannot be where a live setup is renamed: it would save a version for each letter. Once
+// the setup is live step 1 shows the name as text and sends the change to the setup summary, whose Save
+// makes one version.
+test('once the setup is live the name is read-only, and the change goes to the setup summary', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderStep()
+  const versions = setupHistory(getState()).length
+
+  expect(screen.queryByLabelText('Setup name')).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  // The name stands under its label, in the place of the field.
+  const name = within(screen.getByText('Setup name').parentElement as HTMLElement)
+  expect(name.getByText('Acme Retail – Production')).toBeInTheDocument()
+  const link = screen.getByRole('link', { name: 'setup summary' })
+  expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
+  expect(link.parentElement).toHaveTextContent('Change the name in the setup summary.')
+  // The link takes the app's link colour, as the other links in the text do, and not the browser's.
+  expect(link).toHaveStyle({ color: 'var(--blue)' })
+
+  // Nothing typed reaches the name, so no version is saved.
+  await user.click(name.getByText('Acme Retail – Production'))
+  await user.keyboard('Plant 7')
+
+  expect(getState().name).toBe('Acme Retail – Production')
+  expect(setupHistory(getState())).toHaveLength(versions)
+})
+
+// Before go live nothing is recorded, so the name stays a field that saves as it is typed.
+test('before go live the name is still a field', () => {
+  updateState(startSetup)
+  renderStep()
+
+  expect(screen.getByLabelText('Setup name')).toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'setup summary' })).not.toBeInTheDocument()
 })
 
 test('account and region are kept after a reload', async () => {

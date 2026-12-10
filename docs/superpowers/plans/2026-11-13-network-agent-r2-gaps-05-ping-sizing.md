@@ -18,6 +18,14 @@ in its own worktree after 01.
 Online or offline).
 **Index:** `2026-11-13-network-agent-r2-gaps-00-index.md`. Paths are under `src/features/network-agent/`.
 
+**Amended 2026-12-09:** the setup's flow and syslog machines are sized for the volume no cluster
+keeps (`volumeLeft`, 01 Task 8c, read in force), with the Demo's Raise flow volume on top of that
+share (spec §4 Step 2's flow and syslog, and Machines for a cluster; the index's Cross-phase
+decisions added on 2026-12-09). New Task 3b, after Task 3 and parallel with Task 5. A cluster's own
+flow and syslog rows, machines, addresses and cards are 06's. No other task here touches flow or
+syslog sizing: Task 3 puts the Ping only row beside the Flow and Syslog rows and leaves those as they
+are, and Task 4's cards, failover and upgrade don't size them.
+
 ---
 
 ### Task 1: Ping is always on
@@ -156,6 +164,64 @@ test('the machine after the SNMP ones takes the ping role', () => {
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the plan's Ping only role"`
 
+### Task 3b: The setup's flow and syslog take what clusters don't keep (added 2026-12-09; parallel with Task 5)
+
+**Files:**
+- Modify: `logic/sizing.ts` (`roleLoads`)
+- Test: `logic/sizing.test.ts`
+
+**Interfaces:**
+- Consumes: `volumeLeft` (01 Task 8c, in this file); `expectedVolumes`; `RAISED_FLOW`; `testCluster`,
+  `withCluster`, `changeCluster` (01 Task 4).
+- Produces: `roleLoads(s).flow` is null when `expectedVolumes(s).flow` is null (a No, or a Yes whose
+  number doesn't read, which still takes one machine, as revision 2 has it), else
+  `volumeLeft(s, 'flow')`, with the Demo's Raise flow volume `Math.max` of that and `RAISED_FLOW`;
+  `.syslog` the same, without the raise. `roleNeeds`, `totalNeeded`, `provisionRows`' Flow and Syslog
+  rows, the routing's total (`logic/routing.ts`, as phase 12 left it), each flow or syslog machine's
+  share (`machineShare`, `logic/containers.ts`) and the capacity alerts (`logic/roleCapacity.ts`)
+  follow without a change of their own. Clusters that keep all of a kind leave the setup a load of 0
+  and no machine for it. The volumes are those in force, so a cluster edit not saved yet moves
+  nothing.
+
+- [ ] **Step 1: Write the failing tests**
+
+```ts
+const filled = () => fillSampleMonitor(startSetup(initialState()))
+const discoveredWith = (...clusters: Cluster[]) =>
+  skipDiscovery(startDiscovery(clusters.reduce((s, c) => withCluster(s, c), filled())))
+const dataCenter = (more: Partial<Cluster> = {}) => testCluster('data-center', 'Data center',
+  '10.10.0.0/20\n10.10.16.0/21', { flow: true, flowRate: '4,000', syslog: true, syslogRate: '800', ...more })
+test('the setup\'s flow and syslog machines take what clusters don\'t keep', () => {
+  const s = discoveredWith(dataCenter())
+  expect([roleLoads(s).flow, roleLoads(s).syslog]).toEqual([8000, 2200])
+  expect([roleNeeds(s).flow, roleNeeds(s).syslog]).toEqual([5, 2])
+  expect(provisionRows(s).find((r) => r.role === 'flow')?.load).toBe('8,000 records a second')
+})
+test('the Demo\'s Raise flow volume raises the setup\'s share', () => {
+  const s = discoveredWith(dataCenter())
+  const raised = { ...s, fleet: { ...s.fleet, flowRaised: true } }
+  expect([roleLoads(raised).flow, roleNeeds(raised).flow]).toEqual([15000, 9])
+})
+test('clusters keeping all of a kind leave the setup none; a No or an unread volume is as before', () => {
+  const all = discoveredWith(dataCenter({ flowRate: '12,000' }))
+  expect([roleLoads(all).flow, roleNeeds(all).flow]).toEqual([0, 0])
+  const noSyslog = skipDiscovery(startDiscovery(withCluster(setSyslog(filled(), false), dataCenter())))
+  expect([roleLoads(noSyslog).syslog, roleNeeds(noSyslog).syslog]).toEqual([null, 0])
+  expect(roleLoads(setFlowRate(withCluster(filled(), dataCenter()), '')).flow).toBeNull()
+})
+test('a cluster edit not saved yet moves nothing', () => {
+  const s = discoveredWith(dataCenter())
+  expect(roleLoads(changeCluster(s, 'data-center', { flowRate: '6,000' })).flow).toBe(8000)
+})
+```
+
+- [ ] **Step 2: Run them:** `npx vitest run --minWorkers=1 --maxWorkers=2 src/features/network-agent/logic/sizing.test.ts 2>&1 | tail -n 40` — FAIL.
+- [ ] **Step 3: Implement**; `roleLoads`' comment says the setup's flow and syslog are what no
+  cluster keeps, and that each cluster's own are sized in step 6 by its own (06).
+- [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS; a revision 2 test of the loads
+  with no cluster stays as it is.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the setup's flow and syslog machines take what clusters don't keep"`
+
 ### Task 4: Ping only machines on the cards and while running
 
 **Files:**
@@ -251,3 +317,10 @@ test('step 5 sets how many missed pings make a device offline', async () => {
 - [ ] **Step 4: Run it, `npm test 2>&1 | tail -n 40`, `npm run build 2>&1 | tail -n 40`; look at
   step 5 and the Profiles page in the running app, notes on and off** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): step 5 sets how many missed pings make a device offline"`
+
+## Requests (added 2026-12-09)
+
+- **06:** after Task 3b the setup's Flow and Syslog rows keep their labels and carry the setup's
+  share (Acme advanced: 8,000 flow records on 5 machines, 2,200 syslog messages on 2). 06 relabels
+  them for the rest when a cluster keeps that kind, adds each cluster's rows, machines and
+  addresses, and decides how a row with no machine shows, when clusters keep all of a kind.

@@ -15,9 +15,23 @@ in `notes/setupNotes.ts`. Runs in its own worktree after phase 01.
 `2026-11-13-network-agent-r2-gaps-00-index.md` (Global Constraints, Review Focus, Cross-phase
 decisions). Paths are under `src/features/network-agent/`.
 
+**Amended 2026-12-09:** Task 6 also pins a blue engineering note, `installControlPlane`, to the
+install command's box: the agent already has a hook for the control plane, and the control plane is
+what answers it (revision 2 spec §4, the table row "Step 1 | The install command", added by that
+spec's "Updated 2026-12-09" note). Its Today part was checked against the agent's repo on
+2026-12-09 (`/Users/jkarnik/Code/newrelic-network-agent` at `ceead53`: `pkg/config/config.go`
+takes `-config_provider=new_relic`; `pkg/config/nr/nr.go` checks on a `PollTimeSec` ticker,
+1200 seconds by default in `config.go`, and its `getConfig` returns nothing). Task 6 now also
+updates `notes/setupNotes.test.ts`, which pins the note keys and the engineering notes. Tasks 1–5
+are unchanged.
+
 ---
 
 ### Task 1: The region control and the command waiting for it
+
+**Controller's ruling (2026-12-09, from 01 T2's review):** a machine must not join before a region is
+picked, or the region locks empty: the Demo's "Connect the agent now" and step 1's wait after Copy stay
+off until a region is picked, with the reason ("Choose a data region first"), with tests.
 
 **Files:**
 - Modify: `setup/StepInstall.tsx`, `setup/InstallCommand.tsx`
@@ -278,16 +292,20 @@ test('picking Advanced sets the mode', async () => {
 - [ ] **Step 4: Run them and `npm test 2>&1 | tail -n 40`** — PASS.
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the simple or advanced choice in step 1"`
 
-### Task 6: Step 1's notes
+### Task 6: Step 1's notes (amended 2026-12-09)
 
 **Files:**
 - Modify: `notes/setupNotes.ts` (keys `installMode`, `installRegion`, `installFirewall`,
-  `installProxy`, `installRegistry`, `installRegistryScope`), `setup/StepInstall.tsx`, `setup/SetupModeChoice.tsx`,
+  `installProxy`, `installRegistry`, `installRegistryScope`, `installControlPlane`; the file's
+  opening comment, which names the engineering notes), `setup/InstallCommand.tsx` (a
+  `commandNote` prop), `setup/StepInstall.tsx`, `setup/SetupModeChoice.tsx`,
   `setup/FirewallRules.tsx`, `setup/RegistrySection.tsx` (pins with `Noted`)
-- Test: `setup/StepInstall.test.tsx`
+- Test: `setup/StepInstall.test.tsx`, `setup/InstallCommand.test.tsx`, `notes/setupNotes.test.ts`
 
 **Interfaces:**
-- Produces: the six `SetupNoteKey`s above, behaviour notes unless marked, with these parts (the text to use):
+- Consumes: `InstallCommand` as Tasks 1, 3 and 4 leave it (the command's box shows `REGION_NEEDED`
+  or `REGISTRY_NEEDED` in the command's place while one is missing); `setSetupMode` (Task 5).
+- Produces: the seven `SetupNoteKey`s above, behaviour notes unless marked, with these parts (the text to use):
   - `installMode`, title "Simple or advanced". *What happens:* "Simple leaves out clusters, the
     company registry, customizing profiles and polling per profile. A simple setup can switch to
     advanced at any time." *Backend:* "One setting per setup. Switching to advanced keeps everything;
@@ -313,10 +331,50 @@ test('picking Advanced sets the mode', async () => {
     upgrade starts?"
   - `installRegistryScope`, an engineering note beside the registry choice, title "The company
     registry". *Must get right:* "Once it's chosen, no machine gets an image from anywhere else."
+  - `installControlPlane` (added 2026-12-09), an engineering note (`kind: 'engineering'`, blue)
+    pinned to the install command's box, title "Config from the control plane", with exactly two
+    parts in this order. *Today:* "The agent already has a hook for the control plane. Started
+    with -config_provider=new_relic, it checks New Relic for its config on a timer, every 20
+    minutes by default, and for now gets nothing back (pkg/config/nr/nr.go in the agent's repo)."
+    *Must get right:* "The control plane is what answers that check, so every machine takes its
+    config from New Relic and none needs config files of its own."
+- `InstallCommand` gains `commandNote?: Note`: when given, a block `Noted` (not `inline`) wraps
+  the command's box, whatever it holds (the command, or `REGION_NEEDED` / `REGISTRY_NEEDED` in its
+  place: the note is about how every machine gets its config, which holds before a region is
+  picked too). Only step 1 passes it, so step 3's separate-network callout, the setup summary, the
+  Overview and step 6's cluster commands show no such pin. Without it, nothing changes (no
+  wrapper), as the component's comment already says of `note`; extend that comment.
 
-- [ ] **Step 1: Write the failing test** — with notes on (`setNotesOn(true)`) and an advanced setup
-  with a region, each of the six titles is shown inside `NotesLayout`.
-- [ ] **Step 2: Run it** — FAIL. **Step 3: Add the keys and texts, and pin each note** to its element.
-- [ ] **Step 4: Run it and `npm test 2>&1 | tail -n 40`; `npm run build 2>&1 | tail -n 40`;
-  look at step 1 in the running app at 1280 and 1366 pixels with notes on and off** — PASS.
-- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): step 1's notes for the additions"`
+- [ ] **Step 1: Write the failing tests**
+  - `setup/StepInstall.test.tsx`: with notes on (`setNotesOn(true)`) and an advanced setup with a
+    region (`setInstallRegion(setSetupMode(startSetup(s), 'advanced'), 'US')`), each of the seven
+    titles is shown inside `NotesLayout` (`cardNames()`), and the box of the pin whose card is
+    "Config from the control plane" contains the command's text (`/NR_JOIN_TOKEN=/`). Before a
+    region is picked, that pin's box holds `REGION_NEEDED`.
+  - `setup/InstallCommand.test.tsx`: inside `NotesLayout` with notes on, `<InstallCommand />`
+    shows no pin at all, and `<InstallCommand commandNote={SETUP_NOTES.installControlPlane} />`
+    shows one pin, whose box contains the `<pre>` and not the Copy button.
+  - `notes/setupNotes.test.ts`: `KEYS` gains the seven `install*` keys; the test of which notes are
+    engineering ones becomes "the engineering notes are the ones the design names" and lists
+    `goLiveEndpoints`, `installControlPlane`, `installRegistryScope` and `reviewEntity`; the parts
+    test gains `installControlPlane` → `['Today', 'Must get right']` and `installRegistryScope` →
+    `['Must get right']`. (Other phases add their keys to these lists too; a merge conflict there is
+    kept-both, as in `notes/setupNotes.ts`.)
+- [ ] **Step 2: Run them:** `npx vitest run --minWorkers=1 --maxWorkers=2 src/features/network-agent/setup/StepInstall.test.tsx src/features/network-agent/setup/InstallCommand.test.tsx src/features/network-agent/notes/setupNotes.test.ts 2>&1 | tail -n 40` — FAIL.
+- [ ] **Step 3: Add the keys and texts, and pin each note** to its element; step 1 passes
+  `commandNote={SETUP_NOTES.installControlPlane}` to its `InstallCommand`. The file's opening
+  comment names the engineering notes, so add the two new ones there. Step 1's existing pin tests
+  ("step 1 pins its two notes", "before Copy only the Copy note shows", "notes off hides both")
+  count pins by number; renumber them for the notes now above Copy (the command's box comes before
+  its Copy button), finding pins by their card's title where that reads more plainly.
+- [ ] **Step 4: Run them as in Step 2, then `npm test 2>&1 | tail -n 40` and `npm run build 2>&1 |
+  tail -n 40`; look at step 1 in the running app at 1280 and 1366 pixels with notes on and off**
+  (the blue note's card beside the command doesn't push the command box past the page) — PASS.
+- [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): step 1's notes for the additions, the control plane's hook included"`
+  with the `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` line.
+
+## Requests (added 2026-12-09)
+
+- **To phase 16:** step 1's `installMode` note lists what simple leaves out and `installFirewall`'s
+  Backend lists the outbound rules; 16 adds the secret manager to both. Its placeholders join the
+  command inside the box that `installControlPlane` is pinned to, which needs no change for them.

@@ -6,12 +6,11 @@ import {
   applyLiveMonitor, discardLiveMonitor, liveMonitorAction, savedMonitor, skipDiscovery, startDiscovery,
 } from './discovery'
 import {
-  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setExtraFlowListener, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
-  setTargetsText,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setFlowRate,
+  setNeverScanText, setSyslog, setSyslogRate, setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
-import { liveOver, running } from './testStates'
+import { filledSample, liveOver, running } from './testStates'
 
 // Dropping an edit of step 2 once the first discovery is done: step 2's answers go back to the ones the
 // discovery's snapshot keeps, which are the ones saved last (applyLiveMonitor). Only step 2 changes.
@@ -60,7 +59,7 @@ test('the same lines in another order are no change, so Discard changes stays hi
 })
 
 test('before the first discovery is done, and with no snapshot, there is nothing to drop', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   expect(ready.discovery.snapshot).toBeNull()
   const typed = withRange(ready, '10.20.0.0/16')
   expect(discardLiveMonitor(typed)).toBe(typed)
@@ -78,7 +77,7 @@ test('before the first discovery is done, and with no snapshot, there is nothing
 // Once the first discovery is done, step 2 is applied with its button in setup too, so an edit made
 // before go live can be dropped as one made after.
 test('in setup once discovery is done, an edit is dropped back to the answers it ran on', () => {
-  const discovered = skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
+  const discovered = skipDiscovery(startDiscovery(filledSample(startSetup(initialState()))))
   expect(discovered.status).toBe('setup')
   const edited = setFlow(withRange(discovered, '10.20.0.0/16'), false)
 
@@ -94,7 +93,6 @@ test.each([
   ['an address is never scanned', (s: NetworkAgentState) => setNeverScanText(s, '10.10.5.0/24')],
   ['flow is turned off', (s: NetworkAgentState) => setFlow(s, false)],
   ['syslog is turned off', (s: NetworkAgentState) => setSyslog(s, false)],
-  ['the extra flow listener is turned on', (s: NetworkAgentState) => setExtraFlowListener(s, true)],
   ['the expected flow volume is changed', (s: NetworkAgentState) => setFlowRate(s, '20,000')],
   ['the expected syslog volume is changed', (s: NetworkAgentState) => setSyslogRate(s, '4,500')],
 ])('when %s, step 2 goes back to the saved answers and nothing else moves', (_change, change) => {
@@ -109,16 +107,6 @@ test.each([
   // The edit is gone, the discovery and the rest of the state are the very objects they were.
   expect(dropped.discovery).toBe(edited.discovery)
   expect(dropped.golive).toBe(edited.golive)
-})
-
-test('turning flow off takes the extra flow listener with it, and dropping the edit brings it back', () => {
-  const saved = applyLiveMonitor(setExtraFlowListener(live(), true))
-  expect(saved.monitor).toMatchObject({ flow: true, extraFlowListener: true })
-
-  const off = setFlow(saved, false)
-  expect(off.monitor).toMatchObject({ flow: false, extraFlowListener: false })
-
-  expect(discardLiveMonitor(off)).toEqual(saved)
 })
 
 test('a credential added since is dropped and the order comes back; the id counter does not', () => {
@@ -206,18 +194,15 @@ test('the saved answers are what the snapshot keeps, laid over step 2', () => {
 
   expect(saved).toEqual(before.monitor)
   expect(savedMonitor(before)).toEqual(before.monitor)
-  // What a snapshot cannot tell apart is taken from step 2 as it is: a snapshot made before the extra
-  // flow listener was kept has no answer for it.
+  // What a snapshot cannot tell apart is taken from step 2 as it is: a snapshot made before the
+  // volumes were kept has no answer for them.
   const { snapshot } = edited.discovery
   if (snapshot === null) throw new Error('a live demo has a snapshot')
-  const { extraFlowListener: _kept, ...older } = snapshot
+  const { flowRate: _flow, syslogRate: _syslog, ...older } = snapshot
   const oldSave = { ...edited, discovery: { ...edited.discovery, snapshot: older } }
-  expect(savedMonitor(setExtraFlowListener(oldSave, true))).toEqual({
-    ...before.monitor, extraFlowListener: true,
+  expect(savedMonitor(setFlowRate(oldSave, '20,000'))).toEqual({
+    ...before.monitor, flowRate: '20,000',
   })
-  // With flow off there is no extra flow listener, whatever step 2 holds.
-  const flowOff = { ...oldSave, discovery: { ...oldSave.discovery, snapshot: { ...older, flow: false } } }
-  expect(savedMonitor(setExtraFlowListener(flowOff, true))?.extraFlowListener).toBe(false)
 })
 
 test('a volume that is not a number can be dropped too, and the saved one comes back', () => {

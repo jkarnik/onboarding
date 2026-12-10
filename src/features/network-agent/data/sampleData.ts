@@ -1,5 +1,5 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { ExclusionRule, Machine } from '../types'
+import type { ExclusionRule, Machine, PollingState } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
@@ -7,14 +7,17 @@ export const ACCOUNTS: string[] = ['Acme Retail â€“ Production', 'Acme Retail â€
 
 export const REGIONS: string[] = ['US', 'EU']
 
+// The first machine of the first setup. Another setup's first machine is this one under the name
+// that setup gives it (machineName in logic/setupNames.ts).
 export const FIRST_MACHINE: Machine = {
   name: 'nyc-netagent-01',
-  vcpu: 4,
-  memoryGb: 8,
+  vcpu: 1,
+  memoryGb: 1,
   dockerVersion: '26.1',
   status: 'connected',
 }
 
+// The join token of the first setup. Another setup's is made from it (setupToken in logic/recovery.ts).
 export const JOIN_TOKEN = 'nrjt-acme-7f3a91c2e8d4'
 
 // A join token as the screen shows it: how every token starts, up to its first dash ("nrjt-"), and
@@ -36,12 +39,11 @@ export function installCommand(token: string): string {
   ].join('\n')
 }
 
-// The listener address on the first machine, and the UDP ports it listens on. Flow has its own
-// port, Cisco ASA, NBAR and Palo Alto flow another, and syslog a third.
-export const LISTENER_IP = '10.20.0.15'
+// The UDP ports devices send to: flow, syslog and traps each have their own. Each flow and syslog
+// machine's address comes from `addressIp` (logic/routing.ts).
 export const FLOW_PORT = 9995
-export const EXTRA_FLOW_PORT = 9996
 export const SYSLOG_PORT = 514
+export const TRAPS_PORT = 162
 
 // What the presenter's sample control puts into step 2: three /16 ranges (196,608 IPs) and two
 // complete credentials. Their ids, cred-1 and cred-2, are the first two the credential counter
@@ -61,13 +63,45 @@ export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
   },
 ]
 
-// The exclusion rules the presenter's sample control sets along with step 2: three rules that take 344
-// of the 10,214 devices discovery finds out of monitoring, and leave the 9,870 the rest of the sample
-// is built on. A hostname containing "printer" is the HQ's 38 printers, the MAC vendor Axis
-// Communications is 242 cameras, and 10.10.30.0/24 is a lab of 64 devices. Their ids, rule-1 to
-// rule-3, are the first three the rule counter hands out.
-export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
-  { id: 'rule-1', kind: 'hostname', value: 'printer' },
-  { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
-  { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
+// The IP exclusion the presenter's sample sets along with step 2: 10.10.30.0/24, a lab of 64 of
+// the 10,214 devices discovery finds. It is a `range` rule in the review slice, as every IP
+// exclusion is, and the fill gives it rule-1.
+export const SAMPLE_IP_EXCLUSION = '10.10.30.0/24'
+
+// The two rules of step 4 that go with the sample, in the order they are added: a hostname
+// containing "printer" is the HQ's 38 printers, and the MAC vendor Axis Communications is 242
+// cameras. With the IP exclusion they take 344 of the 10,214 devices out of monitoring, and leave
+// the 9,870 the rest of the sample is built on. The Demo control of step 4 adds them
+// (addSampleExclusionRules); the fill of step 2 does not.
+export const SAMPLE_RULES: ReadonlyArray<Pick<ExclusionRule, 'kind' | 'value'>> = [
+  { kind: 'hostname', value: 'printer' },
+  { kind: 'mac-vendor', value: 'Axis Communications' },
 ]
+
+// The three rules as a save from before 2026-11-30 holds them, when the fill set all three: the two
+// of step 4, then the IP exclusion, under rule-1 to rule-3, the first three ids the rule counter
+// hands out. Built from the two above and the IP exclusion so they cannot drift apart. Tests that
+// need the presenter's whole sample read it (filledSample).
+export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
+  ...SAMPLE_RULES.map((rule, i) => ({ id: `rule-${i + 1}`, ...rule })),
+  { id: `rule-${SAMPLE_RULES.length + 1}`, kind: 'range', value: SAMPLE_IP_EXCLUSION },
+]
+
+// The sample's second setup, the Lab: two ranges, the lab's own 10.10.30.0/24 (64 devices, which
+// Production's IP exclusion takes out) and 10.10.24.9-10.10.24.12, the HQ's four core switches
+// NY-NYC-HQ01-SW1 to SW4 (dev-9 to dev-12), which Production monitors too. So the Lab finds 68
+// devices, and the 4 switches are the ones both setups monitor.
+export const LAB_TARGETS_TEXT = '10.10.30.0/24\n10.10.24.9-10.10.24.12'
+
+// How the Lab polls: SNMP every 300 seconds, and Ping as every setup starts, every 60. With no flow
+// or syslog, and no rule that takes a device out, this makes the Lab 1 SNMP machine and the failover
+// machine (lab-netagent-01 and -02).
+export const LAB_POLLING_DEFAULTS: PollingState['defaults'] = {
+  ping: { on: true, seconds: 60 },
+  snmp: { on: true, seconds: 300 },
+}
+
+// The 2 devices that an agent outside the customer's setups polls from the start: the first two
+// routers of data center 2, NJ-SEC-DC02-RTR1 (10.10.16.1) and NJ-SEC-DC02-RTR2 (10.10.16.2). A fixed
+// fact of the sample, by id: any setup that monitors them shows them as also monitored by that agent.
+export const POLLED_OUTSIDE_IDS: readonly string[] = ['dev-2061', 'dev-2062']

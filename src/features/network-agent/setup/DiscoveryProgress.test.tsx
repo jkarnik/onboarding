@@ -3,8 +3,9 @@ import { act, render, screen } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { filledSample } from '../logic/testStates'
 import { DiscoveryProgress } from './DiscoveryProgress'
 
 beforeEach(() => localStorage.clear())
@@ -13,7 +14,7 @@ beforeEach(() => localStorage.clear())
 function discovering(ticks: number) {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advanceDiscovery)
 }
@@ -130,7 +131,7 @@ test('moves along as the simulation ticks', () => {
 function discoveringOnly(targets: string) {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState((s) => setTargetsText(s, targets))
   updateState(startDiscovery)
 }

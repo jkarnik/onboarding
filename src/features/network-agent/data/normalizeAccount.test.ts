@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest'
 import { setOverride } from '../logic/polling'
+import { nameKey } from '../logic/setupNames'
 import type { CustomizedProfile, NetworkAgentAccount, NetworkAgentState } from '../types'
 import { initialAccount, initialState } from './initialState'
 import { normalizeAccount } from './normalizeAccount'
@@ -228,11 +229,78 @@ test('a repeated name keeps getting its id until no setup has it', () => {
   expect(account.setups[2].name).toBe('Acme Retail – Setup 3 (setup-3) (setup-3)')
 })
 
+// Names are repaired in two passes, the typed names first, so a name that was typed is never given up
+// for one that was made up. Here setup-2 has no name, so its own number would name it for the lab,
+// and setup-3, after it, has typed that name in other letters with spaces round it.
+const TYPED_AFTER_BLANK = {
+  setups: [
+    { id: 'setup-1', name: 'Plant' },
+    { id: 'setup-2', name: '' },
+    { id: 'setup-3', name: ' acme retail – lab ' },
+  ],
+}
+
+test('a typed name is never replaced by a generated one', () => {
+  const account = load(TYPED_AFTER_BLANK)
+
+  // Setup-3 keeps what it typed, letters and spaces too. It is setup-2, which has no name, that gets
+  // its id after the default.
+  expect(account.setups.map((s) => s.name)).toEqual([
+    'Plant', 'Acme Retail – Lab (setup-2)', ' acme retail – lab ',
+  ])
+})
+
+// Setup-2 and setup-4 repeat setup-1's name in other letters and with spaces round it. The name
+// setup-2 would be given, the lab's, is one that setup-3 has typed.
+const REPEATS_BESIDE_TYPED = {
+  setups: [
+    { id: 'setup-1', name: 'Plant' },
+    { id: 'setup-2', name: ' PLANT' },
+    { id: 'setup-3', name: 'acme retail – lab' },
+    { id: 'setup-4', name: 'plant ' },
+  ],
+}
+
+test('a repeat keeps the first and renames the later', () => {
+  const account = load(REPEATS_BESIDE_TYPED)
+
+  expect(account.setups.map((s) => s.name)).toEqual([
+    'Plant', 'Acme Retail – Lab (setup-2)', 'acme retail – lab', 'Acme Retail – Setup 4',
+  ])
+})
+
+// Setups 1, 4 and 5 have no usable name: spaces, none saved, and null. The default for setup-1 and for
+// setup-4 is a name that another setup has typed, setup-2 after setup-1 and setup-3 before setup-4.
+// Nothing is in the way of setup-5's.
+const BLANKS_BESIDE_TYPED = {
+  setups: [
+    { id: 'setup-1', name: ' ' },
+    { id: 'setup-2', name: 'acme retail – production' },
+    { id: 'setup-3', name: 'Acme Retail – Setup 4' },
+    { id: 'setup-4' },
+    { id: 'setup-5', name: null },
+  ],
+}
+
+test('blank names get unused generated ones', () => {
+  const names = load(BLANKS_BESIDE_TYPED).setups.map((s) => s.name)
+
+  expect(names).toEqual([
+    'Acme Retail – Production (setup-1)', 'acme retail – production', 'Acme Retail – Setup 4',
+    'Acme Retail – Setup 4 (setup-4)', 'Acme Retail – Setup 5',
+  ])
+  // However the names were typed, no two setups have the same one.
+  expect(new Set(names.map(nameKey)).size).toBe(names.length)
+})
+
 // What loads is saved, and the next load runs it through here again, so an account that was repaired
 // has to come back as it is.
 test.each<[what: string, saved: unknown]>([
   ['repeated ids and names', REPEATS],
   ['a repeated name whose default is taken', LAB_TWICE],
+  ['a typed name after a blank one', TYPED_AFTER_BLANK],
+  ['repeats beside a typed name', REPEATS_BESIDE_TYPED],
+  ['blank names beside typed ones', BLANKS_BESIDE_TYPED],
   ['junk in every field', JUNK],
   ['a round-1 save', roundOneSave()],
 ])('an account repaired for %s loads again as it is', (_what, saved) => {

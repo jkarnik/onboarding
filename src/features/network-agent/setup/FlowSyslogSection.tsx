@@ -95,9 +95,9 @@ function VolumeField({ label, value, onChange }: {
 
 // What step 2 asks about flow and syslog: for each, whether to collect it, and if so how many to expect
 // each second. The numbers only size the plan, in step 6. There is no question about the kinds of flow,
-// because one address takes them all, and no listener or address to show: the address comes when the
-// machine that runs it connects, which the last line says. Every answer is saved as it is given. The
-// note about the volumes is pinned round the whole section, which is always on the page.
+// because every flow machine takes every type, and no address to show: each machine's comes as it
+// connects, which the last line says. Every answer is saved as it is given. The note about the
+// volumes is pinned round the whole section, which is always on the page.
 export function FlowSyslogSection() {
   const { flow, flowRate, syslog, syslogRate } = useNetworkAgent().monitor
 
@@ -130,7 +130,7 @@ export function FlowSyslogSection() {
               onChange={(text) => updateState((s) => setSyslogRate(s, text))}
             />
           )}
-          <p style={ADDRESS_LINE}>You'll get the address to send to when its machine connects, in step 6.</p>
+          <p style={ADDRESS_LINE}>You'll get the addresses to send to as the machines connect, in step 6.</p>
         </section>
       </Noted>
     </div>

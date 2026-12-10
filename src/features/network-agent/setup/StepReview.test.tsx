@@ -7,10 +7,9 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { filledSample, liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -28,7 +27,7 @@ const REVIEW = setupPath('review')
 function atReview() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {

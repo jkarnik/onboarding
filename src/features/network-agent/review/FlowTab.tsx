@@ -3,14 +3,14 @@ import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { listenersInForce } from '../logic/discovery'
 import {
   deviceFlowState, flowDevices, flowIngest, flowSavingLine, formatIngest, interfaceKept,
   setDeviceKept, setInterfaceKept,
 } from '../logic/flowSources'
 import type { FlowDevice, FlowDeviceState, FlowInterface } from '../logic/flowSources'
-import { listeners } from '../logic/monitor'
-import { formatCount } from '../logic/targets'
+import { addresses, addressSpan } from '../logic/routing'
+import type { AddressInfo } from '../logic/routing'
+import { countOf } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
 
 // The Flow page: the flow senders discovery matched to devices, a box to keep or drop the flow
@@ -184,11 +184,14 @@ function DeviceCard({ device }: { device: Readonly<FlowDevice> }) {
   )
 }
 
-// The line above the cards: how many devices send flow, and where it arrives. With no flow
-// listener there is no address to give.
-function arrivesLine(count: number, address: string | undefined): string {
-  const from = `Flow from ${formatCount(count)} ${count === 1 ? 'device' : 'devices'}`
-  return address === undefined ? from : `${from} arrives at ${address}`
+// The line above the cards: how many devices send flow, and where it arrives: the flow machines
+// that hold an address and the addresses together. With no flow machine in, or flow off, there is
+// no address to give.
+function arrivesLine(count: number, list: readonly AddressInfo[]): string {
+  const from = `Flow from ${countOf(count, 'device')}`
+  return list.length === 0
+    ? from
+    : `${from} arrives at ${countOf(list.length, 'flow machine')}: ${addressSpan(list)}`
 }
 
 // The Flow page: where flow arrives, the ingest a month that dropping the rest at the edge saves and
@@ -201,10 +204,9 @@ export function FlowTab() {
   const devices = flowDevices(state)
   if (devices.length === 0) return <p style={EMPTY}>{NOTHING}</p>
 
-  const address = listeners(listenersInForce(state)).find(({ id }) => id === 'flow')?.address
   return (
     <div>
-      <p style={ARRIVES}>{arrivesLine(devices.length, address)}</p>
+      <p style={ARRIVES}>{arrivesLine(devices.length, addresses(state).flow)}</p>
       <div aria-live="polite">
         <p style={SAVING}>{flowSavingLine(state)}</p>
         <p style={KEPT}>{`Kept: about ${formatIngest(flowIngest(state).keptGb)} a month`}</p>
