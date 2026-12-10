@@ -1,18 +1,20 @@
 import { initialState } from '../data/networkAgentStore'
-import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import {
+  FIRST_MACHINE, LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT,
+} from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type {
-  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
+  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentAccount, NetworkAgentState,
+  SnmpSeconds,
 } from '../types'
+import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
-import { startMonitoring } from './golive'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
-import { joinMachine } from './joining'
-import { addMachine } from './machines'
-import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { addEveryMachine, joinMachine } from './joining'
+import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
@@ -79,13 +81,13 @@ export function decided(
 }
 
 // What a demo whose monitoring has started has over one that has not: the status is live, and the
-// go-live part says Start monitoring was pressed. No machine has joined, so no collector is placed.
-// A scan of other ranges may leave no collector to start, and pressing Start needs one, so the tests
-// that scan other ranges set the start by hand, with this. A start made by hand keeps no baseline, as
-// in a save made before there was one.
+// go-live part says Start monitoring was pressed. No machine has joined, so no container is running.
+// A scan of other ranges may leave no work for the machines that are in, and pressing Start needs some,
+// so the tests that scan other ranges set the start by hand, with this. A start made by hand keeps no
+// baseline, as in a save made before there was one.
 export const MONITORING_STARTED = {
   status: 'live' as const,
-  golive: { started: true, collectors: {}, baseline: null },
+  golive: { started: true, baseline: null },
 }
 
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
@@ -103,15 +105,16 @@ export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''):
 // decided about any of them yet.
 export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
 
-// The same demo with `more` machines joined beside the ones it has.
+// The same demo with `more` machines joined beside the ones it has, as the Demo's "Add a machine" joins
+// them (joinMachine): each is 1 vCPU / 1 GB and is given its role as it joins.
 export function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {
   let grown = state
-  for (let i = 0; i < more; i++) grown = addMachine(grown)
+  for (let i = 0; i < more; i++) grown = joinMachine(grown)
   return grown
 }
 
 // A live demo (monitoring started, discovery done) with exactly `machines` machines joined, the
-// first being the agent's own. No tick has run yet, so no collector has come up.
+// first being the agent's own. No tick has run yet, so no container has started.
 export function joined(live: NetworkAgentState, machines: number): NetworkAgentState {
   return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
 }
@@ -132,9 +135,7 @@ export function savedAs(
   const { snapshot } = demo.discovery
   if (snapshot === null) throw new Error('a demo with a discovery done has a snapshot')
   const { flow, syslog, flowRate, syslogRate } = step2
-  const kept = {
-    ...snapshot, flow, syslog, flowRate, syslogRate, extraFlowListener: extraFlowListenerOn(step2),
-  }
+  const kept = { ...snapshot, flow, syslog, flowRate, syslogRate }
   return {
     ...demo,
     monitor: step2,
@@ -143,9 +144,9 @@ export function savedAs(
   }
 }
 
-// The presenter's sample, live, on `machines` machines and ticked until every collector that has a
-// machine is running. Three machines share its 12 collectors 3 / 5 / 4, because the first one also
-// runs the listeners and so holds fewer. `monitor` changes what step 2 said, and it is saved.
+// The presenter's sample, live, on `machines` machines and ticked until every machine's container is
+// running. The roles are given out in order, so the first 12 machines poll SNMP, and three machines
+// each take a block of the plan's devices. `monitor` changes what step 2 said, and it is saved.
 export function running(machines = 3, monitor: Partial<MonitorState> = {}): NetworkAgentState {
   return settle(joined(savedAs(liveOver(), monitor), machines))
 }
@@ -169,6 +170,33 @@ export const discovered = (): NetworkAgentState =>
 export const withoutRoles = (s: NetworkAgentState): NetworkAgentState => ({
   ...s, fleet: { ...s.fleet, roles: initialState().fleet.roles },
 })
+
+// The same state with its last machine as the failover machine, in place of the role it was given. A
+// demo of a few machines has every one of them polling SNMP, because the plan needs more machines than
+// that, so a test of a failure that a failover machine covers (failover.ts) makes one by hand. The
+// roles stay as they are set: the first failover machine is never taken to fill a gap (settleRoles).
+export function withFailoverMachine(s: NetworkAgentState): NetworkAgentState {
+  const last = s.machines[s.machines.length - 1].name
+  const without = (names: string[]): string[] => names.filter((name) => name !== last)
+  const { snmp, flow, syslog } = s.fleet.roles
+  const roles = { snmp: without(snmp), flow: without(flow), syslog: without(syslog), failover: [last] }
+  return { ...s, fleet: { ...s.fleet, roles } }
+}
+
+// The whole Acme fleet, started: the sample with every machine its plan needs joined, 23 of them,
+// each given its role as it joined, then monitoring started and ticked until every container runs.
+// -01 to -12 poll SNMP, -13 to -20 take flow, -21 and -22 syslog, and -23 is the failover machine.
+export const startedFleet = (): NetworkAgentState =>
+  settle(startRoles(settle(addEveryMachine(discovered()))))
+
+// The plan's 22 machines and no failover machine, joined one by one and started: every machine the plan
+// needs and no spare, so nobody takes over a machine that fails and nobody stands in for one that
+// upgrades. Built on first use and shared, as no test changes a state in place.
+let bare: NetworkAgentState | undefined
+export function startedWithoutFailover(): NetworkAgentState {
+  if (bare === undefined) bare = settle(startRoles(fleetOf(22)))
+  return bare
+}
 
 // A profile as the editor's save gives it. The counts are worked out when it is saved.
 export const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
@@ -197,6 +225,18 @@ export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
 }
 
+// The sample's second setup, the Lab: live over its two ranges (LAB_TARGETS_TEXT) with no rule, so it
+// monitors the 64 lab devices Production excludes and, like Production, HQ01's 4 core switches: 68
+// devices. It is the second setup of an account, added after Production.
+export const labLive = (): NetworkAgentState => ({
+  ...withoutRules(liveOver(LAB_TARGETS_TEXT)), id: 'setup-2', name: 'Acme Retail – Lab',
+})
+
+// An account of these setups, in this order, with nothing else in it. The first is the picked one.
+export const accountOf = (...setups: NetworkAgentState[]): NetworkAgentAccount => ({
+  setups, pickedId: setups[0].id, nextSetupSeq: setups.length + 1, localProfiles: {},
+})
+
 // The state with every profile polling every `seconds`: the SNMP default moved to it. A device polls at
 // the interval of its profile, which is the default unless the profile has an override of its own, so
 // in a state with no overrides this is every device polling every `seconds`. That is what the tests of
@@ -205,6 +245,15 @@ export function withoutRules(s: NetworkAgentState): NetworkAgentState {
 export function pollEvery(s: NetworkAgentState, seconds: SnmpSeconds): NetworkAgentState {
   return setDefault(s, 'snmp', { on: true, seconds })
 }
+
+// The profiles that no device outside a range uses: in the data center's 10.10.0.0/20 the Juniper
+// SRX, Arista 7050X and 7280R, Juniper QFX and Server Technology PRO2 ones (1,310 of its 1,420
+// devices), and in the HQ's 10.10.24.0/22 the Cisco ISR 4000, Eaton 9PX and Cisco IP Phone 8800 ones
+// (466 of the 640 it monitors).
+export const DATA_CENTER_ONLY = [
+  'juniper-srx', 'arista-7050', 'arista-7280', 'juniper-qfx', 'servertech-pro2',
+]
+export const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 
 // What the history says of the sample's three exclusion rules once the discovery has run, in the order
 // of the list: a version each, named for the devices it removes (the printers, the cameras, and the
@@ -220,21 +269,23 @@ export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
 // install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
-// pull requests of the three models the discovery finds, the start, two more machines, the 14 devices
-// of a scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
+// pull requests of the three models the discovery finds, the start, two more machines (each press of
+// Add a machine is recorded, so each is a version), the 14 devices of a scheduled discovery added and
+// the upgrade done. That is 16 versions, all dated: the newest is
 // "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
   const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(
-    merged, startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
+    merged, startRoles, joinMachine, joinMachine, triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
   )
 }
 
 // The same demo with the new version on offer and `name` upgrading, from no ticks: the one machine
-// that can't run collectors for a while. The rest of the upgrade part stays as it was. It is set by
-// hand, and not by the Demo's offer and "Upgrade" (upgrade.ts), which need monitoring to have
-// started, so this works on a demo that has not started too, and for a name that no machine has.
+// that hands its work to the failover machine or pauses it for a while. The rest of the upgrade part
+// stays as it was. It is set by hand, and not by the Demo's offer and "Upgrade all" (upgrade.ts), which
+// need monitoring to have started, so this works on a demo that has not started too, and for a name
+// that no machine has.
 export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 } }
 }
@@ -272,8 +323,8 @@ export const raised = (s: NetworkAgentState): NetworkAgentState => ({
 
 // The sample with its first `count` machines joined, each given its role as it joined (joinMachine),
 // so machine `n` has the role ACME_ROLES lists it in. The first is the agent's own, which the ticks
-// of the discovery gave its role. Monitoring has not started. It is not `joined` above, which grows
-// a live demo with the bigger hosts of round 1's "Add a machine".
+// of the discovery gave its role. Monitoring has not started: `joined` above grows a demo that is live
+// already.
 export function fleetOf(count: number): NetworkAgentState {
   let s = discovered()
   for (let i = 1; i < count; i++) s = joinMachine(s)

@@ -29,13 +29,28 @@ function idNumbers(records: Record<string, unknown>[]): number[] {
   })
 }
 
-// The name a setup keeps. The saved name stays, as it was typed, when it has text in it and no setup
-// before it has the same name. Otherwise the setup is named for its own number by unusedSetupName,
-// the rule that names a setup when it is added, so no two setups end up with the same name. Whether
-// a name is blank is decided from the saved text, because normalizeNetworkAgent has already put the
-// first setup's name in place of a blank one, and that is not this setup's.
-function keptName(saved: unknown, n: number, taken: ReadonlySet<string>): string {
-  return hasText(saved) && !taken.has(nameKey(saved)) ? saved : unusedSetupName(n, taken)
+// The name each setup keeps, in the setups' order, repaired in two passes so that a name the customer
+// typed is never replaced by one that was made up. The first pass keeps, as it was typed, every saved
+// name that has text in it and that no setup before it has. The second names the rest, the blank
+// names and the repeats, each for its own number by unusedSetupName, the rule that names a setup when
+// it is added, with every kept name already taken, so no two setups end up with the same name. In a
+// single pass a setup named early could be given the very name that a later setup had typed, and
+// that setup would be the one to lose it. Whether a name is blank is decided from the saved text,
+// because normalizeNetworkAgent has already put the first setup's name in place of a blank one, and
+// that is not this setup's. `saved` and `numbers` are in the setups' order.
+function keptNames(saved: unknown[], numbers: number[]): string[] {
+  const taken = new Set<string>()
+  const typed = saved.map((name) => {
+    if (!hasText(name) || taken.has(nameKey(name))) return null
+    taken.add(nameKey(name))
+    return name
+  })
+  return typed.map((name, i) => {
+    if (name !== null) return name
+    const made = unusedSetupName(numbers[i], taken)
+    taken.add(nameKey(made))
+    return made
+  })
 }
 
 // The normalizer the store runs on a saved object. `initial` is initialAccount().
@@ -57,12 +72,10 @@ export function normalizeAccount(
   if (records.length === 0) return initial
   const states = records.map((record) => normalizeNetworkAgent(record, initialState()))
   const numbers = idNumbers(records)
-  const taken = new Set<string>()
+  const names = keptNames(records.map((record) => record.name), numbers)
   const setups = states.map((state, i) => {
-    const name = keptName(records[i].name, numbers[i], taken)
-    taken.add(nameKey(name))
     const profiles = { ...state.profiles, customized: {} }
-    return { ...state, id: setupId(numbers[i]), name, profiles }
+    return { ...state, id: setupId(numbers[i]), name: names[i], profiles }
   })
   // The counter is taken from the ids as repaired, not as saved. An id such as `setup-007` is not an
   // id, though seqPastIds would count it as 7, and by now it has been replaced.

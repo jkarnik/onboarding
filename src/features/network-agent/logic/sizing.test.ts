@@ -4,14 +4,15 @@ import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from '.
 import { excludeDevices } from './exclusions'
 import { flowDevices, setDeviceKept } from './flowSources'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
-import { sizingNotes } from './planText'
 import { setOverride } from './polling'
 import {
   FLOW_PER_MACHINE, MACHINE_SIZE, MACHINE_SIZE_TEXT, NO_VOLUME, PER_CORE, RAISED_FLOW, ROLE_LABELS,
   SYSLOG_PER_MACHINE, provisionHeader, provisionRows, roleLoads, roleNeeds, sizingText,
   snmpPerMachine, totalNeeded, volumeText,
 } from './sizing'
-import { discovered, idsOf, liveOver, pollEvery, raised, sampleReady, savedAs } from './testStates'
+import {
+  DATA_CENTER_ONLY, HQ_ONLY, discovered, idsOf, liveOver, pollEvery, raised, sampleReady, savedAs,
+} from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
 // need, from New Relic's figures per CPU core filled to about 85%, and the words the screen uses
@@ -72,11 +73,11 @@ test("the provision table reads as the spec's", () => {
     { role: 'snmp', label: 'SNMP polling', load: '9,870 devices', takes: '~875', machines: '12' },
     {
       role: 'flow', label: 'Flow', load: '12,000 records a second', takes: '~1,700',
-      machines: '8 (one holds the address)',
+      machines: '8',
     },
     {
       role: 'syslog', label: 'Syslog', load: '3,000 messages a second', takes: '~1,700',
-      machines: '2 (one holds the address)',
+      machines: '2',
     },
     {
       role: 'failover', label: 'Failover', load: 'stands in for any machine',
@@ -146,17 +147,17 @@ test('a No leaves its kind out whatever its volume box holds', () => {
 })
 
 test.each(['', '0', '12.5', '1e4', 'plenty'])(
-  'flow on with the volume %j needs one machine, which holds the address',
+  'flow on with the volume %j needs one machine',
   (text) => {
     // The answer is Yes but there is no number to size by: the box is empty, or the save is from
-    // before volumes were asked for. The address still needs a machine. Step 2 does not save such a
-    // Yes, so it is put in force as that older save left it.
+    // before volumes were asked for. A machine is still needed to receive. Step 2 does not save
+    // such a Yes, so it is put in force as that older save left it.
     const unread = savedAs(discovered(), { flowRate: text })
     expect(roleLoads(unread).flow).toBeNull()
     expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 1, syslog: 2, failover: 1 })
     expect(provisionRows(unread)[1]).toEqual({
       role: 'flow', label: 'Flow', load: 'volume not entered', takes: '~1,700',
-      machines: '1 (holds the address)',
+      machines: '1',
     })
   },
 )
@@ -166,7 +167,7 @@ test('syslog on with no volume entered needs one machine too', () => {
   expect(roleNeeds(unread)).toEqual({ snmp: 12, flow: 8, syslog: 1, failover: 1 })
   expect(provisionRows(unread)[2]).toEqual({
     role: 'syslog', label: 'Syslog', load: 'volume not entered', takes: '~1,700',
-    machines: '1 (holds the address)',
+    machines: '1',
   })
 })
 
@@ -177,7 +178,7 @@ test('raised flow needs nine flow machines', () => {
   expect(roleNeeds(up)).toEqual({ snmp: 12, flow: 9, syslog: 2, failover: 1 })
   expect(totalNeeded(up)).toBe(24)
   expect(provisionRows(up)[1]).toMatchObject({
-    load: '15,000 records a second', machines: '9 (one holds the address)',
+    load: '15,000 records a second', machines: '9',
   })
 })
 
@@ -207,10 +208,10 @@ test.each<[flow: string, syslog: string, flowMachines: number, syslogMachines: n
   expect(needs.syslog).toBe(nSyslog)
 })
 
-test('a role of one machine holds the address itself', () => {
+test('flow and syslog rows give the count alone', () => {
   const small = expecting('1,000', '500')
   expect(provisionRows(small).map(({ machines }) => machines)).toEqual([
-    '12', '1 (holds the address)', '1 (holds the address)', '1',
+    '12', '1', '1', '1',
   ])
 })
 
@@ -229,7 +230,7 @@ test('polling every device every 120 s halves the load, so 6 machines do the wor
   const slow = pollEvery(discovered(), 120)
   expect(snmpPerMachine(slow)).toBe(1750)
   expect(roleNeeds(slow)).toEqual({ snmp: 6, flow: 8, syslog: 2, failover: 1 })
-  // The table says ~1,750, as round 1's plan notes do (the next test).
+  // The table says ~1,750 (the next test).
   expect(provisionRows(slow)[0]).toMatchObject({ takes: '~1,750', machines: '6' })
   // No range is too big now, and polling half as often again would still save machines.
   const text = sizingText(slow)
@@ -237,10 +238,10 @@ test('polling every device every 120 s halves the load, so 6 machines do the wor
   expect(text.slice(4)).toEqual(['Polling half as often would need 3 SNMP machines instead of 6.'])
 })
 
-test("the SNMP figure of the table and of the sizing text is the one round 1's plan notes give", () => {
-  // At 120 s round 1 says "up to about 1,750 devices": its limit of 875 scaled with the capacity of
-  // 2,060. 85% of 2,060 is 1,751, which is not taken as it is, so the table, the sizing text and the
-  // notes say the same figure, and it is the one snmpPerMachine gives.
+test('the SNMP figure of the table and of the sizing text is the one snmpPerMachine gives', () => {
+  // At 120 s the limit of 875 scales with the capacity of 2,060. 85% of 2,060 is 1,751, which is not
+  // taken as it is, so the table and the sizing text say the same figure, and it is the one
+  // snmpPerMachine gives.
   const base = discovered()
   const everyDevice = (seconds: 30 | 120) => pollEvery(base, seconds)
   const cases: Array<[settings: string, s: NetworkAgentState, devices: number, figure: string]> = [
@@ -252,9 +253,6 @@ test("the SNMP figure of the table and of the sizing text is the one round 1's p
     expect(snmpPerMachine(s), settings).toBe(devices)
     expect(provisionRows(s)[0].takes, settings).toBe(`~${figure}`)
     expect(sizingText(s)[1], settings).toContain(`takes about ${figure} SNMP devices, `)
-    expect(sizingNotes(s), settings).toContain(
-      `Each collector is filled to about 85% (up to about ${figure} devices), leaving room for devices that later discoveries find.`,
-    )
   }
 })
 
@@ -287,15 +285,6 @@ test('sizing reads the volumes as entered, not what the Flow page drops', () => 
   expect(dropped.review.droppedInterfaces.length).toBeGreaterThan(0)
   expect(roleNeeds(dropped)).toEqual(roleNeeds(base))
 })
-
-// The profiles that no device outside a range uses: in the data center's 10.10.0.0/20 the Juniper
-// SRX, Arista 7050X and 7280R, Juniper QFX and Server Technology PRO2 ones (1,310 of its 1,420
-// devices), and in the HQ's 10.10.24.0/22 the Cisco ISR 4000, Eaton 9PX and Cisco IP Phone 8800 ones
-// (466 of the 640 it monitors).
-const DATA_CENTER_ONLY = [
-  'juniper-srx', 'arista-7050', 'arista-7280', 'juniper-qfx', 'servertech-pro2',
-]
-const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 
 test('each range that is split is a sentence of its own, in address order', () => {
   // A polling interval is set for a profile, not for a range, so the two ranges are loaded through

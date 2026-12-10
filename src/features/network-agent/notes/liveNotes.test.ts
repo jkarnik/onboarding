@@ -4,7 +4,7 @@ import { LIVE_NOTES } from './liveNotes'
 const entries = Object.entries(LIVE_NOTES)
 
 test('has a note for each element of the running screens', () => {
-  // Five on the Overview, one on the setup picker in the header and one on the setup summary.
+  // Six on the Overview, one on the setup picker in the header and one on the setup summary.
   // Sorted, so the order the file lists them in doesn't matter.
   expect(Object.keys(LIVE_NOTES).sort()).toEqual([
     'headerPicker',
@@ -12,6 +12,7 @@ test('has a note for each element of the running screens', () => {
     'overviewDiscovery',
     'overviewFailover',
     'overviewMachines',
+    'overviewShared',
     'overviewUpgrade',
     'summaryEdit',
   ])
@@ -25,6 +26,7 @@ test('each note is titled for its element', () => {
     overviewUpgrade: 'Upgrades',
     overviewCapacity: 'Capacity alerts',
     overviewDiscovery: 'Discovery',
+    overviewShared: 'Devices more than one agent monitors',
     headerPicker: 'Setups',
     summaryEdit: 'Edit',
   })
@@ -45,7 +47,7 @@ test("each note's id is its key and every part has text", () => {
 
 test('behaviour notes start with What happens, then Backend', () => {
   const behaviour = entries.filter(([, note]) => note.kind === 'behaviour')
-  expect(behaviour).toHaveLength(6)
+  expect(behaviour).toHaveLength(7)
   for (const [key, note] of behaviour) {
     // The key goes into both sides, so a failure names the note.
     expect([key, note.parts.slice(0, 2).map((p) => p.label)]).toEqual([
@@ -53,6 +55,20 @@ test('behaviour notes start with What happens, then Backend', () => {
       ['What happens', 'Backend'],
     ])
   }
+})
+
+test('headerPicker says a device can be monitored by more than one setup', () => {
+  const backend = LIVE_NOTES.headerPicker.parts.find((p) => p.label === 'Backend')?.text ?? ''
+  expect(backend).toMatch(/monitored by more than one setup/)
+  expect(backend).not.toMatch(/each device .* belongs to one setup/i)
+})
+
+test('overviewShared has the three parts of a note with an open question', () => {
+  expect(LIVE_NOTES.overviewShared.parts.map((p) => p.label)).toEqual([
+    'What happens',
+    'Backend',
+    'Open question',
+  ])
 })
 
 test('overviewFailover is the only engineering note', () => {
@@ -74,4 +90,14 @@ test('no note names Kentik', () => {
     .flatMap(([, note]) => [note.title, ...note.parts.flatMap((p) => [p.label, p.text])])
     .join('\n')
   expect(everything).not.toMatch(/kentik/i)
+})
+
+test('no note says the address forwards devices', () => {
+  const everything = entries.flatMap(([, note]) => note.parts.map((p) => p.text)).join('\n')
+  expect(everything).not.toMatch(/forward|one address per kind/i)
+})
+
+test('the capacity note says flow and syslog alerts name machines', () => {
+  const what = LIVE_NOTES.overviewCapacity.parts.find((p) => p.label === 'What happens')!
+  expect(what.text).toContain('names the machines near what one machine takes')
 })

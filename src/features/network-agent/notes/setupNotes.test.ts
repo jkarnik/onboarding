@@ -1,12 +1,12 @@
 import { expect, test } from 'vitest'
 import { SETUP_NOTES } from './setupNotes'
 
-// The 16 elements the design lists for the six setup steps, by the key their note is kept under.
+// The 17 elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
   'installCopy', 'installConnect',
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
   'discoverProgress', 'discoverSeparate',
-  'excludeDevices',
+  'excludeDevices', 'excludeShared',
   'reviewDefaults', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
 ]
@@ -41,6 +41,20 @@ test('behaviour notes start with What happens, then Backend', () => {
   }
 })
 
+test("excludeDevices has no open question and doesn't say a device can't be included", () => {
+  const labels = SETUP_NOTES.excludeDevices.parts.map((part) => part.label)
+  expect(labels).toEqual(['What happens', 'Backend'])
+  const words = SETUP_NOTES.excludeDevices.parts.map((part) => part.text).join(' ')
+  expect(words).not.toMatch(/can't be included/i)
+})
+
+test('excludeShared is titled for step 4 and keeps its open question', () => {
+  expect(SETUP_NOTES.excludeShared.title).toBe('Monitored by more than one agent')
+  expect(SETUP_NOTES.excludeShared.parts.map((part) => part.label)).toEqual(
+    ['What happens', 'Backend', 'Open question'],
+  )
+})
+
 test('the two engineering notes are reviewEntity and goLiveEndpoints', () => {
   const engineering = notes.filter(([, note]) => note.kind === 'engineering').map(([key]) => key)
   expect(engineering.sort()).toEqual(['goLiveEndpoints', 'reviewEntity'])
@@ -62,4 +76,22 @@ test('no note names Kentik', () => {
     const words = [note.title, ...note.parts.flatMap((part) => [part.label, part.text])].join(' ')
     expect(words, key).not.toMatch(/kentik/i)
   }
+})
+
+// What a note says about the addresses: one for each flow and syslog machine, nothing forwarded.
+test('no note says one address per kind or forwarding', () => {
+  expect(notes.length).toBeGreaterThan(0) // else the loop below proves nothing
+  for (const [key, note] of notes) {
+    const words = [note.title, ...note.parts.flatMap((part) => [part.label, part.text])].join(' ')
+    expect(words, key).not.toMatch(/forward|one address per kind/i)
+  }
+})
+
+test("the diagrams' engineering note asks §12's questions 1, 5, 6, 7 and 10", () => {
+  const open = SETUP_NOTES.goLiveEndpoints.parts.find((part) => part.label === 'Open questions')!
+  expect(SETUP_NOTES.goLiveEndpoints.title).toBe('An address per flow and syslog machine')
+  for (const word of ['virtual IP', 'template', 'scale', 'UDP', 'every flow type']) {
+    expect(open.text, word).toContain(word)
+  }
+  expect(open.text).not.toMatch(/forwarder/i)
 })

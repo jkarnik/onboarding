@@ -232,7 +232,7 @@ test('roleOf gives the role and slot of a machine, or null when it has none', ()
 })
 
 test('turning flow off releases its machines to failover, and on takes them back', () => {
-  // The flow machines wait behind -23 as failover machines, so nothing holds the flow address. With
+  // The flow machines wait behind -23 as failover machines, so no machine holds a flow address. With
   // flow on again they go back to their slots, in the order they had. Discovery is done, so each
   // answer counts once step 2 is saved (applyLiveMonitor).
   const off = settleRoles(applyLiveMonitor(setFlow(acme(), false)))

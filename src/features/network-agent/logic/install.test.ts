@@ -1,7 +1,11 @@
 import { expect, test } from 'vitest'
+import { initialAccount } from '../data/initialState'
 import { initialState } from '../data/networkAgentStore'
-import { ACCOUNTS, FIRST_MACHINE, REGIONS } from '../data/sampleData'
+import {
+  ACCOUNTS, FIRST_MACHINE, JOIN_TOKEN, MASKED_JOIN_TOKEN, REGIONS, installCommand, maskedToken,
+} from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { failMachine } from './failover'
 import {
   CLOCK_FIX,
   CLOCK_WARNING,
@@ -17,8 +21,10 @@ import {
   setInstallAccount,
   setInstallRegion,
 } from './install'
-import { advanceReplacement, failMachine, startReplacement } from './recovery'
+import { MACHINE_SIZE } from './sizing'
+import { advanceReplacement, joinToken, startReplacement } from './recovery'
 import { startSetup } from './setup'
+import { pickedSetup, startNewSetup } from './setups'
 import { advance } from './simulation'
 import { running } from './testStates'
 
@@ -184,6 +190,46 @@ test('connectAgentNow connects a setup whose Copy was never pressed', () => {
   expect(preflightOf(advanceInstall(connected))).toEqual(['running', ...Array(5).fill('pending')])
 })
 
+// Each setup names its own machines, and the machine card in step 1 shows the first one. The first
+// setup is the account's own; the Lab is the second, which Add a setup or the catalog's tile starts.
+const production = pickedSetup(startNewSetup(initialAccount()))
+const lab = pickedSetup(startNewSetup(startNewSetup(initialAccount())))
+
+test('the first setup keeps nyc-netagent-01', () => {
+  expect(production.id).toBe('setup-1')
+
+  // Waiting out the ticks and skipping the wait both connect the sample's first machine.
+  const waited = ticks(markCopied(production), CONNECT_AFTER_TICKS)
+  expect(waited.machines).toEqual([FIRST_MACHINE])
+  expect(connectAgentNow(production).machines).toEqual([FIRST_MACHINE])
+  expect(machineSummary(waited.machines[0])).toBe('nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected')
+})
+
+test("the Lab's first machine is lab-netagent-01", () => {
+  expect(lab.id).toBe('setup-2')
+
+  // The same machine as the first setup's, in the Lab's name, whether the ticks run out or the wait is
+  // skipped. The state holds its own copy, so the sample's machine keeps its name.
+  const waited = ticks(markCopied(lab), CONNECT_AFTER_TICKS)
+  expect(waited.machines).toEqual([{ ...FIRST_MACHINE, name: 'lab-netagent-01' }])
+  expect(connectAgentNow(markCopied(lab))).toEqual(waited)
+  expect(machineSummary(waited.machines[0])).toBe('lab-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected')
+  expect(FIRST_MACHINE.name).toBe('nyc-netagent-01')
+})
+
+// The command in step 1 carries the setup's own join token, so a machine that runs it joins that
+// setup and no other. The first setup keeps the sample's token. On the screen every token is masked
+// the same way, so the box reads alike for every setup and only the copied command tells them apart.
+test("each setup's install command carries its own token", () => {
+  const command = (s: NetworkAgentState): string => installCommand(joinToken(s))
+
+  expect(command(production)).toBe(installCommand(JOIN_TOKEN))
+  expect(command(lab)).toBe(installCommand('nrjt-acme-7f3a91c2e802'))
+  expect(command(lab)).not.toContain(JOIN_TOKEN)
+  expect(command(lab)).not.toBe(command(production))
+  expect(maskedToken(joinToken(lab))).toBe(MASKED_JOIN_TOKEN)
+})
+
 test('the account and the data region are kept as they are chosen', () => {
   expect(started.install).toMatchObject({ account: ACCOUNTS[0], region: REGIONS[0] })
 
@@ -214,8 +260,8 @@ test('connectAgentNow also joins a replacement that is waiting, at once', () => 
   const joined = connectAgentNow(waiting)
   expect(joined).not.toBe(waiting)
   expect(joined.recovery).toEqual({
-    failed: [], replacing: null, shareWithSupport: false, restored: { version: 9, machine: SECOND },
-    replaced: [SECOND],
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 8, machine: SECOND },
+    replaced: [SECOND], takeovers: [],
   })
   expect(joined.machines.map(({ name }) => name)).toEqual(waiting.machines.map(({ name }) => name))
   expect(joined.machines.map(({ status }) => status)).toEqual(['connected', 'connected', 'connected'])
@@ -239,10 +285,17 @@ test('connectAgentNow changes nothing for a running fleet with no replacement wa
 })
 
 test('machineSummary describes a machine on one line', () => {
-  expect(machineSummary(FIRST_MACHINE)).toBe('nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected')
+  expect(machineSummary(FIRST_MACHINE)).toBe('nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected')
   expect(machineSummary({ ...FIRST_MACHINE, status: 'offline' })).toBe(
-    'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Offline',
+    'nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Offline',
   )
+})
+
+// Every machine is the same small host, the first one too: its card and the preflight's resources line
+// say 1 vCPU / 1 GB, the size the machines that join after it have (MACHINE_SIZE, sizing.ts).
+test("-01's card and preflight say 1 vCPU / 1 GB", () => {
+  expect(FIRST_MACHINE).toMatchObject(MACHINE_SIZE)
+  expect(PREFLIGHT_CHECKS.find(({ id }) => id === 'resources')?.passDetail).toBe('1 vCPU / 1 GB')
 })
 
 test('lists the six preflight checks in order, with the copy for each', () => {
@@ -252,7 +305,7 @@ test('lists the six preflight checks in order, with the copy for each', () => {
     // No region in the line: the Region select on the same screen also offers EU.
     { id: 'outbound', label: 'Outbound access to New Relic', passDetail: 'Reached New Relic over HTTPS' },
     { id: 'ports', label: 'Required ports free (UDP 162, 514, 9995)', passDetail: 'All three are free' },
-    { id: 'resources', label: 'Enough CPU and memory', passDetail: '4 vCPU / 8 GB' },
+    { id: 'resources', label: 'Enough CPU and memory', passDetail: '1 vCPU / 1 GB' },
     { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
   ])
   // Every check the state tracks has a row, so no check can be skipped by the tick or the done test.
