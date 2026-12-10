@@ -6,6 +6,7 @@ import { failureBanners, replacementTakes } from '../logic/failover'
 import { restoredText, startReplacement } from '../logic/recovery'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
+import { namesKept } from './namesKept'
 
 // What the Overview says about a machine that stopped responding and the machine that takes its place
 // (step 8), at the top of the alerts. From top to bottom, each only while it has something to say: a
@@ -75,7 +76,9 @@ function ReplacementBox({ name, token, takes, leadIn }: {
 // so its coming and going says nothing. The machine that is being replaced has no button, as the box
 // below is its own, and while a replacement is on its way the button of any other machine that is down
 // is off until the new machine has joined, with the reason on hover.
-function Banner({ name, text, replacing }: { name: string; text: string; replacing: string | null }) {
+function Banner({ name, by, text, replacing }: {
+  name: string; by: string | undefined; text: string; replacing: string | null
+}) {
   const waitsForAnother = replacing !== null
   const action = replacing === name ? undefined : (
     <Button
@@ -88,7 +91,7 @@ function Banner({ name, text, replacing }: { name: string; text: string; replaci
   )
   return (
     <AlertRow action={action}>
-      <div role="status">{text}</div>
+      <div role="status">{namesKept(text, by === undefined ? [name] : [name, by])}</div>
     </AlertRow>
   )
 }
@@ -101,7 +104,7 @@ export function RecoveryPanel() {
   const state = useNetworkAgent()
   const banners = failureBanners(state)
   const restored = restoredText(state)
-  const { replacing, failed } = state.recovery
+  const { replacing, failed, takeovers } = state.recovery
   const isReplacing = replacing !== null
   const hasRestored = restored !== null
   const leadIn = useRef<HTMLParagraphElement>(null)
@@ -125,7 +128,10 @@ export function RecoveryPanel() {
   return (
     <>
       {banners.map((text, i) => (
-        <Banner key={failed[i]} name={failed[i]} text={text} replacing={replacing?.name ?? null} />
+        <Banner
+          key={failed[i]} name={failed[i]} text={text} replacing={replacing?.name ?? null}
+          by={takeovers.find((takeover) => takeover.failed === failed[i])?.by}
+        />
       ))}
       {replacing !== null && (
         <ReplacementBox

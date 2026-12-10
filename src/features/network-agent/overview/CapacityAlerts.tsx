@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { fillOrderLine, roleCapacityAlerts, takesNextMachine } from '../logic/roleCapacity'
@@ -7,6 +7,7 @@ import type { RoleCapacityAlert, WorkRole } from '../logic/roleCapacity'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
+import { namesKept } from './namesKept'
 
 // The Overview's capacity alerts (step 7): a role that is nearly full, each as an alert row (AlertRow)
 // of its own. A row says how full the role is ("Flow is at 94% of what its 8 machines take"). For flow
@@ -72,19 +73,6 @@ const ORDER: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
 const POLLING = 'Polling every 2 min'
 const effectOf = (pollLessText: string): string =>
   pollLessText.startsWith(POLLING) ? pollLessText : `${POLLING} ${pollLessText}`
-
-// The machines of the near line each in a span that does not wrap, so a name is never broken at a hyphen
-// ("nyc-" and "netagent-19" on two lines). The text is the logic's, unchanged. The longest names are
-// matched first, so a name that starts another is not cut short.
-const NAME: CSSProperties = { whiteSpace: 'nowrap' }
-function namesKept(text: string, machines: string[]): ReactNode {
-  if (machines.length === 0) return text
-  const escaped = [...machines].sort((a, b) => b.length - a.length)
-    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  return text.split(new RegExp(`(${escaped.join('|')})`)).map((part, i) =>
-    i % 2 === 1 ? <span key={i} style={NAME}>{part}</span> : part,
-  )
-}
 
 // One role that is nearly full: its lines, the ways out beside them, and under them the command once
 // "Add a machine" has opened it. Whether the command is open is the row's own, and goes with the row

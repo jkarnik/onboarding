@@ -13,3 +13,9 @@ test('a label replaces the status text and keeps the status colour', () => {
   expect(screen.getByText('Setting up · step 3 of 6')).toHaveStyle({ color: 'var(--muted)' })
   expect(screen.queryByText('Syncing')).not.toBeInTheDocument()
 })
+
+test('the dot keeps its size when the label wraps', () => {
+  const { container } = render(<StatusPill status="syncing" label="Standing in for nyc-netagent-04" />)
+  const dot = container.querySelector('span > span')
+  expect(dot).toHaveStyle({ width: '8px', height: '8px', flexShrink: '0' })
+})

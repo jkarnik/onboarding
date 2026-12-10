@@ -101,6 +101,15 @@ test('the takeover banner names the address', () => {
   expect(screen.getByRole('status')).toHaveTextContent(failureBanners(getState())[0])
 })
 
+test('the machines in a banner stay whole, so a name is never broken at its hyphen', () => {
+  updateState(() => failMachine(up(), THIRTEEN))
+  render(<RecoveryPanel />)
+
+  const names = screen.getByRole('status').querySelectorAll('span')
+  expect([...names].map((name) => name.textContent)).toEqual([THIRTEEN, FAILOVER])
+  names.forEach((name) => expect(name).toHaveStyle({ whiteSpace: 'nowrap' }))
+})
+
 test('one banner per failed machine, the oldest first', () => {
   updateState(twoDown)
   render(<RecoveryPanel />)

@@ -13,7 +13,7 @@ export function StatusPill({ status, label }: { status: keyof typeof MAP; label?
       display: 'inline-flex', alignItems: 'center', gap: 6,
       fontSize: 12, color,
     }}>
-      <span style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />
+      <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
       {label ?? statusLabel}
     </span>
   )
