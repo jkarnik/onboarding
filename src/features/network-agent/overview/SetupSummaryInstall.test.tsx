@@ -6,6 +6,7 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, SAMPLE_CREDENTIALS, installCommand } from '../data/sampleData'
 import { snapshotOfStep2 } from '../logic/discovery'
+import { setupHistory } from '../logic/history'
 import { commandOptions } from '../logic/install'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { running, testCluster, withCluster } from '../logic/testStates'
@@ -121,6 +122,22 @@ test('Edit address opens a field with the address, and Save keeps the new one', 
   expect(linesOf('Install')[3]).toBe(`Images: ${NEW_ADDRESS} (version 2.4.0)Edit address`)
   expect(screen.queryByRole('textbox', { name: /^Registry address/ })).not.toBeInTheDocument()
   expect(editAddress()).toHaveFocus()
+})
+
+test('Save is one version of the history, "Changed the registry address", whatever action made the change', async () => {
+  const user = userEvent.setup()
+  updateState(() => advancedLive())
+  renderPage()
+
+  await user.click(editAddress())
+  await user.clear(addressField())
+  await user.type(addressField(), NEW_ADDRESS)
+  expect(setupHistory(getState()).some(({ what }) => what === 'Changed the registry address')).toBe(false)
+  await user.click(save())
+
+  const versions = setupHistory(getState())
+  expect(versions.filter(({ what }) => what === 'Changed the registry address')).toHaveLength(1)
+  expect(versions[versions.length - 1]).toMatchObject({ what: 'Changed the registry address', when: 'today' })
 })
 
 test('Cancel closes the field and keeps the address', async () => {
