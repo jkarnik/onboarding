@@ -4,7 +4,7 @@ import { takeWaitingWork } from './failover'
 import { isAgentConnected } from './install'
 import { upgradeOnJoin } from './machines'
 import { settleRoles } from './roles'
-import { setupIdNumber } from './setupNames'
+import { machineName } from './setupNames'
 import { MACHINE_SIZE, totalNeeded } from './sizing'
 
 // Step 6, "Go live": machines joining. Every machine after the first runs the same command, the one
@@ -16,22 +16,6 @@ import { MACHINE_SIZE, totalNeeded } from './sizing'
 // one, so a machine joined by hand, or a plan that shrinks, while the queue runs ends it early.
 // The Demo's "Add a machine" is joinMachine. The machines here have no cap. Every function here is
 // pure.
-
-// What a setup's machines are named after: the first setup is the production one, the second the
-// lab, and the rest take their number. An id that doesn't read as `setup-N`, which a saved id
-// always does, is named as the first.
-function namePrefix(s: NetworkAgentState): string {
-  const seq = setupIdNumber(s.id)
-  if (seq === 2) return 'lab'
-  return seq === null || seq === 1 ? 'nyc' : `s${seq}`
-}
-
-// The name of the machine that is the nth to join a setup, counting from 1: `nyc-netagent-02` is
-// the second of the first setup, `lab-netagent-01` the first of the second and `s3-netagent-01` the
-// first of the third. The number has two digits at least.
-export function machineName(s: NetworkAgentState, n: number): string {
-  return `${namePrefix(s)}-netagent-${String(n).padStart(2, '0')}`
-}
 
 // The name of the machine that joins next: the one after the last in the join order, and never a
 // name that a machine has. Machines don't leave, so that name is free unless a save that was edited

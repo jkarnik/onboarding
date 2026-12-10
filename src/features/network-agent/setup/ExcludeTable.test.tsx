@@ -1,7 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getState, updateState } from '../data/networkAgentStore'
+import {
+  getAccount, getState, updateAccount, updateSetup, updateState,
+} from '../data/networkAgentStore'
 import { devicesInRange } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeRows } from '../logic/excludeRows'
@@ -11,7 +13,13 @@ import {
 import { connectAgentNow } from '../logic/install'
 import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { ExcludeTable } from './ExcludeTable'
+import { pickSetup } from '../logic/setups'
+import type { AlsoBy } from '../logic/sharedDevices'
+import { labLive } from '../logic/testStates'
+import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
+import {
+  ExcludeTable, RANGE_BASIS, SEARCH_BASIS, SHOW_BASIS, SHOW_PX_PER_CHAR, TOOLBAR_GAP, showOptions,
+} from './ExcludeTable'
 
 beforeEach(() => localStorage.clear())
 
@@ -106,7 +114,11 @@ test('lists the devices with search and Show', async () => {
 
   // Show has the counts of the devices to monitor and of the devices excluded beside its choices.
   expect(search()).toHaveAttribute('placeholder', 'Hostname, IP, vendor or model')
-  expect(optionsOf(showPicker())).toEqual(['All (10,214)', 'Monitored (9,870)', 'Excluded (344)'])
+  // Production monitors 2 routers that an agent outside its setups polls too, which are among the
+  // monitored and have a choice of their own.
+  expect(optionsOf(showPicker())).toEqual([
+    'All (10,214)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (2)',
+  ])
 
   // A search looks in the hostname, the IP address and the vendor and model, in any case, and the
   // counts of Show don't follow it.
@@ -244,7 +256,9 @@ test('select one by one, then exclude', async () => {
   expect(screen.queryByRole('checkbox', { name: `Select ${ROUTER_1}` })).not.toBeInTheDocument()
   expect(includeButton(ROUTER_1)).toBeInTheDocument()
   expect(box('NY-NYC-HQ01-RTR3')).not.toBeChecked()
-  expect(optionsOf(showPicker())).toEqual(['All (10,214)', 'Monitored (9,868)', 'Excluded (346)'])
+  expect(optionsOf(showPicker())).toEqual([
+    'All (10,214)', 'Monitored (9,868)', 'Excluded (346)', 'Monitored by more than one agent (2)',
+  ])
 })
 
 test('Exclude is off with nothing selected', async () => {
@@ -390,7 +404,9 @@ test('Include brings a device back', async () => {
   expect(screen.queryByRole('button', { name: `Include ${PRINTER}` })).not.toBeInTheDocument()
   expect(box(PRINTER)).not.toBeChecked()
   expect(getState().review.included).toEqual(['dev-9885'])
-  expect(optionsOf(showPicker())).toEqual(['All (10,214)', 'Monitored (9,871)', 'Excluded (343)'])
+  expect(optionsOf(showPicker())).toEqual([
+    'All (10,214)', 'Monitored (9,871)', 'Excluded (343)', 'Monitored by more than one agent (2)',
+  ])
   expect(statusOf('printer-hq-02')).toBe('Excluded by rule: hostname contains printer')
 })
 
@@ -661,4 +677,227 @@ test('a range selects the monitored devices that the search hides too', async ()
   await user.click(selectButton())
 
   expect(excludeButton()).toHaveTextContent('Exclude 232 selected')
+})
+
+// Several setups. Production is the first setup, picked and discovered as above. It monitors the 2
+// routers that an agent outside the setups polls too. The Lab is the second, live over its two
+// ranges with no rule: it monitors the 64 lab devices that Production's rules exclude and HQ01's 4
+// core switches, which Production monitors as well.
+const LAB_SETUP = 'Acme Retail – Lab'
+const PRODUCTION_SETUP = 'Acme Retail – Production'
+const OUTSIDE = 'an agent outside your setups'
+const SWITCHES = ['SW1', 'SW2', 'SW3', 'SW4'].map((name) => `NY-NYC-HQ01-${name}`)
+const [SW1, SW2] = SWITCHES
+const OUTSIDE_ROUTERS = ['NJ-SEC-DC02-RTR1', 'NJ-SEC-DC02-RTR2']
+const LAB_1 = 'NY-NYC-LAB-SW1'
+
+function addLab() {
+  updateAccount((a) => ({ ...a, setups: [...a.setups, labLive()], nextSetupSeq: 3 }))
+}
+
+// The words of a row's Status, which is the element that is amber when the device is shared.
+const statusWords = (hostname: string) =>
+  cellsOf(rowOf(hostname))[4].querySelector('span') as HTMLElement
+
+test("Production's step 4 shows the core switches as Also monitored by Acme Retail – Lab", async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  render(<Found />)
+
+  // The 4 switches are monitored here and by the Lab, so they say so in amber, with their box, and
+  // the row is not muted. Show has a choice for them, and the 2 routers an agent outside polls.
+  expect(statusOf(SW1)).toBe(`Also monitored by ${LAB_SETUP}`)
+  expect(statusWords(SW1)).toHaveStyle({ color: 'var(--amber)' })
+  expect(rowOf(SW1)).not.toHaveStyle({ color: 'var(--muted)' })
+  expect(statusWords(ROUTER_1)).not.toHaveStyle({ color: 'var(--amber)' })
+  expect(optionsOf(showPicker())).toEqual([
+    'All (10,214)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (6)',
+  ])
+
+  // The lab's own devices are Production's excluded: its rule takes them, so only the Lab monitors
+  // them and neither row warns.
+  await enter(user, search(), 'NY-NYC-LAB')
+  expect(statusOf(LAB_1)).toBe('Excluded by rule: IP range 10.10.30.0/24')
+  expect(statusWords(LAB_1)).not.toHaveStyle({ color: 'var(--amber)' })
+})
+
+test('a shared device has its box and no Include, and excluding it here leaves the other setup alone', async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  const production = getAccount().setups[0]
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+
+  expect(statusOf(SW1)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
+  expect(box(SW1)).not.toBeChecked()
+  expect(within(rowOf(SW1)).queryByRole('button', { name: /^Include / })).not.toBeInTheDocument()
+
+  // Exclude it here: it is the Lab's to exclude, and Production's row and review are as they were.
+  await user.click(box(SW1))
+  await user.click(excludeButton())
+  expect(statusOf(SW1)).toBe('Excluded by you')
+  expect(statusWords(SW1)).not.toHaveStyle({ color: 'var(--amber)' })
+  expect(getState().review.excluded).toEqual(['dev-9'])
+  expect(getAccount().setups[0]).toBe(production)
+  expect(getAccount().setups[0].review.excluded).toEqual([])
+
+  // Include brings it back, and both setups warn again.
+  await user.click(includeButton(SW1))
+  expect(statusOf(SW1)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
+  expect(box(SW1)).toBeInTheDocument()
+})
+
+test("the Lab's step 4 shows its 68 devices as monitored, the 4 switches first", () => {
+  discovered()
+  addLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+
+  // Production excludes the lab's 64 devices and monitors the 4 switches too, so the Lab has all
+  // 68 to monitor and warns for the 4, which come first in the order found.
+  expect(optionsOf(showPicker())).toEqual([
+    'All (68)', 'Monitored (68)', 'Excluded (0)', 'Monitored by more than one agent (4)',
+  ])
+  expect(screen.getByText('Showing 1–50 of 68')).toBeInTheDocument()
+  const rows = bodyRows()
+  expect(rows.slice(0, 4).map((row) => cellsOf(row)[1].textContent)).toEqual(SWITCHES)
+  expect(rows.slice(0, 4).map((row) => cellsOf(row)[4].textContent)).toEqual(
+    Array(4).fill(`Also monitored by ${PRODUCTION_SETUP}`),
+  )
+  expect(cellsOf(rows[4]).slice(1).map((cell) => cell.textContent)).toEqual([
+    LAB_1, '10.10.30.1', 'Cisco Catalyst 9300-48P', 'Monitored',
+  ])
+  expect(box(LAB_1)).not.toBeChecked()
+})
+
+test("Show's Monitored by more than one agent lists them", async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  render(<Found />)
+
+  // The 4 switches the Lab monitors too, then the 2 routers that an agent outside polls. Each is
+  // monitored here, with its box.
+  await user.selectOptions(showPicker(), 'Monitored by more than one agent (6)')
+  expect(screen.getByText('Showing 1–6 of 6')).toBeInTheDocument()
+  expect(bodyRows().map((row) => cellsOf(row)[1].textContent)).toEqual([
+    ...SWITCHES, ...OUTSIDE_ROUTERS,
+  ])
+  expect(bodyRows().map((row) => cellsOf(row)[4].textContent)).toEqual([
+    ...Array(4).fill(`Also monitored by ${LAB_SETUP}`), ...Array(2).fill(`Also monitored by ${OUTSIDE}`),
+  ])
+  expect(within(table()).getAllByRole('checkbox')).toHaveLength(6)
+  expect(within(table()).queryAllByRole('button', { name: /^Include / })).toHaveLength(0)
+
+  // A search narrows the choice like any other.
+  await enter(user, search(), 'DC02')
+  expect(bodyRows().map((row) => cellsOf(row)[1].textContent)).toEqual(OUTSIDE_ROUTERS)
+})
+
+// Show's field is a flex item whose basis is its width where the toolbar has room, and a list that is
+// narrower than its longest choice cuts the choice once it is chosen ("Monitored by more than c"). The
+// basis holds the longest choice whole with the largest count a list can show; the browser has it at
+// 351px for the 41 letters of "Monitored by more than one agent (10,214)".
+test("Show's field has room for its longest choice with the largest count", () => {
+  discovered()
+  render(<Found />)
+
+  const biggest = 10214
+  const longest = showOptions({ all: biggest, monitored: biggest, excluded: biggest, shared: biggest })
+    .map((option) => option.label)
+    .reduce((a, b) => (b.length > a.length ? b : a))
+  expect(longest).toBe('Monitored by more than one agent (10,214)')
+  const field = showPicker().closest('label')?.parentElement as HTMLElement
+  expect(field).toHaveStyle({ flexGrow: '0', flexShrink: '1' })
+  expect(parseFloat(field.style.flexBasis)).toBe(SHOW_BASIS)
+  expect(SHOW_BASIS).toBeGreaterThanOrEqual(Math.ceil(longest.length * SHOW_PX_PER_CHAR))
+})
+
+// The toolbar's three fields start from their bases, and a line holds them while the bases and the gaps
+// add up to its width. The step has 992px at a 1280px window with the notes off, and the toolbar is one
+// line there: Show's wider basis (360px) took the search's from 280px to 260px to keep it so.
+const STEP_WIDTH_1280_NOTES_OFF = 992
+
+test('the toolbar fits on one line at 1280px with the notes off', () => {
+  discovered()
+  render(<Found />)
+
+  const searchField = search().closest('label')?.parentElement as HTMLElement
+  expect(searchField).toHaveStyle({ flexGrow: '1', flexShrink: '1' })
+  expect(parseFloat(searchField.style.flexBasis)).toBe(SEARCH_BASIS)
+  expect(SEARCH_BASIS + SHOW_BASIS + RANGE_BASIS + 2 * TOOLBAR_GAP)
+    .toBeLessThanOrEqual(STEP_WIDTH_1280_NOTES_OFF)
+  expect(searchField.parentElement).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+})
+
+test('select by range picks a shared device like any other', async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+
+  await enter(user, rangeBox(), '10.10.24.9-10.10.24.12')
+  expect(screen.getByText('4 monitored devices in 10.10.24.9-10.10.24.12')).toBeInTheDocument()
+  await user.click(selectButton())
+  expect(screen.getByText('Selected 4 monitored devices in 10.10.24.9-10.10.24.12'))
+    .toBeInTheDocument()
+  expect(excludeButton()).toHaveTextContent('Exclude 4 selected')
+  for (const name of SWITCHES) expect(box(name)).toBeChecked()
+})
+
+test('a change in the other setup shows at once, and the selection stays', async () => {
+  const user = userEvent.setup()
+  discovered()
+  addLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  render(<Found />)
+  await user.click(box(SW1))
+  await user.click(box(SW2))
+  expect(excludeButton()).toHaveTextContent('Exclude 2 selected')
+
+  // Production's customer excludes SW1. The Lab is the only one to monitor it now, so its row
+  // reads Monitored, SW2 warns as before, and what was selected is still selected: both stay
+  // monitored here.
+  act(() => updateSetup('setup-1', (s) => excludeDevices(s, ['dev-9'])))
+
+  expect(statusOf(SW1)).toBe('Monitored')
+  expect(statusOf(SW2)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
+  expect(optionsOf(showPicker())).toEqual([
+    'All (68)', 'Monitored (68)', 'Excluded (0)', 'Monitored by more than one agent (3)',
+  ])
+  expect(box(SW1)).toBeChecked()
+  expect(box(SW2)).toBeChecked()
+  expect(excludeButton()).toHaveTextContent('Exclude 2 selected')
+})
+
+test("a tick in another setup doesn't build the table again", () => {
+  discovered()
+  addLab()
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  // What the hook gives on each render, as the screens ask it.
+  const given: AlsoBy[] = []
+  function Probe() {
+    given.push(useAlsoMonitoredBy())
+    return null
+  }
+  render(<><Found /><Probe /></>)
+  const first = given[given.length - 1]
+  const rows = excludeRows(getState(), '', 'all', first)
+
+  // Production moves on without any change in what it shares: a new account, the same map, and so
+  // the very rows the table showed.
+  const drawn = given.length
+  act(() => updateSetup('setup-1', (s) => ({ ...s })))
+  expect(given.length).toBeGreaterThan(drawn)
+  expect(given[given.length - 1]).toBe(first)
+  expect(excludeRows(getState(), '', 'all', given[given.length - 1])).toBe(rows)
+
+  // A change in what they share is a new map: Production no longer monitors SW1, so the Lab's
+  // map loses it.
+  act(() => updateSetup('setup-1', (s) => excludeDevices(s, ['dev-9'])))
+  expect(given[given.length - 1]).not.toBe(first)
+  expect(given[given.length - 1].has('dev-9')).toBe(false)
 })

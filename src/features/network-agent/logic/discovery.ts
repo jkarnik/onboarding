@@ -1,6 +1,5 @@
 import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DraftModelId } from '../data/profiles'
-import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
 import type {
   DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState, NetworkAgentState,
@@ -11,6 +10,7 @@ import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { parseVolume, startDiscoveryProblem } from './monitor'
 import { stepIndex } from './setup'
+import { machineName } from './setupNames'
 import { countTargetIps, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
@@ -72,8 +72,12 @@ interface Scope {
    * device models the banner counts, and their drafts are what it waits for.
    */
   newModels: ReadonlyArray<DraftModelId>
-  /** The targets that hold no device, in the order they were typed. */
-  separateNetworks: SeparateNetwork[]
+  /**
+   * The targets that hold no device, as typed, in the order they were typed. The note for each is made
+   * with the view (discoveryView), because it names the setup's machine and setups with the same
+   * ranges share this scope.
+   */
+  separateNetworks: string[]
 }
 
 // The address of each inventory device as a number, in inventory order. The inventory never
@@ -87,21 +91,23 @@ function addressesOfInventory(): number[] {
   return inventoryAddresses
 }
 
-const separateNetworkMessage = (text: string): string =>
-  `${text} didn't answer from ${FIRST_MACHINE.name}. It looks like a separate network. ` +
+// What to tell the customer about a target that nothing answers in. `machine` is the setup's first
+// machine, the one the scan runs from (machineName).
+const separateNetworkMessage = (text: string, machine: string): string =>
+  `${text} didn't answer from ${machine}. It looks like a separate network. ` +
   'Install an agent inside it.'
 
 // The targets that hold no device of the inventory: nothing in them answers from the agent's
 // machine, so they look like a separate network that needs an agent of its own. A line that the
 // never-scan list takes off whole is not scanned, so it can't be one. A line typed twice is told once.
-function separateNetworksIn(targets: TargetEntry[], neverScan: TargetEntry[]): SeparateNetwork[] {
+function separateNetworksIn(targets: TargetEntry[], neverScan: TargetEntry[]): string[] {
   const addresses = addressesOfInventory()
-  const networks: SeparateNetwork[] = []
+  const networks: string[] = []
   for (const entry of targets) {
     const hasDevice = addresses.some((address) => address >= entry.start && address <= entry.end)
     if (hasDevice || countTargetIps([entry], neverScan) === 0) continue
-    if (networks.some((network) => network.text === entry.text)) continue
-    networks.push({ text: entry.text, message: separateNetworkMessage(entry.text) })
+    if (networks.includes(entry.text)) continue
+    networks.push(entry.text)
   }
   return networks
 }
@@ -558,8 +564,14 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     recent: recentDevices(scope, found, s.drafts, s.discovery.extraScan),
     found,
     // A target that nothing answers in is called out once a quarter of the scan is done. One in the ranges
-    // of a scan of added ranges that is still under way is not in the scope yet (withoutHeldBack).
-    separateNetworks: made * 4 >= total ? [...scope.separateNetworks] : [],
+    // of a scan of added ranges that is still under way is not in the scope yet (withoutHeldBack). The
+    // note names this setup's own first machine, so it is made here and not in the scope setups share.
+    separateNetworks:
+      made * 4 >= total
+        ? scope.separateNetworks.map((text) => ({
+            text, message: separateNetworkMessage(text, machineName(s, 1)),
+          }))
+        : [],
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
 }
@@ -897,7 +909,7 @@ function withoutHeldBack(scope: Scope, snapshot: DiscoverySnapshot, extraScan: E
     ...devicesPart(scope.devices.filter((device) => !held(device))),
     ipCount: sizeOfRuns(minusRuns(scopeRuns(snapshot), heldRuns)),
     separateNetworks: scope.separateNetworks.filter(
-      ({ text }) => intersectRuns(runsOf(parseTargets(text).entries), heldRuns).length === 0,
+      (text) => intersectRuns(runsOf(parseTargets(text).entries), heldRuns).length === 0,
     ),
   }
   heldBack = { scope, ranges, result }

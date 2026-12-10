@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest'
-import { defaultSetupName, nameKey, setupId, setupIdNumber, unusedSetupName } from './setupNames'
+import { initialState } from '../data/initialState'
+import {
+  defaultSetupName, machineName, nameKey, setupId, setupIdNumber, unusedSetupName,
+} from './setupNames'
 
 // The first setup is the production one, the second the lab, and the rest are numbered. The dash is
 // an en dash with a space either side, as in the account names.
@@ -76,4 +79,21 @@ test('unusedSetupName adds the id again while the name is still taken', () => {
   const taken = new Set(['Acme Retail – Lab', 'Acme Retail – Lab (setup-2)'].map(nameKey))
 
   expect(unusedSetupName(2, taken)).toBe('Acme Retail – Lab (setup-2) (setup-2)')
+})
+
+// A machine is named after its setup: the first setup is the production one, "nyc", the second the
+// lab, and the rest take their number. The number is the machine's place in the order the machines
+// joined that setup, from 1, with two digits at least. An id that does not read as setup-N, which a
+// saved id always does, is named as the first setup.
+test.each<[id: string, n: number, name: string]>([
+  ['setup-1', 1, 'nyc-netagent-01'],
+  ['setup-1', 23, 'nyc-netagent-23'],
+  ['setup-2', 1, 'lab-netagent-01'],
+  ['setup-2', 2, 'lab-netagent-02'],
+  ['setup-3', 1, 's3-netagent-01'],
+  ['setup-12', 7, 's12-netagent-07'],
+  ['setup-1', 100, 'nyc-netagent-100'],
+  ['not-a-setup', 4, 'nyc-netagent-04'],
+])('machineName of %s, machine %i, is %s', (id, n, name) => {
+  expect(machineName({ ...initialState(), id }, n)).toBe(name)
 })

@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
+import { initialAccount } from '../data/initialState'
 import { initialState } from '../data/networkAgentStore'
-import { ACCOUNTS, FIRST_MACHINE, REGIONS } from '../data/sampleData'
+import {
+  ACCOUNTS, FIRST_MACHINE, JOIN_TOKEN, MASKED_JOIN_TOKEN, REGIONS, installCommand, maskedToken,
+} from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { failMachine } from './failover'
 import {
@@ -19,8 +22,9 @@ import {
   setInstallRegion,
 } from './install'
 import { MACHINE_SIZE } from './sizing'
-import { advanceReplacement, startReplacement } from './recovery'
+import { advanceReplacement, joinToken, startReplacement } from './recovery'
 import { startSetup } from './setup'
+import { pickedSetup, startNewSetup } from './setups'
 import { advance } from './simulation'
 import { running } from './testStates'
 
@@ -184,6 +188,46 @@ test('connectAgentNow connects a setup whose Copy was never pressed', () => {
   expect(connected.machines).toEqual([FIRST_MACHINE])
   expect(connected.install.copied).toBe(false)
   expect(preflightOf(advanceInstall(connected))).toEqual(['running', ...Array(5).fill('pending')])
+})
+
+// Each setup names its own machines, and the machine card in step 1 shows the first one. The first
+// setup is the account's own; the Lab is the second, which Add a setup or the catalog's tile starts.
+const production = pickedSetup(startNewSetup(initialAccount()))
+const lab = pickedSetup(startNewSetup(startNewSetup(initialAccount())))
+
+test('the first setup keeps nyc-netagent-01', () => {
+  expect(production.id).toBe('setup-1')
+
+  // Waiting out the ticks and skipping the wait both connect the sample's first machine.
+  const waited = ticks(markCopied(production), CONNECT_AFTER_TICKS)
+  expect(waited.machines).toEqual([FIRST_MACHINE])
+  expect(connectAgentNow(production).machines).toEqual([FIRST_MACHINE])
+  expect(machineSummary(waited.machines[0])).toBe('nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected')
+})
+
+test("the Lab's first machine is lab-netagent-01", () => {
+  expect(lab.id).toBe('setup-2')
+
+  // The same machine as the first setup's, in the Lab's name, whether the ticks run out or the wait is
+  // skipped. The state holds its own copy, so the sample's machine keeps its name.
+  const waited = ticks(markCopied(lab), CONNECT_AFTER_TICKS)
+  expect(waited.machines).toEqual([{ ...FIRST_MACHINE, name: 'lab-netagent-01' }])
+  expect(connectAgentNow(markCopied(lab))).toEqual(waited)
+  expect(machineSummary(waited.machines[0])).toBe('lab-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected')
+  expect(FIRST_MACHINE.name).toBe('nyc-netagent-01')
+})
+
+// The command in step 1 carries the setup's own join token, so a machine that runs it joins that
+// setup and no other. The first setup keeps the sample's token. On the screen every token is masked
+// the same way, so the box reads alike for every setup and only the copied command tells them apart.
+test("each setup's install command carries its own token", () => {
+  const command = (s: NetworkAgentState): string => installCommand(joinToken(s))
+
+  expect(command(production)).toBe(installCommand(JOIN_TOKEN))
+  expect(command(lab)).toBe(installCommand('nrjt-acme-7f3a91c2e802'))
+  expect(command(lab)).not.toContain(JOIN_TOKEN)
+  expect(command(lab)).not.toBe(command(production))
+  expect(maskedToken(joinToken(lab))).toBe(MASKED_JOIN_TOKEN)
 })
 
 test('the account and the data region are kept as they are chosen', () => {

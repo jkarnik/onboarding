@@ -676,8 +676,8 @@ test('the list of devices just found holds the last 8 found, newest first', () =
   )
 })
 
-const separateNetworkMessage = (text: string) =>
-  `${text} didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.`
+const separateNetworkMessage = (text: string, machine = 'nyc-netagent-01') =>
+  `${text} didn't answer from ${machine}. It looks like a separate network. Install an agent inside it.`
 
 const endOf = (s: NetworkAgentState) => discoveryView(skipDiscovery(s))
 
@@ -688,6 +688,25 @@ test('the sample ends with 10.200.0.0/16 flagged as a separate network', () => {
   expect(separateNetworkMessage('10.200.0.0/16')).toBe(
     "10.200.0.0/16 didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.",
   )
+})
+
+// The note names the machine the scan runs from, which is the setup's own first machine, so the Lab's
+// says lab-netagent-01. Both setups here scan the same ranges, so they share the scan that is kept
+// (scopeOf in discovery.ts), and each note still names its own setup's machine, whichever is read first.
+test("a separate network is flagged from the setup's own first machine", () => {
+  const production = started()
+  const lab: NetworkAgentState = { ...production, id: 'setup-2' }
+
+  expect(endOf(lab).separateNetworks).toEqual([
+    { text: '10.200.0.0/16', message: separateNetworkMessage('10.200.0.0/16', 'lab-netagent-01') },
+  ])
+  expect(endOf(lab).separateNetworks[0].message).toBe(
+    "10.200.0.0/16 didn't answer from lab-netagent-01. It looks like a separate network. Install an agent inside it.",
+  )
+  expect(endOf(production).separateNetworks).toEqual([
+    { text: '10.200.0.0/16', message: separateNetworkMessage('10.200.0.0/16') },
+  ])
+  expect(endOf(lab).separateNetworks[0].message).toContain('lab-netagent-01')
 })
 
 test('a separate network is flagged once a quarter of the scan is done', () => {

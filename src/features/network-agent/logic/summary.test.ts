@@ -22,7 +22,7 @@ import { fleetOf, running, savedAs, startedFleet } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
-const NAME = 'Network Agent – Acme Retail Production'
+const NAME = 'Acme Retail – Production'
 
 // A demo in setup with the agent connected (one machine) and the presenter's sample in step 2: flow
 // and syslog on. It still stands at step 1.

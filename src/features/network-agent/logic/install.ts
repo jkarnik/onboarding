@@ -1,6 +1,7 @@
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState, PreflightCheckId, PreflightStatus } from '../types'
 import { joinReplacement } from './recovery'
+import { machineName } from './setupNames'
 
 // How many ticks the demo waits for the agent before its first machine shows up, counted from the press
 // of Copy: the agent is not being installed until the command has been copied.
@@ -52,12 +53,14 @@ export function setInstallRegion(s: NetworkAgentState, region: string): NetworkA
 }
 
 // Adds the first machine. Waiting out the ticks and skipping the wait both end here, so both
-// leave the same state behind, and neither changes whether Copy was pressed.
+// leave the same state behind, and neither changes whether Copy was pressed. The machine is named
+// for the setup it joins, nyc-netagent-01 in the first setup and lab-netagent-01 in the Lab
+// (machineName), and the machine card in step 1 shows that name.
 function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
   return {
     ...s,
     // A copy, so the saved state never shares an object with the sample data.
-    machines: [{ ...FIRST_MACHINE }],
+    machines: [{ ...FIRST_MACHINE, name: machineName(s, 1) }],
     install: { ...s.install, waitTicks: CONNECT_AFTER_TICKS },
   }
 }

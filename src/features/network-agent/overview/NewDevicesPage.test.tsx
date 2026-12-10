@@ -395,7 +395,9 @@ test('Ignore all ignores every device still waiting: all 14 rows read "Ignored" 
   // All 14 are excluded by the customer: found, in step 4's list, and out of the plan.
   expect(getState().review.excluded).toEqual(SCHEDULED_DEVICE_IDS)
   expect(foundDevices(getState())).toHaveLength(found + 14)
-  expect(excludeShowCounts(getState())).toEqual({ all: found + 14, monitored: 9870, excluded: 344 + 14 })
+  expect(excludeShowCounts(getState())).toEqual({
+    all: found + 14, monitored: 9870, excluded: 344 + 14, shared: 0,
+  })
   expect(collectorPlan(getState()).devices).toBe(planned)
 })
 
