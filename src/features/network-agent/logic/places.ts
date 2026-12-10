@@ -17,7 +17,8 @@ export function clusterMachines(s: NetworkAgentState, clusterId: string): string
 // The clusters each place of the role works for, in list order: its machine's clusters, `[]` for a
 // machine of no cluster and for a name that is no machine. While a failover machine stands in at a
 // place, which is when a takeover names it (`by`) with the place's role and slot, the place works for
-// the clusters of the machine that failed there, so it stays its cluster's.
+// the clusters of the machine that failed there, so it stays its cluster's. Settling keeps the slot
+// in step with the place as the places close up, and ends the takeover with the place (settleRoles).
 function clustersByPlace(s: NetworkAgentState, role: MachineRole): ReadonlyArray<readonly string[]> {
   const clustersOf = new Map<string, readonly string[]>()
   for (const { name, clusters } of s.machines) if (!clustersOf.has(name)) clustersOf.set(name, clusters)

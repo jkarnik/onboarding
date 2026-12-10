@@ -1,4 +1,4 @@
-import type { FleetState, MachineRole, NetworkAgentState } from '../types'
+import type { FleetState, MachineRole, NetworkAgentState, RecoveryState } from '../types'
 import { clusterPlans } from './clusterPlan'
 import type { ClusterPlan } from './clusterPlan'
 import { placeClusters, placesOf } from './places'
@@ -280,6 +280,31 @@ function fillClusters(
   return now
 }
 
+// The takeovers once the places have settled. A failover machine stands in at its takeover's place,
+// the place of the role at the slot, while it holds it (`by`), and the takeover follows that place.
+// When the place stays, the slot goes to its new index, so a place that closes up behind one given
+// up stays the failed machine's cluster's (placeClusters, places.ts), and the banner names the slot
+// the failover machine holds. When the place is given up, the plan no longer needs that work: the
+// takeover goes, so the failed machine has no work waiting, as one whose slot the plan drops, and
+// the failover machine, wherever it is put, no longer stands in. A takeover whose place no machine
+// of that name holds stays as it is. When none changes, the same list comes back.
+function takeoversAfter(
+  takeovers: RecoveryState['takeovers'],
+  before: Record<MachineRole, ReadonlyArray<Place | null>>,
+  settled: Record<MachineRole, readonly Place[]>,
+): RecoveryState['takeovers'] {
+  let changed = false
+  const after = takeovers.flatMap((takeover) => {
+    const place = before[takeover.role][takeover.slot]
+    if (place === undefined || place === null || place.name !== takeover.by) return [takeover]
+    const slot = settled[takeover.role].indexOf(place)
+    if (slot === takeover.slot) return [takeover]
+    changed = true
+    return slot === -1 ? [] : [{ ...takeover, slot }]
+  })
+  return changed ? after : takeovers
+}
+
 // Gives each machine that has joined one role, in the fixed order, as machines join or the plan
 // changes. Nothing is given before discovery is done: until then the devices are not all found, so
 // how many machines each role needs is not known. From the roles as they stand, a name that is not
@@ -293,7 +318,8 @@ function fillClusters(
 // already in it. Each cluster's machines settle apart, over its places and its plan, in the order
 // SNMP polling, flow, syslog (keptPlaces, fillClusters): the index's "A cluster's machines do only
 // its work". A place a failover machine holds while it stands in for a cluster's machine stays the
-// cluster's (placeClusters, places.ts).
+// cluster's (placeClusters, places.ts), and its takeover moves with it as the places close up, or
+// goes with the place when it is given up (takeoversAfter).
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first
@@ -302,16 +328,17 @@ function fillClusters(
 // it could not stand in. A machine that is offline keeps its role and its slot, but while it is
 // down it is not put in a gap, because it could not do the work. A machine keeps its place while
 // nothing moves it: the places that stay keep their order, and a gap is filled at the end of the
-// list. When no machine moves the same state comes back.
+// list. When no machine moves and no takeover changes, the same state comes back.
 export function settleRoles(s: NetworkAgentState): NetworkAgentState {
   if (s.discovery.status !== 'done') return s
   const need = roleNeeds(s)
   const plans = clusterPlans(s)
   const joined = joinedOf(s)
-  // Each place as the roles stand, with the clusters it works for, read before anything moves.
-  const places = byRole((role) => s.fleet.roles[role]
-    .map((name, place): Place => ({ name, clusters: placeClusters(s, role, place) }))
-    .filter(({ name }) => joined.isMachine(name)))
+  // Each place as the roles stand, at its index, with the clusters it works for, read before
+  // anything moves, and null for a name that is not a machine.
+  const before = byRole((role) => s.fleet.roles[role].map((name, place): Place | null =>
+    joined.isMachine(name) ? { name, clusters: placeClusters(s, role, place) } : null))
+  const places = byRole((role) => before[role].filter((p): p is Place => p !== null))
   const keep = keptPlaces(need, plans, places, joined)
   const kept = byRole((role) => places[role].filter((p) => keep.has(p)))
   const givenUp = MACHINE_ROLES.flatMap(
@@ -319,6 +346,13 @@ export function settleRoles(s: NetworkAgentState): NetworkAgentState {
   )
   const settled = fillClusters(plans, joined, fillSetup(need, joined, kept, givenUp), givenUp)
   const roles: FleetState['roles'] = byRole((role) => settled[role].map(({ name }) => name))
-  if (MACHINE_ROLES.every((role) => sameNames(roles[role], s.fleet.roles[role]))) return s
-  return { ...s, fleet: { ...s.fleet, roles } }
+  const takeovers = takeoversAfter(s.recovery.takeovers, before, settled)
+  const sameRoles = MACHINE_ROLES.every((role) => sameNames(roles[role], s.fleet.roles[role]))
+  const sameTakeovers = takeovers === s.recovery.takeovers
+  if (sameRoles && sameTakeovers) return s
+  return {
+    ...s,
+    fleet: sameRoles ? s.fleet : { ...s.fleet, roles },
+    recovery: sameTakeovers ? s.recovery : { ...s.recovery, takeovers },
+  }
 }
