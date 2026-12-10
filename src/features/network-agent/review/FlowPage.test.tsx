@@ -234,6 +234,44 @@ test('with one setup the title row has the Notes switch and neither the list nor
   expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
 })
 
+// With one setup there is no picker and so no note, and a notes layout would only reserve an empty rail
+// and cut the title row to a column, which stranded the Notes switch in the middle of the page with the
+// notes on. The title row is bare then, as before the picker: the heading at the start and the switch
+// at the end of a row that has the page's whole width, notes on or off, and the cards in the same box.
+test('with one setup the title row is not in a notes layout, with the notes on or off', async () => {
+  const user = userEvent.setup()
+  updateState(() => liveOver())
+  renderPage()
+
+  const row = titleRow()
+  const heading = screen.getByRole('heading', { level: 1, name: 'Flow' })
+  const switchButton = () => screen.getByRole('button', { name: /^Notes: / })
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(row.parentElement).toContainElement(card(ROUTER))
+  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading)
+  expect(row.lastElementChild).toContainElement(switchButton())
+  expect(row.children).toHaveLength(2)
+
+  await user.click(switchButton())
+
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(titleRow().parentElement).toContainElement(card(ROUTER))
+  expect(titleRow().lastElementChild).toContainElement(switchButton())
+})
+
+// The layout comes with the picker: with a second setup the title row is inside it, and so is the
+// switch, which is then in the layout's column beside the rail.
+test('with two setups the title row is in a notes layout', () => {
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+
+  const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(titleRow())
+  expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
+})
+
 // The picker's note is the page's only note. The notes layout holds the title row and not the list: it
 // puts the card in a rail beside the title row, and the list keeps the whole width its rows need.
 test("the picker's note is Note 1, in a layout that holds the title row and not the list", () => {
@@ -269,7 +307,11 @@ test('the picker changes the setup the page shows', async () => {
 
   await user.selectOptions(setupList(), LAB)
 
+  // The Lab sends no flow, and its page says so: the line that only its page shows. A page left blank
+  // would also lack the Production's line.
   expect(setupList()).toHaveDisplayValue(LAB)
+  expect(screen.getByText('No flow senders found.')).toBeInTheDocument()
   expect(screen.queryByText('Flow from 37 devices')).not.toBeInTheDocument()
+  expect(cards()).toHaveLength(0)
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
 })
