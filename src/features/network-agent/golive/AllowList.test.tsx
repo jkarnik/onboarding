@@ -106,13 +106,13 @@ test('a machine that is down leaves the lists, and joins them again when it conn
   expect(addressesIn(entryOf('Devices in North'))).toEqual(['10.21.0.3', '10.21.0.4'])
 })
 
-test('a setup with no cluster has the one list, of devices in no cluster', () => {
+test('a setup with no cluster has the one list, of all devices', () => {
   renderWith(joinMachine(discovered()))
 
   expect(screen.getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
-    'Devices in no cluster',
+    'All devices',
   ])
-  expect(addressesIn(entryOf('Devices in no cluster'))).toEqual(['10.21.0.1', '10.21.0.2'])
+  expect(addressesIn(entryOf('All devices'))).toEqual(['10.21.0.1', '10.21.0.2'])
 })
 
 // The router's two coming behaviors are switched on to keep its warnings out of the test output.
@@ -135,8 +135,8 @@ test('step 6 shows the block after the command and before the machines', () => {
   expect(command.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(block.compareDocumentPosition(machines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(within(block).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
-    'Devices in no cluster',
+    'All devices',
   ])
-  expect(within(block).getByRole('button', { name: 'Copy addresses for devices in no cluster' }))
+  expect(within(block).getByRole('button', { name: 'Copy addresses for all devices' }))
     .toBeInTheDocument()
 })

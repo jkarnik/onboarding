@@ -39,16 +39,21 @@ function connectedAddresses(s: NetworkAgentState, names: readonly string[]): str
 // What the devices must allow: one entry for each cluster in force ("Devices in West", in step 2's
 // order) with every connected machine named for it, whatever its role, and the connected failover
 // machines, and last "Devices in no cluster", with the connected machines named for no cluster,
-// whatever their role, and the failover machines. A cluster that no machine has connected for has an
-// entry with no address.
+// whatever their role, and the failover machines. With no cluster in force that one entry is "All
+// devices", since a setup with no clusters has no devices outside one to name. A cluster that no
+// machine has connected for has an entry with no address.
 export function allowList(s: NetworkAgentState): AllowEntry[] {
   const { failover } = s.fleet.roles
   const noCluster = s.machines.filter(({ clusters }) => clusters.length === 0).map(({ name }) => name)
+  const clusters = clustersInForce(s)
   return [
-    ...clustersInForce(s).map(({ id, name }) => ({
+    ...clusters.map(({ id, name }) => ({
       label: `Devices in ${name}`,
       addresses: connectedAddresses(s, [...clusterMachines(s, id), ...failover]),
     })),
-    { label: 'Devices in no cluster', addresses: connectedAddresses(s, [...noCluster, ...failover]) },
+    {
+      label: clusters.length === 0 ? 'All devices' : 'Devices in no cluster',
+      addresses: connectedAddresses(s, [...noCluster, ...failover]),
+    },
   ]
 }

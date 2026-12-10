@@ -6,7 +6,7 @@ import { allowList } from '../logic/allowList'
 import type { AllowEntry } from '../logic/allowList'
 
 // Step 6's "Addresses your devices must allow": a device answers SNMP only from the addresses on its
-// access list, so each list below is for the devices it names (a cluster's, or those in no cluster)
+// access list, so each list below is for the devices it names (a cluster's, those in no cluster, or all)
 // and holds the address of every machine that may poll them, the failover machine included. Each has
 // its own Copy. The component works nothing out: the lists are allowList's, and a list grows as
 // machines connect.
@@ -49,8 +49,8 @@ const QUIET: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
 // Room above Copy, which sits under the addresses.
 const COPY: CSSProperties = { marginTop: 8 }
 
-// A list's name as it reads inside a sentence: "devices in West".
-const inSentence = (label: string): string => label.replace(/^Devices/, 'devices')
+// A list's name as it reads inside a sentence: "devices in West", "all devices".
+const inSentence = (label: string): string => label.charAt(0).toLowerCase() + label.slice(1)
 
 // One list: its name and the addresses of its machines, with Copy, or a line that no machine has
 // connected, which has nothing to copy. Copy puts the addresses on the clipboard one to a line, as an
@@ -76,8 +76,8 @@ function Entry({ entry }: { entry: AllowEntry }) {
   )
 }
 
-// The block: a list for each cluster in force and, last, one for devices in no cluster, under a
-// heading and the line that says what they are for.
+// The block: a list for each cluster in force and, last, one for devices in no cluster (all devices,
+// when no cluster is in force), under a heading and the line that says what they are for.
 export function AllowList() {
   const state = useNetworkAgent()
   const headingId = useId()

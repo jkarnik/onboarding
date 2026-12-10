@@ -116,10 +116,17 @@ test('a cluster with no machine connected has an entry with no address', () => {
   ])
 })
 
-test('a setup with no cluster has the entry of devices in no cluster alone, the failover machine in it', () => {
+test('a setup with no cluster has one entry, "All devices", with the failover machine in it', () => {
   const s = withFailoverMachine(joinMachine(joinMachine(discovered())))
   expect(allowList(s)).toEqual([
-    { label: 'Devices in no cluster', addresses: ['10.21.0.1', '10.21.0.2', '10.21.0.3'] },
+    { label: 'All devices', addresses: ['10.21.0.1', '10.21.0.2', '10.21.0.3'] },
+  ])
+})
+
+test('the entry of devices in no cluster is named so only while a cluster is in force', () => {
+  expect(allowList(discovered()).map(({ label }) => label)).toEqual(['All devices'])
+  expect(allowList(withClustersLive()).map(({ label }) => label)).toEqual([
+    'Devices in West', 'Devices in North', 'Devices in no cluster',
   ])
 })
 
