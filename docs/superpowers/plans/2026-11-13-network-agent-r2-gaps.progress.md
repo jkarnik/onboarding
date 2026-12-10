@@ -104,6 +104,10 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 14: all 11 tasks done; phase review running (opus). 12: T1–T3, T5–T7 done, T4 in review, T8 next.
 - 2026-12-10 ~01:00: the machine's load reached 93 (13 test processes at once; a suite took 35 minutes). Ruling: one full suite per task or fix round, in the foreground, never two at once (implementer.md), and about six agents at a time — cost if wrong: none. ~01:30: HTTP 418 (VPN off) stopped four agents; all resumed by name once the API answered.
 
+**2026-12-10 ~16:10 — two more tasks beside others.**
+- Ruling: 09 T12 runs now in a side worktree beside 15 T8 — why: their files don't overlap and T12's inputs are in f3b07f4 — cost if wrong: one conflict at the side merge. 
+- Ruling: 13 T5 merges network-agent-r2-setups once 09 T12 is in it and reviewed, without waiting for 09's phase end and landing; 13 merges network-agent-deployment again after 09 lands — why: 13 is on the longest path and its T6–T8 build on T12's sample fill and Demo; 09's phase end takes about 2–3 hours — cost if wrong: a second merge into 13, with conflicts where 09's phase-end fixes touch the sample fill or the Demo.
+
 ### Carries to phases not started yet (each phase's pre-flight reads this list)
 - 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
 - 02 or 03, whichever lands second, at its merge of network-agent-deployment: 02's `logic/firewall.ts` `trapsOn` reads `trapsInForce` from `logic/traps` (03 T1 moved it there). (The `'traps' in` guard and the widened test helper went at 02's merge of 01.)
@@ -119,4 +123,3 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 02, at its merge of network-agent-deployment: confirm 08a T13 removed the extra flow listener (UDP 9996, `extraFlowListener`); then step 1's firewall rules need no inbound 9996 line. Since 02's phase end the image has its own last line in every command (tests elsewhere that pin the command follow).
 - 04 T4 (or whichever of 03 or 04 lands second): 03's `trapsAvailable` (logic/traps.ts) counts devices polled over SNMP without the ones moved to ping only one by one (`review.pingOnly`), so the traps question goes off when every device left is ping only.
 - 14, at its merge of network-agent-deployment (08c in): `logic/setupSummary.ts`'s range and IP count (~79-87) switches to 14's `countTargetLines` (logic/targets.ts).
-- Ruling (2026-12-10): 09 T12 runs now in a side worktree beside 15 T8 — why: their files don't overlap and T12's inputs are in f3b07f4 — cost if wrong: one conflict at the side merge. Ruling: 13 T5 merges network-agent-r2-setups once 09 T12 is in it and reviewed, without waiting for 09's phase end and landing; 13 merges network-agent-deployment again after 09 lands — why: 13 is on the longest path and its T6–T8 build on T12's sample fill and Demo; 09's phase end takes about 2–3 hours — cost if wrong: a second merge into 13, with conflicts where 09's phase-end fixes touch the sample fill or the Demo.
