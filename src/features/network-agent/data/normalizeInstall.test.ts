@@ -42,6 +42,14 @@ test('a save with machines and no valid region loads its region as US, the defau
   ).toBe('US')
 })
 
+// A save from round 1 holds both: its machines are 4 vCPU / 8 GB, which load as 1 vCPU / 1 GB, and it
+// has no region and no clusters, so the region loads as US and each machine as one of no cluster.
+test('a round 1 save loads its machines at the current size, with no clusters, and in US', () => {
+  const loaded = normalizeNetworkAgent({ machines: [SAVED_MACHINE] }, initialState())
+  expect(loaded.machines).toEqual([{ ...SAVED_MACHINE, vcpu: 1, memoryGb: 1, clusters: [] }])
+  expect(loaded.install.region).toBe('US')
+})
+
 test('a save with machines keeps a region that is one of the four', () => {
   const s = normalizeNetworkAgent({ machines: [SAVED_MACHINE], install: { region: 'JP' } }, initialState())
   expect(s.install.region).toBe('JP')

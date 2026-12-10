@@ -2,9 +2,9 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectInRegion } from '../logic/testStates'
-import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { DiscoveryProgress } from './DiscoveryProgress'
 
 beforeEach(() => localStorage.clear())
@@ -13,7 +13,7 @@ beforeEach(() => localStorage.clear())
 function discovering(ticks: number) {
   updateState(startSetup)
   updateState(connectInRegion)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advanceDiscovery)
 }
@@ -213,7 +213,7 @@ test('says one worker and one device in the singular', () => {
   // A single address is one worker's share, and the one device behind it is the whole result.
   updateState(startSetup)
   updateState(connectInRegion)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState((s) => setTargetsText(s, '10.64.9.88'))
   updateState(startDiscovery)
   render(<DiscoveryProgress />)

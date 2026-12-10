@@ -6,10 +6,9 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { fillSampleMonitor } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
-import { connectInRegion, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -27,7 +26,7 @@ const REVIEW = setupPath('review')
 function atReview() {
   updateState(startSetup)
   updateState(connectInRegion)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {

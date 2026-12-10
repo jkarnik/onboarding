@@ -1,4 +1,5 @@
 import { PREFLIGHT_CHECKS } from '../logic/install'
+import { MACHINE_SIZE } from '../logic/sizing'
 import type { DataRegion, ImageRegistry, InstallState, Machine, PreflightStatus } from '../types'
 import { isFiniteNumber, isOneOf, isRecord, namesOr, stringOr } from './normalizeHelpers'
 import { ACCOUNTS, DATA_REGIONS } from './sampleData'
@@ -40,11 +41,27 @@ function isMachine(v: unknown): v is Omit<Machine, 'clusters'> & { clusters?: un
   )
 }
 
-// Machines that are not whole are dropped; the rest are kept in their order. A machine's clusters are
-// the ids in its list that are text, as `NR_CLUSTERS` has them, and none when the save has no list.
+// What round 1 made every machine: 4 vCPU / 8 GB. Every machine is MACHINE_SIZE now, so a machine saved
+// at that size loads at MACHINE_SIZE, and the roles are settled from the machines as they are. A
+// machine of any other size was not made by round 1 and is kept as saved. The setup history no longer
+// words a machine by its size (logic/history.ts, joined).
+const ROUND_1_SIZE: Readonly<{ vcpu: number; memoryGb: number }> = { vcpu: 4, memoryGb: 8 }
+
+function atCurrentSize<M extends { vcpu: number; memoryGb: number }>(machine: M): M {
+  const { vcpu, memoryGb } = ROUND_1_SIZE
+  return machine.vcpu === vcpu && machine.memoryGb === memoryGb
+    ? { ...machine, ...MACHINE_SIZE }
+    : machine
+}
+
+// Machines that are not whole are dropped; the rest are kept in their order, each at the size every
+// machine has if round 1 made it bigger. A machine's clusters are the ids in its list that are text,
+// as `NR_CLUSTERS` has them, and none when the save has no list.
 export function normalizeMachines(saved: unknown, initial: Machine[]): Machine[] {
   if (!Array.isArray(saved)) return initial
-  return saved.filter(isMachine).map((m) => ({ ...m, clusters: namesOr(m.clusters, []) }))
+  return saved
+    .filter(isMachine)
+    .map((m) => atCurrentSize({ ...m, clusters: namesOr(m.clusters, []) }))
 }
 
 // Starts from the defaults and takes each check's saved status if it is one of the four. The ids

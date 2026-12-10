@@ -7,14 +7,14 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { connectInRegion, customizedOf } from '../logic/testStates'
+import { connectInRegion, customizedOf, filledSample } from '../logic/testStates'
 import { PollingDefaults } from './PollingDefaults'
 import { ProfilesTable } from './ProfilesTable'
 
@@ -42,7 +42,7 @@ const ALL_MONITORING = 9
 function discovered(ticks = 0) {
   updateState(startSetup)
   updateState(connectInRegion)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advance)

@@ -6,10 +6,9 @@ import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { PREFLIGHT_CHECKS, setInstallRegion } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { connectInRegion, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, liveOver } from '../logic/testStates'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
 
@@ -120,7 +119,7 @@ test('continue moves to the next step and remembers it', async () => {
   const user = userEvent.setup()
   startAt('monitor')
   // Step 2 continues with Start discovery, which needs ranges and a credential first.
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderAt('monitor')
   expect(screen.getByText(/^Step 2 of 6/)).toBeInTheDocument()
 
@@ -136,7 +135,7 @@ test('continue on an earlier step opens the next step and keeps the saved progre
   const user = userEvent.setup()
   startAt('review')
   // Step 3 continues from its banner, which shows once a discovery has run to the end.
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   renderAt('discover')
@@ -153,7 +152,7 @@ test('continue on an earlier step opens the next step and keeps the saved progre
 test('Continue on step 4 opens Review and customize and saves it as the step reached', async () => {
   const user = userEvent.setup()
   startAt('exclude')
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   renderAt('exclude')
@@ -170,7 +169,7 @@ test('Continue on step 4 opens Review and customize and saves it as the step rea
 test('Back opens the step before', async () => {
   const user = userEvent.setup()
   startAt('review')
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   renderAt('discover')
@@ -291,7 +290,7 @@ test('treats a saved step that is not a step as the first step', async () => {
 // has a finished discovery, as a step past step 2 needs.
 test('a save left on the old Unrecognized devices step opens Review and customize', () => {
   startAt('review')
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   localStorage.setItem(NETWORK_AGENT_KEY, JSON.stringify({ ...getState(), currentStep: 'unrecognized' }))

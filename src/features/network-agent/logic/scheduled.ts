@@ -185,8 +185,7 @@ function decide(
 
 // "Add": each of these devices in the review list joins the devices found (see foundDevices in
 // discovery.ts), monitored with the defaults, and so is placed on the collector that polls its range.
-// The plan is worked out from the devices found, so that collector is re-sized, and it starts again
-// if it took a new range (see collectorStatuses in golive.ts).
+// The plan is worked out from the devices found, so that collector is re-sized.
 export function addScheduled(s: NetworkAgentState, ids: readonly string[]): NetworkAgentState {
   return decide(s, waitingAmong(s, ids), 'added')
 }

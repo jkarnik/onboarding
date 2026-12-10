@@ -4,23 +4,32 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { DemoSection } from '../../app/types'
 import { DemoControls } from '../../components/DemoControls/DemoControls'
+import { initialAccount } from './data/initialState'
 import {
-  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
+  NETWORK_AGENT_KEY, getAccount, getState, initialState, resetNetworkAgent, updateAccount,
+  updateState,
 } from './data/networkAgentStore'
 import type { DraftModelId } from './data/profiles'
+import { LAB_TARGETS_TEXT } from './data/sampleData'
+import { startRoles } from './logic/containers'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
-import { startMonitoring } from './logic/golive'
+import { addSampleExclusionRules } from './logic/exclusions'
+import { failMachine } from './logic/failover'
 import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
-import { addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
-import { failMachine, startReplacement } from './logic/recovery'
+import { startReplacement } from './logic/recovery'
+import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
+import { roleOf } from './logic/roles'
+import { addressOfMachine } from './logic/routing'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
+import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
-  DC_IDS, MONITORING_STARTED, connectInRegion, discovered, running, withMachines,
+  DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, discovered, filledSample,
+  nameOf, running, savedAs, settle, startedFleet, withMachines, withStatus,
 } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -34,6 +43,8 @@ const connectButton = () => screen.getByRole('button', { name: 'Connect the agen
 const fillButton = () =>
   screen.getByRole('button', { name: "Fill in Acme Retail's ranges and credentials" })
 const skipButton = () => screen.getByRole('button', { name: 'Skip discovery to the end' })
+const addRulesButton = () =>
+  screen.getByRole('button', { name: "Add Acme Retail's exclusion rules" })
 const mergeButton = () => screen.getByRole('button', { name: "Merge a draft profile's PR" })
 const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
 const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
@@ -147,6 +158,8 @@ test('fills step 2 with the sample during setup', async () => {
   expect(monitor.targetsText.split('\n')).toEqual(['10.10.0.0/16', '10.64.0.0/16', '10.200.0.0/16'])
   expect(monitor.credentials.map((c) => c.version)).toEqual(['v2c', 'v3'])
   expect(monitor).toMatchObject({ flow: true, syslog: true })
+  // The fill sets step 2's IP exclusion, and none of step 4's rules (the next button adds those).
+  expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
   // Nothing left to fill once the sample is in.
   expect(fillButton()).toBeDisabled()
 })
@@ -188,7 +201,7 @@ test('skip discovery is disabled until discovery runs, and ends it', async () =>
   act(() => {
     updateState(startSetup)
     updateState(connectInRegion)
-    updateState(fillSampleMonitor)
+    updateState(filledSample)
   })
   expect(skipButton()).toBeDisabled()
 
@@ -205,7 +218,7 @@ test('skip discovery is disabled until discovery runs, and ends it', async () =>
 
 // The skip button follows its reducer the same way: off exactly when skipping would change nothing.
 // Only a discovery that is running has an end to jump to.
-const filledState = fillSampleMonitor(connectInRegion(startSetup(initialState())))
+const filledState = filledSample(connectInRegion(startSetup(initialState())))
 const runningState = startDiscovery(filledState)
 
 test.each<[string, NetworkAgentState]>([
@@ -218,6 +231,69 @@ test.each<[string, NetworkAgentState]>([
   render(<NetworkAgentDemoControls />)
 
   expect(skipButton()).toHaveProperty('disabled', skipDiscovery(state) === state)
+})
+
+// "Add Acme Retail's exclusion rules" is step 4's control. The fill of step 2 sets only the IP
+// exclusion, so until this button runs, the sample has one rule, rule-1, and monitors 10,150 devices.
+// It is off until setup has reached step 4, and it adds the two rules of that step once.
+test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup, then adds the two rules once", async () => {
+  const user = userEvent.setup()
+  render(<NetworkAgentDemoControls />)
+  // An empty demo has no step 4.
+  expect(addRulesButton()).toBeDisabled()
+
+  // The new button comes right after "Skip discovery to the end".
+  const names = screen.getAllByRole('button').map((button) => button.textContent)
+  expect(names.indexOf("Add Acme Retail's exclusion rules")).toBe(
+    names.indexOf('Skip discovery to the end') + 1,
+  )
+
+  // Step 2 after Fill in: the IP exclusion is the one rule, and step 4 is still out of reach.
+  act(() => {
+    updateState(startSetup)
+    updateState(connectAgentNow)
+  })
+  await user.click(fillButton())
+  act(() => updateState((s) => ({ ...s, currentStep: 'monitor' })))
+  expect(getState().review.rules).toHaveLength(1)
+  expect(addRulesButton()).toBeDisabled()
+
+  // At step 4 the button is on, and a click adds the hostname and the MAC vendor rules after rule-1.
+  act(() => updateState((s) => ({ ...s, currentStep: 'exclude' })))
+  expect(addRulesButton()).toBeEnabled()
+  await user.click(addRulesButton())
+
+  expect(getState().review.rules).toEqual([
+    { id: 'rule-1', kind: 'range', value: '10.10.30.0/24' },
+    { id: 'rule-2', kind: 'hostname', value: 'printer' },
+    { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+  ])
+  expect(getState().review.nextRuleSeq).toBe(4)
+  // Nothing left to add once the two rules are in.
+  expect(addRulesButton()).toBeDisabled()
+})
+
+// The button follows its reducer the same way: off exactly when adding the rules would change
+// nothing. Only a setup that has reached step 4 offers them, and a setup that has them already, or
+// one that has gone live, has nothing to add. The base is the fill alone, with rule-1 only.
+const filledOnly = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+const atStep = (step: NetworkAgentState['currentStep']): NetworkAgentState => ({
+  ...filledOnly, currentStep: step,
+})
+
+test.each<[string, NetworkAgentState]>([
+  ['an empty demo', initialState()],
+  ['setup, step 2 filled in', atStep('monitor')],
+  ['setup, at Discover', atStep('discover')],
+  ['setup, at step 4', atStep('exclude')],
+  ['setup, past step 4', atStep('review')],
+  ['setup, at step 4 with the rules in already', addSampleExclusionRules(atStep('exclude'))],
+  ['a live demo', { ...atStep('exclude'), status: 'live' }],
+])('Add the exclusion rules is disabled exactly when adding them changes nothing: %s', (_name, state) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(addRulesButton()).toHaveProperty('disabled', addSampleExclusionRules(state) === state)
 })
 
 // The merge button simulates a draft profile's pull request merging. It merges the first model the
@@ -467,9 +543,10 @@ test.each<[string, string]>([
 // discovery finding new devices, and a new version of the agent being offered. Both come once
 // monitoring has started, which is when the customer presses Start monitoring in step 6, so these
 // are the states either side of it: the Acme sample with its first discovery done, and the same demo
-// once monitoring has started, on its one machine.
-const discoveredState = skipDiscovery(runningState)
-const monitoringState = startMonitoring(discoveredState)
+// once monitoring has started, on its one machine. The ticks give that machine its role, which the
+// start needs, so the first state is settled.
+const discoveredState = settle(skipDiscovery(runningState))
+const monitoringState = startRoles(discoveredState)
 
 // Monitoring that has started on a demo with no snapshot of a discovery. The setup is over, but the
 // trigger has no ranges to look at again, so it stays off while the offer is on.
@@ -496,7 +573,7 @@ test('trigger a scheduled discovery waits for monitoring, then brings the alert 
   expect(triggerButton()).toBeDisabled()
 
   // Pressing Start monitoring elsewhere turns the button on. The alert waits for the trigger.
-  act(() => updateState(startMonitoring))
+  act(() => updateState(startRoles))
   expect(triggerButton()).toBeEnabled()
   expect(screen.queryByText(ALERT)).not.toBeInTheDocument()
 
@@ -568,7 +645,7 @@ test('offer an upgrade waits for monitoring, then brings the banner to the Overv
   expect(offerButton()).toBeDisabled()
 
   // Pressing Start monitoring elsewhere turns the button on. The banner waits for the offer.
-  act(() => updateState(startMonitoring))
+  act(() => updateState(startRoles))
   expect(offerButton()).toBeEnabled()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
 
@@ -620,7 +697,7 @@ test.each<[string, string, boolean]>([
 // The last control fails a machine (step 8): one of the machines stops responding. It needs a choice
 // the buttons above don't, so it is a list of the machines that are connected and have not failed,
 // and a button that fails the one picked. The list starts on the second machine, which is the one the
-// story fails (the first holds the listeners), or on the first when that is the only one. The pick is
+// story fails, or on the first when that is the only one. The pick is
 // the panel's own and is not saved. Fail clears it: the list then reads "Pick a machine" and Fail stays
 // off until one is picked, so a double-click fails one machine and not the next as well. A reset
 // clears a pick too, and the list is off, with Fail, while no machine can fail.
@@ -712,7 +789,7 @@ test('the pick stays while its machine is in the list, even as more machines joi
   render(<NetworkAgentDemoControls />)
 
   await user.selectOptions(machineList(), THREE)
-  act(() => updateState(addMachine))
+  act(() => updateState(joinMachine))
 
   expect(listedMachines()).toEqual([ONE, TWO, THREE, FOUR])
   expect(machineList()).toHaveValue(THREE)
@@ -751,6 +828,82 @@ test('a pick whose machine leaves the list is dropped for good, not hidden until
   expect(listedMachines()).toEqual([PICK, ONE, TWO, THREE, FOUR])
   expect(machineList()).toHaveValue('')
   expect(failButton()).toBeDisabled()
+})
+
+// The Demo's fleet events (step 8 and the Overview): "Fail a machine" offers the machines that are
+// connected, and "Raise flow volume" grows measured flow to 15,000 records a second, more than the
+// eight flow machines of the plan take. Both run on the started fleet: the whole Acme plan joined, 23
+// machines, -13 to -20 taking flow and -23 the failover machine.
+const raiseButton = () => screen.getByRole('button', { name: 'Raise flow volume' })
+
+test('Fail a machine lists connected machines only', () => {
+  // -03 has dropped off (offline) and -05 has failed, so neither is one to pick. The 21 others are.
+  updateState(() => failMachine(withStatus(startedFleet(), 3, 'offline'), nameOf(5)))
+  render(<NetworkAgentDemoControls />)
+
+  const listed = listedMachines()
+  expect(listed).toHaveLength(21)
+  expect(listed).not.toContain(nameOf(3))
+  expect(listed).not.toContain(nameOf(5))
+  expect(listed).toContain(nameOf(23)) // the failover machine is connected, so it can fail
+})
+
+test('Raise flow volume raises it once', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+  expect(getState().fleet.flowRaised).toBe(false)
+
+  await user.click(raiseButton())
+
+  // The same state the reducer gives, and the button is off for as long as flow stays raised.
+  expect(getState().fleet.flowRaised).toBe(true)
+  expect(getState()).toEqual(raiseFlowVolume(startedFleet()))
+  expect(raiseButton()).toBeDisabled()
+  // The flow capacity alert is up, naming the eight machines.
+  expect(roleCapacityAlerts(getState()).map(({ text }) => text)).toEqual([
+    'Flow is at 94% of what its 8 machines take',
+  ])
+})
+
+test('Raise flow volume is off until monitoring has started, and on after it', () => {
+  // Measured flow exists only once monitoring runs. Before the start the plan is all there is, with
+  // flow on in force, and the button waits.
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeDisabled()
+  unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+})
+
+test('Raise flow volume is off while flow is off', () => {
+  // The customer collects no flow, so more of it needs no machine and the Demo has nothing to raise.
+  const quiet = savedAs(startedFleet(), { flow: false })
+  updateState(() => quiet)
+  render(<NetworkAgentDemoControls />)
+
+  expect(raiseButton()).toBeDisabled()
+  expect(getState().fleet.flowRaised).toBe(false)
+})
+
+test('Raise flow volume, then Add a machine: the ninth flow machine gets the next address', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+
+  await user.click(raiseButton())
+  await user.click(addMachineButton())
+
+  // -24 joins as flow slot 8, after the eight flow machines (-13 to -20 at 10.20.0.31 to .38), and
+  // -23 stays the failover machine. Nine machines take the 15,000, so no alert is left.
+  expect(roleOf(getState(), nameOf(24))).toEqual({ role: 'flow', slot: 8 })
+  expect(roleOf(getState(), nameOf(23))?.role).toBe('failover')
+  expect(addressOfMachine(getState(), nameOf(24))?.ip).toBe('10.20.0.39')
+  expect(roleCapacityAlerts(getState())).toEqual([])
 })
 
 // "Reset demo to empty" is in the shared panel, and the panel does not mount the controls again: they
@@ -901,4 +1054,72 @@ test('connect the agent now brings in the replacement that is on its way', async
   // The machine is back, so it is a machine to fail again, and nothing is left to skip.
   expect(listedMachines()).toEqual([ONE, TWO, THREE])
   expect(connectButton()).toBeDisabled()
+})
+
+// Several setups: the Demo acts on the picked setup, and Reset clears every one. Production is live
+// with its whole fleet and the Lab has just been added beside it, at step 1 and picked, as it is
+// after Add a setup.
+const twoSetups = () => updateAccount(() => startNewSetup(accountOf(startedFleet())))
+const pick = (id: string) => act(() => updateAccount((a) => pickSetup(a, id)))
+
+test('the Demo acts on the picked setup: the Lab first, then Production', async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  render(<NetworkAgentDemoControls />)
+  const production = getAccount().setups[0]
+
+  // The Lab is picked, so Connect and Fill in are the Lab's: its machine, and its sample.
+  await user.click(connectButton())
+  await user.click(fillButton())
+  expect(getState().id).toBe('setup-2')
+  expect(getState().machines.map(({ name }) => name)).toEqual(['lab-netagent-01'])
+  expect(getState().monitor).toMatchObject({ targetsText: LAB_TARGETS_TEXT, flow: false, syslog: false })
+  expect(getAccount().setups[0]).toBe(production)
+
+  // Production is live, so the buttons turn to it and have nothing to connect or fill there, and
+  // Raise flow volume is on for its flow. Raising it changes Production and nothing of the Lab's.
+  const lab = getAccount().setups[1]
+  pick('setup-1')
+  expect(connectButton()).toBeDisabled()
+  expect(fillButton()).toBeDisabled()
+  await user.click(raiseButton())
+  expect(getAccount().setups[0].fleet.flowRaised).toBe(true)
+  expect(getAccount().setups[1]).toBe(lab)
+
+  // Back on the Lab, which collects no flow and has not started: nothing to raise.
+  pick('setup-2')
+  expect(raiseButton()).toBeDisabled()
+  expect(fillButton()).toBeDisabled() // filled already
+})
+
+test('Add a machine joins the picked setup its own machine', async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  render(<NetworkAgentDemoControls />)
+  await user.click(connectButton())
+  expect(addMachineButton()).toBeEnabled()
+
+  await user.click(addMachineButton())
+
+  // The second machine of the Lab, named for it; Production keeps its 23.
+  expect(getState().machines.map(({ name }) => name)).toEqual(['lab-netagent-01', 'lab-netagent-02'])
+  expect(getAccount().setups[0].machines).toHaveLength(23)
+})
+
+test('Reset demo to empty clears every setup, and the profiles they share', async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  updateAccount((a) => ({ ...a, localProfiles: { 'ruckus-icx': customizedOf(113, 3) } }))
+  await openPanel(user)
+  expect(getAccount().setups).toHaveLength(2)
+  expect(getAccount().setups[0].status).toBe('live')
+
+  await resetFromPanel(user)
+
+  // One empty setup, the first, picked, and nothing saved: the account as a new visitor has it.
+  expect(getAccount()).toEqual(initialAccount())
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+  // The Demo now acts on that empty setup, which has nothing to connect, fill or skip.
+  expect(connectButton()).toBeDisabled()
+  expect(fillButton()).toBeDisabled()
 })

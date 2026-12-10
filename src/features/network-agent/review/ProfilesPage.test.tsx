@@ -4,13 +4,14 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import type { Location } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { updateState } from '../data/networkAgentStore'
+import { updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectInRegion } from '../logic/testStates'
-import { fillSampleMonitor } from '../logic/monitor'
+import { setOverride } from '../logic/polling'
 import { backPathFrom } from '../logic/profileEditor'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
+import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
+import { connectInRegion, discovered as sampleDiscovered, filledSample } from '../logic/testStates'
 import { SetupPage } from '../setup/SetupPage'
 import { ProfilesPage } from './ProfilesPage'
 
@@ -28,7 +29,7 @@ const SAVED = 'Saved to your account'
 function discovering() {
   updateState(startSetup)
   updateState(connectInRegion)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
 }
 
@@ -171,9 +172,10 @@ test('shows the same defaults and table', () => {
   expect(screen.getAllByRole('combobox', { name: /^SNMP for / })).toHaveLength(31)
 })
 
-// The page's notes are in a layout of its own under the title row, so the switch stays where it is.
-// jsdom does no layout and the layout counts a width it cannot measure as wide, so the cards are in its
-// rail, numbered down the page from the defaults: theirs are 1 and 2, and the table's follow.
+// The page's notes are in one layout with the title row, so that a note in the title row (the setup
+// picker's) is numbered with the rest. jsdom does no layout and the layout counts a width it cannot
+// measure as wide, so the cards are in its rail, numbered down the page from the defaults: theirs are 1
+// and 2, and the table's follow.
 test('numbers its notes from the defaults down, and its switch hides them', async () => {
   const user = userEvent.setup()
   draftsBuilt()
@@ -185,11 +187,11 @@ test('numbers its notes from the defaults down, and its switch hides them', asyn
     'Note 3: Drafted profiles',
     'Note 4: Customize and Local profiles',
   ])
-  // The layout's column, beside the rail, holds the defaults and the table, and not the title row.
+  // The layout's column, beside the rail, holds the title row, the defaults and the table.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Profiles' }))
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: DEFAULTS }))
   expect(column).toContainElement(profilesTable())
-  expect(column).not.toContainElement(screen.getByRole('heading', { level: 1, name: 'Profiles' }))
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -286,4 +288,82 @@ test('shows the notice from the editor once, over the table', () => {
   expect(notice).toHaveTextContent(/^Saved to your account$/)
   expect(follows(notice, profilesTable())).toBeTruthy()
   expect(bodyRows()).toHaveLength(31)
+})
+
+// Two setups, Production picked: its discovery is done and Poly VVX phones poll every 2 minutes by an
+// override of their own, which the Lab has not set. The Lab's discovery is done too, unless `labDone` is
+// false, when it has only been added.
+const LAB = 'Acme Retail – Lab'
+function twoSetups({ labDone = true } = {}) {
+  updateAccount((a) => pickSetup(startNewSetup(startNewSetup(a)), 'setup-1'))
+  updateSetup('setup-1', (s) => ({
+    ...setOverride(sampleDiscovered(), 'poly-vvx', 'snmp', 120), id: s.id, name: s.name,
+  }))
+  if (labDone) updateSetup('setup-2', (s) => ({ ...sampleDiscovered(), id: s.id, name: s.name }))
+}
+
+const setupList = () => screen.getByRole('combobox', { name: 'Setup' })
+const polyList = () => screen.getByRole('combobox', { name: 'SNMP for Poly VVX phones' })
+
+// The page shows the picked setup (useNetworkAgent), so the list in its title row is all it takes to
+// switch: the overrides in the table are the other setup's, and the page stays where it is.
+test("shows the picked setup's overrides, and switches with the picker", async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  renderAt()
+  const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
+
+  // The list and Add a setup are in the title row, before the Notes switch.
+  expect(title.parentElement).toContainElement(setupList())
+  expect(title.parentElement).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
+  expect(setupList()).toHaveDisplayValue('Acme Retail – Production')
+  expect(polyList()).toHaveDisplayValue('Every 2 min')
+
+  await user.selectOptions(setupList(), LAB)
+
+  expect(setupList()).toHaveDisplayValue(LAB)
+  expect(polyList()).toHaveDisplayValue('Default')
+  expect(where()).toBe(PROFILES)
+})
+
+// A setup that has not found its devices has nothing to show, so the page is its empty state, and the
+// picker stays in its title row: the way back to the setup that has.
+test("the empty state of a picked setup keeps the picker, to get back to one with profiles", async () => {
+  const user = userEvent.setup()
+  twoSetups({ labDone: false })
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  renderAt()
+
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(setupList()).toHaveDisplayValue(LAB)
+
+  await user.selectOptions(setupList(), 'Acme Retail – Production')
+
+  expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
+  expect(polyList()).toHaveDisplayValue('Every 2 min')
+})
+
+test('with one setup the title row has neither the list nor Add a setup', () => {
+  discovered()
+  renderAt()
+
+  expect(screen.queryByRole('combobox', { name: 'Setup' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
+})
+
+// The picker's note is in the title row, in the page's layout: the first note on the page, and the
+// defaults' and the table's are numbered after it.
+test("the picker's note is Note 1 on Profiles", () => {
+  twoSetups()
+  renderAt(PROFILES, { notes: true })
+
+  expect(cardNames()).toEqual([
+    'Note 1: Setups',
+    'Note 2: Ping and SNMP: one entity',
+    'Note 3: Defaults and overrides',
+    'Note 4: Drafted profiles',
+    'Note 5: Customize and Local profiles',
+  ])
+  const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
+  expect(title.parentElement).toContainElement(screen.getByRole('img', { name: 'Note 1' }))
 })

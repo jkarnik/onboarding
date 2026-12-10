@@ -45,6 +45,11 @@ export const OVERVIEW_PATH = '/network-agent'
 // the Overview's Edit setup all take it from here, so they cannot drift apart.
 export const SETUP_SUMMARY_PATH = '/network-agent/setup-summary'
 
+// The address of the Flow page, where the keep and drop choices of flow are made. The route, the nav's
+// Flow link, the redirect from the Devices page's Flow tab and the setup summary's Edit flow all take it
+// from here, so they cannot drift apart.
+export const FLOW_PATH = '/network-agent/flow'
+
 // Moves an empty demo to step 1. A demo that has started, or gone live, comes back unchanged.
 export function startSetup(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'empty') return s

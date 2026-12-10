@@ -1,10 +1,14 @@
-import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { beforeEach, expect, test, vi } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { getState, updateState } from '../data/networkAgentStore'
-import { connectInRegion } from '../logic/testStates'
-import { startDiscoveryProblem } from '../logic/monitor'
+import { MemoryRouter } from 'react-router-dom'
+import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
+import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { setTargetsText, startDiscoveryProblem } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { pickSetup, startNewSetup } from '../logic/setups'
+import { connectInRegion, filledSample } from '../logic/testStates'
+import { StepMonitor } from './StepMonitor'
 import { TargetsSection } from './TargetsSection'
 
 beforeEach(() => {
@@ -202,4 +206,130 @@ test('keeps the text in order while typing, and shows it again when reopened', a
   expect(neverScanBox()).toHaveValue('10.64.0.0/24')
   expect(screen.getByText('65,281 IPs to scan · Discovery ≈30 min')).toBeInTheDocument()
   expect(screen.getByText('Never scan skips 256 IPs')).toBeInTheDocument()
+})
+
+// Several setups. The account has Acme Retail – Production, picked, and the lab (startNewSetup adds the
+// second setup and picks it, so Production is picked again once the lab's ranges are typed).
+const PRODUCTION = 'Acme Retail – Production'
+const LAB = 'Acme Retail – Lab'
+const BOTH = "Devices both setups monitor will show 'Monitored by more than one agent'."
+
+function addLab(ranges: string) {
+  updateAccount(startNewSetup)
+  updateSetup('setup-2', (s) => setTargetsText(s, ranges))
+  updateAccount((a) => pickSetup(a, 'setup-1'))
+}
+
+// Whether `first` comes before `second` on the page.
+const precedes = (first: Node, second: Node) =>
+  Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+test("a range that overlaps another setup's is flagged", async () => {
+  const user = userEvent.setup()
+  addLab('10.10.30.0/24')
+  render(<TargetsSection />)
+  expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument()
+
+  // The second range shares no address with the lab's, so only the first is flagged.
+  await enter(user, targetsBox(), '10.10.0.0/16\n10.64.0.0/16')
+
+  const flag = screen.getByText(`10.10.0.0/16 overlaps ${LAB}. ${BOTH}`)
+  expect(flag).toHaveStyle({ color: 'var(--amber)' })
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+  // It stands under the ranges box and its list, and above the never-scan list.
+  expect(precedes(screen.getByText('10.64.0.0/16 — 65,536 IPs'), flag)).toBe(true)
+  expect(precedes(flag, screen.getByRole('heading', { name: 'Never scan (optional)' }))).toBe(true)
+
+  // A range typed twice is flagged once, and a range that no longer overlaps takes its line away.
+  await enter(user, targetsBox(), '\n10.10.0.0/16')
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+  await user.clear(targetsBox())
+  await enter(user, targetsBox(), '10.64.0.0/16')
+  expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument()
+})
+
+test('the flag is for the picked setup and names the setup it overlaps', () => {
+  addLab('10.10.30.0/24')
+  updateState((s) => setTargetsText(s, '10.10.0.0/16'))
+  render(<TargetsSection />)
+  expect(screen.getByText(`10.10.0.0/16 overlaps ${LAB}. ${BOTH}`)).toBeInTheDocument()
+
+  // Picking the lab shows its box, with its range flagged against Production's.
+  act(() => updateAccount((a) => pickSetup(a, 'setup-2')))
+
+  expect(targetsBox()).toHaveValue('10.10.30.0/24')
+  expect(screen.getByText(`10.10.30.0/24 overlaps ${PRODUCTION}. ${BOTH}`)).toBeInTheDocument()
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+})
+
+test("the flag doesn't stop Continue", async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  // Production's sample covers the lab's range, and has everything else step 2 asks for.
+  updateState(filledSample)
+  addLab('10.10.30.0/24')
+  render(<StepMonitor onBack={() => {}} onContinue={onContinue} />)
+
+  // The overlap is said, but nothing is wrong with the step: Start discovery is on, and pressing it
+  // starts the discovery and moves on.
+  expect(screen.getByText(`10.10.0.0/16 overlaps ${LAB}. ${BOTH}`)).toBeInTheDocument()
+  expect(startDiscoveryProblem(getState())).toBeNull()
+  const start = screen.getByRole('button', { name: 'Start discovery' })
+  expect(start).toBeEnabled()
+
+  await user.click(start)
+
+  expect(onContinue).toHaveBeenCalledTimes(1)
+  expect(getState().discovery.status).toBe('running')
+})
+
+// Once the first discovery is done, step 2's footer is the one that saves (LiveFooter, which needs a
+// router), and its Continue is on while there is nothing to save, flag or no flag.
+test('after discovery, with the line showing, Continue is on', async () => {
+  const user = userEvent.setup()
+  const onContinue = vi.fn()
+  updateState(filledSample)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  addLab('10.10.30.0/24')
+  render(
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <StepMonitor onBack={() => {}} onContinue={onContinue} />
+    </MemoryRouter>,
+  )
+
+  expect(getState().discovery.status).toBe('done')
+  expect(screen.getByText(`10.10.0.0/16 overlaps ${LAB}. ${BOTH}`)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Start discovery' })).not.toBeInTheDocument()
+  const next = screen.getByRole('button', { name: 'Continue' })
+  expect(next).toBeEnabled()
+  expect(next).not.toHaveAttribute('aria-disabled', 'true')
+
+  await user.click(next)
+
+  expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+test('two ranges of one setup inside mine are one line', async () => {
+  const user = userEvent.setup()
+  addLab('10.10.30.0/24\n10.10.31.0/24')
+  render(<TargetsSection />)
+
+  // Both of the lab's ranges are inside this one, and the line names the lab, so it is said once.
+  await enter(user, targetsBox(), '10.10.0.0/16')
+
+  expect(screen.getByText(`10.10.0.0/16 overlaps ${LAB}. ${BOTH}`)).toBeInTheDocument()
+  expect(screen.getAllByText(/ overlaps /)).toHaveLength(1)
+})
+
+test('one setup: no flag', async () => {
+  const user = userEvent.setup()
+  render(<TargetsSection />)
+
+  // Two ranges of the same setup that share addresses are nobody else's.
+  await enter(user, targetsBox(), '10.10.0.0/16\n10.10.30.0/24')
+
+  expect(screen.getByText('10.10.0.0/16 — 65,536 IPs')).toBeInTheDocument()
+  expect(screen.getByText('10.10.30.0/24 — 256 IPs')).toBeInTheDocument()
+  expect(screen.queryByText(/overlaps/)).not.toBeInTheDocument()
 })

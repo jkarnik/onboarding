@@ -1,17 +1,20 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_EXCLUSION_RULES } from '../data/sampleData'
+import {
+  LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_RULES,
+} from '../data/sampleData'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 import { deviceCounts } from './deviceRows'
 import { devicesInRange, macVendorOf } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, excludeCounts, excludeDevices,
-  excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, macVendorChoices, previewNewRule,
-  removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews,
-  ruleText,
+  EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, addSampleExclusionRules,
+  alsoExcludedLine, excludeCounts,
+  excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, kindsMadeIn,
+  macVendorChoices, previewNewRule, removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel,
+  ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
 } from './exclusions'
-import { connectInRegion } from './testStates'
+import { connectInRegion, filledSample, withoutRules } from './testStates'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
 import { fillSampleMonitor } from './monitor'
@@ -22,7 +25,7 @@ import { startSetup } from './setup'
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
 // three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectInRegion(startSetup(initialState())))
+  filledSample(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
@@ -859,4 +862,152 @@ test('the count of devices monitored is the number that are monitored', () => {
   const counts = deviceCounts(s)
   expect(counts.snmp + counts.ping).toBe(monitored)
   expect(counts.excluded).toBe(excluded)
+})
+
+// One list of rules, two steps: an IP exclusion (a range rule) is made in step 2, and the rules by
+// MAC vendor or hostname in step 4. Each step reads its own kinds out of the one list.
+test('each kind of rule is made in one step: ranges in step 2, MAC vendors and hostnames in step 4', () => {
+  expect(kindsMadeIn('monitor')).toEqual(['range'])
+  expect(kindsMadeIn('exclude')).toEqual(['mac-vendor', 'hostname'])
+})
+
+test("each step's previews are its own rules, in the list's order, with the one list's counts", () => {
+  const s = discovered()
+  const labelled = (step: 'monitor' | 'exclude') =>
+    rulePreviewsIn(s, step).map(({ rule, removes }) => [ruleLabel(rule), removes])
+
+  expect(labelled('monitor')).toEqual([['Range 10.10.30.0/24', 64]])
+  expect(labelled('exclude')).toEqual([
+    ['Hostname contains printer', 38],
+    ['MAC vendor Axis Communications', 242],
+  ])
+})
+
+test("step 4's line counts step 2's IP exclusions and names them", () => {
+  const found = discovered()
+  expect(alsoExcludedLine(found)).toBe('Also excluded: 64 devices in 10.10.30.0/24, set in step 2.')
+
+  // The 8 cameras of 10.64.60.0/24 are Axis's, which the rule before it already excludes.
+  const two = addExclusionRule(found, 'range', '10.64.60.0/24')
+  expect(alsoExcludedLine(two)).toBe(
+    'Also excluded: 296 devices in 10.10.30.0/24 and 10.64.60.0/24, set in step 2.',
+  )
+  const three = addExclusionRule(two, 'range', '10.99.0.0/24')
+  expect(alsoExcludedLine(three)).toBe(
+    'Also excluded: 296 devices in 10.10.30.0/24, 10.64.60.0/24 and 10.99.0.0/24, set in step 2.',
+  )
+
+  const one = addExclusionRule(withoutRules(found), 'range', '10.10.30.5')
+  expect(alsoExcludedLine(one)).toBe('Also excluded: 1 device in 10.10.30.5, set in step 2.')
+})
+
+test('before discovery is done the line has no count, and with no IP exclusion there is no line', () => {
+  expect(alsoExcludedLine(sampleReady())).toBe(
+    'Also excluded: devices in 10.10.30.0/24, set in step 2.',
+  )
+
+  expect(alsoExcludedLine(withoutRules(discovered()))).toBeNull()
+  const hostnameOnly = addExclusionRule(withoutRules(discovered()), 'hostname', 'printer')
+  expect(alsoExcludedLine(hostnameOnly)).toBeNull()
+})
+
+// filledSample (logic/testStates.ts) is the sample as a save from before 2026-11-30 holds it: the fill,
+// then step 4's three rules and a rule counter past them. It holds whatever the fill sets of step 4, so
+// the tests that build the sample need no change when the fill sets less of it.
+test("filledSample is the fill with the sample's three exclusions, and a reducer", () => {
+  const fresh = connectInRegion(startSetup(initialState()))
+  const filled = filledSample(fresh)
+
+  // A new setup gets the fill's step 2, and the three rules, copies, at a counter past them.
+  expect(filled.monitor).toEqual(fillSampleMonitor(fresh).monitor)
+  expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[0])
+  expect(filled.review.rules[2]).not.toBe(SAMPLE_EXCLUSION_RULES[2])
+  expect(filled.review.nextRuleSeq).toBe(4)
+  // Nothing else of the state moves.
+  const { rules, nextRuleSeq } = fresh.review
+  expect({ ...filled, monitor: fresh.monitor, review: { ...filled.review, rules, nextRuleSeq } })
+    .toEqual(fresh)
+
+  // The counter never moves back.
+  const further = { ...fresh, review: { ...fresh.review, nextRuleSeq: 9 } }
+  expect(filledSample(further).review.nextRuleSeq).toBeGreaterThanOrEqual(9)
+
+  // Applied twice it is the very state, and a demo that is not in setup comes back as it is.
+  expect(filledSample(filled)).toBe(filled)
+  const live = { ...filled, status: 'live' as const }
+  expect(filledSample(live)).toBe(live)
+  const empty = initialState()
+  expect(filledSample(empty)).toBe(empty)
+
+  // The Lab's sample, for a second setup, is the fill's own: the Lab has no rule of the sample's.
+  const second = { ...fresh, id: 'setup-2' }
+  const lab = filledSample(second)
+  expect(lab).toEqual(fillSampleMonitor(second))
+  expect(lab.monitor.targetsText).toBe(LAB_TARGETS_TEXT)
+  expect(lab.review.rules).toEqual([])
+})
+
+// "Add Acme Retail's exclusion rules", the button of step 4's Demo control: the fill sets step 2's IP
+// exclusion, and this adds the two rules of step 4 that the sample goes with.
+test("Add Acme Retail's exclusion rules is offered in step 4 during setup and adds the two rules once", () => {
+  // The fill alone, and discovery to its end: rule-1 is the IP exclusion, and the printers and the
+  // cameras are monitored until step 4's rules take them out.
+  const found = skipDiscovery(startDiscovery(fillSampleMonitor(connectInRegion(startSetup(initialState())))))
+  const at = (step: NetworkAgentState['currentStep']): NetworkAgentState => ({ ...found, currentStep: step })
+
+  // Step 4 is not reachable yet at Discover: the very state.
+  const early = at('discover')
+  expect(addSampleExclusionRules(early)).toBe(early)
+
+  // At step 4 the two rules go in after rule-1, under the next ids, and the counts are the sample's.
+  const atStep4 = at('exclude')
+  const added = addSampleExclusionRules(atStep4)
+  expect(added.review.rules).toEqual([
+    { id: 'rule-1', kind: 'range', value: '10.10.30.0/24' },
+    { id: 'rule-2', kind: 'hostname', value: 'printer' },
+    { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+  ])
+  expect(added.review.nextRuleSeq).toBe(4)
+  expect(excludeCounts(added)).toEqual({ found: 10214, monitored: 9870, excluded: 344 })
+  expect(rulePreviews(added).map(({ removes }) => removes)).toEqual([64, 38, 242])
+  expect(atStep4.review.rules).toHaveLength(1) // the state that went in is not changed
+  // Only the review slice moves.
+  expect({ ...added, review: atStep4.review }).toEqual(atStep4)
+
+  // A step past step 4 can still open it, so it adds there too.
+  expect(addSampleExclusionRules(at('review')).review.rules).toEqual(added.review.rules)
+
+  // Again, there is nothing to add: the very state.
+  expect(addSampleExclusionRules(added)).toBe(added)
+
+  // A hostname rule typed first is the same rule in any case, so only the Axis rule is added.
+  const typed = addExclusionRule(atStep4, 'hostname', 'PRINTER')
+  const rest = addSampleExclusionRules(typed)
+  expect(rest.review.rules).toEqual([
+    { id: 'rule-1', kind: 'range', value: '10.10.30.0/24' },
+    { id: 'rule-2', kind: 'hostname', value: 'PRINTER' },
+    { id: 'rule-3', kind: 'mac-vendor', value: 'Axis Communications' },
+  ])
+  expect(rest.review.nextRuleSeq).toBe(4)
+
+  // Live, and not started, it is not offered: the very state.
+  const live: NetworkAgentState = { ...atStep4, status: 'live' }
+  expect(addSampleExclusionRules(live)).toBe(live)
+  const empty = initialState()
+  expect(addSampleExclusionRules(empty)).toBe(empty)
+})
+
+test("the sample's three rules are built from its IP exclusion and its two step 4 rules", () => {
+  expect(SAMPLE_IP_EXCLUSION).toBe('10.10.30.0/24')
+  expect(SAMPLE_RULES).toEqual([
+    { kind: 'hostname', value: 'printer' },
+    { kind: 'mac-vendor', value: 'Axis Communications' },
+  ])
+  // The three a save from before 2026-11-30 holds, so they cannot drift from the two.
+  expect(SAMPLE_EXCLUSION_RULES).toEqual([
+    { id: 'rule-1', kind: 'hostname', value: 'printer' },
+    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
+    { id: 'rule-3', kind: 'range', value: SAMPLE_IP_EXCLUSION },
+  ])
 })

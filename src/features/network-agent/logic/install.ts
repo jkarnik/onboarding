@@ -4,13 +4,14 @@ import type {
   DataRegion, ImageRegistry, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
 } from '../types'
 import { joinReplacement } from './recovery'
+import { machineName } from './setupNames'
 import { AGENT_VERSION, UPGRADE_VERSION, upgradeFinished } from './upgrade'
 
 // How many ticks the demo waits for the agent before its first machine shows up, counted from the press
 // of Copy: the agent is not being installed until the command has been copied.
 export const CONNECT_AFTER_TICKS = 12
 
-// A machine's size as "4 vCPU / 8 GB", the way the machine summary and the resources check show it.
+// A machine's size as "1 vCPU / 1 GB", the way the machine summary and the resources check show it.
 function machineSize(m: Machine): string {
   return `${m.vcpu} vCPU / ${m.memoryGb} GB`
 }
@@ -161,13 +162,15 @@ export const REGION_FIRST = 'Choose a data region first'
 export const REGISTRY_ADDRESS_FIRST = "Enter your registry's address first."
 
 // Adds the first machine. Waiting out the ticks and skipping the wait both end here, so both
-// leave the same state behind, and neither changes whether Copy was pressed.
+// leave the same state behind, and neither changes whether Copy was pressed. The machine is named
+// for the setup it joins, nyc-netagent-01 in the first setup and lab-netagent-01 in the Lab
+// (machineName), and the machine card in step 1 shows that name.
 function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
   return {
     ...s,
     // A copy, with its own list of clusters, so the saved state never shares an object with the
     // sample data.
-    machines: [{ ...FIRST_MACHINE, clusters: [] }],
+    machines: [{ ...FIRST_MACHINE, name: machineName(s, 1), clusters: [] }],
     install: { ...s.install, waitTicks: CONNECT_AFTER_TICKS },
   }
 }
@@ -254,7 +257,7 @@ const MACHINE_STATUS_LABEL: Record<Machine['status'], string> = {
   offline: 'Offline',
 }
 
-// A machine on one line: "nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected".
+// A machine on one line: "nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected".
 export function machineSummary(m: Machine): string {
   return [m.name, machineSize(m), `Docker ${m.dockerVersion}`, MACHINE_STATUS_LABEL[m.status]].join(' · ')
 }

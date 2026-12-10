@@ -7,13 +7,14 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
 import { addEveryMachine } from '../logic/joining'
-import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
-import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
+import { setFlow, setSyslog } from '../logic/monitor'
+import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
-import { connectInRegion, pollEvery, running } from '../logic/testStates'
+import { connectInRegion, filledSample, pollEvery, running } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 // The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
@@ -53,7 +54,7 @@ function settle() {
 function discovering() {
   updateState(startSetup)
   updateState(connectInRegion)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
 }
 
@@ -286,7 +287,7 @@ const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
 const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 
 const FOUR_NOTES = [
-  'Note 1: What to provision', 'Note 2: One address per kind of data',
+  'Note 1: What to provision', 'Note 2: An address per flow and syslog machine',
   'Note 3: One command for every machine', 'Note 4: Start monitoring',
 ]
 
@@ -336,9 +337,11 @@ test('notes off take the pins and cards away and leave the page as it is', () =>
   expect(diagram('flow')).toBe(flow)
 })
 
-const TIP = 'Tip: give this address a DNS name or a virtual IP, so devices never need re-pointing.'
-const COPY_FLOW = 'Copy the flow address'
-const COPY_SYSLOG = 'Copy the syslog address'
+const TIP = 'Tip: give each address a DNS name or a virtual IP, so devices never need re-pointing.'
+// The diagrams' Copy buttons say which address they copy: the first flow machine's and the first
+// syslog machine's.
+const COPY_FLOW = 'Copy 10.20.0.31'
+const COPY_SYSLOG = 'Copy 10.20.0.41'
 const connectedCount = (n: number, of = 23) => `Machines · ${n} of ${of} connected`
 
 // The Demo's "Add every machine the plan needs" queues the 22 machines still to join and the ticker
@@ -355,13 +358,13 @@ test('machines joining turn their cards Connected in order, and the start grows 
   expect(within(cardOf('nyc-netagent-02')).getByText('Connected')).toBeInTheDocument()
   expect(within(cardOf('nyc-netagent-02')).getByText(/devices$/)).toBeInTheDocument()
 
-  // -13 is the first flow machine, so it holds the flow address: the card says so, and the diagram
-  // shows the address with its Copy and the tip. Until the next flow machine joins it takes all
-  // 12,000 records a second. Syslog has no machine yet.
+  // -13 is the first flow machine, so it holds the first flow address, 10.20.0.31: the card says
+  // so, and the diagram shows the address with its Copy and the tip. Until the next flow machine
+  // joins it takes all 12,000 records a second. Syslog has no machine yet.
   tick(11)
   expect(screen.getByRole('heading', { level: 3, name: connectedCount(13) })).toBeInTheDocument()
   expect(within(cardOf('nyc-netagent-13')).getByText('12,000 records a second')).toBeInTheDocument()
-  expect(within(cardOf('nyc-netagent-13')).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
+  expect(within(cardOf('nyc-netagent-13')).getByText('holds 10.20.0.31 UDP 9995')).toBeInTheDocument()
   expect(within(diagram('flow')).getByRole('button', { name: COPY_FLOW })).toBeInTheDocument()
   expect(within(diagram('flow')).getByText(TIP)).toBeInTheDocument()
   expect(within(diagram('syslog')).queryByRole('button')).not.toBeInTheDocument()
@@ -380,7 +383,7 @@ test('machines joining turn their cards Connected in order, and the start grows 
 })
 
 // Only the first machine runs at the start. A machine that joins later gets its container on its own,
-// and the flow address shows once the machine that holds it connects.
+// and the address of a flow machine shows once that machine connects.
 test('a machine that joins after the start starts on its own', async () => {
   const user = userEvent.setup()
   atGoLive()

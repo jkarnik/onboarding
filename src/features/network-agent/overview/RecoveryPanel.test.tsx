@@ -1,20 +1,31 @@
 import { beforeEach, expect, test } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { failMachine, failureBanners } from '../logic/failover'
 import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, failureBanner, joinReplacement, restoredText,
-  startReplacement,
+  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, joinReplacement, restoredText, startReplacement,
 } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { running } from '../logic/testStates'
+import { nameOf, running, startedFleet } from '../logic/testStates'
 import { NetworkAgentDemoControls } from '../NetworkAgentDemoControls'
+import type { NetworkAgentState } from '../types'
 import { RecoveryPanel } from './RecoveryPanel'
 
 beforeEach(() => localStorage.clear())
 
 const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
+const [THIRTEEN, FAILOVER] = [13, 23].map(nameOf)
+
+// The whole Acme fleet, started (startedFleet): -01 to -12 poll SNMP, -13 to -20 take flow, -21 and -22
+// syslog and -23 is the failover machine. Built on first use and shared: building it ticks through
+// discovery and 22 joins, and no test changes a state in place.
+let built: NetworkAgentState | undefined
+function up(): NetworkAgentState {
+  if (built === undefined) built = startedFleet()
+  return built
+}
 
 // `count` ticks of the demo, with the panel on the page.
 function tick(count: number) {
@@ -34,13 +45,13 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 const BANNER =
-  'nyc-netagent-02 stopped responding. Its 3 collectors moved to nyc-netagent-03 and nyc-netagent-04.'
+  'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const WAITING = 'Waiting for the new machine…'
 const CREDENTIALS =
   'Credentials come from your New Relic account, stored encrypted, so the new machine gets them ' +
   'automatically. Nothing needs re-entering.'
 const RESTORED =
-  'Restored from your saved setup (version 9, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.'
 const NEW_TOKEN = 'The command has a new token; the old one no longer works.'
 const LEAD_IN = /^Replacing nyc-netagent-02\./
 
@@ -51,22 +62,20 @@ test('a fleet whose machines all respond shows nothing at all', () => {
   expect(container).toBeEmptyDOMElement()
 })
 
-test('covered failure: four machines and the second stops, the banner says where its collectors went', () => {
+test('four machines and the second stops: with no failover machine, its work waits', () => {
   updateState(() => failed(4, TWO))
   render(<RecoveryPanel />)
 
   // The banner is a status, so a screen reader says it when it comes.
   expect(screen.getByRole('status')).toHaveTextContent(BANNER)
-  expect(failureBanner(getState())).toBe(BANNER)
-  // Nothing else to say: the machine has not been asked to be replaced, and the first machine, which
-  // holds the listeners, still responds.
+  expect(failureBanners(getState())).toEqual([BANNER])
+  // Nothing else to say: the machine has not been asked to be replaced.
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
   expect(screen.queryByText(CREDENTIALS)).not.toBeInTheDocument()
-  expect(screen.queryByText(/Your devices send/)).not.toBeInTheDocument()
   expect(screen.queryByText(/Restored from/)).not.toBeInTheDocument()
 })
 
-test('covered failure: the banner stays while the machine is down, through the ticks', () => {
+test('the banner stays while the machine is down, through the ticks', () => {
   updateState(() => failed(4, TWO))
   render(<RecoveryPanel />)
 
@@ -75,37 +84,66 @@ test('covered failure: the banner stays while the machine is down, through the t
   expect(screen.getByRole('status')).toHaveTextContent(BANNER)
 })
 
-// What the note about the listeners says when `what` is what the devices send.
-const noteFor = (what: string) =>
-  `Your devices send ${what} to 10.20.0.15. Give the new machine this IP or point your DNS name at it.`
+// -02 stops and -23 takes over its SNMP polling; then -13 stops with no failover machine left, so its
+// flow processing and its flow address wait for a replacement.
+const twoDown = (): NetworkAgentState => failMachine(failMachine(up(), TWO), THIRTEEN)
 
-test('the listener note: the first machine holds the listeners, so its failure names the address', () => {
+test('the takeover banner names the address', () => {
+  updateState(() => failMachine(up(), THIRTEEN))
+  render(<RecoveryPanel />)
+
+  // The version and the age are the history's, so they are matched and not written out.
+  const saved = String.raw`restored from your saved setup \(version \d+, saved [^)]+\)\. No re-discovery needed\.`
+  expect(screen.getByRole('status').textContent).toMatch(new RegExp(
+    String.raw`^nyc-netagent-13 stopped responding\. nyc-netagent-23 took over its flow processing ` +
+      String.raw`\(1,500 records a second\) and its flow address 10\.20\.0\.31, ${saved}$`,
+  ))
+  expect(screen.getByRole('status')).toHaveTextContent(failureBanners(getState())[0])
+})
+
+test('the machines in a banner stay whole, so a name is never broken at its hyphen', () => {
+  updateState(() => failMachine(up(), THIRTEEN))
+  render(<RecoveryPanel />)
+
+  const names = screen.getByRole('status').querySelectorAll('span')
+  expect([...names].map((name) => name.textContent)).toEqual([THIRTEEN, FAILOVER])
+  names.forEach((name) => expect(name).toHaveStyle({ whiteSpace: 'nowrap' }))
+})
+
+test('one banner per failed machine, the oldest first', () => {
+  updateState(twoDown)
+  render(<RecoveryPanel />)
+
+  const banners = screen.getAllByRole('status')
+  expect(banners).toHaveLength(2)
+  expect(failureBanners(getState())).toHaveLength(2)
+  expect(banners[0].textContent).toMatch(new RegExp(
+    String.raw`^nyc-netagent-02 stopped responding\. nyc-netagent-23 took over its SNMP polling ` +
+      String.raw`\(710 devices\), restored from `,
+  ))
+  expect(banners[1].textContent).toMatch(/^nyc-netagent-13 stopped responding\./)
+  expect(follows(banners[0], banners[1])).toBe(true)
+})
+
+test('without a failover machine the work waits, and so does its address', () => {
+  updateState(twoDown)
+  render(<RecoveryPanel />)
+
+  expect(screen.getAllByRole('status')[1].textContent).toBe(
+    'nyc-netagent-13 stopped responding. Its flow processing (1,500 records a second) and its flow ' +
+      'address 10.20.0.31 wait for a replacement.',
+  )
+})
+
+test('no note about one listener address: the first machine failing says only its own work', () => {
   updateState(() => failed(3, ONE))
   render(<RecoveryPanel />)
 
-  expect(screen.getByText(noteFor('flow and syslog'))).toBeInTheDocument()
-})
-
-test('the listener note names only the listeners that are on', () => {
-  updateState(() => advance(failMachine(running(3, { syslog: false }), ONE)))
-  const { unmount } = render(<RecoveryPanel />)
-  expect(screen.getByText(noteFor('flow'))).toBeInTheDocument()
-  unmount()
-
-  updateState(() => advance(failMachine(running(3, { flow: false }), ONE)))
-  render(<RecoveryPanel />)
-  expect(screen.getByText(noteFor('syslog'))).toBeInTheDocument()
-})
-
-test('there is no listener note when another machine fails, or when no listener is on', () => {
-  updateState(() => failed(3, TWO))
-  const { unmount } = render(<RecoveryPanel />)
+  // Round 1 held the flow and syslog listeners on the first machine and told the customer to give the
+  // new machine its IP. Each flow and syslog machine has an address of its own now, so no note says it.
+  expect(screen.getByRole('status')).toHaveTextContent(/^nyc-netagent-01 stopped responding\./)
   expect(screen.queryByText(/Your devices send/)).not.toBeInTheDocument()
-  unmount()
-
-  updateState(() => advance(failMachine(running(3, { flow: false, syslog: false }), ONE)))
-  render(<RecoveryPanel />)
-  expect(screen.queryByText(/Your devices send/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/DNS name/)).not.toBeInTheDocument()
 })
 
 test('offline: a replacement that is asked for shows its command, the wait and where the credentials come from', () => {
@@ -119,19 +157,97 @@ test('offline: a replacement that is asked for shows its command, the wait and w
   expect(screen.queryByText(/Restored from/)).not.toBeInTheDocument()
 })
 
-// A collector that found room on another machine stays there, so the new machine takes over only the
-// collectors that are waiting for it. "The same collectors" promised all of them back.
-test('the box says the new machine takes over the collectors that are waiting for it', () => {
+// The box's lead-in says what the new machine takes (replacementTakes, failover.ts): the work that
+// waits for it, with the address that waits too, or that it is the new failover machine when a
+// failover machine has taken the work over already.
+test('the replacement box says what the new machine takes: the waiting work and its address', () => {
   updateState(() => replacing(3, TWO))
   render(<RecoveryPanel />)
 
   expect(
     screen.getByText(
       'Replacing nyc-netagent-02. Run this command on the new machine: ' +
-        'it takes over the collectors that are waiting for it.',
+        'it takes over the SNMP polling (710 devices) waiting for it.',
     ),
   ).toBeInTheDocument()
-  expect(screen.queryByText(/same collectors/)).not.toBeInTheDocument()
+  expect(screen.queryByText(/collectors/)).not.toBeInTheDocument()
+})
+
+// The row of a banner, with the button beside its text: the status is the text, in the row's message.
+const rowOf = (banner: HTMLElement) => banner.parentElement?.parentElement as HTMLElement
+
+// The banner of a failed machine offers Replace machine, which asks for the new machine.
+test('each banner offers Replace machine, which asks for a new machine', async () => {
+  const user = userEvent.setup()
+  updateState(twoDown)
+  render(<RecoveryPanel />)
+  expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(2)
+
+  await user.click(within(rowOf(screen.getAllByRole('status')[0])).getByRole('button'))
+
+  expect(getState().recovery.replacing).toMatchObject({ name: TWO })
+  expect(screen.getByText(WAITING)).toBeInTheDocument()
+})
+
+test('while a replacement is on its way, the other machine that is down has to wait for it', async () => {
+  const user = userEvent.setup()
+  updateState(() => startReplacement(twoDown(), TWO))
+  render(<RecoveryPanel />)
+
+  // The machine being replaced has the box; the other one has its button, off, with the reason.
+  const [first, second] = screen.getAllByRole('status')
+  expect(within(rowOf(first)).queryByRole('button')).not.toBeInTheDocument()
+  const button = within(rowOf(second)).getByRole('button', { name: 'Replace machine' })
+  expect(button).toBeDisabled()
+  expect(button).toHaveAttribute('title', 'One machine is replaced at a time.')
+  await user.click(button)
+  expect(getState().recovery.replacing).toMatchObject({ name: TWO })
+})
+
+test('the replacement box says what the new machine takes: it joins as the failover machine', async () => {
+  const user = userEvent.setup()
+  updateState(() => failMachine(up(), TWO))
+  render(<RecoveryPanel />)
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  // -23 took over -02's polling, so there is no work waiting for the new machine.
+  expect(
+    screen.getByText(
+      'Replacing nyc-netagent-02. Run this command on the new machine: ' +
+        'it joins as the new failover machine.',
+    ),
+  ).toBeInTheDocument()
+})
+
+test('the replacement box for a waiting flow machine says the work and the address', async () => {
+  const user = userEvent.setup()
+  updateState(twoDown)
+  render(<RecoveryPanel />)
+
+  await user.click(within(rowOf(screen.getAllByRole('status')[1])).getByRole('button'))
+
+  expect(
+    screen.getByText(
+      'Replacing nyc-netagent-13. Run this command on the new machine: it takes over the flow ' +
+        'processing (1,500 records a second) waiting for it, with the flow address 10.20.0.31.',
+    ),
+  ).toBeInTheDocument()
+})
+
+test('the replacement joins as the failover machine, restored from the saved setup', () => {
+  updateState(() => startReplacement(failMachine(up(), TWO), TWO))
+  render(<RecoveryPanel />)
+
+  tick(REPLACE_WAIT_TICKS)
+
+  expect(screen.getByText(/^Restored from your saved setup/).textContent).toMatch(
+    /\(version \d+, saved [^)]+\)\. No re-discovery needed\.$/,
+  )
+  expect(getState().fleet.roles.failover).toEqual([TWO])
+  expect(getState().fleet.roles.snmp[1]).toBe(FAILOVER)
+  expect(screen.queryByText(/stopped responding/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
 })
 
 test('the command is masked as step 1 masks its own, and Copy puts the real one on the clipboard', async () => {
@@ -191,8 +307,9 @@ test('the wait is a status, so a screen reader says it', () => {
   updateState(() => replacing(3, TWO))
   render(<RecoveryPanel />)
 
-  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
-  expect(screen.getByText(WAITING)).toBe(screen.getByRole('status'))
+  // Two statuses: the banner, then the wait inside the box.
+  expect(screen.getAllByRole('status')[1]).toHaveTextContent(WAITING)
+  expect(screen.getByText(WAITING)).toBe(screen.getAllByRole('status')[1])
 })
 
 test('the box keeps waiting until the last tick of the wait, and says nothing else meanwhile', () => {
@@ -234,23 +351,23 @@ test('restored: the message stays through the ticks, until the next failure take
   expect(screen.getByRole('status')).toHaveTextContent(`${THREE} stopped responding.`)
 })
 
-test('the first machine fails with room on the others: the banner, the note, then the box', () => {
+test('the banner, then the box, in that order', () => {
   updateState(() => replacing(4, ONE))
   render(<RecoveryPanel />)
 
   // Two statuses now: the banner, then the wait that is inside the box.
   const banner = screen.getAllByRole('status')[0]
-  const note = screen.getByText(noteFor('flow and syslog'))
   const box = screen.getByText(WAITING)
-  expect(banner).toHaveTextContent('nyc-netagent-01 stopped responding. Its 3 collectors moved to')
-  expect(follows(banner, note)).toBe(true)
-  expect(follows(note, box)).toBe(true)
+  expect(banner).toHaveTextContent(
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+  )
+  expect(follows(banner, box)).toBe(true)
 })
 
-// The focus. "Replace machine" is a button in the Machines table that goes when it is pressed, and the
-// box it opens is above that table, so the panel moves the focus itself: to the lead-in of the box
-// when it opens, and to the restored line when the new machine has joined and the box goes. A panel
-// that opens with the box or the line already there, as a reloaded page does, leaves the focus alone.
+// The focus. "Replace machine" is a button in the banner that goes when it is pressed, and the box it
+// opens is under the banners, so the panel moves the focus itself: to the lead-in of the box when it
+// opens, and to the restored line when the new machine has joined and the box goes. A panel that opens
+// with the box or the line already there, as a reloaded page does, leaves the focus alone.
 
 test('asking for a replacement moves the focus to the lead-in of the box that opens', () => {
   updateState(() => failed(3, TWO))
@@ -263,6 +380,17 @@ test('asking for a replacement moves the focus to the lead-in of the box that op
   expect(lead).toHaveFocus()
   // A stop for the script, not one for the Tab key.
   expect(lead).toHaveAttribute('tabindex', '-1')
+})
+
+test('pressing Replace machine in the banner moves the focus to the lead-in, as the button goes', async () => {
+  const user = userEvent.setup()
+  updateState(() => failed(3, TWO))
+  render(<RecoveryPanel />)
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
+  expect(screen.getByText(LEAD_IN)).toHaveFocus()
 })
 
 test('a panel that opens with a replacement on its way leaves the focus where it is', () => {

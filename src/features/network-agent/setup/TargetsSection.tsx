@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react'
 import { TextArea } from '../../../components/ui/TextArea'
-import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { monitorTargets, setNeverScanText, setTargetsText } from '../logic/monitor'
+import { rangeOverlaps } from '../logic/ownership'
 import { formatCount, type TargetEntry, type TargetProblem } from '../logic/targets'
 
 const PANEL: CSSProperties = {
@@ -46,12 +47,36 @@ function ProblemList({ problems }: { problems: TargetProblem[] }) {
   )
 }
 
+// What the overlap comes to, said after each line: the devices both setups monitor are monitored by
+// each, and step 4 shows them as "Monitored by more than one agent". The wording is the spec's.
+const BOTH = "Devices both setups monitor will show 'Monitored by more than one agent'."
+
+// The ranges that share an address with another setup's, in amber, a line for each range and setup
+// as rangeOverlaps words it, with what the overlap comes to (BOTH). Nothing is blocked: it is a
+// warning and not a problem to fix, so it is amber and not red, and Continue does not wait for it.
+function OverlapList({ overlaps }: { overlaps: string[] }) {
+  if (overlaps.length === 0) return null
+  return (
+    <ul style={LINES}>
+      {overlaps.map((overlap) => (
+        <li key={overlap} style={{ padding: '2px 0', color: 'var(--amber)' }}>
+          {`${overlap}. ${BOTH}`}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 // What step 2 scans: the ranges and addresses to visit, the ones never to touch, and how many IPs
 // and how long that makes. Each box is saved as it is typed, and every line is checked at once. A
 // heading sits over each box and says what it is for, so the box's own label is kept out of sight.
+// With several setups, a range that overlaps another setup's is flagged under the ranges box. The
+// other setups' ranges are in the account and not in this setup, so the flag is worked out from it.
 export function TargetsSection() {
   const state = useNetworkAgent()
+  const account = useNetworkAgentAccount()
   const { entries, problems, excluded, ipCount, skipped, estimate } = monitorTargets(state)
+  const overlaps = rangeOverlaps(account, state.id)
 
   return (
     <section style={PANEL}>
@@ -68,6 +93,7 @@ export function TargetsSection() {
       />
       <EntryList entries={entries} />
       <ProblemList problems={problems} />
+      <OverlapList overlaps={overlaps} />
       <h3 style={{ ...SUBHEADING, margin: '16px 0 8px' }}>Never scan (optional)</h3>
       <TextArea
         label="Never scan"

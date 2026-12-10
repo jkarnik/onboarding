@@ -8,7 +8,7 @@ import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '.
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, excludeDevices, excludingRule, removeExclusionRule } from './exclusions'
 import type { Device } from './inventory'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { setTargetsText } from './monitor'
 import { profilePolling, setOverride } from './polling'
 import type { OidData } from './profileEditor'
 import {
@@ -17,7 +17,7 @@ import {
 import type { ProfileRow } from './profiles'
 import { profileIdOf, profileRows, resetProfile } from './profiles'
 import { startSetup } from './setup'
-import { connectInRegion, customizedOf, withoutRules } from './testStates'
+import { connectInRegion, customizedOf, filledSample, withoutRules } from './testStates'
 
 // The repo has no type definitions for Node, so its modules are loaded without types.
 const node = (name: string): Promise<any> => import(/* @vite-ignore */ name)
@@ -38,7 +38,7 @@ function dataOf(s: NetworkAgentState, profileId: string): OidData {
 // A demo with the agent connected and the sample in step 2, and discovery run to the end so all
 // 10,214 devices are found, 9,870 of them monitored.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(connectInRegion(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(filledSample(connectInRegion(startSetup(initialState())))))
 
 const RUCKUS = 'ruckus-icx'
 const LTE = 'northlink-lte-200'
@@ -558,7 +558,7 @@ test('keeps a Local profile with no device found', () => {
   // A scan of 10.10.0.0/16 alone finds 3,024 devices, 2,920 of them monitored, of 20 profiles. It finds
   // no Ruckus ICX switch that is monitored (the lab's 8 are excluded), no Poly phone, and no device of
   // the Ruckus 8200 and the LTE draft models, but the Voltrix PDUs.
-  const sample = fillSampleMonitor(connectInRegion(startSetup(initialState())))
+  const sample = filledSample(connectInRegion(startSetup(initialState())))
   const scan = skipDiscovery(startDiscovery(setTargetsText(sample, '10.10.0.0/16')))
   // An earlier scan built the LTE draft, and a narrower scan leaves it built.
   const narrow = built(scan, LTE)
@@ -599,7 +599,7 @@ test('keeps a Local profile with no device found', () => {
 
 test('a merged draft with no device found is listed only while it is a Local profile', () => {
   // The same scan of 10.10.0.0/16 alone: the Voltrix PDUs are found and the Northlink LTE routers not.
-  const sample = fillSampleMonitor(connectInRegion(startSetup(initialState())))
+  const sample = filledSample(connectInRegion(startSetup(initialState())))
   const narrow = skipDiscovery(startDiscovery(setTargetsText(sample, '10.10.0.0/16')))
   const ids = (s: NetworkAgentState) => profileRows(s).map((row) => row.id)
   const [, lte] = DRAFT_MODELS
@@ -616,7 +616,7 @@ test('a merged draft with no device found is listed only while it is a Local pro
 test('lists what discovery has found so far', () => {
   expect(profileRows(initialState())).toEqual([])
 
-  let s = startDiscovery(fillSampleMonitor(connectInRegion(startSetup(initialState()))))
+  let s = startDiscovery(filledSample(connectInRegion(startSetup(initialState()))))
   expect(profileRows(s)).toEqual([])
   for (let tick = 0; tick < 12; tick++) s = advanceDiscovery(s)
   const rows = profileRows(s)

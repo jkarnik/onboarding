@@ -1,20 +1,22 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import {
+  SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_TARGETS_TEXT,
+} from '../data/sampleData'
 import type { ExclusionRule, NetworkAgentState } from '../types'
 import { newCredential, type SnmpCredential } from './credentials'
+import { skipDiscovery, startDiscovery } from './discovery'
+import { excludeCounts } from './exclusions'
+import { connectAgentNow } from './install'
 import {
   addCredential,
-  extraFlowListenerOn,
   fillSampleMonitor,
-  listeners,
   monitorTargets,
   moveCredential,
   parseVolume,
   removeCredential,
   replaceCredential,
   seqPast,
-  setExtraFlowListener,
   setFlow,
   setFlowRate,
   setNeverScanText,
@@ -101,30 +103,16 @@ test('removes a credential by id; an unknown id changes nothing', () => {
   expect(removeCredential(empty, 'cred-1')).toBe(empty)
 })
 
-test('turning flow off turns the extra flow listener off, and the extra needs flow to turn on', () => {
-  expect(setExtraFlowListener(empty, true)).toBe(empty) // no flow yet, so no extra listener
-
+test('flow is its own yes or no, and turning it back to the same answer changes nothing', () => {
   const flow = setFlow(empty, true)
   expect(flow.monitor.flow).toBe(true)
   expect(setFlow(flow, true)).toBe(flow)
 
-  // Turning flow off works with the extra listener already off. Only flow changes here, so a check
-  // that stopped at the extra listener being unchanged would give back the same state with flow on.
   const flowOff = setFlow(flow, false)
   expect(flowOff).not.toBe(flow)
-  expect(flowOff.monitor).toMatchObject({ flow: false, extraFlowListener: false })
+  expect(flowOff.monitor.flow).toBe(false)
   expect(flow.monitor.flow).toBe(true) // the state that went in is not changed
-
-  const extra = setExtraFlowListener(flow, true)
-  expect(extra.monitor).toMatchObject({ flow: true, extraFlowListener: true })
-  expect(setExtraFlowListener(extra, true)).toBe(extra)
-  expect(setExtraFlowListener(extra, false).monitor).toMatchObject({ flow: true, extraFlowListener: false })
-
-  const off = setFlow(extra, false)
-  expect(off.monitor).toMatchObject({ flow: false, extraFlowListener: false })
-  expect(setFlow(off, false)).toBe(off)
-  // Turning flow back on does not bring the extra listener back.
-  expect(setFlow(off, true).monitor.extraFlowListener).toBe(false)
+  expect(setFlow(flowOff, false)).toBe(flowOff)
 })
 
 test('syslog is its own yes or no and does not touch flow', () => {
@@ -164,7 +152,6 @@ test('fills the sample values during setup, and only then', () => {
     nextCredentialSeq: 3,
     flow: true,
     syslog: true,
-    extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
     clusters: [],
@@ -184,9 +171,9 @@ test('fills the sample values during setup, and only then', () => {
 })
 
 test('filling replaces what was typed, and the next credential still gets a new id', () => {
-  // Flow and its extra listener are on with a volume typed, syslog is off with another typed, and both
-  // text boxes have something in them.
-  const typed = setSyslogRate(setFlowRate(setExtraFlowListener(setFlow(three, true), true), '500'), '40')
+  // Flow is on with a volume typed, syslog is off with another typed, and both text boxes have
+  // something in them.
+  const typed = setSyslogRate(setFlowRate(setFlow(three, true), '500'), '40')
   const filled = fillSampleMonitor(setNeverScanText(setTargetsText(typed, '192.168.0.0/24'), '192.168.0.9'))
 
   expect(filled.monitor).toEqual({
@@ -196,7 +183,6 @@ test('filling replaces what was typed, and the next credential still gets a new 
     nextCredentialSeq: 4, // the counter was already past the sample's ids, and it does not move back
     flow: true,
     syslog: true,
-    extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
     clusters: [],
@@ -226,25 +212,21 @@ test('the fill sets 12,000 and 3,000', () => {
   expect(startDiscoveryProblem(fillSampleMonitor(started))).toBeNull()
 })
 
-test('the fill sets the three sample exclusion rules, and the rule counter moves past them', () => {
+test("the fill sets step 2's IP exclusion and nothing of step 4's", () => {
   const filled = fillSampleMonitor(started)
 
-  expect(filled.review.rules).toEqual([
-    { id: 'rule-1', kind: 'hostname', value: 'printer' },
-    { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
-    { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
-  ])
-  expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
-  expect(filled.review.nextRuleSeq).toBe(4)
+  // One range rule, the lab's, under the first id, and the counter moves past it.
+  expect(SAMPLE_IP_EXCLUSION).toBe('10.10.30.0/24')
+  expect(filled.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
+  expect(filled.review.nextRuleSeq).toBe(2)
   expect(started.review.rules).toEqual([]) // the state that went in is not changed
-  // The state holds its own copies, so changing it can never change the sample data.
-  expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[0])
-  expect(filled.review.rules[2]).not.toBe(SAMPLE_EXCLUSION_RULES[2])
-  // Only the rules are set in step 4's part: what the customer chose for devices stays as it is.
-  expect(filled.review).toEqual({ ...started.review, rules: SAMPLE_EXCLUSION_RULES, nextRuleSeq: 4 })
+  // The state holds its own copy, so changing it can never change the sample data.
+  expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[2])
+  // Only that rule is set in the review slice: what the customer chose for devices stays as it is.
+  expect(filled.review).toEqual({ ...started.review, rules: filled.review.rules, nextRuleSeq: 2 })
 })
 
-test('filling replaces the rules that were there; the counter does not move back', () => {
+test("filling replaces step 2's IP exclusions and keeps step 4's rules; the counter never moves back", () => {
   const typed: ExclusionRule[] = [
     { id: 'rule-1', kind: 'range', value: '192.168.0.0/24' },
     { id: 'rule-6', kind: 'hostname', value: 'lab' },
@@ -252,13 +234,40 @@ test('filling replaces the rules that were there; the counter does not move back
   const ruled: NetworkAgentState = { ...started, review: { ...started.review, rules: typed, nextRuleSeq: 7 } }
   const filled = fillSampleMonitor(ruled)
 
-  expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
-  expect(filled.review.nextRuleSeq).toBe(7) // the counter was already past the sample's ids
+  // The typed range goes, the hostname rule stays where it was, and the sample's range comes last.
+  expect(filled.review.rules).toEqual([
+    { id: 'rule-6', kind: 'hostname', value: 'lab' },
+    { id: 'rule-7', kind: 'range', value: '10.10.30.0/24' },
+  ])
+  expect(filled.review.nextRuleSeq).toBe(8) // past the id the sample's range took
   expect(ruled.review.rules).toEqual(typed) // the state that went in is not changed
-  // Step 2 filled in already, but with other rules: the fill sets the rules and nothing else changes.
+  // Step 2 filled in already, but with another IP exclusion: the fill sets that and nothing else.
   const sameStep2 = fillSampleMonitor({ ...fillSampleMonitor(started), review: ruled.review })
-  expect(sameStep2.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect(sameStep2.review).toEqual(filled.review)
   expect(sameStep2.monitor).toEqual(filled.monitor)
+})
+
+test('a step 2 filled in, its IP exclusion too, changes nothing', () => {
+  const filled = fillSampleMonitor(started)
+  expect(fillSampleMonitor(filled)).toBe(filled)
+
+  // The sample's range typed another way is the same rule, and is kept as it was typed.
+  const typed: ExclusionRule = { id: 'rule-1', kind: 'range', value: '10.10.30.9/24' }
+  const retyped: NetworkAgentState = { ...filled, review: { ...filled.review, rules: [typed] } }
+  expect(fillSampleMonitor(retyped)).toBe(retyped)
+  // Another rule before it does not matter: the range stays in its place.
+  const hostname: ExclusionRule = { id: 'rule-2', kind: 'hostname', value: 'printer' }
+  const behind: NetworkAgentState = {
+    ...filled, review: { ...filled.review, rules: [hostname, typed], nextRuleSeq: 3 },
+  }
+  expect(fillSampleMonitor(behind)).toBe(behind)
+})
+
+test('after the fill alone discovery leaves 10,150 devices to monitor', () => {
+  // The 64 devices of 10.10.30.0/24 are out; the printers and the cameras are monitored until step 4.
+  const found = skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(started))))
+
+  expect(excludeCounts(found)).toEqual({ found: 10214, monitored: 10150, excluded: 64 })
 })
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'
@@ -322,37 +331,6 @@ test('reports how many of the target IPs the never-scan list skips', () => {
   expect(targetsOf('10.10.5.0/24', 'banana').skipped).toBe(0)
   expect(targetsOf('', '10.10.0.0/16').skipped).toBe(0)
   expect(targetsOf('10.10.5.0/24').skipped).toBe(0)
-})
-
-test('lists a listener for each yes: flow, then the extra flow listener, then syslog', () => {
-  expect(listeners(empty.monitor)).toEqual([])
-
-  const all = setSyslog(setExtraFlowListener(setFlow(started, true), true), true)
-  expect(listeners(all.monitor)).toEqual([
-    { id: 'flow', label: 'Flow', address: '10.20.0.15 UDP 9995' },
-    { id: 'flow-extra', label: 'Cisco ASA, NBAR and Palo Alto flow', address: '10.20.0.15 UDP 9996' },
-    { id: 'syslog', label: 'Syslog', address: '10.20.0.15 UDP 514' },
-  ])
-
-  expect(listeners(setFlow(started, true).monitor).map((l) => l.id)).toEqual(['flow'])
-  expect(listeners(setSyslog(started, true).monitor).map((l) => l.id)).toEqual(['syslog'])
-  expect(listeners(fillSampleMonitor(started).monitor).map((l) => l.id)).toEqual(['flow', 'syslog'])
-})
-
-test('the extra flow listener is only listed while flow is on', () => {
-  // A state like this is repaired when it loads, but the list should not depend on that.
-  const odd: NetworkAgentState = { ...started, monitor: { ...started.monitor, extraFlowListener: true } }
-  expect(listeners(odd.monitor)).toEqual([])
-})
-
-// The rule the list above and the room the listeners take (listenerSize) both go by.
-test.each([
-  [false, false, false],
-  [false, true, false],
-  [true, false, false],
-  [true, true, true],
-])('with flow %s and the extra flow answer %s, the extra flow listener runs: %s', (flow, extra, runs) => {
-  expect(extraFlowListenerOn({ flow, extraFlowListener: extra })).toBe(runs)
 })
 
 test('seqPast is the first counter value past every cred-N id', () => {

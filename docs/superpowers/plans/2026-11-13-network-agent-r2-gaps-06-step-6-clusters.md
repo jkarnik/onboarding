@@ -40,6 +40,10 @@ from `machineGroups` (Task 4b, plan 08's request). Builds on phase 12 (`addressI
 Tasks 1–8 amended; Tasks 2b, 4b and 5b added. In every text of this plan, a cluster's name with
 "'s" is `possessive(name)` (01 Task 8, `logic/clusters.ts`): "Data center's", but "Stores'" for a
 name ending in s, as the spec writes "West stores' machine".
+**Ruled 2026-12-09 after phase 12's reviews:** past a kind's tenth slot a cluster's addresses go on in a
+block per kind — flow slot i ≥ 10 at `10.<30 + r>.<100 + seq>.<i − 9>`, syslog at
+`10.<30 + r>.<200 + seq>.<i − 9>` — so no two ever match; Task 2b extends `addressIp` (logic/routing.ts)
+this way, with tests at slots 9, 10 and 60, as phase 12 Task 4 did for the setup's.
 
 Fixtures: `withClusters(before?: Change)` in this plan means the sample after discovery with two
 clusters, "West" (`10.64.0.0/22`, the setup's credentials) and "North" (`10.64.4.0/22`), built with
