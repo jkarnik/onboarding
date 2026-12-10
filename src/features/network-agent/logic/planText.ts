@@ -6,8 +6,8 @@ import { formatCount } from './targets'
 // collectors table's status words are gone: step 6 says its plan by role now (sizing.ts).
 // Every function here is pure.
 
-// Names in a sentence: "A", "A and B", "A, B and C". The sentences about a failed machine
-// (recovery.ts) say their names the same way.
+// Names in a sentence: "A", "A and B", "A, B and C". The capacity alert's line of the machines that
+// are near full (roleCapacity.ts) says its names this way.
 export function listOf(names: ReadonlyArray<string>): string {
   if (names.length < 2) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`

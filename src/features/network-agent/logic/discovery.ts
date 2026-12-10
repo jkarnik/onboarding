@@ -788,8 +788,8 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 // the snapshot lists, in its order. A snapshot keeps a credential as an id and a fingerprint, so a
 // credential added since is not among them, but one edited in place stays as edited and one removed
 // is not brought back. The id counter is not moved back, and a snapshot made before the volumes were
-// kept leaves those answers as step 2 has them. Null before the first discovery is done, when step 2's own answers are
-// the ones in force, or with no snapshot.
+// kept leaves those answers as step 2 has them. Null before the first discovery is done, when step 2's
+// own answers are the ones in force, or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
   if (s.discovery.status !== 'done' || saved === null) return null
@@ -810,8 +810,8 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
 // discovery is done that is the saved ones (the snapshot's, by savedMonitor), before go live too,
 // because a toggle of step 2 that is not saved yet starts and stops nothing and sizes nothing; before
 // that, and with no snapshot, it is step 2's own. Outside step 2 everything reads the answers from here
-// and never from `s.monitor`, so the plan, the machines' loads, the fleet's rows, the Integrations row,
-// the listener note and the Flow tab all agree with what is running, or with what will start.
+// and never from `s.monitor`, so the plan, the machines' loads, the fleet's rows, the Integrations row
+// and the Flow tab all agree with what is running, or with what will start.
 // Step 2's own screens read the draft. The ranges, the never-scan list and the credentials need no
 // such helper: nothing outside step 2 reads them before they are saved, except liveMonitorAction,
 // which compares them with the snapshot on purpose (it is the summary's note that step 2 has changes

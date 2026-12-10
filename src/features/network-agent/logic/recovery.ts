@@ -58,8 +58,8 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 // The new machine joins, in the place of the old one and under its name. It is connected, it leaves
 // `failed`, and there is no replacement waiting. Once a new version of the Network Agent is on offer
 // it joins on that version, as any machine that joins does (upgradeOnJoin, machines.ts): it is done,
-// though the machine it replaces was not upgraded. A rolling upgrade that waited for the failure to be covered goes on (advanceUpgrade).
-// Its name goes to the end of `replaced`, and the screen is told which version of the saved setup it
+// though the machine it replaces was not upgraded. A rolling upgrade that waited for the failure to be
+// covered goes on (advanceUpgrade). Its name goes to the end of `replaced`, and the screen is told which version of the saved setup it
 // was restored from (restoredText): the newest one saved before the replacement, which is the last
 // version of the history of the state as it is before the join. The version for the replacement
 // itself, "Replaced nyc-netagent-02", is saved after it, by the store, so no later version moves the

@@ -66,12 +66,13 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // machines to the roll, so it is what makes fewer machines able to be upgraded, and that count moves
 // the focus. The offer, which makes more machines able to be upgraded, and a page that opens in the
 // middle of a roll leave the focus alone, and so does a machine that stops responding: it is no press,
-// so it stays in that count, though it does not keep the banner up. As in StepGoLive's `Started`, a layout effect moves
-// the focus as soon as the button is gone, before the browser can drop it, and a ref holds the count
-// from before. The focus moves only when it has been dropped, that is when it is on the page's body: a
-// button that left the page took it there. A focus anywhere else is left alone. A replacement that joins
-// with the banner up is on the new version, so one machine fewer can be upgraded, but that is no press;
-// the panel above has put the focus on its "Restored from…" line, and the banner leaves it there.
+// so it stays in that count, though it does not keep the banner up. As in StepGoLive's `Started`, a
+// layout effect moves the focus as soon as the button is gone, before the browser can drop it, and a ref
+// holds the count from before. The focus moves only when it has been dropped, that is when it is on the
+// page's body: a button that left the page took it there. A focus anywhere else is left alone. A
+// replacement that joins with the banner up is on the new version, so one machine fewer can be
+// upgraded, but that is no press; the panel above has put the focus on its "Restored from…" line, and
+// the banner leaves it there.
 //
 // The banner goes when the roll ends with no machine left to upgrade, and the focus the press left on its
 // text would fall to the page. So when the banner goes while its text holds the focus, the focus moves to

@@ -33,8 +33,8 @@ export interface InstallState {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. A "yes" also asks how much to expect: `flowRate` is
-// the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
+// "yes" asks for machines that take that data. A "yes" also asks how much to expect: `flowRate` is the
+// flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
 // whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
 // kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
 export interface MonitorState {

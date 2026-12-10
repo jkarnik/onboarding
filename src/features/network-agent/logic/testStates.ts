@@ -78,10 +78,10 @@ export function decided(
 }
 
 // What a demo whose monitoring has started has over one that has not: the status is live, and the
-// go-live part says Start monitoring was pressed. No machine has joined, so no collector is placed.
-// A scan of other ranges may leave no collector to start, and pressing Start needs one, so the tests
-// that scan other ranges set the start by hand, with this. A start made by hand keeps no baseline, as
-// in a save made before there was one.
+// go-live part says Start monitoring was pressed. No machine has joined, so no container is running.
+// A scan of other ranges may leave no work for the machines that are in, and pressing Start needs some,
+// so the tests that scan other ranges set the start by hand, with this. A start made by hand keeps no
+// baseline, as in a save made before there was one.
 export const MONITORING_STARTED = {
   status: 'live' as const,
   golive: { started: true, baseline: null },
@@ -111,7 +111,7 @@ export function withMachines(state: NetworkAgentState, more: number): NetworkAge
 }
 
 // A live demo (monitoring started, discovery done) with exactly `machines` machines joined, the
-// first being the agent's own. No tick has run yet, so no collector has come up.
+// first being the agent's own. No tick has run yet, so no container has started.
 export function joined(live: NetworkAgentState, machines: number): NetworkAgentState {
   return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
 }
@@ -141,9 +141,9 @@ export function savedAs(
   }
 }
 
-// The presenter's sample, live, on `machines` machines and ticked until every collector that has a
-// machine is running. Three machines share its 12 collectors 3 / 5 / 4, because the first one also
-// runs the listeners and so holds fewer. `monitor` changes what step 2 said, and it is saved.
+// The presenter's sample, live, on `machines` machines and ticked until every machine's container is
+// running. The roles are given out in order, so the first 12 machines poll SNMP, and three machines
+// each take a block of the plan's devices. `monitor` changes what step 2 said, and it is saved.
 export function running(machines = 3, monitor: Partial<MonitorState> = {}): NetworkAgentState {
   return settle(joined(savedAs(liveOver(), monitor), machines))
 }
@@ -258,9 +258,10 @@ export function fullJourney(): NetworkAgentState {
 }
 
 // The same demo with the new version on offer and `name` upgrading, from no ticks: the one machine
-// that can't run collectors for a while. The rest of the upgrade part stays as it was. It is set by
-// hand, and not by the Demo's offer and "Upgrade all" (upgrade.ts), which need monitoring to have
-// started, so this works on a demo that has not started too, and for a name that no machine has.
+// that hands its work to the failover machine or pauses it for a while. The rest of the upgrade part
+// stays as it was. It is set by hand, and not by the Demo's offer and "Upgrade all" (upgrade.ts), which
+// need monitoring to have started, so this works on a demo that has not started too, and for a name
+// that no machine has.
 export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 } }
 }
