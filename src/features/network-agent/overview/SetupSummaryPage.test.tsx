@@ -162,9 +162,14 @@ function lineOf(name: string): HTMLElement {
   return item
 }
 
+// The banner of a machine that stopped responding, by what it says: each machine in it sits in a span of
+// its own, which does not wrap, so the banner has no single text node to find the sentence by.
+const bannerSaying = (pattern: RegExp) =>
+  screen.getByText((_, element) => element?.getAttribute('role') === 'status' && pattern.test(element.textContent ?? ''))
+
 // The banner of the machine that stopped responding, and the row of the alert that holds it and its
 // button (RecoveryPanel): the text is in a status, one level inside the row.
-const bannerOf = (name: string) => screen.getByText(new RegExp(`^${name} stopped responding`))
+const bannerOf = (name: string) => bannerSaying(new RegExp(`^${name} stopped responding`))
 const rowOf = (banner: HTMLElement) => banner.parentElement?.parentElement as HTMLElement
 
 // The one place that asks for the new machine is the banner of the machine that is down, as on the
@@ -218,7 +223,7 @@ test('the failure of a machine is told at the top, above the sections', () => {
   updateState(() => advance(failMachine(running(4), TWO)))
   renderPage()
 
-  const banner = screen.getByText(/^nyc-netagent-02 stopped responding\. Its SNMP polling .* waits /)
+  const banner = bannerSaying(/^nyc-netagent-02 stopped responding\. Its SNMP polling .* waits /)
   expect(follows(screen.getByRole('heading', { level: 1 }), banner)).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })

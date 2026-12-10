@@ -338,11 +338,11 @@ test('the trigger brings the scheduled-discovery alert in, and its link opens th
 test('the capacity alert is gone when the machine it asks for joins', () => {
   updateState(() => raiseFlowVolume(wholeFleet()))
   renderOverview()
-  expect(screen.getByRole('button', { name: 'Add a machine' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add a machine for flow' })).toBeInTheDocument()
 
   act(() => updateState((s) => settle(joinMachine(s))))
 
-  expect(screen.queryByRole('button', { name: 'Add a machine' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Add a machine/ })).not.toBeInTheDocument()
   expect(screen.queryByText(/^Flow is at /)).not.toBeInTheDocument()
 })
 
@@ -360,7 +360,7 @@ test('a fleet with room to spare and no discovery waiting shows neither alert', 
   updateState(() => wholeFleet())
   renderOverview()
 
-  expect(screen.queryByRole('button', { name: 'Add a machine' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Add a machine/ })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Poll every 2 min' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
 })
@@ -369,6 +369,11 @@ test('a fleet with room to spare and no discovery waiting shows neither alert', 
 // The presenter's three machines all poll SNMP and have no failover machine, so the second's work waits
 // for a replacement. Its one Replace machine is on its banner.
 const failedTwo = (machines: number) => advance(failMachine(running(machines), 'nyc-netagent-02'))
+
+// The banner of a machine that stopped responding, by what it says: each machine in it sits in a span of
+// its own, which does not wrap, so the banner has no single text node to find the sentence by.
+const bannerSaying = (pattern: RegExp) =>
+  screen.getByText((_, element) => element?.getAttribute('role') === 'status' && pattern.test(element.textContent ?? ''))
 
 const WAITING = 'Waiting for the new machine…'
 const WAITS =
@@ -448,9 +453,7 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
 
   // The upgrade banner is a status too, and a status has no name to find it by, so the recovery panel's
   // is the one that holds the words about the failure.
-  const banner = screen
-    .getByText(/^nyc-netagent-02 stopped responding\./)
-    .closest('[role="status"]') as HTMLElement
+  const banner = bannerSaying(/^nyc-netagent-02 stopped responding\./)
   expect(banner).toHaveTextContent(WAITS)
   expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
   expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
@@ -588,7 +591,7 @@ test('notes off: no pins or cards, and the page is whole', async () => {
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
   expect(machinesRegion()).toBeInTheDocument()
-  expect(screen.getByRole('button', { name: 'Add a machine' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add a machine for flow' })).toBeInTheDocument()
   expect(screen.getByText(UPGRADE_BANNER)).toBeInTheDocument()
 })
 
@@ -690,8 +693,8 @@ test('each failed machine shows exactly one Replace machine, on its banner', () 
   const buttons = screen.getAllByRole('button', { name: 'Replace machine' })
   expect(buttons).toHaveLength(2)
   for (const name of [nameOf(13), nameOf(21)]) {
-    const banner = screen.getByText(new RegExp(`^${name} stopped responding`)).closest('[role="status"]')
-    const row = (banner as HTMLElement).parentElement?.parentElement as HTMLElement
+    const banner = bannerSaying(new RegExp(`^${name} stopped responding`))
+    const row = banner.parentElement?.parentElement as HTMLElement
     expect(within(row).getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
   }
   expect(within(machinesRegion()).queryByRole('button')).not.toBeInTheDocument()

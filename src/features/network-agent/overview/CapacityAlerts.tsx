@@ -24,8 +24,12 @@ import { namesKept } from './namesKept'
 // out: every sentence comes from the logic (roleCapacityAlerts, takesNextMachine and fillOrderLine in
 // roleCapacity.ts), so they follow a machine that joins.
 
-// The words of the two ways out.
+// The words of the two ways out. The button that adds a machine says its role to a screen reader, as
+// more than one role can be alerting and the buttons would otherwise all have the same name.
 const ADD_LABEL = 'Add a machine'
+const ADD_FOR: Record<WorkRole, string> = {
+  snmp: `${ADD_LABEL} for SNMP polling`, flow: `${ADD_LABEL} for flow`, syslog: `${ADD_LABEL} for syslog`,
+}
 const POLL_LABEL = 'Poll every 2 min'
 
 // The Profiles page, where the customer sets how often devices are polled.
@@ -83,7 +87,11 @@ function CapacityAlertRow({ alert, takesNext, machines }: {
   const [open, setOpen] = useState(false)
   const options = (
     <>
-      <Button variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>{ADD_LABEL}</Button>
+      <Button
+        variant="ghost" aria-label={ADD_FOR[alert.role]} aria-expanded={open} onClick={() => setOpen(!open)}
+      >
+        {ADD_LABEL}
+      </Button>
       {alert.actions.includes('poll-less') && (
         <Link to={PROFILES_PATH} style={POLL_LINK}>{POLL_LABEL}</Link>
       )}

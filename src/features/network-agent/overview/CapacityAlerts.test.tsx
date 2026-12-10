@@ -108,7 +108,7 @@ test('raised flow alerts flow, names its machines, and Add a machine opens the c
 
   // The command is not shown until the button opens it, with the token masked.
   expect(container.querySelector('pre')).toBeNull()
-  const add = within(rowOf(FLOW_ALERT)).getByRole('button', { name: 'Add a machine' })
+  const add = within(rowOf(FLOW_ALERT)).getByRole('button', { name: 'Add a machine for flow' })
   expect(add).toHaveAttribute('aria-expanded', 'false')
   await user.click(add)
 
@@ -127,18 +127,18 @@ test('Add a machine again closes the command', async () => {
   updateState(() => raised())
   const { container } = renderAlerts()
 
-  await user.click(screen.getByRole('button', { name: 'Add a machine' }))
-  await user.click(screen.getByRole('button', { name: 'Add a machine' }))
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
 
   expect(container.querySelector('pre')).toBeNull()
-  expect(screen.getByRole('button', { name: 'Add a machine' })).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.getByRole('button', { name: 'Add a machine for flow' })).toHaveAttribute('aria-expanded', 'false')
 })
 
 test("Copy puts step 1's command on the clipboard, and the token stays off the screen", async () => {
   const user = userEvent.setup()
   updateState(() => raised())
   const { container } = renderAlerts()
-  await user.click(screen.getByRole('button', { name: 'Add a machine' }))
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
 
   await user.click(screen.getByRole('button', { name: 'Copy' }))
 
@@ -157,7 +157,7 @@ test('the ninth flow machine clears the alert', () => {
 
   expect(roleCapacityAlerts(getState())).toEqual([])
   expect(screen.queryByText(FLOW_ALERT)).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Add a machine' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Add a machine/ })).not.toBeInTheDocument()
   expect(container).toBeEmptyDOMElement()
 })
 
@@ -179,7 +179,7 @@ test('SNMP near capacity offers Poll every 2 min with its effect', async () => {
   expect(follows(text, effect)).toBe(true)
   // SNMP polling names no machine: its devices follow the plan's ranges.
   expect(snmp).not.toHaveProperty('nearText')
-  expect(row.getByRole('button', { name: 'Add a machine' })).toBeInTheDocument()
+  expect(row.getByRole('button', { name: 'Add a machine for SNMP polling' })).toBeInTheDocument()
 
   const link = row.getByRole('link', { name: 'Poll every 2 min' })
   expect(link).toHaveAttribute('href', '/network-agent/profiles')
@@ -209,7 +209,10 @@ test('every role that is full has an alert of its own, in the order the roles ar
   ].map((text) => screen.getByText(text))
   expect(follows(snmp, flow)).toBe(true)
   expect(follows(flow, syslog)).toBe(true)
-  expect(screen.getAllByRole('button', { name: 'Add a machine' })).toHaveLength(3)
+  // The three buttons have a name of their own, which says the role, for a screen reader.
+  expect(screen.getAllByRole('button', { name: /^Add a machine/ }).map((b) => b.getAttribute('aria-label'))).toEqual([
+    'Add a machine for SNMP polling', 'Add a machine for flow', 'Add a machine for syslog',
+  ])
   // Only SNMP polling can poll less often.
   expect(screen.getAllByRole('link', { name: 'Poll every 2 min' })).toHaveLength(1)
 })
@@ -233,7 +236,7 @@ test.each([
   updateState(build)
   const { container } = renderAlerts()
   expect(roleCapacityAlerts(getState())).toHaveLength(1)
-  await user.click(screen.getByRole('button', { name: 'Add a machine' }))
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
 
   await user.click(screen.getByRole('button', { name: 'Copy' }))
 
@@ -276,11 +279,11 @@ test('SNMP polling and flow both short: one order line, and flow does not claim 
   // It stands under the alerts, after the last of them.
   expect(follows(screen.getByText('Syslog has no machines yet'), screen.getByText(FILL_ORDER))).toBe(true)
 
-  await user.click(within(rowOf('Flow has no machines yet')).getByRole('button', { name: 'Add a machine' }))
+  await user.click(within(rowOf('Flow has no machines yet')).getByRole('button', { name: 'Add a machine for flow' }))
   expect(screen.getByText(NO_CLAIM)).toBeInTheDocument()
   expect(screen.queryByText(TAKES_FLOW)).not.toBeInTheDocument()
 
-  await user.click(within(rowOf(SNMP_ALERT)).getByRole('button', { name: 'Add a machine' }))
+  await user.click(within(rowOf(SNMP_ALERT)).getByRole('button', { name: 'Add a machine for SNMP polling' }))
   expect(screen.getByText(TAKES_SNMP)).toBeInTheDocument()
 })
 
@@ -290,7 +293,7 @@ test('flow alone short: no order line, and the command says the next machine tak
   renderAlerts()
 
   expect(screen.queryByText(FILL_ORDER)).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Add a machine' }))
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
   expect(screen.getByText(TAKES_FLOW)).toBeInTheDocument()
 })
 
@@ -314,7 +317,7 @@ test('a role with no machine at all says the new machine takes the work, not par
   renderAlerts()
 
   const flow = rowOf('Flow has no machines yet')
-  await user.click(within(flow).getByRole('button', { name: 'Add a machine' }))
+  await user.click(within(flow).getByRole('button', { name: 'Add a machine for flow' }))
   expect(screen.getByText(
     'Run this command on the new machine: it joins and takes on the flow processing.',
   )).toBeInTheDocument()
@@ -327,12 +330,12 @@ test('flow and syslog short: the order line shows, and flow claims the next mach
   renderAlerts()
 
   expect(screen.getAllByText(FILL_ORDER)).toHaveLength(1)
-  await user.click(within(rowOf('Syslog has no machines yet')).getByRole('button', { name: 'Add a machine' }))
+  await user.click(within(rowOf('Syslog has no machines yet')).getByRole('button', { name: 'Add a machine for syslog' }))
   expect(screen.queryByText(TAKES_SYSLOG)).not.toBeInTheDocument()
   expect(screen.getByText(NO_CLAIM)).toBeInTheDocument()
 
   const flowRow = rowOf('Flow is at 600% of what its 1 machine takes')
-  await user.click(within(flowRow).getByRole('button', { name: 'Add a machine' }))
+  await user.click(within(flowRow).getByRole('button', { name: 'Add a machine for flow' }))
   expect(screen.getByText(TAKES_FLOW)).toBeInTheDocument()
 })
 
