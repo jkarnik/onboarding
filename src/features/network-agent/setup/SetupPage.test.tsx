@@ -5,14 +5,18 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { PREFLIGHT_CHECKS, connectAgentNow } from '../logic/install'
+import { PREFLIGHT_CHECKS, setInstallRegion } from '../logic/install'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { filledSample, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, liveOver } from '../logic/testStates'
 import type { SetupStepKey } from '../types'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
+
+// Ticks for the whole checklist: two per check, and a setup with New Relic's registry runs every check
+// but the registry one, which is the company's.
+const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.filter(({ id }) => id !== 'registry').length * 2
 
 // Shows how the router got to the current page and where it is, e.g. "REPLACE /network-agent".
 // POP is the first page, PUSH a link or button, REPLACE a redirect.
@@ -272,8 +276,8 @@ test('treats a saved step that is not a step as the first step', async () => {
   // Continue still works from the repaired step: once the agent has connected and every check has
   // run, it saves step 2.
   act(() => {
-    updateState(connectAgentNow)
-    for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)
+    updateState(connectInRegion)
+    for (let i = 0; i < ALL_CHECKS_TICKS; i++) updateState(advance)
   })
   await user.click(screen.getByRole('button', { name: 'Continue' }))
 
@@ -389,18 +393,25 @@ test.each(BACK_STEPS)('setup page %s has the Notes switch in the title row', (st
   expect(row).not.toContainElement(screen.getByText(/^Step \d of 6/))
 })
 
+// The notes of step 1 for a simple setup with a region picked and Copy pressed, in the order of their pins.
+const STEP_1_CARDS = [
+  'Note 1: Simple or advanced', 'Note 2: Firewall rules', 'Note 3: Data region', 'Note 4: Proxy',
+  'Note 5: Config from the control plane', 'Note 6: Copy', 'Note 7: Waiting to connect',
+]
+
 // The step view is in the notes layout: its notes are listed in the rail, in the order of their pins, and
 // the step's own content is in the column the rail stands beside. The title and the indicator above it are
 // not in the column, so they keep the whole width.
 test('the step sits in the notes layout, with its notes in the rail beside it', async () => {
   const user = userEvent.setup()
   startAt('install')
+  updateState((s) => setInstallRegion(s, 'US')) // Copy is there once a region is picked
   renderAt('install')
   await user.click(screen.getByRole('button', { name: 'Copy' }))
 
   const rail = screen.getByLabelText('Notes')
   const cards = within(rail).getAllByLabelText(CARD).map((card) => card.getAttribute('aria-label'))
-  expect(cards).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cards).toEqual(STEP_1_CARDS)
   const column = rail.previousElementSibling
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Install the agent' }))
   expect(column).not.toContainElement(screen.getByRole('heading', { level: 1 }))
@@ -412,9 +423,10 @@ test('the step sits in the notes layout, with its notes in the rail beside it', 
 test("the Notes switch hides the step's notes and brings them back", async () => {
   const user = userEvent.setup()
   startAt('install')
+  updateState((s) => setInstallRegion(s, 'US')) // Copy is there once a region is picked
   renderAt('install')
   await user.click(screen.getByRole('button', { name: 'Copy' }))
-  expect(screen.getAllByLabelText(CARD)).toHaveLength(2)
+  expect(screen.getAllByLabelText(CARD)).toHaveLength(STEP_1_CARDS.length)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -426,6 +438,6 @@ test("the Notes switch hides the step's notes and brings them back", async () =>
 
   await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
 
-  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(2)
-  expect(screen.getAllByLabelText(CARD)).toHaveLength(2)
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(STEP_1_CARDS.length)
+  expect(screen.getAllByLabelText(CARD)).toHaveLength(STEP_1_CARDS.length)
 })

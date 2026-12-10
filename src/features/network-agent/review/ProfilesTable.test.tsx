@@ -9,7 +9,6 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { draftedProfilePath } from '../logic/draftedProfile'
 import { mergeDraftPr } from '../logic/drafts'
-import { connectAgentNow } from '../logic/install'
 import { setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { setDefault, setOverride } from '../logic/polling'
@@ -17,7 +16,7 @@ import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { customizedOf, filledSample } from '../logic/testStates'
+import { connectInRegion, customizedOf, filledSample } from '../logic/testStates'
 import { PollingDefaults } from './PollingDefaults'
 import { ProfilesTable } from './ProfilesTable'
 
@@ -44,7 +43,7 @@ const ALL_MONITORING = 9
 // library and has Edit.
 function discovered(ticks = 0) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)

@@ -6,12 +6,14 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { startRoles } from '../logic/containers'
 import { failMachine } from '../logic/failover'
+import { setInstallProxy, setRegistryAddress, setRegistrySource } from '../logic/install'
 import { joinMachine } from '../logic/joining'
 import { setDefault } from '../logic/polling'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
 import { advance } from '../logic/simulation'
 import { discovered, nameOf, settle, startedFleet } from '../logic/testStates'
+import { REGISTRY_NEEDED } from '../setup/InstallCommand'
 import type { NetworkAgentState } from '../types'
 import { CapacityAlerts } from './CapacityAlerts'
 
@@ -145,6 +147,49 @@ test("Copy puts step 1's command on the clipboard, and the token stays off the s
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN))
   expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument()
   expect(container).not.toHaveTextContent(JOIN_TOKEN)
+})
+
+// The command is the one step 1 shows, so it carries the setup's proxy and, with the company's
+// registry, the address and the pinned version; with that registry and no address there is no command
+// to copy, and REGISTRY_NEEDED stands where it would be.
+test("Copy carries the setup's proxy, as step 1's command does", async () => {
+  const user = userEvent.setup()
+  const proxy = 'http://proxy.acme.com:3128'
+  updateState(() => setInstallProxy(raised(), proxy))
+  renderAlerts()
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN, { proxy }))
+  expect(await navigator.clipboard.readText()).toContain(`-e HTTPS_PROXY=${proxy}`)
+})
+
+test("with the company's registry, the command carries its address and the pinned version", async () => {
+  const user = userEvent.setup()
+  const registry = { source: 'company' as const, address: 'artifactory.acme.com/netops-mirror' }
+  updateState(() => setRegistryAddress(setRegistrySource(raised(), 'company'), registry.address))
+  renderAlerts()
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
+
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+
+  expect(await navigator.clipboard.readText())
+    .toBe(installCommand(JOIN_TOKEN, { registry, version: '2.4.0' }))
+  expect(await navigator.clipboard.readText())
+    .toContain('artifactory.acme.com/netops-mirror/network-agent:2.4.0')
+})
+
+test("with the company's registry and no address there is no command to copy, as in step 1", async () => {
+  const user = userEvent.setup()
+  updateState(() => setRegistrySource(raised(), 'company'))
+  const { container } = renderAlerts()
+
+  await user.click(screen.getByRole('button', { name: 'Add a machine for flow' }))
+
+  expect(screen.getByText(REGISTRY_NEEDED)).toBeInTheDocument()
+  expect(container.querySelector('pre')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
 })
 
 test('the ninth flow machine clears the alert', () => {

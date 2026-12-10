@@ -4,14 +4,13 @@ import { SCHEDULED_DEVICES } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
 import { MAC_VENDORS, POLLING_CHOICES, devicesInRange, macVendorOf, pollingChoiceOf } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { connectAgentNow } from './install'
+import { connectInRegion, filledSample } from './testStates'
 import { buildInventory } from './inventory'
 import { startSetup } from './setup'
-import { filledSample } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  filledSample(connectAgentNow(startSetup(initialState())))
+  filledSample(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))

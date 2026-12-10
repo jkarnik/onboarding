@@ -3,9 +3,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, newCredential } from '../logic/credentials'
-import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
-import { testCluster, withCluster } from '../logic/testStates'
+import { connectInRegion, testCluster, withCluster } from '../logic/testStates'
 import {
   CredentialList, CredentialsSection, SETUP_LIST_USERS, type CredentialEdits,
 } from './CredentialsSection'
@@ -13,7 +12,7 @@ import {
 beforeEach(() => {
   localStorage.clear()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 })
 
 type User = ReturnType<typeof userEvent.setup>

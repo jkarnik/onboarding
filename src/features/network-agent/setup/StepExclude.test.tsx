@@ -6,12 +6,11 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getAccount, getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeDevices } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
 import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import { alsoMonitoredBy } from '../logic/sharedDevices'
-import { filledSample, labLive, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, labLive, liveOver } from '../logic/testStates'
 import { StepExclude } from './StepExclude'
 
 beforeEach(() => localStorage.clear())
@@ -40,7 +39,7 @@ const PRINTER = 'printer-hq-01'
 // The presenter's sample in step 2, before discovery has started.
 function sampled() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
 }
 

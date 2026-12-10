@@ -3,21 +3,25 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import {
-  CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, connectAgentNow, recheckClock,
+  CLOCK_FIX, CLOCK_WARNING, PREFLIGHT_CHECKS, recheckClock, setRegistryAddress, setRegistrySource,
 } from '../logic/install'
 import { advance } from '../logic/simulation'
 import { startSetup } from '../logic/setup'
+import { connectInRegion } from '../logic/testStates'
 import { PreflightList } from './PreflightList'
 
 beforeEach(() => localStorage.clear())
 
+// The checks a setup with New Relic's registry runs: the registry check is only the company's.
+const CHECKS = PREFLIGHT_CHECKS.filter(({ id }) => id !== 'registry')
+
 // Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
-const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
+const ALL_CHECKS_TICKS = CHECKS.length * 2
 
 // Setup is running and the agent has connected, so the checklist is showing and no check has started.
 function connectedSetup() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 }
 
 // Applies `n` ticks of the real simulation, the way the runtime's ticker does.
@@ -35,10 +39,10 @@ test('shows nothing until the agent has connected', () => {
 
   expect(container).toBeEmptyDOMElement()
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
 
   expect(screen.getByRole('heading', { level: 3, name: 'Preflight checks' })).toBeInTheDocument()
-  expect(rows()).toHaveLength(PREFLIGHT_CHECKS.length)
+  expect(rows()).toHaveLength(CHECKS.length)
 })
 
 test('runs the checks line by line', () => {
@@ -46,10 +50,10 @@ test('runs the checks line by line', () => {
   render(<PreflightList />)
 
   // Every check is listed, in order, and none has started.
-  PREFLIGHT_CHECKS.forEach(({ label }, i) => {
+  CHECKS.forEach(({ label }, i) => {
     expect(within(rows()[i]).getByText(label)).toBeInTheDocument()
   })
-  expect(screen.getAllByText('Waiting')).toHaveLength(PREFLIGHT_CHECKS.length)
+  expect(screen.getAllByText('Waiting')).toHaveLength(CHECKS.length)
   expect(screen.queryByText('Checking…')).not.toBeInTheDocument()
 
   // Three ticks in: the first check has passed, the second is running, the rest still wait.
@@ -76,7 +80,7 @@ test('shows the clock warning with how to fix it', () => {
   render(<PreflightList />)
 
   // The five checks before the clock passed, each with its detail.
-  for (const { passDetail } of PREFLIGHT_CHECKS.slice(0, -1)) {
+  for (const { passDetail } of CHECKS.slice(0, -1)) {
     expect(screen.getByText(passDetail)).toBeInTheDocument()
   }
   expect(screen.getAllByText('✓')).toHaveLength(5)
@@ -112,7 +116,7 @@ test('re-check turns it green', async () => {
   tick(1)
 
   expect(screen.getByText('UTC')).toBeInTheDocument()
-  expect(screen.getAllByText('✓')).toHaveLength(PREFLIGHT_CHECKS.length)
+  expect(screen.getAllByText('✓')).toHaveLength(CHECKS.length)
   expect(screen.queryByText('!')).not.toBeInTheDocument()
   expect(screen.queryByText('Checking…')).not.toBeInTheDocument()
   expect(screen.queryByText('How to fix')).not.toBeInTheDocument()
@@ -161,4 +165,27 @@ test.each<[string, () => void]>([
 
   const state = getState()
   expect(screen.getByRole('button', { name: 'Re-check' })).toHaveProperty('disabled', recheckClock(state) === state)
+})
+
+test("the company's registry adds a last row for its images, which passes with the versions found", () => {
+  connectedSetup()
+  updateState((s) => setRegistryAddress(setRegistrySource(s, 'company'), 'artifactory.acme.com/netops-mirror'))
+  render(<PreflightList />)
+
+  expect(rows()).toHaveLength(CHECKS.length + 1)
+  expect(within(rows()[CHECKS.length]).getByText('Images found in your registry')).toBeInTheDocument()
+
+  tick((CHECKS.length + 1) * 2)
+
+  expect(within(rows()[CHECKS.length]).getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+})
+
+test('with a proxy, the outbound check says it went through it', () => {
+  connectedSetup()
+  updateState((s) => ({ ...s, install: { ...s.install, proxy: 'http://proxy.acme.com:3128' } }))
+  render(<PreflightList />)
+
+  tick(ALL_CHECKS_TICKS)
+
+  expect(within(rows()[2]).getByText('Reached New Relic over HTTPS through the proxy')).toBeInTheDocument()
 })

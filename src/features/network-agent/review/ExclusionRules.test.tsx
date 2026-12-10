@@ -5,9 +5,8 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { MAC_VENDORS } from '../logic/devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
-import { filledSample } from '../logic/testStates'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { ExclusionRules, IpExclusions } from './ExclusionRules'
 
 beforeEach(() => localStorage.clear())
@@ -21,7 +20,7 @@ const RANGE = '10.64.60.0/24'
 // holds 240 devices. The sample's own rules have a test at the end.
 function filled(sampleRules = false) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
 }
@@ -423,7 +422,7 @@ const APPLIES = 'Applies as devices are found'
 test('until discovery is done a rule applies as devices are found, and then it counts', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   render(<><IpExclusions /><ExclusionRules /></>)
 
