@@ -15,8 +15,8 @@ import {
   sizingText, snmpPerMachine, totalNeeded, volumeLeft, volumeText,
 } from './sizing'
 import {
-  DATA_CENTER_ONLY, HQ_ONLY, discovered, idsOf, liveOver, pollEvery, raised, sampleReady, savedAs,
-  testCluster, withCluster,
+  DATA_CENTER_ONLY, HQ_ONLY, changeCluster, discovered, idsOf, liveOver, pollEvery, raised, sampleReady,
+  savedAs, testCluster, withCluster,
 } from './testStates'
 
 // Step 6's plan by role: how many 1 vCPU / 1 GB machines SNMP polling, flow, syslog and failover
@@ -345,6 +345,31 @@ test('once the first discovery is done, the volume left follows the clusters and
   expect([volumeLeft(edited, 'flow'), volumeLeft(edited, 'syslog')]).toEqual([8000, 2200])
   // Saved, the 20,000 expected less the 4,000 and the 5,000 the two clusters keep.
   expect(volumeLeft(applyLiveMonitor(edited), 'flow')).toBe(11000)
+})
+
+test('the setup\'s flow and syslog machines take what clusters don\'t keep', () => {
+  const s = discoveredWith(withCluster(sampleReady(), dataCenter))
+  expect([roleLoads(s).flow, roleLoads(s).syslog]).toEqual([8000, 2200])
+  expect([roleNeeds(s).flow, roleNeeds(s).syslog]).toEqual([5, 2])
+  expect(provisionRows(s).find((r) => r.role === 'flow')?.load).toBe('8,000 records a second')
+})
+
+test('the Demo\'s Raise flow volume raises the setup\'s share', () => {
+  const s = raised(discoveredWith(withCluster(sampleReady(), dataCenter)))
+  expect([roleLoads(s).flow, roleNeeds(s).flow]).toEqual([15000, 9])
+})
+
+test('clusters keeping all of a kind leave the setup none; a No or an unread volume is as before', () => {
+  const all = discoveredWith(withCluster(sampleReady(), { ...dataCenter, flowRate: '12,000' }))
+  expect([roleLoads(all).flow, roleNeeds(all).flow]).toEqual([0, 0])
+  const noSyslog = discoveredWith(withCluster(setSyslog(sampleReady(), false), dataCenter))
+  expect([roleLoads(noSyslog).syslog, roleNeeds(noSyslog).syslog]).toEqual([null, 0])
+  expect(roleLoads(setFlowRate(withCluster(sampleReady(), dataCenter), '')).flow).toBeNull()
+})
+
+test('a cluster edit not saved yet moves nothing', () => {
+  const s = discoveredWith(withCluster(sampleReady(), dataCenter))
+  expect(roleLoads(changeCluster(s, 'data-center', { flowRate: '6,000' })).flow).toBe(8000)
 })
 
 test('the ping only role is labelled and needs no machine yet', () => {
