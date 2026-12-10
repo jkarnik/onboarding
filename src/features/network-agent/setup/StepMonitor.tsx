@@ -12,7 +12,7 @@ import { liveSaveLine } from '../logic/history'
 import { startDiscoveryProblem } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { SETUP_NOTES } from '../notes/setupNotes'
-import { ExclusionRules } from '../review/ExclusionRules'
+import { IpExclusions } from '../review/ExclusionRules'
 import { ClusterScreen } from './ClusterScreen'
 import { ClustersSection } from './ClustersSection'
 import { CredentialsSection } from './CredentialsSection'
@@ -87,13 +87,13 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
   )
 }
 
-// Step 2: what to scan and never scan, the exclusion rules, which credentials to try, and whether to collect
-// flow and syslog, with how many of each to expect. The rules are step 4's card, in a card of their own
-// under the one with Never scan, and they are one list, so a rule added here is the one step 4 shows. A note
-// is pinned to one element, and Never scan is a box inside the first card and not a card of its own, so the
-// note on Never scan and the rules goes round the two cards together. The note on the credentials goes round
-// their card, and the ones on the volumes and the traps question are pinned by the Also collect section itself,
-// and the one on the clusters by their section.
+// Step 2: what to scan and never scan, the IP exclusions, which credentials to try, and whether to collect
+// flow and syslog, with how many of each to expect. The IP exclusions are the rules by range of the one list
+// of exclusion rules that step 4 reads, in a card of their own under the one with Never scan, so one added
+// here is the one step 4 counts. A note is pinned to one element, and Never scan is a box inside the first
+// card and not a card of its own, so the note on Never scan and the IP exclusions goes round the two cards
+// together. The note on the credentials goes round their card, and the ones on the volumes and the traps
+// question are pinned by the Also collect section itself, and the one on the clusters by their section.
 // Its footer's Continue is Start discovery, which unlocks when startDiscoveryProblem has nothing left to say,
 // and until then the footer shows that problem beside it. Pressing it starts discovery over a snapshot of
 // this step, and only then moves on, so the snapshot is saved before the page saves step 3 as the place to
@@ -152,7 +152,7 @@ export function StepMonitor({ onBack, onContinue }: StepProps) {
       </p>
       <Noted note={SETUP_NOTES.monitorExclusions}>
         <TargetsSection />
-        <ExclusionRules />
+        <IpExclusions />
       </Noted>
       <Noted note={SETUP_NOTES.monitorCredentials}>
         <CredentialsSection />

@@ -62,6 +62,10 @@ the tests find Yes by its role and name and check `aria-pressed`, not `toBeCheck
   discovery, the SNMP default is on; after it, some profile in use has SNMP on);
   `trapsInForce(s: NetworkAgentState): boolean` (`traps && trapsAvailable`), which step 6, the
   firewall rules and the Overview read; `TRAPS_NEED_SNMP = 'Traps need at least one device polled with SNMP.'`.
+- **Controller's carry (2026-12-10, from 02 Task 2's review):** 02's `logic/firewall.ts` reads the live
+  `s.monitor.traps` (`trapsOn`, lines 37-39) with a `'traps' in` guard, and its tests widen a helper to
+  `Partial<MonitorState> & { traps?: boolean }`. This task switches `trapsOn` to `trapsInForce`, drops
+  the guard and the widened helper, and adds `logic/firewall.ts` and `logic/firewall.test.ts` to its files.
 
 - [ ] **Step 1: Write the failing tests**
 

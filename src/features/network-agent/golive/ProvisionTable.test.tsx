@@ -56,18 +56,17 @@ test('lists the four roles with their load, what one machine takes and how many'
   expect(headers.map((header) => header.textContent)).toEqual([
     'Role', 'Load', 'One machine takes', 'Machines',
   ])
-  // Flow and syslog say that one of their machines holds the address.
   expect(shown()).toEqual([
     ['SNMP polling', '9,870 devices', '~875', '12'],
-    ['Flow', '12,000 records a second', '~1,700', '8 (one holds the address)'],
-    ['Syslog', '3,000 messages a second', '~1,700', '2 (one holds the address)'],
+    ['Flow', '12,000 records a second', '~1,700', '8'],
+    ['Syslog', '3,000 messages a second', '~1,700', '2'],
     ['Failover', 'stands in for any machine', 'nothing until needed', '1'],
   ])
 })
 
 // With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px, and in an
 // 800 px window it is 512 px, notes on or off. The table fits in 500 px, its longer cells going onto
-// a second line, so it scrolls in none of them and "8 (one holds the address)" is never cut off.
+// a second line, so it scrolls in none of them and no cell is cut off.
 // Only a column narrower than that scrolls it.
 test('fits a column of 500 px', () => {
   renderWith(discovered())

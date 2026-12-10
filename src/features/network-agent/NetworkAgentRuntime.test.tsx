@@ -2,12 +2,15 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, render } from '@testing-library/react'
 import { initialAccount } from './data/initialState'
 import {
-  NETWORK_AGENT_KEY, getAccount, getState, updateAccount, updateState,
+  NETWORK_AGENT_KEY, getAccount, getState, updateAccount, updateSetup, updateState,
 } from './data/networkAgentStore'
+import { startRoles } from './logic/containers'
 import { CONNECT_AFTER_TICKS, markCopied } from './logic/install'
 import { startSetup } from './logic/setup'
-import { pickSetup, startNewSetup } from './logic/setups'
+import { pickSetup, startNewSetup, withSetup } from './logic/setups'
 import { TICK_MS } from './logic/simulation'
+import { readyToStart, recorded, settle } from './logic/testStates'
+import { UPGRADE_TICKS, UPGRADE_VERSION, offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 
 beforeEach(() => localStorage.clear())
@@ -66,4 +69,36 @@ test('ticks every setup, not only the picked one', () => {
   expect(getAccount().setups.map(({ id, machines }) => [id, machines.length])).toEqual([
     ['setup-1', 1], ['setup-2', 1],
   ])
+})
+
+// A setup's history is of what happened in it, whichever setup is picked when it happens. The first
+// setup's machine finishes its upgrade while the second is the one picked, and the version goes into
+// the first's history, past the recorder, and not into the second's.
+test("a tick in a live setup that isn't picked records history in that setup", () => {
+  vi.useFakeTimers()
+  // Two setups that have gone live as the store records it, so each history holds the ten versions up
+  // to "Started monitoring". startNewSetup leaves the second picked.
+  const live = recorded(settle(readyToStart()), startRoles)
+  const account = startNewSetup(startNewSetup(initialAccount()))
+  updateAccount(() =>
+    account.setups.reduce((a, { id, name }) => withSetup(a, { ...live, id, name }), account),
+  )
+  // The Demo's "Offer an upgrade" and the fleet's "Upgrade all", in the first setup, which starts the
+  // roll. The ticks finish it.
+  updateSetup('setup-1', (s) => upgradeAll(offerUpgrade(s)))
+  const [firstSaved, secondSaved] = getAccount().setups
+  expect(getAccount().pickedId).toBe('setup-2')
+  expect(firstSaved.upgrade.current).not.toBeNull()
+  render(<NetworkAgentRuntime />)
+
+  pass(TICK_MS * UPGRADE_TICKS)
+
+  const [first, second] = getAccount().setups
+  const log = firstSaved.history.versions
+  expect(first.history.versions).toHaveLength(log.length + 1)
+  expect(first.history.versions.slice(0, log.length)).toEqual(log)
+  expect(first.history.versions[log.length]).toMatchObject({
+    step: 'upgraded', what: `Upgraded to ${UPGRADE_VERSION}`,
+  })
+  expect(second.history).toEqual(secondSaved.history)
 })

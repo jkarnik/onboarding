@@ -1,12 +1,14 @@
 import { beforeEach, expect, test } from 'vitest'
+import { initialAccount } from '../data/initialState'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
 import { startDiscovery } from './discovery'
-import { addEveryMachine, advanceJoining, joinMachine, machineName } from './joining'
-import { MAX_MACHINES } from './machines'
+import { connectAgentNow } from './install'
+import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { startSetup } from './setup'
+import { pickedSetup, startNewSetup } from './setups'
 import { MACHINE_SIZE, roleNeeds, totalNeeded } from './sizing'
 import {
   ACME_ROLES, MONITORING_STARTED, discovered, nameOf, named, pollEvery, raised, sampleReady,
@@ -57,17 +59,16 @@ test('the next machine is named by join order', () => {
   expect(namesOf(grown(third, 2))).toEqual(['s3-netagent-01', 's3-netagent-02', 's3-netagent-03'])
 })
 
-test.each<[id: string, n: number, name: string]>([
-  ['setup-1', 1, 'nyc-netagent-01'],
-  ['setup-1', 23, 'nyc-netagent-23'],
-  ['setup-2', 1, 'lab-netagent-01'],
-  ['setup-2', 2, 'lab-netagent-02'],
-  ['setup-3', 1, 's3-netagent-01'],
-  ['setup-12', 7, 's12-netagent-07'],
-  ['setup-1', 100, 'nyc-netagent-100'],
-  ['not-a-setup', 4, 'nyc-netagent-04'],
-])('machineName of %s, machine %i, is %s', (id, n, name) => {
-  expect(machineName({ ...first(), id }, n)).toBe(name)
+// The Lab is the second setup the account starts, from Add a setup or the catalog's tile: at step 1,
+// with no machine yet. Its first machine is the one the install step connects (install.ts), and the
+// machines that join after it carry on from there, so the whole run reads lab-netagent-01, -02, -03.
+test("the Lab's first machine is lab-netagent-01, and the machines that join after it follow", () => {
+  const lab = pickedSetup(startNewSetup(startNewSetup(initialAccount())))
+  const connected = connectAgentNow(lab)
+
+  expect(connected.id).toBe('setup-2')
+  expect(namesOf(connected)).toEqual(['lab-netagent-01'])
+  expect(namesOf(grown(connected, 2))).toEqual(['lab-netagent-01', 'lab-netagent-02', 'lab-netagent-03'])
 })
 
 test('a machine never takes a name that a machine has already', () => {
@@ -165,8 +166,8 @@ test('the queue joins one machine per tick', () => {
   expect(namesOf(s)).toEqual(named(1, 23))
   expect(s.fleet.roles).toEqual(ACME_ROLES)
   expect(roleNeeds(s)).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 2, failover: 1 })
-  // There is no cap: round 1's nine machines are for round 1's "Add a machine".
-  expect(s.machines.length).toBeGreaterThan(MAX_MACHINES)
+  // There is no cap: the fleet is as big as the plan says, 23 machines.
+  expect(s.machines).toHaveLength(23)
   // The queue is empty, so the next tick changes nothing.
   expect(advanceJoining(s)).toBe(s)
 })

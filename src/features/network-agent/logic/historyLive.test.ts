@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest'
 import type { DiscoverySnapshot, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { startMonitoring } from './golive'
 import { setupHistory } from './history'
 import {
-  addCredential, moveCredential, removeCredential, replaceCredential, setExtraFlowListener, setFlow,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow,
   setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
@@ -22,12 +22,12 @@ import type { Change } from './testStates'
 
 // The sample as the app saves it from the press of Start monitoring: the log holds the ten versions
 // up to "Started monitoring", which is the newest.
-const started = (): NetworkAgentState => recorded(readyToStart(), startMonitoring)
+const started = (): NetworkAgentState => recorded(readyToStart(), startRoles)
 
 // The same sample started with another step 2: `edit` is laid over step 2 before discovery is pressed
 // the last time (and runs to its end, if the edit made it start over), so the baseline holds it.
 const startedWith = (edit: Change): NetworkAgentState =>
-  recorded(skipDiscovery(startDiscovery(edit(readyToStart()))), startMonitoring)
+  recorded(skipDiscovery(startDiscovery(edit(readyToStart()))), startRoles)
 
 // A save of step 2 once live: the `edits` are laid over its answers, in turn, and then applied.
 function save(...edits: Change[]): Change {
@@ -42,7 +42,6 @@ const dropRange = (line: string): Change => (s) =>
 const neverScan = (text: string): Change => (s) => setNeverScanText(s, text)
 const syslog = (on: boolean): Change => (s) => setSyslog(s, on)
 const flow = (on: boolean): Change => (s) => setFlow(s, on)
-const extraFlow = (on: boolean): Change => (s) => setExtraFlowListener(s, on)
 const addCommunity = (community: string): Change => (s) =>
   replaceCredential(addCredential(s, 'v2c'), {
     id: `cred-${s.monitor.nextCredentialSeq}`, version: 'v2c', community,
@@ -51,7 +50,7 @@ const rotateCommunity = (community: string): Change => (s) =>
   replaceCredential(s, { id: 'cred-1', version: 'v2c', community })
 
 // The state with some of the baseline's answers changed. A baseline from an older save does not have
-// the credentials fingerprint or the answer about the extra flow listener, which this leaves out.
+// the credentials fingerprint, which this leaves out.
 function withBaseline(s: NetworkAgentState, change: Partial<DiscoverySnapshot>): NetworkAgentState {
   if (s.golive.baseline === null) throw new Error('monitoring has not started')
   return { ...s, golive: { ...s.golive, baseline: { ...s.golive.baseline, ...change } } }
@@ -75,7 +74,7 @@ test('a range added, syslog turned off and a range removed are three versions, t
 
   expect(afterStart(edited)).toEqual([
     "Added 10.20.0.0/16 to what's monitored",
-    'Stopped the syslog listener',
+    'Stopped collecting syslog',
     'Stopped monitoring 10.200.0.0/16',
   ])
   expect(setupHistory(edited).slice(-3).map(({ version, when }) => [version, when])).toEqual([
@@ -94,8 +93,8 @@ test('one save with several changes is ordered by meaning: ranges, listeners, cr
   expect(afterStart(saved)).toEqual([
     "Added 10.20.0.0/16 to what's monitored",
     'Stopped monitoring 10.10.0.0/16',
-    'Stopped the flow listener',
-    'Stopped the syslog listener',
+    'Stopped collecting flow',
+    'Stopped collecting syslog',
     'Changed the SNMP credentials',
     'Stopped scanning 10.64.60.0/24',
   ])
@@ -106,13 +105,13 @@ test('turning syslog back on keeps the version that stopped it and adds one that
   const off = recorded(started(), save(syslog(false)))
   const on = recorded(off, save(syslog(true)))
 
-  expect(afterStart(off)).toEqual(['Stopped the syslog listener'])
-  expect(afterStart(on)).toEqual(['Stopped the syslog listener', 'Started the syslog listener'])
+  expect(afterStart(off)).toEqual(['Stopped collecting syslog'])
+  expect(afterStart(on)).toEqual(['Stopped collecting syslog', 'Started collecting syslog'])
   expect(on.history.versions.slice(0, off.history.versions.length)).toEqual(off.history.versions)
-  expect(newest(on)).toEqual({ version: 12, what: 'Started the syslog listener', when: 'today' })
+  expect(newest(on)).toEqual({ version: 12, what: 'Started collecting syslog', when: 'today' })
   // Off again: the baseline has it on, so the net difference has a syslog item again and the log goes on.
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
-    'Stopped the syslog listener', 'Started the syslog listener', 'Stopped the syslog listener',
+    'Stopped collecting syslog', 'Started collecting syslog', 'Stopped collecting syslog',
   ])
 })
 
@@ -179,8 +178,8 @@ test('flow turned off, and on again, are versions that undo each other', () => {
   const off = recorded(started(), save(flow(false)))
   const on = recorded(off, save(flow(true)))
 
-  expect(afterStart(off)).toEqual(['Stopped the flow listener'])
-  expect(afterStart(on)).toEqual(['Stopped the flow listener', 'Started the flow listener'])
+  expect(afterStart(off)).toEqual(['Stopped collecting flow'])
+  expect(afterStart(on)).toEqual(['Stopped collecting flow', 'Started collecting flow'])
 })
 
 test('a listener the baseline had off is started, and stopped, the other way round', () => {
@@ -188,33 +187,10 @@ test('a listener the baseline had off is started, and stopped, the other way rou
   const on = recorded(quiet, save(flow(true), syslog(true)))
 
   expect(afterStart(quiet)).toEqual([])
-  expect(afterStart(on)).toEqual(['Started the flow listener', 'Started the syslog listener'])
+  expect(afterStart(on)).toEqual(['Started collecting flow', 'Started collecting syslog'])
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
-    'Started the flow listener', 'Started the syslog listener', 'Stopped the syslog listener',
+    'Started collecting flow', 'Started collecting syslog', 'Stopped collecting syslog',
   ])
-})
-
-test('the extra flow listener is a version of its own, and goes with flow when flow is turned off', () => {
-  const extra = recorded(started(), save(extraFlow(true)))
-  const without = recorded(extra, save(extraFlow(false)))
-  const label = 'Cisco ASA, NBAR and Palo Alto flow'
-
-  expect(afterStart(extra)).toEqual([`Started the ${label} listener`])
-  expect(afterStart(without)).toEqual([`Started the ${label} listener`, `Stopped the ${label} listener`])
-  // Flow off stops the extra listener beside it, which the baseline had on: two listeners, two versions.
-  const both = startedWith(extraFlow(true))
-  expect(afterStart(recorded(both, save(flow(false))))).toEqual([
-    'Stopped the flow listener', `Stopped the ${label} listener`,
-  ])
-})
-
-test('a baseline from before the extra flow listener was kept cannot tell a change to it', () => {
-  const unknown = withBaseline(started(), { extraFlowListener: undefined })
-
-  expect(afterStart(recorded(unknown, save(extraFlow(true))))).toEqual([])
-  expect(afterStart(recorded(unknown, save(flow(false))))).toEqual(['Stopped the flow listener'])
-  // Nor does the history worked out from the state show a difference that it can't tell.
-  expect(afterStart({ ...unknown, history: { versions: [] } })).toEqual([])
 })
 
 test.each<[string, Change]>([
@@ -248,7 +224,7 @@ test('every change to the credentials is a version while they differ from the ba
   expect(afterStart(third)).toEqual(Array(3).fill('Changed the SNMP credentials'))
   // A save that leaves them as they are adds none for them.
   expect(afterStart(recorded(second, save(syslog(false))))).toEqual([
-    'Changed the SNMP credentials', 'Changed the SNMP credentials', 'Stopped the syslog listener',
+    'Changed the SNMP credentials', 'Changed the SNMP credentials', 'Stopped collecting syslog',
   ])
   // Changed back to what monitoring started with there is no difference left: the item goes, and its
   // undo, in the same words, is the version for the change back.
@@ -334,7 +310,7 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   expect(edited.history.versions.slice(10)).toEqual([
     entry('range:10.20.0.0/16', "Added 10.20.0.0/16 to what's monitored"),
     entry('range:10.200.0.0/16', 'Stopped monitoring 10.200.0.0/16'),
-    entry('syslog', 'Stopped the syslog listener'),
+    entry('syslog', 'Stopped collecting syslog'),
     entry('credentials', 'Changed the SNMP credentials'),
     entry('never:10.64.60.0/24', 'Stopped scanning 10.64.60.0/24'),
   ])
@@ -347,7 +323,7 @@ test('after the full journey the edits are versions 17 and on, today, and versio
   expect(setupHistory(edited).slice(-3)).toEqual([
     { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
     { version: 17, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
-    { version: 18, what: 'Stopped the syslog listener', when: 'today' },
+    { version: 18, what: 'Stopped collecting syslog', when: 'today' },
   ])
   expect(setupHistory(edited).slice(0, 16)).toEqual(setupHistory(full))
 })
@@ -416,7 +392,7 @@ test('a live demo with no log starts it from the versions worked out, and the ed
     'Discovered 10,214 devices',
     ...SAMPLE_RULE_VERSIONS,
     'Started monitoring',
-    'Stopped the syslog listener',
+    'Stopped collecting syslog',
   ])
 })
 

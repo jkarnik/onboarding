@@ -6,9 +6,9 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setFlow } from '../logic/monitor'
+import { setFlow } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { filledSample, liveOver } from '../logic/testStates'
 import { FlowPage } from './FlowPage'
 
 // The switch says what it is now, so the notes are on for every test, as they are in a new demo.
@@ -26,7 +26,7 @@ const SAVES = 'Dropping these at the edge saves about'
 function discovering() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
 }
 
@@ -80,7 +80,9 @@ test('once flow is live the Flow page lists the flow senders under its title row
   const h1 = screen.getByRole('heading', { level: 1, name: 'Flow' })
   expect(within(h1.parentElement as HTMLElement).getByRole('button', { name: 'Notes: On' }))
     .toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  // Only the first machine is in, and no flow machine yet: the line gives no address.
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
   expect(screen.getAllByRole('group')).toHaveLength(37)
   expect(within(card(ROUTER)).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()

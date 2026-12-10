@@ -117,7 +117,7 @@ Exact copy in quotes is used verbatim; the spec's own quotes are marked (spec).
    still reads the secret in the mock, so discovery and the demo go on (the note states the need),
    and the new Demo control "Run the command again on the listed machines" clears the list.
 8. **A machine that can't read the secret.** The Demo cuts off the first SNMP polling machine, in
-   slot order, polling a device that answers to a secret (`nyc-netagent-01`, whose data center
+   `fleet.roles.snmp`'s order (setup's and clusters' machines alike), polling a device that answers to a secret (`nyc-netagent-01`, whose data center
    devices answer `nr-poller`); it then reads no secret of the setup's manager, and its devices go
    on down their lists. One alert per secret, and one agent-or-machine problem; 07's and 09's
    per-device alerts and problems leave those devices out, so one cause raises one alert. Reset
@@ -379,11 +379,15 @@ the Overview in its alerts stack after the credential alerts.
 **Interfaces:** Consumes Tasks 2–4; 07 T1's machine for a device; `fleet.roles.snmp`, `isMachineFailed`.
 Produces `pollingMachine(device, s): string | null`, the machine polling the device now, after any
 takeover (07 T1's helper if it has one; else built beside it from the same shares, memoized with
-`oncePerState`; it reads no credential, so `answeredTo` can use it with no cycle); `answeredTo`
+`oncePerState`, counting the setup's SNMP slot k as the k-th of the setup's own places through 06's
+`placesOf(s, role, clusterId | null)`, since clusters' machines share `fleet.roles.snmp`, and taking a
+failover machine standing in for a cluster's machine as the one polling, per 07 T3b; it reads no
+credential, so `answeredTo` can use it with no cycle); `answeredTo`
 skips a credential kept in a secret manager while `pollingMachine(device, s)` is in
 `fleet.secretUnreadable`; `cutSecretAccess(s)`: while live, advanced, with `commandSecrets(s)` and
-nobody cut off, it cuts off the first machine of `fleet.roles.snmp`, connected and not failed, that
-polls a device answering to a credential kept there; else the same state.
+nobody cut off, it cuts off the first machine in `fleet.roles.snmp`'s order (whichever group it
+serves), connected and not failed, that polls a device answering to a credential kept there; else
+the same state.
 
 - [ ] **Step 1: Write the failing tests:** `cutSecretAccess(secretLive())` cuts off
   `nyc-netagent-01`, and pressing it again is the same state; every device `pollingMachine` gives

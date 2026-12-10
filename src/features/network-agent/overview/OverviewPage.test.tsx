@@ -4,10 +4,12 @@ import userEvent from '@testing-library/user-event'
 import {
   MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType, useParams,
 } from 'react-router-dom'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import {
-  NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState,
+  NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateSetup, updateState,
 } from '../data/networkAgentStore'
 import { SETUP_STEPS, startSetup } from '../logic/setup'
+import { pickSetup, startNewSetup } from '../logic/setups'
 import { joined, liveOver } from '../logic/testStates'
 import type { SetupStepKey } from '../types'
 import { AreaEmptyState } from './AreaEmptyState'
@@ -177,7 +179,7 @@ test('a live demo shows the overview', () => {
 
   expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
   expect(screen.getByText('9,870 devices · 3 machines · flow + syslog')).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Discovery' })).toBeInTheDocument()
   // Nothing of the empty state is left, not even Resume setup, and the page was not sent on to a step.
   expect(screen.queryByRole('heading', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
@@ -239,4 +241,35 @@ test('area empty state follows the demo as it changes', () => {
   act(() => resetNetworkAgent())
   expect(screen.getByRole('button', { name: 'Deploy the Network Agent' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Resume setup' })).not.toBeInTheDocument()
+})
+
+// The page shows the picked setup, so with several setups it may be the pitch of one that has not
+// gone live while another has. The title row of the pitch has the setup picker, which is the way back
+// to the one that is live. Production is live and the Lab, picked, has started setup.
+test("the pitch of a picked setup that is not live has the picker, to get back to one that is", async () => {
+  const user = userEvent.setup()
+  setNotesOn(false)
+  updateAccount((a) => pickSetup(startNewSetup(startNewSetup(a)), 'setup-2'))
+  updateSetup('setup-1', (s) => ({ ...joined(liveOver(), 3), id: s.id, name: s.name }))
+  renderAt('/network-agent')
+
+  expectPitch()
+  const list = screen.getByRole('combobox', { name: 'Setup' })
+  expect(list).toHaveDisplayValue('Acme Retail – Lab')
+  expect(screen.getByRole('heading', { level: 1 }).parentElement).toContainElement(list)
+  expect(screen.getByRole('button', { name: 'Resume setup' })).toBeInTheDocument()
+
+  await user.selectOptions(list, 'Acme Retail – Production')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.queryByText(INTRO)).not.toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: 'Setup' })).toHaveDisplayValue('Acme Retail – Production')
+  expect(where()).toBe('POP /network-agent')
+})
+
+test('with one setup the pitch has no picker', () => {
+  renderAt('/network-agent')
+
+  expect(screen.queryByRole('combobox', { name: 'Setup' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
 })

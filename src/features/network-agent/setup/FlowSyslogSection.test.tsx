@@ -3,10 +3,11 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
-import { fillSampleMonitor, setTraps } from '../logic/monitor'
+import { setTraps } from '../logic/monitor'
 import { setDefault } from '../logic/polling'
 import { TRAPS_NEED_SNMP } from '../logic/traps'
 import { startSetup } from '../logic/setup'
+import { filledSample } from '../logic/testStates'
 import { FlowSyslogSection } from './FlowSyslogSection'
 
 beforeEach(() => {
@@ -18,7 +19,7 @@ const FLOW = 'Collect flow from your devices?'
 const SYSLOG = 'Collect syslog from your devices?'
 const TRAPS = 'Receive SNMP traps from your devices?'
 const BAD_VOLUME = 'Enter a whole number above 0.'
-const ADDRESS_LINE = "You'll get the address to send to when its machine connects, in step 6."
+const ADDRESS_LINE = "You'll get the addresses to send to as the machines connect, in step 6."
 
 // A question's Yes or No button. Both questions have the pair, so the group is found by its question.
 const answer = (question: string, name: 'Yes' | 'No') =>
@@ -31,8 +32,8 @@ const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog me
 
 test('asks the two questions with no flow-type question', async () => {
   const user = userEvent.setup()
-  // The note beside the section names the flow types its address takes, so it is switched off here:
-  // it is the section itself that must not ask about them.
+  // The note beside the section names the flow types every flow machine takes, so it is switched
+  // off here: it is the section itself that must not ask about them.
   setNotesOn(false)
   render(<FlowSyslogSection />)
 
@@ -129,7 +130,7 @@ test('No takes the box away and keeps the number for the next Yes', async () => 
 })
 
 test('the boxes hold the volumes the sample fill sets, with nothing wrong with them', () => {
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   render(<FlowSyslogSection />)
 
   expect(answer(FLOW, 'Yes')).toHaveAttribute('aria-pressed', 'true')
@@ -162,7 +163,7 @@ test('a bad volume says so under the field, in red, and the words go when it is 
 test.each(['abc', '0', '-5', '1e4', '12,00'])('%s is not a volume, for flow or for syslog', async (text) => {
   const user = userEvent.setup()
   // Both boxes open with a good number, so a problem under one is not the other's.
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   render(<FlowSyslogSection />)
   const replaceWith = async (box: HTMLElement) => {
     await user.clear(box)

@@ -3,13 +3,12 @@ import { initialState } from '../data/networkAgentStore'
 import { normalizeFleet } from '../data/normalizeFleet'
 import type { FleetState, NetworkAgentState } from '../types'
 import {
-  CONTAINER_START_TICKS, addressHolder, advanceContainers, canStartRoles, containerKey,
+  CONTAINER_START_TICKS, addressHolders, advanceContainers, canStartRoles, containerKey,
   containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
 } from './containers'
 import {
   applyLiveMonitor, listenersInForce, liveMonitorAction, startDiscovery, takeAnswersInForce,
 } from './discovery'
-import { advanceGoLive } from './golive'
 import { joinMachine } from './joining'
 import {
   addCredential, removeCredential, replaceCredential, setFlow, setFlowRate, setSyslog,
@@ -17,9 +16,11 @@ import {
 } from './monitor'
 import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
+import { advance } from './simulation'
 import { provisionHeader, provisionRows, roleNeeds } from './sizing'
 import {
-  discovered, fleetOf, nameOf, pollEvery, raised, sampleReady, savedAs, withStatus, withoutRoles,
+  discovered, fleetOf, named, nameOf, pollEvery, raised, sampleReady, savedAs, withStatus,
+  withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -120,9 +121,11 @@ test('the start sets live and starts each machine with a role', () => {
   })
   expect(started.fleet.roles).toBe(ready.fleet.roles)
   expect(started.machines).toBe(ready.machines)
-  // Round 1's go-live part says started, so its own tick still runs and fills in its collectors.
-  expect(started.golive.collectors).toEqual({})
-  expect(Object.keys(advanceGoLive(started).golive.collectors).length).toBeGreaterThan(0)
+  // The go-live part keeps the start and its baseline only: round 1's collectors are gone, and no tick
+  // brings any back.
+  const kept = { started: true, baseline: started.discovery.snapshot }
+  expect(started.golive).toEqual(kept)
+  expect(advance(started).golive).toEqual(kept)
 })
 
 test('the start gives the failover machine no container, as it runs nothing until needed', () => {
@@ -139,7 +142,7 @@ test('the start gives the failover machine no container, as it runs nothing unti
 test('the start takes no step 2 answer that is not saved, unlike round 1', () => {
   // Syslog was turned off in step 2 after discovery and not saved. Step 6 sizes by the saved answers,
   // so it still shows syslog, and syslog is what starts: the snapshot and the baseline keep it on, and
-  // the edit waits for step 2's own button. Round 1's start took it (takeUnscannedAnswers).
+  // the edit waits for step 2's own button. Round 1's start took it.
   const edited = setSyslog(fleetOf(3), false)
   expect(edited.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
   const started = startRoles(edited)
@@ -214,7 +217,7 @@ test('the start starts the listeners step 6 showed when step 2 can no longer sta
   const edited = setTargetsText(applyLiveMonitor(setSyslog(ready, false)), '')
   const before = shown(edited)
   expect(before.header).toBe('Provision 21 machines · 1 vCPU / 1 GB each')
-  expect(before.addresses.syslog).toBeNull()
+  expect(before.addresses.syslog).toEqual([])
 
   const started = startRoles(edited)
 
@@ -317,35 +320,51 @@ test('the start is off with nothing that fits', () => {
   expect(canStartRoles(withStatus(down, 1, 'connected'))).toBe(true)
 })
 
-test.each(['flow', 'syslog'] as const)('the %s address holder alone is enough', (kind) => {
-  // No SNMP machine is connected, but the first machine of this kind, which holds the address, is.
-  const holder = holding(fleetOf(2), { [kind]: [nameOf(1), nameOf(2)] })
+test.each(['flow', 'syslog'] as const)('one %s machine in is enough, whatever its slot', (kind) => {
+  // No machine polls SNMP, but -13 and -14 hold the first two slots of this kind, each at an
+  // address of its own, and both are connected.
+  const holders = holding(fleetOf(14), { [kind]: named(13, 14) })
 
-  expect(fitsNow(holder)).toBe(0)
-  expect(canStartRoles(holder)).toBe(true)
-  expect(startRoles(holder).status).toBe('live')
-  // Another machine of the kind is not: the address is on the first.
-  expect(canStartRoles(withStatus(holder, 1, 'offline'))).toBe(false)
-  // And a kind that is turned off has no address, so its machines are no reason to start.
-  const off = applyLiveMonitor(kind === 'flow' ? setFlow(holder, false) : setSyslog(holder, false))
+  expect(fitsNow(holders)).toBe(0)
+  expect(canStartRoles(holders)).toBe(true)
+  expect(startRoles(holders).status).toBe('live')
+  // With -13 offline, -14 is still in at its own address, and the start goes by it.
+  const first = withStatus(holders, 13, 'offline')
+  expect(canStartRoles(first)).toBe(true)
+  expect(startRoles(first).status).toBe('live')
+  // With both down no machine of the kind is in.
+  expect(canStartRoles(withStatus(first, 14, 'offline'))).toBe(false)
+  // And a kind that is turned off has no addresses, so its machines are no reason to start.
+  const off = applyLiveMonitor(
+    kind === 'flow' ? setFlow(holders, false) : setSyslog(holders, false),
+  )
   expect(canStartRoles(off)).toBe(false)
 })
 
-test('the address holder is the first machine of a kind that is on', () => {
-  // Nothing holds flow's address until a flow machine joins, and -13 is the first.
-  expect(addressHolder(fleetOf(12), 'flow')).toEqual({ name: null, connected: false })
-  expect(addressHolder(fleetOf(13), 'flow')).toEqual({ name: nameOf(13), connected: true })
-  // The machines that join after it don't take the address. A holder that is down keeps it.
-  expect(addressHolder(fleetOf(20), 'flow')).toEqual({ name: nameOf(13), connected: true })
-  const down = addressHolder(withStatus(fleetOf(20), 13, 'offline'), 'flow')
-  expect(down).toEqual({ name: nameOf(13), connected: false })
-  // Syslog's address is on -21, the first syslog machine.
-  expect(addressHolder(fleetOf(21), 'syslog')).toEqual({ name: nameOf(21), connected: true })
-  // A kind that is off has no address, and so no holder, whatever its roles still list.
+test("addressHolders lists the machines of a kind's slots", () => {
+  // No flow slot is held until a flow machine joins.
+  expect(addressHolders(fleetOf(12), 'flow')).toEqual([])
+  // The eight flow machines hold the eight slots in the order they joined, -13 first.
+  const eight = named(13, 20).map((name) => ({ name, connected: true }))
+  expect(addressHolders(fleetOf(20), 'flow')).toEqual(eight)
+  // A holder that is down keeps its slot, and is not connected.
+  expect(addressHolders(withStatus(fleetOf(20), 13, 'offline'), 'flow')).toEqual([
+    { name: nameOf(13), connected: false }, ...eight.slice(1),
+  ])
+  // Only the slots the plan needs are held: at 5,100 records a second it needs three, while the
+  // roles list all eight until they are settled.
+  const three = applyLiveMonitor(setFlowRate(fleetOf(20), '5,100'))
+  expect(three.fleet.roles.flow).toHaveLength(8)
+  expect(addressHolders(three, 'flow')).toEqual(eight.slice(0, 3))
+  // Syslog's two slots are -21's and -22's.
+  expect(addressHolders(fleetOf(22), 'syslog')).toEqual([
+    { name: nameOf(21), connected: true }, { name: nameOf(22), connected: true },
+  ])
+  // A kind saved off has no slots, and so no holders, whatever its roles still list.
   const off = applyLiveMonitor(setFlow(fleetOf(13), false))
   expect(off.fleet.roles.flow).toEqual([nameOf(13)])
-  expect(addressHolder(off, 'flow')).toBeNull()
-  expect(addressHolder(off, 'syslog')).toEqual({ name: null, connected: false })
+  expect(addressHolders(off, 'flow')).toBeNull()
+  expect(addressHolders(off, 'syslog')).toEqual([])
 })
 
 test('before the start a container is ready, waiting or on standby', () => {

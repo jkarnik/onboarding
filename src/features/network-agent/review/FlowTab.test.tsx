@@ -7,11 +7,10 @@ import {
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, excludeDevices, rulePreviews } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
-import {
-  fillSampleMonitor, listeners, setFlow, setSyslog, setTargetsText,
-} from '../logic/monitor'
+import { setFlow, setSyslog, setTargetsText } from '../logic/monitor'
+import { addresses } from '../logic/routing'
 import { startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { filledSample, fleetOf, liveOver, startedFleet } from '../logic/testStates'
 import { FlowTab } from './FlowTab'
 
 beforeEach(() => localStorage.clear())
@@ -28,7 +27,7 @@ const SAVES = 'Dropping these at the edge saves about'
 function discovered() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }
@@ -66,9 +65,9 @@ test('lists the flow senders', () => {
   render(<FlowTab />)
 
   expect(screen.getAllByRole('group')).toHaveLength(37)
-  expect(
-    screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
-  ).toBeInTheDocument()
+  // Only the first machine is in, and no flow machine yet: no address to give.
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
   // Nothing is dropped yet, and the line that says so is bold. The figures are in a live region, so
   // a screen reader hears them change.
@@ -229,7 +228,7 @@ test('keeps the choices after a reload', async () => {
 test('says so when no device sends flow yet', () => {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   render(<FlowTab />)
 
   expect(screen.getByText('No flow senders found.')).toBeInTheDocument()
@@ -241,14 +240,15 @@ test('counts one flow sender as one device', () => {
   // Only the HQ's first router is in the range scanned.
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState((s) => setTargetsText(s, '10.10.24.1'))
   updateState(startDiscovery)
   updateState(skipDiscovery)
   render(<FlowTab />)
 
   expect(screen.getAllByRole('group')).toHaveLength(1)
-  expect(screen.getByText('Flow from 1 device arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  expect(screen.getByText('Flow from 1 device')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getByText('Kept: about 2.4 TB a month')).toBeInTheDocument()
 })
 
@@ -356,34 +356,68 @@ test('says when all of a device is dropped', async () => {
   expect(cardLine(ROUTER, DROPPED)).not.toBeInTheDocument()
 })
 
-test('leaves out where flow arrives when no flow listener runs', () => {
-  discovered()
-  // Turning flow off, applied as step 2's button applies it, stops the flow listener. The devices
-  // discovery found still send flow.
+test('says which machines flow arrives at', () => {
+  updateState(() => startedFleet())
+  render(<FlowTab />)
+
+  expect(
+    screen.getByText(
+      'Flow from 37 devices arrives at 8 flow machines: 10.20.0.31 to 10.20.0.38 UDP 9995',
+    ),
+  ).toBeInTheDocument()
+  expect(screen.queryByText(/10\.20\.0\.15/)).not.toBeInTheDocument()
+})
+
+test('with one flow machine in, it names that one', () => {
+  // -13 is the first flow machine, and the only one in.
+  updateState(() => fleetOf(13))
+  render(<FlowTab />)
+
+  expect(
+    screen.getByText('Flow from 37 devices arrives at 1 flow machine: 10.20.0.31 UDP 9995'),
+  ).toBeInTheDocument()
+})
+
+test('with no flow machine in, says only how many devices send flow', () => {
+  updateState(() => liveOver())
+  render(<FlowTab />)
+
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+})
+
+test('leaves out where flow arrives when flow is off', () => {
+  updateState(() => startedFleet())
+  // Turning flow off, applied as step 2's button applies it, takes the flow addresses away. The
+  // devices discovery found still send flow.
   updateState((s) => applyLiveMonitor(setFlow(s, false)))
   render(<FlowTab />)
 
-  // Syslog still listens, and its address is not where flow arrives.
-  expect(listeners(getState().monitor).map(({ id }) => id)).toEqual(['syslog'])
+  // Syslog still has its machines' addresses, and they are not where flow arrives.
+  expect(addresses(getState()).syslog).toHaveLength(2)
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
 
-  // With no listener at all it reads the same.
+  // With syslog off too it reads the same.
   act(() => updateState((s) => applyLiveMonitor(setSyslog(s, false))))
-  expect(listeners(getState().monitor)).toEqual([])
+  expect(addresses(getState())).toEqual({ flow: [], syslog: [] })
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getAllByRole('group')).toHaveLength(37)
 })
 
-// Where flow arrives is where the flow listener runs: once live that is the saved answer, and turning
-// flow off in step 2 does not take the address away until it is saved.
+// Where flow arrives is where the flow machines receive: once live that is the saved answer, and
+// turning flow off in step 2 does not take the addresses away until it is saved.
 test('once live, says where flow arrives while flow is saved on, whatever step 2 holds', () => {
-  updateState(() => liveOver())
+  updateState(() => startedFleet())
   updateState((s) => setFlow(s, false))
   render(<FlowTab />)
 
-  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      'Flow from 37 devices arrives at 8 flow machines: 10.20.0.31 to 10.20.0.38 UDP 9995',
+    ),
+  ).toBeInTheDocument()
 
   act(() => updateState(applyLiveMonitor))
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
@@ -403,9 +437,7 @@ test('keeps listing a router that an exclusion rule removed or the customer excl
   expect(getState().review.excluded).toEqual(['dev-2'])
 
   expect(screen.getAllByRole('group')).toHaveLength(37)
-  expect(
-    screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995'),
-  ).toBeInTheDocument()
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(deviceBox(ROUTER)).toBeChecked()
   expect(deviceBox(NEXT_ROUTER)).toBeChecked()
   expect(cardLine(ROUTER, '6 interfaces · 2.4 TB a month')).toBeInTheDocument()

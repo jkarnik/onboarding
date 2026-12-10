@@ -1,8 +1,11 @@
-// How a setup is told apart and what it is called before the customer names it. A customer can have
-// several setups, to split their devices by use case. Each has an id, `setup-1`, `setup-2` and so
-// on, and a name. This file imports nothing, so the initial state (data/initialState.ts) and the
-// logic that adds and removes setups (logic/setups.ts) can both use it without a loop of imports.
-// Every function here is pure.
+import type { NetworkAgentState } from '../types'
+
+// How a setup is told apart, what it is called before the customer names it, and what its machines
+// are called. A customer can have several setups, to split their devices by use case. Each has an
+// id, `setup-1`, `setup-2` and so on, and a name. This file imports nothing but the shape of the
+// state, which is a type and so is not there at run time, so the initial state
+// (data/initialState.ts), the logic that adds and removes setups (logic/setups.ts) and the install
+// step (logic/install.ts) can all use it without a loop of imports. Every function here is pure.
 
 // The N of a setup id: a whole number from 1, with no leading zero and 1 to 15 digits. A longer
 // number is not counted, because it could not be added to without losing its last digits (the same
@@ -56,4 +59,22 @@ export function unusedSetupName(seq: number, taken: ReadonlySet<string>): string
   let name = defaultSetupName(seq)
   while (taken.has(nameKey(name))) name = `${name} (${setupId(seq)})`
   return name
+}
+
+// What a setup's machines are named after: the first setup is the production one, the second the
+// lab, and the rest take their number. An id that doesn't read as `setup-N`, which a saved id
+// always does, is named as the first.
+function namePrefix(s: NetworkAgentState): string {
+  const seq = setupIdNumber(s.id)
+  if (seq === 2) return 'lab'
+  return seq === null || seq === 1 ? 'nyc' : `s${seq}`
+}
+
+// The name of the machine that is the nth to join a setup, counting from 1: `nyc-netagent-02` is
+// the second of the first setup, `lab-netagent-01` the first of the second and `s3-netagent-01` the
+// first of the third. The number has two digits at least. The install step names a setup's first
+// machine by it (logic/install.ts), and the machines that join after carry on from there
+// (logic/joining.ts), so a machine's name says which setup it is in.
+export function machineName(s: NetworkAgentState, n: number): string {
+  return `${namePrefix(s)}-netagent-${String(n).padStart(2, '0')}`
 }

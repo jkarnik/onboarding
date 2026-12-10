@@ -95,25 +95,29 @@ test('every machine in: each group full', () => {
   expect(devices.reduce((sum, el) => sum + Number(el.textContent?.replace(/\D/g, '')), 0))
     .toBe(9870)
 
-  // Each of the 8 flow machines takes an eighth of the 12,000 records a second. The first, -13,
-  // holds the address that devices send flow to.
+  // Each of the 8 flow machines takes an eighth of the 12,000 records a second, and each holds the
+  // address of its slot that devices send flow to: -13 to -20 at 10.20.0.31 to 10.20.0.38.
   const flow = cards('Flow · 8 of 8')
-  expect(within(flow[0]).getByText(nameOf(13))).toBeInTheDocument()
-  expect(within(flow[0]).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
-  for (const card of flow) {
+  flow.forEach((card, i) => {
+    expect(within(card).getByText(nameOf(13 + i))).toBeInTheDocument()
+    expect(within(card).getByText(`holds 10.20.0.${31 + i} UDP 9995`)).toBeInTheDocument()
     expect(within(card).getByText('1,500 records a second')).toBeInTheDocument()
-  }
+  })
 
-  // Syslog is the same with its own address: -21 holds it, and the two take 1,500 a second each.
+  // Syslog is the same with its own addresses: -21 and -22 at 10.20.0.41 and 10.20.0.42, and the
+  // two take 1,500 a second each.
   const syslog = cards('Syslog · 2 of 2')
-  expect(within(syslog[0]).getByText(nameOf(21))).toBeInTheDocument()
-  expect(within(syslog[0]).getByText('holds 10.20.0.22 UDP 514')).toBeInTheDocument()
-  for (const card of syslog) {
+  syslog.forEach((card, i) => {
+    expect(within(card).getByText(nameOf(21 + i))).toBeInTheDocument()
+    expect(within(card).getByText(`holds 10.20.0.${41 + i} UDP 514`)).toBeInTheDocument()
     expect(within(card).getByText('1,500 messages a second')).toBeInTheDocument()
-  }
+  })
 
-  // No other machine holds an address.
-  expect(screen.getAllByText(/^holds /)).toHaveLength(2)
+  // Ten machines hold an address, one on each card, and no SNMP or failover machine holds one.
+  expect(screen.getAllByText(/^holds /)).toHaveLength(10)
+  for (const card of [...polling, ...cards('Failover · 1 of 1')]) {
+    expect(within(card).queryByText(/^holds /)).not.toBeInTheDocument()
+  }
 
   // -23 is the failover machine: it takes no share, and stands in for any machine.
   const [spare] = cards('Failover · 1 of 1')
@@ -147,30 +151,31 @@ test('cards turn Connected in place as machines join', () => {
   expect(within(list).getAllByText(/Waiting/)).toHaveLength(10)
 })
 
-test('the machine that holds an address shows it once it connects', () => {
+test('each flow and syslog machine shows its own address once it connects', () => {
   // -12 is the last SNMP machine, so the next to join is -13, the first flow machine, which holds
-  // the flow address. Until it connects there is no address on any card.
+  // flow slot 0 and its address. Until it connects there is no address on any card.
   renderWith(joined(12))
-  const [holder, other] = cards('Flow · 0 of 8')
-  expect(textOf(holder)).toBe('Flow machine · Waiting · needs 1 vCPU / 1 GB')
+  const [first, second] = cards('Flow · 0 of 8')
+  expect(textOf(first)).toBe('Flow machine · Waiting · needs 1 vCPU / 1 GB')
   expect(screen.queryByText(/^holds /)).not.toBeInTheDocument()
 
   act(() => updateState(joinMachine))
 
-  expect(cards('Flow · 1 of 8')[0]).toBe(holder)
-  expect(within(holder).getByText(nameOf(13))).toBeInTheDocument()
+  expect(cards('Flow · 1 of 8')[0]).toBe(first)
+  expect(within(first).getByText(nameOf(13))).toBeInTheDocument()
   // -13 is the only flow machine in, so for now it takes all 12,000 records a second.
-  expect(within(holder).getByText('12,000 records a second')).toBeInTheDocument()
-  expect(within(holder).getByText('holds 10.20.0.21 UDP 9995')).toBeInTheDocument()
+  expect(within(first).getByText('12,000 records a second')).toBeInTheDocument()
+  expect(within(first).getByText('holds 10.20.0.31 UDP 9995')).toBeInTheDocument()
 
-  // The flow machine after it holds no address. The two share the load, so -13's share falls on
-  // its card as the role fills.
+  // The flow machine after it takes slot 1 and the address of its own. The two share the load, so
+  // -13's share falls on its card as the role fills.
   act(() => updateState(joinMachine))
-  expect(cards('Flow · 2 of 8')[1]).toBe(other)
-  expect(within(other).getByText(nameOf(14))).toBeInTheDocument()
-  expect(within(other).queryByText(/^holds /)).not.toBeInTheDocument()
-  expect(screen.getAllByText(/^holds /)).toHaveLength(1)
-  for (const card of [holder, other]) {
+  expect(cards('Flow · 2 of 8')[1]).toBe(second)
+  expect(within(second).getByText(nameOf(14))).toBeInTheDocument()
+  expect(within(second).getByText('holds 10.20.0.32 UDP 9995')).toBeInTheDocument()
+  expect(within(first).getByText('holds 10.20.0.31 UDP 9995')).toBeInTheDocument()
+  expect(screen.getAllByText(/^holds /)).toHaveLength(2)
+  for (const card of [first, second]) {
     expect(within(card).getByText('6,000 records a second')).toBeInTheDocument()
   }
 })
