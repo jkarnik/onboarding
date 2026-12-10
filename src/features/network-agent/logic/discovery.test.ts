@@ -18,8 +18,8 @@ import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied, setInstallRegion } from './install'
 import { buildInventory } from './inventory'
 import {
-  addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setNeverScanText,
-  setSyslog, setTargetsText,
+  addCredential, clusterNoCredential, moveCredential, removeCredential, replaceCredential, setFlow,
+  setNeverScanText, setSyslog, setTargetsText, startDiscoveryProblem,
 } from './monitor'
 import { startSetup } from './setup'
 import { advance } from './simulation'
@@ -1286,7 +1286,11 @@ test('a cluster\'s own credential removed after the first discovery stops answer
   expect(hostnames(done)).toContain('TX-DAL-DC01-SW1')
   expect(answeredTo(sw, removed)).toBeNull()
   expect(hostnames(removed)).not.toContain('TX-DAL-DC01-SW1')
-  expect(liveMonitorAction(removed)).toBe('save')
+  // Step 2 can't be saved with a cluster that has its own list and no complete credential in it
+  // (clusterNoCredential): nothing to save until the cluster takes the setup's list or a new credential.
+  expect(startDiscoveryProblem(removed)).toBe(clusterNoCredential('Data center'))
+  expect(liveMonitorAction(removed)).toBe('none')
+  expect(liveMonitorAction(changeCluster(removed, 'data-center', { credentials: 'setup' }))).toBe('save')
   expect(discardLiveMonitor(removed).monitor.clusters[0].ownCredentials).toEqual([])
 })
 
