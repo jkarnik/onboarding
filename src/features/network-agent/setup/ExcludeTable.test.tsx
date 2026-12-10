@@ -105,25 +105,27 @@ test('lists the devices with search and Show', async () => {
   ])
   expect(bodyRows()).toHaveLength(50)
   expect(cellsOf(bodyRows()[0]).map((cell) => cell.textContent)).toEqual([
-    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'Monitored',
+    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMP and ping',
   ])
-  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 10,756')).toBeInTheDocument()
 
   // Show has the counts of the devices to monitor and of the devices excluded beside its choices.
   expect(search()).toHaveAttribute('placeholder', 'Hostname, IP, vendor or model')
   // Production monitors 2 routers that an agent outside its setups polls too, which are among the
   // monitored and have a choice of their own.
   expect(optionsOf(showPicker())).toEqual([
-    'All (10,214)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (2)',
+    'All (10,756)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (2)',
+    'Answer only ping (542)',
   ])
 
   // A search looks in the hostname, the IP address and the vendor and model, in any case, and the
   // counts of Show don't follow it.
   await enter(user, search(), 'KIOSK')
   expect(screen.getByText('Showing 1–50 of 60')).toBeInTheDocument()
-  expect(optionsOf(showPicker())[0]).toBe('All (10,214)')
+  expect(optionsOf(showPicker())[0]).toBe('All (10,756)')
+  // 476 devices that answer SNMP and 20 that answer only ping.
   await enter(user, search(), '10.64.6')
-  expect(screen.getByText('Showing 1–50 of 476')).toBeInTheDocument()
+  expect(screen.getByText('Showing 1–50 of 496')).toBeInTheDocument()
   await enter(user, search(), 'cisco')
   expect(screen.getByText('Showing 1–50 of 686')).toBeInTheDocument()
 
@@ -177,7 +179,7 @@ test('pages 50 at a time, and a new search or Show starts again at page 1', asyn
   // The first page has nothing before it. Next opens the second, with Previous to go back.
   expect(previousButton()).toBeDisabled()
   await user.click(nextButton())
-  expect(screen.getByText('Showing 51–100 of 10,214')).toBeInTheDocument()
+  expect(screen.getByText('Showing 51–100 of 10,756')).toBeInTheDocument()
   expect(bodyRows()).toHaveLength(50)
   expect(previousButton()).toBeEnabled()
 
@@ -254,7 +256,8 @@ test('select one by one, then exclude', async () => {
   expect(includeButton(ROUTER_1)).toBeInTheDocument()
   expect(box('NY-NYC-HQ01-RTR3')).not.toBeChecked()
   expect(optionsOf(showPicker())).toEqual([
-    'All (10,214)', 'Monitored (9,868)', 'Excluded (346)', 'Monitored by more than one agent (2)',
+    'All (10,756)', 'Monitored (9,868)', 'Excluded (346)', 'Monitored by more than one agent (2)',
+    'Answer only ping (542)',
   ])
 })
 
@@ -397,12 +400,13 @@ test('Include brings a device back', async () => {
   // Include makes the device monitored. It is kept as an exception to the rule, by its id, and has
   // a box now. The other 37 are still out.
   await user.click(includeButton(PRINTER))
-  expect(statusOf(PRINTER)).toBe('Monitored')
+  expect(statusOf(PRINTER)).toBe('SNMP and ping')
   expect(screen.queryByRole('button', { name: `Include ${PRINTER}` })).not.toBeInTheDocument()
   expect(box(PRINTER)).not.toBeChecked()
   expect(getState().review.included).toEqual(['dev-9885'])
   expect(optionsOf(showPicker())).toEqual([
-    'All (10,214)', 'Monitored (9,871)', 'Excluded (343)', 'Monitored by more than one agent (2)',
+    'All (10,756)', 'Monitored (9,871)', 'Excluded (343)', 'Monitored by more than one agent (2)',
+    'Answer only ping (542)',
   ])
   expect(statusOf('printer-hq-02')).toBe('Excluded by rule: hostname contains printer')
 })
@@ -417,7 +421,7 @@ test('a device excluded by the customer is included without an exception', async
 
   await user.click(includeButton(ROUTER_1))
 
-  expect(statusOf(ROUTER_1)).toBe('Monitored')
+  expect(statusOf(ROUTER_1)).toBe('SNMP and ping')
   expect(getState().review.excluded).toEqual([])
   expect(getState().review.included).toEqual([])
 })
@@ -469,7 +473,7 @@ test('changing the search or Show clears the selection', async () => {
   await user.click(box(ROUTER_1))
   await user.selectOptions(showPicker(), 'Monitored (9,870)')
   expect(excludeButton()).toHaveTextContent('Exclude selected')
-  await user.selectOptions(showPicker(), 'All (10,214)')
+  await user.selectOptions(showPicker(), 'All (10,756)')
   expect(box(ROUTER_1)).not.toBeChecked()
 
   // A selection made by range goes with them. The box keeps what was typed, and its line no longer
@@ -709,7 +713,8 @@ test("Production's step 4 shows the core switches as Also monitored by Acme Reta
   expect(rowOf(SW1)).not.toHaveStyle({ color: 'var(--muted)' })
   expect(statusWords(ROUTER_1)).not.toHaveStyle({ color: 'var(--amber)' })
   expect(optionsOf(showPicker())).toEqual([
-    'All (10,214)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (6)',
+    'All (10,756)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (6)',
+    'Answer only ping (542)',
   ])
 
   // The lab's own devices are Production's excluded: its IP exclusion from step 2 takes them, so
@@ -756,6 +761,7 @@ test("the Lab's step 4 shows its 68 devices as monitored, the 4 switches first",
   // 68 to monitor and warns for the 4, which come first in the order found.
   expect(optionsOf(showPicker())).toEqual([
     'All (68)', 'Monitored (68)', 'Excluded (0)', 'Monitored by more than one agent (4)',
+    'Answer only ping (0)',
   ])
   expect(screen.getByText('Showing 1–50 of 68')).toBeInTheDocument()
   const rows = bodyRows()
@@ -764,7 +770,7 @@ test("the Lab's step 4 shows its 68 devices as monitored, the 4 switches first",
     Array(4).fill(`Also monitored by ${PRODUCTION_SETUP}`),
   )
   expect(cellsOf(rows[4]).slice(1).map((cell) => cell.textContent)).toEqual([
-    LAB_1, '10.10.30.1', 'Cisco Catalyst 9300-48P', 'Monitored',
+    LAB_1, '10.10.30.1', 'Cisco Catalyst 9300-48P', 'SNMP and ping',
   ])
   expect(box(LAB_1)).not.toBeChecked()
 })
@@ -824,10 +830,11 @@ test('a change in the other setup shows at once, and the selection stays', async
   // monitored here.
   act(() => updateSetup('setup-1', (s) => excludeDevices(s, ['dev-9'])))
 
-  expect(statusOf(SW1)).toBe('Monitored')
+  expect(statusOf(SW1)).toBe('SNMP and ping')
   expect(statusOf(SW2)).toBe(`Also monitored by ${PRODUCTION_SETUP}`)
   expect(optionsOf(showPicker())).toEqual([
     'All (68)', 'Monitored (68)', 'Excluded (0)', 'Monitored by more than one agent (3)',
+    'Answer only ping (0)',
   ])
   expect(box(SW1)).toBeChecked()
   expect(box(SW2)).toBeChecked()
@@ -861,4 +868,44 @@ test("a tick in another setup doesn't build the table again", () => {
   act(() => updateSetup('setup-1', (s) => excludeDevices(s, ['dev-9'])))
   expect(given[given.length - 1]).not.toBe(first)
   expect(given[given.length - 1].has('dev-9')).toBe(false)
+})
+
+// The devices that answer only ping are listed under their own choice of Show: their address is their
+// hostname, and none is monitored until the customer chooses it, so none has a box or an Include.
+test('Answer only ping lists the 542 devices that answer only ping, not monitored', async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<Found />)
+
+  await user.selectOptions(showPicker(), 'Answer only ping (542)')
+  expect(screen.getByText('Showing 1–50 of 542')).toBeInTheDocument()
+  const [first] = excludeRows(getState(), '', 'ping-only')
+  const row = bodyRows()[0]
+  expect(cellsOf(row).slice(1).map((cell) => cell.textContent)).toEqual([
+    first.ip, first.ip, '', 'Not monitored',
+  ])
+  expect(within(row).queryByRole('checkbox')).not.toBeInTheDocument()
+  expect(within(row).queryByRole('button')).not.toBeInTheDocument()
+  expect(row).not.toHaveStyle({ color: 'var(--muted)' })
+  // They are in neither Monitored nor Excluded.
+  await user.selectOptions(showPicker(), 'Excluded (344)')
+  expect(screen.getByText('Showing 1–50 of 344')).toBeInTheDocument()
+})
+
+// A device the customer moved to ping only is still monitored: it is in Monitored, keeps its box, is
+// not muted and has no Include.
+test('a device moved to ping only is monitored, with its box and no Include', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const id = excludeRows(getState(), ROUTER_1, 'all')[0].id
+  updateState((s) => ({ ...s, review: { ...s.review, pingOnly: [id] } }))
+  render(<Found />)
+
+  expect(statusOf(ROUTER_1)).toBe('Ping only · moved by you')
+  expect(box(ROUTER_1)).not.toBeChecked()
+  expect(screen.queryByRole('button', { name: `Include ${ROUTER_1}` })).not.toBeInTheDocument()
+  expect(rowOf(ROUTER_1)).not.toHaveStyle({ color: 'var(--muted)' })
+  await user.selectOptions(showPicker(), 'Monitored (9,870)')
+  expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
+  expect(box(ROUTER_1)).toBeInTheDocument()
 })

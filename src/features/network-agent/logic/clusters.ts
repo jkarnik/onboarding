@@ -114,8 +114,11 @@ const rangesInForce = oncePerState((s) =>
 
 // The cluster a device sits in, by its address, in the clusters in force (step 4, step 6 and the
 // overview see them as saved; step 2's own screens read step 2's clusters), or null when it is in
-// none. As in clusterOfAddress, the first cluster that holds the address has it.
-export function deviceCluster(device: Device, s: NetworkAgentState): Cluster | null {
+// none. As in clusterOfAddress, the first cluster that holds the address has it. Only the address is read,
+// so a device that answers only ping (an id, an address) has a cluster too.
+export function deviceCluster(
+  device: Readonly<Pick<Device, 'ip'>>, s: NetworkAgentState,
+): Cluster | null {
   const address = ipToNumber(device.ip)
   if (address === null) return null
   return rangesInForce(s).find(({ entries }) => inTargets(entries, address))?.cluster ?? null

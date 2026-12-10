@@ -34,10 +34,12 @@ const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 // stay monitored, and the ones a rule or the customer takes out. The last two add up to the first.
 // They are the numbers beside the choices of Show, which count the devices the same way. A device
 // that another agent monitors too is monitored here, so it is one of those to monitor.
+// The devices found here are those that answer SNMP: All also counts the devices that answer only ping,
+// which Answer only ping counts, and the line says nothing of them yet.
 function countLine(s: NetworkAgentState, alsoBy: AlsoBy) {
-  const { all, monitored, excluded } = excludeShowCounts(s, alsoBy)
+  const { all, monitored, excluded, 'ping-only': pingOnly } = excludeShowCounts(s, alsoBy)
   return (
-    `Discovery found ${countOf(all, 'device')} · ${formatCount(monitored)} to monitor · ` +
+    `Discovery found ${countOf(all - pingOnly, 'device')} · ${formatCount(monitored)} to monitor · ` +
     `${formatCount(excluded)} excluded`
   )
 }

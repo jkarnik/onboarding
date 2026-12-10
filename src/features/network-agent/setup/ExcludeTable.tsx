@@ -178,6 +178,7 @@ const SHOW_LABELS: Record<ExcludeShow, string> = {
   monitored: 'Monitored',
   excluded: 'Excluded',
   shared: 'Monitored by more than one agent',
+  'ping-only': 'Answer only ping',
 }
 
 // The choices, in the order of the record above.
@@ -364,10 +365,15 @@ function BodyRow({
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
 }) {
-  const monitored = row.status === 'monitored'
-  const canInclude = !monitored
+  // Only a device a rule or the customer excludes is muted and can be included. One moved to ping only
+  // is monitored, so it keeps its box; one that answers only ping and was not chosen is not monitored
+  // and is not excluded, so it has neither a box nor an Include (the selection only holds devices
+  // that are monitored).
+  const excluded = row.status === 'rule' || row.status === 'you'
+  const monitored = !excluded && row.status !== 'not-monitored'
+  const canInclude = excluded
   return (
-    <tr style={monitored ? undefined : MUTED_ROW}>
+    <tr style={excluded ? MUTED_ROW : undefined}>
       <td style={{ ...CELL, padding: BOX_PADDING }}>
         {monitored && (
           <Checkbox

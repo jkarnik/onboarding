@@ -1,8 +1,13 @@
 import type { NetworkAgentState } from '../types'
-import { foundDevices } from './discovery'
+import { deviceCluster } from './clusters'
+import { answeredTo, answeredToLabel, listFor } from './deviceCredentials'
+import { answersPing } from './deviceStatus'
+import { foundDevices, pingRespondersFound } from './discovery'
 import { exclusionOf, ruleText, type DeviceExclusion } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
+import type { PingResponder } from './pingResponders'
+import { profilePolling } from './polling'
 import type { AlsoBy } from './sharedDevices'
 
 // Step 4's table of devices: a row for each device discovery has found, in the order it found them,
@@ -13,38 +18,55 @@ import type { AlsoBy } from './sharedDevices'
 // monitors it (the map alsoMonitoredBy gives). The rows of a state and that map are built in one
 // pass and kept for as long as both live, and a search or a filter only reads them. The screen
 // pages the rows that come back (`pageOf`). Every function here is pure.
+// The table lists two kinds of device: those that answer SNMP (the devices found, each with the
+// credential it answered to and its cluster) and, after them, the devices that answer only ping
+// (pingRespondersFound), which are monitored only when the customer chooses them. A device that
+// answers only ping has its address for a hostname and no vendor or model.
 
-// The choices of "Show" above the table. A device is in exactly one of Monitored and Excluded,
-// which together are All. Shared is a part of Monitored: the devices monitored here that another
-// agent monitors too.
-export type ExcludeShow = 'all' | 'monitored' | 'excluded' | 'shared'
+// The choices of "Show" above the table. Excluded is the devices a rule or the customer excludes, and
+// Monitored is every device monitored here, over SNMP or ping, a device moved to ping only or chosen
+// among those that answer only ping included. A device that answers only ping and is not chosen is in
+// neither, so Monitored and Excluded no longer add up to All, which is every device found, those that
+// answer only ping too. Shared is a part of Monitored: the devices monitored here that another agent
+// monitors too. Answer only ping lists the devices that answer only ping, chosen or not.
+export type ExcludeShow = 'all' | 'monitored' | 'excluded' | 'shared' | 'ping-only'
 
-// One row of the table. `status` is who excludes the device: nobody, the first rule that matches
-// it, or the customer. `alsoBy` is who else monitors a device that is monitored here, "Acme Retail –
-// Lab" or "an agent outside your setups", and null for any other row. `statusText` is what the
-// Status column says, "Monitored", "Excluded by rule: hostname contains printer", "Excluded in step
-// 2: 10.10.30.0/24", "Excluded by you" or "Also monitored by Acme Retail – Lab". `vendorModel` is
-// the vendor and the model in one column, like "Cisco ISR4451-X".
+// One row of the table. `kind` is whether the device answers SNMP or only ping. `status` is who
+// excludes the device (the first rule that matches it, or the customer) and, for a device nobody
+// excludes, how it is monitored: 'ping-you' when the customer moved it to ping only, 'ping-profile'
+// when its profile has SNMP off, 'ping-added' when it answers only ping and the customer chose it, and
+// 'not-monitored' when it answers only ping and nobody did; every other device is 'monitored'. `alsoBy`
+// is who else monitors a device that is monitored here, "Acme Retail – Lab" or "an agent outside your
+// setups", and null for any other row. `statusText` is what the Status column says: "SNMP and ping",
+// "Excluded by rule: hostname contains printer", "Excluded in step 2: 10.10.30.0/24", "Excluded by
+// you", "Also monitored by Acme Retail – Lab", "Ping only · moved by you", "Ping only · its profile has
+// SNMP off", "Ping only · added by you" or "Not monitored". `vendorModel` is the vendor and the model
+// in one column, like "Cisco ISR4451-X". `answeredTo` is the credential the device answered to ("SNMPv3
+// user nr-poller", "SNMPv2c community 2": never a community string), null when it answers none and
+// for a device that answers only ping. `cluster` is the name of the cluster whose ranges hold its
+// address, null in none. `answersPing` is whether it answers ping (see deviceStatus.ts).
 export interface ExcludeRow {
   id: string
   hostname: string
   ip: string
   vendorModel: string
-  status: 'monitored' | 'rule' | 'you'
+  kind: 'snmp' | 'ping-responder'
+  status: 'monitored' | 'rule' | 'you' | 'ping-you' | 'ping-profile' | 'ping-added' | 'not-monitored'
   statusText: string
   alsoBy: string | null
+  answeredTo: string | null
+  cluster: string | null
+  answersPing: boolean
 }
 
 // Asked with no map, nothing is shared.
 const NOT_SHARED: AlsoBy = new Map()
 
-// What the Status column says for a device, by who excludes it. A rule of step 4 is named the way
-// a rule reads after "Excluded by rule: ". An IP exclusion is step 2's, so its row says where it
-// was set, with its value as typed. The status of both stays 'rule'.
-function statusTextOf(exclusion: DeviceExclusion): string {
+// What the Status column says for a device that is excluded, by who excludes it. A rule of step 4 is
+// named the way a rule reads after "Excluded by rule: ". An IP exclusion is step 2's, so its row says
+// where it was set, with its value as typed. The status of both stays 'rule'.
+function excludedText(exclusion: Exclude<DeviceExclusion, { kind: 'monitored' }>): string {
   switch (exclusion.kind) {
-    case 'monitored':
-      return 'Monitored'
     case 'rule':
       return exclusion.rule.kind === 'range'
         ? `Excluded in step 2: ${exclusion.rule.value}`
@@ -54,21 +76,66 @@ function statusTextOf(exclusion: DeviceExclusion): string {
   }
 }
 
-// The status of a device, what the Status column says of it, and who else monitors it. exclusionOf
-// says who excludes it, and that is all that decides the status. A device that is monitored here
-// and that the map holds is also monitored by whoever the map names, in the words "Also monitored
-// by Acme Retail – Lab". A device excluded here carries no warning, whatever the map says of it.
+// What a device is, to the rules and to the lists: the part of it a rule reads, and the part the
+// cluster and the credential read. A device that answers only ping has its address for a hostname.
+type Subject = Readonly<Pick<Device, 'id' | 'hostname' | 'ip' | 'vendor'>>
+
+// The devices the customer moved to ping only or chose among those that answer only ping, looked up
+// once for a state, as every row asks.
+const pingOnlyOf = oncePerState((s): ReadonlySet<string> => new Set(s.review.pingOnly))
+
+// How a device nobody excludes is monitored. A device that answers SNMP is monitored over SNMP and ping,
+// unless the customer moved it to ping only or its profile has SNMP off, and the customer's move is named
+// before the profile's. A device that answers only ping is monitored with ping only when the customer
+// chose it, and is not monitored otherwise.
+function monitoring(
+  s: NetworkAgentState, device: Readonly<Device> | null, id: string,
+): Pick<ExcludeRow, 'status' | 'statusText'> {
+  const chosen = pingOnlyOf(s).has(id)
+  if (device === null) {
+    return chosen
+      ? { status: 'ping-added', statusText: 'Ping only · added by you' }
+      : { status: 'not-monitored', statusText: 'Not monitored' }
+  }
+  if (chosen) return { status: 'ping-you', statusText: 'Ping only · moved by you' }
+  if (profilePolling(s, device.profileId ?? '').snmp === null) {
+    return { status: 'ping-profile', statusText: 'Ping only · its profile has SNMP off' }
+  }
+  return { status: 'monitored', statusText: 'SNMP and ping' }
+}
+
+// The status of a device, what the Status column says of it, and who else monitors it, the first of
+// these that applies: who excludes it (exclusionOf, the whole of what decides that); that another agent
+// monitors it too, when the map holds it and it is monitored here, in the words "Also monitored by Acme
+// Retail – Lab"; how it is monitored (see `monitoring`). A device excluded here carries no warning,
+// whatever the map says of it, and neither does a device that answers only ping and is not chosen, for
+// it is not monitored here.
 function statusOf(
   s: NetworkAgentState,
-  device: Readonly<Device>,
+  subject: Subject,
+  device: Readonly<Device> | null,
   alsoBy: AlsoBy,
 ): Pick<ExcludeRow, 'status' | 'statusText' | 'alsoBy'> {
-  const exclusion = exclusionOf(s, device)
-  const others = exclusion.kind === 'monitored' ? alsoBy.get(device.id) : undefined
+  const exclusion = exclusionOf(s, subject)
+  if (exclusion.kind !== 'monitored') {
+    return { status: exclusion.kind, statusText: excludedText(exclusion), alsoBy: null }
+  }
+  const how = monitoring(s, device, subject.id)
+  const others = how.status === 'not-monitored' ? undefined : alsoBy.get(subject.id)
   if (others !== undefined) {
     return { status: 'monitored', statusText: `Also monitored by ${others}`, alsoBy: others }
   }
-  return { status: exclusion.kind, statusText: statusTextOf(exclusion), alsoBy: null }
+  return { ...how, alsoBy: null }
+}
+
+// The credential a device answered to, as the row says it: "SNMPv3 user nr-poller". The credential
+// that `answeredTo` names is found in the list the device is tried with (`listFor`), so a cluster
+// with its own list is read as its own.
+function answeredToOf(s: NetworkAgentState, device: Readonly<Device>): string | null {
+  const answered = answeredTo(device, s)
+  if (answered === null) return null
+  const credential = listFor(device, s).all.find((c) => c.id === answered.credentialId)
+  return credential === undefined ? null : answeredToLabel(answered, credential)
 }
 
 // The row of one device found.
@@ -78,24 +145,53 @@ function rowOf(s: NetworkAgentState, device: Readonly<Device>, alsoBy: AlsoBy): 
     hostname: device.hostname,
     ip: device.ip,
     vendorModel: `${device.vendor} ${device.model}`,
-    ...statusOf(s, device, alsoBy),
+    kind: 'snmp',
+    ...statusOf(s, device, device, alsoBy),
+    answeredTo: answeredToOf(s, device),
+    cluster: deviceCluster(device, s)?.name ?? null,
+    answersPing: answersPing(device, s),
   }
 }
 
+// The row of one device that answers only ping: its address is its hostname, and it has no vendor, model
+// or credential.
+function responderRowOf(s: NetworkAgentState, responder: Readonly<PingResponder>, alsoBy: AlsoBy): ExcludeRow {
+  const subject: Subject = { id: responder.id, hostname: responder.ip, ip: responder.ip, vendor: '' }
+  return {
+    id: responder.id,
+    hostname: responder.ip,
+    ip: responder.ip,
+    vendorModel: '',
+    kind: 'ping-responder',
+    ...statusOf(s, subject, null, alsoBy),
+    answeredTo: null,
+    cluster: deviceCluster(responder, s)?.name ?? null,
+    answersPing: answersPing(subject, s),
+  }
+}
+
+// An excluded row: excluded by a rule or by the customer, whatever else is true of it.
+const isExcluded = (row: ExcludeRow): boolean => row.status === 'rule' || row.status === 'you'
+
 // What each choice of "Show" keeps. Built as a record keyed by the type, so a choice added to the
-// type and left out of the record fails to compile, and the choices are listed from it.
+// type and left out of the record fails to compile, and the choices are listed from it. Monitored and
+// Excluded each ask for the statuses they mean and neither is the other's opposite: a device moved to
+// ping only or chosen is monitored, and a device that answers only ping and was not chosen is neither.
 const SHOW_FILTERS: Record<ExcludeShow, (row: ExcludeRow) => boolean> = {
   all: () => true,
-  monitored: (row) => row.status === 'monitored',
-  excluded: (row) => row.status !== 'monitored',
+  monitored: (row) => !isExcluded(row) && row.status !== 'not-monitored',
+  excluded: isExcluded,
   shared: (row) => row.alsoBy !== null,
+  'ping-only': (row) => row.kind === 'ping-responder',
 }
 
 const SHOWS = Object.keys(SHOW_FILTERS) as ExcludeShow[]
 
 // How many rows each choice of "Show" keeps. These are the numbers beside the choices.
 function countsOf(rows: readonly ExcludeRow[]): Record<ExcludeShow, number> {
-  const counts: Record<ExcludeShow, number> = { all: 0, monitored: 0, excluded: 0, shared: 0 }
+  const counts: Record<ExcludeShow, number> = {
+    all: 0, monitored: 0, excluded: 0, shared: 0, 'ping-only': 0,
+  }
   for (const row of rows) {
     for (const show of SHOWS) if (SHOW_FILTERS[show](row)) counts[show]++
   }
@@ -134,7 +230,10 @@ interface Table {
 const ANSWERS_KEPT = 8
 
 function buildTable(s: NetworkAgentState, alsoBy: AlsoBy): Table {
-  const rows = foundDevices(s).map((device) => rowOf(s, device, alsoBy))
+  const rows = [
+    ...foundDevices(s).map((device) => rowOf(s, device, alsoBy)),
+    ...pingRespondersFound(s).map((responder) => responderRowOf(s, responder, alsoBy)),
+  ]
   const monitored = new Set<string>()
   for (const row of rows) if (SHOW_FILTERS.monitored(row)) monitored.add(row.id)
   return { rows, counts: countsOf(rows), monitored, asked: [] }
@@ -162,21 +261,21 @@ const tablesOf = oncePerState((s: NetworkAgentState) => {
 
 const tableOf = (s: NetworkAgentState, alsoBy: AlsoBy): Table => tablesOf(s)(alsoBy)
 
-// The choice of "Show" that a value stands for: the value when it is one of the four, and All when
-// it is not. A select hands over text, so the value can be anything. The four are looked up in
+// The choice of "Show" that a value stands for: the value when it is one of the five, and All when
+// it is not. A select hands over text, so the value can be anything. The five are looked up in
 // their own list, and not on SHOW_FILTERS, because an object has names of its own, like
 // "constructor", that are no choice.
 function showOf(show: ExcludeShow): ExcludeShow {
   return SHOWS.includes(show) ? show : 'all'
 }
 
-// The rows to show: those of the devices found that the choice of "Show" keeps and the search
-// finds, in the order the devices were found. A search is read without the spaces around it and in
-// any case, and an empty one finds every row. A choice that is none of the four is read as All,
-// and gets All's answer. The same state, search and choice give back the very same array while the
-// state still keeps that answer: always for All with no search, and for any other until 8 newer
-// answers have been made (see ANSWERS_KEPT). So a screen can ask on every render. The array and
-// its rows are shared, so they are read-only. `alsoBy` is the devices this setup monitors that
+// The rows to show: those of the devices found, and after them of the devices that answer only ping, that
+// the choice of "Show" keeps and the search finds, in the order the devices were found. A search is read
+// without the spaces around it and in any case, and an empty one finds every row. A choice that is none
+// of the five is read as All, and gets All's answer. The same state, search and choice give back the
+// very same array while the state still keeps that answer: always for All with no search, and for any
+// other until 8 newer answers have been made (see ANSWERS_KEPT). So a screen can ask on every render.
+// The array and its rows are shared, so they are read-only. `alsoBy` is the devices this setup monitors that
 // another agent monitors too, with who (see alsoMonitoredBy): they are rows that say Also monitored
 // by it, and the same state and choice give back the same array for the same map.
 export function excludeRows(
@@ -203,10 +302,12 @@ export function excludeRows(
   return answer.rows
 }
 
-// How many devices each choice of "Show" has, whatever is searched. Monitored and Excluded add up
-// to All, and are the devices to monitor and the devices excluded that the count line says. A
-// device another agent monitors too is one of the monitored, and Shared counts those. Worked out
-// once for the state and the map of shared devices, and shared, so it is read-only.
+// How many devices each choice of "Show" has, whatever is searched. All is every device found, those
+// that answer only ping too (Answer only ping counts those, chosen or not), and Monitored and Excluded
+// are the devices to monitor and the devices excluded that the count line says: they leave out the
+// devices that answer only ping and are not chosen. A device another agent monitors too is one of the
+// monitored, and Shared counts those. Worked out once for the state and the map of shared devices, and
+// shared, so it is read-only.
 export function excludeShowCounts(
   s: NetworkAgentState,
   alsoBy: AlsoBy = NOT_SHARED,

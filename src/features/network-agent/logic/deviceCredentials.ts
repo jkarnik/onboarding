@@ -88,8 +88,9 @@ function acceptsInForce(
 // `shown` is the same list as step 2 shows it now, every credential in it, the incomplete ones too: the
 // snapshot behind the lists in force keeps only the complete ones, and a label names the place step 2
 // numbers. Every credential in `all` is in `shown`, since a credential step 2 no longer lists is out of
-// the lists in force.
-function listFor(device: Device, s: NetworkAgentState): {
+// the lists in force. Step 4's table asks for it too, to find the credential an AnsweredTo names in `all`,
+// so the rule of which list a device is tried with stays in this one place.
+export function listFor(device: Device, s: NetworkAgentState): {
   all: readonly SnmpCredential[]; shown: readonly SnmpCredential[]; cluster: Cluster | null
 } {
   const cluster = deviceCluster(device, s)

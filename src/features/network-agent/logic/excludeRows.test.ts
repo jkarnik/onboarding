@@ -10,11 +10,14 @@ import {
   rulePreviewsIn,
 } from './exclusions'
 import { connectAgentNow } from './install'
+import { fillSampleMonitor } from './monitor'
+import { setOverride } from './polling'
 import { addScheduled, ignoreScheduled, pendingDevices } from './scheduled'
 import { startSetup } from './setup'
 import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import {
-  DC_IDS, LINKWAVE_IDS, accountOf, eventFound, filledSample, idsOf, labLive, liveOver,
+  DC_IDS, LINKWAVE_IDS, accountOf, eventFound, filledSample, idsOf, labLive, liveOver, testCluster,
+  withCluster,
 } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with
@@ -52,21 +55,28 @@ function rowOf(
   return row
 }
 
-test('one row per device found, in found order', () => {
+test('one row per device found, in found order, and then one per device that answers only ping', () => {
   const s = discovered()
-  const rows = excludeRows(s, '', 'all')
+  const all = excludeRows(s, '', 'all')
   const found = foundDevices(s)
 
-  expect(rows).toHaveLength(10214)
+  expect(all).toHaveLength(10214 + 542)
+  const rows = all.slice(0, 10214)
   expect(rows.map((row) => row.id)).toEqual(found.map((device) => device.id))
+  expect(all.slice(10214).every((row) => row.kind === 'ping-responder')).toBe(true)
+  expect(rows.every((row) => row.kind === 'snmp')).toBe(true)
   expect(rows[0]).toEqual({
     id: 'dev-1',
     hostname: 'NY-NYC-HQ01-RTR1',
     ip: '10.10.24.1',
     vendorModel: 'Cisco ISR4451-X',
+    kind: 'snmp',
     status: 'monitored',
-    statusText: 'Monitored',
+    statusText: 'SNMP and ping',
     alsoBy: null,
+    answeredTo: 'SNMPv3 user nr-poller',
+    cluster: null,
+    answersPing: true,
   })
   // The columns are the device's own, with its vendor and model together in one.
   const wrong = rows.filter((row, i) => {
@@ -83,15 +93,22 @@ test('one row per device found, in found order', () => {
 test('lists only the devices found so far, none before discovery starts', () => {
   const before = sampleReady()
   expect(excludeRows(before, '', 'all')).toEqual([])
-  expect(excludeShowCounts(before)).toEqual({ all: 0, monitored: 0, excluded: 0, shared: 0 })
+  expect(excludeShowCounts(before)).toEqual({
+    all: 0, monitored: 0, excluded: 0, shared: 0, 'ping-only': 0,
+  })
 
   // Part of the way in, some devices are found and discovery is not done.
   const s = midway()
   const found = foundDevices(s)
   expect(found.length).toBeGreaterThan(0)
   expect(found.length).toBeLessThan(10214)
-  expect(excludeRows(s, '', 'all').map((row) => row.id)).toEqual(found.map((d) => d.id))
-  expect(excludeShowCounts(s).all).toBe(found.length)
+  // The devices that answer only ping found so far follow them.
+  const responders = excludeRows(s, '', 'ping-only')
+  expect(responders.length).toBeGreaterThan(0)
+  expect(responders.length).toBeLessThan(542)
+  expect(excludeRows(s, '', 'all').map((row) => row.id))
+    .toEqual([...found.map((d) => d.id), ...responders.map((row) => row.id)])
+  expect(excludeShowCounts(s).all).toBe(found.length + responders.length)
 })
 
 test("the rows page 50 at a time with round 1's pageOf, whatever Show keeps", () => {
@@ -99,10 +116,10 @@ test("the rows page 50 at a time with round 1's pageOf, whatever Show keeps", ()
   const rows = excludeRows(s, '', 'all')
   expect(PAGE_SIZE).toBe(50)
 
-  expect(pageOf(rows, 1)).toMatchObject({ page: 1, pages: 205, from: 1, to: 50 })
-  const last = pageOf(rows, 205)
-  expect(last).toMatchObject({ from: 10201, to: 10214 })
-  expect(last.rows).toEqual(rows.slice(10200))
+  expect(pageOf(rows, 1)).toMatchObject({ page: 1, pages: 216, from: 1, to: 50 })
+  const last = pageOf(rows, 216)
+  expect(last).toMatchObject({ from: 10751, to: 10756 })
+  expect(last.rows).toEqual(rows.slice(10750))
   // The pages are those of the rows kept: 344 excluded devices are 7 pages, the last of 44 rows.
   expect(pageOf(excludeRows(s, '', 'excluded'), 7)).toMatchObject({ pages: 7, from: 301, to: 344 })
 })
@@ -110,7 +127,7 @@ test("the rows page 50 at a time with round 1's pageOf, whatever Show keeps", ()
 test("statuses read as the spec's", () => {
   const s = discovered()
 
-  expect(rowOf(s, ROUTER)).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(rowOf(s, ROUTER)).toMatchObject({ status: 'monitored', statusText: 'SNMP and ping' })
   // A device of each of the sample's three rules, each naming its rule.
   expect(rowOf(s, PRINTER)).toMatchObject({
     hostname: 'printer-hq-01',
@@ -128,13 +145,15 @@ test("statuses read as the spec's", () => {
     alsoBy: null,
   })
 
-  // Every row says one of four things: Monitored for 9,870, and the rules' 38, 242 and 64.
+  // Every row says one of five things: SNMP and ping for 9,870, the rules' 38, 242 and 64, and Not monitored
+  // for the 542 devices that answer only ping.
   const said: Record<string, number> = {}
   for (const { statusText } of excludeRows(s, '', 'all')) {
     said[statusText] = (said[statusText] ?? 0) + 1
   }
   expect(said).toEqual({
-    Monitored: 9870,
+    'SNMP and ping': 9870,
+    'Not monitored': 542,
     'Excluded by rule: hostname contains printer': 38,
     'Excluded by rule: MAC vendor is Axis Communications': 242,
     'Excluded in step 2: 10.10.30.0/24': 64,
@@ -143,7 +162,7 @@ test("statuses read as the spec's", () => {
   // A device the customer excluded says so, and says it of any device no rule matches.
   const byYou = excludeDevices(s, [ROUTER])
   expect(rowOf(byYou, ROUTER)).toMatchObject({ status: 'you', statusText: 'Excluded by you' })
-  expect(rowOf(byYou, 'dev-2')).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(rowOf(byYou, 'dev-2')).toMatchObject({ status: 'monitored', statusText: 'SNMP and ping' })
 })
 
 test('what the customer decided about a device comes before the rules', () => {
@@ -156,9 +175,9 @@ test('what the customer decided about a device comes before the rules', () => {
   // Include on a device a rule excludes makes it an exception, so it reads Monitored, and Include
   // on a device the customer excluded takes it back.
   const exception = includeDevice(s, PRINTER)
-  expect(rowOf(exception, PRINTER)).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(rowOf(exception, PRINTER)).toMatchObject({ status: 'monitored', statusText: 'SNMP and ping' })
   const takenBack = includeDevice(excludeDevices(s, [ROUTER]), ROUTER)
-  expect(rowOf(takenBack, ROUTER)).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(rowOf(takenBack, ROUTER)).toMatchObject({ status: 'monitored', statusText: 'SNMP and ping' })
 })
 
 test('a device names the first rule in the list that matches it', () => {
@@ -182,16 +201,16 @@ test("a device step 2's IP exclusion takes says where it was set, and Include ma
   expect(rowOf(s, LAB)).toMatchObject({
     status: 'rule', statusText: 'Excluded in step 2: 10.10.30.0/24', alsoBy: null,
   })
-  expect(excludeShowCounts(s)).toEqual({ all: 10214, monitored: 9870, excluded: 344, shared: 0 })
+  expect(excludeShowCounts(s)).toEqual({ all: 10756, monitored: 9870, excluded: 344, shared: 0, 'ping-only': 542 })
   expect(step2Row(s)?.removes).toBe(64)
 
   // Include makes the lab device an exception: it reads Monitored, and step 2's row removes 63.
   const exception = includeDevice(s, LAB)
   expect(rowOf(exception, LAB)).toMatchObject({
-    status: 'monitored', statusText: 'Monitored', alsoBy: null,
+    status: 'monitored', statusText: 'SNMP and ping', alsoBy: null,
   })
   expect(excludeShowCounts(exception)).toEqual({
-    all: 10214, monitored: 9871, excluded: 343, shared: 0,
+    all: 10756, monitored: 9871, excluded: 343, shared: 0, 'ping-only': 542,
   })
   expect(step2Row(exception)?.removes).toBe(63)
   // The other 63 still say where the exclusion was set.
@@ -206,7 +225,7 @@ test('Show keeps monitored or excluded rows', () => {
   const excluded = excludeRows(s, '', 'excluded')
 
   // The numbers beside the choices: the devices to monitor and the devices out of monitoring.
-  expect(excludeShowCounts(s)).toEqual({ all: 10214, monitored: 9870, excluded: 344, shared: 0 })
+  expect(excludeShowCounts(s)).toEqual({ all: 10756, monitored: 9870, excluded: 344, shared: 0, 'ping-only': 542 })
   expect(monitored).toHaveLength(9870)
   expect(excluded).toHaveLength(344)
   expect(monitored.every((row) => row.status === 'monitored')).toBe(true)
@@ -214,24 +233,25 @@ test('Show keeps monitored or excluded rows', () => {
 
   // Each keeps the rows of All it stands for, those very rows, in the order they were found.
   expect(monitored).toEqual(all.filter((row) => row.status === 'monitored'))
-  expect(excluded).toEqual(all.filter((row) => row.status !== 'monitored'))
+  expect(excluded).toEqual(all.filter((row) => row.status === 'rule' || row.status === 'you'))
   expect(excluded[0]).toBe(all.find((row) => row.id === excluded[0].id))
 
   // The counts follow what the customer does, and are the numbers of the count line. Three
   // devices excluded by you are three more out, and one printer included is one back.
   const changed = includeDevice(excludeDevices(s, [ROUTER, 'dev-2', 'dev-3']), PRINTER)
   expect(excludeShowCounts(changed)).toEqual({
-    all: 10214, monitored: 9868, excluded: 346, shared: 0,
+    all: 10756, monitored: 9868, excluded: 346, shared: 0, 'ping-only': 542,
   })
   // That holds for a device a rule excludes that you excluded as well, and for a scan under way.
   for (const state of [s, changed, excludeDevices(s, [PRINTER]), midway()]) {
     const { found, monitored: toMonitor, excluded: out } = excludeCounts(state)
+    const answerPing = excludeRows(state, '', 'ping-only').length
     expect(excludeShowCounts(state)).toEqual({
-      all: found, monitored: toMonitor, excluded: out, shared: 0,
+      all: found + answerPing, monitored: toMonitor, excluded: out, shared: 0, 'ping-only': answerPing,
     })
   }
   // Each count is the number of rows its choice shows.
-  for (const show of ['all', 'monitored', 'excluded', 'shared'] as const) {
+  for (const show of ['all', 'monitored', 'excluded', 'shared', 'ping-only'] as const) {
     expect(excludeRows(changed, '', show), show).toHaveLength(excludeShowCounts(changed)[show])
   }
 })
@@ -247,7 +267,7 @@ test('Show and a search keep the rows that are both', () => {
   const one = includeDevice(s, PRINTER)
   expect(excludeRows(one, 'printer', 'monitored').map((row) => row.id)).toEqual([PRINTER])
   expect(excludeRows(one, 'printer', 'excluded')).toHaveLength(37)
-  expect(excludeShowCounts(one)).toEqual({ all: 10214, monitored: 9871, excluded: 343, shared: 0 })
+  expect(excludeShowCounts(one)).toEqual({ all: 10756, monitored: 9871, excluded: 343, shared: 0, 'ping-only': 542 })
 })
 
 test('a choice of Show that is none of the four is read as All', () => {
@@ -297,7 +317,7 @@ test('a search is trimmed, and finds text within one column and not in the statu
   const s = excludeDevices(discovered(), [ROUTER])
   const ids = (text: string) => excludeRows(s, text, 'all').map((row) => row.id)
 
-  expect(excludeRows(s, '   ', 'all')).toHaveLength(10214)
+  expect(excludeRows(s, '   ', 'all')).toHaveLength(10214 + 542)
   expect(excludeRows(s, '  kiosk ', 'all')).toEqual(excludeRows(s, 'kiosk', 'all'))
   expect(excludeRows(s, 'no such device', 'all')).toEqual([])
   // It does not run from one column into the next: the name ends in RTR1, the IP address starts
@@ -371,23 +391,28 @@ test('ignoring a new device excludes it: step 4 lists it as Excluded by you', ()
   const waiting = eventFound()
   const s = ignoreScheduled(waiting, LINKWAVE_IDS)
 
-  expect(excludeRows(waiting, '', 'all')).toHaveLength(10214) // the 14 are in the review list, not here
+  expect(excludeRows(waiting, '', 'all')).toHaveLength(10214 + 542) // the 14 are in the review list, not here
   expect(rowOf(s, LINKWAVE_A)).toEqual({
     id: 'dev-9883',
     hostname: 'LW-AX3000-7F2C',
     ip: '10.10.40.12',
     vendorModel: 'Linkwave AX3000',
+    kind: 'snmp',
     status: 'you',
     statusText: 'Excluded by you',
     alsoBy: null,
+    answeredTo: 'SNMPv2c community 1',
+    cluster: null,
+    answersPing: true,
   })
   expect(rowOf(s, LINKWAVE_B).statusText).toBe('Excluded by you')
-  // Found after the 10,214 of discovery, so last in the table; not monitored, so under Excluded.
-  expect(excludeRows(s, '', 'all').slice(-2).map((row) => row.id)).toEqual(LINKWAVE_IDS)
+  // Found after the 10,214 of discovery, so the last of the devices that answer SNMP, ahead of the 542
+  // that answer only ping; not monitored, so under Excluded.
+  expect(excludeRows(s, '', 'all').slice(10214, 10216).map((row) => row.id)).toEqual(LINKWAVE_IDS)
   expect(excludeRows(s, '', 'excluded').slice(-2).map((row) => row.id)).toEqual(LINKWAVE_IDS)
   expect(excludeRows(s, '', 'monitored')).toHaveLength(9870)
   expect(excludeRows(s, 'lw-ax3000', 'all')).toHaveLength(2)
-  expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9870, excluded: 346, shared: 0 })
+  expect(excludeShowCounts(s)).toEqual({ all: 10758, monitored: 9870, excluded: 346, shared: 0, 'ping-only': 542 })
   expect(excludeCounts(s)).toEqual({ found: 10216, monitored: 9870, excluded: 346 })
 })
 
@@ -395,19 +420,19 @@ test("an ignored device included in step 4 is monitored and stays out of the rev
   const ignored = ignoreScheduled(eventFound(), LINKWAVE_IDS)
   const s = includeDevice(ignored, LINKWAVE_A)
 
-  expect(rowOf(s, LINKWAVE_A)).toMatchObject({ status: 'monitored', statusText: 'Monitored' })
+  expect(rowOf(s, LINKWAVE_A)).toMatchObject({ status: 'monitored', statusText: 'SNMP and ping' })
   expect(rowOf(s, LINKWAVE_B).statusText).toBe('Excluded by you')
-  expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9871, excluded: 345, shared: 0 })
+  expect(excludeShowCounts(s)).toEqual({ all: 10758, monitored: 9871, excluded: 345, shared: 0, 'ping-only': 542 })
   expect(pendingDevices(s).map(({ device }) => device.id)).not.toContain(LINKWAVE_A)
   // It is a device found like any other, so the customer can exclude it again.
   expect(rowOf(excludeDevices(s, [LINKWAVE_A]), LINKWAVE_A).statusText).toBe('Excluded by you')
 })
 
-test('added new devices are rows that say Monitored', () => {
+test('added new devices are rows that say SNMP and ping', () => {
   const s = addScheduled(eventFound(), DC_IDS)
 
-  expect(rowOf(s, DC_IDS[0])).toMatchObject({ hostname: 'NJ-SEC-DC02-SW421', statusText: 'Monitored' })
-  expect(excludeShowCounts(s)).toEqual({ all: 10223, monitored: 9879, excluded: 344, shared: 0 })
+  expect(rowOf(s, DC_IDS[0])).toMatchObject({ hostname: 'NJ-SEC-DC02-SW421', statusText: 'SNMP and ping' })
+  expect(excludeShowCounts(s)).toEqual({ all: 10765, monitored: 9879, excluded: 344, shared: 0, 'ping-only': 542 })
 })
 
 // An ignored device stays excluded when discovery is started again, as the exclusions of step 4 do.
@@ -415,7 +440,7 @@ test('a new device ignored stays excluded in a later discovery', () => {
   const s = skipDiscovery(startDiscovery(ignoreScheduled(eventFound(), LINKWAVE_IDS)))
 
   expect(rowOf(s, LINKWAVE_A).statusText).toBe('Excluded by you')
-  expect(excludeShowCounts(s)).toEqual({ all: 10216, monitored: 9870, excluded: 346, shared: 0 })
+  expect(excludeShowCounts(s)).toEqual({ all: 10758, monitored: 9870, excluded: 346, shared: 0, 'ping-only': 542 })
 })
 
 // Several setups. A device that more than one setup monitors is monitored in each of them, and its
@@ -448,7 +473,8 @@ test('a device another setup monitors too is monitored here, with who else does'
   // Production: the 4 switches are monitored, as the Lab's too, and so are the 2 routers an agent
   // outside polls. Every other row reads as it did before.
   expect(saidBy(rows)).toEqual({
-    Monitored: 9864,
+    'SNMP and ping': 9864,
+    'Not monitored': 542,
     [`Also monitored by ${LAB_SETUP}`]: 4,
     [`Also monitored by ${OUTSIDE_AGENT}`]: 2,
     'Excluded by rule: hostname contains printer': 38,
@@ -469,14 +495,18 @@ test('a device another setup monitors too is monitored here, with who else does'
     status: 'monitored',
     statusText: `Also monitored by ${LAB_SETUP}`,
     alsoBy: LAB_SETUP,
+    kind: 'snmp',
+    answeredTo: 'SNMPv3 user nr-poller',
+    cluster: null,
+    answersPing: true,
   })
   expect(rowOf(p, 'dev-2061', alsoMonitoredBy(a, 'setup-1')).alsoBy).toBe(OUTSIDE_AGENT)
   // The rows are in the order the devices were found, the shared ones among them.
-  expect(idsOf(rows)).toEqual(idsOf(foundDevices(p)))
+  expect(idsOf(rows.slice(0, 10214))).toEqual(idsOf(foundDevices(p)))
 
   // The Lab: its 64 devices and the 4 switches, which Production monitors too.
   expect(saidBy(excludeRows(l, '', 'all', alsoMonitoredBy(a, 'setup-2')))).toEqual({
-    Monitored: 64,
+    'SNMP and ping': 64,
     [`Also monitored by ${PRODUCTION_SETUP}`]: 4,
   })
 })
@@ -491,9 +521,9 @@ test('a device this setup excludes carries no warning', () => {
     status: 'you', statusText: 'Excluded by you', alsoBy: null,
   })
   expect(rowOf(p, 'dev-10', own)).toMatchObject({ statusText: `Also monitored by ${LAB_SETUP}` })
-  // The Lab's SW1 reads Monitored: Production does not monitor it any longer, so nobody is named.
+  // The Lab's SW1 reads SNMP and ping: Production does not monitor it any longer, so nobody is named.
   expect(rowOf(l, 'dev-9', alsoMonitoredBy(a, 'setup-2'))).toMatchObject({
-    status: 'monitored', statusText: 'Monitored', alsoBy: null,
+    status: 'monitored', statusText: 'SNMP and ping', alsoBy: null,
   })
 
   // A map that holds a device this setup does not monitor changes nothing for it: a customer's
@@ -523,7 +553,7 @@ test("shared devices count as monitored, and Show's fourth choice keeps them", (
 
   // The 6 are among the 9,870 to monitor: the count line and Monitored don't move.
   expect(excludeShowCounts(p, own)).toEqual({
-    all: 10214, monitored: 9870, excluded: 344, shared: 6,
+    all: 10756, monitored: 9870, excluded: 344, shared: 6, 'ping-only': 542,
   })
   const shared = excludeRows(p, '', 'shared', own)
   expect(idsOf(shared)).toEqual([...SWITCHES, 'dev-2061', 'dev-2062'])
@@ -537,7 +567,7 @@ test("shared devices count as monitored, and Show's fourth choice keeps them", (
 
   // The Lab: its 68 devices are all to monitor, and the 4 switches are the shared ones.
   expect(excludeShowCounts(l, alsoMonitoredBy(a, 'setup-2'))).toEqual({
-    all: 68, monitored: 68, excluded: 0, shared: 4,
+    all: 68, monitored: 68, excluded: 0, shared: 4, 'ping-only': 0,
   })
   expect(idsOf(excludeRows(l, '', 'shared', alsoMonitoredBy(a, 'setup-2')))).toEqual(SWITCHES)
   // Excluded holds no shared device, whichever setup asks.
@@ -553,14 +583,14 @@ test('a device the other setup excludes is like any other', () => {
   const own = alsoMonitoredBy(a, 'setup-1')
 
   expect(rowOf(p, 'dev-9', own)).toMatchObject({
-    status: 'monitored', statusText: 'Monitored', alsoBy: null,
+    status: 'monitored', statusText: 'SNMP and ping', alsoBy: null,
   })
   expect(excludeShowCounts(p, own)).toEqual({
-    all: 10214, monitored: 9870, excluded: 344, shared: 5,
+    all: 10756, monitored: 9870, excluded: 344, shared: 5, 'ping-only': 542,
   })
   // And the Lab, which excluded it, has one monitored device fewer.
   expect(excludeShowCounts(l, alsoMonitoredBy(a, 'setup-2'))).toEqual({
-    all: 68, monitored: 67, excluded: 1, shared: 3,
+    all: 68, monitored: 67, excluded: 1, shared: 3, 'ping-only': 0,
   })
   expect(rowOf(l, 'dev-9', alsoMonitoredBy(a, 'setup-2')).statusText).toBe('Excluded by you')
 })
@@ -576,7 +606,7 @@ test('the table is kept for the state and for the map of devices another setup m
   expect(excludeRows(s, 'rtr', 'all', alsoBy)).toBe(excludeRows(s, 'rtr', 'all', alsoBy))
   expect(excludeShowCounts(s, alsoBy)).toBe(excludeShowCounts(s, alsoBy))
   expect(excludeShowCounts(s, alsoBy)).toEqual({
-    all: 10214, monitored: 9870, excluded: 344, shared: 1,
+    all: 10756, monitored: 9870, excluded: 344, shared: 1, 'ping-only': 542,
   })
 
   // Another map is a table of its own, and so is no map. None of them changes another's rows. A
@@ -585,10 +615,10 @@ test('the table is kept for the state and for the map of devices another setup m
   expect(excludeRows(s, '', 'all', other)).not.toBe(rows)
   expect(excludeRows(s, '', 'all')).not.toBe(rows)
   expect(excludeShowCounts(s, other)).toEqual({
-    all: 10214, monitored: 9870, excluded: 344, shared: 0,
+    all: 10756, monitored: 9870, excluded: 344, shared: 0, 'ping-only': 542,
   })
-  expect(excludeShowCounts(s)).toEqual({ all: 10214, monitored: 9870, excluded: 344, shared: 0 })
-  expect(rowOf(s, ROUTER).statusText).toBe('Monitored')
+  expect(excludeShowCounts(s)).toEqual({ all: 10756, monitored: 9870, excluded: 344, shared: 0, 'ping-only': 542 })
+  expect(rowOf(s, ROUTER).statusText).toBe('SNMP and ping')
   expect(rowOf(s, ROUTER, alsoBy).statusText).toBe(`Also monitored by ${LAB_SETUP}`)
   expect(excludeRows(s, '', 'all', alsoBy)).toBe(rows)
 
@@ -623,4 +653,150 @@ test('the monitored ids include the shared devices', () => {
   const real = monitoredIds(a.setups[0], alsoMonitoredBy(a, 'setup-1'))
   expect(real.size).toBe(9870)
   expect(['dev-9', 'dev-12', 'dev-2061'].every((id) => real.has(id))).toBe(true)
+})
+
+// Phase 04 Task 3: a row says what its device answered to, its cluster, and whether it answers ping
+// and SNMP, or only ping. The fill's discovery has one exclusion (step 2's IP exclusion, 64 devices).
+const fillDone = (): NetworkAgentState =>
+  skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
+const hostRow = (s: NetworkAgentState, hostname: string): ExcludeRow =>
+  excludeRows(s, '', 'all').find((r) => r.hostname === hostname)!
+const withPingOnly = (s: NetworkAgentState, ...ids: string[]): NetworkAgentState => ({
+  ...s, review: { ...s.review, pingOnly: ids },
+})
+
+test('a device shows the credential it answered to, never the community string', () => {
+  expect(hostRow(fillDone(), 'NY-NYC-HQ01-RTR1')).toMatchObject({
+    answeredTo: 'SNMPv3 user nr-poller', statusText: 'SNMP and ping', status: 'monitored',
+    cluster: null, answersPing: true, kind: 'snmp',
+  })
+  expect(JSON.stringify(excludeRows(fillDone(), '', 'all'))).not.toContain('acme-ro-7Rq2')
+  // A device that answers to a community says its place in the list, and every label reads like one.
+  const labels = new Set(excludeRows(fillDone(), '', 'all').map((r) => r.answeredTo))
+  expect(labels.has('SNMPv2c community 1')).toBe(true)
+  for (const label of labels) expect(label === null || /^SNMPv(3 user \S+|2c community \d+)$/.test(label)).toBe(true)
+})
+
+test('a device in a cluster says which, and a device in none says null', () => {
+  expect(excludeRows(fillDone(), '', 'all').every((r) => r.cluster === null)).toBe(true)
+  const withDc = skipDiscovery(startDiscovery(withCluster(
+    fillSampleMonitor(startSetup(initialState())),
+    testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21'),
+  )))
+  expect(hostRow(withDc, 'TX-DAL-DC01-SW1').cluster).toBe('Data center')
+  expect(hostRow(withDc, 'NY-NYC-HQ01-RTR1').cluster).toBeNull()
+  // A device that answers only ping sits in a cluster by its address too (dev-10229 at 10.10.2.199).
+  expect(excludeRows(withDc, '10.10.2.199', 'ping-only')[0]).toMatchObject({ id: 'dev-10229', cluster: 'Data center' })
+})
+
+test('moved by the customer, or by its profile', () => {
+  const s = fillDone()
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  const moved = withPingOnly(s, rtr.id)
+  expect(hostRow(moved, 'NY-NYC-HQ01-RTR1')).toMatchObject({
+    status: 'ping-you', statusText: 'Ping only · moved by you', kind: 'snmp',
+  })
+  // A device moved is still monitored: in Monitored, not in Excluded.
+  expect(excludeRows(moved, '', 'monitored').some((r) => r.id === rtr.id)).toBe(true)
+  expect(excludeRows(moved, '', 'excluded').some((r) => r.id === rtr.id)).toBe(false)
+  // A profile with SNMP off puts all its devices on ping only.
+  const profileId = foundDevices(s).find((d) => d.id === rtr.id)!.profileId!
+  const off = setOverride(s, profileId, 'snmp', 'off')
+  expect(hostRow(off, 'NY-NYC-HQ01-RTR1')).toMatchObject({
+    status: 'ping-profile', statusText: 'Ping only · its profile has SNMP off',
+  })
+  // The customer's own move is named before the profile's.
+  expect(hostRow(withPingOnly(off, rtr.id), 'NY-NYC-HQ01-RTR1').statusText).toBe('Ping only · moved by you')
+})
+
+test('a device that answers only ping is listed, not monitored until chosen', () => {
+  const s = fillDone()
+  const responders = excludeRows(s, '', 'ping-only')
+  expect(responders).toHaveLength(542)
+  expect(responders[0]).toMatchObject({
+    kind: 'ping-responder', answeredTo: null, statusText: 'Not monitored', status: 'not-monitored',
+    hostname: responders[0].ip, vendorModel: '', answersPing: true,
+  })
+  const added = withPingOnly(s, responders[0].id)
+  expect(excludeRows(added, '', 'ping-only')[0]).toMatchObject({
+    statusText: 'Ping only · added by you', status: 'ping-added',
+  })
+  // Chosen or not, all 542 stay in the list.
+  expect(excludeRows(added, '', 'ping-only')).toHaveLength(542)
+})
+
+test('an excluded device stays excluded, ping only or not', () => {
+  const s = fillDone()
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  const both = excludeDevices(withPingOnly(s, rtr.id), [rtr.id])
+  expect(hostRow(both, 'NY-NYC-HQ01-RTR1')).toMatchObject({ status: 'you', statusText: 'Excluded by you' })
+})
+
+test("the two data center firewalls don't answer ping", () => {
+  expect(hostRow(fillDone(), 'TX-DAL-DC01-FW1').answersPing).toBe(false)
+  expect(hostRow(fillDone(), 'TX-DAL-DC01-SW1').answersPing).toBe(true)
+})
+
+test('also monitored by comes before the ping only texts', () => {
+  const s = fillDone()
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  const moved = withPingOnly(s, rtr.id)
+  expect(excludeRows(moved, '', 'all', new Map([[rtr.id, LAB_SETUP]])).find((r) => r.id === rtr.id))
+    .toMatchObject({ statusText: `Also monitored by ${LAB_SETUP}`, alsoBy: LAB_SETUP, status: 'monitored' })
+  // A chosen responder two setups monitor says so too; one nobody chose does not.
+  const [first, second] = excludeRows(s, '', 'ping-only')
+  const chosen = withPingOnly(s, first.id)
+  const shared = new Map([[first.id, LAB_SETUP], [second.id, LAB_SETUP]])
+  const rows = excludeRows(chosen, '', 'ping-only', shared)
+  expect(rows[0].statusText).toBe(`Also monitored by ${LAB_SETUP}`)
+  expect(rows[1].statusText).toBe('Not monitored')
+})
+
+test('a device that answers only ping is excluded by a rule or an IP exclusion like any other', () => {
+  const s = fillDone()
+  const responder = (state: NetworkAgentState) =>
+    excludeRows(state, '10.10.2.199', 'ping-only')[0]
+  expect(responder(s)).toMatchObject({ id: 'dev-10229', statusText: 'Not monitored' })
+  // A rule by hostname reads the address, the hostname of a device that answers only ping.
+  const byRule = addExclusionRule(s, 'hostname', '10.10.2.199')
+  expect(responder(byRule)).toMatchObject({
+    status: 'rule', statusText: 'Excluded by rule: hostname contains 10.10.2.199',
+  })
+  expect(excludeShowCounts(byRule)).toMatchObject({ monitored: 10150, excluded: 65, 'ping-only': 542 })
+  // An IP exclusion of step 2's reads where it was set, and comes before a choice to monitor it.
+  const byRange = addExclusionRule(withPingOnly(s, 'dev-10229'), 'range', '10.10.2.0/24')
+  expect(responder(byRange)).toMatchObject({
+    status: 'rule', statusText: 'Excluded in step 2: 10.10.2.0/24',
+  })
+})
+
+test('Show counts the devices that answer only ping in All, and in Answer only ping', () => {
+  const s = fillDone()
+  const counts = excludeShowCounts(s)
+  expect(counts).toEqual({ all: 10756, monitored: 10150, excluded: 64, shared: 0, 'ping-only': 542 })
+  expect(excludeRows(s, '', 'all')).toHaveLength(10756)
+  // Choosing a responder to monitor with ping only adds to Monitored and nothing else.
+  const [first] = excludeRows(s, '', 'ping-only')
+  expect(excludeShowCounts(withPingOnly(s, first.id))).toEqual({
+    all: 10756, monitored: 10151, excluded: 64, shared: 0, 'ping-only': 542,
+  })
+  // Moving a device to ping only changes no count: it was monitored and is.
+  const rtr = hostRow(s, 'NY-NYC-HQ01-RTR1')
+  expect(excludeShowCounts(withPingOnly(s, rtr.id))).toEqual(counts)
+  // excludeCounts, over the SNMP devices only, does not change.
+  expect(excludeCounts(s)).toMatchObject({ found: 10214, monitored: 10150, excluded: 64 })
+})
+
+test('Answer only ping is always a choice, with none to list before discovery or in the Lab', () => {
+  expect(excludeShowCounts(sampleReady())['ping-only']).toBe(0)
+  expect(excludeRows(sampleReady(), '', 'ping-only')).toEqual([])
+  expect(excludeShowCounts(labLive())['ping-only']).toBe(0)
+})
+
+test('a responder is found by its address, and its status is not searched', () => {
+  const s = fillDone()
+  const [first] = excludeRows(s, '', 'ping-only')
+  const found = excludeRows(s, first.ip, 'all').filter((r) => r.kind === 'ping-responder')
+  expect(found.map((r) => r.id)).toContain(first.id)
+  expect(excludeRows(s, 'Not monitored', 'all')).toEqual([])
 })

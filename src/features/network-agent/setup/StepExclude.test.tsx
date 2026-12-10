@@ -108,9 +108,10 @@ test('shows the count line, the rules and the devices', () => {
   const rows = within(body).getAllByRole('row')
   expect(rows).toHaveLength(50)
   expect(within(rows[0]).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
-    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'Monitored',
+    '', ROUTER_1, '10.10.24.1', 'Cisco ISR4451-X', 'SNMP and ping',
   ])
-  expect(screen.getByText('Showing 1–50 of 10,214')).toBeInTheDocument()
+  // The 542 devices that answer only ping follow the 10,214 that answer SNMP.
+  expect(screen.getByText('Showing 1–50 of 10,756')).toBeInTheDocument()
   expect(search()).toBeInTheDocument()
   expect(rangeBox()).toBeInTheDocument()
 })
@@ -216,7 +217,7 @@ test('a rule added here is in the count line and in the table', async () => {
   const table = screen.getByRole('table', { name: 'Devices found' })
   expect(screen.getByText('Showing 1–50 of 60')).toBeInTheDocument()
   expect(within(table).getAllByText(/^Excluded by rule: /)).toHaveLength(50)
-  expect(within(table).queryByText('Monitored')).not.toBeInTheDocument()
+  expect(within(table).queryByText('SNMP and ping')).not.toBeInTheDocument()
 })
 
 // One address in step 2, and the router at it is the only device found.
