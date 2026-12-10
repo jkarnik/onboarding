@@ -85,17 +85,17 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | Lane | Worktree (branch) | Ledger | State |
 |---|---|---|---|
 | 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
-| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | T7–T13 done; phase review: fix first; fix wave running (r08a-fix); main merged in side `n08a-main` (3d98503), joins nm after the fix wave |
+| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
 | 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T4 done; T5+ wait for revision 2's merges |
 | 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
-| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done (notes at 0f545b1); T7–T8 wait for 08a, 08b T2 and 08c in main; then 09 T12, phase end |
+| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done; T7 (merge of main) running; then T8, 09 T12, phase end |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
-| 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
+| 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
 | 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | T1, T2, T5, T6 done, 01's final merged (4140ca7); T3, T3b, T4 wait for 08a in network-agent-deployment |
 | 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done; phase end and fix wave clean (6e2944b); 5b waits for 09; lands after 01 |
 | 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b done (604030d, with 14 and 01's final merged); T2 and T4b wait for 15, T3, T3b, T4, T5 for 13 |
-| 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | done (06207b0, review clean); lands after 08a |
+| 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
 
