@@ -93,7 +93,7 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **landed** (3d0adc1; landing merge 2eb379f, suite 203 / 4,670 at the lane) |
 | 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **done**; took 01's lane with 13's (b6b353c..65da0fb, review clean); lands after 01 (its landing looks at the Overview) |
-| 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | **done** (T1–T6, 2b, 3b, 5b; took 01's lane with 13's, a471749, review clean; 5b 2b42227, review clean); lands after 01 |
+| 03 step 2 | gaps `a03` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | **landed** (landing merges 89015f9, 844c5c4 and their commits; suite 208 / 4,768 at the lane) |
 | 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2 done; 13's lane merged (c0494ff, 309343e, review clean; pre-flight rulings 1–9 in the ledger); T3 running (a04-t3); then T3b, T4, T4b, T5 |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
@@ -112,7 +112,7 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 
 ### Carries to phases not started yet (each phase's pre-flight reads this list)
 - 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
-- 02 or 03, whichever lands second, at its merge of network-agent-deployment: 02's `logic/firewall.ts` `trapsOn` reads `trapsInForce` from `logic/traps` (03 T1 moved it there). (The `'traps' in` guard and the widened test helper went at 02's merge of 01.)
+- Done at 03's landing (d955e70): 02's `logic/firewall.ts` reads `trapsInForce` from `logic/traps`. (The `'traps' in` guard and the widened test helper went at 02's merge of 01.)
 - 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED`, and since 02's phase end keeps Continue off ("Enter your registry's address first."), with no section to type the address in.
 - 01's merge of network-agent-deployment with 08a: done (d39ff04; `'ping'` entries behave as SNMP polling). 02, at its merge: 08a's tests that connect a machine without a region use `connectInRegion` (02's region hold). 05 T3: the ping branches in roleCapacity.ts get their own capacity, and `WORK_WORDS.ping` ("ping polling") its wording.
 - 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
