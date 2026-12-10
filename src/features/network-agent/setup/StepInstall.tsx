@@ -13,8 +13,9 @@ import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
 import { FirewallRules } from './FirewallRules'
-import { InstallCommand, REGION_NEEDED } from './InstallCommand'
+import { InstallCommand, REGION_NEEDED, REGISTRY_NEEDED } from './InstallCommand'
 import { PreflightList } from './PreflightList'
+import { RegistrySection } from './RegistrySection'
 import { SetupModeChoice } from './SetupModeChoice'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
@@ -35,8 +36,8 @@ const CHECKS_RUNNING = 'The checks are still running.'
 
 // What the command's place says until a region is picked (InstallCommand's), and what the page says under
 // the region list once it can no longer change. Continue says REGION_FIRST beside it meanwhile, not the
-// first words again.
-export { REGION_NEEDED }
+// first words again. REGISTRY_NEEDED is what it says instead while the company's registry has no address.
+export { REGION_NEEDED, REGISTRY_NEEDED }
 export const REGION_LOCKED =
   "The region can't change once a machine has connected, since machines send their data there."
 
@@ -70,7 +71,9 @@ function MachineCard({ machine }: { machine: Machine }) {
 // and no Copy, the footer says to choose one, and no machine joins. The region can be changed until a
 // machine has connected, then it is locked, with the reason under it. The proxy, if the machines need one
 // to reach New Relic, is typed after the region and goes into the command as it is typed; it stays open
-// to change, since only the command and the outbound check use it. The agent is waited for from the
+// to change, since only the command and the outbound check use it. An advanced setup also chooses where
+// the machines get the agent's images, after the proxy (RegistrySection); with the company's registry the
+// command waits for its address and the checks gain one for the images. The agent is waited for from the
 // press of Copy, and the connection panel is there from then, or from the moment a machine has connected
 // if that comes first (the Demo can connect one at once). Once the agent connects, the preflight checks
 // run under its machine card, and Continue unlocks when they have all run. Until then it says what it is
@@ -150,6 +153,8 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
         onChange={(text) => updateState((s) => setInstallProxy(s, text))}
         placeholder={PROXY_EXAMPLE}
       />
+      {/* An advanced setup's choice of where the machines get the images; a simple one has none. */}
+      <RegistrySection />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
       <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />
       <p style={NOTE}>

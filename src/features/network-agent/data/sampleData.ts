@@ -36,12 +36,24 @@ export const TOKEN_EXPIRY = '24 hours'
 // What the command takes besides the token. `proxy` is the address the setup sends its data through,
 // as typed: blank adds nothing. `clusters` are the ids of the clusters a machine is set up for, the
 // machine's NR_CLUSTERS, none for a machine of the setup. `registry` and `version` are what the image
-// of a company registry is built from, and are not used yet: every command names New Relic's `latest`.
+// is built from: the company's registry, once it has an address, pins the version, and New Relic's
+// registry (or none given) names its `latest`.
 export interface InstallCommandOptions {
   proxy?: string
   registry?: ImageRegistry
   version?: string
   clusters?: readonly string[]
+}
+
+// The image the command runs. A company registry is named by its address, trimmed and without a closing
+// slash, and always at a fixed version, never `latest`, so every machine runs what the company approved.
+// A company registry that has no address yet, or no version to pin, gives New Relic's image: step 1
+// shows no command in that case, so this is only what a caller that has no such check gets.
+function agentImage({ registry, version }: InstallCommandOptions): string {
+  const address = registry?.source === 'company' ? registry.address.trim().replace(/\/+$/, '') : ''
+  return address !== '' && version !== undefined
+    ? `${address}/network-agent:${version}`
+    : 'newrelic/network-agent:latest'
 }
 
 // The command that installs the agent on a machine. Its lines are the docker run line and the socket,
@@ -55,7 +67,7 @@ export function installCommand(token: string, options: InstallCommandOptions = {
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
     ...(proxy === '' ? [] : [`  -e HTTPS_PROXY=${proxy} \\`]),
     ...(clusters.length === 0 ? [] : [`  -e NR_CLUSTERS=${clusters.join(',')} \\`]),
-    `  -e NR_JOIN_TOKEN=${token} newrelic/network-agent:latest`,
+    `  -e NR_JOIN_TOKEN=${token} ${agentImage(options)}`,
   ].join('\n')
 }
 

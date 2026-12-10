@@ -66,7 +66,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       waitTicks: 0,
       preflight: {
         docker: 'pending', permissions: 'pending', outbound: 'pending',
-        ports: 'pending', resources: 'pending', clock: 'pending',
+        ports: 'pending', resources: 'pending', clock: 'pending', registry: 'pending',
       },
       clockRechecked: false,
       copied: false,
@@ -179,7 +179,7 @@ test('repairs wrong-shaped slices', () => {
   expect(loadSaved('{"install":null}').install).toEqual(defaults.install)
   expect(loadSaved('{"install":{"preflight":{"clock":"weird"}}}').install.preflight).toEqual({
     docker: 'pending', permissions: 'pending', outbound: 'pending',
-    ports: 'pending', resources: 'pending', clock: 'pending',
+    ports: 'pending', resources: 'pending', clock: 'pending', registry: 'pending',
   })
 })
 
@@ -426,7 +426,7 @@ test('keeps valid saved state as it is', () => {
       waitTicks: 12,
       preflight: {
         docker: 'pass', permissions: 'pass', outbound: 'running',
-        ports: 'pending', resources: 'pending', clock: 'pending',
+        ports: 'pending', resources: 'pending', clock: 'pending', registry: 'pending',
       },
       clockRechecked: false,
       copied: true,
@@ -459,7 +459,7 @@ test('keeps valid saved state as it is', () => {
       waitTicks: 12,
       preflight: {
         docker: 'pass', permissions: 'pass', outbound: 'pass',
-        ports: 'pass', resources: 'pass', clock: 'warn',
+        ports: 'pass', resources: 'pass', clock: 'warn', registry: 'pending',
       },
       clockRechecked: false,
       // The Demo connected this agent, so nobody copied the command here, and the other account and region

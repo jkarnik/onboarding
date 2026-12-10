@@ -46,8 +46,9 @@ const SUMMARY = 'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected'
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 
-// Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
-const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
+// Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check. A setup with
+// New Relic's registry runs every check but the registry one, which is the company's.
+const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.filter(({ id }) => id !== 'registry').length * 2
 
 // The region is picked first (US, when none is yet): the command, Copy and the wait for the agent all
 // need one, and most of this file is about them. The tests about the region itself, in their own block

@@ -16,6 +16,10 @@ const COMMAND: CSSProperties = {
 // there is nothing to copy before it. Step 1 exports it too, for the tests of the page.
 export const REGION_NEEDED = 'Choose a data region to see the command.'
 
+// What its place says while the setup uses the company's registry and no address is typed yet: the image
+// is named by the address, so there is nothing to copy before it.
+export const REGISTRY_NEEDED = "Enter your registry's address to see the command."
+
 // The command that installs the agent: the masked command in a box, and a Copy button that puts the
 // whole command on the clipboard, real token and all. Step 1 shows it, and step 3's separate-network
 // callout offers the same one, so both come from here and cannot drift apart. It is a box and a
@@ -31,13 +35,18 @@ export const REGION_NEEDED = 'Choose a data region to see the command.'
 // a block, so `Noted` is inline) and nothing else about the command changes. Without a note there is no
 // wrapper at all, as step 3's callout and the setup summary have it. While no data region is picked
 // (`install.region` is null) there is no command: REGION_NEEDED stands in its box and there is no button
-// and no note to pin on it.
+// and no note to pin on it. The same goes for the company's registry with no address typed, with
+// REGISTRY_NEEDED in its place; the region comes first, since it is the first thing the step asks for.
 export function InstallCommand({ token, label, onCopy, note }: {
   token?: string; label?: string; onCopy?: () => void; note?: Note
 }) {
   const state = useNetworkAgent()
   if (state.install.region === null) {
     return <div style={{ ...COMMAND, color: 'var(--muted)', fontFamily: 'inherit' }}>{REGION_NEEDED}</div>
+  }
+  const { registry } = state.install
+  if (registry.source === 'company' && registry.address.trim() === '') {
+    return <div style={{ ...COMMAND, color: 'var(--muted)', fontFamily: 'inherit' }}>{REGISTRY_NEEDED}</div>
   }
   const shown = token ?? joinToken(state)
   const options = commandOptions(state)

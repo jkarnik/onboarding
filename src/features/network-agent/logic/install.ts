@@ -1,7 +1,7 @@
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { InstallCommandOptions } from '../data/sampleData'
 import type {
-  DataRegion, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
+  DataRegion, ImageRegistry, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
 } from '../types'
 import { joinReplacement } from './recovery'
 import { AGENT_VERSION, UPGRADE_VERSION, upgradeFinished } from './upgrade'
@@ -16,7 +16,9 @@ function machineSize(m: Machine): string {
 }
 
 // The preflight checklist, in the order it runs. `passDetail` is the line shown once a check
-// passes. The Docker and resources lines describe the first machine, so they follow it.
+// passes. The Docker and resources lines describe the first machine, so they follow it. The registry
+// check is the last and only runs with the company's registry (preflightChecks); its line names the
+// two images the way step 1's list does, kTranslate included, since the spec's list does.
 export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; passDetail: string }> = [
   { id: 'docker', label: 'Docker version', passDetail: `Docker ${FIRST_MACHINE.dockerVersion}` },
   { id: 'permissions', label: 'Permission to start containers', passDetail: 'Docker socket is mounted' },
@@ -24,7 +26,19 @@ export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; pass
   { id: 'ports', label: 'Required ports free (UDP 162, 514, 9995)', passDetail: 'All three are free' },
   { id: 'resources', label: 'Enough CPU and memory', passDetail: machineSize(FIRST_MACHINE) },
   { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
+  {
+    id: 'registry', label: 'Images found in your registry',
+    passDetail: `Network Agent ${AGENT_VERSION} and kTranslate ${AGENT_VERSION} found`,
+  },
 ]
+
+// The checks this setup runs, in order: all of them with the company's registry, and without the registry
+// check otherwise. The tick, the list and the done test all go by this, not by PREFLIGHT_CHECKS.
+export function preflightChecks(s: NetworkAgentState): typeof PREFLIGHT_CHECKS {
+  return s.install.registry.source === 'company'
+    ? PREFLIGHT_CHECKS
+    : PREFLIGHT_CHECKS.filter(({ id }) => id !== 'registry')
+}
 
 // The outbound check's line once passed, when the setup sends its data through a proxy: the checks
 // reach New Relic through it.
@@ -79,13 +93,40 @@ export function setInstallProxy(s: NetworkAgentState, text: string): NetworkAgen
   return { ...s, install: { ...s.install, proxy: text } }
 }
 
+// Where the machines pull the agent's images from: New Relic's registry or the company's. Choosing what
+// is chosen has nothing to save. The address is kept when the choice goes back to New Relic's, so a
+// switch back and forth loses nothing; it is only read for the company's registry.
+export function setRegistrySource(s: NetworkAgentState, source: ImageRegistry['source']): NetworkAgentState {
+  if (source === s.install.registry.source) return s
+  return { ...s, install: { ...s.install, registry: { ...s.install.registry, source } } }
+}
+
+// The company registry's address, kept as typed and trimmed where it is used (installCommand), like the
+// proxy.
+export function setRegistryAddress(s: NetworkAgentState, text: string): NetworkAgentState {
+  if (text === s.install.registry.address) return s
+  return { ...s, install: { ...s.install, registry: { ...s.install.registry, address: text } } }
+}
+
+// The version the setup's machines run now, which is the new one once the upgrade has finished and the
+// one the machines came with until then. It is what the install command and the company registry's image
+// list are built at.
+export function installVersion(s: NetworkAgentState): string {
+  return upgradeFinished(s) ? UPGRADE_VERSION : AGENT_VERSION
+}
+
+// The two images a company copies into its registry first, one a line, at `version`: what "Copy the
+// list" copies. The image line names kTranslate because the spec's list does.
+export function imageList(version: string): string {
+  return `newrelic/network-agent:${version}\nnewrelic/ktranslate:${version}`
+}
+
 // What the install command takes from the setup: its proxy and registry, and the version its machines
-// run now, which is the new one once the upgrade has finished and the one the machines came with until
-// then. A machine set up for clusters takes their ids, which only the caller that knows the machine has,
-// so they come in as `clusters` and are left out when none are given.
+// run now (installVersion). A machine set up for clusters takes their ids, which only the caller that
+// knows the machine has, so they come in as `clusters` and are left out when none are given.
 export function commandOptions(s: NetworkAgentState, clusters?: readonly string[]): InstallCommandOptions {
   const { proxy, registry } = s.install
-  const version = upgradeFinished(s) ? UPGRADE_VERSION : AGENT_VERSION
+  const version = installVersion(s)
   return clusters === undefined ? { proxy, registry, version } : { proxy, registry, version, clusters }
 }
 
@@ -150,7 +191,7 @@ export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
   }
 
   const { preflight, clockRechecked } = s.install
-  const open = PREFLIGHT_CHECKS.find(({ id }) => isOpen(preflight[id]))
+  const open = preflightChecks(s).find(({ id }) => isOpen(preflight[id]))
   if (open === undefined) return s // every check has its result
   const next = preflight[open.id] === 'pending' ? 'running' : resultOf(open.id, clockRechecked)
   return { ...s, install: { ...s.install, preflight: { ...preflight, [open.id]: next } } }
@@ -167,7 +208,7 @@ export function recheckClock(s: NetworkAgentState): NetworkAgentState {
 
 // Every check has its result, a pass or a warning. A warning does not hold this back.
 export function preflightDone(s: NetworkAgentState): boolean {
-  return PREFLIGHT_CHECKS.every(({ id }) => !isOpen(s.install.preflight[id]))
+  return preflightChecks(s).every(({ id }) => !isOpen(s.install.preflight[id]))
 }
 
 const MACHINE_STATUS_LABEL: Record<Machine['status'], string> = {

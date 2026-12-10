@@ -23,3 +23,19 @@ test('a proxy and clusters add their lines, the proxy first', () => {
 test('a blank proxy adds nothing', () => expect(installCommand('t', { proxy: '  ' })).toBe(installCommand('t')))
 
 test('no clusters add nothing', () => expect(installCommand('t', { clusters: [] })).toBe(installCommand('t')))
+
+test('a company registry pins the version in the image', () => {
+  const registry = { source: 'company' as const, address: 'artifactory.acme.com/netops-mirror' }
+  const lines = installCommand('t', { registry, version: '2.4.0' }).split('\n')
+  expect(lines[lines.length - 1])
+    .toBe('  -e NR_JOIN_TOKEN=t artifactory.acme.com/netops-mirror/network-agent:2.4.0')
+})
+
+test("New Relic's registry names the same image whatever the version, and a company's own address is trimmed", () => {
+  expect(installCommand('t', { registry: { source: 'new-relic', address: 'ignored.example' }, version: '2.4.0' }))
+    .toBe(installCommand('t'))
+  const registry = { source: 'company' as const, address: ' artifactory.acme.com/netops-mirror/ ' }
+  expect(installCommand('t', { registry, version: '2.4.1' }).endsWith(
+    'artifactory.acme.com/netops-mirror/network-agent:2.4.1',
+  )).toBe(true)
+})

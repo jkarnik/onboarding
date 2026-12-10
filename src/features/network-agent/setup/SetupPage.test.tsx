@@ -15,6 +15,10 @@ import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
 
+// Ticks for the whole checklist: two per check, and a setup with New Relic's registry runs every check
+// but the registry one, which is the company's.
+const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.filter(({ id }) => id !== 'registry').length * 2
+
 // Shows how the router got to the current page and where it is, e.g. "REPLACE /network-agent".
 // POP is the first page, PUSH a link or button, REPLACE a redirect.
 function Where() {
@@ -274,7 +278,7 @@ test('treats a saved step that is not a step as the first step', async () => {
   // run, it saves step 2.
   act(() => {
     updateState(connectInRegion)
-    for (let i = 0; i < PREFLIGHT_CHECKS.length * 2; i++) updateState(advance)
+    for (let i = 0; i < ALL_CHECKS_TICKS; i++) updateState(advance)
   })
   await user.click(screen.getByRole('button', { name: 'Continue' }))
 

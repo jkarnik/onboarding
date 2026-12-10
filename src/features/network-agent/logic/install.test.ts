@@ -10,15 +10,19 @@ import {
   advanceInstall,
   commandOptions,
   connectAgentNow,
+  imageList,
   isAgentConnected,
   machineSummary,
   markCopied,
+  preflightChecks,
   preflightDone,
   recheckClock,
   regionLocked,
   setInstallAccount,
   setInstallProxy,
   setInstallRegion,
+  setRegistryAddress,
+  setRegistrySource,
   waitingForRegion,
 } from './install'
 import { advanceReplacement, failMachine, startReplacement } from './recovery'
@@ -42,11 +46,12 @@ function ticks(s: NetworkAgentState, n: number): NetworkAgentState {
   return next
 }
 
-// The six preflight statuses in checklist order, so one assertion can compare the whole list.
-const preflightOf = (s: NetworkAgentState) => PREFLIGHT_CHECKS.map(({ id }) => s.install.preflight[id])
+// The six preflight statuses in checklist order, so one assertion can compare the whole list. A setup that
+// sends its images from New Relic's registry has six checks: the registry check is only the company's.
+const preflightOf = (s: NetworkAgentState) => preflightChecks(s).map(({ id }) => s.install.preflight[id])
 
 // Ticks for the whole preflight list: one tick to show "Checking…", one for the result, per check.
-const PREFLIGHT_TICKS = PREFLIGHT_CHECKS.length * 2
+const PREFLIGHT_TICKS = preflightChecks(started).length * 2
 
 test('the agent connects CONNECT_AFTER_TICKS ticks after Copy, not before', () => {
   expect(CONNECT_AFTER_TICKS).toBe(12)
@@ -291,7 +296,7 @@ test('machineSummary describes a machine on one line', () => {
   )
 })
 
-test('lists the six preflight checks in order, with the copy for each', () => {
+test('lists the seven preflight checks in order, with the copy for each', () => {
   expect(PREFLIGHT_CHECKS).toEqual([
     { id: 'docker', label: 'Docker version', passDetail: 'Docker 26.1' },
     { id: 'permissions', label: 'Permission to start containers', passDetail: 'Docker socket is mounted' },
@@ -300,6 +305,11 @@ test('lists the six preflight checks in order, with the copy for each', () => {
     { id: 'ports', label: 'Required ports free (UDP 162, 514, 9995)', passDetail: 'All three are free' },
     { id: 'resources', label: 'Enough CPU and memory', passDetail: '4 vCPU / 8 GB' },
     { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
+    // Only with the company's registry (preflightChecks).
+    {
+      id: 'registry', label: 'Images found in your registry',
+      passDetail: 'Network Agent 2.4.0 and kTranslate 2.4.0 found',
+    },
   ])
   // Every check the state tracks has a row, so no check can be skipped by the tick or the done test.
   expect(PREFLIGHT_CHECKS.map(({ id }) => id).sort()).toEqual(Object.keys(initialState().install.preflight).sort())
@@ -342,4 +352,55 @@ test('the command names the new version only once the upgrade has finished', () 
   const underWay = upgradeAll(offered)
   expect(commandOptions(underWay).version).toBe(AGENT_VERSION)
   expect(commandOptions(settle(underWay)).version).toBe(UPGRADE_VERSION)
+})
+
+// A setup whose machines pull from the company's registry, with its address typed.
+const COMPANY_ADDRESS = 'artifactory.acme.com/netops-mirror'
+const company = setRegistryAddress(setRegistrySource(started, 'company'), COMPANY_ADDRESS)
+
+test("the registry check runs only with the company's registry", () => {
+  const s = initialState()
+  expect(preflightChecks(s).map((c) => c.id)).not.toContain('registry')
+  const withRegistry = { ...s, install: { ...s.install, registry: { source: 'company' as const, address: 'r' } } }
+  const list = preflightChecks(withRegistry)
+  expect(list[list.length - 1]).toMatchObject({ id: 'registry', label: 'Images found in your registry' })
+})
+
+test('the registry check is the last one: it runs after the clock and the list is not done before it', () => {
+  const connected = ticks(markCopied(company), CONNECT_AFTER_TICKS)
+  const sixDone = ticks(connected, PREFLIGHT_TICKS)
+  expect(preflightChecks(sixDone)).toHaveLength(7)
+  expect(preflightOf(sixDone)).toEqual(['pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'pending'])
+  expect(preflightDone(sixDone)).toBe(false)
+  const done = ticks(sixDone, 2)
+  expect(preflightOf(done)).toEqual(['pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'pass'])
+  expect(preflightDone(done)).toBe(true)
+  expect(advanceInstall(done)).toBe(done)
+  // Going back to New Relic's registry puts the check away: the list is done without its result.
+  expect(preflightDone(setRegistrySource(sixDone, 'new-relic'))).toBe(true)
+})
+
+test("choosing the company's registry after the other checks ran starts the registry check", () => {
+  const done = ticks(copied, CONNECT_AFTER_TICKS + PREFLIGHT_TICKS)
+  expect(preflightDone(done)).toBe(true)
+  const switched = setRegistrySource(done, 'company')
+  expect(preflightDone(switched)).toBe(false)
+  expect(preflightDone(ticks(switched, 2))).toBe(true)
+})
+
+test("the registry source and address are saved as chosen and typed, and the address is kept for a later switch", () => {
+  expect(started.install.registry).toEqual({ source: 'new-relic', address: '' })
+  const chosen = setRegistrySource(started, 'company')
+  expect(chosen.install.registry).toEqual({ source: 'company', address: '' })
+  expect(started.install.registry.source).toBe('new-relic') // the input is not changed
+  expect(setRegistrySource(chosen, 'company')).toBe(chosen)
+  const typed = setRegistryAddress(chosen, ' artifactory.acme.com/netops-mirror ')
+  expect(typed.install.registry.address).toBe(' artifactory.acme.com/netops-mirror ')
+  expect(setRegistryAddress(typed, ' artifactory.acme.com/netops-mirror ')).toBe(typed)
+  expect(setRegistrySource(typed, 'new-relic').install.registry)
+    .toEqual({ source: 'new-relic', address: ' artifactory.acme.com/netops-mirror ' })
+})
+
+test('the image list is the two images at the version, one a line', () => {
+  expect(imageList('2.4.0')).toBe('newrelic/network-agent:2.4.0\nnewrelic/ktranslate:2.4.0')
 })

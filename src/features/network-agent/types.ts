@@ -17,7 +17,9 @@ export interface Machine {
   status: 'connected' | 'offline'
 }
 
-export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' | 'resources' | 'clock'
+// 'registry' is the check of the company's image registry, and only runs with it (preflightChecks).
+export type PreflightCheckId =
+  'docker' | 'permissions' | 'outbound' | 'ports' | 'resources' | 'clock' | 'registry'
 
 export type PreflightStatus = 'pending' | 'running' | 'pass' | 'warn'
 

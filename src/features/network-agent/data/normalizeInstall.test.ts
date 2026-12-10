@@ -79,3 +79,16 @@ test('the example proxy and registry addresses are Acme\'s', () => {
 test('the registry sources are New Relic\'s and the company\'s, in that order', () => {
   expect(REGISTRY_SOURCES).toEqual(['new-relic', 'company'])
 })
+
+// The registry check is one of the preflight statuses a save holds, run or not.
+test("a save from before the registry check loads it pending, and a saved result for it is kept", () => {
+  const old = { preflight: { docker: 'pass', clock: 'warn' } }
+  expect(normalizeNetworkAgent({ install: old }, initialState()).install.preflight).toEqual({
+    docker: 'pass', permissions: 'pending', outbound: 'pending',
+    ports: 'pending', resources: 'pending', clock: 'warn', registry: 'pending',
+  })
+  const saved = normalizeNetworkAgent({ install: { preflight: { registry: 'pass' } } }, initialState())
+  expect(saved.install.preflight.registry).toBe('pass')
+  const weird = normalizeNetworkAgent({ install: { preflight: { registry: 'weird' } } }, initialState())
+  expect(weird.install.preflight.registry).toBe('pending')
+})
