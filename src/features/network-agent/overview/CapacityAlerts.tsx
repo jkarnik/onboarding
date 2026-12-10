@@ -57,7 +57,9 @@ const EFFECT: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSi
 // The command, under the lines of the alert, when "Add a machine" has opened it: the lead-in, then the
 // command with its token masked and a Copy button (InstallCommand), which puts the whole command on the
 // clipboard. The token is the one that works now: the first install's until a replacement has been
-// asked for, and the replacement's from then on.
+// asked for, and the replacement's from then on. The command carries the setup's proxy and registry,
+// as step 1's does; with the company's registry and no address, InstallCommand puts its words in the
+// box and there is nothing to copy.
 const COMMAND: CSSProperties = { margin: '12px 0 0' }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
 

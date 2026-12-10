@@ -3,17 +3,30 @@ import type { Note } from '../../../components/notes/types'
 // The notes pinned to the six setup steps, with all their text in one place so that a note is
 // quick to add or reword. A key starts with the step its element is on, and a screen hands the
 // note itself to `Noted`. A behaviour note gives what happens, then the backend, then an open
-// question only where the vision sets the goal but not the how. The two engineering notes,
-// reviewEntity and goLiveEndpoints, are for the backend pieces where the design matters most, and
-// they name their own parts. A note may name kTranslate to describe today's setup.
+// question only where the vision sets the goal but not the how. The engineering notes,
+// reviewEntity, goLiveEndpoints, installControlPlane and installRegistryScope, are for the backend
+// pieces where the design matters most, and they name their own parts. A note may name kTranslate
+// to describe today's setup.
 
 // The element a note is pinned to. A note's id is its key.
 export type SetupNoteKey =
+  | 'installMode'
+  | 'installRegion'
+  | 'installFirewall'
+  | 'installProxy'
+  | 'installRegistry'
+  | 'installRegistryScope'
+  | 'installControlPlane'
   | 'installCopy'
   | 'installConnect'
   | 'monitorCredentials'
   | 'monitorExclusions'
   | 'monitorVolumes'
+  | 'monitorTraps'
+  | 'monitorClusters'
+  | 'monitorClusterCredentials'
+  | 'monitorClusterLists'
+  | 'monitorClusterData'
   | 'discoverProgress'
   | 'discoverModels'
   | 'discoverSeparate'
@@ -33,6 +46,143 @@ export type SetupNoteKey =
 
 export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   // Step 1: Install
+  installMode: {
+    id: 'installMode',
+    title: 'Simple or advanced',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Simple leaves out clusters, the company registry, customizing profiles and polling ' +
+          'per profile. A simple setup can switch to advanced at any time.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'One setting per setup. Switching to advanced keeps everything; going back is allowed ' +
+          'only while nothing advanced is in use.',
+      },
+    ],
+  },
+  installRegion: {
+    id: 'installRegion',
+    title: 'Data region',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Nothing is picked until the customer chooses, and the command appears once they do. ' +
+          "Once a machine has connected, the region can't change.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "Machines send their data to the chosen region's endpoints, US, US FedRAMP, EU or JP. " +
+          "A New Relic organization's region is fixed when it's created.",
+      },
+      {
+        label: 'Open question',
+        text: "Should the control plane refuse a setup whose region doesn't match its account's?",
+      },
+    ],
+  },
+  installFirewall: {
+    id: 'installFirewall',
+    title: 'Firewall rules',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'The exact rules for the chosen region, with Copy. Inbound rules appear only for what ' +
+          'step 2 turns on.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "Outbound TCP 443 to the region's endpoints, the control plane and the image registry; " +
+          'UDP 161 and ICMP echo to the devices; inbound UDP 162, 9995 and 514 only for traps, ' +
+          'flow and syslog. With a proxy, the 443 rules go through it.',
+      },
+    ],
+  },
+  installProxy: {
+    id: 'installProxy',
+    title: 'Proxy',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'The command gains -e HTTPS_PROXY=…, and the checks on the machine reach New Relic ' +
+          'through it.',
+      },
+      {
+        label: 'Backend',
+        text: "The agent's documented proxy setting. The proxy must let the same addresses through.",
+      },
+    ],
+  },
+  installRegistry: {
+    id: 'installRegistry',
+    title: 'Company image registry',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "The setup lists the images and version to copy into the company's registry first, and " +
+          'the command pins that version, so every machine runs what the security team approved. ' +
+          'The checks look for the images.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'Machines sign in to the registry with their own login; New Relic keeps no registry ' +
+          'password.',
+      },
+      {
+        label: 'Open question',
+        text:
+          "How does the setup know a version's images are in the registry before an upgrade " +
+          'starts?',
+      },
+    ],
+  },
+  installRegistryScope: {
+    id: 'installRegistryScope',
+    title: 'The company registry',
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Must get right',
+        text: "Once it's chosen, no machine gets an image from anywhere else.",
+      },
+    ],
+  },
+  installControlPlane: {
+    id: 'installControlPlane',
+    title: 'Config from the control plane',
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Today',
+        text:
+          'The agent already has a hook for the control plane. Started with ' +
+          '-config_provider=new_relic, it checks New Relic for its config on a timer, every 20 ' +
+          "minutes by default, and for now gets nothing back (pkg/config/nr/nr.go in the agent's " +
+          'repo).',
+      },
+      {
+        label: 'Must get right',
+        text:
+          'The control plane is what answers that check, so every machine takes its config from ' +
+          'New Relic and none needs config files of its own.',
+      },
+    ],
+  },
   installCopy: {
     id: 'installCopy',
     title: 'Copy',
@@ -88,15 +238,14 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'List as many as you need. Discovery tries them in order on each device, and each ' +
-          'device keeps the first one that works.',
+          'Each device keeps the credential it answered to and is polled with only that one, so ' +
+          'no credential is tried across the whole network.',
       },
       {
         label: 'Backend',
         text:
-          'Discovery takes community strings and SNMPv3 users as lists, accepts the first that ' +
-          'passes and records which one answered for each device, so polling uses that one. ' +
-          'Credentials are stored encrypted in the account.',
+          "Today New Relic's discovery accepts the first credential that passes and writes the " +
+          "device with it into the agent's device list, which polling reads.",
       },
     ],
   },
@@ -143,6 +292,119 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
           'Can one flow container take every flow type? Today Cisco ASA, NBAR and Palo Alto ' +
           "flow each need a kTranslate container of their own. If one can't take them all, a " +
           'flow machine needs a container per type, or this step asks which types you send.',
+      },
+    ],
+  },
+  monitorTraps: {
+    id: 'monitorTraps',
+    title: 'SNMP traps',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Devices send their traps to a trap address shown in step 6, and each trap is tied to ' +
+          'its device.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "The SNMP polling machines receive traps, as today's agent does, so no machines are " +
+          'added for them.',
+      },
+      {
+        label: 'Open question',
+        text:
+          "How is each trap tied to its device's entity, including a trap sent from another of " +
+          "the device's addresses?",
+      },
+    ],
+  },
+  monitorClusters: {
+    id: 'monitorClusters',
+    title: 'Clusters',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'A cluster groups the ranges of a site or a team, with its own credentials, Never scan ' +
+          'list and IP exclusions if it needs them, and its flow and syslog on machines of its ' +
+          'own. Its devices are polled only by the machines set up for it in step 6, named in ' +
+          "their command. Clusters can't overlap.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "The control plane gives a cluster's devices only to machines named for it. Machines " +
+          'without a cluster take the devices in no cluster, the flow and syslog no cluster ' +
+          "keeps, and failover. Every device carries a cluster tag with its cluster's name, so " +
+          'dashboards and alerts can filter by site or team.',
+      },
+    ],
+  },
+  monitorClusterCredentials: {
+    id: 'monitorClusterCredentials',
+    title: "A cluster's credentials",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "Its own list replaces the setup's for this cluster: its devices are tried with only " +
+          "these, in order, never with the setup's.",
+      },
+      {
+        label: 'Backend',
+        text:
+          'Discovery records which credential each device answered to, and polling uses only ' +
+          'that one.',
+      },
+    ],
+  },
+  monitorClusterLists: {
+    id: 'monitorClusterLists',
+    title: "A cluster's Never scan and IP exclusions",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "They cover only this cluster's ranges and add to the setup's, which cover every " +
+          "range, this cluster's included. Never scan sends no packets at all; an excluded " +
+          "range's devices are found, then left unmonitored.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "Discovery skips the setup's Never scan list and the cluster's own. The IP exclusions " +
+          "are saved with the setup and applied to the cluster's devices, in this discovery and " +
+          "later ones. Step 4's rules by MAC vendor or hostname apply to every device, " +
+          "clusters' included.",
+      },
+    ],
+  },
+  monitorClusterData: {
+    id: 'monitorClusterData',
+    title: "A cluster's flow and syslog",
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "With Yes, this cluster's devices send that data to machines set up for the cluster, " +
+          'each at its own address shown in step 6, and the cluster gets a trap address of its ' +
+          "own. Its volume is part of the setup's total, so the setup's machines are sized for " +
+          'the rest.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "No ranges are asked: the cluster's machines take the flow and syslog of the devices " +
+          'in its ranges. The control plane gives them their roles in the order SNMP polling, ' +
+          "flow, syslog, each sized by the cluster's own load, and never failover. A machine " +
+          "named for several clusters only polls them, so a cluster's flow and syslog run on " +
+          'machines named for it alone.',
       },
     ],
   },

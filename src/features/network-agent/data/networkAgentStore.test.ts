@@ -64,7 +64,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       waitTicks: 0,
       preflight: {
         docker: 'pending', permissions: 'pending', outbound: 'pending',
-        ports: 'pending', resources: 'pending', clock: 'pending',
+        ports: 'pending', resources: 'pending', clock: 'pending', registry: 'pending',
       },
       clockRechecked: false,
       copied: false,
@@ -193,7 +193,7 @@ test('repairs wrong-shaped slices', () => {
   expect(loadSaved('{"install":null}').install).toEqual(defaults.install)
   expect(loadSaved('{"install":{"preflight":{"clock":"weird"}}}').install.preflight).toEqual({
     docker: 'pending', permissions: 'pending', outbound: 'pending',
-    ports: 'pending', resources: 'pending', clock: 'pending',
+    ports: 'pending', resources: 'pending', clock: 'pending', registry: 'pending',
   })
 })
 
@@ -474,7 +474,7 @@ test('keeps valid saved state as it is', () => {
       waitTicks: 12,
       preflight: {
         docker: 'pass', permissions: 'pass', outbound: 'running',
-        ports: 'pending', resources: 'pending', clock: 'pending',
+        ports: 'pending', resources: 'pending', clock: 'pending', registry: 'pending',
       },
       clockRechecked: false,
       copied: true,
@@ -508,7 +508,7 @@ test('keeps valid saved state as it is', () => {
       waitTicks: 12,
       preflight: {
         docker: 'pass', permissions: 'pass', outbound: 'pass',
-        ports: 'pass', resources: 'pass', clock: 'warn',
+        ports: 'pass', resources: 'pass', clock: 'warn', registry: 'pending',
       },
       clockRechecked: false,
       // The Demo connected this agent, so nobody copied the command here, and the other account and region
@@ -3172,9 +3172,12 @@ test('Reset empties it: the log has no versions and nothing is saved', () => {
 // logic/history.ts), so from go live on, any change that makes a version adds it to the log, whichever
 // screen made the change. The sample setup is taken to the press of Start monitoring a change at a
 // time, as the screens do it.
+// The region is picked before the agent connects, as no machine joins before one is.
+const pickRegion = (s: NetworkAgentState): NetworkAgentState => setInstallRegion(s, 'US')
+
 function startMonitoringInTheStore(): void {
   for (const change of [
-    startSetup, connectAgentNow, filledSample, startDiscovery, skipDiscovery,
+    startSetup, pickRegion, connectAgentNow, filledSample, startDiscovery, skipDiscovery,
     // The ticks give the first machine its role, which the start needs.
     (s: NetworkAgentState) => startRoles(settle(s)),
   ]) updateState(change)
@@ -3200,9 +3203,8 @@ test('a change saved while live adds its version to the log, and the versions be
 })
 
 test('the log stays a draft until go live: a change before Start monitoring is no version', () => {
-  for (const change of [startSetup, connectAgentNow, filledSample, startDiscovery, skipDiscovery]) {
-    updateState(change)
-  }
+  const changes = [startSetup, pickRegion, connectAgentNow, filledSample, startDiscovery, skipDiscovery]
+  for (const change of changes) updateState(change)
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))
 
   expect(getState().golive.started).toBe(false)
@@ -3945,11 +3947,12 @@ test('useNetworkAgent re-renders on updates', () => {
   expect(result.current.status).toBe('empty')
 })
 
-test('installCommand builds the three-line docker run command', () => {
+test('installCommand builds the four-line docker run command', () => {
   expect(installCommand('nrjt-acme-7f3a91c2e8d4')).toBe([
     'docker run -d --name nr-network-agent --restart unless-stopped \\',
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
-    '  -e NR_JOIN_TOKEN=nrjt-acme-7f3a91c2e8d4 newrelic/network-agent:latest',
+    '  -e NR_JOIN_TOKEN=nrjt-acme-7f3a91c2e8d4 \\',
+    '  newrelic/network-agent:latest',
   ].join('\n'))
 })
 

@@ -2,10 +2,9 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { filledSample } from '../logic/testStates'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { DiscoveryProgress } from './DiscoveryProgress'
 
 beforeEach(() => localStorage.clear())
@@ -13,7 +12,7 @@ beforeEach(() => localStorage.clear())
 // A demo in setup with the presenter's sample in step 2, discovery started and `ticks` ticks in.
 function discovering(ticks: number) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < ticks; i++) updateState(advanceDiscovery)
@@ -130,7 +129,7 @@ test('moves along as the simulation ticks', () => {
 // A demo in setup with the sample in step 2 replaced by `targets`, discovery started.
 function discoveringOnly(targets: string) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState((s) => setTargetsText(s, targets))
   updateState(startDiscovery)

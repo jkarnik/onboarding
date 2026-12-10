@@ -10,11 +10,10 @@ import { excludeRows } from '../logic/excludeRows'
 import {
   addExclusionRule, excludeDevices, previewNewRule, removeExclusionRule, rulePreviews,
 } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import type { AlsoBy } from '../logic/sharedDevices'
-import { filledSample, labLive } from '../logic/testStates'
+import { connectInRegion, filledSample, labLive } from '../logic/testStates'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import {
   ExcludeTable, RANGE_BASIS, SEARCH_BASIS, SHOW_BASIS, SHOW_PX_PER_CHAR, TOOLBAR_GAP, showOptions,
@@ -32,7 +31,7 @@ const PRINTER = 'printer-hq-01'
 // are found, 344 of them excluded by the sample's three rules.
 function discovered() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)

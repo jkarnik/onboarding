@@ -6,10 +6,9 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { initialState } from '../data/initialState'
 import { getState, updateAccount, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { setFlow } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { accountOf, filledSample, labLive, liveOver } from '../logic/testStates'
+import { accountOf, connectInRegion, filledSample, labLive, liveOver } from '../logic/testStates'
 import { FlowPage } from './FlowPage'
 
 // The switch says what it is now, so the notes are on for every test, as they are in a new demo.
@@ -26,7 +25,7 @@ const SAVES = 'Dropping these at the edge saves about'
 // A demo in setup with the presenter's sample in step 2 (flow on) and discovery started.
 function discovering() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
 }

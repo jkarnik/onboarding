@@ -6,10 +6,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
-import { connectAgentNow } from './logic/install'
 import { completeStep, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { discovered, eventFound, filledSample, readyToStart, running } from './logic/testStates'
+import { connectInRegion, discovered, eventFound, filledSample, readyToStart, running } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -222,7 +221,7 @@ test('an old link to the Devices page with no Flow tab opens the Overview, and n
 // The table is only on the page, which makes this the proof that the route's element is ProfilesPage.
 test('/network-agent/profiles shows the Profiles page once discovery is done', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
@@ -408,7 +407,7 @@ test('the summary, Back to overview: the live Overview opens, and Edit setup lea
 // buttons before it would leave it, so that the step opens.
 function atReview() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)

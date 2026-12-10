@@ -9,16 +9,15 @@ import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '.
 import {
   addExclusionRule, excludeDevices, includeDevice, removeExclusionRule, rulePreviews,
 } from './exclusions'
-import { connectAgentNow } from './install'
+import { connectInRegion, filledSample } from './testStates'
 import type { Device } from './inventory'
 import { setDefault, setOverride } from './polling'
 import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
-import { filledSample } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  filledSample(connectAgentNow(startSetup(initialState())))
+  filledSample(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 344 of them excluded
 // by the sample's three rules. The drafts of the three new device types are still waiting.

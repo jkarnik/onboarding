@@ -5,7 +5,6 @@ import type { CustomizedProfile, NetworkAgentState } from '../types'
 import { devicesInRange } from './devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices, includeDevice } from './exclusions'
-import { connectAgentNow } from './install'
 import type { Device } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
@@ -15,11 +14,11 @@ import { setDefault, setOverride } from './polling'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
 import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
-import { filledSample, pollEvery } from './testStates'
+import { connectInRegion, filledSample, pollEvery } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  filledSample(connectAgentNow(startSetup(initialState())))
+  filledSample(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found. The sample's rules
 // exclude the last 344 of them, so 9,870 are monitored.
