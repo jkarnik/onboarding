@@ -811,6 +811,67 @@ describe('the proxy', () => {
     expect(saved).toBe(PROXY)
   })
 
+  // Step 1 stays open once the setup is live, and each save of the proxy is a version of the history, so
+  // the field keeps what is typed and saves it when it is left or Enter is pressed: one edit, one version.
+  // Before go live nothing is recorded, and it saves at each key, as the tests above have it.
+  test('once live, a proxy typed a key at a time is saved once, when the field is left', async () => {
+    const user = userEvent.setup()
+    updateState(() => running())
+    const { container } = renderStep()
+    const versions = setupHistory(getState()).length
+
+    await user.type(proxyField(), PROXY)
+
+    // The field shows what is typed, and nothing is saved or put in the command yet.
+    expect(proxyField()).toHaveValue(PROXY)
+    expect(getState().install.proxy).toBe('')
+    expect(setupHistory(getState())).toHaveLength(versions)
+    expect(container.querySelector('pre')?.textContent).not.toContain('HTTPS_PROXY')
+
+    await user.tab()
+
+    expect(getState().install.proxy).toBe(PROXY)
+    expect(proxyField()).toHaveValue(PROXY)
+    expect(screen.getByText(/-e HTTPS_PROXY=http:\/\/proxy\.acme\.com:3128/)).toBeInTheDocument()
+    const history = setupHistory(getState())
+    expect(history).toHaveLength(versions + 1)
+    expect(history[versions]).toMatchObject({ what: 'Set the proxy', when: 'today' })
+  })
+
+  test('once live, Enter saves the proxy, and a change after it is one more version', async () => {
+    const user = userEvent.setup()
+    updateState(() => running())
+    renderStep()
+    const versions = setupHistory(getState()).length
+
+    await user.type(proxyField(), `${PROXY}{Enter}`)
+    expect(getState().install.proxy).toBe(PROXY)
+    expect(setupHistory(getState()).slice(versions).map(({ what }) => what)).toEqual(['Set the proxy'])
+
+    await user.type(proxyField(), '/x{Enter}')
+    expect(getState().install.proxy).toBe(`${PROXY}/x`)
+    // Leaving the field after Enter, with nothing typed since, saves nothing more.
+    await user.tab()
+    expect(setupHistory(getState()).slice(versions).map(({ what }) => what)).toEqual([
+      'Set the proxy', 'Changed the proxy',
+    ])
+  })
+
+  test('once live, text typed and put back as it was, and a field left alone, save nothing', async () => {
+    const user = userEvent.setup()
+    updateState(() => running())
+    renderStep()
+    const { history } = getState()
+
+    await user.click(proxyField())
+    await user.tab()
+    await user.type(proxyField(), 'x{Backspace}')
+    await user.tab()
+
+    expect(getState().history).toBe(history)
+    expect(getState().install.proxy).toBe('')
+  })
+
   test('the outbound check says it went through the proxy once there is one', () => {
     updateState(startSetup)
     updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))

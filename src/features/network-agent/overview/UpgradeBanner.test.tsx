@@ -1,21 +1,29 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { failMachine } from '../logic/failover'
 import { joinMachine } from '../logic/joining'
 import { REPLACE_WAIT_TICKS, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import {
-  liveOver, nameOf, running, startedFleet, startedWithoutFailover, withFailoverMachine,
+  liveCompany, liveOver, nameOf, running, startedFleet, startedWithoutFailover, withFailoverMachine,
 } from '../logic/testStates'
-import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from '../logic/upgrade'
+import {
+  IMAGE_ARRIVES_TICKS, UPGRADE_TICKS, offerUpgrade, releaseMissingVersion, upgradeAll,
+} from '../logic/upgrade'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import type { NetworkAgentState } from '../types'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
 import { UpgradeBanner } from './UpgradeBanner'
 
-beforeEach(() => localStorage.clear())
+// Notes off: the screen's tests are not about them, and a test of the banner's note turns them on.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 // The names the machines join under: the first is the agent's own, and the Demo adds the others.
 const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
@@ -290,4 +298,96 @@ test('a replacement that joins while the offer stands leaves the focus on the re
   // The other two machines are still on the old version, so the offer stands, with nothing taken from it.
   expect(screen.getByText(BANNER)).not.toHaveFocus()
   expect(upgradeAllButton()).toBeInTheDocument()
+})
+
+// With the company's registry, a version that is not in it yet waits (releaseMissingVersion): the
+// banner names the images to copy and says how many are found, and Upgrade all stays off until both are.
+// The offer's first line with the company's registry, whether its images are all in it or not.
+const OFFER_WITH_IMAGES =
+  'Version 2.4.1 is available. Copy its 2 images into artifactory.acme.com/netops-mirror, then start the upgrade.'
+
+const WAITING = (found: number) => `Waiting for the images in your registry (${found} of 2 found)`
+
+test('the banner names the images to copy and says how many are found', () => {
+  updateState(() => releaseMissingVersion(liveCompany()))
+  render(<UpgradeBanner focusGoesTo={{ current: null }} />)
+  expect(screen.getByText(/Copy its 2 images into artifactory\.acme\.com\/netops-mirror/)).toBeInTheDocument()
+  expect(screen.getByText(/^Version 2\.4\.1 is available\. /)).toBeInTheDocument()
+  expect(upgradeAllButton()).toBeDisabled()
+  expect(screen.getByText(WAITING(0))).toBeInTheDocument()
+  // The button says why it is off.
+  expect(upgradeAllButton()).toHaveAccessibleDescription(WAITING(0))
+})
+
+test('the count moves as the images arrive, and Upgrade all comes on when both are in', async () => {
+  const user = userEvent.setup()
+  updateState(() => releaseMissingVersion(liveCompany()))
+  render(<UpgradeBanner />)
+
+  tick(IMAGE_ARRIVES_TICKS)
+  expect(screen.getByText(WAITING(1))).toBeInTheDocument()
+  expect(upgradeAllButton()).toBeDisabled()
+
+  // The two images are in: nothing left to wait for, so the line goes and the button comes on, but the
+  // offer still names the images and keeps Copy the list for as long as it stands.
+  tick(IMAGE_ARRIVES_TICKS)
+  expect(bannerWords()).toBe(OFFER_WITH_IMAGES)
+  expect(screen.queryByText(/Waiting for the images/)).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Copy the list' })).toBeInTheDocument()
+  expect(upgradeAllButton()).toBeEnabled()
+  expect(upgradeAllButton()).not.toHaveAccessibleDescription(/Waiting/)
+
+  await user.click(upgradeAllButton())
+  expect(bannerWords()).toBe(ROLLING)
+})
+
+test('Copy the list puts the new version\'s two images on the clipboard', async () => {
+  const user = userEvent.setup()
+  updateState(() => releaseMissingVersion(liveCompany()))
+  render(<UpgradeBanner />)
+
+  await user.click(screen.getByRole('button', { name: 'Copy the list' }))
+  expect(await navigator.clipboard.readText()).toBe('newrelic/network-agent:2.4.1\nnewrelic/ktranslate:2.4.1')
+})
+
+test("the plain offer with the company's registry names the images, with Upgrade all on", async () => {
+  const user = userEvent.setup()
+  updateState(() => offerUpgrade(liveCompany()))
+  render(<UpgradeBanner />)
+
+  expect(bannerWords()).toBe(OFFER_WITH_IMAGES)
+  expect(screen.queryByText(/Waiting for the images/)).not.toBeInTheDocument()
+  expect(upgradeAllButton()).toBeEnabled()
+  await user.click(screen.getByRole('button', { name: 'Copy the list' }))
+  expect(await navigator.clipboard.readText()).toBe('newrelic/network-agent:2.4.1\nnewrelic/ktranslate:2.4.1')
+
+  // Once the roll starts, the banner says so and there is nothing to copy.
+  await user.click(upgradeAllButton())
+  expect(bannerWords()).toBe(ROLLING)
+  expect(screen.queryByRole('button', { name: 'Copy the list' })).not.toBeInTheDocument()
+})
+
+test("with New Relic's registry the offer is revision 2's, with no images to copy", () => {
+  updateState(() => offerUpgrade(running()))
+  render(<UpgradeBanner />)
+
+  expect(bannerWords()).toBe(BANNER)
+  expect(screen.queryByRole('button', { name: 'Copy the list' })).not.toBeInTheDocument()
+  expect(screen.queryByText(/Waiting for the images/)).not.toBeInTheDocument()
+  expect(upgradeAllButton()).toBeEnabled()
+})
+
+test('the waiting line carries the note about the images', () => {
+  setNotesOn(true)
+  updateState(() => releaseMissingVersion(liveCompany()))
+  render(<UpgradeBanner />)
+
+  const note = LIVE_NOTES.liveUpgradeImages
+  const card = screen.getByRole('note', { name: `Note 1: ${note.title}` })
+  expect(card).toHaveTextContent(note.parts[0].text)
+  // The card follows the waiting line, which is its own paragraph: the note wraps it and sits in none.
+  const line = screen.getByText(WAITING(0))
+  expect(line.tagName).toBe('P')
+  expect(line.contains(card)).toBe(false)
+  expect(line.parentElement).toContainElement(card)
 })

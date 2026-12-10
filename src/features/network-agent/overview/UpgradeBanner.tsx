@@ -1,8 +1,12 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, ReactNode, RefObject } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
+import { CopyButton } from '../../../components/ui/CopyButton'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { machineUpgradeStatus, upgradeAll, upgradeBanner } from '../logic/upgrade'
+import { imageList } from '../logic/install'
+import { UPGRADE_VERSION, machineUpgradeStatus, upgradeAll, upgradeBanner } from '../logic/upgrade'
+import { LIVE_NOTES } from '../notes/liveNotes'
 import { AlertRow } from './AlertRow'
 
 // The banner's text is its first line, with no gap under it, and under it, in the grey of a hint, who
@@ -52,10 +56,18 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // upgrades: "nyc-netagent-23 stands in for each machine while it upgrades.", or "Each machine's work
 // pauses while it upgrades." when no failover machine can stand in. It names the failover machine
 // whoever is being upgraded, so it reads the same through the whole roll.
-// A machine that joins after the offer is on the new version already, so it is not offered the upgrade
-// and does not bring the banner back. The banner shows no count such as "2 of 3 upgraded": the machines
-// that are done include those that joined on the new version, so they are not the ones the roll has
-// moved. The Machines table shows how far the roll has come.
+// With the company's registry the offer reads "Version 2.4.1 is available. Copy its 2 images into
+// <address>, then start the upgrade.", with "Copy the list" beside "Upgrade all", for as long as it
+// stands, whether its images are all in the registry or not. While a version's images are not
+// (waitingForImages), "Upgrade all" stays off, and a line under the text, "Waiting for the images in your
+// registry (1 of 2 found)", says why, carries the note about the wait, and is what describes the off
+// button to a screen reader; once both are found the line goes and the button comes on. With New Relic's
+// registry the banner is the one above, with no list to copy, and it never waits.
+// With New Relic's registry a machine that joins after the offer is on the new version already, so it is
+// not offered the upgrade and does not bring the banner back; with the company's registry it joins on the
+// version the others run (joinsOnNewVersion) and is upgraded like them. The banner shows no count such as
+// "2 of 3 upgraded": the machines that are done include those that joined on the new version, so they are
+// not the ones the roll has moved. The Machines table shows how far the roll has come.
 //
 // The words are in a status region, so a screen reader announces them when the offer gives way to
 // "Upgrading to 2.4.1…". The region takes the focus by script and is no stop on the Tab key
@@ -70,9 +82,9 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // layout effect moves the focus as soon as the button is gone, before the browser can drop it, and a ref
 // holds the count from before. The focus moves only when it has been dropped, that is when it is on the
 // page's body: a button that left the page took it there. A focus anywhere else is left alone. A
-// replacement that joins with the banner up is on the new version, so one machine fewer can be
-// upgraded, but that is no press; the panel above has put the focus on its "Restored from…" line, and
-// the banner leaves it there.
+// replacement that joins with the banner up can be on the new version (with New Relic's registry), so
+// one machine fewer can be upgraded, but that is no press; the panel above has put the focus on its
+// "Restored from…" line, and the banner leaves it there.
 //
 // The banner goes when the roll ends with no machine left to upgrade, and the focus the press left on its
 // text would fall to the page. So when the banner goes while its text holds the focus, the focus moves to
@@ -80,6 +92,7 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // BannerRow). A focus anywhere else stays where it is, and a banner that is given no element moves none.
 export function UpgradeBanner({ focusGoesTo }: { focusGoesTo?: RefObject<HTMLElement> }) {
   const state = useNetworkAgent()
+  const waitingId = useId()
   const banner = upgradeBanner(state)
   // Every machine that can still be upgraded, one that has stopped responding too: it can't keep the
   // banner up (upgradeBanner leaves it out), but it stays in this count, which only moves the focus,
@@ -100,11 +113,27 @@ export function UpgradeBanner({ focusGoesTo }: { focusGoesTo?: RefObject<HTMLEle
     <BannerRow
       text={text}
       focusGoesTo={focusGoesTo}
-      action={banner.rolling
-        ? undefined
-        : <Button onClick={() => updateState(upgradeAll)}>Upgrade all</Button>}
+      action={banner.rolling ? undefined : (
+        <>
+          {banner.imagesToCopy && (
+            <CopyButton text={imageList(UPGRADE_VERSION)} label="Copy the list" />
+          )}
+          <Button
+            disabled={banner.waiting !== null}
+            aria-describedby={banner.waiting !== null ? waitingId : undefined}
+            onClick={() => updateState(upgradeAll)}
+          >
+            Upgrade all
+          </Button>
+        </>
+      )}
     >
       <p style={TEXT}>{banner.text}</p>
+      {banner.waiting !== null && (
+        <Noted note={LIVE_NOTES.liveUpgradeImages}>
+          <p id={waitingId} style={STANDS_IN}>{banner.waiting}</p>
+        </Noted>
+      )}
       <p style={STANDS_IN}>{banner.standIn}</p>
     </BannerRow>
   )

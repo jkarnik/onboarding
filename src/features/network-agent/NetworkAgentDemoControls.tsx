@@ -12,7 +12,7 @@ import { isMachineFailed } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
 import { raiseFlowVolume } from './logic/roleCapacity'
 import { triggerScheduledDiscovery } from './logic/scheduled'
-import { offerUpgrade } from './logic/upgrade'
+import { failImagePull, offerUpgrade, releaseMissingVersion } from './logic/upgrade'
 import type { NetworkAgentState } from './types'
 
 // Merges the pull request of the next draft profile: the first model the current scan has found a
@@ -183,6 +183,20 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(offerUpgrade)}
       >
         Offer an upgrade
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={releaseMissingVersion(state) === state}
+        onClick={() => updateState(releaseMissingVersion)}
+      >
+        Release a version that isn't in the company's registry yet
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={failImagePull(state) === state}
+        onClick={() => updateState(failImagePull)}
+      >
+        Make a machine fail to get an image
       </Button>
       <FailAMachine state={state} />
     </div>

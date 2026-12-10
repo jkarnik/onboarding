@@ -18,10 +18,10 @@ import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
-  accountOf, discovered, joined, labLive, liveOver, nameOf, running, savedAs, settle, startedFleet,
-  upgrading, withoutRules,
+  accountOf, discovered, joined, labLive, liveCompany, liveOver, nameOf, running, savedAs, settle,
+  startedFleet, upgrading, withoutRules,
 } from '../logic/testStates'
-import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
+import { UPGRADE_TICKS, failImagePull, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
 import { FleetOverview } from './FleetOverview'
 
@@ -323,6 +323,16 @@ test('the scheduled-discovery alert comes after the upgrade banner and before th
   expect(scheduledAlert(getState())).toBe(SCHEDULED_14)
   const alert = screen.getByText(SCHEDULED_14)
   expect(follows(screen.getByText(UPGRADE_BANNER), alert)).toBe(true)
+  expect(follows(alert, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
+})
+
+// The machine that can't get an image is an alert of its own, under the upgrade banner it belongs to.
+test('the image alert comes after the upgrade banner and before the tables', () => {
+  updateState(() => failImagePull(upgradeAll(offerUpgrade(liveCompany()))))
+  renderOverview()
+
+  const alert = screen.getByRole('button', { name: 'Try again' })
+  expect(follows(screen.getByText(UPGRADE_ROLLING), alert)).toBe(true)
   expect(follows(alert, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 

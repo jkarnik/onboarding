@@ -16,6 +16,7 @@ import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
 import { FirewallRules } from './FirewallRules'
 import { InstallCommand, REGION_NEEDED, REGISTRY_NEEDED } from './InstallCommand'
+import { InstallField } from './InstallField'
 import { PreflightList } from './PreflightList'
 import { RegistrySection } from './RegistrySection'
 import { SetupModeChoice } from './SetupModeChoice'
@@ -92,13 +93,15 @@ function MachineCard({ machine }: { machine: Machine }) {
 // first, then the company registry's address if it has none, then a name that will not do, then the
 // connection and then the checks. The mode, the name, the account and the region are saved as they are
 // chosen. Once the setup is live the name is text and no field, with a link to the setup summary, where
-// it is changed: a name saved at each key would make a version of the history for each letter. The
-// step's notes are pinned in page order: the choice, the firewall rules, the region, the proxy, the
-// registry choice (two notes, advanced only), the command's box, the Copy button and the connection
-// panel. The command's box keeps its note, which is about where every machine's config comes from, before a
-// region is picked too. The panel is one box, from the waiting line through the machine card to the checks,
-// so its note stays on it as the waiting line gives way to the card. Before there is a panel the box is not
-// rendered, and its note is not on the page, and the Copy note waits for the button.
+// it is changed: a name saved at each key would make a version of the history for each letter. The proxy
+// and the registry's address stay fields once live, and for the same reason they save when the field is
+// left or Enter is pressed and not at each key (InstallField). The step's notes are pinned in page order:
+// the choice, the firewall rules, the region, the proxy, the registry choice (two notes, advanced only),
+// the command's box, the Copy button and the connection panel. The command's box keeps its note, which is
+// about where every machine's config comes from, before a region is picked too. The panel is one box, from
+// the waiting line through the machine card to the checks, so its note stays on it as the waiting line
+// gives way to the card. Before there is a panel the box is not rendered, and its note is not on the page,
+// and the Copy note waits for the button.
 export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const agentAccount = useNetworkAgentAccount()
@@ -180,11 +183,12 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
         {regionLocked(state) && <p style={{ ...NOTE, margin: '-4px 0 12px' }}>{REGION_LOCKED}</p>}
       </Noted>
       <Noted note={SETUP_NOTES.installProxy}>
-        <TextField
+        <InstallField
           label="Send data through a proxy (optional)"
           value={state.install.proxy}
-          onChange={(text) => updateState((s) => setInstallProxy(s, text))}
+          onSave={(text) => updateState((s) => setInstallProxy(s, text))}
           placeholder={PROXY_EXAMPLE}
+          saveOnLeave={state.golive.started}
         />
       </Noted>
       {/* An advanced setup's choice of where the machines get the images; a simple one has none. */}

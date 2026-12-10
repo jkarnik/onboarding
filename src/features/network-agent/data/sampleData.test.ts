@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { installCommand } from './sampleData'
+import { commandAddress, installCommand } from './sampleData'
 
 test("the command without options runs New Relic's latest image, on a line of its own", () => {
   expect(installCommand('t').split('\n')).toEqual([
@@ -41,6 +41,14 @@ test("New Relic's registry names the same image whatever the version, and a comp
   expect(installCommand('t', { registry, version: '2.4.1' }).endsWith(
     'artifactory.acme.com/netops-mirror/network-agent:2.4.1',
   )).toBe(true)
+})
+
+// The one address the command, the summary and the history all read: spaces and closing slashes dropped.
+test('the address as the command uses it has no spaces round it and no closing slash', () => {
+  expect(['a.acme.com/m', ' a.acme.com/m/ ', 'a.acme.com/m//'].map((address) => commandAddress(address)))
+    .toEqual(['a.acme.com/m', 'a.acme.com/m', 'a.acme.com/m'])
+  expect(commandAddress('a.acme.com/m/n')).toBe('a.acme.com/m/n')
+  expect(commandAddress('  ')).toBe('')
 })
 
 test('a company registry never names latest, even before its address is typed', () => {
