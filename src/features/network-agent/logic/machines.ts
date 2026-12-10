@@ -558,6 +558,7 @@ export function addMachine(s: NetworkAgentState): NetworkAgentState {
     ...NEW_MACHINE_SIZE,
     dockerVersion: FIRST_MACHINE.dockerVersion,
     status: 'connected',
+    clusters: [],
   }
   const upgrade = upgradeOnJoin(s.upgrade, machine.name)
   return { ...s, machines: [...s.machines, machine], upgrade }

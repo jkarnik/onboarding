@@ -1,4 +1,5 @@
 import type { MachineRole, NetworkAgentState } from '../types'
+import { clustersInForce, keptVolume } from './clusters'
 import { expectedVolumes, listenersInForce } from './discovery'
 import {
   COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtSettings, filledDevices, monitoredLoads,
@@ -65,6 +66,17 @@ export type DataKind = 'flow' | 'syslog'
 // Whether the customer wants this kind of data: the answer in force (listenersInForce). The volume
 // can't say, because a Yes whose number can't be read has none either (see roleLoads).
 const isOn = (s: NetworkAgentState, kind: DataKind): boolean => listenersInForce(s)[kind]
+
+// What the setup's own machines carry of a kind of data each second: the volume in force
+// (expectedVolumes) less what the clusters in force keep on machines of their own (keptVolume), never
+// below 0. It is 0 for a kind the setup doesn't collect, and for a Yes whose volume can't be read,
+// which has none (expectedVolumes). It lives here and not in clusters.ts, which can't import the
+// discovery this reads the volumes from (an import cycle). A cluster's own machines are sized by its
+// kept volume.
+export function volumeLeft(s: NetworkAgentState, kind: DataKind): number {
+  const kept = clustersInForce(s).reduce((sum, c) => sum + keptVolume(c, kind), 0)
+  return Math.max(0, (expectedVolumes(s)[kind] ?? 0) - kept)
+}
 
 // What each kind of work has to carry. SNMP polling carries the devices monitored: the ones found
 // that no rule and no exclusion of the customer's removes. Flow and syslog carry the volume expected

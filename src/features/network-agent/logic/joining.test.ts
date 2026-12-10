@@ -86,7 +86,7 @@ test('a joining machine is 1 vCPU / 1 GB and gets its role at once', () => {
 
   expect(machine).toEqual({
     name: nameOf(2), vcpu: 1, memoryGb: 1, dockerVersion: FIRST_MACHINE.dockerVersion,
-    status: 'connected',
+    status: 'connected', clusters: [],
   })
   expect({ vcpu: machine.vcpu, memoryGb: machine.memoryGb }).toEqual(MACHINE_SIZE)
   // The machine and its role come in one update, so a role is never saved without its machine. The

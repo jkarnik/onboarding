@@ -48,7 +48,7 @@ test.each<[what: string, v: unknown]>([
 // (nyc-netagent-01, -02, …) and in the order they joined. Nothing but the logic gives them a role.
 
 const machine = (n: number, status: Machine['status'] = 'connected'): Machine => ({
-  name: nameOf(n), vcpu: 1, memoryGb: 1, dockerVersion: '26.1', status,
+  name: nameOf(n), vcpu: 1, memoryGb: 1, dockerVersion: '26.1', status, clusters: [],
 })
 
 // The sample with machines 1 to `count` joined and no role given yet.

@@ -28,6 +28,9 @@ import {
 } from './testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from './upgrade'
 
+// A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
+const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+
 test('advance is a no-op when idle and ticks the install otherwise', () => {
   expect(TICK_MS).toBe(500)
 
@@ -214,14 +217,14 @@ test('advance rolls an upgrade along with everything else that ticks', () => {
   // is on the new version and the second is upgrading.
   expect(advance(all).upgrade).toMatchObject({ current: 'nyc-netagent-01', ticks: 1 })
   expect(tick(all, UPGRADE_TICKS).upgrade).toEqual({
-    offered: true, queue: [FLEET[2]], current: FLEET[1], ticks: 0, done: [FLEET[0]],
+    offered: true, queue: [FLEET[2]], current: FLEET[1], ticks: 0, done: [FLEET[0]], ...IMAGES_OK,
   })
 
   // Run on until a tick changes nothing: the upgrade is over, and the collectors that waited have
   // come up, so every one of the twelve is running. A collector that was lent to another machine
   // may stay where it was lent, so each machine has within one of the collectors it had.
   const over = settle(all)
-  expect(over.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: FLEET })
+  expect(over.upgrade).toEqual({ offered: true, queue: [], current: null, ticks: 0, done: FLEET, ...IMAGES_OK })
   expect(allRunning(over)).toBe(true)
   expect(Object.values(placement(over).machineOf)).not.toContain(null)
   expectWithinOne(sizesOf(over), sizesOf(sample))
@@ -628,7 +631,7 @@ test('the roll waits while a failure is uncovered, and every collector runs once
   const failed = failMachine(tick(upgradeAll(offerUpgrade(before)), 4), ONE)
   const waiting = settle(failed)
   expect(waiting.upgrade).toEqual({
-    offered: true, queue: [TWO, THREE], current: null, ticks: 0, done: [],
+    offered: true, queue: [TWO, THREE], current: null, ticks: 0, done: [], ...IMAGES_OK,
   })
   expect(runningIn(waiting)).toHaveLength(10)
 
@@ -637,7 +640,7 @@ test('the roll waits while a failure is uncovered, and every collector runs once
   expectNoNeedlessRestart(ticks, 'replaced during a roll')
   const end = endOf(ticks)
   expect(end.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, THREE],
+    offered: true, queue: [], current: null, ticks: 0, done: [ONE, TWO, THREE], ...IMAGES_OK,
   })
   expect(end.recovery.failed).toEqual([])
   expect(allRunning(end)).toBe(true)

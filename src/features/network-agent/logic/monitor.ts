@@ -6,8 +6,12 @@ import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
 import {
-  countTargetIps, discoveryEstimate, parseTargets, type TargetEntry, type TargetProblem,
+  countTargetIps, discoveryEstimate, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
 } from './targets'
+
+// parseVolume lives in targets.ts, where clusters.ts reads it without importing this file; it is
+// re-exported here so the code that imports it from monitor.ts doesn't change.
+export { parseVolume } from './targets'
 
 // Step 2, "Tell us what to monitor": the ranges to scan and never scan, the SNMP credentials to
 // try, and the flow and syslog questions. Every function here is pure. A reducer takes the whole
@@ -145,6 +149,9 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    // The sample puts no cluster in the setup, and leaves the ones it has as they are.
+    clusters: s.monitor.clusters,
+    nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
   }
@@ -176,20 +183,6 @@ export function monitorTargets(s: NetworkAgentState): MonitorTargets {
   // The targets counted without the never-scan list, less the ones that are left.
   const skipped = countTargetIps(entries) - ipCount
   return { entries, problems, excluded, ipCount, skipped, estimate: discoveryEstimate(ipCount) }
-}
-
-// What an expected volume is written as: digits, or digits in threes with commas between them, as in
-// "12000" and "12,000". Nothing else is a volume, so "12,00", "12.5" and "1e4" are not.
-const VOLUME_TEXT = /^(\d+|\d{1,3}(,\d{3})+)$/
-
-// The number a typed volume stands for, or null when it isn't one: a whole number above 0, written
-// with digits, commas allowed and spaces round it. A number too big to count on isn't one either.
-// What sizing reads (expectedVolumes, discovery.ts) and what volumeProblem checks are both this.
-export function parseVolume(text: string): number | null {
-  const typed = text.trim()
-  if (!VOLUME_TEXT.test(typed)) return null
-  const volume = Number(typed.replace(/,/g, ''))
-  return Number.isSafeInteger(volume) && volume > 0 ? volume : null
 }
 
 // What to tell the customer under a volume box that holds something wrong, or null when it holds a

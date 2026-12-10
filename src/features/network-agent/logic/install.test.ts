@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { ACCOUNTS, FIRST_MACHINE, REGIONS } from '../data/sampleData'
+import { ACCOUNTS, DATA_REGIONS, FIRST_MACHINE } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import {
   CLOCK_FIX,
@@ -14,6 +14,7 @@ import {
   markCopied,
   preflightDone,
   recheckClock,
+  regionLocked,
   setInstallAccount,
   setInstallRegion,
 } from './install'
@@ -60,6 +61,7 @@ test('the agent connects CONNECT_AFTER_TICKS ticks after Copy, not before', () =
   expect(connected.machines[0].name).toBe('nyc-netagent-01')
   // The state holds its own copy, so changing it can never change the sample data.
   expect(connected.machines[0]).not.toBe(FIRST_MACHINE)
+  expect(connected.machines[0].clusters).not.toBe(FIRST_MACHINE.clusters)
   expect(isAgentConnected(connected)).toBe(true)
   // The connect tick only connects; the first check starts on the next tick.
   expect(preflightOf(connected)).toEqual(Array(6).fill('pending'))
@@ -185,18 +187,28 @@ test('connectAgentNow connects a setup whose Copy was never pressed', () => {
 })
 
 test('the account and the data region are kept as they are chosen', () => {
-  expect(started.install).toMatchObject({ account: ACCOUNTS[0], region: REGIONS[0] })
+  expect(started.install).toMatchObject({ account: ACCOUNTS[0], region: null })
 
   const staging = setInstallAccount(started, ACCOUNTS[1])
   expect(staging).toEqual({ ...started, install: { ...started.install, account: ACCOUNTS[1] } })
-  const europe = setInstallRegion(staging, REGIONS[1])
-  expect(europe).toEqual({ ...staging, install: { ...staging.install, region: REGIONS[1] } })
+  const europe = setInstallRegion(staging, DATA_REGIONS[2])
+  expect(europe).toEqual({ ...staging, install: { ...staging.install, region: 'EU' } })
   expect(started.install.account).toBe(ACCOUNTS[0]) // the inputs are not changed
-  expect(staging.install.region).toBe(REGIONS[0])
+  expect(staging.install.region).toBeNull()
 
   // Choosing what is chosen already has nothing to save.
   expect(setInstallAccount(staging, ACCOUNTS[1])).toBe(staging)
-  expect(setInstallRegion(europe, REGIONS[1])).toBe(europe)
+  expect(setInstallRegion(europe, 'EU')).toBe(europe)
+})
+
+test('the region is locked once a machine has connected, even if it fails later', () => {
+  const s = { ...initialState(), install: { ...initialState().install, region: 'EU' as const } }
+  expect(regionLocked(s)).toBe(false)
+  const joined = { ...s, machines: [{ ...FIRST_MACHINE, status: 'offline' as const }] }
+  expect(regionLocked(joined)).toBe(true)
+  // Choosing another region once locked changes nothing, and hands back the same state.
+  expect(setInstallRegion(joined, 'US')).toBe(joined)
+  expect(setInstallRegion(joined, 'US').install.region).toBe('EU')
 })
 
 // The Demo's "Connect the agent now" also skips the wait for a replacement machine (step 8): the

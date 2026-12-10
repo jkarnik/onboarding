@@ -2,14 +2,14 @@ import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type {
-  CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
+  Cluster, CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
 } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { startMonitoring } from './golive'
 import { recordVersions } from './history'
-import { connectAgentNow } from './install'
+import { connectAgentNow, setInstallRegion } from './install'
 import { joinMachine } from './joining'
 import { addMachine } from './machines'
 import { extraFlowListenerOn, fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
@@ -103,6 +103,39 @@ export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''):
 // decided about any of them yet.
 export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
 
+// A cluster with the id, name and ranges it is given and every other field at its default: no number
+// (0, which withCluster gives it), no Never scan or exclusion lines, the setup's credentials and none
+// of its own, and no flow or syslog of its own. `more` lays other fields over it.
+export function testCluster(
+  id: string, name: string, targetsText: string, more: Partial<Cluster> = {},
+): Cluster {
+  return {
+    id, name, seq: 0, targetsText, neverScanText: '', excludeText: '', credentials: 'setup',
+    ownCredentials: [], nextCredentialSeq: 1, flow: false, flowRate: '', syslog: false,
+    syslogRate: '', ...more,
+  }
+}
+
+// The state with the cluster added at the end of step 2's clusters. A cluster with no number takes the
+// counter's next, as the screen gives one, and the counter moves past the number the cluster has
+// either way, so the clusters of a test are numbered in the order they are added.
+export function withCluster(s: NetworkAgentState, c: Cluster): NetworkAgentState {
+  const seq = c.seq === 0 ? s.monitor.nextClusterSeq : c.seq
+  const clusters = [...s.monitor.clusters, { ...c, seq }]
+  const nextClusterSeq = Math.max(s.monitor.nextClusterSeq, seq + 1)
+  return { ...s, monitor: { ...s.monitor, clusters, nextClusterSeq } }
+}
+
+// The state with step 2's cluster `id` changed: `change` is laid over what it has. A state with no
+// cluster of that id is not one a test means to build, so it fails the test.
+export function changeCluster(
+  s: NetworkAgentState, id: string, change: Partial<Cluster>,
+): NetworkAgentState {
+  if (!s.monitor.clusters.some((c) => c.id === id)) throw new Error(`the demo has no cluster ${id}`)
+  const clusters = s.monitor.clusters.map((c) => (c.id === id ? { ...c, ...change } : c))
+  return { ...s, monitor: { ...s.monitor, clusters } }
+}
+
 // The same demo with `more` machines joined beside the ones it has.
 export function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {
   let grown = state
@@ -113,7 +146,10 @@ export function withMachines(state: NetworkAgentState, more: number): NetworkAge
 // A live demo (monitoring started, discovery done) with exactly `machines` machines joined, the
 // first being the agent's own. No tick has run yet, so no collector has come up.
 export function joined(live: NetworkAgentState, machines: number): NetworkAgentState {
-  return withMachines({ ...live, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
+  // A region is picked before any machine joins, so the demo has one: a save with machines and none
+  // loads as US, and a state that is saved and loaded back would come back with it.
+  const inRegion = setInstallRegion(live, 'US')
+  return withMachines({ ...inRegion, machines: [{ ...FIRST_MACHINE, clusters: [] }] }, machines - 1)
 }
 
 // The demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and, once
@@ -154,9 +190,10 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
 // press of Start monitoring the setup is a draft, so nothing is recorded and the history is worked out
 // from the state.
 
-// A demo in setup with the agent installed and the presenter's sample in step 2.
+// A demo in setup with the agent installed and the presenter's sample in step 2. The region is picked
+// first, as a machine cannot join before it is.
 export const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
 
 // The sample with discovery run to the end and the drafts built, so a pull request can merge. The
 // ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).

@@ -94,7 +94,7 @@ const checksHeading = () => screen.queryByRole('heading', { name: 'Preflight che
 const isBefore = (a: Element, b: Element) =>
   Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('shows prerequisites, the preselected account and region, and the masked command', () => {
+test('shows prerequisites, the preselected account, no region picked, and the masked command', () => {
   const { container } = renderStep()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
@@ -109,7 +109,11 @@ test('shows prerequisites, the preselected account and region, and the masked co
     'Network reach to the devices you want to monitor',
   ])
   expect(screen.getByLabelText('Account')).toHaveValue(ACCOUNTS[0])
-  expect(screen.getByLabelText('Data region')).toHaveValue('US')
+  // No region is picked: the list shows its placeholder, and the four regions follow it.
+  expect(screen.getByLabelText('Data region')).toHaveValue('')
+  expect(within(screen.getByLabelText('Data region')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    'Choose a region', 'US', 'US FedRAMP', 'EU', 'JP',
+  ])
 
   expect(screen.getByText('Run this command on the machine')).toBeInTheDocument()
   // Exactly the masked command, line breaks and indentation included.

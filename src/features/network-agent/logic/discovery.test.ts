@@ -9,7 +9,8 @@ import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/s
 import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } from '../types'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
-  discoveryView, foundDevices, skipDiscovery, snapshotDevices, standardNameOf, startDiscovery,
+  discoveryView, foundDevices, skipDiscovery, snapshotDevices, snapshotOfStep2, standardNameOf,
+  startDiscovery,
 } from './discovery'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied } from './install'
@@ -21,7 +22,7 @@ import {
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import * as targets from './targets'
-import { decided, eventFound, idsOf, liveOver } from './testStates'
+import { decided, eventFound, idsOf, liveOver, testCluster, withCluster } from './testStates'
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -86,6 +87,7 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
+      clusters: [],
     },
     extraScan: null,
   })
@@ -103,6 +105,21 @@ test('the snapshot keeps only the complete credentials, in the order they are tr
   // The list order is the order they are tried in.
   const swapped = moveCredential(filled, 'cred-2', -1)
   expect(startDiscovery(swapped).discovery.snapshot?.credentialIds).toEqual(['cred-2', 'cred-1', 'cred-4'])
+})
+
+test('the snapshot keeps each cluster\'s number and answers, and only the ids of its complete own credentials', () => {
+  const own = [{ id: 'data-center-cred-1', version: 'v2c' as const, community: '' },
+    { id: 'data-center-cred-2', version: 'v2c' as const, community: 'dc-ro' }]
+  const dc = testCluster('data-center', 'Data center', '10.10.0.0/20', { neverScanText: '10.10.9.0/24',
+    excludeText: '10.10.12.0/24', credentials: 'own', ownCredentials: own, nextCredentialSeq: 3, flow: true, flowRate: '4,000' })
+  const s = withCluster(withCluster(fillSampleMonitor(startSetup(initialState())), dc), testCluster('lab', 'Lab', '10.10.30.0/24'))
+  expect(snapshotOfStep2(s).clusters).toEqual([
+    { id: 'data-center', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '10.10.9.0/24', excludeText: '10.10.12.0/24',
+      credentialIds: ['data-center-cred-2'], flow: true, flowRate: '4,000', syslog: false, syslogRate: '' },
+    { id: 'lab', seq: 2, targetsText: '10.10.30.0/24', neverScanText: '', excludeText: '', credentialIds: null,
+      flow: false, flowRate: '', syslog: false, syslogRate: '' },
+  ])
+  expect(snapshotOfStep2(fillSampleMonitor(startSetup(initialState()))).clusters).toEqual([])
 })
 
 test('the snapshot keeps the answers to the flow and syslog questions', () => {

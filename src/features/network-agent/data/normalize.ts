@@ -1,7 +1,7 @@
 import { MACHINE_ROLES } from '../logic/roles'
 import { isSetupStepKey, stepIndex } from '../logic/setup'
 import { hasText, setupIdNumber } from '../logic/setupNames'
-import type { AgentStatus, NetworkAgentState, SetupStepKey } from '../types'
+import type { AgentStatus, NetworkAgentState, SetupMode, SetupStepKey } from '../types'
 import { normalizeDevices } from './normalizeDevices'
 import { normalizeDiscovery } from './normalizeDiscovery'
 import { normalizeDrafts } from './normalizeDrafts'
@@ -61,10 +61,15 @@ const AGENT_STATUS_MEMBERS: Record<AgentStatus, true> = { empty: true, setup: tr
 export const AGENT_STATUSES: readonly AgentStatus[] =
   Object.keys(AGENT_STATUS_MEMBERS) as AgentStatus[]
 
-// The machine, preflight and discovery status lists and the draft stage list are built the same way,
-// in the file of the slice that checks them. They are exported from here too, so a test takes all five
-// from one file.
-export { MACHINE_STATUSES, PREFLIGHT_STATUSES } from './normalizeInstall'
+// The setup modes are listed the same way, so a mode added to the type must be added here too.
+const SETUP_MODE_MEMBERS: Record<SetupMode, true> = { simple: true, advanced: true }
+
+export const SETUP_MODES: readonly SetupMode[] = Object.keys(SETUP_MODE_MEMBERS) as SetupMode[]
+
+// The machine, preflight and discovery status lists, the draft stage list and the image registry
+// sources are built the same way, in the file of the slice that checks them. They are exported from
+// here too, so a test takes these five and the two lists above from one file.
+export { MACHINE_STATUSES, PREFLIGHT_STATUSES, REGISTRY_SOURCES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'
 
@@ -137,6 +142,16 @@ function dropRoleNamesOfUnsavedMachines(state: NetworkAgentState): NetworkAgentS
   return { ...state, fleet: { ...state.fleet, roles: kept } }
 }
 
+// The machine that can't get an image is one of the save's machines, so a name that no machine has
+// is not kept: it loads as nobody. The upgrade slice can't check that, because it doesn't see the
+// machines, so it is decided here once both are repaired, the same way as for the roles. The rest of
+// the upgrade is kept. A save whose failed pull is nobody, or a saved machine, comes back as it is.
+function dropFailedPullOfUnsavedMachine(state: NetworkAgentState): NetworkAgentState {
+  const { pullFailed } = state.upgrade
+  if (pullFailed === null || state.machines.some(({ name }) => name === pullFailed)) return state
+  return { ...state, upgrade: { ...state.upgrade, pullFailed: null } }
+}
+
 // A setup's id is kept when it reads as `setup-N`, and its name when it is text with something in it
 // besides spaces. Anything else comes out at the default. The name is kept as it was typed, spaces
 // and all, because what is valid has to come back unchanged. This looks at one setup alone: whether
@@ -166,13 +181,18 @@ export function normalizeNetworkAgent(
   saved: Record<string, unknown>,
   initial: NetworkAgentState,
 ): NetworkAgentState {
+  const machines = normalizeMachines(saved.machines, initial.machines)
   const repaired: NetworkAgentState = {
     id: setupIdOr(saved.id, initial.id),
     name: setupNameOr(saved.name, initial.name),
     status: isOneOf(AGENT_STATUSES, saved.status) ? saved.status : initial.status,
+    // A save with no mode, or one that is not a mode, is advanced and not `initial.mode`, which is
+    // simple: a setup made before there were modes may use anything an advanced one shows, and
+    // loading it as simple would hide what the customer set up.
+    mode: isOneOf(SETUP_MODES, saved.mode) ? saved.mode : 'advanced',
     currentStep: setupStepOr(saved.currentStep, initial.currentStep),
-    machines: normalizeMachines(saved.machines, initial.machines),
-    install: normalizeInstall(saved.install, initial.install),
+    machines,
+    install: normalizeInstall(saved.install, initial.install, machines),
     monitor: normalizeMonitor(saved.monitor, initial.monitor),
     discovery: normalizeDiscovery(saved.discovery, initial.discovery),
     review: normalizeReview(saved.review, initial.review),
@@ -188,9 +208,11 @@ export function normalizeNetworkAgent(
     fleet: normalizeFleet(saved.fleet, initial.fleet),
     devices: normalizeDevices(saved.devices, initial.devices),
   }
-  return dropRoleNamesOfUnsavedMachines(
-    stopContainersBeforeStart(
-      stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
+  return dropFailedPullOfUnsavedMachine(
+    dropRoleNamesOfUnsavedMachines(
+      stopContainersBeforeStart(
+        stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
+      ),
     ),
   )
 }

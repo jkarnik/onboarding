@@ -5,29 +5,77 @@ export type SetupStepKey = 'install' | 'monitor' | 'discover' | 'exclude' | 'rev
 
 export type AgentStatus = 'empty' | 'setup' | 'live'
 
+// How much of a setup the customer is shown. A simple setup hides clusters, the company registry,
+// profile customizing and polling overrides per profile; an advanced one shows everything.
+export type SetupMode = 'simple' | 'advanced'
+
 export interface Machine {
   name: string
   vcpu: number
   memoryGb: number
   dockerVersion: string
   status: 'connected' | 'offline'
+  // The ids of the clusters whose devices the machine is set up for: its `NR_CLUSTERS`. `[]` is a
+  // machine of no cluster, which does the setup's own work.
+  clusters: string[]
 }
 
 export type PreflightCheckId = 'docker' | 'permissions' | 'outbound' | 'ports' | 'resources' | 'clock'
 
 export type PreflightStatus = 'pending' | 'running' | 'pass' | 'warn'
 
+// The data regions step 1 offers (DATA_REGIONS, data/sampleData.ts).
+export type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'
+
+// Where the machines pull the agent's images from: New Relic's registry, or one of the company's
+// own, which `address` names as typed ('' until something is typed).
+export interface ImageRegistry {
+  source: 'new-relic' | 'company'
+  address: string
+}
+
 // Step 1, "Install the agent". The agent is waited for from the press of Copy, and `waitTicks` counts
 // that wait: `copied` is whether Copy has been pressed, and it is kept, so coming back to the step or
 // reloading the page finds the wait where it was. The account and the data region are what the
-// customer chose on the step, each one of the lists in sampleData.ts.
+// customer chose on the step, each one of the lists in sampleData.ts. `region` is null until one is
+// picked, and is locked once a machine has connected (regionLocked, logic/install.ts). `proxy` is the
+// address the machines reach New Relic through, as typed, '' for none (trimmed where it is used), and
+// `registry` is where they pull the agent's images from.
 export interface InstallState {
   waitTicks: number
   preflight: Record<PreflightCheckId, PreflightStatus>
   clockRechecked: boolean
   copied: boolean
   account: string
-  region: string
+  region: DataRegion | null
+  proxy: string
+  registry: ImageRegistry
+}
+
+// A cluster, a named part of the network that the setup's machines treat on its own: `targetsText` is
+// its ranges, as typed in step 2. `seq` is its number, 1, 2, 3… in the order the setup's clusters
+// were added (MonitorState.nextClusterSeq), and it is never reused, because a removed cluster's
+// machines may still hold its addresses. It only builds the cluster's addresses. `neverScanText` and
+// `excludeText` are the cluster's own Never scan and Exclude IP ranges, one CIDR, dash range or IP
+// per line as typed, covering only its ranges and added to the setup's. `credentials` says whether
+// the cluster tries the setup's credentials or its own: `ownCredentials`, whose ids come from
+// `nextCredentialSeq`, `${id}-cred-${n}`. `flow` and `syslog` say whether the cluster keeps that kind
+// on machines of its own, and `flowRate` and `syslogRate` are its expected volume as typed, as
+// MonitorState has them.
+export interface Cluster {
+  id: string
+  name: string
+  seq: number
+  targetsText: string
+  neverScanText: string
+  excludeText: string
+  credentials: 'setup' | 'own'
+  ownCredentials: SnmpCredential[]
+  nextCredentialSeq: number
+  flow: boolean
+  flowRate: string
+  syslog: boolean
+  syslogRate: string
 }
 
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
@@ -37,7 +85,9 @@ export interface InstallState {
 // no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
 // the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
 // whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
-// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/monitor.ts).
+// kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/targets.ts).
+// `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
+// number the next one gets: past every cluster's own and never moved back.
 // `traps` is the third yes/no question: whether the devices send SNMP traps to the setup, false until
 // the customer says so.
 export interface MonitorState {
@@ -50,6 +100,8 @@ export interface MonitorState {
   extraFlowListener: boolean
   flowRate: string
   syslogRate: string
+  clusters: Cluster[]
+  nextClusterSeq: number
   traps: boolean
 }
 
@@ -58,13 +110,32 @@ export interface MonitorState {
 // which may hold an edit that is not saved yet.
 export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
 
+// A cluster as a snapshot keeps it: its id, its number (`seq`, which its addresses are built from, so
+// a cluster removed and added again before step 2 is saved keeps the one it was saved with), its
+// ranges, its own Never scan and Exclude IP lines as typed, and its flow and syslog answers and
+// volumes as typed. `credentialIds` is null while the cluster tries the setup's credentials, else the
+// ids of its complete own credentials in the order they are tried, so that no secret is kept, as with
+// the setup's list. Its name is not kept.
+export interface SnapshotCluster {
+  id: string
+  seq: number
+  targetsText: string
+  neverScanText: string
+  excludeText: string
+  credentialIds: string[] | null
+  flow: boolean
+  flowRate: string
+  syslog: boolean
+  syslogRate: string
+}
+
 // What step 3 works from: step 2 as it stood when Start discovery was pressed, so editing step 2
 // afterwards leaves a discovery that has started alone. `credentialIds` are the ids of the
 // credentials that were complete, in the order they are tried. `flow` and `syslog` are the two
 // yes/no answers, which are the ones in force once the first discovery is done (listenersInForce,
 // logic/discovery.ts).
 //
-// The last four tell apart what the ids and answers above cannot, for the step 2 that is edited once
+// The next four tell apart what the ids and answers above cannot, for the step 2 that is edited once
 // the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
 // is a short text that changes when any complete credential is edited in place (its community string,
 // say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
@@ -72,6 +143,10 @@ export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowL
 // expected volumes as typed, which the plan is sized by once the first discovery is done
 // (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
 // snapshot without one compares as unchanged in that respect.
+//
+// `clusters` keeps each of step 2's clusters, in their order (SnapshotCluster), and is `[]` for a
+// setup with none. A save made before it was kept has none, and a snapshot without it compares as
+// unchanged in that respect.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -82,6 +157,7 @@ export interface DiscoverySnapshot {
   extraFlowListener?: boolean
   flowRate?: string
   syslogRate?: string
+  clusters?: SnapshotCluster[]
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.
@@ -322,13 +398,17 @@ export interface GoLiveState {
 // ignore it. When its turn comes, in `queue` or as `current`, the logic consumes it: it leaves the
 // list without being upgraded and is not counted as done. Nothing is under way before the offer:
 // until `offered` is true, `queue` is empty, `current` is null and `ticks` is 0. `ticks` is also 0
-// while `current` is null.
+// while `current` is null. `imagesFound` is how many of the upgrade's two images are in the company's
+// registry, 0 to 2, and always 2 with New Relic's. `pullFailed` is the machine that can't get an
+// image, by name, or null when none can.
 export interface UpgradeState {
   offered: boolean
   queue: string[]
   current: string | null
   ticks: number
   done: string[]
+  imagesFound: number
+  pullFailed: string | null
 }
 
 // What is saved about recovering from a machine that has failed, and nothing else about it: whether a
@@ -423,6 +503,7 @@ export interface NetworkAgentState {
   id: string
   name: string
   status: AgentStatus
+  mode: SetupMode
   currentStep: SetupStepKey
   machines: Machine[]
   install: InstallState
