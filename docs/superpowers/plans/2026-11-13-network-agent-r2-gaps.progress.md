@@ -121,6 +121,7 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 07: a flow or syslog takeover shows no gap (revision 2 §7's "A short gap shows, then data continues" shows only for SNMP, as a dash in Polls); 07's status during failover should show it (08a's phase review, Minor 5).
 - 08 T4: `logic/history.ts`'s `kindsRemoved` reads the discovery snapshot's own device list; since 04 T1 a removal acts at once through `scopeInForce`, so the history should count from what's in force (04 T1's fix round).
 - 03 or 04, whichever lands second: 03 T5 (`monitorTargets`, logic/monitor.ts) and 04 T1b (the scope, logic/discovery.ts) each clip a cluster's Never scan to its own ranges; one helper serves both after the merge.
+- 08 T3: since 04 T3b a cluster's IP exclusions take its devices out; `logic/setupSummary.ts`'s `ipExclusionsLine` names neither the cluster's lines nor their devices, and `decisionCounts` doesn't count Include on such a device as an exception (04 T3b's report).
 - 08 T3: `logic/setupSummary.test.ts` reads What to monitor by line position; 08 adds a line there, so read it by text (13's phase review).
 - 08 T4: `logic/history.ts` (~159-160) counts ranges and IPs by hand; switch it to 14's `countTargetLines` (`logic/targets.ts`), as 14 did for the setup summary (14's merge review).
 - 08 T4: a cluster's IP exclusions (04 T3b) have no excluding rule (`logic/history.ts` ~194 asks `excludingRule`), so the history names no version for them; 08 T4 decides whether it should.
