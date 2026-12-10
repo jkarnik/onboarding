@@ -11,6 +11,7 @@ import { devicesInRange } from '../logic/devices'
 import { excludeRows, excludeShowCounts, monitoredIds } from '../logic/excludeRows'
 import type { ExcludeRow, ExcludeShow } from '../logic/excludeRows'
 import { excludeDevices, includeDevice } from '../logic/exclusions'
+import { MONITORED_BY_SEVERAL } from '../logic/sharedDevices'
 import type { AlsoBy } from '../logic/sharedDevices'
 import { countOf, formatCount } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
@@ -107,8 +108,9 @@ const BOX_HEIGHT = 19
 
 // The Status cell: the words, which wrap beside the Include when they do not fit, and the Include
 // after them, which keeps its size and its place at the end of the line. A status with no Include,
-// like "Also monitored by Acme Retail – Lab", is as tall as one with it, though it may take a second
-// line.
+// like "Also monitored by Acme Retail – Lab", is as tall as one with it: in the browser the rows stand
+// level, 32px with the notes off and 45px with them on, where the narrower table wraps the hostname
+// and the model (61px where a longer model wraps further).
 const STATUS: CSSProperties = {
   display: 'flex', alignItems: 'center', columnGap: 8, minHeight: BOX_HEIGHT,
 }
@@ -145,7 +147,14 @@ const TOOLBAR: CSSProperties = {
 
 const SEARCH_FIELD: CSSProperties = { flex: '1 1 280px' }
 
-const SHOW_FIELD: CSSProperties = { flex: '0 1 220px' }
+// Show's field has room for its longest choice whole, once chosen and with the largest count: "Monitored
+// by more than one agent (10,214)" is 351px in the browser, its words, the list's padding and its
+// arrow (at 16px; SHOW_PX_PER_CHAR is that over its 41 letters). The 360px leaves a few for a font that
+// sets wider. Where the toolbar has no room for the field beside the search it goes to a line of its
+// own, and the toolbar wraps as it always could.
+export const SHOW_PX_PER_CHAR = 8.6
+export const SHOW_BASIS = 360
+const SHOW_FIELD: CSSProperties = { flex: `0 1 ${SHOW_BASIS}px` }
 
 // The range: its box and button side by side, and the line under them. The fields have a margin
 // under them of their own, so the button has the same one to stand level with the box.
@@ -177,14 +186,14 @@ const SHOW_LABELS: Record<ExcludeShow, string> = {
   all: 'All',
   monitored: 'Monitored',
   excluded: 'Excluded',
-  shared: 'Monitored by more than one agent',
+  shared: MONITORED_BY_SEVERAL,
 }
 
 // The choices, in the order of the record above.
 const SHOWS = Object.keys(SHOW_LABELS) as ExcludeShow[]
 
 // The list of Show: each choice with how many devices it has. The counts don't follow the search.
-function showOptions(counts: Readonly<Record<ExcludeShow, number>>) {
+export function showOptions(counts: Readonly<Record<ExcludeShow, number>>) {
   return SHOWS.map((show) => ({
     value: show, label: `${SHOW_LABELS[show]} (${formatCount(counts[show])})`,
   }))

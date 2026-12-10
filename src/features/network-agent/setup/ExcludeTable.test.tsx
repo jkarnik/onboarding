@@ -17,7 +17,7 @@ import { pickSetup } from '../logic/setups'
 import type { AlsoBy } from '../logic/sharedDevices'
 import { labLive } from '../logic/testStates'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
-import { ExcludeTable } from './ExcludeTable'
+import { ExcludeTable, SHOW_BASIS, SHOW_PX_PER_CHAR, showOptions } from './ExcludeTable'
 
 beforeEach(() => localStorage.clear())
 
@@ -792,6 +792,25 @@ test("Show's Monitored by more than one agent lists them", async () => {
   // A search narrows the choice like any other.
   await enter(user, search(), 'DC02')
   expect(bodyRows().map((row) => cellsOf(row)[1].textContent)).toEqual(OUTSIDE_ROUTERS)
+})
+
+// Show's field is a flex item whose basis is its width where the toolbar has room, and a list that is
+// narrower than its longest choice cuts the choice once it is chosen ("Monitored by more than c"). The
+// basis holds the longest choice whole with the largest count a list can show; the browser has it at
+// 351px for the 41 letters of "Monitored by more than one agent (10,214)".
+test("Show's field has room for its longest choice with the largest count", () => {
+  discovered()
+  render(<Found />)
+
+  const biggest = 10214
+  const longest = showOptions({ all: biggest, monitored: biggest, excluded: biggest, shared: biggest })
+    .map((option) => option.label)
+    .reduce((a, b) => (b.length > a.length ? b : a))
+  expect(longest).toBe('Monitored by more than one agent (10,214)')
+  const field = showPicker().closest('label')?.parentElement as HTMLElement
+  expect(field).toHaveStyle({ flexGrow: '0', flexShrink: '1' })
+  expect(parseFloat(field.style.flexBasis)).toBe(SHOW_BASIS)
+  expect(SHOW_BASIS).toBeGreaterThanOrEqual(Math.ceil(longest.length * SHOW_PX_PER_CHAR))
 })
 
 test('select by range picks a shared device like any other', async () => {

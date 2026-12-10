@@ -17,6 +17,10 @@ import { formatCount } from './targets'
 // How the agent outside the customer's setups reads in "Also monitored by …".
 export const OUTSIDE_AGENT = 'an agent outside your setups'
 
+// What step 4 calls the devices that more than one agent monitors: the fourth choice of its Show, and the
+// words that step 2 promises their devices will show.
+export const MONITORED_BY_SEVERAL = 'Monitored by more than one agent'
+
 // The devices a setup monitors that another agent does too, by device id, each with who the others
 // are: "Acme Retail – Lab", "Acme Retail – Lab and an agent outside your setups". In the order the
 // setup found them.
