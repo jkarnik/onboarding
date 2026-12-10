@@ -43,10 +43,11 @@ function countLine(s: NetworkAgentState, alsoBy: AlsoBy) {
 }
 
 // Step 4: taking out of monitoring what step 2's rules missed. It lays out the pieces and works nothing
-// out itself: the line of counts comes from excludeShowCounts, the rules are the card step 2 shows (one
-// saved list), and the table keeps its own search, selection and page. What is excluded or included is
-// saved with the setup, so the profiles and the plan follow it at once. Who else monitors a device
-// is asked of the account, as the table asks (useAlsoMonitoredBy), so the count line is the table's.
+// out itself: the line of counts comes from excludeShowCounts, the rules are the card of MAC vendor and
+// hostname rules, with its line for step 2's IP exclusions (one saved list), and the table keeps its own
+// search, selection and page. What is excluded or included is saved with the setup, so the profiles and
+// the plan follow it at once. Who else monitors a device is asked of the account, as the table asks
+// (useAlsoMonitoredBy), so the count line is the table's.
 // The count line is a polite live region, read whole. Exclude and Include move the focus on to another
 // control, which says nothing of what was done, so the new numbers are what confirm it to a screen
 // reader. It is one element throughout, even when its words change from the devices not yet found to

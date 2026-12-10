@@ -21,6 +21,9 @@ const LEAD =
 const COUNT_LINE = 'Discovery found 10,214 devices · 9,870 to monitor · 344 excluded'
 const NOT_FOUND = "Discovery hasn't found any devices yet."
 const APPLIES = 'Applies as devices are found'
+// What step 4's card says of step 2's IP exclusion in the sample, once discovery is done and before.
+const ALSO_EXCLUDED = 'Also excluded: 64 devices in 10.10.30.0/24, set in step 2.'
+const ALSO_EXCLUDED_UNCOUNTED = 'Also excluded: devices in 10.10.30.0/24, set in step 2.'
 // What the line under the count line says of Production alone (its 2 routers polled from outside),
 // of Production with the Lab (the Lab's 4 core switches too), and of the Lab (those 4).
 const PRODUCTION_SHARED =
@@ -89,14 +92,14 @@ test('shows the count line, the rules and the devices', () => {
   discovered()
   renderStep()
 
-  // The rules are the card step 2 shows, so they read as they do there, each with the devices it
-  // excludes: 38 + 242 + 64 are the 344.
+  // The rules are the card's two, each with the devices it excludes, and under them one line for the
+  // range of step 2, as the card of step 2 shows it: 38 + 242 + 64 are the 344.
   expect(screen.getByText(COUNT_LINE)).toBeInTheDocument()
   expect(ruleLines()).toEqual([
     'Hostname contains printer · removes 38 devices',
     'MAC vendor Axis Communications · removes 242 devices',
-    'Range 10.10.30.0/24 · removes 64 devices',
   ])
+  expect(within(rulesCard()).getByText(ALSO_EXCLUDED)).toBeInTheDocument()
 
   // The devices found are the table's rows, 50 to a page in the order they were found, with the
   // search and the range above.
@@ -191,8 +194,8 @@ test('excluding updates the count line at once', async () => {
   expect(screen.getByText(/^Discovery found /)).toBe(line)
 })
 
-// The rules are step 2's list, so a rule added here counts like one added there: in the line over
-// them, and in the status of the devices it takes.
+// The rules are one list with step 2's, so a rule added here counts like one added there: in the line
+// over them, and in the status of the devices it takes.
 test('a rule added here is in the count line and in the table', async () => {
   const user = userEvent.setup()
   discovered()
@@ -206,7 +209,7 @@ test('a rule added here is in the count line and in the table', async () => {
   expect(screen.getByText(/^Discovery found /)).toHaveTextContent(
     'Discovery found 10,214 devices · 9,812 to monitor · 402 excluded',
   )
-  expect(ruleLines()[3]).toBe('Hostname contains kiosk · removes 58 devices')
+  expect(ruleLines()[2]).toBe('Hostname contains kiosk · removes 58 devices')
 
   // None of the kiosks is monitored now: the first page of them is all excluded by a rule.
   await enter(user, search(), 'kiosk')
@@ -276,8 +279,8 @@ function expectNothingToList() {
   expect(ruleLines()).toEqual([
     `Hostname contains printer · ${APPLIES}`,
     `MAC vendor Axis Communications · ${APPLIES}`,
-    `Range 10.10.30.0/24 · ${APPLIES}`,
   ])
+  expect(within(rulesCard()).getByText(ALSO_EXCLUDED_UNCOUNTED)).toBeInTheDocument()
   expect(press('Continue')).toBeEnabled()
 }
 
