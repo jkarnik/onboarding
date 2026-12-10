@@ -3210,12 +3210,13 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
   })
 })
 
-// The fleet: which machine holds which role (SNMP polling, flow, syslog or failover), how many
-// machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
-// volume" is on, and how far each machine's container has got since monitoring started. `roles`
-// lists machine names in slot order, and a name is in one list only. The four fields are repaired
-// on their own, and so is each name. That every name is a saved machine is for the normalizer to
-// decide after the slices (see the end of the cross-slice tests below).
+// The fleet: which machine holds which role (SNMP polling, ping only, flow, syslog or failover), how
+// many machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
+// volume" is on, how far each machine's container has got since monitoring started, and which
+// clusters the Demo has grown. `roles` lists machine names in slot order, and a name is in one list
+// only. The five fields are repaired on their own, and so is each name. That every name is a saved
+// machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
+// below).
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
 const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
 const NO_FLEET: FleetState = {
@@ -3356,7 +3357,7 @@ test('keeps the names of a role in the order saved', () => {
 // A save with the defects a hand edit can leave, all at once. A role that is not a list, or is
 // missing, has nobody. In a list, an entry that is not a name is dropped, and so is a name that is
 // repeated, or that an earlier role has already: a machine is kept in the first role it is in, the
-// roles ranking in the order they are given. Each of the four fields is repaired on its own.
+// roles ranking in the order they are given. Each of the five fields is repaired on its own.
 test('repairs a hand-edited fleet', () => {
   const state = loadSaved(JSON.stringify({
     machines: THREE_MACHINES,

@@ -82,12 +82,13 @@ const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
 // Gives each machine that has joined one role, in the fixed order, as machines join or the plan
 // changes. Nothing is given before discovery is done: until then the devices are not all found, so
 // how many machines each role needs is not known. From the roles as they stand, a name that is not
-// a machine is dropped and the slots close up behind it. SNMP polling, flow and syslog, in that
-// order, keep the first machines they need and give up the rest, so a role that is off, or needs
-// fewer, lets its machines go. Each then fills the slots it is short of, the lowest first, from the
-// machines given up, then the failover machines beyond the first connected one, then the connected
-// machines with no role, each group in the order its machines joined. What is left over joins the
-// failover list after the machines already in it.
+// a machine is dropped and the slots close up behind it. SNMP polling, ping only, flow and syslog,
+// in that order, keep the first machines they need and give up the rest, so a role that is off, or
+// needs fewer, lets its machines go (ping only needs none until the devices monitored with ping only
+// are counted). Each then fills the slots it is short of, the lowest first, from the machines given
+// up, then the failover machines beyond the first connected one, then the connected machines with no
+// role, each group in the order its machines joined. What is left over joins the failover list after
+// the machines already in it.
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first
