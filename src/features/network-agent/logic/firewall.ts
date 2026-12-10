@@ -1,6 +1,7 @@
 import { FLOW_PORT, SYSLOG_PORT, TRAPS_PORT } from '../data/sampleData'
 import type { DataRegion, ImageRegistry, NetworkAgentState } from '../types'
 import { listenersInForce } from './discovery'
+import { trapsInForce } from './traps'
 
 // One line of the firewall rules step 1 lists: which way it goes and the rule as the customer reads it.
 export interface FirewallRule {
@@ -43,13 +44,10 @@ function imageSource({ source, address }: ImageRegistry): string {
   return host === '' ? COMPANY_REGISTRY : host
 }
 
-// Whether step 2 has the agent listen for traps, as step 2 has it now (not as last saved).
-function trapsOn(s: NetworkAgentState): boolean {
-  return s.monitor.traps
-}
-
 // The rules the customer's firewall needs for this setup: out to the chosen region's endpoints, the
-// control plane and where the images come from, out to the devices, and in for what step 2 turns on.
+// control plane and where the images come from, out to the devices, and in for what step 2 turns on (as
+// step 2 has it now, not as last saved). Traps count only while some device is polled over SNMP
+// (trapsInForce).
 // Every 443 rule goes through the proxy when step 1 names one; the devices are reached directly. With
 // no region there is nothing to name, so there are no rules.
 export function firewallRules(s: NetworkAgentState): FirewallRule[] {
@@ -65,7 +63,7 @@ export function firewallRules(s: NetworkAgentState): FirewallRule[] {
     { direction: 'out', text: `${https} ${images}` },
     { direction: 'out', text: 'Outbound UDP 161 and ICMP echo (ping) to the devices' },
   ]
-  if (trapsOn(s)) rules.push({ direction: 'in', text: `Inbound UDP ${TRAPS_PORT} from the devices (traps)` })
+  if (trapsInForce(s)) rules.push({ direction: 'in', text: `Inbound UDP ${TRAPS_PORT} from the devices (traps)` })
   if (flow) rules.push({ direction: 'in', text: `Inbound UDP ${FLOW_PORT} from the devices (flow)` })
   if (syslog) rules.push({ direction: 'in', text: `Inbound UDP ${SYSLOG_PORT} from the devices (syslog)` })
   return rules
