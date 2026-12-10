@@ -20,7 +20,7 @@ const EXAMPLES = ['10.64.0.0/16', '10.10.5.20', '10.10.1.1-10.10.1.200'].join('\
 const ips = (n: number) => `${formatCount(n)} ${n === 1 ? 'IP' : 'IPs'}`
 
 // The lines of the box that were read, each with the number of IPs it covers.
-function EntryList({ entries }: { entries: TargetEntry[] }) {
+export function EntryList({ entries }: { entries: TargetEntry[] }) {
   if (entries.length === 0) return null
   return (
     <ul style={LINES}>
@@ -33,7 +33,7 @@ function EntryList({ entries }: { entries: TargetEntry[] }) {
 
 // The lines of the box that could not be read, in red, each with its line number in the box and
 // the reason. Blank lines are counted, so the number is where the customer will find the line.
-function ProblemList({ problems }: { problems: TargetProblem[] }) {
+export function ProblemList({ problems }: { problems: TargetProblem[] }) {
   if (problems.length === 0) return null
   return (
     <ul style={LINES}>

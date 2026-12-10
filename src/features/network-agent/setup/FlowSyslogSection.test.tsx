@@ -36,7 +36,7 @@ test('asks the two questions with no flow-type question', async () => {
   setNotesOn(false)
   render(<FlowSyslogSection />)
 
-  expect(screen.getByRole('heading', { level: 3, name: 'Flow and syslog' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: 'Also collect' })).toBeInTheDocument()
   // Each question has a Yes and a No, and both open on No.
   for (const question of [FLOW, SYSLOG]) {
     expect(answer(question, 'No')).toHaveAttribute('aria-pressed', 'true')
@@ -227,7 +227,7 @@ test('no listener card or address shows', async () => {
 test('pins the volumes note to the whole section, and notes off leave the section as it is', () => {
   render(<FlowSyslogSection />)
 
-  const section = screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }).closest('section') as HTMLElement
+  const section = screen.getByRole('heading', { level: 3, name: 'Also collect' }).closest('section') as HTMLElement
   const pinned = section.parentElement as HTMLElement
   // The pin and the card sit in the box round the section, not inside it.
   const pin = within(pinned).getByRole('img', { name: 'Note 1' })
@@ -253,7 +253,7 @@ const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBo
 test('the space under the section is outside the note, so the card sits close under the section', () => {
   render(<FlowSyslogSection />)
 
-  const section = screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }).closest('section') as HTMLElement
+  const section = screen.getByRole('heading', { level: 3, name: 'Also collect' }).closest('section') as HTMLElement
   const noted = section.parentElement as HTMLElement
   const spaced = noted.parentElement as HTMLElement
   // The card is in the note's box with the section, which is what the 20px must not come between.

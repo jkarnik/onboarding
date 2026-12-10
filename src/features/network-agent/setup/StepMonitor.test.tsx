@@ -71,7 +71,7 @@ test('opens with its heading, an intro line and all its sections', () => {
   ).toBeInTheDocument()
   // Each section puts its own heading over its card.
   const headings = [
-    'IP ranges and individual IPs', 'Exclusion rules', 'SNMP credentials to try, in order', 'Flow and syslog',
+    'IP ranges and individual IPs', 'Exclusion rules', 'SNMP credentials to try, in order', 'Also collect',
   ]
   for (const heading of headings) {
     expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument()
@@ -1049,7 +1049,7 @@ const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
 // The notes are numbered down the page: Never scan and the rules come first, then the credentials, then the
-// volumes that Flow and syslog pins. The first note is round the card with Never scan and the card of the rules.
+// volumes that Also collect pins. The first note is round the card with Never scan and the card of the rules.
 test('step 2 pins the credentials and never-scan notes', () => {
   renderNoted()
 
@@ -1062,7 +1062,7 @@ test('step 2 pins the credentials and never-scan notes', () => {
   expect(boxOfPin(1)).toContainElement(rulesCard())
   expect(boxOfPin(1)).not.toContainElement(credentialsHeading())
   expect(boxOfPin(2)).toContainElement(credentialsHeading())
-  expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }))
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Also collect' }))
 })
 
 // Notes off takes the pins and the cards away and leaves the step as it was: what was typed is still in the

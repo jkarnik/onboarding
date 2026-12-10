@@ -1,0 +1,122 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { getState, updateState } from '../data/networkAgentStore'
+import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { fillSampleMonitor, setSyslog } from '../logic/monitor'
+import { startSetup } from '../logic/setup'
+import { testCluster, withCluster } from '../logic/testStates'
+import { CLUSTER_LIST_LINE, ClusterScreen } from './ClusterScreen'
+
+beforeEach(() => {
+  localStorage.clear()
+  updateState(startSetup)
+})
+
+const advanced = () => updateState((s) => ({ ...fillSampleMonitor(startSetup(s)), mode: 'advanced' as const }))
+const open = (clusterId: string | null = null, onClose = vi.fn()) => {
+  render(<ClusterScreen clusterId={clusterId} onClose={onClose} />)
+  return onClose
+}
+
+// A text box is found by the start of its name: what it still needs, or what is wrong with it, or its
+// hint, sits inside its label.
+const box = (name: string) => screen.getByRole('textbox', { name: new RegExp(`^${name}`) })
+
+test('a new cluster shows its id from its name, and Save cluster adds it once it has a range', async () => {
+  advanced(); const onClose = open()
+  expect(screen.getByRole('heading', { name: 'What to monitor › Add cluster' })).toHaveFocus()
+  await userEvent.type(screen.getByLabelText('Cluster name'), 'Data center')
+  expect(screen.getByText('id: data-center')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save cluster' })).toBeDisabled()
+  expect(screen.getByText('Add at least one IP range or address.')).toBeInTheDocument()
+  await userEvent.type(box('IP ranges and single IPs'), '10.10.0.0/20')
+  await userEvent.click(screen.getByRole('button', { name: 'Save cluster' }))
+  expect([getState().monitor.clusters.map((c) => c.id), onClose.mock.calls.length]).toEqual([['data-center'], 1])
+})
+
+test('Cancel keeps nothing that was typed', async () => {
+  advanced(); const onClose = open()
+  await userEvent.type(screen.getByLabelText('Cluster name'), 'Lab')
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect([getState().monitor.clusters, onClose.mock.calls.length]).toEqual([[], 1])
+})
+
+test('its own credentials open the list editor, never tried outside the cluster', async () => {
+  advanced(); open()
+  const group = screen.getByRole('group', { name: 'SNMP credentials for this cluster' })
+  await userEvent.click(within(group).getByRole('button', { name: 'Its own' }))
+  expect(screen.getByRole('button', { name: '+ Add SNMPv3 user' })).toBeInTheDocument()
+  expect(screen.getByText(CLUSTER_LIST_LINE)).toBeInTheDocument()
+})
+
+test('flow and syslog are asked only for what the setup collects, and a Yes asks its volume', async () => {
+  advanced(); updateState((s) => setSyslog(s, false)); open()
+  expect(screen.queryByRole('group', { name: "Keep this cluster's syslog on its own machines?" })).not.toBeInTheDocument()
+  const flow = screen.getByRole('group', { name: "Keep this cluster's flow on its own machines?" })
+  await userEvent.click(within(flow).getByRole('button', { name: 'Yes' }))
+  expect(box('Expected flow records per second')).toBeInTheDocument()
+})
+
+test('an edit starts from the cluster as saved, and shows an overlap and clusters\' volumes as typed', async () => {
+  advanced()
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/20', { flow: true, flowRate: '4,000' })))
+  updateState((s) => withCluster(s, testCluster('north', 'North', '10.20.0.0/22', { flow: true, flowRate: '1,000' })))
+  open('north')
+  expect(screen.getByRole('heading', { name: 'What to monitor › Edit cluster' })).toBeInTheDocument()
+  const ranges = box('IP ranges and single IPs')
+  await userEvent.clear(ranges); await userEvent.type(ranges, '10.10.4.0/22')
+  expect(screen.getByText("Overlaps Data center (10.10.0.0/20). Clusters can't overlap.")).toBeInTheDocument()
+  const rate = box('Expected flow records per second')
+  await userEvent.clear(rate); await userEvent.type(rate, '9,000')
+  expect(screen.getByText('Clusters keep 13,000 flow records a second, more than the 12,000 expected in all.')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save cluster' })).toBeEnabled()
+})
+
+test('once discovery is done, each IP exclusion says how many devices it takes', async () => {
+  updateState((s) => ({ ...skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(s)))), mode: 'advanced' as const }))
+  open()
+  await userEvent.type(box('IP ranges and single IPs'), '10.10.16.0/21')
+  await userEvent.type(box('Exclude IP ranges'), '10.10.19.0/27')
+  expect(screen.getByText('10.10.19.0/27 · removes 32 devices')).toBeInTheDocument()
+})
+
+test('a saved cluster keeps its id when it is renamed, and Save cluster puts it back in its place', async () => {
+  advanced()
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/20')))
+  updateState((s) => withCluster(s, testCluster('north', 'North', '10.20.0.0/22')))
+  const onClose = open('dc')
+  expect(screen.getByText('id: dc')).toBeInTheDocument()
+  const name = screen.getByLabelText('Cluster name')
+  await userEvent.clear(name); await userEvent.type(name, 'Core')
+  expect(screen.getByText('id: dc')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Save cluster' }))
+  expect(getState().monitor.clusters.map((c) => [c.id, c.name])).toEqual([['dc', 'Core'], ['north', 'North']])
+  expect(onClose).toHaveBeenCalledTimes(1)
+})
+
+test("another cluster's name is the name's error, and holds Save cluster back", async () => {
+  advanced()
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/20')))
+  open()
+  await userEvent.type(screen.getByLabelText('Cluster name'), 'data center')
+  // The error is in the name's label, and the footer says it again beside Save cluster.
+  expect(box('Cluster name')).toHaveAccessibleName(/Another cluster has this name\./)
+  expect(screen.getAllByText('Another cluster has this name.')).toHaveLength(2)
+  expect(screen.getByRole('button', { name: 'Save cluster' })).toBeDisabled()
+})
+
+test("a new cluster's own credentials take its id once it is saved", async () => {
+  advanced(); open()
+  const group = screen.getByRole('group', { name: 'SNMP credentials for this cluster' })
+  await userEvent.click(within(group).getByRole('button', { name: 'Its own' }))
+  await userEvent.click(screen.getByRole('button', { name: '+ Add SNMPv2c community' }))
+  await userEvent.type(screen.getByLabelText('Community string'), 'stores-ro-4Lp9')
+  await userEvent.type(screen.getByLabelText('Cluster name'), 'West stores')
+  await userEvent.type(box('IP ranges and single IPs'), '10.110.0.0/16')
+  await userEvent.click(screen.getByRole('button', { name: 'Save cluster' }))
+  const [saved] = getState().monitor.clusters
+  expect([saved.id, saved.credentials, saved.ownCredentials.map((c) => c.id)]).toEqual([
+    'west-stores', 'own', ['west-stores-cred-1'],
+  ])
+})

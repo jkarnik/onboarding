@@ -40,7 +40,7 @@ const OFF_REASON: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', f
 // so it stands out by more than colour, and it is not a solid button: Start discovery is the only
 // one of those on the screen. The check is for the eye. aria-pressed says which answer is picked,
 // so the button keeps the name "Yes" or "No" for a screen reader.
-function Answer({ label, pressed, disabled, onClick }: {
+export function Answer({ label, pressed, disabled, onClick }: {
   label: string
   pressed: boolean
   disabled: boolean
@@ -64,7 +64,7 @@ function Answer({ label, pressed, disabled, onClick }: {
 // until the customer says yes, so a question that has not been touched reads as No. A question that
 // can't be answered now has `offReason`: both buttons go off, the answer stays marked as it was, and
 // the reason shows under the question.
-function YesNo({ question, yes, offReason, onAnswer }: {
+export function YesNo({ question, yes, offReason, onAnswer }: {
   question: string
   yes: boolean
   offReason?: string
@@ -98,7 +98,7 @@ function YesNo({ question, yes, offReason, onAnswer }: {
 // is not a volume is said so in red under the box. An empty box is not wrong yet: the same words show
 // there quietly, as what is wanted, and whether a Yes with no number holds Start discovery back is for
 // the footer to say (startDiscoveryProblem).
-function VolumeField({ label, value, onChange }: {
+export function VolumeField({ label, value, onChange }: {
   label: string
   value: string
   onChange: (text: string) => void
@@ -133,7 +133,7 @@ export function FlowSyslogSection() {
     <div style={SPACE}>
       <Noted note={SETUP_NOTES.monitorVolumes}>
         <section style={PANEL}>
-          <h3 style={SUBHEADING}>Flow and syslog</h3>
+          <h3 style={SUBHEADING}>Also collect</h3>
           <YesNo
             question="Collect flow from your devices?"
             yes={flow}
