@@ -80,21 +80,25 @@ export function volumeLeft(s: NetworkAgentState, kind: DataKind): number {
 
 // What each kind of work has to carry. SNMP polling carries the devices monitored that are polled
 // with SNMP: the ones found that no rule and no exclusion of the customer's removes, less the ones
-// that are only pinged. Ping only carries those (pingOnlyCount). Flow and syslog carry the volume
-// expected each second as it was entered in step 2 (expectedVolumes), and not what the Flow page
-// drops: dropping flow cuts ingest, not machines. A volume is null for a kind answered No, and also
-// for a Yes whose number can't be read. The Demo's "Raise flow volume" takes flow up to RAISED_FLOW
-// when that is more than the volume or the volume can't be read, but it does not turn flow on.
+// that are only pinged. Ping only carries those (pingOnlyCount). The setup's own flow and syslog
+// machines carry what no cluster keeps (volumeLeft): the volume expected each second as it was entered
+// in step 2 (expectedVolumes), and not what the Flow page drops (dropping flow cuts ingest, not
+// machines), less what the clusters in force keep. Each cluster's own are sized in step 6 by its own
+// (06), and clusters that keep all of a kind leave the setup a load of 0 and no machine for it. A
+// volume is null for a kind answered No, and also for a Yes whose number can't be read, which still
+// takes one machine (dataMachines). The Demo's "Raise flow volume" takes flow up to RAISED_FLOW when
+// that is more than the load or the volume can't be read, but it does not turn flow on.
 export function roleLoads(
   s: NetworkAgentState,
 ): { snmp: number; ping: number; flow: number | null; syslog: number | null } {
-  const { flow, syslog } = expectedVolumes(s)
+  const expected = expectedVolumes(s)
+  const flow = expected.flow === null ? null : volumeLeft(s, 'flow')
   const raised = s.fleet.flowRaised && isOn(s, 'flow')
   return {
     snmp: collectorPlan(s).devices,
     ping: pingOnlyCount(s),
     flow: raised ? Math.max(flow ?? 0, RAISED_FLOW) : flow,
-    syslog,
+    syslog: expected.syslog === null ? null : volumeLeft(s, 'syslog'),
   }
 }
 
