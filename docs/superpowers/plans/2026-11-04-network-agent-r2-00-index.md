@@ -89,7 +89,9 @@ After 11: the whole journey with both sample setups and notes on and off, the PR
   `network-agent-r2-notes`) beside 01; 10 runs in `/Users/jkarnik/Code/onboarding-r2-nm` (branch
   `network-agent-r2-nm`) once 02 is merged, beside 03 onward. Each worktree gets its own
   `npm install`, merges `network-agent-deployment` in before it starts and is merged back at its
-  end. Round 1's two old worktrees stay until the final cleanup.
+  end. Round 1's two old worktrees stay until the final cleanup. (2026-11-13: the worktrees still
+  in use moved to `~/.superpowers/scratch/onboarding/network-agent-r2/worktrees/`, and the merged
+  ones, round 1's two included, were removed; see the progress file.)
 
 ## Rules for every task and subagent brief
 

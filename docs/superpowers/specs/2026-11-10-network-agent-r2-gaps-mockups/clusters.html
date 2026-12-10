@@ -1,0 +1,56 @@
+<h2>Clusters, with a machine set up for each</h2>
+<p class="subtitle">Acme Retail again: West stores, a data center, and two small store clusters that share a machine.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 2 · Clusters (optional)</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.5">
+    <div style="color:#888;font-size:12px">Group the ranges of a site or a team. Each cluster is polled by the machines you set up for it.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <div style="flex:1 1 180px;border:1px solid #999;border-radius:6px;padding:6px 8px"><b>West stores</b> · <code>west-stores</code><br>10.20.0.0/16, 10.21.0.0/16<br>Credentials: its own</div>
+      <div style="flex:1 1 180px;border:1px solid #999;border-radius:6px;padding:6px 8px"><b>Data center</b> · <code>data-center</code><br>10.30.5.0/24<br>Credentials: its own</div>
+      <div style="flex:1 1 180px;border:1px solid #999;border-radius:6px;padding:6px 8px"><b>Stores north</b> · <code>stores-north</code><br>10.40.0.0/22<br>Credentials: the setup's</div>
+      <div style="flex:1 1 180px;border:1px solid #999;border-radius:6px;padding:6px 8px"><b>Stores south</b> · <code>stores-south</code><br>10.41.0.0/22<br>Credentials: the setup's</div>
+    </div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:14px">
+  <div class="mockup-header">Step 6 · Machines to set up (the deployment plan)</div>
+  <div class="mockup-body" style="font-size:13px">
+    <table style="width:100%;border-collapse:collapse">
+      <tr style="text-align:left;color:#888"><th>For</th><th>Devices</th><th>Machines</th><th>Run this on each (the part that differs)</th></tr>
+      <tr><td>West stores</td><td>1,180</td><td>2 (too big for one)</td><td><code>-e NR_CLUSTERS=west-stores</code></td></tr>
+      <tr><td>Data center</td><td>310</td><td>1</td><td><code>-e NR_CLUSTERS=data-center</code></td></tr>
+      <tr><td>Stores north + Stores south</td><td>90</td><td>1, shared</td><td><code>-e NR_CLUSTERS=stores-north,stores-south</code></td></tr>
+      <tr><td><i>Devices in no cluster</i></td><td>710</td><td>2</td><td>the usual command, no cluster</td></tr>
+    </table>
+    <p style="color:#888;font-size:12px;margin:6px 0 0">Until a cluster's machine connects, its devices aren't polled, and the Overview says "West stores is waiting for its machine." Each device's SNMP access list must allow its cluster's machines.</p>
+  </div>
+</div>
+
+<div class="section" style="margin-top:16px">
+  <h3>The open question: who stands in when a cluster's machine fails?</h3>
+  <div class="options">
+    <div class="option" data-choice="setup-failover" onclick="toggleSelect(this)">
+      <div class="letter">A</div>
+      <div class="content">
+        <h3>The setup's failover machine, as for every other machine</h3>
+        <p>No extra machines. But it may sit far from the cluster's devices or be unable to reach them, and every cluster's devices must allow it.</p>
+      </div>
+    </div>
+    <div class="option" data-choice="cluster-failover" onclick="toggleSelect(this)">
+      <div class="letter">B</div>
+      <div class="content">
+        <h3>Only a failover machine set up for that cluster</h3>
+        <p>Its command says <code>-e NR_FAILOVER_FOR=west-stores</code>. A cluster without one pauses while its machine is down. Explicit, but more machines.</p>
+      </div>
+    </div>
+    <div class="option" data-choice="both" onclick="toggleSelect(this)">
+      <div class="letter">C</div>
+      <div class="content">
+        <h3>The cluster's own failover machine if it has one, otherwise the setup's</h3>
+        <p>The setup's failover machine stands in only where it can reach the cluster's devices. Otherwise the cluster pauses.</p>
+      </div>
+    </div>
+  </div>
+</div>
