@@ -1,0 +1,180 @@
+import { beforeEach, expect, test } from 'vitest'
+import { act, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import { getState, updateState } from '../data/networkAgentStore'
+import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
+import { connectAgentNow } from '../logic/install'
+import { fillSampleMonitor, setFlow } from '../logic/monitor'
+import { startSetup } from '../logic/setup'
+import { liveOver } from '../logic/testStates'
+import { FlowPage } from './FlowPage'
+
+// The switch says what it is now, so the notes are on for every test, as they are in a new demo.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(true)
+})
+
+const EMPTY_MESSAGE = 'Flow appears here once flow is arriving.'
+const ROUTER = 'NY-NYC-HQ01-RTR1'
+const GUEST_WIFI = 'GigabitEthernet0/0/5'
+const SAVES = 'Dropping these at the edge saves about'
+
+// A demo in setup with the presenter's sample in step 2 (flow on) and discovery started.
+function discovering() {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+}
+
+// The Flow page at its address, with a stand-in for the overview that the empty state's button can lead to.
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/network-agent/flow']}>
+      <Routes>
+        <Route path="/network-agent/flow" element={<FlowPage />} />
+        <Route path="/network-agent" element={<p>The overview</p>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+// A flow card is a group named for its device.
+const card = (hostname: string) => screen.getByRole('group', { name: hostname })
+const deviceBox = (hostname: string) =>
+  within(card(hostname)).getByRole('checkbox', { name: 'Keep flow' })
+const interfaceBox = (hostname: string, name: string) =>
+  within(card(hostname)).getByRole('checkbox', { name: `Keep flow from ${name} on ${hostname}` })
+
+// Flow is not arriving until monitoring has started, whatever step 2 and discovery have found.
+test.each<[string, () => void, string]>([
+  ['an empty demo', () => {}, 'Deploy the Network Agent'],
+  ['a setup that has only begun', () => { updateState(startSetup) }, 'Resume setup'],
+  ['a setup whose discovery is running', discovering, 'Resume setup'],
+  [
+    'a setup whose discovery is done, with monitoring not started',
+    () => { discovering(); updateState(skipDiscovery) },
+    'Resume setup',
+  ],
+])('before flow is live the Flow page says so: %s', (_name, arrange, button) => {
+  arrange()
+  renderPage()
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: button })).toBeInTheDocument()
+  // Nothing of the flow page itself is there: no cards, no figures.
+  expect(screen.queryByRole('group')).not.toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+})
+
+test('once flow is live the Flow page lists the flow senders under its title row', () => {
+  updateState(() => liveOver())
+  renderPage()
+
+  expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
+  // The title row holds the heading and the Notes switch.
+  const h1 = screen.getByRole('heading', { level: 1, name: 'Flow' })
+  expect(within(h1.parentElement as HTMLElement).getByRole('button', { name: 'Notes: On' }))
+    .toHaveAttribute('aria-pressed', 'true')
+  // Only the first machine is in, and no flow machine yet: the line gives no address.
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+  expect(screen.getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(within(card(ROUTER)).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()
+  // Setup is over, so there is no way back to a step.
+  expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
+})
+
+test('the Flow page keeps or drops flow per device', async () => {
+  const user = userEvent.setup()
+  updateState(() => liveOver())
+  renderPage()
+  expect(screen.getByText('Nothing is dropped yet')).toBeInTheDocument()
+
+  await user.click(deviceBox(ROUTER))
+
+  expect(deviceBox(ROUTER)).not.toBeChecked()
+  expect(within(card(ROUTER)).getByText('6 interfaces · all 2.4 TB a month dropped')).toBeInTheDocument()
+  expect(screen.getByText(`${SAVES} 2.4 TB of ingest a month`)).toBeInTheDocument()
+  expect(screen.getByText('Kept: about 76.5 TB a month')).toBeInTheDocument()
+  // The choice is made on the saved demo.
+  expect(getState().review.droppedInterfaces).toEqual([1, 2, 3, 4, 5, 6].map((n) => `dev-1:${n}`))
+
+  await user.click(deviceBox(ROUTER))
+
+  expect(screen.getByText('Nothing is dropped yet')).toBeInTheDocument()
+  expect(getState().review.droppedInterfaces).toEqual([])
+})
+
+test('the Flow page keeps or drops flow per interface, and the choice is there when the page opens again', async () => {
+  const user = userEvent.setup()
+  updateState(() => liveOver())
+  const { unmount } = renderPage()
+
+  await user.click(screen.getByRole('button', { name: `Show interfaces for ${ROUTER}` }))
+  await user.click(interfaceBox(ROUTER, GUEST_WIFI))
+
+  expect(deviceBox(ROUTER)).toBePartiallyChecked()
+  expect(within(card(ROUTER)).getByText('6 interfaces · 2.2 TB of 2.4 TB a month kept')).toBeInTheDocument()
+  expect(screen.getByText(`${SAVES} 180 GB of ingest a month`)).toBeInTheDocument()
+  expect(screen.getByText('Kept: about 78.7 TB a month')).toBeInTheDocument()
+
+  unmount()
+  renderPage()
+
+  expect(deviceBox(ROUTER)).toBePartiallyChecked()
+  expect(screen.getByText(`${SAVES} 180 GB of ingest a month`)).toBeInTheDocument()
+})
+
+// Flow turned off in step 2 and saved is flow not arriving: the page says what it says before the
+// start, and has its cards back when flow is turned on and saved again.
+test('the Flow page follows the flow that is saved', () => {
+  updateState(() => liveOver())
+  renderPage()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+
+  // An edit of step 2 that is not saved changes nothing.
+  act(() => updateState((s) => setFlow(s, false)))
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+
+  act(() => updateState(applyLiveMonitor))
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(screen.queryByRole('group')).not.toBeInTheDocument()
+
+  act(() => updateState((s) => applyLiveMonitor(setFlow(s, true))))
+  expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+})
+
+// A demo that is live has deployed the agent already, so with flow turned off and saved the way on from
+// the empty state is back to the overview, which is its fleet, and not "Deploy the Network Agent".
+test('with flow saved off on a live demo, the empty state leads back to the overview', async () => {
+  const user = userEvent.setup()
+  updateState(() => applyLiveMonitor(setFlow(liveOver(), false)))
+  renderPage()
+
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Resume setup' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Back to overview' }))
+
+  expect(screen.getByText('The overview')).toBeInTheDocument()
+})
+
+test('the Notes switch in the title row turns the notes off and on', async () => {
+  const user = userEvent.setup()
+  updateState(() => liveOver())
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  // The page has no notes of its own: the cards and figures are as they were.
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+})

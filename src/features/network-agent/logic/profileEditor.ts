@@ -336,12 +336,34 @@ function climbsOut(address: string): boolean {
   return true
 }
 
+// The address without a `tab` in its query. Step 5 and the Profiles page have no tabs now and no link
+// makes a `?tab=`, but an editor opened before that, from a bookmark or an entry of the history, may
+// still be asked to lead back to an address that has one. Neither page reads it, so the address
+// leads to the same page without it. The rest of the query and the hash stay as they were, and an
+// address with no `tab` comes back as it is.
+function withoutTab(address: string): string {
+  const hashAt = address.indexOf('#')
+  const hash = hashAt === -1 ? '' : address.slice(hashAt)
+  const beforeHash = address.slice(0, address.length - hash.length)
+  const queryAt = beforeHash.indexOf('?')
+  if (queryAt === -1) return address
+  const query = new URLSearchParams(beforeHash.slice(queryAt + 1))
+  if (!query.has('tab')) return address
+  query.delete('tab')
+  const rest = query.toString()
+  return beforeHash.slice(0, queryAt) + (rest === '' ? '' : `?${rest}`) + hash
+}
+
 // Where the editor's back link leads: the page the editor was opened from, when it was given and is a
-// page of the Network Agent (the query of the address is part of it, so a tab reopens), else
-// Profiles. An address outside the Network Agent is never followed, nor one that climbs out of it
-// with a `..` segment, written plainly or coded.
+// page of the Network Agent, else Profiles. The table that opens the editor is on step 5 or on the
+// Profiles page and passes its own address, so the editor leads back to the one it was opened from,
+// and the query of the address is part of it, less a `tab` (withoutTab). An address outside the
+// Network Agent is never followed, nor one that climbs out of it with a `..` segment, written
+// plainly or coded.
 export function backPathFrom(back: string | null): string {
-  return back !== null && back.startsWith('/network-agent/') && !climbsOut(back) ? back : PROFILES_PATH
+  return back !== null && back.startsWith('/network-agent/') && !climbsOut(back)
+    ? withoutTab(back)
+    : PROFILES_PATH
 }
 
 // What the editor's back link says, for the address backPathFrom gave it. The link names the step of

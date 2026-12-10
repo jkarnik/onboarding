@@ -2,24 +2,39 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { capacityAlerts, problems } from '../logic/fleetAlerts'
-import { addMachine } from '../logic/machines'
-import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine } from '../logic/recovery'
-import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
+import { applyLiveMonitor } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
+import { problems } from '../logic/fleetAlerts'
+import { joinMachine } from '../logic/joining'
+import { setFlow, setSyslog } from '../logic/monitor'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
+import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
+import { addresses } from '../logic/routing'
+import { DISCOVERY_RUN_TICKS, scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { joined, liveOver, running, savedAs, settle, withoutRules } from '../logic/testStates'
+import {
+  discovered, joined, liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withoutRules,
+} from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
+import type { NetworkAgentState } from '../types'
 import { FleetOverview } from './FleetOverview'
 
-beforeEach(() => localStorage.clear())
+// The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
+// mark. Only the tests about the notes want them, so the others start with them off.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 // The overview at its address, with the routes of the pages its links lead to beside it: the review of
 // the new devices, the Profiles page and the setup summary. Each has tests of its own, so here each
-// only shows that its link opened it.
-function renderOverview() {
+// only shows that its link opened it. The notes are off unless the test is about them.
+function renderOverview({ notes = false } = {}) {
+  setNotesOn(notes)
   return render(
     <MemoryRouter initialEntries={['/network-agent']}>
       <Routes>
@@ -50,7 +65,7 @@ test('the summary follows the demo as it changes', () => {
   updateState(threeMachines)
   renderOverview()
 
-  act(() => updateState(addMachine))
+  act(() => updateState(joinMachine))
 
   expect(screen.getByText('9,870 devices · 4 machines · flow + syslog')).toBeInTheDocument()
   expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
@@ -64,16 +79,18 @@ test('a live demo with nothing to summarize has a heading and no empty line unde
   expect(container.querySelector('p:empty')).toBeNull()
 })
 
-// The way into the setup summary, the page the Integrations row's Edit opens too: a link beside the
-// page's heading, the next thing in its row.
-test('Edit setup, beside the heading, opens the setup summary', async () => {
+// The way into the setup summary, the page the Integrations row's Edit opens too: a link in the title
+// row with the heading, at its far end beside the Notes switch.
+test('Edit setup, in the title row, opens the setup summary', async () => {
   const user = userEvent.setup()
   updateState(threeMachines)
   renderOverview()
   const link = screen.getByRole('link', { name: 'Edit setup' })
+  const row = screen.getByRole('heading', { level: 1, name: 'Network Agent' }).parentElement as HTMLElement
 
   expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
-  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' }).nextElementSibling).toBe(link)
+  expect(row).toContainElement(link)
+  expect(row).toContainElement(screen.getByRole('button', { name: 'Notes: Off' }))
 
   await user.click(link)
 
@@ -81,25 +98,37 @@ test('Edit setup, beside the heading, opens the setup summary', async () => {
   expect(screen.queryByRole('heading', { name: 'Network Agent' })).not.toBeInTheDocument()
 })
 
-// Discovery runs every 24 hours on its own, so there is no schedule to choose. The section keeps its
-// heading and its hint.
+// Discovery runs every 24 hours on its own, so there is no schedule to choose, and the line that says
+// when it last ran stands where the hint about the schedule was.
 test('there is no discovery schedule to choose', () => {
   updateState(threeMachines)
   renderOverview()
 
-  expect(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' })).toBeInTheDocument()
-  expect(screen.getByText('Scheduled discovery checks your ranges for new devices.')).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Discovery' })).toBeInTheDocument()
+  expect(screen.queryByText('Scheduled discovery checks your ranges for new devices.')).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Discovery schedule' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Every hour' })).not.toBeInTheDocument()
 })
 
-const machinesTable = () => screen.getByRole('table', { name: 'Machines' })
+// The region the machines table scrolls in, and the table inside it.
+const machinesRegion = () => screen.getByRole('region', { name: 'Machines' })
+const machinesTable = () => within(machinesRegion()).getByRole('table')
+
+// The columns of a row, left to right.
+const [NAME, ROLE, STATUS, VERSION] = [0, 1, 2, 3]
 
 // The rows of the Machines table's body, as the text of their cells.
 function machineRowsShown() {
   const [, body] = within(machinesTable()).getAllByRole('rowgroup')
   return within(body).getAllByRole('row')
     .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+}
+
+// The row of one machine, by its name.
+function rowOfMachine(name: string): Array<string | null> {
+  const row = machineRowsShown().find((cells) => cells[NAME] === name)
+  if (row === undefined) throw new Error(`the table has no row for ${name}`)
+  return row
 }
 
 // `count` ticks of the demo, with the overview on the page.
@@ -119,8 +148,8 @@ test('the machines are a section of their own, with the table under its heading'
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
   const section = heading.closest('section')
   expect(section).not.toBeNull()
-  expect(within(section as HTMLElement).getByRole('table', { name: 'Machines' })).toBe(machinesTable())
-  expect(machineRowsShown().map(([name]) => name)).toEqual([
+  expect(within(section as HTMLElement).getByRole('region', { name: 'Machines' })).toBe(machinesRegion())
+  expect(machineRowsShown().map((cells) => cells[NAME])).toEqual([
     'nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03',
   ])
 })
@@ -130,7 +159,7 @@ test('a live demo with no machine says so under the Machines heading', () => {
   renderOverview()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
-  expect(screen.getByText('No machines yet: none has joined.')).toBeInTheDocument()
+  expect(screen.getByText('No machines yet: monitoring has not started.')).toBeInTheDocument()
 })
 
 test('an upgrade that is offered is a banner, and Upgrade all rolls it through the machines', async () => {
@@ -146,38 +175,31 @@ test('an upgrade that is offered is a banner, and Upgrade all rolls it through t
 
   // The first machine is being upgraded and the others wait. The banner stays through the roll, in
   // place of the offer and with the focus on it, and it goes with the last machine.
-  const [first, second, third] = machineRowsShown()
-  expect([first[1], first[8]]).toEqual(['Upgrading to 2.4.1', 'Upgrading…'])
-  expect([second[1], second[8]]).toEqual(['Online', 'Queued'])
-  expect([third[1], third[8]]).toEqual(['Online', 'Queued'])
+  expect(machineRowsShown().map((cells) => cells[STATUS])).toEqual([
+    'Upgrading to 2.4.1', 'Online', 'Online',
+  ])
   expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
-  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect(screen.getByRole('status')).toHaveTextContent(UPGRADE_ROLLING)
   expect(screen.getByRole('status')).toHaveFocus()
 
   // Once its ticks are over the first runs the new version, and the second takes its turn.
   tick(UPGRADE_TICKS)
   const [done, next] = machineRowsShown()
-  expect([done[1], done[2], done[8]]).toEqual(['Online', '2.4.1', 'Up to date'])
-  expect([next[1], next[2], next[8]]).toEqual(['Upgrading to 2.4.1', '2.4.0', 'Upgrading…'])
-  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
+  expect([done[STATUS], done[VERSION]]).toEqual(['Online', '2.4.1'])
+  expect([next[STATUS], next[VERSION]]).toEqual(['Upgrading to 2.4.1', '2.4.0'])
+  expect(screen.getByRole('status')).toHaveTextContent(UPGRADE_ROLLING)
 
   tick(2 * UPGRADE_TICKS)
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
 })
 
-test('Upgrade on one machine of the table upgrades that machine, and the banner says so', async () => {
-  const user = userEvent.setup()
+// The table has no action for a machine, so a machine is upgraded by the banner's Upgrade all alone.
+test('the machines table has no button or link, not even an Upgrade', () => {
   updateState(() => offerUpgrade(running()))
   renderOverview()
 
-  const thirdRow = within(machinesTable()).getByRole('row', { name: /^nyc-netagent-03/ })
-  await user.click(within(thirdRow).getByRole('button', { name: 'Upgrade nyc-netagent-03' }))
-
-  expect(getState().upgrade).toMatchObject({ current: 'nyc-netagent-03', queue: [] })
-  expect(machineRowsShown().map((row) => row[8])).toEqual(['Upgrade', 'Upgrade', 'Upgrading…'])
-  expect(screen.queryByText(UPGRADE_BANNER)).not.toBeInTheDocument()
-  expect(screen.getByRole('status').textContent).toBe(UPGRADE_ROLLING)
-  expect(screen.getByRole('status')).toHaveFocus()
+  expect(within(machinesRegion()).queryAllByRole('button')).toEqual([])
+  expect(within(machinesRegion()).queryAllByRole('link')).toEqual([])
 })
 
 // The banner goes with the last machine of the roll. A focus that is on its text would fall to the page,
@@ -212,83 +234,80 @@ test('when the roll ends with the focus on another control, it stays there', asy
   expect(other).toHaveFocus()
 })
 
-const collectorsTable = () => screen.getByRole('table', { name: 'Collectors' })
+// The presenter's whole fleet, started, built on first use and shared: building it ticks through
+// discovery and 22 joins, and no test changes a state in place.
+let built: NetworkAgentState | undefined
+function wholeFleet(): NetworkAgentState {
+  if (built === undefined) built = startedFleet()
+  return built
+}
 
-test('the collectors are a section of their own, with the table under its heading', () => {
-  updateState(() => running())
-  renderOverview()
-
-  const heading = screen.getByRole('heading', { level: 2, name: 'Collectors' })
-  const section = heading.closest('section')
-  expect(section).not.toBeNull()
-  expect(within(section as HTMLElement).getByRole('table', { name: 'Collectors' }))
-    .toBe(collectorsTable())
-  // The header row and a row for each of the 12 collectors.
-  expect(within(collectorsTable()).getAllByRole('row')).toHaveLength(13)
-})
-
-test('the listeners are a section of their own, with a figure for each one that is on', () => {
-  updateState(() => running())
-  renderOverview()
-
-  const heading = screen.getByRole('heading', { level: 2, name: 'Listeners' })
-  const section = heading.closest('section') as HTMLElement
-  expect(within(section).getByText('Flow · 4,440 flows/s')).toBeInTheDocument()
-  expect(within(section).getByText('Syslog · 240 messages/s')).toBeInTheDocument()
-})
-
-test('the sections come in order: machines, collectors, listeners, the schedule, then the saved setup', () => {
-  updateState(() => running())
+test('the sections come in order: machines, flow and syslog, discovery, then the saved setup', () => {
+  updateState(() => wholeFleet())
   renderOverview()
 
   const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-  expect(headings).toEqual([
-    'Machines', 'Collectors', 'Listeners', 'Discovery schedule', 'Saved setup',
-  ])
+  expect(headings).toEqual(['Machines', 'Flow and syslog', 'Discovery', 'Saved setup'])
+})
+
+// A machine runs one container, so round 1's tables of collectors and of listeners are gone: the page
+// has the one table, of machines, and the diagrams in place of the listeners.
+test('no Collectors or Listeners', () => {
+  updateState(() => wholeFleet())
+  renderOverview()
+
+  expect(screen.queryByRole('heading', { name: 'Collectors' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Listeners' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('table', { name: 'Collectors' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('table')).toHaveLength(1)
 })
 
 // True when `later` comes after `earlier` on the page.
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
+// With no failover machine, a machine that upgrades pauses its work, which is a problem. The banner
+// is in its rolling words while the machine upgrades.
 test('a problem is an alert: above the upgrade banner and the tables', () => {
-  updateState(() => offerUpgrade(running()))
+  updateState(() => upgrading(running(), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
   const chip = screen.getByText(problem.label)
   expect(within(chip.parentElement as HTMLElement).getByText(problem.text)).toBeInTheDocument()
-  expect(follows(chip, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(chip, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(chip, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
-test('with one machine, the alert and the collectors table both say that collectors wait', () => {
+// A role that is short of machines is for the capacity alert: no problem calls it an agent or machine
+// issue.
+test('with one machine, no alert is an agent or machine issue', () => {
   updateState(() => running(1))
   renderOverview()
 
-  expect(screen.getByText('Agent or machine issue')).toBeInTheDocument()
-  expect(screen.getByText('9 collectors are waiting for a machine.')).toBeInTheDocument()
-  expect(within(collectorsTable()).getAllByText('Waiting for machine')).toHaveLength(9)
+  expect(machineRowsShown()).toHaveLength(1)
+  expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
 })
 
-// The presenter's three machines with every kind of alert at once: the second machine at 94% planned
-// load, the new version on offer and the 14 devices of a scheduled discovery waiting. The first
-// discovery's timed-out devices are a problem as well.
+// The presenter's three machines with every kind of alert at once: SNMP polling past what its machines
+// take, the new version on offer and the 14 devices of a scheduled discovery waiting.
 const everyAlert = () => triggerScheduledDiscovery(offerUpgrade(running()))
 
 const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 
-test('a machine at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
-  updateState(everyAlert)
+// The problem comes with the upgrade of the second machine, which pauses its work: the banner is in
+// its rolling words, and SNMP polling is still past what its machines take.
+test('a role at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
+  updateState(() => upgrading(everyAlert(), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
-  const [capacity] = capacityAlerts(getState())
+  const [capacity] = roleCapacityAlerts(getState())
   const text = screen.getByText(capacity.text)
-  const effect = screen.getByText(capacity.effect)
+  const effect = screen.getByText(/^Polling every 2 min /)
   expect(follows(screen.getByText(problem.label), text)).toBe(true)
   expect(follows(text, effect)).toBe(true)
-  expect(follows(effect, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(effect, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(effect, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
@@ -316,56 +335,64 @@ test('the trigger brings the scheduled-discovery alert in, and its link opens th
   expect(screen.getByText('The review page')).toBeInTheDocument()
 })
 
-test('the capacity alert is gone when a fourth machine joins', () => {
-  updateState(() => running())
+test('the capacity alert is gone when the machine it asks for joins', () => {
+  updateState(() => raiseFlowVolume(wholeFleet()))
   renderOverview()
-  expect(screen.getByRole('button', { name: 'Copy install command' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add a machine for flow' })).toBeInTheDocument()
 
-  act(() => updateState(addMachine))
+  act(() => updateState((s) => settle(joinMachine(s))))
 
-  expect(screen.queryByRole('button', { name: 'Copy install command' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Add a machine/ })).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Flow is at /)).not.toBeInTheDocument()
 })
 
-test('Poll less often, on the capacity alert, opens Profiles', async () => {
+test('Poll every 2 min, on the SNMP polling alert, opens Profiles', async () => {
   const user = userEvent.setup()
   updateState(() => running())
   renderOverview()
 
-  await user.click(screen.getByRole('link', { name: 'Poll less often' }))
+  await user.click(screen.getByRole('link', { name: 'Poll every 2 min' }))
 
   expect(screen.getByText('The Profiles page')).toBeInTheDocument()
 })
 
 test('a fleet with room to spare and no discovery waiting shows neither alert', () => {
-  updateState(() => running(4))
+  updateState(() => wholeFleet())
   renderOverview()
 
-  expect(screen.queryByText(/planned load/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('link', { name: 'Poll less often' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Add a machine/ })).not.toBeInTheDocument()
+  expect(screen.queryByRole('link', { name: 'Poll every 2 min' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Review new devices' })).not.toBeInTheDocument()
 })
 
-// A machine that stopped responding (step 8), one tick after it fails, which drops the collectors saved
-// under its name, as a tick does in the app. In the presenter's three machines the second has no room
-// to spare on the others, and in four the others have room for its collectors.
+// A machine that stopped responding (step 8), one tick after it fails, as a tick follows it in the app.
+// The presenter's three machines all poll SNMP and have no failover machine, so the second's work waits
+// for a replacement. Its one Replace machine is on its banner.
 const failedTwo = (machines: number) => advance(failMachine(running(machines), 'nyc-netagent-02'))
 
+// The banner of a machine that stopped responding, by what it says: each machine in it sits in a span of
+// its own, which does not wrap, so the banner has no single text node to find the sentence by.
+const bannerSaying = (pattern: RegExp) =>
+  screen.getByText((_, element) => element?.getAttribute('role') === 'status' && pattern.test(element.textContent ?? ''))
+
 const WAITING = 'Waiting for the new machine…'
+const WAITS =
+  'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const RESTORED =
-  'Restored from your saved setup (version 9, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.'
 
 test('offline: the row reads Offline, and Replace machine opens the box with the command', async () => {
   const user = userEvent.setup()
   updateState(() => failedTwo(3))
   const { container } = renderOverview()
 
-  expect(machineRowsShown().map(([name, status]) => `${name}: ${status}`)).toEqual([
+  expect(machineRowsShown().map((cells) => `${cells[NAME]}: ${cells[STATUS]}`)).toEqual([
     'nyc-netagent-01: Online', 'nyc-netagent-02: Offline', 'nyc-netagent-03: Online',
   ])
-  // No room on the others, so there is no banner, and the problems say how many collectors wait.
-  expect(screen.getByText('nyc-netagent-02 is offline; 4 collectors are waiting.')).toBeInTheDocument()
-  expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  // There is no failover machine, so the banner says the work waits. The problems have no line for
+  // a machine that stopped responding.
+  expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
+  expect(screen.getByRole('status')).toHaveTextContent(WAITS)
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
@@ -387,9 +414,8 @@ test('restored: after the wait the box is gone, the row is Online and the page s
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()
   expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
-  expect(machineRowsShown().map(([, status]) => status)).toEqual(['Online', 'Online', 'Online'])
+  expect(machineRowsShown().map((cells) => cells[STATUS])).toEqual(['Online', 'Online', 'Online'])
   expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
-  // The collectors are back, so none waits any more.
   expect(screen.queryByText(/is offline/)).not.toBeInTheDocument()
   expect(screen.queryByText('Agent or machine issue')).not.toBeInTheDocument()
 })
@@ -404,7 +430,7 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
 
   expect(screen.getByText(/^Replacing nyc-netagent-02\./)).toHaveFocus()
-  expect(screen.getByRole('status')).toHaveTextContent(WAITING)
+  expect(screen.getByText(WAITING)).toHaveAttribute('role', 'status')
   expect(screen.getByText('The command has a new token; the old one no longer works.')).toBeInTheDocument()
 
   tick(REPLACE_WAIT_TICKS)
@@ -413,25 +439,25 @@ test('Replace machine keeps the focus: the box takes it, and so does the restore
 })
 
 // The fleet of a customer who took the sample's exclusion rules away before monitoring started: all
-// 10,214 devices found are monitored, in 14 collectors. It takes five machines for the second one's
-// collectors to find room on the others when it fails, and the banner reads as it does for the
-// sample's four.
+// 10,214 devices found are monitored, on five machines.
 const rulelessFleet = (machines: number) =>
   settle(joined(savedAs(withoutRules(liveOver()), {}), machines))
 
+// The third machine is upgrading when the second fails, and with no failover machine its work
+// pauses, which is the problem on the page; the banner is in its rolling words.
 test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
-  updateState(() => advance(failMachine(offerUpgrade(rulelessFleet(5)), 'nyc-netagent-02')))
+  updateState(() => advance(failMachine(
+    upgrading(rulelessFleet(5), 'nyc-netagent-03'), 'nyc-netagent-02',
+  )))
   renderOverview()
 
   // The upgrade banner is a status too, and a status has no name to find it by, so the recovery panel's
   // is the one that holds the words about the failure.
-  const banner = screen
-    .getByText(/^nyc-netagent-02 stopped responding\./)
-    .closest('[role="status"]') as HTMLElement
-  expect(banner).toHaveTextContent('nyc-netagent-02 stopped responding. Its 3 collectors moved to')
+  const banner = bannerSaying(/^nyc-netagent-02 stopped responding\./)
+  expect(banner).toHaveTextContent(WAITS)
   expect(follows(screen.getByRole('heading', { level: 1, name: 'Network Agent' }), banner)).toBe(true)
   expect(follows(banner, screen.getByText(problems(getState())[0].text))).toBe(true)
-  expect(follows(banner, screen.getByText(UPGRADE_BANNER))).toBe(true)
+  expect(follows(banner, screen.getByText(UPGRADE_ROLLING))).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
 
@@ -454,18 +480,17 @@ test('the saved setup is the last section: what is saved, the versions newest fi
   renderOverview()
 
   const heading = screen.getByRole('heading', { level: 2, name: 'Saved setup' })
-  expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' }), heading)).toBe(true)
+  expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery' }), heading)).toBe(true)
   expect(within(savedSetup()).getByText(SAVED_INTRO)).toBeInTheDocument()
   expect(savedVersions()).toEqual([
-    'Version 9 · nyc-netagent-03 joined · 2 days ago',
-    'Version 8 · nyc-netagent-02 joined · 3 days ago',
-    'Version 7 · Started monitoring · 4 days ago',
-    'Version 6 · Excluded devices by range 10.10.30.0/24 · 5 days ago',
-    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 6 days ago',
-    'Version 4 · Excluded printers with hostnames containing printer · 7 days ago',
-    'Version 3 · Discovered 10,214 devices · 8 days ago',
-    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 9 days ago',
-    'Version 1 · Installed the agent on nyc-netagent-01 · 10 days ago',
+    'Version 8 · 2 machines joined · 2 days ago',
+    'Version 7 · Started monitoring · 3 days ago',
+    'Version 6 · Excluded devices by range 10.10.30.0/24 · 4 days ago',
+    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 5 days ago',
+    'Version 4 · Excluded printers with hostnames containing printer · 6 days ago',
+    'Version 3 · Discovered 10,214 devices · 7 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 8 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 9 days ago',
   ])
   expect(supportSwitch()).not.toBeChecked()
   expect(
@@ -488,14 +513,317 @@ test('after a replacement, the version the page restored from is in the saved se
   const user = userEvent.setup()
   updateState(() => failedTwo(3))
   renderOverview()
-  expect(savedVersions()[0]).toBe('Version 9 · nyc-netagent-03 joined · 2 days ago')
+  expect(savedVersions()[0]).toBe('Version 8 · 2 machines joined · 2 days ago')
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
   tick(REPLACE_WAIT_TICKS)
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()
   expect(savedVersions().slice(0, 2)).toEqual([
-    'Version 10 · Replaced nyc-netagent-02 · today',
-    'Version 9 · nyc-netagent-03 joined · 2 days ago',
+    'Version 9 · Replaced nyc-netagent-02 · today',
+    'Version 8 · 2 machines joined · 2 days ago',
   ])
+})
+
+// The notes, on the whole fleet. They are on unless the test says so, and the cards are in the layout's
+// rail: jsdom does no layout, and the layout counts a width it cannot measure as wide. They are numbered
+// down the page, so a note on an alert, which is above the machines, comes before the machines'.
+const cardNames = () =>
+  screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+
+const MACHINES_NOTE = 'Note 1: Machines'
+const FAILOVER_NOTE = 'Note 2: Failover and replacement'
+const DISCOVERY_NOTE = 'Note 3: Discovery'
+
+test('notes on with no machine rows: the one line has Note 1 on the heading and no failover note', () => {
+  // Monitoring has not started, so no machine has a row and the table is one line saying so. The
+  // failover note has no table to pin to, so the Discovery section's note comes second.
+  updateState(() => discovered())
+  renderOverview({ notes: true })
+
+  expect(screen.getByText('No machines yet: monitoring has not started.')).toBeInTheDocument()
+  expect(cardNames()).toEqual([MACHINES_NOTE, 'Note 2: Discovery'])
+  const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+})
+
+test('the title row is inside the notes layout: Note 1 is on the Machines heading', () => {
+  updateState(() => wholeFleet())
+  renderOverview({ notes: true })
+
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  // The layout's column, beside the rail, holds the title row and the sections.
+  const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Network Agent' }))
+  expect(column).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
+  expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
+  expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Saved setup' }))
+  // Note 1 is pinned to the heading and Note 2 to the table; Note 3 is the discovery line's.
+  const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  // The note's box holds the scroll box (the region and the fades over its edges).
+  const table = machinesRegion().parentElement?.parentElement as HTMLElement
+  expect(within(table).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
+})
+
+test('the capacity and upgrade notes show only with their alerts', () => {
+  updateState(() => wholeFleet())
+  renderOverview({ notes: true })
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+
+  act(() => updateState(raiseFlowVolume))
+  expect(cardNames()).toEqual([
+    'Note 1: Capacity alerts', 'Note 2: Machines', 'Note 3: Failover and replacement',
+    'Note 4: Discovery',
+  ])
+
+  act(() => updateState(offerUpgrade))
+  expect(cardNames()).toEqual([
+    'Note 1: Capacity alerts', 'Note 2: Upgrades', 'Note 3: Machines',
+    'Note 4: Failover and replacement', 'Note 5: Discovery',
+  ])
+
+  // The machine the alert asks for joins, and the alert and its note go.
+  act(() => updateState((s) => settle(joinMachine(s))))
+  expect(cardNames()).toEqual([
+    'Note 1: Upgrades', 'Note 2: Machines', 'Note 3: Failover and replacement', 'Note 4: Discovery',
+  ])
+
+  act(() => updateState(() => wholeFleet()))
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+})
+
+test('notes off: no pins or cards, and the page is whole', async () => {
+  const user = userEvent.setup()
+  updateState(() => offerUpgrade(raiseFlowVolume(wholeFleet())))
+  renderOverview({ notes: true })
+  expect(cardNames()).toHaveLength(5)
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(cardNames()).toEqual([])
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toEqual([])
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  expect(machinesRegion()).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Add a machine for flow' })).toBeInTheDocument()
+  expect(screen.getByText(UPGRADE_BANNER)).toBeInTheDocument()
+})
+
+// The diagrams of flow and of syslog, as step 6 draws them: a region each, with the list of the
+// addresses the kind's machines receive at.
+const diagram = (kind: 'flow' | 'syslog') =>
+  screen.queryByRole('region', { name: `How ${kind} reaches New Relic` })
+const addressList = (kind: 'Flow' | 'Syslog') =>
+  within(screen.getByRole('list', { name: `${kind} addresses` })).getAllByRole('listitem')
+    .map((item) => item.textContent)
+
+test('flow and syslog are two diagrams under their own heading, in place of the listeners', () => {
+  updateState(() => wholeFleet())
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 2, name: 'Flow and syslog' })
+  const section = heading.closest('section') as HTMLElement
+  expect(within(section).getByRole('region', { name: 'How flow reaches New Relic' })).toBe(diagram('flow'))
+  expect(within(section).getByRole('region', { name: 'How syslog reaches New Relic' })).toBe(diagram('syslog'))
+  expect(follows(machinesRegion(), heading)).toBe(true)
+  expect(follows(heading, screen.getByRole('heading', { level: 2, name: 'Discovery' }))).toBe(true)
+})
+
+test('only the diagrams of kinds that are on', () => {
+  updateState(() => applyLiveMonitor(setSyslog(wholeFleet(), false)))
+  renderOverview()
+
+  expect(diagram('flow')).toBeInTheDocument()
+  expect(diagram('syslog')).toBeNull()
+  expect(screen.queryByRole('list', { name: 'Syslog addresses' })).not.toBeInTheDocument()
+
+  act(() => updateState((s) => applyLiveMonitor(setFlow(s, false))))
+
+  // With neither on the section has nothing to show, so it is left out, as step 6's row of diagrams is.
+  expect(diagram('flow')).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Flow and syslog' })).not.toBeInTheDocument()
+  expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
+    'Machines', 'Discovery', 'Saved setup',
+  ])
+})
+
+// Each flow and syslog machine receives at an address of its own, by the slot it holds, and the
+// table says it in the machine's role.
+test('each flow machine is at its own address', () => {
+  updateState(() => wholeFleet())
+  renderOverview()
+
+  expect(addressList('Flow')).toEqual(
+    Array.from({ length: 8 }, (_, i) => `10.20.0.${31 + i} UDP 9995on ${nameOf(13 + i)}Copy 10.20.0.${31 + i}`),
+  )
+  expect(addressList('Syslog')).toEqual([
+    '10.20.0.41 UDP 514on nyc-netagent-21Copy 10.20.0.41',
+    '10.20.0.42 UDP 514on nyc-netagent-22Copy 10.20.0.42',
+  ])
+  expect(within(diagram('flow') as HTMLElement).getByText('10.20.0.31 to 10.20.0.38 UDP 9995')).toBeInTheDocument()
+  expect(rowOfMachine(nameOf(14))[ROLE]).toBe('Flow · holds 10.20.0.32 UDP 9995')
+  expect(rowOfMachine(nameOf(21))[ROLE]).toBe('Syslog · holds 10.20.0.41 UDP 514')
+})
+
+test('after -13 fails, its address is on -23', () => {
+  updateState(() => failMachine(wholeFleet(), nameOf(13)))
+  renderOverview()
+
+  expect(addressList('Flow')[0]).toBe('10.20.0.31 UDP 9995on nyc-netagent-23Copy 10.20.0.31')
+  expect(addressList('Flow')[1]).toBe('10.20.0.32 UDP 9995on nyc-netagent-14Copy 10.20.0.32')
+  expect(rowOfMachine(nameOf(23))[ROLE]).toBe('Flow · holds 10.20.0.31 UDP 9995')
+  expect(rowOfMachine(nameOf(13))).toEqual(expect.arrayContaining(['Failover', 'Offline']))
+})
+
+// -13 fails and -23 takes its slot and address, and -21 fails with no failover machine left, so it
+// keeps its slot and its address, offline.
+const twoFailures = () => failMachine(failMachine(wholeFleet(), nameOf(13)), nameOf(21))
+
+// The table and the diagrams read the holder of each address from the same place (addresses), so for
+// every address the row of its holder says it holds it, and the diagram's list has it on that machine.
+test('the table and the diagrams name the same holder of every address', () => {
+  updateState(twoFailures)
+  renderOverview()
+
+  const held = addresses(getState())
+  expect(held.flow[0].holder).toBe(nameOf(23))
+  expect(held.syslog[0].holder).toBe(nameOf(21))
+  for (const [kind, list] of [['flow', 'Flow'], ['syslog', 'Syslog']] as const) {
+    held[kind].forEach(({ address, holder, slot, live }) => {
+      expect(holder).not.toBeNull()
+      expect(rowOfMachine(holder as string)[ROLE]).toBe(`${list} · holds ${address}`)
+      const item = addressList(list)[slot] as string
+      expect(item.startsWith(`${address}on ${holder}${live ? '' : ' · offline'}`)).toBe(true)
+      expect(item.includes('Copy')).toBe(live)
+    })
+  }
+})
+
+// Each machine that stopped responding has one Replace machine, on its own banner. The table has none.
+test('each failed machine shows exactly one Replace machine, on its banner', () => {
+  updateState(twoFailures)
+  renderOverview()
+
+  const buttons = screen.getAllByRole('button', { name: 'Replace machine' })
+  expect(buttons).toHaveLength(2)
+  for (const name of [nameOf(13), nameOf(21)]) {
+    const banner = bannerSaying(new RegExp(`^${name} stopped responding`))
+    const row = banner.parentElement?.parentElement as HTMLElement
+    expect(within(row).getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  }
+  expect(within(machinesRegion()).queryByRole('button')).not.toBeInTheDocument()
+})
+
+// Step 5 is one screen, and flow lives on the Flow page, so nothing on the Overview opens a tab of it.
+// The three machines have every alert that links: Edit setup, Poll every 2 min and Review new devices.
+test('no link on the Overview opens a tab of a step', () => {
+  updateState(everyAlert)
+  const { container } = renderOverview({ notes: true })
+
+  const hrefs = Array.from(container.querySelectorAll('a'), (link) => link.getAttribute('href'))
+  expect(hrefs).toHaveLength(3)
+  expect(hrefs.filter((href) => href?.includes('tab='))).toEqual([])
+})
+
+test('Raise flow volume, then a machine: the ninth flow machine is at its own address', () => {
+  updateState(() => raiseFlowVolume(wholeFleet()))
+  renderOverview()
+  expect(addressList('Flow')).toHaveLength(8)
+
+  act(() => updateState((s) => settle(joinMachine(s))))
+
+  expect(addressList('Flow')).toHaveLength(9)
+  expect(addressList('Flow')[8]).toBe('10.20.0.39 UDP 9995on nyc-netagent-24Copy 10.20.0.39')
+  expect(rowOfMachine(nameOf(24))[ROLE]).toBe('Flow · holds 10.20.0.39 UDP 9995')
+  expect(rowOfMachine(nameOf(23))[ROLE]).toBe('Failover')
+})
+
+// The discovery line and Run discovery now, under the Discovery heading. The line says when discovery
+// last ran, what it found and when the next one is; the button follows it.
+const BEFORE_ANY_RUN = 'Last discovery: during setup · Next: tomorrow at 02:14'
+const SCHEDULED_RUN =
+  'Last discovery: today at 02:14 (scheduled) · 14 new devices · Next: tomorrow at 02:14'
+const RUN_BY_YOU = 'Last discovery: today at 10:42 (run by you) · 14 new devices · Next: tomorrow at 10:42'
+const runNow = () => screen.getByRole('button', { name: 'Run discovery now' })
+const discoverySection = () =>
+  screen.getByRole('heading', { level: 2, name: 'Discovery' }).closest('section') as HTMLElement
+
+test('the Overview shows the last-discovery line and Run discovery now', () => {
+  updateState(() => running())
+  renderOverview()
+
+  expect(within(discoverySection()).getByText(BEFORE_ANY_RUN)).toBeInTheDocument()
+  expect(within(discoverySection()).getByRole('button', { name: 'Run discovery now' })).toBe(runNow())
+  expect(runNow()).not.toHaveAttribute('aria-disabled')
+  expect(follows(screen.getByText(BEFORE_ANY_RUN), runNow())).toBe(true)
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+
+  // A discovery that ran on its own moves the line on.
+  act(() => updateState(triggerScheduledDiscovery))
+
+  expect(screen.getByText(SCHEDULED_RUN)).toBeInTheDocument()
+  expect(screen.queryByText(BEFORE_ANY_RUN)).not.toBeInTheDocument()
+})
+
+test('pressing it shows the progress, then the new line', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(runNow())
+
+  // The progress takes the line's place, and the bar follows the same whole percent.
+  expect(screen.getByText('Discovering… 0%')).toBeInTheDocument()
+  expect(screen.queryByText(BEFORE_ANY_RUN)).not.toBeInTheDocument()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+  tick(5)
+  expect(screen.getByText('Discovering… 50%')).toBeInTheDocument()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+
+  tick(DISCOVERY_RUN_TICKS - 5)
+
+  expect(screen.getByText(RUN_BY_YOU)).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Discovering/)).not.toBeInTheDocument()
+  expect(runNow()).not.toHaveAttribute('aria-disabled')
+  expect(screen.getByText(SCHEDULED_14)).toBeInTheDocument()
+})
+
+// The button is off for as long as a run is in progress: one discovery runs at a time. It is marked
+// aria-disabled and not disabled, so the focus the press gave it stays on it through the run.
+test('the button is off while a run is in progress', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(runNow())
+  tick(3)
+
+  expect(runNow()).toHaveAttribute('aria-disabled', 'true')
+  expect(runNow()).toHaveFocus()
+  expect(screen.getByText('Discovering… 30%')).toBeInTheDocument()
+
+  // A second press changes nothing: the run carries on from its tick and no second one starts.
+  await user.click(runNow())
+
+  expect(screen.getByText('Discovering… 30%')).toBeInTheDocument()
+  expect(getState().scheduled.running).toBe(3)
+
+  tick(DISCOVERY_RUN_TICKS - 3)
+
+  expect(runNow()).not.toHaveAttribute('aria-disabled')
+})
+
+test('pins the discovery note on the line', () => {
+  updateState(() => wholeFleet())
+  renderOverview({ notes: true })
+
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  // The pin is on the block that holds the line, and not on the heading or the button.
+  const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
+  expect(within(box).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  expect(box).not.toContainElement(runNow())
+  // It is the only pin in the section: the heading has none.
+  expect(within(discoverySection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
 })

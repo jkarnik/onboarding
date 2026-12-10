@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333"><style>.p{fill:#f2f2f2;stroke:#ccc}.i{fill:#fff;stroke:#ccc}.h{font-weight:bold;font-size:14px}.s{font-size:12px}.a{fill:#1d7af3}.w{fill:#fff}.m{font-family:Courier New,monospace;font-size:12px;fill:#eee}</style><rect width="1000" height="640" fill="#fff"/><rect class="p" x="0" y="0" width="1000" height="40"/><text class="h" x="20" y="25">New Relic · Network Agent setup · Acme Retail – Production</text><text x="20" y="68" class="a" font-weight="bold" style="fill:#1d7af3">1 Install</text><text x="150" y="68">2 What to monitor</text><text x="310" y="68">3 Discover</text><text x="430" y="68">4 Exclude devices</text><text x="585" y="68">5 Review and customize</text><text x="770" y="68">6 Go live</text><rect class="a" x="20" y="74" width="70" height="3"/>
+<rect class="p" x="20" y="92" width="470" height="360"/>
+<text x="36" y="117">Setup name:</text><rect class="i" x="36" y="124" width="438" height="28"/><text x="46" y="143">Acme Retail – Production</text>
+<text x="36" y="180">Setup type:</text><text x="36" y="201">( ) Simple</text><text x="130" y="201">(•) Advanced</text>
+<text x="36" y="236">Data region:</text>
+<rect class="a" x="36" y="244" width="60" height="26" rx="13"/><text class="w" x="66" y="262" text-anchor="middle">US</text>
+<rect class="i" x="104" y="244" width="100" height="26" rx="13"/><text x="154" y="262" text-anchor="middle">US FedRAMP</text>
+<rect class="i" x="212" y="244" width="60" height="26" rx="13"/><text x="242" y="262" text-anchor="middle">EU</text>
+<rect class="i" x="280" y="244" width="60" height="26" rx="13"/><text x="310" y="262" text-anchor="middle">JP</text>
+<text x="36" y="305">Proxy (optional):</text><rect class="i" x="36" y="312" width="438" height="28"/><text x="46" y="331">https://proxy.acme.internal:3128</text>
+<text x="36" y="374">Company image registry (advanced):</text><rect class="i" x="36" y="381" width="438" height="28"/><text x="46" y="400">registry.acme.internal/newrelic</text>
+<text class="s" x="36" y="430">Copy network-agent 2.5.0 into your registry first</text>
+<rect class="p" x="510" y="92" width="470" height="360"/>
+<text style="font-size:16px;font-weight:bold" x="526" y="120">Run this on every machine</text>
+<rect x="526" y="136" width="438" height="130" fill="#333"/>
+<text class="m" x="540" y="164">docker run -d --name nr-network-agent</text>
+<text class="m" x="540" y="186">--restart unless-stopped</text>
+<text class="m" x="540" y="208">-v /var/run/docker.sock:/var/run/docker.sock</text>
+<text class="m" x="540" y="230">-e NR_JOIN_TOKEN=•••• newrelic/network-agent:2.5.0</text>
+<rect class="a" x="526" y="282" width="90" height="30" rx="3"/><text class="w" x="571" y="302" text-anchor="middle">Copy</text>
+<text x="526" y="346">The same command on every machine.</text><text x="526" y="366">New Relic gives each machine its role.</text>
+<rect class="p" x="20" y="470" width="960" height="120"/>
+<text class="h" x="36" y="496">Machines</text>
+<rect class="i" x="36" y="508" width="928" height="40"/><text x="50" y="533">nyc-netagent-01 · Connected over an outbound connection · Docker 26.1 · 4 vCPU / 8 GB · checks passed ✓</text>
+</svg>

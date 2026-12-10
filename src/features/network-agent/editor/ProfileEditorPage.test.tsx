@@ -167,17 +167,43 @@ test('the way back looks like a ghost button', async () => {
 
 test('links back to the page it was asked to, when that is inside the Network Agent', async () => {
   answerWith(DATA)
-  const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')
+  const back = encodeURIComponent('/network-agent/setup/review')
   const { unmount } = renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
   await settle()
 
-  // From Review and customize the link says so, and keeps the query of the page it goes back to.
+  // From Review and customize the link says so.
   expect(screen.getByRole('link', { name: 'Back to Review and customize' }))
-    .toHaveAttribute('href', '/network-agent/setup/review?tab=profiles')
+    .toHaveAttribute('href', '/network-agent/setup/review')
   expect(screen.queryByRole('link', { name: 'Back to profiles' })).not.toBeInTheDocument()
   unmount()
 
-  renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent('https://example.com/network-agent/')}`)
+  // From the Profiles page it says Profiles, and does not lead to the step.
+  renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent('/network-agent/profiles')}`)
+  await settle()
+  expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
+  expect(screen.queryByRole('link', { name: 'Back to Review and customize' })).not.toBeInTheDocument()
+})
+
+// An editor opened from an address of the days of the tabs leads back to the same page, without the tab.
+test.each([
+  ['/network-agent/setup/review?tab=profiles', 'Back to Review and customize', '/network-agent/setup/review'],
+  ['/network-agent/profiles?tab=profiles', 'Back to profiles', '/network-agent/profiles'],
+])('an old way back, %s, leads to its page without ?tab=', async (old, name, href) => {
+  answerWith(DATA)
+  renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent(old)}`)
+  await settle()
+
+  expect(screen.getByRole('link', { name })).toHaveAttribute('href', href)
+})
+
+test('links back to profiles when it was asked to nothing, or to somewhere outside the Network Agent', async () => {
+  answerWith(DATA)
+  const { unmount } = renderAt(`/network-agent/profiles/ruckus-icx/edit?back=${encodeURIComponent('https://example.com/network-agent/')}`)
+  await settle()
+  expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
+  unmount()
+
+  renderAt('/network-agent/profiles/ruckus-icx/edit')
   await settle()
   expect(screen.getByRole('link', { name: 'Back to profiles' })).toHaveAttribute('href', '/network-agent/profiles')
 })
@@ -194,7 +220,7 @@ function mergeRuckusDraft() {
 test('opens a draft whose pull request has merged as the standard profile', async () => {
   const fetchMock = answerWith(DATA)
   mergeRuckusDraft()
-  const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')
+  const back = encodeURIComponent('/network-agent/setup/review')
   renderAt(`/network-agent/profiles/ruckus-icx-8200-48pf/edit?back=${back}`)
   const post = framePosts()
 
@@ -428,12 +454,22 @@ test('saves and goes back', async () => {
 })
 
 test('goes back to the page it was asked to, with the notice', async () => {
+  const back = encodeURIComponent('/network-agent/setup/review')
+  await openedAt(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
+
+  fromEditor(saveMessage())
+
+  expect(landing()).toBe('/network-agent/setup/review {"notice":"Saved to your account"}')
+})
+
+// Opened from an address of the days of the tabs, a save lands on the page without the tab.
+test('goes back to the page an old address names, without its tab, with the notice', async () => {
   const back = encodeURIComponent('/network-agent/setup/review?tab=profiles')
   await openedAt(`/network-agent/profiles/ruckus-icx/edit?back=${back}`)
 
   fromEditor(saveMessage())
 
-  expect(landing()).toBe('/network-agent/setup/review?tab=profiles {"notice":"Saved to your account"}')
+  expect(landing()).toBe('/network-agent/setup/review {"notice":"Saved to your account"}')
 })
 
 test("saves a draft's changes as a Customized copy under its own id", async () => {

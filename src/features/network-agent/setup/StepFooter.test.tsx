@@ -1,6 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import type { Note } from '../../../components/notes/types'
 import { BackLabelContext, StepFooter } from './StepFooter'
 
 beforeEach(() => localStorage.clear())
@@ -171,6 +173,68 @@ test('a step can keep an off Continue able to hold the focus, and a press then d
   expect(next()).toHaveStyle({ opacity: '1' })
   await user.click(next())
   expect(onContinue).toHaveBeenCalledTimes(1)
+})
+
+// Step 6 pins a note on its main action. The note object is the screen's own, held in a constant so that
+// it is the same object on every render.
+const NOTE: Note = {
+  id: 'footerTest',
+  title: 'Start',
+  kind: 'behaviour',
+  parts: [{ label: 'What happens', text: 'It starts.' }],
+}
+
+test('a note for Continue is pinned just after the button, and the reason still describes it', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />)
+
+  // A button is not a block, so the note is inline: the pin follows the button in a box of its own, and
+  // the card comes under them.
+  expect(next().nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 1' }))
+  expect(screen.getByRole('note', { name: 'Note 1: Start' })).toBeInTheDocument()
+  expect(next()).toBeDisabled()
+  expect(next()).toHaveAccessibleDescription(REASON)
+  // Back is not noted: the one pin is Continue's.
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+})
+
+test('notes off leave the same Continue with no pin and no card', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} continueNote={NOTE} />)
+  const button = next()
+
+  act(() => setNotesOn(false))
+
+  expect(next()).toBe(button)
+  expect(screen.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
+})
+
+// With the notes on and the cards under their elements (a narrow page), Continue's card is in the box
+// of its note, with the button. Its words would make Continue's side as wide as the row, which would
+// push it under Back, and as tall as the card, so that a row that centres would put Back and the
+// reason level with the middle of the card. So the row keeps Back and the side on one line, and both
+// rows line up on the button's line. The side is still pushed to the right when there is room.
+test('with a note on Continue, Back and the reason stay on the line of the button', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} continueNote={NOTE} />)
+
+  const row = back().parentElement as HTMLElement
+  const side = screen.getByText(REASON).parentElement as HTMLElement
+  expect(row).toHaveStyle({ flexWrap: 'nowrap', alignItems: 'baseline' })
+  expect(side).toContainElement(next())
+  expect(side).toHaveStyle({ alignItems: 'baseline', marginLeft: 'auto' })
+})
+
+test('a footer whose Continue has no note wraps and centres as before', () => {
+  render(<StepFooter onBack={() => {}} onContinue={() => {}} reason={REASON} />)
+
+  expect(back().parentElement).toHaveStyle({ flexWrap: 'wrap', alignItems: 'center' })
+  expect(screen.getByText(REASON).parentElement).toHaveStyle({ alignItems: 'center' })
+})
+
+test('a step with no Continue has nothing for its note to pin to', () => {
+  render(<StepFooter onBack={() => {}} continueNote={NOTE} />)
+
+  expect(screen.queryByRole('img', { name: 'Note 1' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('note')).not.toBeInTheDocument()
 })
 
 // The page names the Back button, because where it goes is the page's to say: once monitoring has started it

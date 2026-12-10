@@ -14,6 +14,11 @@ export type NavLinkDef = {
   // Extra path prefixes (e.g. '/network-agent/setup') on which the link also looks active. NavLink
   // still decides for `to` and `end` on its own; these only add to that.
   alsoActiveOn?: string[]
+  // A hook the nav calls for this link on every render: the link is in the nav only while it returns
+  // true. It is called like any hook, so it can read a store (a link that waits for the demo to reach
+  // some state). The manifest decides once whether a link has one, and a link with none is always
+  // shown.
+  useShown?: () => boolean
 }
 
 export type NavLinkItem = { kind: 'link' } & NavLinkDef

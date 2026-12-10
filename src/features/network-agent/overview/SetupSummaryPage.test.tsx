@@ -9,11 +9,10 @@ import {
 } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
 import { setupHistory } from '../logic/history'
 import { setSyslog, setTargetsText } from '../logic/monitor'
-import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
-} from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
@@ -107,7 +106,8 @@ test('lists the seven sections, each with its lines', () => {
   expect(linesOf('Deployment plan')).toEqual(['Provision 23 machines · 1 vCPU / 1 GB each'])
 })
 
-// The machines have no link: adding one and replacing one are buttons of the page itself.
+// The machines have no link: adding one is the command under them, and replacing one is the button of
+// its banner.
 test('the links of each section are the ones into its step', () => {
   updateState(() => running())
   renderPage()
@@ -186,30 +186,44 @@ function lineOf(name: string): HTMLElement {
   return item
 }
 
-test('a machine that stopped responding has a line of its own, with Replace machine beside it', () => {
+// The banner of a machine that stopped responding, by what it says: each machine in it sits in a span of
+// its own, which does not wrap, so the banner has no single text node to find the sentence by.
+const bannerSaying = (pattern: RegExp) =>
+  screen.getByText((_, element) => element?.getAttribute('role') === 'status' && pattern.test(element.textContent ?? ''))
+
+// The banner of the machine that stopped responding, and the row of the alert that holds it and its
+// button (RecoveryPanel): the text is in a status, one level inside the row.
+const bannerOf = (name: string) => bannerSaying(new RegExp(`^${name} stopped responding`))
+const rowOf = (banner: HTMLElement) => banner.parentElement?.parentElement as HTMLElement
+
+// The one place that asks for the new machine is the banner of the machine that is down, as on the
+// Overview, so the line of the machine in the Machines section has no button beside it.
+test('a machine that stopped responding has a line of its own, and its banner has the one Replace machine', () => {
   updateState(failedTwo)
   renderPage()
 
   expect(within(lineOf(TWO)).getByText(`${TWO} · stopped responding`)).toBeInTheDocument()
-  expect(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
-  // The machines that respond have no line of their own, and no button: they are counted by role.
+  expect(within(sectionOf('Machines')).queryByRole('button', { name: 'Replace machine' }))
+    .not.toBeInTheDocument()
+  // The machines that respond have no line of their own: they are counted by role.
   expect(itemsOf('Machines')).toHaveLength(2)
   expect(linesOf('Machines')[0]).toBe('SNMP polling · 3 machines')
   expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  expect(within(rowOf(bannerOf(TWO))).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
 })
 
-test('Replace machine asks for a new machine, as the Machines table does, and the machine comes back', async () => {
+test('Replace machine, on the banner, asks for a new machine, and the machine comes back', async () => {
   const user = userEvent.setup()
   updateState(failedTwo)
   renderPage()
 
-  await user.click(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(rowOf(bannerOf(TWO))).getByRole('button', { name: 'Replace machine' }))
 
-  // Saved as the table saves it. The machine stays down until the new one joins, and its line says so
-  // in place of the button.
+  // The machine stays down until the new one joins, and its line says so. The button has gone from
+  // the banner, which has the box for the new machine below it.
   expect(getState().recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
-  expect(within(lineOf(TWO)).getByText('Replacing…')).toBeInTheDocument()
-  expect(within(lineOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · stopped responding`)
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   // The box for the new machine opens at the top of the page, and the focus goes to it, because the
   // button that was pressed has gone.
   const leadIn = screen.getByText(/^Replacing nyc-netagent-02\. Run this command on the new machine/)
@@ -228,11 +242,11 @@ test('Replace machine asks for a new machine, as the Machines table does, and th
   expect(screen.getByText(/^Restored from your saved setup \(version \d+, saved .+\)\./)).toHaveFocus()
 })
 
-test('the failure of a machine whose collectors found room is told at the top, above the sections', () => {
+test('the failure of a machine is told at the top, above the sections', () => {
   updateState(() => advance(failMachine(running(4), TWO)))
   renderPage()
 
-  const banner = screen.getByText(/^nyc-netagent-02 stopped responding\. Its 3 collectors moved to /)
+  const banner = bannerSaying(/^nyc-netagent-02 stopped responding\. Its SNMP polling .* waits /)
   expect(follows(screen.getByRole('heading', { level: 1 }), banner)).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
@@ -280,7 +294,7 @@ test('with a replacement on its way, the Replace machine of another machine that
   updateState(() => advance(failMachine(failMachine(running(4), THREE), TWO)))
   renderPage()
   const replaceOf = (name: string) =>
-    within(lineOf(name)).getByRole('button', { name: 'Replace machine' })
+    within(rowOf(bannerOf(name))).getByRole('button', { name: 'Replace machine' })
   expect(replaceOf(THREE)).toBeEnabled()
 
   await user.click(replaceOf(TWO))

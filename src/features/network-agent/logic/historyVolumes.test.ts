@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { DiscoverySnapshot, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { startMonitoring } from './golive'
 import { liveSaveLine, recordVersions, setupHistory } from './history'
 import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTargetsText } from './monitor'
 import { advance } from './simulation'
@@ -23,7 +23,7 @@ const whats = (s: NetworkAgentState): string[] => setupHistory(s).map(({ what })
 
 // The sample once monitoring has started, with its first versions. States are never changed, so the
 // tests share it.
-const live = recorded(readyToStart(), startMonitoring)
+const live = recorded(readyToStart(), startRoles)
 const before = setupHistory(live)
 
 // Step 2 with the edits laid over its answers, in turn, and a save of it as its button makes one.
@@ -144,7 +144,7 @@ test('a listener turned off or on tells its own version and no volume', () => {
 // The volumes are compared with the ones the setup was saved with, not with the ones monitoring started
 // with, so a setup that started with a listener off is told its volume once the listener is on.
 test('a setup that started with flow off is told its volume once flow is on', () => {
-  const quiet = recorded(skipDiscovery(startDiscovery(setFlow(readyToStart(), false))), startMonitoring)
+  const quiet = recorded(skipDiscovery(startDiscovery(setFlow(readyToStart(), false))), startRoles)
   const on = recorded(quiet, save(flow(true)))
 
   expect(quiet.golive.baseline?.flow).toBe(false)
@@ -296,7 +296,7 @@ test('a volume saved before monitoring starts is no version, and nor is it at go
   expect(raised.discovery.snapshot?.flowRate).toBe('15,000')
   expect(raised.history.versions).toEqual([])
   expect(whats(raised)).toEqual(whats(draft))
-  expect(whats(recorded(raised, startMonitoring))).toEqual(before.map(({ what }) => what))
+  expect(whats(recorded(raised, startRoles))).toEqual(before.map(({ what }) => what))
 })
 
 // With no log (an older save) the history is worked out from the state, which knows the answers

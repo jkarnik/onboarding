@@ -8,6 +8,7 @@ import {
 } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, excludeDevices, excludingRule, includeDevice } from './exclusions'
+import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
 import {
@@ -16,7 +17,7 @@ import {
 } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
-import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from './recovery'
+import { REPLACE_WAIT_TICKS, startReplacement } from './recovery'
 import { discoveryLine, runDiscoveryNow, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { setupSummary } from './setupSummary'
@@ -25,7 +26,8 @@ import { renameSetup } from './setups'
 import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
-  customizedOf, fleetOf, idsOf, liveOver, nameOf, pollEvery, running, savedAs, settle, withoutRules,
+  customizedOf, discovered, fleetOf, idsOf, liveOver, nameOf, pollEvery, running, savedAs, settle,
+  withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -68,8 +70,8 @@ test('the sections in order', () => {
       title: 'Machines',
       lines: [
         'SNMP polling · 12 machines',
-        'Flow · 8 machines · 10.20.0.21 UDP 9995',
-        'Syslog · 2 machines · 10.20.0.22 UDP 514',
+        'Flow · 8 machines · 10.20.0.31 to 10.20.0.38 UDP 9995',
+        'Syslog · 2 machines · 10.20.0.41 to 10.20.0.42 UDP 514',
         'Failover · 1 machine',
       ],
       links: [],
@@ -125,11 +127,11 @@ test('the name section is the setup\'s name', () => {
 })
 
 // The lines of Machines on the started Acme fleet: a line for each role that has machines, in the order
-// roles are given out, and the address devices send to on the flow and syslog ones.
+// roles are given out, and the addresses devices send to on the flow and syslog ones, as a span.
 const ROLE_LINES = [
   'SNMP polling · 12 machines',
-  'Flow · 8 machines · 10.20.0.21 UDP 9995',
-  'Syslog · 2 machines · 10.20.0.22 UDP 514',
+  'Flow · 8 machines · 10.20.0.31 to 10.20.0.38 UDP 9995',
+  'Syslog · 2 machines · 10.20.0.41 to 10.20.0.42 UDP 514',
   'Failover · 1 machine',
 ]
 
@@ -138,8 +140,8 @@ test('machines by role, with the addresses', () => {
   // Each setup keeps addresses of its own, and the lines say the setup's.
   const second = { ...acme(), id: 'setup-2' }
   expect(section(second, 'machines').lines.slice(1, 3)).toEqual([
-    'Flow · 8 machines · 10.20.1.21 UDP 9995',
-    'Syslog · 2 machines · 10.20.1.22 UDP 514',
+    'Flow · 8 machines · 10.20.1.31 to 10.20.1.38 UDP 9995',
+    'Syslog · 2 machines · 10.20.1.41 to 10.20.1.42 UDP 514',
   ])
 })
 
@@ -147,7 +149,7 @@ test('a role with no machine in it has no line, and one machine is "1 machine"',
   // The first twelve machines to join poll SNMP, and the thirteenth is the first flow machine.
   expect(section(fleetOf(3), 'machines').lines).toEqual(['SNMP polling · 3 machines'])
   expect(section(fleetOf(13), 'machines').lines).toEqual([
-    'SNMP polling · 12 machines', 'Flow · 1 machine · 10.20.0.21 UDP 9995',
+    'SNMP polling · 12 machines', 'Flow · 1 machine · 10.20.0.31 UDP 9995',
   ])
 })
 
@@ -156,7 +158,9 @@ test('a role with no machine in it has no line, and one machine is "1 machine"',
 test('a role that is turned off has no line, and its machines wait as failover machines', () => {
   const off = settle(applyLiveMonitor(setFlow(acme(), false)))
   expect(section(off, 'machines').lines).toEqual([
-    'SNMP polling · 12 machines', 'Syslog · 2 machines · 10.20.0.22 UDP 514', 'Failover · 9 machines',
+    'SNMP polling · 12 machines',
+    'Syslog · 2 machines · 10.20.0.41 to 10.20.0.42 UDP 514',
+    'Failover · 9 machines',
   ])
 })
 
@@ -585,6 +589,16 @@ test('no Flow section while flow is off', () => {
   expect(sectionIds(applyLiveMonitor(setFlow(off, true)))).toContain('flow')
 })
 
+// The Flow section is there when the Flow page is (isFlowLive): flow is not live until monitoring has
+// started, even with the answer Yes saved.
+test('no Flow section before monitoring has started, though flow is on', () => {
+  const found = discovered()
+  expect(found.golive.started).toBe(false)
+  expect(found.monitor.flow).toBe(true)
+  expect(sectionIds(found)).not.toContain('flow')
+  expect(sectionIds(startRoles(found))).toContain('flow')
+})
+
 // By what is saved, which the agents run on, and not by an edit of step 2 that is not saved yet.
 test('the Flow section follows what is saved, not an edit of step 2 that is not saved', () => {
   expect(sectionIds(setFlow(acme(), false))).toContain('flow')
@@ -651,9 +665,11 @@ test('every Edit link is named for what it edits, and none opens a tab', () => {
 })
 
 // The links lead to the setup's steps, whether or not monitoring has started: no live page stands in
-// for them.
-test('the links are the same before monitoring has started', () => {
+// for them. The Flow section is the one that is not there before: flow is not live until monitoring
+// has started (isFlowLive), as the nav's Flow link is not.
+test('the links are the same before monitoring has started, but for the Flow section, which is not there', () => {
   const linksOf = (s: NetworkAgentState) => setupSummary(s).map(({ id, links }) => [id, links])
   const filled = fillSampleMonitor(startSetup(initialState()))
-  expect(linksOf(filled)).toEqual(linksOf(acme()))
+  expect(sectionIds(filled)).not.toContain('flow')
+  expect(linksOf(filled)).toEqual(linksOf(acme()).filter(([id]) => id !== 'flow'))
 })

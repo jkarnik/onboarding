@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import type { ReactNode } from 'react'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
 import { fillSampleMonitor } from './logic/monitor'
-import { startSetup } from './logic/setup'
+import { completeStep, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { eventFound, running } from './logic/testStates'
+import { eventFound, readyToStart, running } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -27,6 +28,7 @@ test('network agent manifest exposes its routes and nav section', () => {
     '/network-agent/new-devices',
     '/network-agent/setup-summary',
     '/network-agent/devices',
+    '/network-agent/flow',
     '/network-agent/profiles',
     '/network-agent/profiles/:profileId/edit',
   ])
@@ -35,13 +37,14 @@ test('network agent manifest exposes its routes and nav section', () => {
   expect(section.kind).toBe('section')
   if (section.kind === 'section') {
     expect(section.label).toBe('Network Agent')
-    expect(section.links.map((l) => l.label)).toEqual(['Overview', 'Devices', 'Profiles'])
+    // The Devices page and its link are gone. Flow is in the list, and is shown once flow is live.
+    expect(section.links.map((l) => l.label)).toEqual(['Overview', 'Profiles', 'Flow'])
     expect(section.links.map((l) => l.to)).toEqual([
       '/network-agent',
-      '/network-agent/devices',
       '/network-agent/profiles',
+      '/network-agent/flow',
     ])
-    // Without `end`, the Overview link would also light up on Devices and Profiles.
+    // Without `end`, the Overview link would also light up on Profiles and Flow.
     expect(section.links.map((l) => l.end)).toEqual([true, undefined, undefined])
     // `end` also keeps it off the setup pages, the review of new devices and the setup summary, which
     // have no link of their own, so all three are listed as extra paths to stay lit on.
@@ -50,6 +53,8 @@ test('network agent manifest exposes its routes and nav section', () => {
       undefined,
       undefined,
     ])
+    // Only the Flow link comes and goes with the demo.
+    expect(section.links.map((l) => l.useShown !== undefined)).toEqual([false, false, true])
   }
 })
 
@@ -61,8 +66,9 @@ test('network agent manifest adds its background ticker and its Demo controls se
   expect(networkAgentFeature.demo?.reset).toBe(resetNetworkAgent)
 })
 
-// Renders the manifest's own routes, so each route's element is what the manifest says it is.
-function renderAt(path: string) {
+// Renders the manifest's own routes, so each route's element is what the manifest says it is. A test
+// about the address passes `Where`, which shows it.
+function renderAt(path: string, tracker?: ReactNode) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -70,9 +76,18 @@ function renderAt(path: string) {
           <Route key={r.path} path={r.path} element={r.element} />
         ))}
       </Routes>
+      {tracker}
     </MemoryRouter>,
   )
 }
+
+// Where the router has taken the customer, and how: a redirect REPLACEs the entry it was asked for.
+function Where() {
+  const { pathname, search } = useLocation()
+  return <p data-testid="where">{`${useNavigationType()} ${pathname}${search}`}</p>
+}
+
+const where = () => screen.getByTestId('where').textContent
 
 test('/network-agent shows the overview', () => {
   renderAt('/network-agent')
@@ -131,7 +146,7 @@ test('Back on step 1 lands on the overview, and Resume setup opens step 1 again'
 })
 
 test.each([
-  ['/network-agent/devices', 'Devices', 'Devices appear here after discovery.'],
+  ['/network-agent/flow', 'Flow', 'Flow appears here once flow is arriving.'],
   ['/network-agent/profiles', 'Profiles', 'Profiles appear here after discovery matches your devices.'],
 ])('%s shows an empty state while there is nothing to show yet', (path, title, message) => {
   renderAt(path)
@@ -141,20 +156,60 @@ test.each([
   expect(screen.getByRole('button', { name: 'Deploy the Network Agent' })).toBeInTheDocument()
 })
 
-// The empty state has the same h1, so the h1 alone would not tell the Devices page from it. The
-// tab is only on the page, which makes this the proof that the route's element is DevicesPage.
-test('/network-agent/devices shows the Devices page once discovery is done', () => {
-  updateState(startSetup)
-  updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
-  updateState(startDiscovery)
-  updateState(skipDiscovery)
+// The empty state has the same h1, so the h1 alone would not tell the Flow page from it. The cards
+// are only on the page, which makes this the proof that the route's element is FlowPage.
+test('/network-agent/flow shows the Flow page once flow is live', () => {
+  updateState(() => running())
+  renderAt('/network-agent/flow')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  // Three machines are in, none of them a flow machine yet: the line gives no address.
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(screen.queryByText('Flow appears here once flow is arriving.')).not.toBeInTheDocument()
+})
+
+// The Devices page is gone. An old link to it, a bookmark or an entry of the history, opens the Flow
+// page when it asked for the Flow tab, and the Overview otherwise. The redirect replaces the entry, so
+// the browser's Back does not return to the address that redirects.
+test.each([
+  ['/network-agent/devices?tab=flow', '/network-agent/flow'],
+  ['/network-agent/devices?x=1&tab=flow', '/network-agent/flow'],
+  ['/network-agent/devices', '/network-agent'],
+  ['/network-agent/devices?tab=devices', '/network-agent'],
+  ['/network-agent/devices?tab=profiles', '/network-agent'],
+  ['/network-agent/devices?tab=', '/network-agent'],
+])('old Devices links redirect: %s opens %s', (old, now) => {
+  renderAt(old, <Where />)
+
+  expect(where()).toBe(`REPLACE ${now}`)
+})
+
+// Flow is not arriving yet, so the page the old link reaches is its empty state and not a blank page.
+test("an old link to the Devices page's Flow tab, before flow is live, opens the Flow page's empty state", () => {
+  renderAt('/network-agent/devices?tab=flow', <Where />)
+
+  expect(where()).toBe('REPLACE /network-agent/flow')
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  expect(screen.getByText('Flow appears here once flow is arriving.')).toBeInTheDocument()
+})
+
+test("an old link to the Devices page's Flow tab, once flow is live, opens the Flow page", () => {
+  updateState(() => running())
+  renderAt('/network-agent/devices?tab=flow')
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+})
+
+test('an old link to the Devices page with no Flow tab opens the Overview, and nothing of Devices is left', () => {
+  updateState(() => running())
   renderAt('/network-agent/devices')
 
-  expect(screen.getByRole('heading', { level: 1, name: 'Devices' })).toBeInTheDocument()
-  expect(screen.getByRole('tablist', { name: 'Devices' })).toBeInTheDocument()
-  expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Flow'])
-  expect(screen.queryByText('Devices appear here after discovery.')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Devices' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('tablist')).not.toBeInTheDocument()
 })
 
 // The same for Profiles: the empty state has the page's h1, so the h1 alone would not tell them apart.
@@ -274,8 +329,9 @@ test('the journey of an edit: the summary, Edit, a range added, Discover the new
 })
 
 // The summary's other links, through the real routes. The excluded devices and the profiles and polling
-// are edited in their steps, in the setup frame; and the way back under the heading lands on the live
-// Overview, which links to the summary again.
+// are edited in their steps, in the setup frame; flow is edited on the live Flow page, with no setup
+// frame around it; and the way back under the heading lands on the live Overview, which links to the
+// summary again.
 test.each([
   ['Edit excluded devices', 'Step 4 of 6 · About 5 min', 'Exclude devices'],
   ['Edit profiles and polling', 'Step 5 of 6 · About 10 min', 'Review and customize'],
@@ -290,13 +346,16 @@ test.each([
   expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument()
 })
 
-// The Flow page itself comes with the review screens' phase, so only the address the link leads to is
-// pinned here.
-test('the summary, Edit flow: the link leads to the Flow page', () => {
+test('the summary, Edit flow: the live Flow page opens, with no setup frame', async () => {
+  const user = userEvent.setup()
   updateState(live)
   renderAt('/network-agent/setup-summary')
 
-  expect(screen.getByRole('link', { name: 'Edit flow' })).toHaveAttribute('href', '/network-agent/flow')
+  await user.click(screen.getByRole('link', { name: 'Edit flow' }))
+
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
+  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
 })
 
 test('the summary, Back to overview: the live Overview opens, and Edit setup leads to the summary again', async () => {
@@ -308,4 +367,65 @@ test('the summary, Back to overview: the live Overview opens, and Edit setup lea
 
   expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Edit setup' })).toHaveAttribute('href', '/network-agent/setup-summary')
+})
+
+// A discovered demo in setup, with the saved step moved up to Review and customize as the four Continue
+// buttons before it would leave it, so that the step opens.
+function atReview() {
+  updateState(startSetup)
+  updateState(connectAgentNow)
+  updateState(fillSampleMonitor)
+  updateState(startDiscovery)
+  updateState(skipDiscovery)
+  for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {
+    updateState((s) => completeStep(s, step))
+  }
+}
+
+// The editor, opened from the table of step 5 or of the Profiles page, leads back to the page it was
+// opened from and not to the other. The tables, the editor and the pages are the real ones.
+test.each([
+  ['the Profiles page', '/network-agent/profiles', 'Back to profiles', 1, 'Profiles'],
+  ['step 5', '/network-agent/setup/review', 'Back to Review and customize', 2, 'Review and customize'],
+])("the editor's Back returns to where it was opened from: %s", async (_name, page, back, level, title) => {
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  const user = userEvent.setup()
+  atReview()
+  renderAt(page, <Where />)
+
+  const table = within(screen.getByRole('table', { name: 'Profiles' }))
+  await user.click(table.getAllByRole('button', { name: 'Customize' })[0])
+
+  expect(where()).toMatch(/^PUSH \/network-agent\/profiles\/.+\/edit\?back=/)
+  // The editor's one way back is the page it was opened from, named as that page.
+  const backLink = screen.getByRole('link', { name: back })
+  expect(backLink).toHaveAttribute('href', page)
+  expect(screen.getAllByRole('link', { name: /^Back to / })).toEqual([backLink])
+
+  await user.click(backLink)
+
+  expect(where()).toBe(`PUSH ${page}`)
+  expect(screen.getByRole('heading', { level, name: title })).toBeInTheDocument()
+})
+
+// A demo in setup with everything decided, on step 6 with its Start monitoring still to press.
+const atGoLive = () => ({ ...readyToStart(), currentStep: 'go-live' as const })
+
+// Step 5 and the Profiles page have no tabs, so no link of the section goes to one, nor does the setup
+// summary, whose links lead to the steps and the Flow page. The pages are checked as a live demo shows
+// them, and step 6, which holds the link that resizes the plan from step 5, as a demo in setup does too.
+test.each([
+  ['the Overview', '/network-agent', live],
+  ['Profiles', '/network-agent/profiles', live],
+  ['Flow', '/network-agent/flow', live],
+  ['the setup summary', '/network-agent/setup-summary', live],
+  ['step 5', '/network-agent/setup/review', live],
+  ['step 6, live', '/network-agent/setup/go-live', live],
+  ['step 6, in setup', '/network-agent/setup/go-live', atGoLive],
+])('no link goes to a ?tab= of step 5: %s', (_name, path, arrange) => {
+  updateState(arrange)
+  renderAt(path)
+
+  const hrefs = Array.from(document.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'))
+  expect(hrefs.filter((href) => href?.includes('tab='))).toEqual([])
 })

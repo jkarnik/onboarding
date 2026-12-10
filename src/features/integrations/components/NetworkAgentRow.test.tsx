@@ -5,15 +5,16 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { getState, initialState, updateState, useNetworkAgent } from '../../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discovery'
+import { failMachine } from '../../network-agent/logic/failover'
 import { connectAgentNow } from '../../network-agent/logic/install'
 import { fillSampleMonitor } from '../../network-agent/logic/monitor'
-import { REPLACE_WAIT_TICKS, failMachine, startReplacement } from '../../network-agent/logic/recovery'
+import { REPLACE_WAIT_TICKS, startReplacement } from '../../network-agent/logic/recovery'
 import {
   SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, startSetup,
 } from '../../network-agent/logic/setup'
 import { advance } from '../../network-agent/logic/simulation'
 import { agentIntegration } from '../../network-agent/logic/summary'
-import { running } from '../../network-agent/logic/testStates'
+import { running, startedFleet } from '../../network-agent/logic/testStates'
 import type { NetworkAgentState } from '../../network-agent/types'
 import { NetworkAgentDemoControls } from '../../network-agent/NetworkAgentDemoControls'
 import { ProtocolIcon } from '../catalog/ProtocolIcon'
@@ -97,10 +98,9 @@ test('shows a running setup', () => {
   expect(button('Delete')).toBeInTheDocument()
 })
 
-// The presenter's three machines hold the 12 collectors 3 / 5 / 4. When the second stops responding
-// the first is full and the third has room for one of its five, so four collectors wait: nothing
-// covers the failure. With a fourth machine the 12 are held 3 / 3 / 3 / 3, so the second holds only
-// three, and the third and fourth have room for all of them: data goes on.
+// The presenter's three machines poll SNMP and none is a failover machine. When the second stops
+// responding its work waits: nothing covers the failure. In the whole fleet the failover machine takes
+// over its work, so data goes on.
 const SECOND = 'nyc-netagent-02'
 
 test('shows a setup that needs attention in red, with nothing to resume', () => {
@@ -112,8 +112,8 @@ test('shows a setup that needs attention in red, with nothing to resume', () => 
   expect(resumeButton()).not.toBeInTheDocument()
 })
 
-test('a failure that the other machines have room for leaves the row running', () => {
-  renderRow(failMachine(running(4), SECOND))
+test('a failure that the failover machine took over leaves the row running', () => {
+  renderRow(failMachine(startedFleet(), SECOND))
 
   expect(screen.getByText('Running')).toHaveStyle({ color: 'var(--green)' })
   expect(screen.queryByText('Needs attention')).not.toBeInTheDocument()

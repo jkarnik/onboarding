@@ -9,11 +9,12 @@ import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
 } from '../data/networkAgentStore'
 import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { failMachine } from '../logic/failover'
+import { setupHistory } from '../logic/history'
 import {
   CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, connectAgentNow, markCopied,
 } from '../logic/install'
-import { setupHistory } from '../logic/history'
-import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
+import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
@@ -41,7 +42,7 @@ const WAITING = 'Waiting for the agent to connect…'
 const NOT_CONNECTED = "The agent hasn't connected yet."
 const CHECKS_RUNNING = 'The checks are still running.'
 const NAME_MISSING = 'Give the setup a name.'
-const SUMMARY = 'nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected'
+const SUMMARY = 'nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected'
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 

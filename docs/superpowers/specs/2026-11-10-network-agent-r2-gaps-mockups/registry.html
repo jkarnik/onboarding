@@ -1,0 +1,36 @@
+<h2>Your company's image registry: my ideas</h2>
+<p class="subtitle">For customers whose machines may only pull images from their own registry, after their security team has approved each version.</p>
+
+<div class="mockup">
+  <div class="mockup-header">Step 1 · Install the agent</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.6">
+    <div class="label">Data region</div>
+    <div style="border:1px solid #ccc;border-radius:4px;padding:4px 8px;width:240px;color:#888">Choose a region ▾ (US · US FedRAMP · EU/JP)</div>
+    <div class="label" style="margin-top:10px">Where machines get the agent's images</div>
+    <div>○ New Relic's registry &nbsp;&nbsp; ● Your company's registry</div>
+    <input class="mock-input" value="artifactory.acme.com/netops-mirror" style="width:320px;margin:4px 0">
+    <div style="border:1px solid #999;border-radius:6px;padding:6px 8px;margin:6px 0">
+      <b>Copy these 2 images, version 2.4.1, into your registry first</b><br>
+      Network Agent 2.4.1 &nbsp;·&nbsp; kTranslate 2.4.1 (SNMP, flow, syslog and traps)<br>
+      <span style="color:#1a73e8">Copy the list</span>
+    </div>
+    <div class="label" style="margin-top:8px">Run this command on the machine</div>
+    <div style="font-family:monospace;font-size:12px;background:#f4f4f4;border-radius:4px;padding:6px 8px">docker run -d --name nr-network-agent … <b>artifactory.acme.com/netops-mirror</b>/network-agent:<b>2.4.1</b></div>
+    <div style="color:#888;font-size:12px">The version is fixed, so every machine runs exactly what your security team approved.</div>
+    <div class="label" style="margin-top:8px">Checks on the machine</div>
+    <div>✓ Both images found in your registry</div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:14px">
+  <div class="mockup-header">Overview · when a new version is out</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.6">
+    <div style="border:1px solid #999;border-radius:6px;padding:6px 8px">
+      <b>Version 2.5.0 is available.</b> Copy its 2 images into artifactory.acme.com/netops-mirror, then start the upgrade. <span style="color:#1a73e8">Copy the list</span><br>
+      <button class="mock-button" disabled style="opacity:.6">Start the upgrade</button> <span style="color:#888;font-size:12px">Waiting for the images in your registry (1 of 2 found)</span>
+    </div>
+    <div style="border:1px solid #d93025;border-radius:6px;padding:6px 8px;margin-top:8px;color:#d93025">
+      Alert: nyc-netagent-02 can't get kTranslate 2.5.0 from your registry. Check that the image is there and that this machine can sign in to the registry.
+    </div>
+  </div>
+</div>

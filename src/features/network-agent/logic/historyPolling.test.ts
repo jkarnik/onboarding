@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { mergeDraftPr } from './drafts'
-import { startMonitoring } from './golive'
 import { recordVersions, setupHistory } from './history'
 import { setDefault, setOverride } from './polling'
 import { advance } from './simulation'
@@ -30,7 +30,7 @@ function newest(s: NetworkAgentState) {
 // monitoring has started, with every change recorded as the store records it. States are never
 // changed, so the tests share these.
 const draft = readyToStart()
-const live = recorded(draft, startMonitoring)
+const live = recorded(draft, startRoles)
 const before = setupHistory(live)
 
 // Profiles of the sample: a standard profile, and the one the sample customizes.
@@ -215,13 +215,13 @@ test("before go live they are part of the setup's first version", () => {
   expect(worked.indexOf('Started monitoring')).toBe(-1)
 
   // Start monitoring saves them with the other versions it saves, dated like those and not today's.
-  const started = recorded(chosen, startMonitoring)
+  const started = recorded(chosen, startRoles)
   expect(started.history.versions.filter(({ step }) => step === 'polling')).toEqual([
     { step: 'polling', key: 'default:ping', what: names[0], today: false },
     { step: 'polling', key: `override:${CATALYST}:snmp`, what: names[1], today: false },
   ])
   expect(setupHistory(started).filter(({ when }) => when === 'today')).toEqual([])
-  expect(setupHistory(started)).toEqual(setupHistory(startMonitoring(chosen)))
+  expect(setupHistory(started)).toEqual(setupHistory(startRoles(chosen)))
   // The next change is a version of its own, whatever the first versions hold: here the default of
   // Ping set back to what it was when the setup began.
   expect(addedBy(started, (s) => setDefault(s, 'ping', { on: true, seconds: 60 }))).toEqual([

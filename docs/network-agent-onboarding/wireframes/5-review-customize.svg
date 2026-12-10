@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial, Helvetica, sans-serif" font-size="13" fill="#333">
+<rect width="1000" height="640" fill="#fff"/>
+<rect width="1000" height="36" fill="#f2f2f2" stroke="#ccc"/>
+<text x="16" y="23" font-size="14" font-weight="bold">New Relic · Network Agent setup · Acme Retail – Production</text>
+<g font-size="13"><text x="16" y="64">1 Install</text><text x="116" y="64">2 What to monitor</text><text x="262" y="64">3 Discover</text><text x="372" y="64">4 Exclude devices</text>
+<text x="518" y="64" fill="#1d7af3" font-weight="bold">5 Review and customize</text><text x="730" y="64">6 Go live</text></g>
+<rect x="514" y="70" width="190" height="3" fill="#1d7af3"/>
+<rect x="16" y="92" width="340" height="170" fill="#f2f2f2" stroke="#ccc"/>
+<text x="32" y="114" font-size="14" font-weight="bold">Polling defaults</text>
+<text x="32" y="150">Ping every 1 min</text><text x="32" y="184">SNMP every 1 min</text>
+<text x="32" y="222">Offline after</text><rect x="118" y="207" width="30" height="22" fill="#fff" stroke="#ccc"/><text x="129" y="223">3</text><text x="156" y="222">missed pings in a row</text>
+<rect x="372" y="92" width="612" height="170" fill="#f2f2f2" stroke="#ccc"/>
+<text x="388" y="114" font-size="14" font-weight="bold">Profiles</text>
+<g font-weight="bold"><text x="388" y="140">Profile</text><text x="510" y="140">Type</text><text x="900" y="140">Devices</text></g>
+<line x1="388" y1="148" x2="968" y2="148" stroke="#ccc"/>
+<text x="388" y="170">cisco-catalyst</text><text x="510" y="170">Standard</text><text x="900" y="170">4,210</text>
+<text x="388" y="193">apc-ups</text><text x="510" y="193">Standard</text><text x="900" y="193">320</text>
+<text x="388" y="216">ruckus-icx-7150</text><text x="510" y="216">Local · drafted, proposed to the public library</text><text x="900" y="216">12</text>
+<text x="388" y="239">apc-ups-runtime</text><text x="510" y="239">Local · extends apc-ups · polled every 5 min</text><text x="900" y="239">320</text>
+<rect x="16" y="278" width="968" height="346" fill="#f2f2f2" stroke="#ccc"/>
+<text x="32" y="300" font-size="14" font-weight="bold">Profile builder (advanced) · walking ups-07-01 (10.7.0.40)</text>
+<rect x="32" y="314" width="440" height="244" fill="#fff" stroke="#ccc"/>
+<text x="48" y="342" font-weight="bold">Extends: apc-ups</text>
+<text x="48" y="376" font-weight="bold">Metrics</text>
+<text x="72" y="406">☑ upsAdvBatteryRunTimeRemaining</text>
+<text x="72" y="436">☐ upsAdvBatteryTemperature</text>
+<text x="48" y="476" font-weight="bold">Tags</text>
+<rect x="488" y="314" width="480" height="244" fill="#fff" stroke="#ccc"/>
+<text x="504" y="342">Selected metrics (1): upsAdvBatteryRunTimeRemaining</text>
+<rect x="760" y="574" width="208" height="38" fill="#1d7af3"/>
+<text x="864" y="598" text-anchor="middle" font-size="14" font-weight="bold" fill="#fff">Save as custom profile</text>
+</svg>

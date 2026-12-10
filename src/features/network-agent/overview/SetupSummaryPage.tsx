@@ -7,32 +7,30 @@ import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
-import { isMachineFailed } from '../logic/machines'
 import { joinToken } from '../logic/recovery'
 import { OVERVIEW_PATH } from '../logic/setup'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { setupSummary } from '../logic/setupSummary'
 import type { SummarySection } from '../logic/setupSummary'
 import { LIVE_NOTES } from '../notes/liveNotes'
-import type { NetworkAgentState } from '../types'
 import { InstallCommand } from '../setup/InstallCommand'
-import { ReplaceCell } from './MachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
 
 // The setup summary: the page behind Edit once the agent is live, which the Integrations row's Edit, the
 // Overview's Edit setup and step 2's button once live all open. Top to bottom: the title row, with the
 // Notes switch; the way back; what the Overview says of a machine that stopped responding and the one
-// that takes its place (RecoveryPanel), so the failure, the box for the new machine, with the focus moves
-// that go with it, and the line about where it was restored from show here too; and a section for each
-// part of the setup (Name, Machines, What to monitor, Excluded devices, Profiles and polling, Flow while
-// flow is on, Deployment plan), each a list of its lines and the links to the page or step that changes
-// it. The Name section is a field, with Save beside it, in place of a list (NameField), and the page
-// keeps only what is typed in it. The sections, their lines and their links come from the saved demo
-// through the logic (setupSummary), so the page follows an edit, the scan of an added range, a machine
-// that fails and the one that replaces it. Before monitoring has started there is nothing to summarize,
-// so a visit goes to the Overview, which shows the pitch, with a way to start setup or to resume it at
-// the step it is on. The whole page is in a notes layout, which holds one note, on the Edit of What to
-// monitor (the one note for every Edit).
+// that takes its place (RecoveryPanel), so the failure, its one Replace machine for each machine that
+// stopped responding, the box for the new machine, with the focus moves that go with it, and the line
+// about where it was restored from show here too; and a section for each part of the setup (Name,
+// Machines, What to monitor, Excluded devices, Profiles and polling, Flow while flow is live, Deployment
+// plan), each a list of its lines and the links to the page or step that changes it. The Name section is
+// a field, with Save beside it, in place of a list (NameField), and the page keeps only what is typed in
+// it. The sections, their lines and their links come from the saved demo through the logic
+// (setupSummary), so the page follows an edit, the scan of an added range, a machine that fails and the
+// one that replaces it. Before monitoring has started there is nothing to summarize, so a visit goes to
+// the Overview, which shows the pitch, with a way to start setup or to resume it at the step it is on.
+// The whole page is in a notes layout, which holds one note, on the Edit of What to monitor (the one
+// note for every Edit).
 //
 // Under the title row a ghost link goes back to the Overview. A save made in step 2 opens this page with
 // the router state { focus: 'monitor' }, and the page then moves the focus, once, to the heading of What
@@ -62,11 +60,8 @@ const BOX: CSSProperties = {
 }
 const LIST: CSSProperties = { margin: 0, padding: 0, listStyle: 'none' }
 
-// A line, with the button that goes with it, when it has one, at the right end. Every line but the first
-// has a line above it that divides it from the one before.
-const LINE: CSSProperties = {
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 14px',
-}
+// A line. Every line but the first has a line above it that divides it from the one before.
+const LINE: CSSProperties = { padding: '10px 14px' }
 const DIVIDED: CSSProperties = { ...LINE, borderTop: '1px solid var(--border)' }
 const NOTE: CSSProperties = { margin: 0, padding: '10px 14px', borderTop: '1px solid var(--border)' }
 
@@ -122,26 +117,18 @@ function Section({ title, headingRef, children }: {
   )
 }
 
-// The lines of a section, one list item each, in the order the logic gives them. `beside` gives what
-// stands at the right end of a line, such as a button, or null for a line that has none. A section that
+// The lines of a section, one list item each, in the order the logic gives them. A section that
 // has `notes` (What to monitor) shows them under the list, in the same box, in one live region
 // (`role="status"`) that is on the page even when it holds nothing, so that a screen reader says what is
 // written into it. The region belongs to the section, so a note whose words change stays in the same
 // element, and the notes are keyed by their place and not by their words, which would make a new element
 // of each change.
-function Lines({ lines, notes, beside }: {
-  lines: readonly string[]
-  notes?: readonly string[]
-  beside?: (line: string) => ReactNode
-}) {
+function Lines({ lines, notes }: { lines: readonly string[]; notes?: readonly string[] }) {
   return (
     <div style={BOX}>
       <ul style={LIST}>
         {lines.map((line, i) => (
-          <li key={line} style={i === 0 ? LINE : DIVIDED}>
-            <span>{line}</span>
-            {beside?.(line)}
-          </li>
+          <li key={line} style={i === 0 ? LINE : DIVIDED}>{line}</li>
         ))}
       </ul>
       {notes !== undefined && (
@@ -151,18 +138,6 @@ function Lines({ lines, notes, beside }: {
       )}
     </div>
   )
-}
-
-// What stands beside a line of the Machines section. A machine that has stopped responding has the
-// Machines table's "Replace machine" (ReplaceCell): the button, which asks for a new machine to take its
-// place; "Replacing…" in its place once it has been asked; and the button off while another machine's
-// replacement is on its way. A machine that responds has nothing beside its line. The line says whose it
-// is by starting with the machine's name and a middle dot (setupSummary), and the dot keeps a name that
-// begins another's from being taken for it.
-function replaceBeside(state: NetworkAgentState, line: string): ReactNode {
-  const machine = state.machines.find(({ name }) => line.startsWith(`${name} · `))
-  if (machine === undefined || !isMachineFailed(state, machine.name)) return null
-  return <ReplaceCell name={machine.name} replacing={state.recovery.replacing?.name ?? null} />
 }
 
 // The Name section: the setup's name in a field, with Save beside it. What is typed is kept here, with
@@ -260,13 +235,7 @@ export function SetupSummaryPage() {
         <RecoveryPanel />
         {setupSummary(state).map(({ id, title, lines, notes, links }) => (
           <Section key={id} title={title} headingRef={id === 'monitor' ? monitorHeading : undefined}>
-            {id === 'name' ? <NameField /> : (
-              <Lines
-                lines={lines}
-                notes={notes}
-                beside={id === 'machines' ? (line) => replaceBeside(state, line) : undefined}
-              />
-            )}
+            {id === 'name' ? <NameField /> : <Lines lines={lines} notes={notes} />}
             <SectionLinks id={id} links={links} />
             {id === 'machines' && state.recovery.replacing === null && (
               <div style={INSTALL}>

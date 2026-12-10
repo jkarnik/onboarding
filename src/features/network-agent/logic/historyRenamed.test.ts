@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { startMonitoring } from './golive'
+import { startRoles } from './containers'
 import { setupHistory } from './history'
 import { renameSetup } from './setups'
 import { advance } from './simulation'
@@ -20,7 +20,7 @@ const last = <T>(list: readonly T[]): T => list[list.length - 1]
 // The sample up to the press of Start monitoring: a draft, which saves nothing. And the same once
 // monitoring has started, with every change recorded as the store records it.
 const draft = readyToStart()
-const live = recorded(draft, startMonitoring)
+const live = recorded(draft, startRoles)
 const before = whats(live)
 
 test('a rename adds a version, dated today, saved under its step', () => {

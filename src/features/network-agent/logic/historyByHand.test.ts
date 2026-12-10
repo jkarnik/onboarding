@@ -1,8 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { foundDevices } from './discovery'
 import { excludeDevices, exclusionOf, includeDevice, removeExclusionRule } from './exclusions'
-import { startMonitoring } from './golive'
 import { recordVersions, setupHistory } from './history'
 import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { advance } from './simulation'
@@ -42,7 +42,7 @@ const hostnameOf = (s: NetworkAgentState, id: string): string => {
 // monitoring has started, with every change recorded as the store records it. States are never
 // changed, so the tests share these.
 const draft = readyToStart()
-const live = recorded(draft, startMonitoring)
+const live = recorded(draft, startRoles)
 const before = setupHistory(live)
 
 test('excluding devices by hand adds a version', () => {
@@ -153,13 +153,13 @@ test("before go live they are part of the setup's first version", () => {
   expect(worked.indexOf('Started monitoring')).toBe(-1)
 
   // Start monitoring saves them with the other versions it saves, dated like those and not today's.
-  const started = recorded(chosen, startMonitoring)
+  const started = recorded(chosen, startRoles)
   expect(started.history.versions.filter(({ step }) => step === 'byHand')).toEqual([
     { step: 'byHand', key: 'excluded', what: names[0], today: false },
     { step: 'byHand', key: 'again', what: names[1], today: false },
   ])
   expect(setupHistory(started).filter(({ when }) => when === 'today')).toEqual([])
-  expect(setupHistory(started)).toEqual(setupHistory(startMonitoring(chosen)))
+  expect(setupHistory(started)).toEqual(setupHistory(startRoles(chosen)))
   // The next press counts only its own devices, whatever the first version holds.
   const [c] = idsOf(monitoredIn(started))
   expect(newest(recorded(started, (s) => excludeDevices(s, [c]))).what).toBe('Excluded 1 device by hand')
@@ -190,7 +190,7 @@ test('taking a rule away leaves its exception, and the exception has no version 
 })
 
 test('ignoring new devices excludes them by hand, and including one is a version too', () => {
-  const found = recorded(draft, startMonitoring, triggerScheduledDiscovery)
+  const found = recorded(draft, startRoles, triggerScheduledDiscovery)
   const ignored = recorded(found, (s) => ignoreScheduled(s, DC_IDS))
 
   expect(newest(ignored)).toMatchObject({ what: 'Excluded 9 devices by hand', when: 'today' })

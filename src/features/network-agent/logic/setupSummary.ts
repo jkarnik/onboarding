@@ -2,14 +2,14 @@ import type { MachineRole, NetworkAgentState, PollSetting } from '../types'
 import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
 import { excludeCounts, rulePreviews } from './exclusions'
-import { flowDevices, interfaceKept } from './flowSources'
+import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
 import { isMachineFailed } from './machines'
 import { intervalWords, overrideOf } from './polling'
 import { profileRows } from './profiles'
 import { MACHINE_ROLES, roleOf } from './roles'
-import { addresses } from './routing'
+import { addressSpan, addresses } from './routing'
 import { discoveryLine } from './scheduled'
-import { setupPath } from './setup'
+import { FLOW_PATH, setupPath } from './setup'
 import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from './sizing'
 import type { DataKind } from './sizing'
 import { countOf, formatCount, parseTargets } from './targets'
@@ -17,7 +17,7 @@ import type { TargetEntry } from './targets'
 
 // The setup summary: what the page behind Edit says once the agent is live. It has a section for each
 // part of the setup (its name, the machines by role, what to monitor, the devices excluded, the profiles
-// and how they poll, flow while it is on, and the deployment plan), a few lines of plain words and the
+// and how they poll, flow while it is live, and the deployment plan), a few lines of plain words and the
 // links to the step or page that changes that part. Nothing here is saved. Every line is worked out from
 // the state each time, and a number is the one the screen of that step shows for the same state, taken
 // from a function that screen calls and not counted again here. What to monitor says the answers of
@@ -27,7 +27,8 @@ import type { TargetEntry } from './targets'
 // One section of the page. `links` are the ways to the steps and pages that change it, each with the
 // words it is shown with and the address it opens. `name` is what a screen reader calls the link when
 // its words alone would not say what it edits ("Edit"). Name and Machines have no links: the page edits
-// the name in a field of its own, and the buttons of Machines are the page's own.
+// the name in a field of its own, and the command that adds a machine and the banner of a machine that
+// stopped responding, with its Replace machine, are the page's own.
 // `notes` are the lines that change while the page is open, or tell of something not saved yet, which
 // the page keeps in one live region of its own so that a screen reader says them when their words
 // change. Only What to monitor has them (the scan of added ranges, and the note about changes in step 2
@@ -47,7 +48,8 @@ const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text
 // The machines by role, a line to each role that has machines in it, in the order roles are given out:
 // "SNMP polling · 12 machines". A machine is in the role the control plane gave it (roleOf), and keeps it
 // while it is down, so a stopped machine is counted here too. The flow and syslog lines end with the
-// address devices send that kind of data to, the one step 6 and the Overview draw (addresses).
+// addresses devices send that kind of data to, as step 6 and the Overview draw them (addresses), said
+// together as a span: "Flow · 8 machines · 10.20.0.31 to 10.20.0.38 UDP 9995" (addressSpan).
 function roleLines(s: NetworkAgentState, names: readonly string[]): string[] {
   const held = new Map<MachineRole, number>()
   for (const name of names) {
@@ -58,9 +60,9 @@ function roleLines(s: NetworkAgentState, names: readonly string[]): string[] {
   return MACHINE_ROLES.flatMap((role) => {
     const count = held.get(role)
     if (count === undefined) return []
-    const address = role === 'flow' || role === 'syslog' ? where[role]?.address : undefined
+    const span = role === 'flow' || role === 'syslog' ? addressSpan(where[role]) : null
     const parts = [ROLE_LABELS[role], countOf(count, 'machine')]
-    return [(address === undefined ? parts : [...parts, address]).join(' · ')]
+    return [(span === null ? parts : [...parts, span]).join(' · ')]
   })
 }
 
@@ -257,22 +259,20 @@ function flowLine(s: NetworkAgentState): string {
   return `Keeping ${countOf(kept, 'interface')} · dropping ${formatCount(dropped)}`
 }
 
-// The Flow page, where the keep and drop choices are made.
-const FLOW_PAGE_PATH = '/network-agent/flow'
-
 // The link of a section that is changed in a step or page of its own: the one word Edit, named for what
 // it edits, since the page has several.
 const editLink = (to: string, name: string): SummarySection['links'][number] => ({ label: 'Edit', to, name })
 
 // The summary, a section for each part of the setup, in the order the page shows them. Flow is there
-// only while flow is on, as the answers in force say (and not an edit of step 2 that is not saved). The
-// plan's line is the one over the plan in step 6, so it re-sizes with every change that step 6 does.
+// while flow is live (isFlowLive), as the nav's Flow link is: monitoring has started and flow is on in
+// the answers in force, and not an edit of step 2 that is not saved. The plan's line is the one over the
+// plan in step 6, so it re-sizes with every change that step 6 does.
 export function setupSummary(s: NetworkAgentState): SummarySection[] {
-  const flow: SummarySection[] = answersOf(s).flow ? [{
+  const flow: SummarySection[] = isFlowLive(s) ? [{
     id: 'flow',
     title: 'Flow',
     lines: [flowLine(s)],
-    links: [editLink(FLOW_PAGE_PATH, 'Edit flow')],
+    links: [editLink(FLOW_PATH, 'Edit flow')],
   }] : []
   return [
     { id: 'name', title: 'Name', lines: [s.name], links: [] },

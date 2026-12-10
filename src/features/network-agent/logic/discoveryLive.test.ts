@@ -4,25 +4,24 @@ import {
 } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryView, expectedVolumes,
   extraScanView, foundDevices, listenersInForce, liveMonitorAction, savedMonitor, skipDiscovery,
   snapshotOfStep2, snapshotTicks, startDiscovery,
 } from './discovery'
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
-import { STARTING_TICKS, collectorStatuses, startMonitoring } from './golive'
 import { connectAgentNow } from './install'
-import { placement } from './machines'
 import {
   addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setExtraFlowListener, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
+  setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
   setTargetsText,
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import { monitoredDevices } from './summary'
-import { idsOf, joined, liveOver, running, savedAs, settle } from './testStates'
+import { idsOf, liveOver, running, savedAs, settle } from './testStates'
 
 // Step 2 edited once the first discovery is done, whether monitoring has started or not (see "Live
 // editing of step 2" in discovery.ts): what the edit is (nothing to save, a change to save, or a range to
@@ -46,7 +45,7 @@ function scanTicks(s: NetworkAgentState, n: number): NetworkAgentState {
   return next
 }
 
-test('adding a range scans only it: the devices found stay as they are, and no collector restarts', () => {
+test('adding a range scans only it: the devices found stay as they are, and no container restarts', () => {
   const before = live()
   const edited = withRange(before, '10.20.0.0/16')
   expect(liveMonitorAction(edited)).toBe('discover')
@@ -68,7 +67,7 @@ test('adding a range scans only it: the devices found stay as they are, and no c
   for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) {
     expect(extraScanView(s)?.running).toBe(true)
     expect(idsOf(foundDevices(s))).toEqual(found)
-    expect(s.golive.collectors).toEqual(before.golive.collectors)
+    expect(s.fleet.containers).toEqual(before.fleet.containers)
     s = advance(s)
   }
 
@@ -76,10 +75,9 @@ test('adding a range scans only it: the devices found stay as they are, and no c
   expect(EXTRA_SCAN_TICKS).toBe(6)
   expect(extraScanView(s)).toEqual({ ranges: ['10.20.0.0/16'], running: false, found: 0 })
   expect(idsOf(foundDevices(s))).toEqual(found)
-  // Nothing was stopped or started again: the plan is the same and every collector is running.
+  // Nothing was stopped or started again: the plan is the same and every container is running.
   expect(collectorPlan(s)).toEqual(collectorPlan(before))
-  expect(s.golive.collectors).toEqual(before.golive.collectors)
-  expect(new Set(Object.values(collectorStatuses(s)))).toEqual(new Set(['running']))
+  expect(s.fleet.containers).toEqual(before.fleet.containers)
   // And the demo settles: a tick of a scan that is over changes nothing.
   expect(advance(s)).toBe(s)
 })
@@ -468,27 +466,6 @@ test('a model met only in an added range starts its profile on the tick that end
   expect(s.drafts['ruckus-icx-8200-48pf'].stage).toBe('walk')
 })
 
-test('collectors that poll only devices found before keep running when an added range joins', () => {
-  // Three machines and the 10.10 range: four collectors, all running.
-  const before = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
-  const keys = Object.keys(before.golive.collectors)
-  expect(keys).toHaveLength(4)
-  expect(new Set(Object.values(collectorStatuses(before)))).toEqual(new Set(['running']))
-
-  let s = applyLiveMonitor(withRange(before, '10.64.0.0/16'))
-  for (let tick = 0; tick < EXTRA_SCAN_TICKS; tick++) s = advance(s)
-
-  // Three of the four poll what they polled, on the machines they ran on: they were never stopped.
-  const kept = keys.filter((key) => key in s.golive.collectors)
-  expect(kept).toHaveLength(3)
-  expect(kept.every((key) => s.golive.collectors[key] === STARTING_TICKS)).toBe(true)
-  // The fourth takes in a block of the new range, so it is another collector, and eight more start.
-  expect(Object.keys(s.golive.collectors)).toHaveLength(12)
-  expect(Object.values(collectorStatuses(s)).filter((status) => status === 'starting')).toHaveLength(9)
-  // Everything comes up, and the demo settles.
-  expect(new Set(Object.values(collectorStatuses(settle(s))))).toEqual(new Set(['running']))
-})
-
 // A reload: what the store saved is read again, as the store does when the page opens. Resetting
 // first drops the copy the store keeps in memory, so the next read is a real load of the string.
 function reloaded(s: NetworkAgentState): NetworkAgentState {
@@ -501,8 +478,7 @@ function reloaded(s: NetworkAgentState): NetworkAgentState {
 }
 
 // A saved live edit leaves the discovery done with every tick its new snapshot needs, which is what
-// loading a done discovery makes of it, so a reload gives the same state back. The extra flow listener
-// turned on is not among the edits: a load keeps it off, so it could not come back as it was.
+// loading a done discovery makes of it, so a reload gives the same state back.
 test.each<[string, (s: NetworkAgentState) => NetworkAgentState]>([
   ['a range added', (s) => withRange(s, '10.20.0.0/16')],
   ['a range taken out', (s) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16')],
@@ -572,20 +548,7 @@ test('a credential built again with the same contents is not a change', () => {
   expect(liveMonitorAction(rebuilt)).toBe('none')
 })
 
-test('the extra flow listener is a change to save, and turning flow off turns it off too', () => {
-  const before = live()
-  const on = setExtraFlowListener(before, true)
-  expect(liveMonitorAction(on)).toBe('save')
-
-  const after = applyLiveMonitor(on)
-  expect(after.discovery.snapshot).toMatchObject({ flow: true, extraFlowListener: true })
-  expect(after.discovery.extraScan).toBeNull()
-  expect(liveMonitorAction(setExtraFlowListener(after, false))).toBe('save')
-  const flowOff = applyLiveMonitor(setFlow(after, false))
-  expect(flowOff.discovery.snapshot).toMatchObject({ flow: false, extraFlowListener: false })
-})
-
-test('a snapshot made before these were kept compares as unchanged in credentials and the listener', () => {
+test('a snapshot made before the credentials fingerprint was kept compares as unchanged in credentials', () => {
   const before = live()
   const kept = before.discovery.snapshot
   if (kept === null) throw new Error('a live demo has a snapshot')
@@ -601,7 +564,7 @@ test('a snapshot made before these were kept compares as unchanged in credential
 
   // Whatever the old snapshot cannot tell apart is not offered as a change, and what it can still is.
   const edited = replaceCredential(oldSave, { id: 'cred-1', version: 'v2c', community: 'changed' })
-  expect(liveMonitorAction(setExtraFlowListener(edited, true))).toBe('none')
+  expect(liveMonitorAction(edited)).toBe('none')
   expect(liveMonitorAction(setFlow(edited, false))).toBe('save')
   // The save that follows another change writes the whole of step 2, so later edits count.
   const saved = applyLiveMonitor(setFlow(edited, false))
@@ -612,21 +575,21 @@ test('a snapshot made before these were kept compares as unchanged in credential
 test('in setup, pressing Start discovery again takes in a credential or listener edit', () => {
   const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
-  const edited = setExtraFlowListener(
+  const edited = setSyslog(
     replaceCredential(discovered, { id: 'cred-1', version: 'v2c', community: 'fixed-a-typo' }),
-    true,
+    false,
   )
   const again = startDiscovery(edited)
 
   expect(again.discovery.status).toBe('done') // the discovery is not started again
   expect(again.discovery.ticks).toBe(discovered.discovery.ticks)
-  expect(again.discovery.snapshot).toMatchObject({ extraFlowListener: true })
+  expect(again.discovery.snapshot).toMatchObject({ syslog: false })
   expect(again.discovery.snapshot?.credentialsFingerprint).not.toBe(
     discovered.discovery.snapshot?.credentialsFingerprint,
   )
   expect(startDiscovery(again)).toBe(again) // and pressed again with nothing new it changes nothing
   // So monitoring starts from step 2 as it is, and the live step 2 has nothing to save.
-  const started = startMonitoring(again)
+  const started = startRoles(settle(again))
   expect(started.status).toBe('live')
   expect(liveMonitorAction(started)).toBe('none')
 })
@@ -743,7 +706,7 @@ test('savedAs saves a demo that has not started too, and leaves its baseline as 
   expect(applyLiveMonitor(unreadable)).toBe(unreadable)
 })
 
-test('in setup, pressing Start discovery again takes in a volume edit, and so does Start monitoring', () => {
+test('in setup, pressing Start discovery again takes in a volume edit, and Start monitoring starts with it', () => {
   const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
   const edited = setSyslogRate(setFlowRate(discovered, '20,000'), '4,500')
@@ -754,14 +717,9 @@ test('in setup, pressing Start discovery again takes in a volume edit, and so do
   expect(again.discovery.snapshot).toMatchObject({ flowRate: '20,000', syslogRate: '4,500' })
   expect(startDiscovery(again)).toBe(again)
   // Monitoring starts from step 2 as it is, and the live step 2 has nothing to save.
-  const started = startMonitoring(again)
+  const started = startRoles(settle(again))
   expect(liveMonitorAction(started)).toBe('none')
   expect(expectedVolumes(started)).toEqual({ flow: 20000, syslog: 4500 })
-
-  // Start monitoring takes the edit in by itself too, as it does a listener answer.
-  const direct = startMonitoring(edited)
-  expect(direct.discovery.snapshot).toMatchObject({ flowRate: '20,000', syslogRate: '4,500' })
-  expect(liveMonitorAction(direct)).toBe('none')
 })
 
 test('the Discover screen counts what is found, so it leaves out the devices of a scan under way', () => {
@@ -920,118 +878,4 @@ test('a never-scan list that stays or only grows adds nothing to scan', () => {
   // An entry outside every range is taken off, and nothing was ever excluded by it.
   const outside = liveOver(SAMPLE_TARGETS_TEXT, '172.16.0.0/16')
   expect(liveMonitorAction(setNeverScanText(outside, ''))).toBe('save')
-})
-
-// Where the collectors run across a live edit of step 2 (machines.ts, shareOut). The edit may change
-// how many collectors each machine is meant to take, but a collector whose ranges it leaves alone is
-// not restarted: it stays on its machine, under its key, and its ticks go on.
-
-// The ranges in a collector key (collectorKeys.ts) without its machine: `10.10.0.0/21@nyc-netagent-01`
-// gives `10.10.0.0/21`.
-const rangesOf = (key: string): string => key.slice(0, key.indexOf('@'))
-
-// The keys that `before` saved whose ranges the plan of `after` still has: the collectors the edit
-// left alone.
-function keysKept(before: NetworkAgentState, after: NetworkAgentState): string[] {
-  const planned = new Set(
-    collectorPlan(after).collectors.map(({ ranges }) => ranges.map(({ cidr }) => cidr).join(',')),
-  )
-  return Object.keys(before.golive.collectors).filter((key) => planned.has(rangesOf(key)))
-}
-
-// Ticks the edited state until nothing changes. On every state on the way the kept keys are still
-// saved with all their ticks: no collector moved to another machine or started again.
-function settleKeeping(before: NetworkAgentState, edited: NetworkAgentState): NetworkAgentState {
-  const kept = keysKept(before, settle(edited))
-  let now = edited
-  for (let tick = 0; tick < 500; tick++) {
-    for (const key of kept) expect(now.golive.collectors[key], key).toBe(STARTING_TICKS)
-    const next = advance(now)
-    if (next === now) return now
-    now = next
-  }
-  throw new Error('the demo never settled')
-}
-
-// How many collectors each machine that has joined runs, in the order the machines joined.
-const shape = (s: NetworkAgentState): number[] =>
-  placement(s).machines.filter(({ joined: has }) => has).map(({ collectorIds }) => collectorIds.length)
-
-// The keys a state has saved, in a fixed order.
-const keysOf = (s: NetworkAgentState): string[] => Object.keys(s.golive.collectors).sort()
-
-test.each([
-  ['flow', setFlow],
-  ['syslog', setSyslog],
-] as const)('turning %s off, and on again, restarts no collector', (_kind, set) => {
-  const before = live()
-  expect(shape(before)).toEqual([3, 5, 4])
-
-  // With a listener off the first machine has room for a fourth. It does not take Collector 4 from the
-  // second machine, which runs it: all twelve stay where they are.
-  const off = settleKeeping(before, applyLiveMonitor(set(before, false)))
-  expect(keysKept(before, off)).toHaveLength(12)
-  expect(keysOf(off)).toEqual(keysOf(before))
-  expect(shape(off)).toEqual([3, 5, 4])
-
-  // And with it back on, nothing moves either.
-  const on = settleKeeping(off, applyLiveMonitor(set(off, true)))
-  expect(keysOf(on)).toEqual(keysOf(before))
-  expect(shape(on)).toEqual([3, 5, 4])
-})
-
-test('taking a range out moves no collector whose ranges are unchanged', () => {
-  const before = live()
-  const edited = applyLiveMonitor(setTargetsText(before, '10.10.0.0/16\n10.200.0.0/16'))
-
-  // Twelve collectors become four. Three of the old ones poll the same ranges and stay on the first
-  // machine, which holds them; the fourth took in a block of the range that is gone, so it is another
-  // collector, and it takes the second machine, which is the earliest that is below its share.
-  const after = settleKeeping(before, edited)
-  expect(keysKept(before, after)).toEqual([
-    '10.10.0.0/21@nyc-netagent-01', '10.10.8.0/21@nyc-netagent-01', '10.10.16.0/21@nyc-netagent-01',
-  ])
-  expect(keysOf(after)).toEqual([
-    '10.10.0.0/21@nyc-netagent-01', '10.10.16.0/21@nyc-netagent-01',
-    '10.10.24.0/22@nyc-netagent-02', '10.10.8.0/21@nyc-netagent-01',
-  ])
-})
-
-test('adding a range that holds devices restarts only the collectors whose ranges change', () => {
-  // Three machines and the 10.10 range: four collectors, all running.
-  const before = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
-  expect(keysOf(before)).toHaveLength(4)
-
-  // The scan ends on the sixth tick and the plan grows to twelve. Three collectors poll the ranges
-  // they polled and keep their machines; the fourth takes in a block of the new range, so it is
-  // another collector, and the nine others start.
-  const after = settleKeeping(before, applyLiveMonitor(withRange(before, '10.64.0.0/16')))
-  expect(keysKept(before, after)).toHaveLength(3)
-  expect(keysOf(after)).toHaveLength(12)
-  expect(shape(after)).toEqual([3, 5, 4])
-})
-
-test('after a live edit is applied, the next tick shares the collectors the same way', () => {
-  // The edits that shift how many collectors each machine takes, on one, two and three machines (the
-  // plan needs three, so with fewer some collectors wait), the sample's twelve and the 10.10 range's four.
-  const ranges = [SAMPLE_TARGETS_TEXT, '10.10.0.0/16\n10.200.0.0/16']
-  for (const targets of ranges) {
-    for (const machines of [1, 2, 3, 4]) {
-      const base = settle(joined(liveOver(targets), machines))
-      for (const edit of [
-        (s: NetworkAgentState) => setFlow(s, false),
-        (s: NetworkAgentState) => setSyslog(s, false),
-        (s: NetworkAgentState) => setExtraFlowListener(s, true),
-        (s: NetworkAgentState) => setTargetsText(s, '10.10.0.0/16\n10.200.0.0/16'),
-      ]) {
-        const edited = applyLiveMonitor(edit(base))
-        // The tick saves the keys of the placement, and then the placement is the same one, as it is
-        // when the collectors have come up.
-        const one = advance(edited)
-        expect(placement(one).machineOf).toEqual(placement(edited).machineOf)
-        expect(placement(one).machines).toEqual(placement(edited).machines)
-        expect(placement(settle(one)).machines).toEqual(placement(edited).machines)
-      }
-    }
-  }
 })

@@ -2,7 +2,7 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type {
-  DiscoverySnapshot, ExclusionRule, Machine, NetworkAgentState, PollKind, PollSetting, SavedVersion,
+  DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
 } from '../types'
 import {
   discoveryView, foundDevices, isMerged, liveMonitorAction, scannedBySave, snapshotDevices,
@@ -13,7 +13,6 @@ import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
 import { intervalWords } from './polling'
 import { sameValue } from './profileEditor'
-import { MACHINE_SIZE } from './sizing'
 import { countOf, formatCount, parseTargets } from './targets'
 import { UPGRADE_VERSION } from './upgrade'
 
@@ -429,32 +428,20 @@ function machinesTold(s: NetworkAgentState): number {
   return Math.max(1, ...places)
 }
 
-// Whether a machine joined with the command, as the machines of a queue do: it is the plain host the
-// plan asks for (MACHINE_SIZE). The state does not keep how a machine joined, and this is what tells it.
-// The bigger host that round 1's Add a machine brings joins one at a time, and is not one of a queue.
-const joinedByCommand = ({ vcpu, memoryGb }: Machine): boolean =>
-  vcpu === MACHINE_SIZE.vcpu && memoryGb === MACHINE_SIZE.memoryGb
-
 // "22 machines joined": the machines that join in one queue (the Demo's Add every machine the plan
 // needs joins one on each tick) are one version, saved when the queue ends. A queue of one, and a
 // machine that joins alone, read as the machine: "nyc-netagent-24 joined". The version is under the
 // name of the last machine it tells of, and it tells of every machine that has joined since the last
 // version about machines, the first one aside, which the install tells of. While the queue runs
 // (`fleet.joining`) none is told of, so a tick of the queue saves nothing, and the tick that ends it
-// saves them all, one that joins nobody too, when the plan needs no more machines. The bigger host that
-// round 1's Add a machine brings keeps a version of its own.
+// saves them all, one that joins nobody too, when the plan needs no more machines.
 function joined(s: NetworkAgentState): Item[] {
   if (s.fleet.joining > 0) return []
   const waiting = s.machines.slice(machinesTold(s))
-  const together = waiting.filter(joinedByCommand)
-  const last = together[together.length - 1]
-  return waiting.flatMap((machine) => {
-    const { name } = machine
-    if (!joinedByCommand(machine)) return [{ key: name, what: `${name} joined` }]
-    if (machine !== last) return []
-    const how = together.length === 1 ? name : countOf(together.length, 'machine')
-    return [{ key: name, what: `${how} joined` }]
-  })
+  const last = waiting[waiting.length - 1]
+  if (last === undefined) return []
+  const how = waiting.length === 1 ? last.name : countOf(waiting.length, 'machine')
+  return [{ key: last.name, what: `${how} joined` }]
 }
 
 // "Added 14 devices": the devices of a scheduled discovery that the customer added. Ignoring a
@@ -535,9 +522,6 @@ function listEdits(before: string, after: string, kind: string, { put, take }: L
   ]
 }
 
-// The extra flow listener is named as its card in step 2 names it.
-const EXTRA_FLOW = 'Cisco ASA, NBAR and Palo Alto flow'
-
 // A listener that is on now and was off when monitoring started is "Started the flow listener", and one
 // that was on and is off now is "Stopped ...", each the undo of the other. A snapshot made before an
 // answer was kept (it is `undefined`) can't tell, so it is no difference. `key` tells the listener.
@@ -591,7 +575,7 @@ function volumeEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[
 }
 
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
-// the ranges and addresses, the flow listener, the extra flow listener and the syslog one, the expected
+// the ranges and addresses, the flow listener and the syslog one, the expected
 // flow and syslog volumes, the credentials, and the never-scan list. The credentials are one item,
 // "Changed the SNMP credentials", whatever changed in them. A change that is undone leaves no
 // difference, and the item's undo records that. The credentials' undo says the same words, because
@@ -611,7 +595,6 @@ function snapshotEdits(
   return [
     ...listEdits(before.targetsText, after.targetsText, 'range', RANGES),
     ...listenerEdit('flow', 'flow', before.flow, after.flow),
-    ...listenerEdit('flow-extra', EXTRA_FLOW, before.extraFlowListener, after.extraFlowListener),
     ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
     ...(volumes ? volumeEdits(before, after) : []),
     ...credentials,
