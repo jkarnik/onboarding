@@ -10,8 +10,8 @@ import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } f
 import type { SnmpCredential } from './credentials'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
-  discoveryView, foundDevices, liveMonitorAction, skipDiscovery, snapshotDevices, snapshotOfStep2,
-  standardNameOf, startDiscovery,
+  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, skipDiscovery, snapshotDevices,
+  snapshotOfStep2, standardNameOf, startDiscovery,
 } from './discovery'
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
@@ -1232,4 +1232,38 @@ test('a snapshot saved before it kept which devices a credential answers finds e
   const before = { ...v2cOnly, credentialMatches: undefined }
   expect(snapshotDevices(before)).toHaveLength(10214)
   expect(snapshotDevices(v2cOnly).length).toBeLessThan(10214)
+})
+
+// Removing acts at once after the first discovery: a credential, a cluster or a cluster's own credential
+// that step 2 drops is out of force, since the snapshot keeps no secret to hold it in force or to bring it
+// back with Discard changes. Its devices go back through their allowed list. They stay among the devices
+// found until step 2 is saved.
+const dcCluster = () => testCluster('data-center', 'Data center', '10.10.0.0/20',
+  { credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 })
+test('a credential removed after the first discovery stops answering at once, and Discard doesn\'t bring it back', () => {
+  const done = discoveredWith()
+  const store = firstStore(done)
+  const removed = { ...done, monitor: { ...done.monitor, credentials: done.monitor.credentials.filter((c) => c.id !== 'cred-1') } }
+  expect(answeredTo(store, done)).toMatchObject({ credentialId: 'cred-1' })
+  expect(answeredTo(store, removed)).toBeNull()
+  expect(snapshotDevices(removed.discovery.snapshot!)).toHaveLength(10214)
+  const discarded = discardLiveMonitor(removed)
+  expect(discarded.monitor.credentials.map((c) => c.id)).toEqual(['cred-2'])
+  expect(answeredTo(store, discarded)).toBeNull()
+})
+test('a cluster removed after the first discovery gives its devices back to the setup\'s list at once', () => {
+  const done = discoveredWith(dcCluster())
+  const sw = snapshotDevices(done.discovery.snapshot!).find((d) => d.hostname === 'TX-DAL-DC01-SW1')!
+  const removed = { ...done, monitor: { ...done.monitor, clusters: [] } }
+  expect(answeredTo(sw, done)).toMatchObject({ credentialId: 'data-center-cred-1' })
+  expect(answeredTo(sw, removed)).toEqual({ credentialId: 'cred-2', position: 2, cluster: null })
+  expect(discardLiveMonitor(removed).monitor.clusters).toEqual([])
+})
+test('a cluster\'s own credential removed after the first discovery stops answering at once', () => {
+  const done = discoveredWith(dcCluster())
+  const sw = snapshotDevices(done.discovery.snapshot!).find((d) => d.hostname === 'TX-DAL-DC01-SW1')!
+  const removed = changeCluster(done, 'data-center', { ownCredentials: [], nextCredentialSeq: 2 })
+  expect(answeredTo(sw, removed)).toBeNull()
+  expect(liveMonitorAction(removed)).toBe('save')
+  expect(discardLiveMonitor(removed).monitor.clusters[0].ownCredentials).toEqual([])
 })
