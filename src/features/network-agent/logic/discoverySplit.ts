@@ -1,7 +1,8 @@
 import type { DiscoverySnapshot, NetworkAgentState } from '../types'
 import { discoveryView, extraScanView } from './discovery'
 import { isMachineFailed } from './machines'
-import { countOf, countTargetIps, countTargetLines, parseTargets } from './targets'
+import { intersectRuns, runsOf, scopeRuns, sizeOfRuns } from './scanRuns'
+import { countOf, countTargetLines, parseTargets } from './targets'
 
 // How step 3 says a discovery is split among containers: a few containers on each connected machine
 // scan the ranges side by side, so a big scan finishes sooner. Nothing is saved for it. The count and
@@ -37,14 +38,15 @@ function scannedLines(snapshot: DiscoverySnapshot): string {
 
 // What the containers are scanning now: the lines and how many addresses they hold. That is the
 // discovery's targets and its clusters' (scannedLines), or, while a scan of added ranges is running, only
-// those ranges (discoveryView leaves their addresses out until the scan ends).
+// those ranges, with the addresses of them that the snapshot still scans (discoveryView leaves their
+// addresses out until the scan ends).
 function scannedNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): { lines: string; addresses: number } {
   const added = extraScanView(s)
   if (added === null || !added.running) {
     return { lines: scannedLines(snapshot), addresses: discoveryView(s).ipCount }
   }
   const lines = added.ranges.join('\n')
-  const addresses = countTargetIps(parseTargets(lines).entries, parseTargets(snapshot.neverScanText).entries)
+  const addresses = sizeOfRuns(intersectRuns(runsOf(parseTargets(lines).entries), scopeRuns(snapshot)))
   return { lines, addresses }
 }
 

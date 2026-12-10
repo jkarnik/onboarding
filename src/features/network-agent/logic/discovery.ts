@@ -14,6 +14,10 @@ import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { extraFlowListenerOn, parseVolume, startDiscoveryProblem } from './monitor'
+import {
+  clustersOf, inRuns, intersectRuns, minusRuns, runsOf, scannedRuns, scopeRuns, sizeOfRuns,
+} from './scanRuns'
+import type { ClusterRanges, Run } from './scanRuns'
 import { stepIndex } from './setup'
 import { formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
@@ -118,21 +122,6 @@ function devicesPart(devices: ReadonlyArray<Readonly<Device>>): DevicesPart {
   })
   const models = new Set(devices.map((device) => device.draftModelId).filter((id) => id !== null))
   return { devices, unrecognizedIn, newModels: [...models] }
-}
-
-// A cluster of a snapshot with its ranges and its own never-scan list as step 2 reads them.
-interface ClusterRanges {
-  cluster: SnapshotCluster
-  entries: TargetEntry[]
-  neverScan: TargetEntry[]
-}
-
-function clustersOf({ clusters }: DiscoverySnapshot): ClusterRanges[] {
-  return (clusters ?? []).map((cluster) => ({
-    cluster,
-    entries: parseTargets(cluster.targetsText).entries,
-    neverScan: parseTargets(cluster.neverScanText).entries,
-  }))
 }
 
 // Whether the device is tried with a credential that it accepts: the setup's list, or the cluster's own
@@ -246,9 +235,10 @@ export function snapshotTicks(snapshot: DiscoverySnapshot): number {
 }
 
 // The devices the discovery over this snapshot finds once it is done, in the order it finds them: the
-// inventory devices inside its ranges and outside its never-scan list. They are fixed from the moment
-// the discovery starts, where foundDevices lists only the first so many of them as it goes, and they
-// hold none of the devices of a scheduled discovery that the customer added.
+// inventory devices inside its ranges and outside its never-scan lists (the setup's, and each cluster's
+// inside its own ranges). They are fixed from the moment the discovery starts, where foundDevices lists
+// only the first so many of them as it goes, and they hold none of the devices of a scheduled discovery
+// that the customer added.
 export function snapshotDevices(snapshot: DiscoverySnapshot): ReadonlyArray<Readonly<Device>> {
   return scopeOf(snapshot).devices
 }
@@ -722,8 +712,8 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
 // before stays found, so no collector that polls the same devices stops. A cluster's lists go the same
 // way: its ranges are scanned like the main list's, its own Never scan list takes off only addresses of
 // its own ranges (scopeRuns), so an entry taken off it is scanned and one added is saved. A cluster's IP
-// exclusions, flow and syslog scan nothing: they are changes to save, taken in with the other answers. Before the first discovery is
-// done, step 2 is still taken by Start discovery (startDiscovery).
+// exclusions, flow and syslog scan nothing: they are changes to save, taken in with the other answers.
+// Before the first discovery is done, step 2 is still taken by Start discovery (startDiscovery).
 
 // How long the scan of added ranges takes: 6 ticks of 500 ms, which is 3 s, about as long as a
 // collector takes to start.
@@ -733,83 +723,6 @@ export const EXTRA_SCAN_TICKS = 6
 // step 2 can't be saved (startDiscoveryProblem has something to say), or the first discovery is not done.
 // `save`: the changes apply at once. `discover`: they add something to scan, which is scanned.
 export type LiveMonitorAction = 'none' | 'save' | 'discover'
-
-// The first and last address of a stretch of addresses, both included.
-type Run = readonly [first: number, last: number]
-
-// Runs of addresses in order, where runs that overlap or touch make one.
-function joinRuns(runs: readonly Run[]): Run[] {
-  const sorted = runs.map(([first, last]): [number, number] => [first, last]).sort((a, b) => a[0] - b[0])
-  const joined: Array<[number, number]> = []
-  for (const [start, end] of sorted) {
-    const last = joined[joined.length - 1]
-    if (last !== undefined && start <= last[1] + 1) last[1] = Math.max(last[1], end)
-    else joined.push([start, end])
-  }
-  return joined
-}
-
-// The lines as runs of addresses in order, where lines that overlap or touch make one run.
-function runsOf(entries: readonly TargetEntry[]): Run[] {
-  return joinRuns(entries.map(({ start, end }): Run => [start, end]))
-}
-
-// The addresses of `from` that none of `taken` holds. Both are runs in order, none touching another,
-// and so is what comes back.
-function minusRuns(from: readonly Run[], taken: readonly Run[]): Run[] {
-  const left: Run[] = []
-  for (const [first, last] of from) {
-    let next = first
-    for (const [start, end] of taken) {
-      if (end < next) continue
-      if (start > last) break
-      if (start > next) left.push([next, start - 1])
-      next = end + 1
-      if (next > last) break
-    }
-    if (next <= last) left.push([next, last])
-  }
-  return left
-}
-
-// The addresses that both hold.
-const intersectRuns = (a: readonly Run[], b: readonly Run[]): Run[] => minusRuns(a, minusRuns(a, b))
-
-// Whether an address, as a number, is in one of the runs.
-const inRuns = (runs: readonly Run[], address: number): boolean =>
-  runs.some(([first, last]) => address >= first && address <= last)
-
-// The ranges of a snapshot's clusters, as step 2 reads them.
-const clusterEntries = (clusters: readonly SnapshotCluster[] | undefined): TargetEntry[] =>
-  (clusters ?? []).flatMap((c) => parseTargets(c.targetsText).entries)
-
-// The addresses scanned, from the lines of the main list, the setup's never-scan list and the clusters:
-// the main list's ranges less the clusters' ranges (an address of a cluster belongs to the cluster, inside
-// a range of the main list or not), the clusters' ranges each less its own never-scan list, and all of
-// them less the setup's never-scan list. So a cluster's never-scan list takes off only addresses of its
-// own ranges, wherever the main list reaches (minusRuns leaves an entry outside them with nothing to
-// take), while the setup's takes off an address wherever it is. An address that two clusters hold, which
-// step 2 is to refuse, belongs to the first in the list.
-function scannedRuns(
-  main: readonly TargetEntry[], neverScan: readonly TargetEntry[], clusters: readonly ClusterRanges[],
-): Run[] {
-  let held: Run[] = []
-  const own = clusters.flatMap((c) => {
-    const ranges = runsOf(c.entries)
-    const mine = minusRuns(ranges, held)
-    held = joinRuns([...held, ...ranges])
-    return minusRuns(mine, runsOf(c.neverScan))
-  })
-  return minusRuns(joinRuns([...minusRuns(runsOf(main), held), ...own]), runsOf(neverScan))
-}
-
-// The addresses a snapshot scans (scannedRuns).
-function scopeRuns(snapshot: DiscoverySnapshot): Run[] {
-  const { targetsText, neverScanText } = snapshot
-  return scannedRuns(
-    parseTargets(targetsText).entries, parseTargets(neverScanText).entries, clustersOf(snapshot),
-  )
-}
 
 // A run of addresses written as a line: the entry as typed when the run is all of it, else the run as
 // "first-last" ("10.11.0.0-10.11.255.255"), or the one address.
@@ -824,12 +737,13 @@ function lineOf([first, last]: Run, entry: TargetEntry): string {
 type NeverScanEntry = readonly [entry: TargetEntry, reach: readonly Run[] | null]
 
 // The never-scan entries of a snapshot: the setup's, then each cluster's in the order of the clusters.
-function neverScanEntries({ neverScanText, clusters }: DiscoverySnapshot): NeverScanEntry[] {
-  const own = (clusters ?? []).flatMap((c) => {
-    const reach = runsOf(parseTargets(c.targetsText).entries)
-    return parseTargets(c.neverScanText).entries.map((entry): NeverScanEntry => [entry, reach])
+function neverScanEntries(snapshot: DiscoverySnapshot): NeverScanEntry[] {
+  const own = clustersOf(snapshot).flatMap(({ entries, neverScan }) => {
+    const reach = runsOf(entries)
+    return neverScan.map((entry): NeverScanEntry => [entry, reach])
   })
-  return [...parseTargets(neverScanText).entries.map((entry): NeverScanEntry => [entry, null]), ...own]
+  const setup = parseTargets(snapshot.neverScanText).entries.map((entry): NeverScanEntry => [entry, null])
+  return [...setup, ...own]
 }
 
 // What saving adds to what is scanned, as lines to scan: the addresses that the new snapshot scans and
@@ -842,7 +756,9 @@ function neverScanEntries({ neverScanText, clusters }: DiscoverySnapshot): Never
 // clusters', so that nothing that was found is ever scanned again.
 function addedRanges(before: DiscoverySnapshot, after: DiscoverySnapshot): string[] {
   let left = minusRuns(scopeRuns(after), scopeRuns(before))
-  const ranges = [...parseTargets(after.targetsText).entries, ...clusterEntries(after.clusters)]
+  const ranges = [
+    ...parseTargets(after.targetsText).entries, ...clustersOf(after).flatMap(({ entries }) => entries),
+  ]
   const entries = [...neverScanEntries(before), ...ranges.map((entry): NeverScanEntry => [entry, null])]
   const lines: string[] = []
   for (const [entry, reach] of entries) {
@@ -1077,10 +993,6 @@ function insideLines(lines: readonly string[]): (device: Readonly<Device>) => bo
 // (scopeOf), so one is kept, as scopeOf keeps its own. The snapshot's addresses follow from the same two
 // texts as the scope, so the scope and the scan's ranges are all it depends on.
 let heldBack: { scope: Scope; ranges: string; result: Scope } | null = null
-
-// How many addresses these runs hold.
-const sizeOfRuns = (runs: readonly Run[]): number =>
-  runs.reduce((sum, [first, last]) => sum + (last - first + 1), 0)
 
 // The scope without what a scan of added ranges that has not ended has not found out yet, which leaves it
 // as the first discovery had it. The devices inside the scan's ranges are not found, and what follows from
