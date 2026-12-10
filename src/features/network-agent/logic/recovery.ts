@@ -3,6 +3,7 @@ import type { NetworkAgentState } from '../types'
 import { takeWaitingWork } from './failover'
 import { setupHistory } from './history'
 import { isMachineFailed, upgradeOnJoin } from './machines'
+import { setupIdNumber } from './setupNames'
 
 // Recovering from a machine that stops responding (step 8): the customer replaces it, and the new
 // machine takes its place from the setup saved in their New Relic account. Only what the customer did
@@ -22,19 +23,35 @@ export const REPLACE_WAIT_TICKS = 6
 
 // The join token in the install command for a replacement machine. "Replace machine" gives the same
 // command as the first install, with a new token, so this is not the token the first machine joined
-// with (JOIN_TOKEN in data/sampleData.ts). The mocks have only this one. It is saved with the
-// replacement (`replacing.token`), and the box hands that token to InstallCommand, which builds both
-// the command it shows, masked, and the command it copies from it.
+// with (setupToken, below). The mocks have only this one, whichever setup the machine is replaced
+// in. It is saved with the replacement (`replacing.token`), and the box hands that token to
+// InstallCommand, which builds both the command it shows, masked, and the command it copies from it.
 export const REPLACEMENT_TOKEN = 'nrjt-acme-2b6d90e4c1f7'
 
+// How many characters at the end of the sample's token a setup's number takes the place of, which is
+// also the fewest digits the number is written with.
+const NUMBER_WIDTH = 2
+
+// The token in the first install of a setup, so a machine joins the setup whose command it ran. The
+// first setup keeps the sample's (JOIN_TOKEN in data/sampleData.ts). Another has the sample's with
+// the setup's number in place of its last two characters: `…e802` for the second. Swapping only the
+// last character would not do, because the sample ends in 4 and the fourth setup would get the
+// first's token. An id that doesn't read as `setup-N`, which a saved id always does, has the
+// first's, as it is named as the first (machineName in setupNames.ts).
+function setupToken(s: NetworkAgentState): string {
+  const seq = setupIdNumber(s.id)
+  if (seq === null || seq === 1) return JOIN_TOKEN
+  return `${JOIN_TOKEN.slice(0, -NUMBER_WIDTH)}${String(seq).padStart(NUMBER_WIDTH, '0')}`
+}
+
 // The token in the install command that adds a machine, wherever the screens show that command: the
-// summary's Machines section, the capacity alert and step 6. It is the first install's (JOIN_TOKEN)
+// summary's Machines section, the capacity alert and step 6. It is the setup's own (setupToken)
 // until a replacement is asked for. From then on it is the replacement's, while the new machine is on
 // its way (`replacing`) and after it has joined (`replaced` lists it), because the old token no longer
 // works. The box for the replacement itself takes the token the replacement holds (RecoveryPanel).
 export function joinToken(s: NetworkAgentState): string {
   const { replacing, replaced } = s.recovery
-  return replacing !== null || replaced.length > 0 ? REPLACEMENT_TOKEN : JOIN_TOKEN
+  return replacing !== null || replaced.length > 0 ? REPLACEMENT_TOKEN : setupToken(s)
 }
 
 // "Replace machine": asks for a new machine to take the place of one that has stopped responding. It
@@ -56,14 +73,14 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 }
 
 // The new machine joins, in the place of the old one and under its name. It is connected, it leaves
-// `failed`, and there is no replacement waiting. Once a new version of the Network Agent is on offer
-// it joins on that version, as any machine that joins does (upgradeOnJoin, machines.ts): it is done,
-// though the machine it replaces was not upgraded. A rolling upgrade that waited for the failure to be
-// covered goes on (advanceUpgrade). Its name goes to the end of `replaced`, and the screen is told which version of the saved setup it
-// was restored from (restoredText): the newest one saved before the replacement, which is the last
-// version of the history of the state as it is before the join. The version for the replacement
-// itself, "Replaced nyc-netagent-02", is saved after it, by the store, so no later version moves the
-// one cited.
+// `failed`, and there is no replacement waiting. Once a new version of the Network Agent is on offer it
+// joins on that version, as any machine that joins does (upgradeOnJoin, machines.ts): it is done, though
+// the machine it replaces was not upgraded. A rolling upgrade that waited for the failure to be covered
+// goes on (advanceUpgrade). Its name goes to the end of `replaced`, and the screen is told which version
+// of the saved setup it was restored from (restoredText): the newest one saved before the replacement,
+// which is the last version of the history of the state as it is before the join. The version for the
+// replacement itself, "Replaced nyc-netagent-02", is saved after it, by the store, so no later version
+// moves the one cited.
 // On the roles it comes back where the failed machine was. After a takeover that is the failover list,
 // so it is the new failover machine, and the record of the takeover goes. Without one it is the
 // machine's own slot, whose work waited for it. A failover machine that comes back free takes any work

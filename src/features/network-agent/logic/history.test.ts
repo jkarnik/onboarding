@@ -375,8 +375,10 @@ test('a rule is named for what it removed from the first discovery, so added dev
   // yet the rule is still named for the first discovery.
   expect(foundDevices(added).filter(({ ip }) => ip.startsWith('10.10.40.'))).toHaveLength(2)
   expect(rulePreviews(added).map(({ removes }) => removes)).toEqual([38, 242, 64, 2])
+  // The 12 ignored devices are excluded by hand, which is a version of its own after the rules.
   expect(afterDiscovery(added)).toEqual([
-    'Excluded devices by range 10.10.40.0/24', 'Started monitoring', 'Added 2 devices',
+    'Excluded devices by range 10.10.40.0/24', 'Excluded 12 devices by hand', 'Started monitoring',
+    'Added 2 devices',
   ])
 })
 
@@ -420,7 +422,7 @@ test('a saved profile that is not one of the profiles in use is passed over', ()
   }))).toEqual(['Customized the Ruckus ICX profile'])
 })
 
-test('each customized profile is a version, in the order they were saved, and an interval is none', () => {
+test('each customized profile is a version, in the order they were saved, and an interval is not one', () => {
   const base = discovered()
   const ruckus = saveCustomizedProfile(base, 'ruckus-icx', customizedOf(113, 3))
   const both = saveCustomizedProfile(ruckus, 'northlink-lte-200', customizedOf(40, 5))
@@ -430,7 +432,10 @@ test('each customized profile is a version, in the order they were saved, and an
     'Customized the Ruckus ICX profile',
     'Customized the Northlink LTE-200 (draft) profile',
   ])
-  expect(whats(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual(whats(base))
+  // A polling interval set on a profile customizes nothing: it is the polling version, not this one.
+  expect(afterDiscovery(setOverride(base, 'ruckus-icx', 'snmp', 120))).toEqual([
+    'Gave Ruckus ICX its own SNMP polling: every 2 min',
+  ])
 })
 
 test('each merged pull request is a version, in the order of the models, merged or not', () => {
@@ -488,7 +493,8 @@ test('the devices a scheduled discovery adds are one version, and the discovery 
   expect(afterStart(ignoredExcept(found, DC_IDS))).toEqual(['Added 9 devices'])
   expect(afterStart(ignoredExcept(found, [DC_IDS[0]]))).toEqual(['Added 1 device'])
   expect(afterStart(addScheduled(found, DC_IDS))).toEqual([])
-  // Ignoring a device saves no version, and only the devices added are counted.
+  // Ignoring a device is no addition, and only the devices added are counted. It excludes the device,
+  // a version of its own (historyByHand.test.ts) that this worked-out history puts with the rules.
   expect(afterStart(ignoreScheduled(found, DC_IDS))).toEqual([])
   expect(afterStart(addScheduled(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual([])
   expect(afterStart(ignoredExcept(ignoreScheduled(found, DC_IDS), HQ_IDS))).toEqual(['Added 3 devices'])
@@ -732,8 +738,12 @@ test('a profile saved again with a change is a version again, and saved as it wa
   }))
   expect(copy.profiles.customized['cisco-asa']).not.toBe(again.profiles.customized['cisco-asa'])
   expect(copy.history).toBe(again.history)
-  // A polling interval set in the Profiles table does not save the profile.
-  expect(recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120)).history).toBe(again.history)
+  // A polling interval set in the Profiles table does not save the profile. It is a version of its own
+  // (historyPolling.test.ts), and the profile's version is not made again.
+  const polled = recorded(again, (s) => setOverride(s, 'cisco-asa', 'snmp', 120))
+  expect(whats(polled).slice(whats(again).length)).toEqual([
+    'Gave Cisco ASA its own SNMP polling: every 2 min',
+  ])
 })
 
 test('a profile customized before go live and saved again while live adds its version again', () => {
@@ -760,15 +770,18 @@ test('the scheduled discovery is one version, saved when its last device is deci
   expect(recorded(now, (s) => addScheduled(s, ALL_DEVICES))).toBe(now)
 })
 
-test('the scheduled discovery counts the devices added, and saves nothing if none was', () => {
+test('the scheduled discovery counts the devices added, and saves no addition if none was', () => {
   const found = recorded(discovered(), startRoles, triggerScheduledDiscovery)
   const [first, ...rest] = ALL_DEVICES
   const mostly = recorded(found, (s) => ignoreScheduled(s, [first]), (s) => addScheduled(s, rest))
   const none = recorded(found, (s) => ignoreScheduled(s, ALL_DEVICES))
 
-  expect(afterStart(mostly)).toEqual(['Added 13 devices'])
-  expect(afterStart(none)).toEqual([])
+  // Ignoring excludes the devices by hand, a version for each press, and the addition counts only
+  // the devices added.
+  expect(afterStart(mostly)).toEqual(['Excluded 1 device by hand', 'Added 13 devices'])
+  expect(afterStart(none)).toEqual(['Excluded 14 devices by hand'])
   expect(mostly.history.versions.filter(({ step }) => step === 'addedLater')).toHaveLength(1)
+  expect(none.history.versions.filter(({ step }) => step === 'addedLater')).toHaveLength(0)
 })
 
 // A version made after one that says today says today too, so the dated versions stay together at the

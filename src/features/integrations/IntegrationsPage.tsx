@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import type { Integration } from './types'
 import { listIntegrations, removeIntegration } from './data/integrationsStore'
 import { IntegrationList } from './components/IntegrationList'
@@ -12,8 +11,10 @@ import { NetworkAgentRow } from './components/NetworkAgentRow'
 import { NetworkAgentDeleteDialog } from './components/NetworkAgentDeleteDialog'
 import { CATALOG, WIZARD_SUPPORTED_TYPES } from './data/fixtures'
 import { SetupComingSoon } from './catalog/SetupComingSoon'
-import { resetNetworkAgent, useNetworkAgent } from '../network-agent/data/networkAgentStore'
-import { agentIntegration } from '../network-agent/logic/summary'
+import { updateAccount, useNetworkAgentAccount } from '../network-agent/data/networkAgentStore'
+import { deleteSetup } from '../network-agent/logic/setups'
+import { agentIntegrations } from '../network-agent/logic/summary'
+import { useAddSetup } from '../network-agent/useAddSetup'
 
 type View =
   | { mode: 'list' }
@@ -25,23 +26,27 @@ export function IntegrationsPage() {
   const [items, setItems] = useState<Integration[]>(() => listIntegrations())
   const [view, setView] = useState<View>({ mode: 'list' })
   const [deleteTarget, setDeleteTarget] = useState<Integration | null>(null)
-  const [deletingAgent, setDeletingAgent] = useState(false)
-  // The Network Agent's setup as a row, or null while there is none. There is one per account. It is
-  // worked out here once, from the saved setup, and handed to the row and to the delete dialog.
-  const agent = agentIntegration(useNetworkAgent())
-  const navigate = useNavigate()
+  // The id of the Network Agent setup whose Delete is being confirmed, or null.
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  // The Network Agent's setups as rows, one each, none while the account has not started. They are
+  // worked out here once, from the saved account, and handed to the rows and to the delete dialog.
+  // The account is read, not the picked setup, because every row follows its own setup.
+  const agents = agentIntegrations(useNetworkAgentAccount())
+  const deleting = agents.find(({ setupId }) => setupId === deletingId)
+  const addSetup = useAddSetup()
   // The empty state is for a page with nothing at all: no integration and no Network Agent setup.
-  const nothingListed = items.length === 0 && agent === null
+  const nothingListed = items.length === 0 && agents.length === 0
 
   const reload = () => setItems(listIntegrations())
   const openCatalog = () => setView({ mode: 'catalog' })
 
   const selectFromCatalog = (type: string) => {
     if (type === 'network-agent') {
-      // The Network Agent has its own area instead of a wizard here. Its overview offers to start
-      // the setup, resumes one in progress, or shows the fleet once it is live.
+      // The Network Agent has its own area instead of a wizard here. As the Meraki and Mist tiles do,
+      // this tile always starts a new setup, as the picker's Add a setup does (useAddSetup): the
+      // account's first when it has none yet, otherwise another one, which becomes the picked setup.
       setView({ mode: 'list' })
-      navigate('/network-agent')
+      addSetup()
       return
     }
     setView(WIZARD_SUPPORTED_TYPES.has(type) ? { mode: 'wizard', type } : { mode: 'placeholder', type })
@@ -51,9 +56,13 @@ export function IntegrationsPage() {
     if (deleteTarget) { removeIntegration(deleteTarget.id); setDeleteTarget(null); reload() }
   }
 
-  // The mock's delete: the Network Agent goes back to empty, so its row goes and the catalog's tile
-  // starts a fresh setup.
-  const confirmDeleteAgent = () => { resetNetworkAgent(); setDeletingAgent(false) }
+  // The mock's delete: only that setup goes, so its row goes, and the account picks another setup if
+  // it was the picked one. Deleting the last one leaves the Network Agent empty, so the catalog's
+  // tile starts a fresh setup (deleteSetup).
+  const confirmDeleteAgent = () => {
+    if (deleting) updateAccount((a) => deleteSetup(a, deleting.setupId))
+    setDeletingId(null)
+  }
 
   return (
     <div>
@@ -65,7 +74,9 @@ export function IntegrationsPage() {
       {view.mode !== 'wizard' && (nothingListed
         ? <EmptyState onBrowse={openCatalog} />
         : <IntegrationList
-            leading={agent && <NetworkAgentRow agent={agent} onDelete={() => setDeletingAgent(true)} />}
+            leading={agents.map((agent) => (
+              <NetworkAgentRow key={agent.setupId} agent={agent} onDelete={() => setDeletingId(agent.setupId)} />
+            ))}
             integrations={items}
             onEdit={(i) => setView({ mode: 'wizard', type: i.type, editing: i })}
             onDelete={(i) => setDeleteTarget(i)}
@@ -98,11 +109,11 @@ export function IntegrationsPage() {
           onConfirm={confirmDelete}
         />
       )}
-      {deletingAgent && agent && (
+      {deleting && (
         <NetworkAgentDeleteDialog
-          name={agent.name}
-          message={agent.deleteMessage}
-          onCancel={() => setDeletingAgent(false)}
+          name={deleting.name}
+          message={deleting.deleteMessage}
+          onCancel={() => setDeletingId(null)}
           onConfirm={confirmDeleteAgent}
         />
       )}

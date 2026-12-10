@@ -3,7 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { getState, updateState } from '../data/networkAgentStore'
+import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { applyLiveMonitor } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
@@ -15,6 +15,7 @@ import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
 import { addresses } from '../logic/routing'
 import { DISCOVERY_RUN_TICKS, scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
+import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
   discovered, joined, liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withoutRules,
@@ -462,8 +463,8 @@ test('the recovery panel is the top of the alerts, above the problems, the upgra
 })
 
 const SAVED_INTRO =
-  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
-  'exclusion rules, profiles and the deployment plan.'
+  'Your setup is saved in your New Relic account: its name, ranges, credentials (encrypted), ' +
+  'exclusions, polling, profiles, expected volumes and the deployment plan.'
 
 // The saved setup's section, found by its heading, and the versions it lists as their text.
 const savedSetup = () =>
@@ -523,6 +524,63 @@ test('after a replacement, the version the page restored from is in the saved se
     'Version 9 · Replaced nyc-netagent-02 · today',
     'Version 8 · 2 machines joined · 2 days ago',
   ])
+})
+
+// Two live setups: Production with three machines and the Lab, over its own range, with two. The
+// Production one is picked, as it is for a customer who added the Lab and went back.
+const LAB = 'Acme Retail – Lab'
+function twoLiveSetups() {
+  updateAccount((a) => pickSetup(startNewSetup(startNewSetup(a)), 'setup-1'))
+  updateSetup('setup-1', threeMachines)
+  updateSetup('setup-2', () => ({
+    ...joined(liveOver('10.10.30.0/24'), 2), id: 'setup-2', name: LAB,
+  }))
+}
+
+const setupList = () => screen.getByRole('combobox', { name: 'Setup' })
+
+// The Overview shows the picked setup (useNetworkAgent), so the list in its title row is all it takes
+// to switch, and the page stays where it is.
+test('the Overview shows the picked setup and switches with the picker', async () => {
+  const user = userEvent.setup()
+  setNotesOn(false)
+  twoLiveSetups()
+  renderOverview()
+  const heading = screen.getByRole('heading', { level: 1, name: 'Network Agent' })
+
+  // The list and Add a setup are in the title row, with Edit setup and the Notes switch.
+  expect(heading.parentElement).toContainElement(setupList())
+  expect(heading.parentElement).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
+  expect(heading.parentElement).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
+  expect(setupList()).toHaveDisplayValue('Acme Retail – Production')
+  expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+
+  await user.selectOptions(setupList(), LAB)
+
+  expect(setupList()).toHaveDisplayValue(LAB)
+  expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
+  expect(screen.getByText('2 machines · flow + syslog')).toBeInTheDocument()
+  expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
+})
+
+test('with one setup the title row has neither the list nor Add a setup', () => {
+  updateState(threeMachines)
+  renderOverview()
+
+  expect(screen.queryByRole('combobox', { name: 'Setup' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
+})
+
+// The note is on the picker: the Overview's layout numbers it 1, the first pin down the page, and lists
+// its card in the rail.
+test("the picker's note is Note 1 on the Overview", () => {
+  twoLiveSetups()
+  renderOverview({ notes: true })
+
+  expect(screen.getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(screen.getByLabelText('Note 1: Setups')).toBeInTheDocument()
+  const heading = screen.getByRole('heading', { level: 1, name: 'Network Agent' })
+  expect(heading.parentElement).toContainElement(screen.getByRole('img', { name: 'Note 1' }))
 })
 
 // The notes, on the whole fleet. They are on unless the test says so, and the cards are in the layout's
@@ -824,6 +882,9 @@ test('pins the discovery note on the line', () => {
   const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
   expect(within(box).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
   expect(box).not.toContainElement(runNow())
+  // The pin stands after the line (an `inline` note, in a row with it): on the corner of a block that has
+  // no padding it covered the line's last characters, "02:14" read "02:1".
+  expect(box).toHaveStyle({ display: 'inline-flex' })
   // It is the only pin in the section: the heading has none.
   expect(within(discoverySection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
 })

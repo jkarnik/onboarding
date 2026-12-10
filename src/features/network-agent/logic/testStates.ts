@@ -1,8 +1,11 @@
 import { initialState } from '../data/networkAgentStore'
-import { FIRST_MACHINE, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
+import {
+  FIRST_MACHINE, LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT,
+} from '../data/sampleData'
 import { SCHEDULED_DEVICE_IDS } from '../data/scheduled'
 import type {
-  Cluster, CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentState, SnmpSeconds,
+  Cluster, CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentAccount, NetworkAgentState,
+  SnmpSeconds,
 } from '../types'
 import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
@@ -261,6 +264,18 @@ export function readyToStart(): NetworkAgentState {
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
 }
+
+// The sample's second setup, the Lab: live over its two ranges (LAB_TARGETS_TEXT) with no rule, so it
+// monitors the 64 lab devices Production excludes and, like Production, HQ01's 4 core switches: 68
+// devices. It is the second setup of an account, added after Production.
+export const labLive = (): NetworkAgentState => ({
+  ...withoutRules(liveOver(LAB_TARGETS_TEXT)), id: 'setup-2', name: 'Acme Retail – Lab',
+})
+
+// An account of these setups, in this order, with nothing else in it. The first is the picked one.
+export const accountOf = (...setups: NetworkAgentState[]): NetworkAgentAccount => ({
+  setups, pickedId: setups[0].id, nextSetupSeq: setups.length + 1, localProfiles: {},
+})
 
 // The state with every profile polling every `seconds`: the SNMP default moved to it. A device polls at
 // the interval of its profile, which is the default unless the profile has an override of its own, so

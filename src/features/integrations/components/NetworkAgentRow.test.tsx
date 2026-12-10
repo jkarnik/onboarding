@@ -2,7 +2,9 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router-dom'
-import { getState, initialState, updateState, useNetworkAgent } from '../../network-agent/data/networkAgentStore'
+import {
+  getAccount, getState, initialState, updateAccount, updateState, useNetworkAgentAccount,
+} from '../../network-agent/data/networkAgentStore'
 import { FIRST_MACHINE } from '../../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discovery'
 import { failMachine } from '../../network-agent/logic/failover'
@@ -13,7 +15,8 @@ import {
   SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, startSetup,
 } from '../../network-agent/logic/setup'
 import { advance } from '../../network-agent/logic/simulation'
-import { agentIntegration } from '../../network-agent/logic/summary'
+import { startNewSetup } from '../../network-agent/logic/setups'
+import { agentIntegration, agentIntegrations } from '../../network-agent/logic/summary'
 import { running, startedFleet } from '../../network-agent/logic/testStates'
 import type { NetworkAgentState } from '../../network-agent/types'
 import { NetworkAgentDemoControls } from '../../network-agent/NetworkAgentDemoControls'
@@ -22,7 +25,7 @@ import { NetworkAgentRow } from './NetworkAgentRow'
 
 beforeEach(() => localStorage.clear())
 
-const NAME = 'Network Agent – Acme Retail Production'
+const NAME = 'Acme Retail – Production'
 
 // Shows where the router is, so a test can see where a button took it.
 function Where() {
@@ -30,13 +33,14 @@ function Where() {
 }
 const where = () => screen.getByTestId('where').textContent
 
-// The page works the row out from the saved setup and passes it, so this does the same.
+// The page works the row out from the saved setups and passes it, so this does the same, for a
+// setup that is `state` and has its id.
 function renderRow(state: NetworkAgentState, onDelete: () => void = vi.fn()) {
   const agent = agentIntegration(state)
   if (agent === null) throw new Error('an empty setup has no row')
   return render(
     <MemoryRouter>
-      <NetworkAgentRow agent={agent} onDelete={onDelete} />
+      <NetworkAgentRow agent={{ ...agent, setupId: state.id }} onDelete={onDelete} />
       <Where />
     </MemoryRouter>,
   )
@@ -122,8 +126,8 @@ test('a failure that the failover machine took over leaves the row running', () 
 // The row the way the Integrations page keeps it: worked out from the saved setup again each time
 // that changes, so what happens to the fleet reaches it without a reload.
 function LiveRow() {
-  const agent = agentIntegration(useNetworkAgent())
-  return agent === null ? null : <NetworkAgentRow agent={agent} onDelete={() => {}} />
+  const [agent] = agentIntegrations(useNetworkAgentAccount())
+  return agent === undefined ? null : <NetworkAgentRow agent={agent} onDelete={() => {}} />
 }
 
 // Start to end on the presenter's three machines: the Demo's Fail stops the second, which leaves
@@ -205,5 +209,69 @@ test('before the agent connects the summary is blank, its cell stays, and Resume
 
   await user.click(button('Resume'))
 
+  expect(where()).toBe('/network-agent/setup/install')
+})
+
+// Production is live and the Lab is still in step 1, with Production picked. Renders the row of the
+// setup at `index` (0 Production, 1 the Lab) and gives back its row.
+function renderRowOf(index: 0 | 1) {
+  updateState(() => live())
+  updateAccount(startNewSetup) // adds the Lab at step 1 and picks it
+  updateAccount((a) => ({ ...a, pickedId: 'setup-1' }))
+  const row = agentIntegrations(getAccount())[index]
+  render(
+    <MemoryRouter>
+      <NetworkAgentRow agent={row} onDelete={vi.fn()} />
+      <Where />
+    </MemoryRouter>,
+  )
+  return row
+}
+
+test("the row is named by its setup, and so are its buttons", () => {
+  const { name } = renderRowOf(1)
+
+  expect(name).toBe('Acme Retail – Lab')
+  expect(screen.getByText('Acme Retail – Lab')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Edit Acme Retail – Lab' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Delete Acme Retail – Lab' })).toBeInTheDocument()
+})
+
+test("Edit opens that setup: it picks it, then goes to its Overview while it is in setup", async () => {
+  const user = userEvent.setup()
+  renderRowOf(1)
+  expect(getAccount().pickedId).toBe('setup-1')
+
+  await user.click(screen.getByRole('button', { name: 'Edit Acme Retail – Lab' }))
+
+  expect(getAccount().pickedId).toBe('setup-2')
+  expect(where()).toBe('/network-agent')
+})
+
+test('Edit on a live setup that is not the picked one picks it and opens its setup summary', async () => {
+  const user = userEvent.setup()
+  updateState(() => live())
+  updateAccount(startNewSetup) // the Lab is picked now, and Production is the one that is not
+  render(
+    <MemoryRouter>
+      <NetworkAgentRow agent={agentIntegrations(getAccount())[0]} onDelete={vi.fn()} />
+      <Where />
+    </MemoryRouter>,
+  )
+  expect(getAccount().pickedId).toBe('setup-2')
+
+  await user.click(screen.getByRole('button', { name: 'Edit Acme Retail – Production' }))
+
+  expect(getAccount().pickedId).toBe('setup-1')
+  expect(where()).toBe(SETUP_SUMMARY_PATH)
+})
+
+test('Resume picks that setup too, then opens the step it got to', async () => {
+  const user = userEvent.setup()
+  renderRowOf(1)
+
+  await user.click(screen.getByRole('button', { name: 'Resume Acme Retail – Lab' }))
+
+  expect(getAccount().pickedId).toBe('setup-2')
   expect(where()).toBe('/network-agent/setup/install')
 })

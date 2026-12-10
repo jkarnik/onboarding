@@ -19,6 +19,7 @@ export type SetupNoteKey =
   | 'discoverSeparate'
   | 'discoverDraftedProfile'
   | 'excludeDevices'
+  | 'excludeShared'
   | 'reviewDefaults'
   | 'reviewEntity'
   | 'reviewCustomize'
@@ -257,13 +258,37 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
         text:
           'Rules and single exclusions are saved with the setup, and later discoveries apply ' +
           "them to the devices they find. An excluded device isn't polled and isn't counted " +
-          "when sizing. A device another setup monitors can't be included here.",
+          'when sizing.',
+      },
+    ],
+  },
+  excludeShared: {
+    id: 'excludeShared',
+    title: 'Monitored by more than one agent',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Nothing stops another setup, or an agent outside the setups, from monitoring a ' +
+          'device this setup monitors. The device is monitored here like any other and can be ' +
+          'excluded or included as usual; its row names who else monitors it, and Show lists ' +
+          'them together. Today, customers who split their ranges across kTranslate containers ' +
+          'by hand get such devices polled twice without being told.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'The account knows which devices each of its setups monitors, so the warning can ' +
+          'name the other setup. Each agent polls the device and sends its data, so its data ' +
+          'arrives once from each, and the device must stay one entity whichever setups poll it.',
       },
       {
         label: 'Open question',
         text:
-          'Who makes sure two setups never monitor the same device, and what happens to a ' +
-          "device's entity and history if it moves from one setup to another?",
+          "What does the device's entity show when two setups poll it, and how does a setup " +
+          'learn that an agent outside the Network Agent polls a device too? What happens to ' +
+          'its entity and history if it moves from one setup to another?',
       },
     ],
   },

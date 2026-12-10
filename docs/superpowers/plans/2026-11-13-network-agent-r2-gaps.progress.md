@@ -85,17 +85,17 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | Lane | Worktree (branch) | Ledger | State |
 |---|---|---|---|
 | 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
-| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | T7–T13 done; phase review: fix first; fix wave running (r08a-fix); main merged in side `n08a-main` (3d98503), joins nm after the fix wave |
+| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
 | 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T4 done; T5+ wait for revision 2's merges |
 | 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
-| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done (notes at 0f545b1); T7–T8 wait for 08a, 08b T2 and 08c in main; then 09 T12, phase end |
+| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done; T7 (merge of main) running; then T8, 09 T12, phase end |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
-| 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
+| 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
 | 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | T1, T2, T5, T6 done, 01's final merged (4140ca7); T3, T3b, T4 wait for 08a in network-agent-deployment |
-| 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T4, T2b, T3b done (dadb168); T5 running; then 6; 5b waits for 09; 01's final still to merge |
-| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1 done (5972ae8); merging 14 (a04-m14), then T1b; T2 and T4b wait for 15, T3, T3b, T4, T5 for 13; 01's final still to merge |
-| 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | done (06207b0, review clean); lands after 08a |
+| 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done; phase end and fix wave clean (6e2944b); 5b waits for 09; lands after 01 |
+| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b done (604030d, with 14 and 01's final merged); T2 and T4b wait for 15, T3, T3b, T4, T5 for 13 |
+| 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
 
@@ -108,7 +108,7 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
 - 02 or 03, whichever lands second, at its merge of network-agent-deployment: 02's `logic/firewall.ts` `trapsOn` reads `trapsInForce` from `logic/traps` (03 T1 moved it there). (The `'traps' in` guard and the widened test helper went at 02's merge of 01.)
 - 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED`, and since 02's phase end keeps Continue off ("Enter your registry's address first."), with no section to type the address in.
-- 01, at its merge of network-agent-deployment (once 08a is in): `'ping'` entries in failover.ts, roleCapacity.ts and machineRows.ts; tests that connect without a region use `connectInRegion`.
+- 01's merge of network-agent-deployment with 08a: done (d39ff04; `'ping'` entries behave as SNMP polling). 02, at its merge: 08a's tests that connect a machine without a region use `connectInRegion` (02's region hold). 05 T3: the ping branches in roleCapacity.ts get their own capacity, and `WORK_WORDS.ping` ("ping polling") its wording.
 - 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
 - 16: `credentialMatch` (`logic/deviceCredentials.ts`, 04 T1) matches a v3 credential by its user name; one kept in a secret manager has none, so 16 makes it match by what the secret manager holds.
 - Every lane whose tests deep-equal a discovery snapshot: add 04 T1's optional `credentialMatches` at its merge.
@@ -117,3 +117,5 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 03 or 04, whichever lands second: 03 T5 (`monitorTargets`, logic/monitor.ts) and 04 T1b (the scope, logic/discovery.ts) each clip a cluster's Never scan to its own ranges; one helper serves both after the merge.
 - 08 T4: `logic/history.ts` (~431) reads only the setup's Never scan; a cluster's own Never scan (04 T1b) should count too.
 - 02, at its merge of network-agent-deployment: confirm 08a T13 removed the extra flow listener (UDP 9996, `extraFlowListener`); then step 1's firewall rules need no inbound 9996 line. Since 02's phase end the image has its own last line in every command (tests elsewhere that pin the command follow).
+- 04 T4 (or whichever of 03 or 04 lands second): 03's `trapsAvailable` (logic/traps.ts) counts devices polled over SNMP without the ones moved to ping only one by one (`review.pingOnly`), so the traps question goes off when every device left is ping only.
+- 14, at its merge of network-agent-deployment (08c in): `logic/setupSummary.ts`'s range and IP count (~79-87) switches to 14's `countTargetLines` (logic/targets.ts).

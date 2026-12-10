@@ -3,6 +3,7 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { AreaEmptyState } from '../overview/AreaEmptyState'
+import { SetupPicker } from '../SetupPicker'
 import { BackToSetupLink } from './BackToSetupLink'
 import { PollingDefaults } from './PollingDefaults'
 import { ProfilesTable } from './ProfilesTable'
@@ -12,11 +13,11 @@ const EMPTY_MESSAGE = 'Profiles appear here after discovery matches your devices
 // The page's own address, where the profile editor leads back to.
 const PROFILES_PATH = '/network-agent/profiles'
 
-// The title row: the heading, and the Notes switch at its right. Like the setup's title row it wraps,
-// so on a narrow window the switch goes under the heading and not off the page.
+// The title row: the heading at the start, and at the far end (the heading's auto margin takes up the
+// room between) the setup picker, while the account has several setups, and the Notes switch. Like the
+// setup's title row it wraps, so on a narrow window they go under the heading and not off the page.
 const TITLE_ROW: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-  margin: '0 0 16px',
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 0 16px',
 }
 
 // The Profiles page, from the Network Agent's left nav: setup step 5's screen on a page of its own. It
@@ -26,9 +27,11 @@ const TITLE_ROW: CSSProperties = {
 // where the table shows its "Saved to your account" once. Until discovery is done there is nothing to
 // show and the page is the empty state. While setup is still under way, the BackToSetupLink under the
 // title row leads back to the step setup is saved on, as the page has no other way back to it.
-// The title row and that link are above the notes layout and keep the whole width, so the switch stays
-// where it is. The panel and the table are in the layout, which puts their notes in a rail beside them
-// and numbers them from the panel down. The panel's title is an h2, right under the page's h1.
+// The page shows the picked setup, and with several setups the title row holds the picker that
+// changes it. The picker's note is in the title row, so the title row, the link, the panel and the
+// table are all in the notes layout, which puts their notes in a rail beside them and numbers them
+// from the top of the page down: the picker's is 1 and the panel's follow. The panel's title is an h2,
+// right under the page's h1.
 export function ProfilesPage() {
   const state = useNetworkAgent()
   if (state.discovery.status !== 'done') {
@@ -36,16 +39,15 @@ export function ProfilesPage() {
   }
 
   return (
-    <div>
+    <NotesLayout>
       <div style={TITLE_ROW}>
-        <h1 style={{ margin: 0 }}>Profiles</h1>
+        <h1 style={{ margin: '0 auto 0 0' }}>Profiles</h1>
+        <SetupPicker />
         <NotesSwitch />
       </div>
       <BackToSetupLink />
-      <NotesLayout>
-        <PollingDefaults level={2} />
-        <ProfilesTable backTo={PROFILES_PATH} />
-      </NotesLayout>
-    </div>
+      <PollingDefaults level={2} />
+      <ProfilesTable backTo={PROFILES_PATH} />
+    </NotesLayout>
   )
 }

@@ -1,5 +1,5 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { DataRegion, ExclusionRule, Machine } from '../types'
+import type { DataRegion, ExclusionRule, Machine, PollingState } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
@@ -12,6 +12,8 @@ export const DATA_REGIONS: readonly DataRegion[] = ['US', 'US FedRAMP', 'EU', 'J
 export const PROXY_EXAMPLE = 'http://proxy.acme.com:3128'
 export const REGISTRY_EXAMPLE = 'artifactory.acme.com/netops-mirror'
 
+// The first machine of the first setup. Another setup's first machine is this one under the name
+// that setup gives it (machineName in logic/setupNames.ts).
 export const FIRST_MACHINE: Machine = {
   name: 'nyc-netagent-01',
   vcpu: 1,
@@ -21,6 +23,7 @@ export const FIRST_MACHINE: Machine = {
   clusters: [],
 }
 
+// The join token of the first setup. Another setup's is made from it (setupToken in logic/recovery.ts).
 export const JOIN_TOKEN = 'nrjt-acme-7f3a91c2e8d4'
 
 // A join token as the screen shows it: how every token starts, up to its first dash ("nrjt-"), and
@@ -76,3 +79,22 @@ export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
   { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
   { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
 ]
+
+// The sample's second setup, the Lab: two ranges, the lab's own 10.10.30.0/24 (64 devices, which
+// Production's third rule excludes) and 10.10.24.9-10.10.24.12, the HQ's four core switches
+// NY-NYC-HQ01-SW1 to SW4 (dev-9 to dev-12), which Production monitors too. So the Lab finds 68
+// devices, and the 4 switches are the ones both setups monitor.
+export const LAB_TARGETS_TEXT = '10.10.30.0/24\n10.10.24.9-10.10.24.12'
+
+// How the Lab polls: SNMP every 300 seconds, and Ping as every setup starts, every 60. With no flow
+// or syslog, and no rule that takes a device out, this makes the Lab 1 SNMP machine and the failover
+// machine (lab-netagent-01 and -02).
+export const LAB_POLLING_DEFAULTS: PollingState['defaults'] = {
+  ping: { on: true, seconds: 60 },
+  snmp: { on: true, seconds: 300 },
+}
+
+// The 2 devices that an agent outside the customer's setups polls from the start: the first two
+// routers of data center 2, NJ-SEC-DC02-RTR1 (10.10.16.1) and NJ-SEC-DC02-RTR2 (10.10.16.2). A fixed
+// fact of the sample, by id: any setup that monitors them shows them as also monitored by that agent.
+export const POLLED_OUTSIDE_IDS: readonly string[] = ['dev-2061', 'dev-2062']

@@ -3,7 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom'
 import type { FeatureManifest } from '../../app/types'
 import { getState, resetNetworkAgent, subscribe } from './data/networkAgentStore'
 import { isFlowLive } from './logic/flowSources'
-import { OVERVIEW_PATH, SETUP_SUMMARY_PATH } from './logic/setup'
+import { FLOW_PATH, OVERVIEW_PATH, SETUP_SUMMARY_PATH } from './logic/setup'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 import { ProfileEditorPage } from './editor/ProfileEditorPage'
@@ -14,8 +14,6 @@ import { DraftedProfilePage } from './review/DraftedProfilePage'
 import { FlowPage } from './review/FlowPage'
 import { ProfilesPage } from './review/ProfilesPage'
 import { SetupPage } from './setup/SetupPage'
-
-const FLOW_PATH = '/network-agent/flow'
 
 // The Devices page is gone, and its address stays for the links that still point at it: a bookmark,
 // or an entry of the browser's history. A link that asked for the page's Flow tab (`?tab=flow`) opens

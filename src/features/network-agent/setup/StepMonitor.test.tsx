@@ -795,7 +795,7 @@ const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Disc
 test.each([
   ['a range is added', ADD_RANGE, `Scans ${NEW_RANGE}.`],
   ['a range is taken out', REMOVE_RANGE, 'Stops monitoring 10.200.0.0/16.'],
-  ['syslog is turned off', SYSLOG_OFF, 'Stops the syslog listener.'],
+  ['syslog is turned off', SYSLOG_OFF, 'Stops collecting syslog.'],
 ])('when %s, the line beside the button says what pressing does', async (_change, change, words) => {
   const user = userEvent.setup()
   renderLive()
@@ -815,10 +815,10 @@ test('the line follows the changes as they are made, and goes when the last is t
   await ADD_RANGE(user)
   expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}.`)).toBeInTheDocument()
   await SYSLOG_OFF(user)
-  expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}; stops the syslog listener.`)).toBeInTheDocument()
+  expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}; stops collecting syslog.`)).toBeInTheDocument()
   await typeTargets(user, SAMPLE_TARGETS_TEXT)
-  expect(screen.getByText(`${APPLIES} Stops the syslog listener.`)).toBeInTheDocument()
-  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Stops the syslog listener.`)
+  expect(screen.getByText(`${APPLIES} Stops collecting syslog.`)).toBeInTheDocument()
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Stops collecting syslog.`)
 
   // With the last change taken back the line goes, and the button is Continue with nothing beside it.
   await SYSLOG_ON(user)
