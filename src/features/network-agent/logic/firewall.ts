@@ -1,4 +1,4 @@
-import { FLOW_PORT, SYSLOG_PORT } from '../data/sampleData'
+import { FLOW_PORT, SYSLOG_PORT, TRAPS_PORT } from '../data/sampleData'
 import type { DataRegion, ImageRegistry, NetworkAgentState } from '../types'
 import { listenersInForce } from './discovery'
 
@@ -42,9 +42,6 @@ function imageSource({ source, address }: ImageRegistry): string {
   const host = address.trim().split('/')[0]
   return host === '' ? COMPANY_REGISTRY : host
 }
-
-// The trap port, as the agent receives them. (Flow and syslog have theirs in sampleData.ts.)
-const TRAPS_PORT = 162
 
 // Whether step 2 has the agent listen for traps, as step 2 has it now (not as last saved).
 function trapsOn(s: NetworkAgentState): boolean {
