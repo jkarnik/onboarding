@@ -4,10 +4,11 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
+import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
 import { completeStep, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { connectInRegion, eventFound, filledSample, readyToStart, running } from './logic/testStates'
+import { connectInRegion, discovered, eventFound, filledSample, readyToStart, running } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -29,6 +30,7 @@ test('network agent manifest exposes its routes and nav section', () => {
     '/network-agent/flow',
     '/network-agent/profiles',
     '/network-agent/profiles/:profileId/edit',
+    '/network-agent/profiles/:profileId/draft',
   ])
   expect(networkAgentFeature.nav).toHaveLength(1)
   const section = networkAgentFeature.nav[0]
@@ -86,6 +88,11 @@ function Where() {
 }
 
 const where = () => screen.getByTestId('where').textContent
+
+// The Flow page's cards are groups named for their device. While the notes are on the page's rail is a
+// group too, named Notes, so the cards are the groups it is not.
+const flowCards = () =>
+  screen.getAllByRole('group').filter((group) => group.getAttribute('aria-label') !== 'Notes')
 
 test('/network-agent shows the overview', () => {
   renderAt('/network-agent')
@@ -164,7 +171,7 @@ test('/network-agent/flow shows the Flow page once flow is live', () => {
   // Three machines are in, none of them a flow machine yet: the line gives no address.
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
   expect(screen.queryByText('Flow appears here once flow is arriving.')).not.toBeInTheDocument()
 })
 
@@ -198,7 +205,7 @@ test("an old link to the Devices page's Flow tab, once flow is live, opens the F
   renderAt('/network-agent/devices?tab=flow')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
 })
 
 test('an old link to the Devices page with no Flow tab opens the Overview, and nothing of Devices is left', () => {
@@ -280,6 +287,35 @@ test('/network-agent/profiles/:profileId/edit shows the profile editor in a fram
   expect(screen.getByTitle('SNMP profile editor')).toHaveAttribute('src', '/profile-editor/editor.html')
 })
 
+// The drafted profile screen has tests of its own. Here the route is shown to reach it at the address
+// draftedProfilePath makes, which is the shape the editor's Back names a drafted profile by, so the
+// editor opened from the screen leads back to it and calls it so, through the real routes and the real
+// editor.
+test('/network-agent/profiles/:profileId/draft shows the drafted profile, and the editor leads back to it', async () => {
+  vi.stubGlobal('fetch', () => new Promise(() => {}))
+  const user = userEvent.setup()
+  updateState(() => discovered())
+  const back = '/network-agent/setup/discover?model=ruckus-icx-8200-48pf'
+  const here = draftedProfilePath('ruckus-icx-8200-48pf', back)
+  renderAt(here, <Where />)
+
+  expect(where()).toBe(`POP ${here}`)
+  expect(screen.getByRole('heading', { level: 1, name: 'Drafted profile: RUCKUS ICX 8200-48PF' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Pull request to the public profile library' })).toBeInTheDocument()
+  expect(screen.getByRole('link', { name: 'Back to Discover' })).toHaveAttribute('href', back)
+
+  await user.click(screen.getByRole('link', { name: 'Edit in profile builder' }))
+
+  expect(where()).toMatch(/^PUSH \/network-agent\/profiles\/ruckus-icx-8200-48pf\/edit\?back=/)
+  const backLink = screen.getByRole('link', { name: 'Back to drafted profile' })
+  expect(backLink).toHaveAttribute('href', here)
+
+  await user.click(backLink)
+
+  expect(where()).toBe(`PUSH ${here}`)
+  expect(screen.getByRole('heading', { level: 1, name: 'Drafted profile: RUCKUS ICX 8200-48PF' })).toBeInTheDocument()
+})
+
 // The journey of an edit through the real routes, which the page tests walk a hop at a time against
 // stand-ins: the summary's Edit, step 2 in the setup frame while live, a range added, Discover the new
 // ranges, and the summary again with the scan, which ends on the ticks. A real setup ends on step 6,
@@ -352,7 +388,7 @@ test('the summary, Edit flow: the live Flow page opens, with no setup frame', as
   await user.click(screen.getByRole('link', { name: 'Edit flow' }))
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
   expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
 })
 

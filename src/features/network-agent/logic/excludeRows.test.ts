@@ -16,8 +16,9 @@ import {
   DC_IDS, LINKWAVE_IDS, accountOf, connectInRegion, eventFound, filledSample, idsOf, labLive, liveOver,
 } from './testStates'
 
-// A demo in setup with the agent connected and the presenter's sample in step 2, which comes with
-// its three exclusion rules: rule-1 to rule-3, so the rule these tests add is rule-4.
+// A demo in setup with the agent connected and the presenter's sample in step 2, with its three
+// exclusion rules (filledSample adds step 4's two to the fill's IP exclusion): rule-1 to rule-3, so
+// the rule these tests add is rule-4.
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectInRegion(startSetup(initialState())))
 

@@ -2,7 +2,7 @@ import { DRAFT_MODELS } from '../data/profiles'
 import type { DraftModelDef, DraftModelId } from '../data/profiles'
 import { eventDevices } from '../data/scheduled'
 import type { DraftProgress, DraftStage, NetworkAgentState } from '../types'
-import { foundDevices, isMerged, profilesDrafted } from './discovery'
+import { foundDevices, isMerged } from './discovery'
 import { exclusionOf } from './exclusions'
 import type { Device } from './inventory'
 
@@ -73,24 +73,6 @@ export function foundForTypes(s: NetworkAgentState): ReadonlyArray<Readonly<Devi
 export function newDeviceTypes(s: NetworkAgentState): Array<Readonly<DraftModelDef>> {
   const found = modelsOf(foundForTypes(s))
   return DRAFT_MODELS.filter(({ id }) => found.has(id))
-}
-
-// The one line step 3 shows where it used to have a panel of new device types: how many device models
-// found so far have no profile, and that their profiles are being drafted and are to be found in step 5.
-// It counts the models newDeviceTypes lists, so a model joins the count as soon as a device of it is
-// found, whatever stage its draft is at. Null while there is none, when the step has nothing to say, and
-// once the banner of the finished discovery says the profiles got drafted (profilesDrafted), because the
-// line says they are being drafted and the two must not disagree.
-export function newTypesLine(s: NetworkAgentState): string | null {
-  const models = newDeviceTypes(s).length
-  if (models === 0 || profilesDrafted(s)) return null
-  if (models === 1) {
-    return "1 device model has no profile. A profile is being drafted for it; you'll find it in step 5."
-  }
-  return (
-    `${models} device models have no profile. Profiles are being drafted for them; ` +
-    "you'll find them in step 5."
-  )
 }
 
 // One tick of one model. `deviceFound` is whether discovery has found a device of the model. A

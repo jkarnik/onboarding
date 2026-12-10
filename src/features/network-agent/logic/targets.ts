@@ -113,6 +113,15 @@ export function parseTargets(text: string): { entries: TargetEntry[]; problems: 
   return { entries, problems }
 }
 
+// How many lines of a list of targets are ranges (a CIDR or a start–end range) and how many are single
+// addresses, for the screens that say what is scanned in words ("3 ranges and 1 IP"). Lines that can't
+// be read count for neither. This is not countTargetIps, which counts the addresses the lines cover.
+export function countTargetLines(text: string): { ranges: number; ips: number } {
+  const { entries } = parseTargets(text)
+  const ips = entries.filter(({ kind }) => kind === 'ip').length
+  return { ranges: entries.length - ips, ips }
+}
+
 // Whether an address, as a number, is inside one of the entries: at or after the start of one and at
 // or before its end. A list with no entry holds no address.
 export function inTargets(entries: readonly TargetEntry[], address: number): boolean {

@@ -7,6 +7,8 @@ import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
+import { draftedProfilePath } from '../logic/draftedProfile'
+import { mergeDraftPr } from '../logic/drafts'
 import { setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { setDefault, setOverride } from '../logic/polling'
@@ -217,12 +219,12 @@ test('a Standard profile used by one device says "1 device"', () => {
   expect(cellsOf(rowOf(RUCKUS_NAME))[2]).toHaveTextContent(/^1 device$/)
 })
 
-test('a draft still being drafted is a Local row with its devices and lists, and nothing to open', () => {
+test('a draft still being drafted is a Local row with its devices and lists, and nothing to edit', () => {
   discovered()
   renderTable()
 
   // Being drafted, a draft already has the devices that will use it, and Ping and SNMP can be set for
-  // it. There is nothing to open yet.
+  // it. There is nothing to edit yet, but its screen can be viewed.
   const [profile, type, devices] = cellsOf(rowOf(LTE_NAME))
   expect(profile.textContent).toBe(`${LTE_NAME}being drafted from an SNMP walk`)
   expect(within(profile).getByText('being drafted from an SNMP walk').style.color).toBe('var(--muted)')
@@ -230,7 +232,7 @@ test('a draft still being drafted is a Local row with its devices and lists, and
   expect(devices).toHaveTextContent(/^30 devices$/)
   expect(pingOf(LTE_NAME)).toBeEnabled()
   expect(snmpOf(LTE_NAME)).toBeEnabled()
-  expect(actionsOf(LTE_NAME)).toEqual([])
+  expect(actionsOf(LTE_NAME)).toEqual(['View drafted profile'])
 })
 
 test('a draft that is in use says it is proposed to the library, and has Edit', () => {
@@ -239,10 +241,11 @@ test('a draft that is in use says it is proposed to the library, and has Edit', 
 
   expect(cellsOf(rowOf(LTE_NAME))[0].textContent)
     .toBe(`${LTE_NAME}drafted for you from an SNMP walk · proposed to New Relic's library`)
-  expect(actionsOf(LTE_NAME)).toEqual(['Edit'])
-  // Only the profiles the editor opens have a button: the Ruckus ICX switches and the three drafts.
+  expect(actionsOf(LTE_NAME)).toEqual(['View drafted profile', 'Edit'])
+  // Only the profiles the editor opens, and the drafts' screens, have a button: the Ruckus ICX switches
+  // and the three drafts, which each have both.
   const buttons = bodyRows().flatMap((row) => within(row).queryAllByRole('button').map((b) => b.textContent))
-  expect(buttons.sort()).toEqual(['Customize', 'Edit', 'Edit', 'Edit'])
+  expect(buttons.sort()).toEqual(['Customize', 'Edit', 'Edit', 'Edit', 'View drafted profile', 'View drafted profile', 'View drafted profile'])
 })
 
 test('an override changes the row and re-sizes the plan', async () => {
@@ -586,6 +589,60 @@ test('Edit on a Local row opens the profile by its own id, not the greyed row\'s
   await user.click(within(rowOf(RUCKUS_LOCAL)).getByRole('button', { name: 'Edit' }))
 
   expect(where()).toMatch(/^\/network-agent\/profiles\/ruckus-icx\/edit\?back=/)
+})
+
+// The drafted profile's screen opens from a draft's row, whatever the draft's stage, on step 5 and on
+// the Profiles page, and leads back to the page it was opened from.
+const VIEW = 'View drafted profile'
+const LTE_ID = 'northlink-lte-200'
+
+test.each([REVIEW, PROFILES])("a drafted profile's row opens its screen, with the way back to the table's page: %s", async (page) => {
+  const user = userEvent.setup()
+  discovered()
+  renderTable(page, page)
+
+  // Being drafted, the row has the button alone; once the draft is in use it is first, before Edit,
+  // and described by the row's name.
+  expect(actionsOf(LTE_NAME)).toEqual([VIEW])
+  act(() => { for (let i = 0; i < ALL_MONITORING; i++) updateState(advance) })
+  expect(actionsOf(LTE_NAME)).toEqual([VIEW, 'Edit'])
+  const button = within(rowOf(LTE_NAME)).getByRole('button', { name: VIEW })
+  expect(button).toHaveAccessibleDescription(LTE_NAME)
+
+  await user.click(button)
+
+  expect(where()).toBe(draftedProfilePath(LTE_ID, page))
+  expect(backOf()).toBe(page)
+})
+
+test('a merged draft keeps it; a library profile and a greyed row have none', () => {
+  discovered(ALL_MONITORING)
+  // The Northlink draft merges as it was, so it is a Standard profile now; the Ruckus 8200 draft was
+  // changed first, so it stays Local; the Ruckus ICX switches are customized, a library profile with a
+  // greyed row under its Local one.
+  updateState((s) => saveCustomizedProfile(s, 'ruckus-icx-8200-48pf', customizedOf(112, 2)))
+  updateState((s) => mergeDraftPr(s, LTE_ID))
+  updateState((s) => mergeDraftPr(s, 'ruckus-icx-8200-48pf'))
+  updateState((s) => saveCustomizedProfile(s, RUCKUS, customizedOf(114, 4)))
+  renderTable()
+
+  expect(cellsOf(rowOf(LTE_NAME))[1]).toHaveTextContent(/^Standard$/)
+  expect(actionsOf(LTE_NAME)).toEqual([VIEW, 'Customize'])
+  expect(cellsOf(rowOf('RUCKUS ICX 8200-48PF'))[1]).toHaveTextContent(/^Local$/)
+  expect(actionsOf('RUCKUS ICX 8200-48PF')).toEqual([VIEW, 'Edit'])
+  expect(actionsOf(POLY_NAME)).toEqual([])
+  expect(actionsOf(RUCKUS_LOCAL)).toEqual(['Edit', 'Reset to standard'])
+  expect(actionsOf(RUCKUS_NAME)).toEqual([])
+})
+
+test('a customized merged draft has the button on its Local row, and its greyed row none', () => {
+  discovered(ALL_MONITORING)
+  updateState((s) => mergeDraftPr(s, LTE_ID))
+  updateState((s) => saveCustomizedProfile(s, LTE_ID, customizedOf(37, 2)))
+  renderTable()
+
+  expect(actionsOf(`${LTE_NAME} (Acme)`)).toEqual([VIEW, 'Edit', 'Reset to standard'])
+  expect(actionsOf(LTE_NAME)).toEqual([])
 })
 
 const SAVED = { pathname: REVIEW, state: { notice: 'Saved to your account' } }

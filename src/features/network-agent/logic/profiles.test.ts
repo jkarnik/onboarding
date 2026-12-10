@@ -719,6 +719,46 @@ test('draft metric counts match their data', () => {
   }
 })
 
+// What a model's SNMP walk is said to have found, read from its data file the way the editor starts:
+// the device OIDs the data picks itself (`auto_selected`, on the first row of an OID) and every OID of
+// a base profile that the start applies (`origin` is `extends`). A counted OID with no suggested role
+// or the role `metric` is a metric and one with `metric_tag` is a tag. The MIBs are the distinct
+// sections holding a counted OID, and `first` is the first three metrics in the order the data lists
+// them, each with its MIB.
+function walkFactsOf(data: OidData) {
+  const seen = new Set<string>()
+  const mibs = new Set<unknown>()
+  const metrics: Array<{ name: string; mib: string }> = []
+  let tags = 0
+  for (const section of data) {
+    for (const oid of section.oids) {
+      let counted = false
+      if (oid.origin === 'extends') counted = true
+      else if (oid.origin !== 'extends_available' && typeof oid.oid === 'string' && !seen.has(oid.oid)) {
+        seen.add(oid.oid)
+        counted = oid.auto_selected === true
+      }
+      if (!counted) continue
+      mibs.add(section.mib)
+      if (oid.suggested_role === 'metric_tag') tags++
+      else if (oid.suggested_role === undefined || oid.suggested_role === '' || oid.suggested_role === 'metric') {
+        metrics.push({ name: String(oid.name), mib: String(section.mib) })
+      }
+    }
+  }
+  return { mibs: mibs.size, metrics: metrics.length, tags, first: metrics.slice(0, 3) }
+}
+
+test.each(DRAFT_MODELS.map((m) => [m.id, m] as const))('%s: its walk facts are its data file\'s', (_, model) => {
+  const f = walkFactsOf(dataOf(discovered(), model.id))
+  expect([model.walkMibs, model.metrics, model.walkTags, model.walkMetrics]).toEqual([f.mibs, f.metrics, f.tags, f.first])
+})
+
+test('the walk facts are the ones the screen was designed with', () => {
+  expect(DRAFT_MODELS.map((m) => [m.walkMibs, m.walkTags, m.walkMetrics[0].name])).toEqual([
+    [9, 31, 'snAgGblCpuUtil1MinAvg'], [3, 17, 'nlSysCpuLoad'], [3, 16, 'vtInputVoltage'], [3, 13, 'lwSysCpuLoad']])
+})
+
 test('the Ruckus ICX switches count is the start of the data they open on', () => {
   const data = dataOf(discovered(), RUCKUS)
   const start = startSelectionOf(data)

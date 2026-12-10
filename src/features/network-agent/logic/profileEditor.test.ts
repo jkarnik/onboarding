@@ -10,7 +10,7 @@ import { mergeDraftPr } from './drafts'
 import { connectInRegion, filledSample } from './testStates'
 import type { OidData } from './profileEditor'
 import {
-  LOCAL_SUFFIX, backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine,
+  LOCAL_SUFFIX, backLabelFor, backPathFrom, editorPath, editorTargetFor, isProfileId, loadingLine,
   resetToStandard, saveCustomizedProfile, selectionCounts, startSelectionOf,
 } from './profileEditor'
 import { startSetup } from './setup'
@@ -610,10 +610,36 @@ test('the back link names the page it leads back to', () => {
   expect(backLabelFor('/network-agent/setup/review?from=summary')).toBe('Back to Review and customize')
   // Profiles, with its tab or without, and every other page of the Network Agent, are "profiles".
   for (const path of ['/network-agent/profiles', '/network-agent/profiles?tab=profiles', '/network-agent/devices',
-    '/network-agent/setup/install', '/network-agent/setup/discover', '/network-agent/setup/exclude',
+    '/network-agent/setup/install', '/network-agent/setup/exclude',
     '/network-agent/setup/go-live', '/network-agent', '']) {
     expect(backLabelFor(path), path).toBe('Back to profiles')
   }
+})
+
+test('the back link names Discover and a drafted profile, which the editor can be opened from', () => {
+  // Step 3, with the query of the address or without one.
+  expect(backLabelFor('/network-agent/setup/discover')).toBe('Back to Discover')
+  expect(backLabelFor('/network-agent/setup/discover?model=ruckus-icx-8200-48pf')).toBe('Back to Discover')
+  // A drafted profile's screen, with its own way back in the query or without one.
+  for (const path of ['/network-agent/profiles/ruckus-icx-8200-48pf/draft',
+    '/network-agent/profiles/ruckus-icx-8200-48pf/draft?back=%2Fnetwork-agent%2Fprofiles',
+    '/network-agent/profiles/ruckus-icx-8200-48pf/draft#top']) {
+    expect(backLabelFor(path), path).toBe('Back to drafted profile')
+  }
+  // The editor's own address and a draft's name that only starts the word are not the screen's.
+  for (const path of ['/network-agent/profiles/ruckus-icx-8200-48pf/edit', '/network-agent/profiles/draft',
+    '/network-agent/profiles/x/drafts', '/network-agent/profiles//draft', '/network-agent/profiles/a/b/draft']) {
+    expect(backLabelFor(path), path).toBe('Back to profiles')
+  }
+})
+
+test('the editor address of a profile carries the page it leads back to, coded', () => {
+  expect(editorPath('ruckus-icx', '/network-agent/setup/review?from=summary'))
+    .toBe('/network-agent/profiles/ruckus-icx/edit?back=%2Fnetwork-agent%2Fsetup%2Freview%3Ffrom%3Dsummary')
+  // What it is given back is the page it was asked to lead back to.
+  const back = '/network-agent/profiles/northlink-lte-200/draft?back=%2Fnetwork-agent%2Fprofiles'
+  const query = editorPath('northlink-lte-200', back).split('?back=')[1]
+  expect(backPathFrom(decodeURIComponent(query))).toBe(back)
 })
 
 test('the back link is named for the address the page will follow, not the one it was asked for', () => {

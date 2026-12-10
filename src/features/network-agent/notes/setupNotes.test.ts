@@ -6,7 +6,7 @@ const KEYS = [
   'installMode', 'installRegion', 'installFirewall', 'installProxy', 'installRegistry',
   'installRegistryScope', 'installControlPlane', 'installCopy', 'installConnect',
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
-  'discoverProgress', 'discoverSeparate',
+  'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared',
   'reviewDefaults', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
