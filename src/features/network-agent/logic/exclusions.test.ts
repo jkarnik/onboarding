@@ -14,19 +14,21 @@ import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, addSampleExclusionRules,
   alsoExcludedLine, excludeCounts,
   dontMonitor, excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice,
-  kindsMadeIn, macVendorChoices, moveToPingOnly, previewNewRule, removeExclusionRule,
-  replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
-  snmpAgain,
+  kindsMadeIn, macVendorChoices, monitoredPingResponders, moveToPingOnly, previewNewRule,
+  removeExclusionRule, replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews,
+  rulePreviewsIn, ruleText, snmpAgain,
 } from './exclusions'
 import {
-  changeCluster, connectInRegion, filledSample, testCluster, withCluster, withoutRules,
+  changeCluster, connectInRegion, filledSample, liveOver, testCluster, withCluster, withoutRules,
 } from './testStates'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
 import { FIX_LINES, fillSampleMonitor, startDiscoveryProblem } from './monitor'
 import { collectorPlan } from './plan'
+import { PING_RESPONDERS } from './pingResponders'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, with its three
 // exclusion rules (filledSample adds step 4's two to the fill's IP exclusion): rule-1 to rule-3, so the
@@ -1169,4 +1171,23 @@ test("Don't monitor takes a device that answers only ping out of ping only, and 
   // Chosen again, it goes to the end of the order chosen.
   expect(moveToPingOnly(dontMonitor(s, 'dev-10229'), ['dev-10229']).review.pingOnly)
     .toEqual(['dev-10230', 'dev-1', 'dev-10229'])
+})
+
+// A device that answers only ping, inside the data center's 10.10.0.0/20.
+const inDc = () =>
+  PING_RESPONDERS.find((r) => inTargets(parseTargets('10.10.0.0/20').entries, ipToNumber(r.ip)!))!
+
+test('the devices that answer only ping a setup monitors are the chosen ones no exclusion takes', () => {
+  const s = moveToPingOnly(liveOver(), [inDc().id])
+  expect(monitoredPingResponders(s).map((r) => r.id)).toEqual([inDc().id])
+  expect(monitoredPingResponders(liveOver())).toEqual([])
+})
+
+test('a device that answers only ping that a rule or the customer excludes, or that no scan found, is not monitored', () => {
+  const { id, ip } = inDc()
+  const chosen = moveToPingOnly(liveOver(), [id])
+  expect(monitoredPingResponders(addExclusionRule(chosen, 'range', `${ip}/32`))).toEqual([])
+  expect(monitoredPingResponders({ ...chosen, review: { ...chosen.review, excluded: [id] } })).toEqual([])
+  expect(monitoredPingResponders(chosen)).toBe(monitoredPingResponders(chosen))
+  expect(monitoredPingResponders(moveToPingOnly(startSetup(initialState()), [id]))).toEqual([])
 })
