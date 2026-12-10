@@ -59,6 +59,10 @@ function waitingWork(s: NetworkAgentState): string[] {
   })
 }
 
+// Whether a failed machine's work waits, with no failover machine free to take it: what the row of
+// the Integrations page calls needing attention (needsAttention, summary.ts).
+export const workWaits = (s: NetworkAgentState): boolean => waitingWork(s).length > 0
+
 // A saved version of the setup as a banner cites it: its number and when it was saved.
 interface CitedVersion {
   version: number

@@ -261,7 +261,7 @@ test('the table sits in a region that scrolls sideways and that the keyboard can
 test('before monitoring has started a line says there are no machines to show', () => {
   // All 23 machines are in and Start monitoring has not been pressed: the rows are empty.
   updateState(() => ({
-    ...up(), status: 'setup', golive: { started: false, collectors: {}, baseline: null },
+    ...up(), status: 'setup', golive: { started: false, baseline: null },
   }))
   render(<FleetMachinesTable />)
 

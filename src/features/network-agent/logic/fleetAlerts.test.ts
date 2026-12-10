@@ -10,9 +10,7 @@ import { advance } from './simulation'
 import {
   discovered, named, nameOf, running, sampleReady, settle, startedFleet, upgrading,
 } from './testStates'
-import {
-  UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll, upgradeMachine,
-} from './upgrade'
+import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
 beforeEach(() => localStorage.clear())
 
@@ -36,7 +34,7 @@ const pausesText = (machine: string, work: string) =>
 
 // The same demo before Start monitoring was pressed.
 const notStarted = (s: NetworkAgentState): NetworkAgentState => ({
-  ...s, status: 'setup', golive: { started: false, collectors: {}, baseline: null },
+  ...s, status: 'setup', golive: { started: false, baseline: null },
 })
 
 // The whole fleet, started, built on first use and shared: building it ticks through discovery and
@@ -161,7 +159,7 @@ test('with a failover machine standing in, an upgrade is no problem', () => {
 // over the work is its own, and when it is down itself it can do nothing, so in both the work of the
 // machine that upgrades pauses again, and its line is back.
 test('with the failover machine busy or down, an upgrade pauses the work again', () => {
-  const upgradeFirst = (s: NetworkAgentState) => upgradeMachine(offerUpgrade(s), ONE)
+  const upgradeFirst = (s: NetworkAgentState) => upgrading(s, ONE)
   const line = agent(pausesText(ONE, 'SNMP polling'))
   const tookOver = settle(failMachine(up(), TWO))
   const down = failMachine(up(), FAILOVER)

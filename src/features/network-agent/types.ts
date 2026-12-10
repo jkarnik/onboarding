@@ -277,10 +277,9 @@ export interface ScheduledState {
 
 // What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan is
 // worked out each time, so only the choices are kept. `started` is whether they pressed "Start
-// monitoring". `collectors` is round 1's, which kept how far each collector had come, and it is empty
-// always: a save that has some loads them as none, and the containers of the roles (`fleet.containers`)
-// are what start now. It stays until round 1's placement, which reads it, is removed. Nothing has
-// started before the start.
+// monitoring". Nothing has started before the start; the containers of the roles
+// (`fleet.containers`) are what start. Round 1 also kept how far each collector had come, and a save
+// that still has it loads without it (normalizeGoLive.ts).
 //
 // `baseline` is the discovery's snapshot as it was when monitoring started: the step 2 answers the
 // setup went live with. What the customer changes in step 2 afterwards moves the snapshot on, and the
@@ -288,7 +287,6 @@ export interface ScheduledState {
 // start, and in a save made before it was kept.
 export interface GoLiveState {
   started: boolean
-  collectors: Record<string, number>
   baseline: DiscoverySnapshot | null
 }
 

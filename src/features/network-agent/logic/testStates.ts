@@ -11,7 +11,6 @@ import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { recordVersions } from './history'
 import { connectAgentNow } from './install'
 import { addEveryMachine, joinMachine } from './joining'
-import { addMachine } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
@@ -85,7 +84,7 @@ export function decided(
 // in a save made before there was one.
 export const MONITORING_STARTED = {
   status: 'live' as const,
-  golive: { started: true, collectors: {}, baseline: null },
+  golive: { started: true, baseline: null },
 }
 
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
@@ -103,10 +102,11 @@ export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''):
 // decided about any of them yet.
 export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
 
-// The same demo with `more` machines joined beside the ones it has.
+// The same demo with `more` machines joined beside the ones it has, as the Demo's "Add a machine" joins
+// them (joinMachine): each is 1 vCPU / 1 GB and is given its role as it joins.
 export function withMachines(state: NetworkAgentState, more: number): NetworkAgentState {
   let grown = state
-  for (let i = 0; i < more; i++) grown = addMachine(grown)
+  for (let i = 0; i < more; i++) grown = joinMachine(grown)
   return grown
 }
 
@@ -245,20 +245,21 @@ export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
 // install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
-// pull requests of the three models the discovery finds, the start, two more machines, the 14 devices
-// of a scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
+// pull requests of the three models the discovery finds, the start, two more machines (each press of
+// Add a machine is recorded, so each is a version), the 14 devices of a scheduled discovery added and
+// the upgrade done. That is 16 versions, all dated: the newest is
 // "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
   const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
   return recorded(
-    merged, startRoles, (s) => withMachines(s, 2), triggerScheduledDiscovery,
+    merged, startRoles, joinMachine, joinMachine, triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES), (s) => settle(upgradeAll(offerUpgrade(s))),
   )
 }
 
 // The same demo with the new version on offer and `name` upgrading, from no ticks: the one machine
 // that can't run collectors for a while. The rest of the upgrade part stays as it was. It is set by
-// hand, and not by the Demo's offer and "Upgrade" (upgrade.ts), which need monitoring to have
+// hand, and not by the Demo's offer and "Upgrade all" (upgrade.ts), which need monitoring to have
 // started, so this works on a demo that has not started too, and for a name that no machine has.
 export function upgrading(s: NetworkAgentState, name: string): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true, current: name, ticks: 0 } }
@@ -297,8 +298,8 @@ export const raised = (s: NetworkAgentState): NetworkAgentState => ({
 
 // The sample with its first `count` machines joined, each given its role as it joined (joinMachine),
 // so machine `n` has the role ACME_ROLES lists it in. The first is the agent's own, which the ticks
-// of the discovery gave its role. Monitoring has not started. It is not `joined` above, which grows
-// a live demo with the bigger hosts of round 1's "Add a machine".
+// of the discovery gave its role. Monitoring has not started: `joined` above grows a demo that is live
+// already.
 export function fleetOf(count: number): NetworkAgentState {
   let s = discovered()
   for (let i = 1; i < count; i++) s = joinMachine(s)

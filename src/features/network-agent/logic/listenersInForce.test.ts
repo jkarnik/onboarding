@@ -4,12 +4,11 @@ import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, listenersInForce, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { fleetMachineRows } from './machineRows'
-import { placement } from './machines'
 import { fillSampleMonitor, setFlow, setSyslog } from './monitor'
 import { routing } from './routing'
 import { startSetup } from './setup'
-import { provisionHeader } from './sizing'
-import { agentIntegration, listenersDown } from './summary'
+import { provisionHeader, roleNeeds } from './sizing'
+import { agentIntegration } from './summary'
 import { running } from './testStates'
 
 // Outside step 2, everything reads the listener answers in force: step 2's own until the first discovery
@@ -60,11 +59,12 @@ test('a live demo with no snapshot falls back to step 2', () => {
   expect(listenersInForce(setSyslog(noSnapshot, false))).toMatchObject({ flow: true, syslog: false })
 })
 
-test.each(EDITS)('while live, %s, unsaved, leaves the placement as it was', (_name, edit) => {
+test.each(EDITS)('while live, %s, unsaved, leaves the roles and what they need as they were', (_name, edit) => {
   const before = running()
   const edited = edit(before)
   expect(edited.monitor).not.toEqual(before.monitor)
-  expect(placement(edited)).toEqual(placement(before))
+  expect(roleNeeds(edited)).toEqual(roleNeeds(before))
+  expect(edited.fleet.roles).toEqual(before.fleet.roles)
 })
 
 test.each(EDITS)('while live, %s, unsaved, leaves the row, the diagrams, the machine rows and the plan as they were', (_name, edit) => {
@@ -87,26 +87,23 @@ test('once saved, the row, the diagrams and the plan follow the answers', () => 
   expect(provisionHeader(saved)).toBe('Provision 15 machines · 1 vCPU / 1 GB each')
 })
 
-// The first machine runs the listeners. With it down and its collectors covered by the others, the
-// listeners are all that needs attention, and they are named by what is saved.
+// With the first machine down and its work waiting, the row needs attention and names the listeners
+// that are saved.
 test('the row goes by the listeners saved, not by an unsaved edit', () => {
   const down = failMachine(running(4), 'nyc-netagent-01')
   expect(agentIntegration(down)).toMatchObject({
     status: 'attention', statusLabel: 'Needs attention',
     summary: '9,870 devices · 4 machines · flow + syslog',
   })
-  expect(listenersDown(down)).toEqual(['flow', 'syslog'])
 
   const edited = setSyslog(setFlow(down, false), false)
   expect(agentIntegration(edited)).toEqual(agentIntegration(down))
-  expect(listenersDown(edited)).toEqual(['flow', 'syslog'])
 
-  // Saved off, no listener runs, so none is down.
+  // Saved off, the row names no listener, and the failed machine's work still waits.
   const saved = applyLiveMonitor(edited)
   expect(agentIntegration(saved)).toMatchObject({
-    status: 'running', summary: '9,870 devices · 4 machines',
+    status: 'attention', summary: '9,870 devices · 4 machines',
   })
-  expect(listenersDown(saved)).toEqual([])
 })
 
 // Before go live, once discovery is done, step 2's button applies an edit as Save changes does once live,
@@ -122,9 +119,8 @@ test('before go live, everything outside step 2 follows step 2 once its edit is 
   expect(provisionHeader(applyLiveMonitor(setFlow(typed, false)))).toBe(
     'Provision 13 machines · 1 vCPU / 1 GB each',
   )
-  // Syslog off gives the first machine room for a fourth collector, once it is applied.
-  const firstHolds = (s: NetworkAgentState): number => placement(s).machines[0].collectorIds.length
-  expect([firstHolds(ready), firstHolds(typed), firstHolds(applied)]).toEqual([3, 3, 4])
+  // Syslog off takes the syslog machines away from what the plan needs, once it is applied.
+  expect([roleNeeds(ready).syslog, roleNeeds(typed).syslog, roleNeeds(applied).syslog]).toEqual([2, 2, 0])
   expect(agentIntegration(typed)?.summary).toBe('9,870 devices · flow + syslog')
   expect(agentIntegration(applied)?.summary).toBe('9,870 devices · flow')
 })

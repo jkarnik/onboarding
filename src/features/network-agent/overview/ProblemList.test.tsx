@@ -4,8 +4,7 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { startRoles } from '../logic/containers'
 import { problems } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
-import { discovered, settle } from '../logic/testStates'
-import { offerUpgrade, upgradeMachine } from '../logic/upgrade'
+import { discovered, settle, upgrading } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { ProblemList } from './ProblemList'
 
@@ -33,7 +32,7 @@ function fleet(): NetworkAgentState {
 
 // The demo with the second machine being upgraded: its SNMP polling pauses, so the fleet has an
 // agent or machine issue besides the device that doesn't answer.
-const upgradingSecond = () => upgradeMachine(offerUpgrade(fleet()), 'nyc-netagent-02')
+const upgradingSecond = () => upgrading(fleet(), 'nyc-netagent-02')
 
 // Checks that each problem the logic lists for the state is a row of its own, in the order of the
 // logic, with its label as a chip and its sentence beside the chip. The sentences come from the logic

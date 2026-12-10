@@ -51,8 +51,8 @@ test('the sample, live on three machines: the four sections, their lines and the
       title: 'Machines',
       lines: [
         'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
-        'nyc-netagent-02 · 4 vCPU / 8 GB · Online',
-        'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+        'nyc-netagent-02 · 1 vCPU / 1 GB · Online',
+        'nyc-netagent-03 · 1 vCPU / 1 GB · Online',
       ],
       links: [],
     },
@@ -146,8 +146,8 @@ test('before monitoring has started, the links open the tabs of Review and custo
 test('a machine that is being upgraded says so, in the words the fleet rows use', () => {
   expect(section(upgrading(running(), 'nyc-netagent-02'), 'machines').lines).toEqual([
     'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
-    'nyc-netagent-02 · 4 vCPU / 8 GB · Upgrading to 2.4.1',
-    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-02 · 1 vCPU / 1 GB · Upgrading to 2.4.1',
+    'nyc-netagent-03 · 1 vCPU / 1 GB · Online',
   ])
 })
 
@@ -157,7 +157,7 @@ test('a machine is listed with its own size', () => {
   expect(section({ ...s, machines }, 'machines').lines).toEqual([
     'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
     'nyc-netagent-02 · 8 vCPU / 16 GB · Online',
-    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-03 · 1 vCPU / 1 GB · Online',
   ])
 })
 
@@ -173,14 +173,14 @@ test('a machine that has stopped responding says Offline, and Online again once 
   const failed = advance(failMachine(running(), 'nyc-netagent-02'))
   expect(section(failed, 'machines').lines).toEqual([
     'nyc-netagent-01 · 1 vCPU / 1 GB · Online',
-    'nyc-netagent-02 · 4 vCPU / 8 GB · Offline',
-    'nyc-netagent-03 · 4 vCPU / 8 GB · Online',
+    'nyc-netagent-02 · 1 vCPU / 1 GB · Offline',
+    'nyc-netagent-03 · 1 vCPU / 1 GB · Online',
   ])
 
   let s = startReplacement(failed, 'nyc-netagent-02')
-  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 4 vCPU / 8 GB · Offline')
+  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 1 vCPU / 1 GB · Offline')
   for (let i = 0; i < REPLACE_WAIT_TICKS; i++) s = advance(s)
-  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 4 vCPU / 8 GB · Online')
+  expect(section(s, 'machines').lines[1]).toBe('nyc-netagent-02 · 1 vCPU / 1 GB · Online')
 })
 
 // The page is for a setup that is live. Before monitoring has started there is no fleet to report on,

@@ -9,8 +9,7 @@ import {
 import type { ContainerStatus } from './containers'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
-import { addEveryMachine } from './joining'
-import { addMachine } from './machines'
+import { addEveryMachine, joinMachine } from './joining'
 import { fillSampleMonitor, setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { MACHINE_ROLES, roleOf } from './roles'
@@ -103,7 +102,7 @@ function tick(s: NetworkAgentState, count: number): NetworkAgentState {
 // joined, each has its role, and everything has come up.
 function runningSample(): NetworkAgentState {
   const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
-  const joined = addMachine(addMachine(settle(skipDiscovery(startDiscovery(sample)))))
+  const joined = joinMachine(joinMachine(settle(skipDiscovery(startDiscovery(sample)))))
   return settle(startRoles(settle(joined)))
 }
 

@@ -84,7 +84,7 @@ test('the sample has no alert, and no room is taken', () => {
 })
 
 test('there is no alert before monitoring has started', () => {
-  updateState(() => ({ ...raised(), golive: { started: false, collectors: {}, baseline: null } }))
+  updateState(() => ({ ...raised(), golive: { started: false, baseline: null } }))
   const { container } = renderAlerts()
 
   expect(roleCapacityAlerts(getState())).toEqual([])

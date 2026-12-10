@@ -216,7 +216,7 @@ test('connectAgentNow also joins a replacement that is waiting, at once', () => 
   const joined = connectAgentNow(waiting)
   expect(joined).not.toBe(waiting)
   expect(joined.recovery).toEqual({
-    failed: [], replacing: null, shareWithSupport: false, restored: { version: 9, machine: SECOND },
+    failed: [], replacing: null, shareWithSupport: false, restored: { version: 8, machine: SECOND },
     replaced: [SECOND], takeovers: [],
   })
   expect(joined.machines.map(({ name }) => name)).toEqual(waiting.machines.map(({ name }) => name))

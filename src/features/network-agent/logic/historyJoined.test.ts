@@ -3,7 +3,6 @@ import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import { recordVersions, seedVersions, setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
-import { addMachine } from './machines'
 import { advance } from './simulation'
 import { discovered, recorded, settle, settleRecorded } from './testStates'
 
@@ -106,15 +105,6 @@ test('a queue running when monitoring starts is one version, with the machines t
 
   const full = settleRecorded(live)
   expect(joinedIn(full)).toEqual(['22 machines joined'])
-})
-
-test('a host that the older Add a machine brings keeps a version of its own beside a queue', () => {
-  // Round 1's Add a machine brings a bigger host, one at a time. The queue joins plain hosts.
-  const alone = recorded(startedAlone(), addMachine)
-  const full = settleRecorded(recorded(alone, addEveryMachine))
-
-  expect(full.machines).toHaveLength(23)
-  expect(joinedIn(full)).toEqual(['nyc-netagent-02 joined', '21 machines joined'])
 })
 
 test('a save from before the log was kept records a machine that joins as its own version', () => {
