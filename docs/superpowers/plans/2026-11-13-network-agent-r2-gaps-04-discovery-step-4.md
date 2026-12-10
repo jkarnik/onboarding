@@ -100,8 +100,10 @@ test('a cluster\'s devices are found with its own list, and only with it', () =>
   expect(snapshotDevices(snapshotOfStep2(dc({ ...own, user: 'someone-else' }))).some((d) => d.hostname === 'TX-DAL-DC01-SW1')).toBe(false)
 })
 test('editing a cluster after discovery calls for another scan', () => {
-  const done = skipDiscovery(startDiscovery(withCluster(sample(), testCluster('west', 'West', '10.64.0.0/22'))))
-  expect(liveMonitorAction(changeCluster(done, 'west', { targetsText: '10.64.0.0/21' }))).toBe('discover')
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), testCluster('west', 'West', '10.220.0.0/22'))))
+  // widened outside the main list: new addresses, so a scan (amended 2026-12-10, Task 1's review: inside
+  // ranges already scanned, widening is a save, as spec §4 leaves monitored devices where they are)
+  expect(liveMonitorAction(changeCluster(done, 'west', { targetsText: '10.220.0.0/21' }))).toBe('discover')
   expect(liveMonitorAction(changeCluster(done, 'west', { credentials: 'own', ownCredentials: [own] }))).toBe('save')
 })
 ```
