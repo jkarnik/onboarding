@@ -262,7 +262,7 @@ test('/network-agent/setup-summary shows the setup summary once monitoring has s
 
   expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-    'Name', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
+    'Name', 'Install', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
     'Deployment plan',
   ])
 })
