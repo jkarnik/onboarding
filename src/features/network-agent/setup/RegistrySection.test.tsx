@@ -98,7 +98,8 @@ function renderLive() {
   )
 }
 
-const addressField = () => screen.getByLabelText('Registry address')
+// The need is inside the label while the field is blank, so the name is matched by its start.
+const addressField = () => screen.getByLabelText(/^Registry address/)
 const whatsFrom = (from: number) => setupHistory(getState()).slice(from).map(({ what }) => what)
 
 test('once live, an address typed a key at a time is saved once, when the field is left', async () => {
@@ -142,4 +143,49 @@ test('once live, an address typed and put back as it was saves nothing', async (
   await user.tab()
 
   expect(getState().history).toBe(history)
+})
+
+// A live setup keeps an address, as the summary's Edit address has it: a blank one is not saved, and
+// every command box would show the need for one instead of a command.
+test('once live, a blank address is not saved: the field says why, and goes back when it is left', async () => {
+  const user = userEvent.setup()
+  renderLive()
+  const { history } = getState()
+
+  await user.clear(addressField())
+  expect(screen.getByText("Enter your registry's address.")).toBeInTheDocument()
+  await user.type(addressField(), '{Enter}')
+  expect(addressField()).toHaveValue('')
+  expect(getState().install.registry.address).toBe(ADDRESS)
+
+  await user.tab()
+
+  expect(addressField()).toHaveValue(ADDRESS)
+  expect(screen.queryByText("Enter your registry's address.")).not.toBeInTheDocument()
+  expect(getState().install.registry.address).toBe(ADDRESS)
+  expect(getState().history).toBe(history)
+  expect(screen.queryByText(REGISTRY_NEEDED)).not.toBeInTheDocument()
+})
+
+test('once live, spaces alone are no address either', async () => {
+  const user = userEvent.setup()
+  renderLive()
+
+  await user.clear(addressField())
+  await user.type(addressField(), '   ')
+  await user.tab()
+
+  expect(getState().install.registry.address).toBe(ADDRESS)
+})
+
+// The field does not refuse a blank before go live: the command follows the typing from the first key.
+test('before go live, the field saves each key, a blank one too', async () => {
+  const user = userEvent.setup()
+  renderAdvanced()
+  await user.click(screen.getByLabelText("Your company's registry"))
+  await user.type(screen.getByLabelText('Registry address'), 'a')
+  await user.clear(screen.getByLabelText('Registry address'))
+
+  expect(getState().install.registry.address).toBe('')
+  expect(screen.queryByText("Enter your registry's address.")).not.toBeInTheDocument()
 })

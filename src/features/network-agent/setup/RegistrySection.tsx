@@ -4,7 +4,9 @@ import { Noted } from '../../../components/notes/Noted'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { REGISTRY_EXAMPLE } from '../data/sampleData'
-import { imageList, installVersion, setRegistryAddress, setRegistrySource } from '../logic/install'
+import {
+  REGISTRY_ADDRESS_NEEDED, imageList, installVersion, setRegistryAddress, setRegistrySource,
+} from '../logic/install'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { ImageRegistry } from '../types'
 import { InstallField } from './InstallField'
@@ -47,9 +49,11 @@ function ImagesToCopy({ version }: { version: string }) {
 // the company's own. With the company's, the address is typed here and, once it is, the two images to
 // copy into it are listed, and the install command names the address with the version pinned. The
 // choice and the address are saved as they are made (once the setup is live the address is saved when
-// its field is left, InstallField), and the address stays when the choice goes back to New Relic's. Two notes are pinned here, both there whichever place is picked: the behaviour note on the
-// heading, which says what the company's registry asks of the setup, and the engineering note on the
-// choice itself, which says what the choice must hold to.
+// its field is left, InstallField, and a blank one is not saved, as the summary's Edit address has it),
+// and the address stays when the choice goes back to New Relic's. Two notes are pinned here, both there
+// whichever place is picked: the behaviour note on the heading, which says what the company's registry
+// asks of the setup, and the engineering note on the choice itself, which says what the choice must hold
+// to.
 export function RegistrySection() {
   const state = useNetworkAgent()
   const id = useId()
@@ -83,6 +87,7 @@ export function RegistrySection() {
             onSave={(text) => updateState((s) => setRegistryAddress(s, text))}
             placeholder={REGISTRY_EXAMPLE}
             saveOnLeave={state.golive.started}
+            needed={REGISTRY_ADDRESS_NEEDED}
           />
           {address.trim() !== '' && <ImagesToCopy version={installVersion(state)} />}
         </>
