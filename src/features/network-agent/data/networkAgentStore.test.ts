@@ -23,7 +23,6 @@ import {
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { connectAgentNow, setInstallRegion } from '../logic/install'
 import { joinMachine } from '../logic/joining'
-import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
@@ -31,7 +30,7 @@ import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logi
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
-import { settle, withMachines } from '../logic/testStates'
+import { filledSample, settle, withMachines } from '../logic/testStates'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
@@ -1536,7 +1535,7 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 // the end, so all 10,214 devices are found. The region is picked first, as a machine cannot join
 // before it is, and a save with machines and none loads as US.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(
+  skipDiscovery(startDiscovery(filledSample(
     connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')),
   )))
 
@@ -3175,7 +3174,7 @@ test('Reset empties it: the log has no versions and nothing is saved', () => {
 // time, as the screens do it.
 function startMonitoringInTheStore(): void {
   for (const change of [
-    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery,
+    startSetup, connectAgentNow, filledSample, startDiscovery, skipDiscovery,
     // The ticks give the first machine its role, which the start needs.
     (s: NetworkAgentState) => startRoles(settle(s)),
   ]) updateState(change)
@@ -3201,7 +3200,7 @@ test('a change saved while live adds its version to the log, and the versions be
 })
 
 test('the log stays a draft until go live: a change before Start monitoring is no version', () => {
-  for (const change of [startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery]) {
+  for (const change of [startSetup, connectAgentNow, filledSample, startDiscovery, skipDiscovery]) {
     updateState(change)
   }
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Polycom'))

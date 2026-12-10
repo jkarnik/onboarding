@@ -10,7 +10,7 @@ import type { ContainerStatus } from './containers'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { advanceInstall, connectAgentNow, markCopied, preflightDone } from './install'
 import { addEveryMachine, joinMachine } from './joining'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { setTargetsText } from './monitor'
 import { collectorPlan, planUnits } from './plan'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { addresses } from './routing'
@@ -20,7 +20,7 @@ import {
 import { startSetup } from './setup'
 import { TICK_MS, advance } from './simulation'
 import {
-  ACME_ROLES, discovered, nameOf, named, pollEvery, sampleReady, settle,
+  ACME_ROLES, discovered, filledSample, nameOf, named, pollEvery, sampleReady, settle,
 } from './testStates'
 
 test('advance is a no-op when idle and ticks the install otherwise', () => {
@@ -54,7 +54,7 @@ const settled = (s: NetworkAgentState): boolean =>
 test('advance settles once everything is done', () => {
   // A connected agent and the sample in step 2, with discovery started: the install, discovery and
   // draft steps of the chain all have work to do.
-  let s = startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState()))))
+  let s = startDiscovery(filledSample(connectAgentNow(startSetup(initialState()))))
   expect(settled(s)).toBe(false)
 
   // The sample's 60 ticks of discovery are the longest wait. The cap is for a chain that never
@@ -70,7 +70,7 @@ test('advance settles once everything is done', () => {
 test('advance brings the containers up along with everything else that ticks', () => {
   // Discovery is done and a tick has given the first machine its role, so monitoring can start while
   // the drafts still have ticks to make.
-  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const sample = filledSample(connectAgentNow(startSetup(initialState())))
   const started = startRoles(advance(skipDiscovery(startDiscovery(sample))))
   expect(Object.values(started.fleet.containers)).toEqual([0])
   expect(started.drafts['ruckus-icx-8200-48pf'].stage).not.toBe('monitoring')
@@ -101,7 +101,7 @@ function tick(s: NetworkAgentState, count: number): NetworkAgentState {
 // The sample with monitoring started on three machines: discovery is done, two more machines have
 // joined, each has its role, and everything has come up.
 function runningSample(): NetworkAgentState {
-  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const sample = filledSample(connectAgentNow(startSetup(initialState())))
   const joined = joinMachine(joinMachine(settle(skipDiscovery(startDiscovery(sample)))))
   return settle(startRoles(settle(joined)))
 }

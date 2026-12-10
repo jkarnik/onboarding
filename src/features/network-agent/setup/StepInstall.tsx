@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
@@ -8,6 +9,7 @@ import { ACCOUNTS, DATA_REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
 import {
   isAgentConnected, machineSummary, markCopied, preflightDone, setInstallAccount, setInstallRegion,
 } from '../logic/install'
+import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
@@ -40,6 +42,13 @@ const PANEL: CSSProperties = {
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
 const NOTE: CSSProperties = { margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }
+// The link inside a note takes the app's link colour, and not the browser's, which the dark theme does not suit.
+const NOTE_LINK: CSSProperties = { color: 'var(--blue)' }
+
+// The name of a live setup, as text in the place of the field: the label in the field's look, the name
+// under it, and the line that says where to change it.
+const NAME_LABEL: CSSProperties = { display: 'block', fontSize: 13, color: 'var(--muted)', marginBottom: 4 }
+const NAME_TEXT: CSSProperties = { margin: 0 }
 
 // The Selects take { value, label } pairs, and for these lists the two are the same text.
 const toOptions = (values: readonly string[]) => values.map((value) => ({ value, label: value }))
@@ -63,7 +72,9 @@ function MachineCard({ machine }: { machine: Machine }) {
 // one at once). Once the agent connects, the preflight checks run under its machine card, and Continue
 // unlocks when they have all run. Until then it says what it is waiting for, first a name that will
 // not do, then the connection and then the checks. The name, the account and the region are saved as
-// they are chosen. The step has two notes, one on the Copy button and one on the connection panel. The
+// they are chosen. Once the setup is live the name is text and no field, with a link to the setup
+// summary, where it is changed: a name saved at each key would make a version of the history for each
+// letter. The step has two notes, one on the Copy button and one on the connection panel. The
 // panel is one box, from the waiting line through the machine card to the checks, so its note stays on it
 // as the waiting line gives way to the card. Before there is a panel the box is not rendered, and its
 // note is not on the page.
@@ -74,7 +85,9 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
   // setup shows its own name. Until something is typed the field shows the saved name.
   const [typed, setTyped] = useState<{ id: string; text: string } | null>(null)
   const name = typed !== null && typed.id === state.id ? typed.text : state.name
-  const nameProblem = setupNameProblem(agentAccount, state.id, name)
+  // Once the setup is live its name is no field here, and so has no problem to wait for.
+  const live = state.golive.started
+  const nameProblem = live ? null : setupNameProblem(agentAccount, state.id, name)
   // The name is saved as typed, spaces and all, once the setup may have it. A name with a problem is
   // left in the field with the problem under it and is not saved: a save of it would load back as
   // another name, so the setup keeps the last good one until the field is put right.
@@ -93,12 +106,22 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
   return (
     <section style={{ maxWidth: 640 }}>
       <h2 style={{ margin: '0 0 16px' }}>Install the agent</h2>
-      <TextField
-        label="Setup name"
-        value={name}
-        onChange={changeName}
-        error={nameProblem ?? undefined}
-      />
+      {live ? (
+        <div style={{ marginBottom: 12 }}>
+          <span style={NAME_LABEL}>Setup name</span>
+          <p style={NAME_TEXT}>{state.name}</p>
+          <p style={{ ...NOTE, margin: '4px 0 0' }}>
+            Change the name in the <Link to={SETUP_SUMMARY_PATH} style={NOTE_LINK}>setup summary</Link>.
+          </p>
+        </div>
+      ) : (
+        <TextField
+          label="Setup name"
+          value={name}
+          onChange={changeName}
+          error={nameProblem ?? undefined}
+        />
+      )}
       <div style={PANEL}>
         <h3 style={SUBHEADING}>Before you start</h3>
         <ul style={{ margin: 0, paddingLeft: 20, color: 'var(--muted)' }}>

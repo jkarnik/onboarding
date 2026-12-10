@@ -3,8 +3,8 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
-import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { filledSample } from '../logic/testStates'
 import { FlowSyslogSection } from './FlowSyslogSection'
 
 beforeEach(() => {
@@ -126,7 +126,7 @@ test('No takes the box away and keeps the number for the next Yes', async () => 
 })
 
 test('the boxes hold the volumes the sample fill sets, with nothing wrong with them', () => {
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   render(<FlowSyslogSection />)
 
   expect(answer(FLOW, 'Yes')).toHaveAttribute('aria-pressed', 'true')
@@ -159,7 +159,7 @@ test('a bad volume says so under the field, in red, and the words go when it is 
 test.each(['abc', '0', '-5', '1e4', '12,00'])('%s is not a volume, for flow or for syslog', async (text) => {
   const user = userEvent.setup()
   // Both boxes open with a good number, so a problem under one is not the other's.
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   render(<FlowSyslogSection />)
   const replaceWith = async (box: HTMLElement) => {
     await user.clear(box)

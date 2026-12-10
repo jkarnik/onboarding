@@ -1,15 +1,16 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
-import type { Machine, NetworkAgentState } from '../types'
+import type { Machine, MonitorState, NetworkAgentState } from '../types'
 import {
   advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
 } from './discovery'
 import { addExclusionRule, excludeDevices } from './exclusions'
 import { failMachine } from './failover'
 import { connectAgentNow } from './install'
+import { joinMachine } from './joining'
 import { buildInventory } from './inventory'
-import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { setFlow, setSyslog, setTargetsText } from './monitor'
 import { setOverride } from './polling'
 import { REPLACEMENT_TOKEN, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
@@ -17,16 +18,16 @@ import {
   agentIntegration, listenerNames, listenersPart, needsAttention,
 } from './summary'
 import { formatCount } from './targets'
-import { running, startedFleet } from './testStates'
+import { filledSample, fleetOf, running, savedAs, startedFleet } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
-const NAME = 'Network Agent – Acme Retail Production'
+const NAME = 'Acme Retail – Production'
 
 // A demo in setup with the agent connected (one machine) and the presenter's sample in step 2: flow
 // and syslog on. It still stands at step 1.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with the first `n` steps finished, so it stands at step n + 1.
 const finished = (s: NetworkAgentState, n: number): NetworkAgentState =>
@@ -113,14 +114,57 @@ test('several machines are counted, and Delete says so, as the spec does', () =>
   )
 })
 
-test('listeners off', () => {
-  // Each change to step 2 is applied, as its button applies it once discovery is done.
-  const summaryOf = (s: NetworkAgentState) => agentIntegration(applyLiveMonitor(s))?.summary
+// The Acme setup live on the 23 machines its plan asks for: -01 to -12 SNMP polling, -13 to -20 flow,
+// -21 and -22 syslog and -23 failover.
+const acme = (monitor: Partial<MonitorState> = {}): NetworkAgentState =>
+  live(savedAs(fleetOf(23), monitor))
 
-  expect(summaryOf(setFlow(discovered(), false))).toBe('9,870 devices · 1 machine · syslog')
-  expect(summaryOf(setSyslog(discovered(), false))).toBe('9,870 devices · 1 machine · flow')
-  // With both off there is no listener part, and no dangling separator.
-  expect(summaryOf(setSyslog(setFlow(discovered(), false), false))).toBe('9,870 devices · 1 machine')
+test('the Acme row reads 9,870 devices · 23 machines · flow + syslog', () => {
+  const s = acme()
+
+  expect(s.machines).toHaveLength(23)
+  expect(agentIntegration(s)).toMatchObject({
+    status: 'running',
+    summary: '9,870 devices · 23 machines · flow + syslog',
+    deleteMessage:
+      'This stops monitoring 9,870 devices and disconnects 23 machines. The saved setup and its history are deleted.',
+  })
+})
+
+// The data part is the listeners that are on, in the answers in force. With neither on there is no data
+// part and no dangling separator.
+test.each([
+  ['flow only', { syslog: false }, '9,870 devices · 23 machines · flow'],
+  ['syslog only', { flow: false }, '9,870 devices · 23 machines · syslog'],
+  ['neither', { flow: false, syslog: false }, '9,870 devices · 23 machines'],
+])('%s', (_name, monitor, summary) => {
+  expect(agentIntegration(acme(monitor))?.summary).toBe(summary)
+})
+
+test("step 2's own switches change nothing until they are saved, as the plan's do", () => {
+  const edited = setSyslog(setFlow(acme(), false), false)
+
+  expect(agentIntegration(edited)?.summary).toBe('9,870 devices · 23 machines · flow + syslog')
+  expect(agentIntegration(applyLiveMonitor(edited))?.summary).toBe('9,870 devices · 23 machines')
+})
+
+// What the row says along the way, each part once there is something to say about it: the machine when
+// the agent connects, the data once step 2 is answered, the devices as discovery finds them.
+test('a setup in progress shows what it has so far', () => {
+  const connected = connectAgentNow(startSetup(initialState()))
+  const sample = filledSample(connected)
+  const midway = advanceDiscovery(advanceDiscovery(startDiscovery(sample)))
+  const found = formatCount(foundDevices(midway).length)
+
+  expect(agentIntegration(startSetup(initialState()))?.summary).toBe('')
+  expect(agentIntegration(connected)?.summary).toBe('1 machine')
+  expect(agentIntegration(sample)?.summary).toBe('1 machine · flow + syslog')
+  expect(agentIntegration(midway)?.summary).toBe(`${found} devices · 1 machine · flow + syslog`)
+  expect(agentIntegration(discovered())?.summary).toBe('9,870 devices · 1 machine · flow + syslog')
+  // The joins of the plan's queue are counted as they come.
+  expect(agentIntegration(joinMachine(discovered()))?.summary).toBe(
+    '9,870 devices · 2 machines · flow + syslog',
+  )
 })
 
 test('the listeners that are on are named in one place, for every screen that says them', () => {

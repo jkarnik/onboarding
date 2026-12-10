@@ -6,12 +6,11 @@ import { startRoles } from './containers'
 import { applyLiveMonitor, liveMonitorAction } from './discovery'
 import { liveSaveLine, setupHistory } from './history'
 import {
-  fillSampleMonitor, replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
-  setTargetsText,
+  replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
 import type { Change } from './testStates'
-import { liveOver, readyToStart, recorded } from './testStates'
+import { filledSample, liveOver, readyToStart, recorded } from './testStates'
 
 // The line under step 2's button once monitoring has started, which says what pressing it will do
 // (liveSaveLine in history.ts): that it applies at once, and then what changes, worded as the setup
@@ -46,7 +45,7 @@ test('with nothing to save there is no line', () => {
 })
 
 test('before monitoring starts there is no line', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
 
   expect(liveSaveLine(setTargetsText(ready, `${SAMPLE_TARGETS_TEXT}\n10.20.0.0/16`))).toBeNull()
 })
@@ -60,23 +59,23 @@ test('a range removed stops being monitored', () => {
 })
 
 test('syslog turned off stops its listener', () => {
-  expect(lineAfter((s) => setSyslog(s, false))).toBe(`${APPLIES} Stops the syslog listener.`)
+  expect(lineAfter((s) => setSyslog(s, false))).toBe(`${APPLIES} Stops collecting syslog.`)
 })
 
 test('changes are joined with a semicolon, and only the first starts with a capital', () => {
   expect(lineAfter(addRange('10.20.0.0/16'), (s) => setSyslog(s, false))).toBe(
-    `${APPLIES} Scans 10.20.0.0/16; stops the syslog listener.`,
+    `${APPLIES} Scans 10.20.0.0/16; stops collecting syslog.`,
   )
   // In the order the history gives them: ranges, then listeners, then credentials, then never-scan.
   expect(lineAfter(neverScan('10.64.60.0/24'), rotate, (s) => setFlow(s, false), dropRange('10.10.0.0/16')))
     .toBe(
-      `${APPLIES} Stops monitoring 10.10.0.0/16; stops the flow listener; changes the SNMP credentials; ` +
+      `${APPLIES} Stops monitoring 10.10.0.0/16; stops collecting flow; changes the SNMP credentials; ` +
       'and 1 more.',
     )
 })
 
 test.each<[string, Change[], string]>([
-  ['flow turned off', [(s) => setFlow(s, false)], 'Stops the flow listener.'],
+  ['flow turned off', [(s) => setFlow(s, false)], 'Stops collecting flow.'],
   ['a credential changed', [rotate], 'Changes the SNMP credentials.'],
   ['an address never scanned', [neverScan('10.10.5.0/24')], 'Stops scanning 10.10.5.0/24.'],
   // Taken off the never-scan list, an entry is scanned again.
@@ -100,7 +99,7 @@ test('no more than three changes are named, and the rest are counted', () => {
     addRange('10.20.0.0/16'), dropRange('10.200.0.0/16'), (s) => setFlow(s, false),
     (s) => setSyslog(s, false), rotate,
   ]
-  const three = 'Scans 10.20.0.0/16; stops monitoring 10.200.0.0/16; stops the flow listener'
+  const three = 'Scans 10.20.0.0/16; stops monitoring 10.200.0.0/16; stops collecting flow'
 
   expect(lineAfter(...edits.slice(0, 3))).toBe(`${APPLIES} ${three}.`)
   expect(lineAfter(...edits.slice(0, 4))).toBe(`${APPLIES} ${three}; and 1 more.`)
@@ -110,10 +109,10 @@ test('no more than three changes are named, and the rest are counted', () => {
 test('it says what pressing saves against what is saved, and not against what monitoring started with', () => {
   const syslogOff = applyLiveMonitor(setSyslog(live(), false))
 
-  // Monitoring started with syslog on, so the history has "Stopped the syslog listener" for this save,
+  // Monitoring started with syslog on, so the history has "Stopped collecting syslog" for this save,
   // and turning it back on is a change to save in its own right.
   expect(liveSaveLine(syslogOff)).toBeNull()
-  expect(liveSaveLine(setSyslog(syslogOff, true))).toBe(`${APPLIES} Starts the syslog listener.`)
+  expect(liveSaveLine(setSyslog(syslogOff, true))).toBe(`${APPLIES} Starts collecting syslog.`)
 })
 
 test('the ranges in another order are no change, so there is nothing to save', () => {

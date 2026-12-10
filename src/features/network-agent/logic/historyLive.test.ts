@@ -74,7 +74,7 @@ test('a range added, syslog turned off and a range removed are three versions, t
 
   expect(afterStart(edited)).toEqual([
     "Added 10.20.0.0/16 to what's monitored",
-    'Stopped the syslog listener',
+    'Stopped collecting syslog',
     'Stopped monitoring 10.200.0.0/16',
   ])
   expect(setupHistory(edited).slice(-3).map(({ version, when }) => [version, when])).toEqual([
@@ -93,8 +93,8 @@ test('one save with several changes is ordered by meaning: ranges, listeners, cr
   expect(afterStart(saved)).toEqual([
     "Added 10.20.0.0/16 to what's monitored",
     'Stopped monitoring 10.10.0.0/16',
-    'Stopped the flow listener',
-    'Stopped the syslog listener',
+    'Stopped collecting flow',
+    'Stopped collecting syslog',
     'Changed the SNMP credentials',
     'Stopped scanning 10.64.60.0/24',
   ])
@@ -105,13 +105,13 @@ test('turning syslog back on keeps the version that stopped it and adds one that
   const off = recorded(started(), save(syslog(false)))
   const on = recorded(off, save(syslog(true)))
 
-  expect(afterStart(off)).toEqual(['Stopped the syslog listener'])
-  expect(afterStart(on)).toEqual(['Stopped the syslog listener', 'Started the syslog listener'])
+  expect(afterStart(off)).toEqual(['Stopped collecting syslog'])
+  expect(afterStart(on)).toEqual(['Stopped collecting syslog', 'Started collecting syslog'])
   expect(on.history.versions.slice(0, off.history.versions.length)).toEqual(off.history.versions)
-  expect(newest(on)).toEqual({ version: 12, what: 'Started the syslog listener', when: 'today' })
+  expect(newest(on)).toEqual({ version: 12, what: 'Started collecting syslog', when: 'today' })
   // Off again: the baseline has it on, so the net difference has a syslog item again and the log goes on.
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
-    'Stopped the syslog listener', 'Started the syslog listener', 'Stopped the syslog listener',
+    'Stopped collecting syslog', 'Started collecting syslog', 'Stopped collecting syslog',
   ])
 })
 
@@ -178,8 +178,8 @@ test('flow turned off, and on again, are versions that undo each other', () => {
   const off = recorded(started(), save(flow(false)))
   const on = recorded(off, save(flow(true)))
 
-  expect(afterStart(off)).toEqual(['Stopped the flow listener'])
-  expect(afterStart(on)).toEqual(['Stopped the flow listener', 'Started the flow listener'])
+  expect(afterStart(off)).toEqual(['Stopped collecting flow'])
+  expect(afterStart(on)).toEqual(['Stopped collecting flow', 'Started collecting flow'])
 })
 
 test('a listener the baseline had off is started, and stopped, the other way round', () => {
@@ -187,9 +187,9 @@ test('a listener the baseline had off is started, and stopped, the other way rou
   const on = recorded(quiet, save(flow(true), syslog(true)))
 
   expect(afterStart(quiet)).toEqual([])
-  expect(afterStart(on)).toEqual(['Started the flow listener', 'Started the syslog listener'])
+  expect(afterStart(on)).toEqual(['Started collecting flow', 'Started collecting syslog'])
   expect(afterStart(recorded(on, save(syslog(false))))).toEqual([
-    'Started the flow listener', 'Started the syslog listener', 'Stopped the syslog listener',
+    'Started collecting flow', 'Started collecting syslog', 'Stopped collecting syslog',
   ])
 })
 
@@ -224,7 +224,7 @@ test('every change to the credentials is a version while they differ from the ba
   expect(afterStart(third)).toEqual(Array(3).fill('Changed the SNMP credentials'))
   // A save that leaves them as they are adds none for them.
   expect(afterStart(recorded(second, save(syslog(false))))).toEqual([
-    'Changed the SNMP credentials', 'Changed the SNMP credentials', 'Stopped the syslog listener',
+    'Changed the SNMP credentials', 'Changed the SNMP credentials', 'Stopped collecting syslog',
   ])
   // Changed back to what monitoring started with there is no difference left: the item goes, and its
   // undo, in the same words, is the version for the change back.
@@ -310,7 +310,7 @@ test('each version is saved under the step liveEdits and its own key, today', ()
   expect(edited.history.versions.slice(10)).toEqual([
     entry('range:10.20.0.0/16', "Added 10.20.0.0/16 to what's monitored"),
     entry('range:10.200.0.0/16', 'Stopped monitoring 10.200.0.0/16'),
-    entry('syslog', 'Stopped the syslog listener'),
+    entry('syslog', 'Stopped collecting syslog'),
     entry('credentials', 'Changed the SNMP credentials'),
     entry('never:10.64.60.0/24', 'Stopped scanning 10.64.60.0/24'),
   ])
@@ -323,7 +323,7 @@ test('after the full journey the edits are versions 17 and on, today, and versio
   expect(setupHistory(edited).slice(-3)).toEqual([
     { version: 16, what: 'Upgraded to 2.4.1', when: '2 days ago' },
     { version: 17, what: "Added 10.20.0.0/16 to what's monitored", when: 'today' },
-    { version: 18, what: 'Stopped the syslog listener', when: 'today' },
+    { version: 18, what: 'Stopped collecting syslog', when: 'today' },
   ])
   expect(setupHistory(edited).slice(0, 16)).toEqual(setupHistory(full))
 })
@@ -392,7 +392,7 @@ test('a live demo with no log starts it from the versions worked out, and the ed
     'Discovered 10,214 devices',
     ...SAMPLE_RULE_VERSIONS,
     'Started monitoring',
-    'Stopped the syslog listener',
+    'Stopped collecting syslog',
   ])
 })
 

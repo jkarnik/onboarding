@@ -4,12 +4,12 @@ import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, listenersInForce, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { fleetMachineRows } from './machineRows'
-import { fillSampleMonitor, setFlow, setSyslog } from './monitor'
+import { setFlow, setSyslog } from './monitor'
 import { routing } from './routing'
 import { startSetup } from './setup'
 import { provisionHeader, roleNeeds } from './sizing'
 import { agentIntegration } from './summary'
-import { running } from './testStates'
+import { filledSample, running } from './testStates'
 
 // Outside step 2, everything reads the listener answers in force: step 2's own until the first discovery
 // is done, and the saved ones (the snapshot's) from then on, before go live too, because a toggle of
@@ -26,10 +26,10 @@ const EDITS: Array<[string, (s: NetworkAgentState) => NetworkAgentState]> = [
 
 // The sample before go live, with discovery done: it has a snapshot, and step 2's button applies an edit.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
+  skipDiscovery(startDiscovery(filledSample(startSetup(initialState()))))
 
 test('while the first discovery runs the answers in force are step 2\'s, even when a snapshot says otherwise', () => {
-  const running = startDiscovery(fillSampleMonitor(startSetup(initialState())))
+  const running = startDiscovery(filledSample(startSetup(initialState())))
   const draft = setSyslog(running, false)
   expect(draft.discovery.snapshot).toMatchObject({ flow: true, syslog: true })
   expect(listenersInForce(draft)).toEqual({ flow: true, syslog: false })

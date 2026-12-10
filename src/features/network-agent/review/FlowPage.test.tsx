@@ -6,9 +6,9 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setFlow } from '../logic/monitor'
+import { setFlow } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { filledSample, liveOver } from '../logic/testStates'
 import { FlowPage } from './FlowPage'
 
 // The switch says what it is now, so the notes are on for every test, as they are in a new demo.
@@ -26,7 +26,7 @@ const SAVES = 'Dropping these at the edge saves about'
 function discovering() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
 }
 
