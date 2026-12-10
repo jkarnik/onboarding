@@ -107,6 +107,15 @@ export function allowedCredentials(
   return { list: all.filter((c) => credentialProblem(c) === null), cluster }
 }
 
+// Whether the device answers to one of the credentials it is allowed now (allowedCredentials), which is
+// how a removal reaches the devices found: a credential, a cluster or a cluster's own credential that step
+// 2 has dropped is not allowed any more, so what only it answered to no longer answers. The Demo's changes
+// to a device's credential are not read, because they don't take a device out of what discovery found.
+export function answersInForce(device: Device, s: NetworkAgentState): boolean {
+  const { list, cluster } = allowedCredentials(device, s)
+  return list.some((c) => acceptsInForce(device, c, cluster, s))
+}
+
 // The credential a device answers to: `position` is its place in the list as step 2 shows it now, with
 // every credential counted, the incomplete ones too, from 1, found by the credential's id. A credential
 // that step 2 no longer lists has the place it has in the list in force. `cluster` is the cluster whose

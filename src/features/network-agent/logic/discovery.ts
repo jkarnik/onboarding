@@ -9,9 +9,10 @@ import type {
 import { clustersInForce, credentialsInForce } from './clusters'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
-import { acceptsMatch, credentialMatch, matchKey } from './deviceCredentials'
+import { acceptsMatch, answersInForce, credentialMatch, matchKey } from './deviceCredentials'
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
+import { oncePerState } from './memo'
 import { extraFlowListenerOn, parseVolume, startDiscoveryProblem } from './monitor'
 import { stepIndex } from './setup'
 import { countTargetIps, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
@@ -190,6 +191,50 @@ function scopeOf(snapshot: DiscoverySnapshot): Scope {
   const scope = buildScope(snapshot)
   cached = { snapshot, key, scope }
   return scope
+}
+
+// The credential lists a snapshot tries, as one text: the setup's ids in the order they are tried, and
+// each cluster's id with the ids of its own list, null while it tries the setup's.
+type ClusterLists = ReadonlyArray<readonly [id: string, own: readonly string[] | null]>
+
+const listsKey = (setup: readonly string[], clusters: ClusterLists): string =>
+  JSON.stringify([setup, clusters])
+
+const completeIds = (list: readonly SnmpCredential[]): string[] =>
+  list.filter((c) => credentialProblem(c) === null).map((c) => c.id)
+
+// The lists the snapshot tried, and the same lists as they stand in force (step 2's own, less what it has
+// dropped since: credentialsInForce and clustersInForce). They are the same text until something is removed.
+const listsOfSnapshot = (snapshot: DiscoverySnapshot): string =>
+  listsKey(snapshot.credentialIds, (snapshot.clusters ?? []).map((c) => [c.id, c.credentialIds] as const))
+
+const listsInForce = oncePerState((s): string => listsKey(
+  completeIds(credentialsInForce(s)),
+  clustersInForce(s).map(
+    (c) => [c.id, c.credentials === 'own' ? completeIds(c.ownCredentials) : null] as const,
+  ),
+))
+
+let inForceCached: { scope: Scope; key: string; result: Scope } | null = null
+
+// The scope once the first discovery is done, with the devices that no longer answer to any credential in
+// force taken out: a device is kept only when a credential the snapshot lists for it, looked up by id in
+// step 2 as it stands, is one it accepts (answersInForce, which asks the matches the snapshot kept, so a
+// credential edited in place moves nothing). So a credential, a cluster or a cluster's own credential
+// removed from step 2 stops finding its devices at once, as it stops answering to them (answeredTo),
+// and one added, or moved in the list, waits for Save, because the snapshot's list is what is in force.
+// Before the first discovery is done step 2 changes nothing here, a snapshot that kept no matches says
+// nothing about credentials, and with nothing removed the scope comes back as it is.
+function scopeInForce(scope: Scope, snapshot: DiscoverySnapshot, s: NetworkAgentState): Scope {
+  if (s.discovery.status !== 'done' || snapshot.credentialMatches === undefined) return scope
+  const key = listsInForce(s)
+  if (key === listsOfSnapshot(snapshot)) return scope
+  if (inForceCached !== null && inForceCached.scope === scope && inForceCached.key === key) {
+    return inForceCached.result
+  }
+  const result = { ...scope, ...devicesPart(scope.devices.filter((device) => answersInForce(device, s))) }
+  inForceCached = { scope, key, result }
+  return result
 }
 
 // How many ticks the discovery over this snapshot takes.
@@ -647,7 +692,7 @@ interface Progress {
 function progressOf(s: NetworkAgentState): Progress | null {
   const { status, ticks, snapshot } = s.discovery
   if (status === 'idle' || snapshot === null) return null
-  const scope = withoutHeldBack(scopeOf(snapshot), snapshot, s.discovery.extraScan)
+  const scope = withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
@@ -745,7 +790,7 @@ export type LiveMonitorAction = 'none' | 'save' | 'discover'
 type Run = readonly [first: number, last: number]
 
 // The lines as runs of addresses in order, where lines that overlap or touch make one run.
-function runsOf(entries: ReadonlyArray<Pick<TargetEntry, 'start' | 'end'>>): Run[] {
+function runsOf(entries: readonly TargetEntry[]): Run[] {
   const sorted = entries
     .map(({ start, end }): [number, number] => [start, end])
     .sort((a, b) => a[0] - b[0])
@@ -779,42 +824,15 @@ function minusRuns(from: readonly Run[], taken: readonly Run[]): Run[] {
 // The addresses that both hold.
 const intersectRuns = (a: readonly Run[], b: readonly Run[]): Run[] => minusRuns(a, minusRuns(a, b))
 
-// The addresses that both hold or either holds, as runs.
-const unionRuns = (a: readonly Run[], b: readonly Run[]): Run[] =>
-  runsOf([...a, ...b].map(([start, end]) => ({ start, end })))
-
-// The addresses of some lines of step 2, less the setup's never-scan list, which covers every range.
-function runsLessNeverScan(entries: readonly TargetEntry[], { neverScanText }: DiscoverySnapshot): Run[] {
-  return minusRuns(runsOf(entries), runsOf(parseTargets(neverScanText).entries))
-}
-
-// The addresses a cluster scans: its ranges, less the setup's never-scan list.
-const clusterRuns = (c: SnapshotCluster, snapshot: DiscoverySnapshot): Run[] =>
-  runsLessNeverScan(parseTargets(c.targetsText).entries, snapshot)
-
 // The ranges of a snapshot's clusters, as step 2 reads them: a cluster's ranges are scanned with the
 // main list's.
-const clusterEntries = ({ clusters }: DiscoverySnapshot): TargetEntry[] =>
+const clusterEntries = (clusters: readonly SnapshotCluster[] | undefined): TargetEntry[] =>
   (clusters ?? []).flatMap((c) => parseTargets(c.targetsText).entries)
 
 // The addresses a snapshot scans: the main list's ranges and its clusters', less its never-scan list.
-function scopeRuns(snapshot: DiscoverySnapshot): Run[] {
-  const entries = [...parseTargets(snapshot.targetsText).entries, ...clusterEntries(snapshot)]
-  return runsLessNeverScan(entries, snapshot)
-}
-
-// What the new snapshot scans that the old one did not: addresses that no range scanned before, and
-// the addresses a cluster's ranges, matched by id, cover now and did not before, even when the main list
-// held them already, because a cluster's addresses are tried with its list and not the setup's. A
-// cluster added brings only the addresses that were not scanned. One that was removed brings none.
-function addedRuns(before: DiscoverySnapshot, after: DiscoverySnapshot): Run[] {
-  let added = minusRuns(scopeRuns(after), scopeRuns(before))
-  for (const cluster of after.clusters ?? []) {
-    const was = before.clusters?.find(({ id }) => id === cluster.id)
-    if (was === undefined) continue
-    added = unionRuns(added, minusRuns(clusterRuns(cluster, after), clusterRuns(was, before)))
-  }
-  return added
+function scopeRuns({ targetsText, neverScanText, clusters }: DiscoverySnapshot): Run[] {
+  const entries = [...parseTargets(targetsText).entries, ...clusterEntries(clusters)]
+  return minusRuns(runsOf(entries), runsOf(parseTargets(neverScanText).entries))
 }
 
 // A run of addresses written as a line: the entry as typed when the run is all of it, else the run as
@@ -827,14 +845,17 @@ function lineOf([first, last]: Run, entry: TargetEntry): string {
 
 // What saving adds to what is scanned, as lines to scan: the addresses that the new snapshot scans and
 // the old one did not. A range or address added, a range made wider, and an entry taken off the
-// never-scan list all add some, and so does a cluster's range made wider (addedRuns); a line whose
-// addresses were scanned already adds none. Each stretch is named by the entry of step 2 that holds it,
-// the never-scan entries taken off first and then the ranges in the order they were typed, the main
-// list's and then the clusters', so that nothing that was found is ever scanned again.
+// never-scan list all add some, a cluster's too (a range of its own, or one made wider), as the main
+// list's do; a line whose addresses were scanned already adds none, whichever list held it. Each
+// stretch is named by the entry of step 2 that holds it, the never-scan entries taken off first and then
+// the ranges in the order they were typed, the main list's and then the clusters', so that nothing that
+// was found is ever scanned again.
 function addedRanges(before: DiscoverySnapshot, after: DiscoverySnapshot): string[] {
-  let left = addedRuns(before, after)
+  let left = minusRuns(scopeRuns(after), scopeRuns(before))
   const oldNeverScan = parseTargets(before.neverScanText).entries
-  const entries = [...oldNeverScan, ...parseTargets(after.targetsText).entries, ...clusterEntries(after)]
+  const entries = [
+    ...oldNeverScan, ...parseTargets(after.targetsText).entries, ...clusterEntries(after.clusters),
+  ]
   const lines: string[] = []
   for (const entry of entries) {
     const pieces = intersectRuns([[entry.start, entry.end]], left)
@@ -851,7 +872,7 @@ export function scannedBySave(
   before: DiscoverySnapshot,
   after: DiscoverySnapshot,
 ): (line: string) => boolean {
-  const added = addedRuns(before, after)
+  const added = minusRuns(scopeRuns(after), scopeRuns(before))
   return (line) => intersectRuns(runsOf(parseTargets(line).entries), added).length > 0
 }
 
@@ -1104,7 +1125,7 @@ export function extraScanView(s: NetworkAgentState): ExtraScanView | null {
   if (snapshot === null || extraScan === null) return null
   const running = scanUnderway(extraScan) !== null
   const inScan = insideLines(extraScan.ranges)
-  const found = running ? 0 : scopeOf(snapshot).devices.filter(inScan).length
+  const found = running ? 0 : scopeInForce(scopeOf(snapshot), snapshot, s).devices.filter(inScan).length
   return { ranges: [...extraScan.ranges], running, found }
 }
 
