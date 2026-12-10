@@ -43,6 +43,21 @@ test('is on unless it is turned off, and a list that is off cannot be changed', 
   expect(screen.getByLabelText('Polling')).toBeEnabled()
 })
 
+// A list given less room than its value needs shows the value cut with an ellipsis, and its title says
+// the whole of it. Without a title the list has none.
+test('has the title it is given, and cuts a value that has no room with an ellipsis', () => {
+  const { rerender } = render(
+    <Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} title="60 s, every minute" />,
+  )
+
+  expect(screen.getByLabelText('Polling')).toHaveAttribute('title', '60 s, every minute')
+  expect(screen.getByLabelText('Polling')).toHaveStyle({ textOverflow: 'ellipsis' })
+
+  rerender(<Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} />)
+
+  expect(screen.getByLabelText('Polling')).not.toHaveAttribute('title')
+})
+
 test('shows its label unless asked to hide it', () => {
   const { container } = render(<Select label="Polling" value="60" onChange={() => {}} options={OPTIONS} />)
 

@@ -150,7 +150,7 @@ test('shows the same defaults and table', () => {
   const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
   const notes = screen.getByRole('button', { name: 'Notes: Off' })
   expect(notes).toHaveAttribute('aria-pressed', 'false')
-  expect(notes.parentElement).toBe(title.parentElement)
+  expect(title.parentElement).toContainElement(notes)
   // Under the h1 the defaults' title is an h2, so the page goes down one level at a time.
   const defaults = screen.getByRole('heading', { level: 2, name: DEFAULTS })
   expect(screen.getByRole('checkbox', { name: 'Ping' })).toBeChecked()
@@ -342,6 +342,56 @@ test("the empty state of a picked setup keeps the picker, to get back to one wit
 
   expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
   expect(polyList()).toHaveDisplayValue('Every 2 min')
+})
+
+// The title row has the heading at the start and one group of controls at the far end: the row spreads
+// them apart, and with no room beside the heading the group drops under it as one line. The group never
+// wraps, so the picker, Add a setup and the Notes switch stay together whatever a setup is called.
+const notesSwitch = () => screen.getByRole('button', { name: /^Notes: / })
+const heading = () => screen.getByRole('heading', { level: 1, name: 'Profiles' })
+
+test('the title row keeps the heading at the start and the picker, Add a setup and Notes at the far end', () => {
+  twoSetups()
+  renderAt()
+
+  const row = heading().parentElement as HTMLElement
+  const controls = row.lastElementChild as HTMLElement
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading())
+  expect(row.children).toHaveLength(2)
+  expect(controls).toHaveStyle({ display: 'flex', flexWrap: 'nowrap' })
+  expect(controls).toContainElement(setupList())
+  expect(controls).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
+  expect(controls).toContainElement(notesSwitch())
+  // The picker comes before the switch, as on the Overview.
+  expect(setupList().compareDocumentPosition(notesSwitch())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+test('with one setup the title row is the heading and the Notes switch, at the far end', () => {
+  discovered()
+  renderAt()
+
+  const row = heading().parentElement as HTMLElement
+  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading())
+  expect(row.lastElementChild).toContainElement(notesSwitch())
+  expect(row.children).toHaveLength(2)
+})
+
+// The empty state's title row is the heading and, after it, the picker, which the heading's auto margin
+// pushes to the far end of the row.
+test("the empty state's title row has the heading first and the picker after it", () => {
+  twoSetups({ labDone: false })
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  renderAt()
+
+  const row = heading().parentElement as HTMLElement
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+  expect(row.firstElementChild).toBe(heading())
+  expect(heading()).toHaveStyle({ marginRight: 'auto' })
+  expect(row.lastElementChild).toContainElement(setupList())
+  expect(row.children).toHaveLength(2)
 })
 
 test('with one setup the title row has neither the list nor Add a setup', () => {
