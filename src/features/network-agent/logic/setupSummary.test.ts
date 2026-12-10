@@ -67,6 +67,16 @@ test('the sections in order', () => {
   expect(setupSummary(acme())).toEqual([
     { id: 'name', title: 'Name', lines: ['Acme Retail – Production'], links: [] },
     {
+      id: 'install',
+      title: 'Install',
+      lines: [
+        'Setup type: Simple',
+        'Data region: US · Locked: machines send their data there',
+        'Proxy: none',
+      ],
+      links: [{ label: 'Edit', to: '/network-agent/setup/install', name: 'Edit install settings' }],
+    },
+    {
       id: 'machines',
       title: 'Machines',
       lines: [
@@ -87,6 +97,7 @@ test('the sections in order', () => {
         '2 credentials',
         'Flow: on · 12,000 records a second expected',
         'Syslog: on · 3,000 messages a second expected',
+        'Traps: off',
         'Last discovery: during setup · Next: tomorrow at 02:14',
       ],
       notes: [],
@@ -101,7 +112,10 @@ test('the sections in order', () => {
     {
       id: 'profiles',
       title: 'Profiles and polling',
-      lines: ['Ping every 1 min · SNMP every 1 min by default', '3 Local profiles'],
+      lines: [
+        'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1 min',
+        '3 Local profiles',
+      ],
       links: [{ label: 'Edit', to: '/network-agent/setup/review', name: 'Edit profiles and polling' }],
     },
     {
@@ -205,18 +219,32 @@ const SAMPLE_ANSWERS = [
 const IP_EXCLUSIONS_LINE = 'IP exclusions: 10.10.30.0/24 · 64 devices'
 const FLOW_LINE = 'Flow: on · 12,000 records a second expected'
 const SYSLOG_LINE = 'Syslog: on · 3,000 messages a second expected'
+const TRAPS_LINE = 'Traps: off'
 const LAST_DISCOVERY = 'Last discovery: during setup · Next: tomorrow at 02:14'
 const SAMPLE_MONITOR_LINES = [
   SAMPLE_ANSWERS[0], SAMPLE_ANSWERS[1], IP_EXCLUSIONS_LINE, SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE,
-  LAST_DISCOVERY,
+  TRAPS_LINE, LAST_DISCOVERY,
 ]
 
-// The answers of step 2 that say what is scanned, which are the lines at 0, 1 and 3: the IP exclusions
-// line between them is the rules' and not an answer.
-const answersOf = (s: NetworkAgentState): string[] => {
-  const { lines } = section(s, 'monitor')
-  return [lines[0], lines[1], lines[3]]
+// A line of What to monitor, found by the words it starts with ("Flow", "Never scan") and not by its
+// place, so a line added elsewhere in the section shifts none of the tests that read another.
+const RANGES = /^(No ranges or IPs|\d+ (ranges?|IPs?)\b)/
+const CREDENTIALS = /^\d+ credentials?$/
+function monitorLine(s: NetworkAgentState, start: string | RegExp): string {
+  const found = section(s, 'monitor').lines.find((line) =>
+    typeof start === 'string' ? line.startsWith(start) : start.test(line))
+  if (found === undefined) throw new Error(`What to monitor has no line that starts ${String(start)}`)
+  return found
 }
+
+// The answers of step 2 that say what is scanned: the ranges, Never scan and the credentials. The IP
+// exclusions line between them is the rules' and not an answer.
+const answersOf = (s: NetworkAgentState): string[] => [
+  monitorLine(s, RANGES), monitorLine(s, 'Never scan'), monitorLine(s, CREDENTIALS),
+]
+
+// The flow and syslog lines, as a pair.
+const dataLines = (s: NetworkAgentState): string[] => [monitorLine(s, 'Flow'), monitorLine(s, 'Syslog')]
 
 test('what to monitor with one of each: the singular forms', () => {
   const s = saved({
@@ -226,7 +254,7 @@ test('what to monitor with one of each: the singular forms', () => {
     syslog: false,
   })
   expect(answersOf(s)).toEqual(['1 range: 10.10.0.0/16', 'Never scan: 10.10.5.0/24', '1 credential'])
-  expect(section(s, 'monitor').lines.slice(4, 6)).toEqual([FLOW_LINE, 'Syslog: off'])
+  expect(dataLines(s)).toEqual([FLOW_LINE, 'Syslog: off'])
 })
 
 // Single IPs are counted apart from ranges, a count of 0 is left out, and a line is shown as typed. The
@@ -240,11 +268,11 @@ test.each([
     '2 ranges and 2 IPs: 10.10.1.1-10.10.1.200, 10.200.0.1, 10.64.0.0/16, 10.200.0.2',
   ],
 ])('the ranges line: %s', (_name, targetsText, line) => {
-  expect(section(saved({ targetsText }), 'monitor').lines[0]).toBe(line)
+  expect(monitorLine(saved({ targetsText }), RANGES)).toBe(line)
 })
 
 test('the never-scan line lists its entries as typed, and says none when there are none', () => {
-  const never = (neverScanText: string) => section(saved({ neverScanText }), 'monitor').lines[1]
+  const never = (neverScanText: string) => monitorLine(saved({ neverScanText }), 'Never scan')
   expect(never('')).toBe('Never scan: none')
   expect(never('10.10.5.0/24\n10.64.9.9\n10.200.0.1-10.200.0.9')).toBe(
     'Never scan: 10.10.5.0/24, 10.64.9.9, 10.200.0.1-10.200.0.9',
@@ -254,7 +282,7 @@ test('the never-scan line lists its entries as typed, and says none when there a
 test('the credentials line counts the credentials saved, a new one once it is', () => {
   const third = { id: 'cred-3', version: 'v2c' as const, community: 'acme-ro-9Kx4' }
   const s = saved({ credentials: [...SAMPLE_CREDENTIALS, third] })
-  expect(section(s, 'monitor').lines[3]).toBe('3 credentials')
+  expect(monitorLine(s, CREDENTIALS)).toBe('3 credentials')
 })
 
 // A credential with nothing in it is not tried (a discovery takes the complete ones), so it is not
@@ -272,7 +300,7 @@ test.each([
   [false, true, 'Flow: off', SYSLOG_LINE],
   [false, false, 'Flow: off', 'Syslog: off'],
 ])('the flow and syslog lines with flow %s and syslog %s', (flow, syslog, flowLine, syslogLine) => {
-  expect(section(saved({ flow, syslog }), 'monitor').lines.slice(4, 6)).toEqual([flowLine, syslogLine])
+  expect(dataLines(saved({ flow, syslog }))).toEqual([flowLine, syslogLine])
 })
 
 const UNSAVED = "Step 2 has changes that aren't saved."
@@ -334,10 +362,8 @@ const WHILE_RUNNING = [0, 3, EXTRA_SCAN_TICKS - 1]
 // rest of the lines are the sample's.
 test.each(WHILE_RUNNING)('the scan of an added range is a note after the answers, after %s ticks', (ticks) => {
   const s = scanned(running(), '10.20.0.0/16', ticks)
-  expect(section(s, 'monitor').lines).toEqual([
-    '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
-    ...SAMPLE_MONITOR_LINES.slice(1),
-  ])
+  expect(section(s, 'monitor').lines).toEqual(SAMPLE_MONITOR_LINES.map((line) =>
+    line === SAMPLE_ANSWERS[0] ? '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16' : line))
   expect(notesOf(s)).toEqual(['Discovering new devices in 10.20.0.0/16…'])
 })
 
@@ -367,9 +393,9 @@ test('one device found is "1 new device"', () => {
 
 test('a save that adds nothing to scan leaves no scan line', () => {
   const syslogOff = applyLiveMonitor(setSyslog(running(), false))
-  expect(section(syslogOff, 'monitor').lines).toEqual([
-    ...SAMPLE_MONITOR_LINES.slice(0, 5), 'Syslog: off', LAST_DISCOVERY,
-  ])
+  expect(section(syslogOff, 'monitor').lines).toEqual(
+    SAMPLE_MONITOR_LINES.map((line) => (line === SYSLOG_LINE ? 'Syslog: off' : line)),
+  )
   expect(notesOf(syslogOff)).toEqual([])
 })
 
@@ -390,8 +416,9 @@ test('the other sections have no notes', () => {
   }
 })
 
-test('what to monitor ends with the volumes and the last discovery', () => {
-  expect(section(acme(), 'monitor').lines.slice(4)).toEqual([FLOW_LINE, SYSLOG_LINE, LAST_DISCOVERY])
+test('what to monitor ends with the volumes, the traps and the last discovery', () => {
+  const { lines } = section(acme(), 'monitor')
+  expect(lines.slice(lines.indexOf(FLOW_LINE))).toEqual([FLOW_LINE, SYSLOG_LINE, TRAPS_LINE, LAST_DISCOVERY])
 })
 
 // The last line is the Overview's (discoveryLine), so it follows a discovery that has run and one that
@@ -415,17 +442,17 @@ test('the last line is the Overview\'s line about the last discovery', () => {
 // not saved yet moves nothing.
 test('the volumes are the saved ones, as entered', () => {
   const edited = setFlowRate(acme(), '15,000')
-  expect(section(edited, 'monitor').lines[4]).toBe(FLOW_LINE)
+  expect(monitorLine(edited, 'Flow')).toBe(FLOW_LINE)
   expect(notesOf(edited)).toEqual([UNSAVED])
 
   const done = applyLiveMonitor(edited)
-  expect(section(done, 'monitor').lines[4]).toBe('Flow: on · 15,000 records a second expected')
+  expect(monitorLine(done, 'Flow')).toBe('Flow: on · 15,000 records a second expected')
   expect(notesOf(done)).toEqual([])
 })
 
 test('a volume of 1 is "1 record a second" and "1 message a second"', () => {
   const one = applyLiveMonitor(setSyslogRate(setFlowRate(acme(), '1'), '1'))
-  expect(section(one, 'monitor').lines.slice(4, 6)).toEqual([
+  expect(dataLines(one)).toEqual([
     'Flow: on · 1 record a second expected', 'Syslog: on · 1 message a second expected',
   ])
 })
@@ -433,19 +460,22 @@ test('a volume of 1 is "1 record a second" and "1 message a second"', () => {
 // Only a save from before volumes were asked for leaves a Yes with no volume that can be read.
 test('a Yes with no volume that can be read says so', () => {
   const s = savedAs(acme(), { flowRate: '', syslogRate: '' })
-  expect(section(s, 'monitor').lines.slice(4, 6)).toEqual([
+  expect(dataLines(s)).toEqual([
     'Flow: on · volume not entered', 'Syslog: on · volume not entered',
   ])
 })
 
 // The line of step 2's IP exclusions: the ranges as typed, joined as never scan's are, and the devices
 // they take. The rules of step 4 (hostname, MAC vendor) are Excluded devices' and not in it.
-const ipLine = (s: NetworkAgentState): string => section(s, 'monitor').lines[2]
+const ipLine = (s: NetworkAgentState): string => monitorLine(s, 'IP exclusions')
 
 test('what to monitor names step 2\'s IP exclusions and what they take', () => {
   // On the sample: right after Never scan, and no line of exclusion rules.
   const { lines } = section(acme(), 'monitor')
-  expect(lines.slice(1, 3)).toEqual(['Never scan: none', 'IP exclusions: 10.10.30.0/24 · 64 devices'])
+  expect(lines.slice(lines.indexOf('Never scan: none'))).toEqual([
+    'Never scan: none', 'IP exclusions: 10.10.30.0/24 · 64 devices', SAMPLE_ANSWERS[2], FLOW_LINE, SYSLOG_LINE,
+    TRAPS_LINE, LAST_DISCOVERY,
+  ])
   expect(lines.some((line) => line.startsWith('Exclusion rules'))).toBe(false)
 
   // Two ranges are listed as Never scan's entries are, with the devices of both. The second range holds
@@ -492,7 +522,7 @@ test('after the first discovery What to monitor is what is saved, before monitor
   expect(answersOf(filled)).toEqual(SAMPLE_ANSWERS)
   expect(answersOf(setTargetsText(filled, '10.10.0.0/16'))[0]).toBe('1 range: 10.10.0.0/16')
   const rate = setFlowRate(filled, '15,000')
-  expect(section(rate, 'monitor').lines[4]).toBe('Flow: on · 15,000 records a second expected')
+  expect(monitorLine(rate, 'Flow')).toBe('Flow: on · 15,000 records a second expected')
 
   const discovering = startDiscovery(filled)
   expect(discovering.discovery.status).toBe('running')
@@ -502,12 +532,12 @@ test('after the first discovery What to monitor is what is saved, before monitor
   expect(done.status).toBe('setup')
   const edited = setFlowRate(setTargetsText(done, '10.10.0.0/16'), '15,000')
   expect(answersOf(edited)).toEqual(SAMPLE_ANSWERS)
-  expect(section(edited, 'monitor').lines[4]).toBe(FLOW_LINE)
+  expect(monitorLine(edited, 'Flow')).toBe(FLOW_LINE)
   expect(notesOf(edited)).toEqual([UNSAVED])
 
   const applied = applyLiveMonitor(edited)
   expect(answersOf(applied)[0]).toBe('1 range: 10.10.0.0/16')
-  expect(section(applied, 'monitor').lines[4]).toBe('Flow: on · 15,000 records a second expected')
+  expect(monitorLine(applied, 'Flow')).toBe('Flow: on · 15,000 records a second expected')
   expect(notesOf(applied)).not.toContain(UNSAVED)
 })
 
@@ -593,28 +623,30 @@ test('a decision about a device that is not found yet counts once the device is 
   expect(excludedLine(found)).toBe('345 devices excluded · 2 rules · 1 by you · 0 exceptions')
 })
 
-// The lines of Profiles and polling: the defaults, then the profiles with their own polling and the
-// Local profiles, each left out at 0.
+// The lines of Profiles and polling: the polling line (the defaults and the offline count), then the
+// profiles with their own polling and the Local profiles, each left out at 0.
 const profileLines = (s: NetworkAgentState): string[] => section(s, 'profiles').lines
-const DEFAULTS = 'Ping every 1 min · SNMP every 1 min by default'
+const DEFAULTS = 'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1 min'
 
 test('profiles and polling', () => {
   expect(profileLines(acme())).toEqual([DEFAULTS, '3 Local profiles'])
   // An interval is worded as step 5 words it: seconds below a minute, and minutes from there.
   expect(profileLines(setDefault(acme(), 'ping', { on: true, seconds: 120 }))[0]).toBe(
-    'Ping every 2 min · SNMP every 1 min by default',
+    'Polling: Ping every 2 min · offline after 3 missed pings in a row · SNMP every 1 min',
   )
   expect(profileLines(setDefault(acme(), 'snmp', { on: true, seconds: 300 }))[0]).toBe(
-    'Ping every 1 min · SNMP every 5 min by default',
+    'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 5 min',
   )
   const quick = setDefault(
     setDefault(acme(), 'ping', { on: true, seconds: 10 }), 'snmp', { on: true, seconds: 30 },
   )
-  expect(profileLines(quick)[0]).toBe('Ping every 10 s · SNMP every 30 s by default')
+  expect(profileLines(quick)[0]).toBe(
+    'Polling: Ping every 10 s · offline after 3 missed pings in a row · SNMP every 30 s',
+  )
   // SNMP turned off says so, and Ping stays on. Ping is always on, so asking for it off changes nothing.
   expect(profileLines(setDefault(acme(), 'ping', { on: false, seconds: 60 }))[0]).toBe(DEFAULTS)
   expect(profileLines(setDefault(acme(), 'snmp', { on: false, seconds: 60 }))[0]).toBe(
-    'Ping every 1 min · SNMP off by default',
+    'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP off',
   )
 })
 
@@ -662,7 +694,7 @@ const sectionIds = (s: NetworkAgentState): string[] => setupSummary(s).map(({ id
 test('no Flow section while flow is off', () => {
   expect(sectionIds(acme())).toContain('flow')
   const off = applyLiveMonitor(setFlow(acme(), false))
-  expect(sectionIds(off)).toEqual(['name', 'machines', 'monitor', 'excluded', 'profiles', 'plan'])
+  expect(sectionIds(off)).toEqual(['name', 'install', 'machines', 'monitor', 'excluded', 'profiles', 'plan'])
   // Syslog alone leaves it off, and flow back on brings it back.
   expect(sectionIds(applyLiveMonitor(setSyslog(acme(), false)))).toContain('flow')
   expect(sectionIds(applyLiveMonitor(setFlow(off, true)))).toContain('flow')
@@ -729,11 +761,12 @@ test('the plan line re-sizes after a change', () => {
   expect(planLines(dropped)).toEqual(planLines(acme()))
 })
 
-// Four sections open a step or the Flow page with the one word Edit, so each is named for what it edits,
+// Five sections open a step or the Flow page with the one word Edit, so each is named for what it edits,
 // as a list of the page's links would not say of what. No link opens a tab: step 5 is one screen.
 test('every Edit link is named for what it edits, and none opens a tab', () => {
   const links = setupSummary(acme()).flatMap((one) => one.links)
   expect(links.map(({ label, name }) => [label, name])).toEqual([
+    ['Edit', 'Edit install settings'],
     ['Edit', 'Edit what to monitor'],
     ['Edit', 'Edit excluded devices'],
     ['Edit', 'Edit profiles and polling'],

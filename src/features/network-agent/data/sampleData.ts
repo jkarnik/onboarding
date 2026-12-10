@@ -49,15 +49,22 @@ export interface InstallCommandOptions {
   clusters?: readonly string[]
 }
 
+// A company registry's address as the command names it: trimmed, and without a closing slash. Whatever
+// compares or shows the address reads it through this (logic/install.ts hands it on), so an address
+// typed with a closing slash is the one without it, and no image changes between the two.
+export function commandAddress(address: string): string {
+  return address.trim().replace(/\/+$/, '')
+}
+
 // The image the command runs. New Relic's registry names its `latest`, as revision 2 did. A company
-// registry is named by its address, trimmed and without a closing slash, and always at a fixed version,
+// registry is named by its address (commandAddress), and always at a fixed version,
 // never `latest`, so every machine runs what the company approved. Until an address is typed there is no
 // such image, and the last line of defence names New Relic's at the same pinned version, as the list of
 // images to copy does: the callers show no command in that case (registryAddressMissing), so this only
 // keeps a caller that forgot the check from handing out `latest`.
 function agentImage({ registry, version }: InstallCommandOptions): string {
   if (registry?.source !== 'company') return 'newrelic/network-agent:latest'
-  const address = registry.address.trim().replace(/\/+$/, '')
+  const address = commandAddress(registry.address)
   return `${address === '' ? 'newrelic' : address}/network-agent:${version ?? 'latest'}`
 }
 
