@@ -66,7 +66,8 @@ export function clusterOfAddress(address: number, clusters: readonly Cluster[]):
 // Whether the first discovery is done with a snapshot to go by, which is when step 2's answers in
 // force are the ones last saved (savedMonitor, discovery.ts, has the same rule; it is read from the
 // state here, because discovery.ts imports this file and this file can't import it back).
-const savedSnapshot = (s: NetworkAgentState) =>
+// deviceCredentials.ts reads the matches of the credentials from it.
+export const savedSnapshot = (s: NetworkAgentState) =>
   s.discovery.status === 'done' ? s.discovery.snapshot : null
 
 // The setup's credentials in force: step 2's own until the first discovery is done, and then the ones

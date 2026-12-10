@@ -44,3 +44,16 @@ test('a cluster\'s credential ids are null unless saved as a list, and an empty 
   expect(normalizeSnapshot({ ...SNAPSHOT, clusters: saved })?.clusters)
     .toEqual([{ ...CLUSTER, id: 'a', credentialIds: null }, { ...CLUSTER, id: 'b', credentialIds: [] }])
 })
+
+test('the matches a snapshot kept for its credentials are kept, and an entry that isn\'t text is dropped', () => {
+  const credentialMatches = { 'cred-1': 'acme-community', 'dc:dc-cred-1': 'dc-poller', 'cred-3': 4, 'cred-4': null }
+  expect(normalizeSnapshot({ ...SNAPSHOT, credentialMatches })?.credentialMatches)
+    .toEqual({ 'cred-1': 'acme-community', 'dc:dc-cred-1': 'dc-poller' })
+})
+
+test('a snapshot saved before the matches were kept has none, and so does one whose matches aren\'t a record', () => {
+  expect(normalizeSnapshot(SNAPSHOT)).toStrictEqual(SNAPSHOT)
+  for (const credentialMatches of ['acme-community', ['acme-community'], null, 3]) {
+    expect(normalizeSnapshot({ ...SNAPSHOT, credentialMatches })?.credentialMatches).toBeUndefined()
+  }
+})

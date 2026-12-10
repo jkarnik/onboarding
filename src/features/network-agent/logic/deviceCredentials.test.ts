@@ -5,7 +5,9 @@ import type { Cluster, NetworkAgentState } from '../types'
 import type { SnmpCredential } from './credentials'
 import { credentialsInForce } from './clusters'
 import { skipDiscovery, startDiscovery } from './discovery'
-import { acceptsCredential, allowedCredentials, answeredTo, answeredToLabel } from './deviceCredentials'
+import {
+  acceptsCredential, acceptsMatch, allowedCredentials, answeredTo, answeredToLabel, credentialMatch, matchKey,
+} from './deviceCredentials'
 import { buildInventory } from './inventory'
 import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
@@ -189,4 +191,27 @@ test('a credential removed from step 2 after the first discovery stops answering
   const removed = { ...s, monitor: { ...s.monitor, credentials: s.monitor.credentials.filter((c) => c.id !== 'cred-1') } }
   expect(answeredTo(firstIn('10.10.24.0/22', 'ip-phone'), removed)).toBeNull()
   expect(answeredTo(host('NY-NYC-HQ01-RTR1'), removed)).toMatchObject({ credentialId: 'cred-2', position: 2 })
+})
+
+// What discovery keeps of a credential: the name of the sample's credential it is, never its secret, by
+// a key that tells a cluster's own credentials from the setup's.
+test('a credential is named by the sample\'s credential it is, and a stranger by none', () => {
+  expect(SAMPLE_CREDENTIALS.map(credentialMatch)).toEqual(['acme-community', 'nr-poller'])
+  expect(credentialMatch(own)).toBe('stores-community')
+  expect(credentialMatch(dcPoller)).toBe('dc-poller')
+  expect(credentialMatch({ ...COMMUNITY, community: 'rotated-ro-2027' })).toBe('none')
+  expect(credentialMatch({ ...USER, user: 'someone-else' })).toBe('none')
+})
+test('a device accepts a match as it accepts the credential that has it, and never "none"', () => {
+  const [router, phone, store, dc] = [host('NY-NYC-HQ01-RTR1'), firstIn('10.10.24.0/22', 'ip-phone'),
+    firstIn('10.64.0.0/16'), host('TX-DAL-DC01-SW1')]
+  const credentials = [...SAMPLE_CREDENTIALS, own, dcPoller, { ...USER, id: 'other', user: 'someone-else' }]
+  for (const device of [router, phone, store, dc]) {
+    for (const c of credentials) expect(acceptsMatch(device, credentialMatch(c))).toBe(acceptsCredential(device, c))
+    expect(acceptsMatch(device, 'none')).toBe(false)
+  }
+})
+test('the key of a credential names its cluster, and the setup\'s has none', () => {
+  expect(matchKey(null, 'cred-1')).toBe('cred-1')
+  expect(matchKey('stores', 'stores-cred-1')).toBe('stores:stores-cred-1')
 })

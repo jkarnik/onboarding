@@ -337,6 +337,7 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       flowRate: '12,000',
       syslogRate: '3,000',
       clusters: [],
+      credentialMatches: { 'cred-1': 'acme-community', 'cred-2': 'nr-poller' },
     },
     extraScan: null,
   }

@@ -147,6 +147,13 @@ export interface SnapshotCluster {
 // `clusters` keeps each of step 2's clusters, in their order (SnapshotCluster), and is `[]` for a
 // setup with none. A save made before it was kept has none, and a snapshot without it compares as
 // unchanged in that respect.
+//
+// `credentialMatches` keeps which of the sample's credentials each of the credentials in `credentialIds`
+// and in the clusters' own lists is (credentialMatch, logic/deviceCredentials.ts), by the key matchKey
+// makes from the credential's id and its cluster: the name of a credential the sample knows, never its
+// community string. It is what the last discovery found, so the devices found and each device's answer
+// come from it, and a credential edited in place after the first discovery moves nothing before step 2
+// is saved. A save made before it was kept has none, and then every device in the ranges is found.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -158,6 +165,7 @@ export interface DiscoverySnapshot {
   flowRate?: string
   syslogRate?: string
   clusters?: SnapshotCluster[]
+  credentialMatches?: Record<string, string>
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.

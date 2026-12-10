@@ -1,5 +1,5 @@
 import type { Cluster, NetworkAgentState } from '../types'
-import { credentialsInForce, deviceCluster } from './clusters'
+import { credentialsInForce, deviceCluster, savedSnapshot } from './clusters'
 import { credentialLabel, credentialProblem, type SnmpCredential } from './credentials'
 import type { Device } from './inventory'
 import { inTargets, ipToNumber, parseTargets } from './targets'
@@ -25,23 +25,59 @@ const STORES_COMMUNITY = 'stores-ro-4Lp9'
 const NR_USER = 'nr-poller'
 const DC_USER = 'dc-poller'
 
-// The community strings and v3 user names a device accepts.
-function acceptedBy(device: Device): { communities: readonly string[]; users: readonly string[] } {
-  const address = ipToNumber(device.ip)
-  if (address !== null) {
-    if (inTargets(DATA_CENTERS, address)) return { communities: [], users: [NR_USER, DC_USER] }
-    if (inTargets(HEAD_OFFICE, address) && HEAD_OFFICE_GEAR.has(device.category)) {
-      return { communities: [], users: [NR_USER] }
-    }
-    if (inTargets(STORES, address)) return { communities: [ACME_COMMUNITY, STORES_COMMUNITY], users: [] }
+// Which of the sample's credentials a credential is, by the one thing it matches on, or NO_MATCH for one
+// the sample has not met. This is what discovery keeps of a credential in the snapshot (matchKey), a
+// name for the sample's credential and never the community string itself, so that a credential edited
+// in place after the first discovery moves no device before Save (answeredTo, and the scope in
+// discovery.ts, read it).
+const ACME_MATCH = 'acme-community'
+const STORES_MATCH = 'stores-community'
+const NO_MATCH = 'none'
+
+export function credentialMatch(c: SnmpCredential): string {
+  if (c.version === 'v2c') {
+    if (c.community === ACME_COMMUNITY) return ACME_MATCH
+    return c.community === STORES_COMMUNITY ? STORES_MATCH : NO_MATCH
   }
-  return { communities: [ACME_COMMUNITY], users: [] }
+  return c.user === NR_USER || c.user === DC_USER ? c.user : NO_MATCH
 }
 
-// Whether the device accepts the credential: the sample's rule above, by the device's address.
+// The credentials of the sample a device accepts, by their match.
+function acceptedBy(device: Device): readonly string[] {
+  const address = ipToNumber(device.ip)
+  if (address !== null) {
+    if (inTargets(DATA_CENTERS, address)) return [NR_USER, DC_USER]
+    if (inTargets(HEAD_OFFICE, address) && HEAD_OFFICE_GEAR.has(device.category)) return [NR_USER]
+    if (inTargets(STORES, address)) return [ACME_MATCH, STORES_MATCH]
+  }
+  return [ACME_MATCH]
+}
+
+// Whether the device accepts a credential of this match: the sample's rule above, by the device's address.
+export function acceptsMatch(device: Device, match: string): boolean {
+  return acceptedBy(device).includes(match)
+}
+
+// Whether the device accepts the credential, as the credential is now.
 export function acceptsCredential(device: Device, c: SnmpCredential): boolean {
-  const accepted = acceptedBy(device)
-  return c.version === 'v2c' ? accepted.communities.includes(c.community) : accepted.users.includes(c.user)
+  return acceptsMatch(device, credentialMatch(c))
+}
+
+// Where the snapshot keeps the match of a credential: the credential's id, for the setup's list, and
+// the cluster's id before it for a cluster's own list (the ids of a cluster's own credentials are
+// numbered within it).
+export function matchKey(clusterId: string | null, credentialId: string): string {
+  return clusterId === null ? credentialId : `${clusterId}:${credentialId}`
+}
+
+// Whether the device accepts the credential as the last discovery had it: the match the snapshot kept
+// once the first discovery is done, so a credential edited in place since moves nothing before Save,
+// and the credential as it is now before that, or for a snapshot that kept none.
+function acceptsInForce(
+  device: Device, c: SnmpCredential, cluster: Cluster | null, s: NetworkAgentState,
+): boolean {
+  const kept = savedSnapshot(s)?.credentialMatches?.[matchKey(cluster?.id ?? null, c.id)]
+  return acceptsMatch(device, kept ?? credentialMatch(c))
 }
 
 // The list a device is tried with, and the cluster whose own list that is, null when it is the setup's.
@@ -81,14 +117,15 @@ export interface AnsweredTo {
   cluster: Cluster | null
 }
 
-// The first allowed credential the device accepts, or null when it accepts none. After the Demo has
-// changed the device's credential, a device that is 'switched' answers the first allowed credential
-// other than the one it answered before (none, when it had none to leave or there is no other), and
-// one that is 'none' answers nothing.
+// The first allowed credential the device accepts, or null when it accepts none. Which credential a
+// device accepts is what the last discovery found once it is done (acceptsInForce), as which credentials
+// are allowed is. After the Demo has changed the device's credential, a device that is 'switched'
+// answers the first allowed credential other than the one it answered before (none, when it had none
+// to leave or there is no other), and one that is 'none' answers nothing.
 export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | null {
   const { all, shown, cluster } = listFor(device, s)
   const allowed = all.filter((c) => credentialProblem(c) === null)
-  const usual = allowed.find((c) => acceptsCredential(device, c))
+  const usual = allowed.find((c) => acceptsInForce(device, c, cluster, s))
   const change: 'switched' | 'none' | undefined = s.devices.credentialChanged[device.id]
   if (change === 'none' || usual === undefined) return null
   const answered = change === 'switched' ? allowed.find((c) => c !== usual) : usual
