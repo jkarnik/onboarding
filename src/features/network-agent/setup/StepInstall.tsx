@@ -12,17 +12,16 @@ import {
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Machine } from '../types'
+import { FirewallRules } from './FirewallRules'
 import { InstallCommand, REGION_NEEDED } from './InstallCommand'
 import { PreflightList } from './PreflightList'
 import { SetupModeChoice } from './SetupModeChoice'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
 
-const PREREQUISITES = [
-  'A machine that runs Docker',
-  'Outbound HTTPS to New Relic',
-  'Network reach to the devices you want to monitor',
-]
+// What "Before you start" asks for besides the firewall rules, which are the exact network lines for the
+// chosen region (FirewallRules).
+const DOCKER_NEEDED = 'A machine that runs Docker'
 
 // What the step says once every check has its result, depending on whether the clock still warns.
 const ALL_PASSED = 'All checks passed.'
@@ -123,8 +122,9 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
       <div style={PANEL}>
         <h3 style={SUBHEADING}>Before you start</h3>
         <ul style={{ margin: 0, paddingLeft: 20, color: 'var(--muted)' }}>
-          {PREREQUISITES.map((item) => <li key={item} style={{ padding: '2px 0' }}>{item}</li>)}
+          <li style={{ padding: '2px 0' }}>{DOCKER_NEEDED}</li>
         </ul>
+        <FirewallRules />
       </div>
       <Select
         label="Account"
