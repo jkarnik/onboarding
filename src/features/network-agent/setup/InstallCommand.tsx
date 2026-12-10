@@ -43,9 +43,12 @@ export const REGISTRY_NEEDED = "Enter your registry's address to see the command
 // data region is picked (`install.region` is null) there is no command: REGION_NEEDED stands in its box
 // and there is no button, so there is no `note` to pin; the `commandNote` stays on the box. The same
 // goes for the company's registry with no address typed, with REGISTRY_NEEDED in its place; the region
-// comes first, since it is the first thing the step asks for.
-export function InstallCommand({ token, label, onCopy, note, commandNote }: {
+// comes first, since it is the first thing the step asks for. A page that offers the command of a machine
+// set up for clusters gives their ids as `clusters`, which the command carries as NR_CLUSTERS (the setup
+// summary does, for each cluster); without them it is the command of a machine of no cluster.
+export function InstallCommand({ token, label, onCopy, note, commandNote, clusters }: {
   token?: string; label?: string; onCopy?: () => void; note?: Note; commandNote?: Note
+  clusters?: readonly string[]
 }) {
   const state = useNetworkAgent()
   // Every way out has the box first, in a fragment, so that the pin's box stays the same one as the box
@@ -58,7 +61,7 @@ export function InstallCommand({ token, label, onCopy, note, commandNote }: {
     return <>{boxed(<div style={MISSING}>{REGISTRY_NEEDED}</div>)}</>
   }
   const shown = token ?? joinToken(state)
-  const options = commandOptions(state)
+  const options = commandOptions(state, clusters)
   const copy = <CopyButton text={installCommand(shown, options)} label={label} onCopy={onCopy} />
   return (
     <>

@@ -4,9 +4,11 @@ import { Link } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { buttonLinkStyle } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { ClusterCommands } from '../golive/ClusterCommands'
 import { ProvisionTable } from '../golive/ProvisionTable'
 import { RoleMachineCards } from '../golive/RoleMachineCards'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
+import { clustersInForce } from '../logic/clusters'
 import { canStartRoles, startRoles, startRolesLabel } from '../logic/containers'
 import { routing } from '../logic/routing'
 import { SETUP_NOTES } from '../notes/setupNotes'
@@ -22,6 +24,9 @@ const NO_MACHINE = 'Connect a machine first.'
 const STARTED = 'Monitoring has started. Machines that join later start on their own.'
 const DASHBOARD_LABEL = 'Go to the network dashboard'
 const COMMAND_HEADING = 'Run this on each machine'
+// With clusters the command is for the machines that take no cluster's work: each cluster has its own
+// below it (ClusterCommands).
+const COMMAND_HEADING_CLUSTERS = 'Run this on each machine for devices in no cluster'
 const SAME_COMMAND = "It's the same command for all of them."
 
 // The network dashboard is the app's home page, the Summary page of the Network section.
@@ -100,12 +105,15 @@ function Started() {
 // masked and copied with the token whole (InstallCommand), and always the same one for every machine.
 // It stays once monitoring has started, for the machines still to join. It is a region named by its
 // heading, which says what its Copy copies: the button says only "Copy", as step 1's does, while the
-// diagrams' Copy buttons name the address they copy.
+// diagrams' Copy buttons name the address they copy. When the setup has clusters the heading says this
+// command is for the devices in no cluster, and the commands of the clusters come under it.
 function Command() {
+  const state = useNetworkAgent()
   const headingId = useId()
+  const heading = clustersInForce(state).length > 0 ? COMMAND_HEADING_CLUSTERS : COMMAND_HEADING
   return (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} style={SUBHEADING}>{COMMAND_HEADING}</h3>
+      <h3 id={headingId} style={SUBHEADING}>{heading}</h3>
       <p style={SAME}>{SAME_COMMAND}</p>
       <InstallCommand />
     </section>
@@ -131,18 +139,18 @@ function Diagrams() {
 
 // Step 6, the last one: what to provision, how the plan reaches New Relic, the command that joins a
 // machine and the machines as they join. From the top: the table by role with how it was sized, the
-// two diagrams, the command, the cards of the machines grouped by role, what is said once monitoring
-// has started, and the footer. The plan is not saved. The step works nothing out: the logic works
-// the plan out from the devices, how they are monitored and the machines that have joined, and the
-// step lays out what the logic says. So the page follows a machine that joins (its card turns
-// Connected where it stands), the start and the ticks that bring the containers up, and a new
-// polling interval or profile from step 5, which re-size the plan. The footer's Continue is the
-// start, worded by the plan: what fits now while a machine that does work is still to join, the
-// whole plan once every one is in. It is off until something fits, with the reason beside it (see
-// `whyOff`). Pressing it starts monitoring and the step stays, and what the plan still needs starts
-// as its machines join. Nothing comes after this step, so once monitoring has started the footer is
-// Back alone. Four notes are pinned, in page order: the table, the diagrams, the command and the
-// start.
+// two diagrams, the command, each cluster's command when the setup has clusters, the cards of the
+// machines grouped by role, what is said once monitoring has started, and the footer. The plan is not
+// saved. The step works nothing out: the logic works the plan out from the devices, how they are
+// monitored and the machines that have joined, and the step lays out what the logic says. So the page
+// follows a machine that joins (its card turns Connected where it stands), the start and the ticks that
+// bring the containers up, and a new polling interval or profile from step 5, which re-size the plan.
+// The footer's Continue is the start, worded by the plan: what fits now while a machine that does work
+// is still to join, the whole plan once every one is in. It is off until something fits, with the
+// reason beside it (see `whyOff`). Pressing it starts monitoring and the step stays, and what the plan
+// still needs starts as its machines join. Nothing comes after this step, so once monitoring has
+// started the footer is Back alone. Four notes are pinned, in page order: the table, the diagrams, the
+// command and the start.
 export function StepGoLive({ onBack }: StepProps) {
   const state = useNetworkAgent()
   const started = state.golive.started
@@ -157,6 +165,7 @@ export function StepGoLive({ onBack }: StepProps) {
       <Noted note={SETUP_NOTES.goLiveCommand}>
         <Command />
       </Noted>
+      <ClusterCommands />
       <RoleMachineCards />
       <Started />
       <StepFooter
