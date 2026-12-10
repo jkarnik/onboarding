@@ -35,8 +35,13 @@ const QUIET: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSi
 
 const RED: CSSProperties = { margin: '0 0 12px', color: 'var(--red)' }
 
-// The cluster's id, beside its name box. The 28px lines it up with the box, under the box's own label.
-const ID: CSSProperties = { marginTop: 28, whiteSpace: 'nowrap', fontSize: 13, color: 'var(--muted)' }
+// The cluster's id, beside its name box. The 30px puts the id's first line level with the middle of the
+// box, under the box's own label. A long name gives a long id, which wraps inside a share of the panel
+// and does not run out of it or squeeze the name box away.
+const ID: CSSProperties = {
+  marginTop: 30, flex: '0 1 auto', minWidth: 0, maxWidth: '45%', overflowWrap: 'anywhere',
+  fontSize: 13, color: 'var(--muted)',
+}
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (

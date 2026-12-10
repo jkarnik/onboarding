@@ -3,7 +3,7 @@ import { initialState } from '../data/networkAgentStore'
 import type { Cluster } from '../types'
 import { keptVolumeProblem, overlapMessage } from './clusters'
 import {
-  addCluster, addClusterCredential, addOwnCredential, clusterIdShown, clusterNameProblem,
+  addCluster, addClusterCredential, addOwnCredential, clusterIdShown, clusterLine, clusterNameProblem,
   clusterProblem, draftExcludeCounts, draftOverlap, moveClusterCredential, moveOwnCredential,
   newClusterDraft, removeCluster, removeClusterCredential, removeOwnCredential, renameCluster,
   replaceClusterCredential, replaceOwnCredential, saveCluster, setClusterCredentials,
@@ -14,7 +14,7 @@ import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices, includeDevice, removeExclusionRule } from './exclusions'
 import { fillSampleMonitor, setFlow } from './monitor'
 import { startSetup } from './setup'
-import { testCluster } from './testStates'
+import { testCluster, withCluster } from './testStates'
 
 test('a cluster gets its id from its name, and keeps it when renamed', () => {
   const s = addCluster(initialState(), 'West stores')
@@ -205,4 +205,58 @@ test('a line outside the draft\'s ranges takes none, and a line that can\'t be r
   const done = skipDiscovery(startDiscovery(filled()))
   const draft = dc({ targetsText: '10.10.16.0/21', excludeText: '10.10.2.0/24\nnot an address\n10.10.17.0/24' })
   expect(draftExcludeCounts(done, draft)).toEqual([{ entry: '10.10.2.0/24', removes: 0 }, { entry: '10.10.17.0/24', removes: 256 }])
+})
+
+// Step 2's line for a cluster.
+test.each([
+  [{ credentials: 'own' as const, flow: true, syslog: true }, 'Data center · 10.10.0.0/20 + 1 more · own credentials, flow and syslog'],
+  [{ credentials: 'own' as const, flow: true }, 'Data center · 10.10.0.0/20 + 1 more · own credentials and flow'],
+  [{ credentials: 'own' as const, syslog: true }, 'Data center · 10.10.0.0/20 + 1 more · own credentials and syslog'],
+  [{ credentials: 'own' as const }, 'Data center · 10.10.0.0/20 + 1 more · own credentials'],
+  [{ flow: true, syslog: true }, 'Data center · 10.10.0.0/20 + 1 more · own flow and syslog'],
+  [{ flow: true }, 'Data center · 10.10.0.0/20 + 1 more · own flow'],
+  [{ syslog: true }, 'Data center · 10.10.0.0/20 + 1 more · own syslog'],
+  [{}, "Data center · 10.10.0.0/20 + 1 more · the setup's credentials"],
+  [{ targetsText: '' }, "Data center · no ranges · the setup's credentials"],
+])('the line for %j', (more, line) => {
+  expect(clusterLine(filled(), testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', more))).toBe(line)
+})
+test('a kind the setup doesn\'t collect isn\'t named', () => {
+  const west = testCluster('west', 'West', '10.20.0.0/16', { flow: true })
+  expect(clusterLine(setFlow(filled(), false), west)).toBe("West · 10.20.0.0/16 · the setup's credentials")
+})
+test('the line gives the first range as typed, and a line that can\'t be read is no range', () => {
+  const line = (text: string) => clusterLine(filled(), testCluster('w', 'West', text))
+  expect(line('  10.20.0.5-10.20.0.9 \nnonsense\n10.30.0.0/24')).toBe("West · 10.20.0.5-10.20.0.9 + 1 more · the setup's credentials")
+  expect(line('nonsense')).toBe("West · no ranges · the setup's credentials")
+})
+
+// A removal before go live also frees the machines that were set up for the cluster.
+const withMachines = (s: ReturnType<typeof filled>, lists: string[][]) => ({
+  ...s,
+  machines: lists.map((clusters, i) => ({
+    name: `m-${i + 1}`, vcpu: 1, memoryGb: 1, dockerVersion: '26.1.0', status: 'connected' as const, clusters,
+  })),
+})
+test('removing a cluster before go live takes its id off every machine, and a machine left with none is the setup\'s', () => {
+  let s = withCluster(withCluster(filled(), testCluster('west', 'West', '10.20.0.0/16')), testCluster('north', 'North', '10.30.0.0/16'))
+  s = withMachines(s, [['west'], ['west', 'north'], ['north'], []])
+  const removed = removeCluster(s, 'west')
+  expect(removed.machines.map((m) => m.clusters)).toEqual([[], ['north'], ['north'], []])
+  expect(removed.monitor.clusters.map((c) => c.id)).toEqual(['north'])
+  // A cluster added under the same name afterwards takes none of them over.
+  const again = addCluster(removed, 'West')
+  expect(again.monitor.clusters.map((c) => c.id)).toEqual(['north', 'west'])
+  expect(again.machines.filter((m) => m.clusters.includes('west'))).toEqual([])
+})
+test('removing a cluster after go live leaves the machines as they are', () => {
+  let s = withCluster(filled(), testCluster('west', 'West', '10.20.0.0/16'))
+  s = withMachines({ ...s, golive: { ...s.golive, started: true } }, [['west'], []])
+  const removed = removeCluster(s, 'west')
+  expect(removed.machines).toBe(s.machines)
+  expect(removed.monitor.clusters).toEqual([])
+})
+test('removing a cluster no machine is set up for leaves the machines alone', () => {
+  const s = withMachines(withCluster(filled(), testCluster('west', 'West', '10.20.0.0/16')), [[], ['other']])
+  expect(removeCluster(s, 'west').machines).toBe(s.machines)
 })

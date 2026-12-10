@@ -133,10 +133,19 @@ export function renameCluster(s: NetworkAgentState, id: string, name: string): N
   return patchCluster(s, id, { name: name.trim() })
 }
 
-// Removes the cluster. Its number is not given again, and its id is free for a new cluster.
+// Removes the cluster. Its number is not given again, and its id is free for a new cluster. Before go
+// live the machines set up for it lose its id too, and one left with none is the setup's: a cluster
+// added later under the same name gets the same id, and would silently take those machines over. After
+// go live the machines are left as they are: a cluster that has been running is removed by what records
+// what it kept for its machines, not by this. Once the first discovery is done, a removal acts at once
+// and Discard doesn't bring the cluster back (clustersInForce, logic/clusters.ts).
 export function removeCluster(s: NetworkAgentState, id: string): NetworkAgentState {
   if (!s.monitor.clusters.some((c) => c.id === id)) return s
-  return { ...s, monitor: { ...s.monitor, clusters: s.monitor.clusters.filter((c) => c.id !== id) } }
+  const monitor = { ...s.monitor, clusters: s.monitor.clusters.filter((c) => c.id !== id) }
+  if (s.golive.started || !s.machines.some((m) => m.clusters.includes(id))) return { ...s, monitor }
+  const machines = s.machines.map((m) =>
+    m.clusters.includes(id) ? { ...m, clusters: m.clusters.filter((c) => c !== id) } : m)
+  return { ...s, monitor, machines }
 }
 
 // The cluster's ranges, its own Never scan list and its own IP exclusions, each as typed, one CIDR,
@@ -344,4 +353,34 @@ export function draftExcludeCounts(
     if (first >= 0) removes[first]++
   }
   return lines.map((line, i) => ({ entry: line.text, removes: removes[i] }))
+}
+
+// Step 2's line for a cluster: its name, its first range as typed with how many more it has, and what it
+// has of its own, of the kinds step 2 collects. A cluster with its own credentials says so first, then
+// the flow and syslog it keeps ("own credentials, flow and syslog"); one that tries the setup's names
+// only what it keeps ("own flow and syslog"), and one with nothing of its own is "the setup's
+// credentials". Its Never scan list and IP exclusions are not named: they change what is scanned and
+// kept, not who polls or receives. A kind the setup doesn't collect is never named, whatever the cluster
+// has saved (as keptVolume reads it).
+export function clusterLine(s: NetworkAgentState, c: Cluster): string {
+  const ranges = parseTargets(c.targetsText).entries
+  const shown =
+    ranges.length === 0
+      ? 'no ranges'
+      : `${ranges[0].text}${ranges.length > 1 ? ` + ${ranges.length - 1} more` : ''}`
+  const kept = [
+    ...(s.monitor.flow && c.flow ? ['flow'] : []),
+    ...(s.monitor.syslog && c.syslog ? ['syslog'] : []),
+  ]
+  const own = c.credentials === 'own'
+  let words: string
+  if (own) {
+    words =
+      kept.length === 0 ? 'own credentials'
+      : kept.length === 1 ? `own credentials and ${kept[0]}`
+      : `own credentials, ${kept.join(' and ')}`
+  } else {
+    words = kept.length === 0 ? "the setup's credentials" : `own ${kept.join(' and ')}`
+  }
+  return `${c.name} · ${shown} · ${words}`
 }

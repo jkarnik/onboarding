@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
@@ -12,6 +13,8 @@ import { startDiscoveryProblem } from '../logic/monitor'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import { ExclusionRules } from '../review/ExclusionRules'
+import { ClusterScreen } from './ClusterScreen'
+import { ClustersSection } from './ClustersSection'
 import { CredentialsSection } from './CredentialsSection'
 import { FlowSyslogSection } from './FlowSyslogSection'
 import type { StepProps } from './SetupPage'
@@ -99,18 +102,45 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
 // `saves` picks the footer that saves: it is true once the first discovery is done, and also once monitoring
 // has started, even if the discovery is not marked done, because Start discovery would run the discovery over
 // again and a running fleet would lose the devices it monitors.
+// An advanced setup also lists its clusters after those questions (ClustersSection). Adding or editing one
+// opens the cluster's own screen in place of all of step 2 (ClusterScreen). It is a view inside the step and
+// not a route, because it opens only from here and a reload has no use for it, so which cluster is open is
+// React state of this page and is not saved. Everything step 2 answers is in the store, so closing the
+// screen brings step 2 back as it was, an edit that is waiting for the footer's save included. The button
+// that opened the screen goes off the page with the rest of step 2, so when the screen closes, saved or not,
+// the focus goes back to the button with the same `data-cluster-open`: Edit for a cluster, Add cluster for
+// a new one. Opening the screen moves the focus to its own heading (ClusterScreen).
 export function StepMonitor({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const problem = startDiscoveryProblem(state)
   const saves = state.golive.started || state.discovery.status === 'done'
+  const [open, setOpen] = useState<{ id: string | null } | null>(null)
+  const page = useRef<HTMLElement>(null)
+  // What `data-cluster-open` the open screen came from, until the focus has gone back to it.
+  const openedFrom = useRef<string | null>(null)
+
+  const openCluster = (id: string | null) => {
+    openedFrom.current = id ?? 'new'
+    setOpen({ id })
+  }
+
+  useEffect(() => {
+    if (open !== null || openedFrom.current === null) return
+    const buttons = [...(page.current?.querySelectorAll<HTMLElement>('[data-cluster-open]') ?? [])]
+    const back = buttons.find((b) => b.dataset.clusterOpen === openedFrom.current)
+    openedFrom.current = null
+    back?.focus()
+  }, [open])
 
   const startAndContinue = () => {
     updateState(startDiscovery)
     onContinue()
   }
 
+  if (open !== null) return <ClusterScreen clusterId={open.id} onClose={() => setOpen(null)} />
+
   return (
-    <section style={{ maxWidth: 640 }}>
+    <section ref={page} style={{ maxWidth: 640 }}>
       <h2 style={{ margin: '0 0 8px' }}>Tell us what to monitor</h2>
       <p style={{ margin: '0 0 16px', color: 'var(--muted)' }}>
         Discovery needs the ranges to scan and the credentials to try, and the volume of any flow or syslog you
@@ -124,6 +154,7 @@ export function StepMonitor({ onBack, onContinue }: StepProps) {
         <CredentialsSection />
       </Noted>
       <FlowSyslogSection />
+      {state.mode === 'advanced' && <ClustersSection onOpen={openCluster} />}
       {saves ? (
         <LiveFooter onBack={onBack} onContinue={onContinue} problem={problem} />
       ) : (
