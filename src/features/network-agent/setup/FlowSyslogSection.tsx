@@ -4,9 +4,8 @@ import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import {
-  setFlow, setFlowRate, setSyslog, setSyslogRate, setTraps, TRAPS_NEED_SNMP, trapsAvailable, volumeProblem,
-} from '../logic/monitor'
+import { setFlow, setFlowRate, setSyslog, setSyslogRate, setTraps, volumeProblem } from '../logic/monitor'
+import { TRAPS_NEED_SNMP, trapsAvailable } from '../logic/traps'
 import { SETUP_NOTES } from '../notes/setupNotes'
 
 // The 20px under the section is on a box outside the note, and not on the section. The note's card
