@@ -4,10 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { DemoSection } from '../../app/types'
 import { DemoControls } from '../../components/DemoControls/DemoControls'
+import { initialAccount } from './data/initialState'
 import {
-  NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
+  NETWORK_AGENT_KEY, getAccount, getState, initialState, resetNetworkAgent, updateAccount,
+  updateState,
 } from './data/networkAgentStore'
 import type { DraftModelId } from './data/profiles'
+import { LAB_TARGETS_TEXT } from './data/sampleData'
 import { startRoles } from './logic/containers'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
@@ -21,10 +24,11 @@ import { roleOf } from './logic/roles'
 import { addressOfMachine } from './logic/routing'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
+import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
-  DC_IDS, MONITORING_STARTED, discovered, nameOf, running, savedAs, settle, startedFleet, withMachines,
-  withStatus,
+  DC_IDS, MONITORING_STARTED, accountOf, customizedOf, discovered, nameOf, running, savedAs, settle,
+  startedFleet, withMachines, withStatus,
 } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -947,4 +951,72 @@ test('connect the agent now brings in the replacement that is on its way', async
   // The machine is back, so it is a machine to fail again, and nothing is left to skip.
   expect(listedMachines()).toEqual([ONE, TWO, THREE])
   expect(connectButton()).toBeDisabled()
+})
+
+// Several setups: the Demo acts on the picked setup, and Reset clears every one. Production is live
+// with its whole fleet and the Lab has just been added beside it, at step 1 and picked, as it is
+// after Add a setup.
+const twoSetups = () => updateAccount(() => startNewSetup(accountOf(startedFleet())))
+const pick = (id: string) => act(() => updateAccount((a) => pickSetup(a, id)))
+
+test('the Demo acts on the picked setup: the Lab first, then Production', async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  render(<NetworkAgentDemoControls />)
+  const production = getAccount().setups[0]
+
+  // The Lab is picked, so Connect and Fill in are the Lab's: its machine, and its sample.
+  await user.click(connectButton())
+  await user.click(fillButton())
+  expect(getState().id).toBe('setup-2')
+  expect(getState().machines.map(({ name }) => name)).toEqual(['lab-netagent-01'])
+  expect(getState().monitor).toMatchObject({ targetsText: LAB_TARGETS_TEXT, flow: false, syslog: false })
+  expect(getAccount().setups[0]).toBe(production)
+
+  // Production is live, so the buttons turn to it and have nothing to connect or fill there, and
+  // Raise flow volume is on for its flow. Raising it changes Production and nothing of the Lab's.
+  const lab = getAccount().setups[1]
+  pick('setup-1')
+  expect(connectButton()).toBeDisabled()
+  expect(fillButton()).toBeDisabled()
+  await user.click(raiseButton())
+  expect(getAccount().setups[0].fleet.flowRaised).toBe(true)
+  expect(getAccount().setups[1]).toBe(lab)
+
+  // Back on the Lab, which collects no flow and has not started: nothing to raise.
+  pick('setup-2')
+  expect(raiseButton()).toBeDisabled()
+  expect(fillButton()).toBeDisabled() // filled already
+})
+
+test('Add a machine joins the picked setup its own machine', async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  render(<NetworkAgentDemoControls />)
+  await user.click(connectButton())
+  expect(addMachineButton()).toBeEnabled()
+
+  await user.click(addMachineButton())
+
+  // The second machine of the Lab, named for it; Production keeps its 23.
+  expect(getState().machines.map(({ name }) => name)).toEqual(['lab-netagent-01', 'lab-netagent-02'])
+  expect(getAccount().setups[0].machines).toHaveLength(23)
+})
+
+test('Reset demo to empty clears every setup, and the profiles they share', async () => {
+  const user = userEvent.setup()
+  twoSetups()
+  updateAccount((a) => ({ ...a, localProfiles: { 'ruckus-icx': customizedOf(113, 3) } }))
+  await openPanel(user)
+  expect(getAccount().setups).toHaveLength(2)
+  expect(getAccount().setups[0].status).toBe('live')
+
+  await resetFromPanel(user)
+
+  // One empty setup, the first, picked, and nothing saved: the account as a new visitor has it.
+  expect(getAccount()).toEqual(initialAccount())
+  expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+  // The Demo now acts on that empty setup, which has nothing to connect, fill or skip.
+  expect(connectButton()).toBeDisabled()
+  expect(fillButton()).toBeDisabled()
 })
