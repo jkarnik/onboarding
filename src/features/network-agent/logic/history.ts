@@ -178,16 +178,19 @@ function installSettingsBetween(prev: NetworkAgentState, next: NetworkAgentState
 // go live as after). Before the first press there is no version. A single IP is counted
 // apart from the ranges (a CIDR range or a start-end range, as countTargetLines tells them apart), and
 // a count of none is left out. The credentials counted are the complete ones, the only ones the
-// snapshot holds. Flow and syslog are named when they are on, and both are left out when neither is.
+// snapshot holds. The clusters follow the credentials, counted when the snapshot has any: it is how a
+// draft tells them (a cluster is told by itself only from go live on, `clusters`). Flow and syslog are
+// named when they are on, and both are left out when neither is.
 function chose(s: NetworkAgentState): Item[] {
   const { snapshot } = s.discovery
   if (snapshot === null) return []
-  const { targetsText, credentialIds, flow, syslog } = snapshot
+  const { targetsText, credentialIds, flow, syslog, clusters = [] } = snapshot
   const { ranges, ips } = countTargetLines(targetsText)
   const parts = [
     ranges > 0 ? countOf(ranges, 'range') : '',
     ips > 0 ? countOf(ips, 'IP') : '',
     countOf(credentialIds.length, 'credential'),
+    clusters.length > 0 ? countOf(clusters.length, 'cluster') : '',
   ].filter((part) => part !== '')
   const listening = [flow ? 'flow' : '', syslog ? 'syslog' : ''].filter((word) => word !== '')
   if (listening.length > 0) parts.push(listening.join(' and '))
