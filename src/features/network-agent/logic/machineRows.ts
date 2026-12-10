@@ -109,8 +109,9 @@ export type FleetMachineStatus =
 
 // One machine of the fleet. `role` is the role it holds in words, with the address it holds if any
 // ("Flow · holds 10.20.0.31 UDP 9995"). `share` is what its one container takes: an SNMP machine's
-// devices and the ranges they sit in ("710 devices · 10.10.0.0/21"), a flow or syslog machine's
-// records or messages a second, and "none; stands in for any machine" for the failover machine.
+// devices and the ranges they sit in ("710 devices · 10.10.0.0/21"), a Ping only machine's devices
+// ("58 devices"), a flow or syslog machine's records or messages a second, and "none; stands in
+// for any machine" for the failover machine.
 // `paused` is whether the machine's work is paused for its own upgrade, which is when it holds
 // work, is upgrading and no failover machine stands in for it; its `share` then says
 // PAUSED_FOR_UPGRADE. `load` is the share as a whole percent of what one core takes (takesOne,

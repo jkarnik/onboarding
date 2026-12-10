@@ -10,7 +10,9 @@ import { roleOf, settleRoles } from './roles'
 import { addresses } from './routing'
 import type { AddressInfo } from './routing'
 import { advance } from './simulation'
-import { discovered, named, nameOf, pollEvery, recorded, settle, startedFleet } from './testStates'
+import {
+  discovered, named, nameOf, pollEvery, recorded, settle, startedFleet, startedPingingFleet,
+} from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, standsInFor, upgradeAll } from './upgrade'
 
 beforeEach(() => localStorage.clear())
@@ -470,4 +472,51 @@ test('the machine that is upgrading stops responding: the failover machine takes
   expect(s.recovery.takeovers).toMatchObject([
     { failed: FIVE, by: FAILOVER, role: 'snmp', slot: 4 },
   ])
+})
+
+// A Ping only machine fails like any machine that does work. The fleet of 24 (startedPingingFleet)
+// has -13 pinging the 58 devices that are only pinged and -24 as the failover machine.
+
+const [PING, PING_FAILOVER] = [13, 24].map(nameOf)
+
+test('the failover machine takes over a failed Ping only machine, its container and its slot', () => {
+  const s = failMachine(startedPingingFleet(), PING)
+
+  // -24 takes the slot of Ping only, and -13 waits in the failover list, offline.
+  expect(s.fleet.roles.ping).toEqual([PING_FAILOVER])
+  expect(s.fleet.roles.failover).toEqual([PING])
+  expect(statusOf(s, PING)).toBe('offline')
+  expect(s.recovery.takeovers).toEqual([
+    { failed: PING, by: PING_FAILOVER, role: 'ping', slot: 0, ...latest(s) },
+  ])
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-13 stopped responding. nyc-netagent-24 took over its ping polling (58 devices), ' +
+      `restored from ${savedSetup(s)}. No re-discovery needed.`,
+  ])
+  // The container is keyed by the slot: -24 starts its own as the slot's, and runs after the same
+  // ticks as any, while the failed machine's key goes.
+  expect(containerStatus(startedPingingFleet(), PING_FAILOVER)).toBe('standby')
+  expect(containerStatus(s, PING_FAILOVER)).toBe('starting')
+  expect(containerStatus(s, PING)).toBe('waiting')
+  let now = s
+  for (let i = 0; i < CONTAINER_START_TICKS; i++) now = advance(now)
+  expect(containerStatus(now, PING_FAILOVER)).toBe('running')
+  expect(Object.keys(now.fleet.containers)).toContain(`ping-0@${PING_FAILOVER}`)
+  expect(Object.keys(now.fleet.containers)).not.toContain(`ping-0@${PING}`)
+})
+
+test('a failed Ping only machine with no failover machine free has its devices wait', () => {
+  // -24 takes over -02's work, so when -13 stops responding no failover machine is free: -13 keeps its
+  // slot, offline, and the 58 devices wait for a replacement, whose lead-in says what it takes.
+  const s = failMachine(failMachine(startedPingingFleet(), nameOf(2)), PING)
+
+  expect(roleOf(s, PING)).toEqual({ role: 'ping', slot: 0 })
+  expect(failureBanners(s)[1]).toBe(
+    'nyc-netagent-13 stopped responding. Its ping polling (58 devices) waits for a replacement.',
+  )
+  expect(replacementTakes(s, PING)).toBe('it takes over the ping polling (58 devices) waiting for it.')
+  // The replacement joins under its name and takes its slot back, with no address, as the others'.
+  const back = replaced(s, PING)
+  expect(roleOf(back, PING)).toEqual({ role: 'ping', slot: 0 })
+  expect(statusOf(back, PING)).toBe('connected')
 })

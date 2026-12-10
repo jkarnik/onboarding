@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { startRoles } from './containers'
+import { machineShare, startRoles } from './containers'
 import { applyLiveMonitor } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
@@ -444,6 +444,20 @@ test('a Ping only machine alerts when the plan needs a second, at the use of its
   }])
   // With every one of the 9,870 devices pinged, the one machine is at 96%.
   expect(roleCapacityAlerts(withPingMachine(9870)).map(({ percent }) => percent)).toEqual([96])
+})
+
+test('9,500 devices on the one Ping only machine read 92% of what it takes', () => {
+  // 9,500 devices are only pinged: the plan asks for two machines (8,750 each) and one holds the
+  // role, so it takes them all, 92% of the 10,300 a core pings. Its card says so too.
+  const s = withPingMachine(9500)
+  expect(roleNeeds(s).ping).toBe(2)
+  expect(roleCapacityAlerts(s)).toEqual([{
+    role: 'ping',
+    text: 'Ping only is at 92% of what its 1 machine takes',
+    percent: 92,
+    actions: ['add-machine'],
+  }])
+  expect(machineShare(s, nameOf(24))?.text).toBe('9,500 devices')
 })
 
 test('polling less often counts SNMP machines only, and Ping only never offers it', () => {

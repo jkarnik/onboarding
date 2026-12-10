@@ -7,9 +7,10 @@ import { addEveryMachine, joinMachine } from './joining'
 import { PAUSED_FOR_UPGRADE, fleetMachineRows, pollFigures, rateText } from './machineRows'
 import type { FleetMachineRow } from './machineRows'
 import { setNeverScanText } from './monitor'
-import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
+import { raiseFlowVolume, roleCapacityAlerts, takesOne } from './roleCapacity'
 import {
-  named, nameOf, sampleReady, savedAs, settle, startedFleet, startedWithoutFailover, withStatus,
+  discovered, named, nameOf, sampleReady, savedAs, settle, startedFleet, startedPingingFleet,
+  startedWithoutFailover, withPingOnly, withStatus,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -393,5 +394,78 @@ test('a flow volume that cannot be read leaves the load out', () => {
   expect(byName(unread)[THIRTEEN]).toMatchObject({
     role: 'Flow · holds 10.20.0.31 UDP 9995', share: 'volume not entered', load: null,
     cpu: 0, memory: 0, disk: 20, networkIn: '0 kB/s',
+  })
+})
+
+// The Ping only role's rows. The fleet of 24 (startedPingingFleet) has -13 pinging the 58 devices
+// that are only pinged, and -24 as the failover machine.
+
+const [PING, PING_FAILOVER] = [13, 24].map(nameOf)
+
+test('a Ping only row says the role and its devices, with the load of its core', () => {
+  const rows = byName(startedPingingFleet())
+
+  // The role has no address, and the share has no range. 58 devices are 1% of the 10,300 a core
+  // pings, so the host is nearly idle: the system and the agent are on it, and 2% of the disk is for
+  // its container.
+  expect(rows[PING]).toEqual({
+    name: PING, role: 'Ping only', status: 'Online', version: '2.4.0', share: '58 devices',
+    paused: false, load: 1, cpu: 0, memory: 1, disk: 20, networkIn: '46 kB/s', networkOut: '7 kB/s',
+    successRate: null, timeouts: null, responseMs: null,
+  })
+  // Its neighbours are as they were: the SNMP machines poll the rest and the failover machine idles.
+  expect(rows[nameOf(12)]).toMatchObject({ role: 'SNMP polling', successRate: '100.0%' })
+  expect(rows[PING_FAILOVER]).toMatchObject({ role: 'Failover', share: 'none; stands in for any machine' })
+})
+
+test("a Ping only machine's load is the figure of its role's capacity alert", () => {
+  // 9,500 devices are only pinged: the plan asks for two machines and one holds the role, so it
+  // takes them all, which is 92% of the 10,300 a core pings, as the alert says.
+  const short = withPingOnly(startedPingingFleet(), 9500)
+  const [alert] = roleCapacityAlerts(short)
+  expect(alert).toMatchObject({ role: 'ping', percent: 92 })
+  expect(fleetMachineRows(short).find(({ name }) => name === PING)).toMatchObject({
+    share: '9,500 devices', load: alert.percent, cpu: 74, memory: 83,
+  })
+  expect(takesOne(short, 'ping')).toBe(10300)
+})
+
+test('a failed Ping only machine reads Offline, and the failover machine takes its devices', () => {
+  const taken = byName(failMachine(startedPingingFleet(), PING))
+  expect(taken[PING]).toEqual({
+    name: PING, role: 'Failover', status: 'Offline', version: '2.4.0',
+    share: 'none', paused: false, ...NO_FIGURES,
+  })
+  expect(taken[PING_FAILOVER]).toMatchObject({
+    role: 'Ping only', status: 'Online', share: '58 devices', load: 1,
+  })
+})
+
+test('a Ping only machine upgrades with the failover machine standing in for it', () => {
+  const all = upgradeAll(offerUpgrade(startedPingingFleet()))
+  // -13 is the 13th turn, after the failover machine's own.
+  const turn = byName(tickUpgrade(all, 13 * UPGRADE_TICKS))
+  expect(turn[PING]).toMatchObject({
+    role: 'Ping only', status: 'Upgrading to 2.4.1', share: `58 devices; running on ${PING_FAILOVER}`,
+    paused: false, load: 0, cpu: 0, disk: 18,
+  })
+  expect(turn[PING_FAILOVER]).toMatchObject({
+    role: 'Failover', status: `Standing in for ${PING}`, share: `58 devices; stands in for ${PING}`,
+    load: 1, successRate: null, timeouts: null,
+  })
+
+  // The roll takes it in its turn like any machine, and ends with every machine on the new version.
+  const end = fleetMachineRows(tickUpgrade(all, 24 * UPGRADE_TICKS))
+  expect(end.map(({ version }) => version)).toEqual(Array(24).fill('2.4.1'))
+  expect(end[12]).toMatchObject({ name: PING, status: 'Online', share: '58 devices' })
+
+  // Without a failover machine its work pauses, as any role's does: the plan's 23 machines and no
+  // 24th, started, with -01 to -12 upgraded before -13's turn.
+  let joined = withPingOnly(discovered(), 58)
+  for (let i = 1; i < 23; i++) joined = joinMachine(joined)
+  const bare = upgradeAll(offerUpgrade(settle(startRoles(joined))))
+  expect(bare.fleet.roles.failover).toEqual([])
+  expect(byName(tickUpgrade(bare, 12 * UPGRADE_TICKS))[PING]).toMatchObject({
+    role: 'Ping only', status: 'Upgrading to 2.4.1', share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
   })
 })
