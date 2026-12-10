@@ -166,7 +166,7 @@ test('the Lab discovers 68 devices and plans 2 machines', () => {
   // The Lab the other tests build by hand (labLive) is the one the fill makes.
   expect(idsOf(found)).toEqual(idsOf(foundDevices(labLive())))
   // One SNMP machine and the failover machine: nothing for flow or syslog.
-  expect(roleNeeds(lab)).toEqual({ snmp: 1, flow: 0, syslog: 0, failover: 1 })
+  expect(roleNeeds(lab)).toEqual({ snmp: 1, ping: 0, flow: 0, syslog: 0, failover: 1 })
   expect(totalNeeded(lab)).toBe(2)
   // The machines the Demo joins are the Lab's own, named for it.
   expect(settle(addEveryMachine(lab)).machines.map(({ name }) => name)).toEqual([
@@ -202,7 +202,7 @@ test("Production's numbers don't move with the Lab beside it", () => {
   const [row] = agentIntegrations(beside)
 
   expect(monitoredDevices(beside.setups[0])).toBe(9870)
-  expect(roleNeeds(beside.setups[0])).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
+  expect(roleNeeds(beside.setups[0])).toEqual({ snmp: 12, ping: 0, flow: 8, syslog: 2, failover: 1 })
   expect(totalNeeded(beside.setups[0])).toBe(23)
   expect(row.summary).toBe('9,870 devices · 23 machines · flow + syslog')
   expect(row).toEqual(agentIntegrations(alone)[0])
