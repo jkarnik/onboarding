@@ -537,12 +537,12 @@ const DISCOVERY_NOTE = 'Note 3: Discovery'
 
 test('notes on with no machine rows: the one line has Note 1 on the heading and no failover note', () => {
   // Monitoring has not started, so no machine has a row and the table is one line saying so. The
-  // failover note has no table to pin to.
+  // failover note has no table to pin to, so the Discovery section's note comes second.
   updateState(() => discovered())
   renderOverview({ notes: true })
 
   expect(screen.getByText('No machines yet: monitoring has not started.')).toBeInTheDocument()
-  expect(cardNames()).toEqual([MACHINES_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, 'Note 2: Discovery'])
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
   expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
 })
