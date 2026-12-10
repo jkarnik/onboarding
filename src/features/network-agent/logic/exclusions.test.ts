@@ -13,9 +13,10 @@ import {
 import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, addSampleExclusionRules,
   alsoExcludedLine, excludeCounts,
-  excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice, kindsMadeIn,
-  macVendorChoices, moveToPingOnly, previewNewRule, removeExclusionRule, replaceExclusionRule,
-  ruleKey, ruleLabel, ruleMatches, rulePreviews, rulePreviewsIn, ruleText, snmpAgain,
+  dontMonitor, excludeDevices, excludingRule, exclusionOf, exclusionRuleProblem, includeDevice,
+  kindsMadeIn, macVendorChoices, moveToPingOnly, previewNewRule, removeExclusionRule,
+  replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
+  snmpAgain,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
@@ -1150,4 +1151,15 @@ test('moving to ping only and back give the very state when nothing would change
   expect(moveToPingOnly(s, ['banana'])).toBe(s)
   expect(snmpAgain(s, 'dev-2')).toBe(s)
   expect(snmpAgain(snmpAgain(s, 'dev-1'), 'dev-1')).toEqual(initialState())
+})
+
+test("Don't monitor takes a device that answers only ping out of ping only, and passes over any other", () => {
+  const s = moveToPingOnly(initialState(), ['dev-10229', 'dev-10230', 'dev-1'])
+  expect(dontMonitor(s, 'dev-10229').review.pingOnly).toEqual(['dev-10230', 'dev-1'])
+  // The id was not chosen, or is no device: the very state comes back.
+  expect(dontMonitor(s, 'dev-10231')).toBe(s)
+  expect(dontMonitor(s, 'banana')).toBe(s)
+  // Chosen again, it goes to the end of the order chosen.
+  expect(moveToPingOnly(dontMonitor(s, 'dev-10229'), ['dev-10229']).review.pingOnly)
+    .toEqual(['dev-10230', 'dev-1', 'dev-10229'])
 })

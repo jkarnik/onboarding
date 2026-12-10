@@ -536,11 +536,23 @@ export function moveToPingOnly(s: NetworkAgentState, ids: readonly string[]): Ne
   return { ...s, review: { ...s.review, pingOnly: [...s.review.pingOnly, ...adding] } }
 }
 
+// The state with a device taken out of ping only, or the very state when it was not in it.
+function withoutPingOnly(s: NetworkAgentState, id: string): NetworkAgentState {
+  if (!s.review.pingOnly.includes(id)) return s
+  return { ...s, review: { ...s.review, pingOnly: s.review.pingOnly.filter((other) => other !== id) } }
+}
+
 // "SNMP again": the device is polled over SNMP again, as it was before it was moved. An id that was
 // not moved is passed over, and the very state comes back.
 export function snmpAgain(s: NetworkAgentState, id: string): NetworkAgentState {
-  if (!s.review.pingOnly.includes(id)) return s
-  return { ...s, review: { ...s.review, pingOnly: s.review.pingOnly.filter((other) => other !== id) } }
+  return withoutPingOnly(s, id)
+}
+
+// "Don't monitor": a device that answers only ping, which the customer chose to monitor with ping only,
+// is not monitored again, as it was before it was chosen. An id that was not chosen is passed over, and
+// the very state comes back.
+export function dontMonitor(s: NetworkAgentState, id: string): NetworkAgentState {
+  return withoutPingOnly(s, id)
 }
 
 // Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order. The

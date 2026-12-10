@@ -10,10 +10,12 @@ import { clustersInForce } from '../logic/clusters'
 import { pageOf } from '../logic/deviceRows'
 import { devicesInRange } from '../logic/devices'
 import {
-  excludeRows, excludeShowCounts, monitoredIds, movedIds, selectableIds, selectionActions,
+  chosenIds, excludeRows, excludeShowCounts, monitoredIds, movedIds, selectableIds, selectionActions,
 } from '../logic/excludeRows'
 import type { ExcludeRow, ExcludeShow } from '../logic/excludeRows'
-import { excludeDevices, includeDevice, moveToPingOnly, snmpAgain } from '../logic/exclusions'
+import {
+  dontMonitor, excludeDevices, includeDevice, moveToPingOnly, snmpAgain,
+} from '../logic/exclusions'
 import type { AlsoBy } from '../logic/sharedDevices'
 import { countOf, formatCount } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
@@ -25,7 +27,8 @@ import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 // device has an Include beside its status to bring it back. "Ping only N selected" moves the devices
 // selected to ping only: a device that answers SNMP then has "SNMP again" in its row to be polled over
 // SNMP once more, and a device that answers only ping, which is listed after the others and is not
-// monitored until it is chosen, has "Monitor with ping only" and a box to be chosen in a selection.
+// monitored until it is chosen, has "Monitor with ping only" and a box to be chosen in a selection, and
+// "Don't monitor" once it is chosen, to take it back.
 // A device that another agent monitors too is monitored here like any other, with its box and no
 // Include, and its status says who else monitors it, "Also monitored by Acme Retail – Lab", in amber:
 // excluding it here is the customer's to do, and leaves the other agent as it is. Which rows there are
@@ -401,24 +404,28 @@ function Pager({
 // agent monitors too is monitored here, so it has its box and no Include, and its status is amber.
 // A device that answers SNMP and not ping has "Doesn't answer ping" under its address. A device that
 // answers only ping says so above its status, which is "Not monitored" with a "Monitor with ping
-// only" until the customer chooses it. A device the customer moved to ping only has "SNMP again" after
-// its status, whatever the words of the status are, since "Also monitored by …" stands in for them. The
+// only" until the customer chooses it, and "Don't monitor" after, to take it back. A device the
+// customer moved to ping only has "SNMP again" after its status, whatever the words of the status are,
+// since "Also monitored by …" stands in for them. The
 // Include is named for its device, like "Include printer-hq-01", so a screen reader can tell the
 // buttons apart, and it is marked `data-include`, so the table finds the Includes and not any
 // other button in the rows. The click hands over the button itself, so the table can move the
 // focus off it before it goes, and the buttons that move a device hand it over too, so the table can
 // put the focus on the row's box, since the button is gone from the row once the device is moved.
 function BodyRow({
-  row, selected, moved, withCluster, onSelect, onInclude, onPingOnly, onSnmpAgain,
+  row, selected, moved, chosen, withCluster, onSelect, onInclude, onPingOnly, onSnmpAgain,
+  onDontMonitor,
 }: {
   row: Readonly<ExcludeRow>
   selected: boolean
   moved: boolean
+  chosen: boolean
   withCluster: boolean
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
   onPingOnly: (id: string, button: HTMLButtonElement) => void
   onSnmpAgain: (id: string, button: HTMLButtonElement) => void
+  onDontMonitor: (id: string, button: HTMLButtonElement) => void
 }) {
   // Only a device a rule or the customer excludes is muted and can be included. Any other has its box,
   // one that answers only ping and is not chosen as well: it is selected to be chosen.
@@ -428,7 +435,9 @@ function BodyRow({
     ? { label: 'Monitor with ping only', onClick: onPingOnly }
     : moved
       ? { label: 'SNMP again', onClick: onSnmpAgain }
-      : null
+      : chosen
+        ? { label: "Don't monitor", onClick: onDontMonitor }
+        : null
   return (
     <tr style={excluded ? MUTED_ROW : undefined}>
       <td style={{ ...CELL, padding: BOX_PADDING }}>
@@ -499,19 +508,21 @@ function BodyRow({
 // devices selected on any page. With no rows, a line says so in place of the table and the pager.
 // `labelledBy` is the id of the heading over the table, which gives the table its name.
 function Devices({
-  rows, page, onPage, selected, moved, withCluster, onSelect, onInclude, onPingOnly, onSnmpAgain,
-  labelledBy,
+  rows, page, onPage, selected, moved, chosen, withCluster, onSelect, onInclude, onPingOnly,
+  onSnmpAgain, onDontMonitor, labelledBy,
 }: {
   rows: ReadonlyArray<Readonly<ExcludeRow>>
   page: number
   onPage: (page: number) => void
   selected: ReadonlySet<string>
   moved: ReadonlySet<string>
+  chosen: ReadonlySet<string>
   withCluster: boolean
   onSelect: (id: string, on: boolean) => void
   onInclude: (id: string, button: HTMLButtonElement) => void
   onPingOnly: (id: string, button: HTMLButtonElement) => void
   onSnmpAgain: (id: string, button: HTMLButtonElement) => void
+  onDontMonitor: (id: string, button: HTMLButtonElement) => void
   labelledBy: string
 }) {
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
@@ -538,11 +549,13 @@ function Devices({
                 row={row}
                 selected={selected.has(row.id)}
                 moved={moved.has(row.id)}
+                chosen={chosen.has(row.id)}
                 withCluster={withCluster}
                 onSelect={onSelect}
                 onInclude={onInclude}
                 onPingOnly={onPingOnly}
                 onSnmpAgain={onSnmpAgain}
+                onDontMonitor={onDontMonitor}
               />
             ))}
           </tbody>
@@ -570,8 +583,8 @@ function Devices({
 // ping only yet, those that answer only ping among them, which is how they are chosen; each counts
 // what it will do (selectionActions), and either clears the selection. The focus is moved off a
 // button that is about to be off or gone: after Exclude or Ping only it goes to the range box. A
-// "Monitor with ping only" or an "SNMP again" in a row leaves its row where it is, so the focus goes to
-// the row's box once the table is drawn again. After Include it depends on whether the row stays.
+// "Monitor with ping only", "SNMP again" or "Don't monitor" in a row leaves its row where it is, so the
+// focus goes to the row's box once the table is drawn again. After Include it depends on whether the row stays.
 // With Show = All it does, and has a box now, so the focus goes to its own box once the table is drawn
 // again. With Show = Excluded the row leaves, so the focus goes to the next Include in the table, or
 // else the one before it, or else the search, which is always there. The Includes are found by their
@@ -590,7 +603,7 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
   const searchField = useRef<HTMLDivElement>(null)
   const rangeField = useRef<HTMLDivElement>(null)
   // The row that a button was pressed on, when the row stays in the list and the button is gone from
-  // it: Include, which gives the row a box, and the buttons that move a device to ping only or back.
+  // it: Include, which gives the row a box, and the buttons that move a device to ping only, back or off.
   // The focus waits for the table to be drawn again. A layout effect runs as soon as the row is
   // updated, before the browser can drop the focus from the button that is gone.
   const actedRow = useRef<HTMLTableRowElement | null>(null)
@@ -640,8 +653,8 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
     updateState((s) => moveToPingOnly(s, toPingOnly))
     setChosen(NOBODY)
   }
-  // A device moved by the button in its own row, and moved back: the row stays, and the focus goes to
-  // its box, since the button is gone.
+  // A device moved by the button in its own row, and moved back, or chosen and taken back: the row stays,
+  // and the focus goes to its box, since the button is gone.
   const moveOne = (move: (s: NetworkAgentState, id: string) => NetworkAgentState) =>
     (id: string, button: HTMLButtonElement) => {
       actedRow.current = button.closest('tr')
@@ -649,6 +662,7 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
     }
   const pingOnlyOne = moveOne((s, id) => moveToPingOnly(s, [id]))
   const again = moveOne(snmpAgain)
+  const dontMonitorOne = moveOne(dontMonitor)
   const include = (id: string, button: HTMLButtonElement) => {
     if (show === 'all') {
       actedRow.current = button.closest('tr')
@@ -708,11 +722,13 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
         onPage={setPage}
         selected={selected}
         moved={movedIds(state, alsoBy)}
+        chosen={chosenIds(state, alsoBy)}
         withCluster={withCluster}
         onSelect={select}
         onInclude={include}
         onPingOnly={pingOnlyOne}
         onSnmpAgain={again}
+        onDontMonitor={dontMonitorOne}
         labelledBy={labelledBy}
       />
     </div>

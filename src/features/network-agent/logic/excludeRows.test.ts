@@ -4,8 +4,8 @@ import type { Cluster, NetworkAgentState } from '../types'
 import { PAGE_SIZE, effectiveMonitoring, pageOf } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
-  excludeLineCounts, excludeRows, excludeShowCounts, monitoredIds, movedIds, selectableIds,
-  selectionActions,
+  chosenIds, excludeLineCounts, excludeRows, excludeShowCounts, monitoredIds, movedIds,
+  selectableIds, selectionActions,
 } from './excludeRows'
 import type { ExcludeRow, ExcludeShow } from './excludeRows'
 import {
@@ -933,4 +933,20 @@ test('what a selection does: Exclude takes the devices that answer SNMP, Ping on
   // A device another agent monitors too is moved and excluded like any other.
   expect(selectionActions(s, ['dev-9'], new Map([['dev-9', LAB_SETUP]])))
     .toEqual({ exclude: ['dev-9'], pingOnly: ['dev-9'] })
+})
+
+test('the devices that answer only ping and were chosen are the ones with "Don\'t monitor"', () => {
+  const s = discovered()
+  const [first, second] = excludeRows(s, '', 'ping-only')
+  expect(chosenIds(s).size).toBe(0)
+  const chosen = withPingOnly(s, first.id, 'dev-1')
+  // The responder chosen, and not the router moved, which has SNMP again instead.
+  expect([...chosenIds(chosen)]).toEqual([first.id])
+  expect([...movedIds(chosen)]).toEqual(['dev-1'])
+  // Whoever else monitors it, it is chosen all the same; one nobody chose is not.
+  expect(chosenIds(chosen, new Map([[first.id, LAB_SETUP], [second.id, LAB_SETUP]])).has(first.id))
+    .toBe(true)
+  expect(chosenIds(chosen).has(second.id)).toBe(false)
+  // One a rule excludes is out, so there is nothing to take back.
+  expect(chosenIds(addExclusionRule(chosen, 'hostname', first.ip)).has(first.id)).toBe(false)
 })

@@ -190,6 +190,13 @@ test('the count lines follow devices moved to ping only, and chosen from those t
   await user.selectOptions(screen.getByLabelText('Show'), 'Monitored (9,871)')
   await user.click(screen.getAllByRole('button', { name: 'SNMP again' })[0])
   expect(screen.getByText('9,871 to monitor · 344 excluded · 2 ping only')).toBeInTheDocument()
+
+  // The device that was chosen is taken back: it is no longer monitored, and the lines are as they were
+  // with the router still moved.
+  await user.selectOptions(screen.getByLabelText('Show'), 'Answer only ping (542)')
+  await user.click(screen.getByRole('button', { name: "Don't monitor" }))
+  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(screen.getByText('9,870 to monitor · 344 excluded · 1 ping only')).toBeInTheDocument()
 })
 
 test('a device that answers only ping and is excluded by a rule is counted once, as excluded', async () => {

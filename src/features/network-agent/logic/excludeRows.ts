@@ -115,8 +115,8 @@ function monitoring(
 // Retail – Lab"; how it is monitored (see `monitoring`). A device excluded here carries no warning,
 // whatever the map says of it, and neither does a device that answers only ping and is not chosen, for
 // it is not monitored here. A device that another agent monitors too keeps the status 'monitored', its
-// words being the warning's, so the table is asked (`movedIds`, `excludeLineCounts`) which of those are
-// ping only.
+// words being the warning's, so the table is asked (`movedIds`, `chosenIds`, `excludeLineCounts`) which of
+// those are ping only.
 function statusOf(
   s: NetworkAgentState,
   subject: Subject,
@@ -232,6 +232,7 @@ interface Table {
   readonly byId: ReadonlyMap<string, Readonly<ExcludeRow>>
   readonly pingOnly: ReadonlySet<string>
   readonly moved: ReadonlySet<string>
+  readonly chosen: ReadonlySet<string>
   readonly asked: Array<{ key: string; rows: ReadonlyArray<Readonly<ExcludeRow>> }>
 }
 
@@ -258,6 +259,7 @@ function buildTable(s: NetworkAgentState, alsoBy: AlsoBy): Table {
   const byId = new Map<string, ExcludeRow>()
   const pingOnly = new Set<string>()
   const moved = new Set<string>()
+  const chosen = new Set<string>()
   rows.forEach((row, i) => {
     byId.set(row.id, row)
     if (SHOW_FILTERS.monitored(row)) monitored.add(row.id)
@@ -268,8 +270,9 @@ function buildTable(s: NetworkAgentState, alsoBy: AlsoBy): Table {
     const how = row.alsoBy === null ? row.status : monitoring(s, devices[i] ?? null, row.id).status
     if (isPingOnlyStatus(how)) pingOnly.add(row.id)
     if (how === 'ping-you') moved.add(row.id)
+    if (how === 'ping-added') chosen.add(row.id)
   })
-  return { rows, counts: countsOf(rows), monitored, selectable, byId, pingOnly, moved, asked: [] }
+  return { rows, counts: countsOf(rows), monitored, selectable, byId, pingOnly, moved, chosen, asked: [] }
 }
 
 // Who else monitors a device comes from the account and not from the state, so what the rows of a
@@ -378,6 +381,17 @@ export function movedIds(
   alsoBy: AlsoBy = NOT_SHARED,
 ): ReadonlySet<string> {
   return tableOf(s, alsoBy).moved
+}
+
+// The ids of the devices that answer only ping and that the customer chose to monitor with ping only, and
+// that nobody excludes: the rows that have "Don't monitor". As with `movedIds`, it is asked of the
+// devices and not of the words of the row, which may say "Also monitored by …" in their place. Worked out
+// once for the state and the map of shared devices, and shared, so it is read-only.
+export function chosenIds(
+  s: NetworkAgentState,
+  alsoBy: AlsoBy = NOT_SHARED,
+): ReadonlySet<string> {
+  return tableOf(s, alsoBy).chosen
 }
 
 // What a selection does, which the two buttons over the table count and act on. Exclude takes the devices

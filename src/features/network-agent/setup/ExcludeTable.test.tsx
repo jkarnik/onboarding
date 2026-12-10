@@ -918,6 +918,7 @@ test('a device moved to ping only is monitored, with its box and SNMP again, and
   expect(box(ROUTER_1)).not.toBeChecked()
   expect(screen.queryByRole('button', { name: `Include ${ROUTER_1}` })).not.toBeInTheDocument()
   expect(within(rowOf(ROUTER_1)).getByRole('button', { name: 'SNMP again' })).toBeInTheDocument()
+  expect(within(rowOf(ROUTER_1)).queryByRole('button', { name: "Don't monitor" })).not.toBeInTheDocument()
   expect(rowOf(ROUTER_1)).not.toHaveStyle({ color: 'var(--muted)' })
   await user.selectOptions(showPicker(), 'Monitored (9,870)')
   expect(screen.getByText('Showing 1–50 of 9,870')).toBeInTheDocument()
@@ -1002,7 +1003,9 @@ test('a device that answers only ping is chosen from its row, or in a selection 
   expect(cellFromEnd(responderRow(first.ip)).querySelector('span')).toHaveTextContent(
     'Ping only · added by you',
   )
-  expect(within(responderRow(first.ip)).queryByRole('button')).not.toBeInTheDocument()
+  // Its one button now takes it back.
+  expect(within(responderRow(first.ip)).getAllByRole('button').map((b) => b.textContent))
+    .toEqual(["Don't monitor"])
   expect(optionsOf(showPicker())[1]).toBe('Monitored (9,871)')
 
   // In a selection: the two boxes, and Ping only counts both, where Exclude has no device that answers
@@ -1015,6 +1018,37 @@ test('a device that answers only ping is chosen from its row, or in a selection 
   await user.click(pingOnlyButton('Ping only 2 selected'))
   expect(getState().review.pingOnly).toEqual([first.id, second.id, third.id])
   expect(optionsOf(showPicker())[1]).toBe('Monitored (9,873)')
+})
+
+test("a device chosen from those that answer only ping has Don't monitor, which takes it back", async () => {
+  const user = userEvent.setup()
+  discovered()
+  render(<Found />)
+
+  await user.selectOptions(showPicker(), 'Answer only ping (542)')
+  const [first, second] = excludeRows(getState(), '', 'ping-only')
+  const row = () => responderRow(first.ip)
+  await user.click(within(row()).getByRole('button', { name: 'Monitor with ping only' }))
+  expect(optionsOf(showPicker())[1]).toBe('Monitored (9,871)')
+
+  // Chosen: it has Don't monitor in place of Monitor with ping only, and no SNMP again, which it never
+  // answered. The device beside it, which nobody chose, has neither.
+  expect(within(row()).getByRole('button', { name: "Don't monitor" })).toBeInTheDocument()
+  expect(within(row()).queryByRole('button', { name: 'Monitor with ping only' })).not.toBeInTheDocument()
+  expect(within(row()).queryByRole('button', { name: 'SNMP again' })).not.toBeInTheDocument()
+  expect(within(responderRow(second.ip)).queryByRole('button', { name: "Don't monitor" }))
+    .not.toBeInTheDocument()
+
+  // It is taken back: out of ping only, with its first words and the button to choose it again, and the
+  // devices to monitor are as they were. The focus is on its box, as the button that had it is gone.
+  await user.click(within(row()).getByRole('button', { name: "Don't monitor" }))
+  expect(getState().review.pingOnly).toEqual([])
+  expect(cellFromEnd(row()).firstElementChild).toHaveTextContent('Answers ping, not SNMP')
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Not monitored')
+  expect(within(row()).getByRole('button', { name: 'Monitor with ping only' })).toBeInTheDocument()
+  expect(within(row()).queryByRole('button', { name: "Don't monitor" })).not.toBeInTheDocument()
+  expect(optionsOf(showPicker())[1]).toBe('Monitored (9,870)')
+  expect(box(first.ip)).toHaveFocus()
 })
 
 test('a device another setup monitors too can be moved to ping only and keeps its SNMP again', async () => {
