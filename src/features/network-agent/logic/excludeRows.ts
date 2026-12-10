@@ -64,13 +64,16 @@ const NOT_SHARED: AlsoBy = new Map()
 
 // What the Status column says for a device that is excluded, by who excludes it. A rule of step 4 is
 // named the way a rule reads after "Excluded by rule: ". An IP exclusion is step 2's, so its row says
-// where it was set, with its value as typed. The status of both stays 'rule'.
+// where it was set, with its value as typed; a cluster's own says its cluster too, "Excluded in step
+// 2: 10.10.19.0/27 (Data center)". The status of all three stays 'rule'.
 function excludedText(exclusion: Exclude<DeviceExclusion, { kind: 'monitored' }>): string {
   switch (exclusion.kind) {
     case 'rule':
       return exclusion.rule.kind === 'range'
         ? `Excluded in step 2: ${exclusion.rule.value}`
         : `Excluded by rule: ${ruleText(exclusion.rule)}`
+    case 'cluster':
+      return `Excluded in step 2: ${exclusion.entry} (${exclusion.cluster.name})`
     case 'you':
       return 'Excluded by you'
   }
@@ -118,7 +121,9 @@ function statusOf(
 ): Pick<ExcludeRow, 'status' | 'statusText' | 'alsoBy'> {
   const exclusion = exclusionOf(s, subject)
   if (exclusion.kind !== 'monitored') {
-    return { status: exclusion.kind, statusText: excludedText(exclusion), alsoBy: null }
+    // A cluster's IP exclusion is a range rule's to the rows, so Include is offered on it as on one.
+    const status = exclusion.kind === 'you' ? 'you' : 'rule'
+    return { status, statusText: excludedText(exclusion), alsoBy: null }
   }
   const how = monitoring(s, device, subject.id)
   const others = how.status === 'not-monitored' ? undefined : alsoBy.get(subject.id)

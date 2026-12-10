@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import type { NetworkAgentState } from '../types'
+import type { Cluster, NetworkAgentState } from '../types'
 import { PAGE_SIZE, pageOf } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeRows, excludeShowCounts, monitoredIds } from './excludeRows'
@@ -799,4 +799,38 @@ test('a responder is found by its address, and its status is not searched', () =
   const found = excludeRows(s, first.ip, 'all').filter((r) => r.kind === 'ping-responder')
   expect(found.map((r) => r.id)).toContain(first.id)
   expect(excludeRows(s, 'Not monitored', 'all')).toEqual([])
+})
+
+// A cluster's own IP exclusions (Task 3b), over the fill with only step 2's IP exclusion 10.10.30.0/24.
+const dataCenter = (excludeText = '10.10.19.0/27'): Cluster =>
+  testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', { excludeText })
+const discoveredWith = (c: Cluster): NetworkAgentState =>
+  skipDiscovery(startDiscovery(withCluster(fillSampleMonitor(startSetup(initialState())), c)))
+
+test("step 4 says which cluster's IP exclusion took a device, and Include is offered on it", () => {
+  const s = discoveredWith(dataCenter())
+  expect(excludeRows(s, 'NJ-SEC-DC02-PDU278', 'all')[0]).toMatchObject({
+    status: 'rule', statusText: 'Excluded in step 2: 10.10.19.0/27 (Data center)',
+  })
+  // It is Excluded, not Monitored, and the counts add up: 64 by the step 2 rule and 32 by the cluster
+  // (All is the 10,214 found and the 542 that answer only ping).
+  expect(excludeRows(s, 'NJ-SEC-DC02-PDU278', 'excluded').map(({ hostname }) => hostname))
+    .toEqual(['NJ-SEC-DC02-PDU278'])
+  expect(excludeRows(s, 'NJ-SEC-DC02-PDU278', 'monitored')).toEqual([])
+  expect(excludeShowCounts(s)).toMatchObject({ all: 10214 + 542, monitored: 10214 - 96, excluded: 96 })
+  // Include makes an exception: the row is monitored again, with the cluster's other devices out.
+  const id = excludeRows(s, 'NJ-SEC-DC02-PDU278', 'all')[0].id
+  const included = includeDevice(s, id)
+  expect(excludeRows(included, 'NJ-SEC-DC02-PDU278', 'all')[0].status).toBe('monitored')
+  expect(excludeShowCounts(included)).toMatchObject({ monitored: 10214 - 95, excluded: 95 })
+  expect(excludeRows(included, 'NJ-SEC-DC02-PDU278', 'monitored')).toHaveLength(1)
+})
+
+test("a rule's device keeps its rule's words, and a device outside the cluster's ranges is not taken", () => {
+  // The step 2 rule holds 10.10.30.x, which no cluster range holds; a cluster line over it takes none.
+  const s = discoveredWith(dataCenter('10.10.19.0/27\n10.10.30.0/24'))
+  const rule = excludeRows(s, '', 'excluded').filter(({ statusText }) =>
+    statusText === 'Excluded in step 2: 10.10.30.0/24')
+  expect(rule).toHaveLength(64)
+  expect(excludeShowCounts(s).excluded).toBe(96)
 })

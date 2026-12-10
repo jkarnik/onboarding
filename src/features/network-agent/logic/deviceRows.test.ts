@@ -11,10 +11,11 @@ import {
 } from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
+import { fillSampleMonitor } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
-import { filledSample } from './testStates'
+import { filledSample, testCluster, withCluster } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -598,4 +599,21 @@ test('keeps the last answers of a state and not every one', () => {
   expect(deviceRows(s, 'b', 'all')).toBe(second)
   expect(deviceRows(s, 'a', 'all')).not.toBe(first)
   expect(deviceRows(s, 'a', 'all')).toEqual(first)
+})
+
+// A cluster's own IP exclusions (Task 3b): the Devices page says which one took a device.
+test("the Devices page says which cluster's IP exclusion took a device", () => {
+  const configured = withCluster(
+    fillSampleMonitor(startSetup(initialState())),
+    testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
+      excludeText: '10.10.19.0/27',
+    }),
+  )
+  const s = skipDiscovery(startDiscovery(configured))
+  const row = deviceRows(s, 'NJ-SEC-DC02-PDU278', 'all')[0]
+  expect(row.excludedBy).toBe('Range 10.10.19.0/27 (Data center)')
+  expect(row.status).toBe('Excluded')
+  expect(effectiveMonitoring(s, foundDevices(s).find((d) => d.id === row.id)!))
+    .toEqual({ mode: 'none', pollingSeconds: null })
+  expect(deviceCounts(s).excluded).toBe(64 + 32)
 })

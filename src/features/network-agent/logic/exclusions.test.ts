@@ -3,10 +3,13 @@ import { initialState } from '../data/networkAgentStore'
 import {
   LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES, SAMPLE_IP_EXCLUSION, SAMPLE_RULES,
 } from '../data/sampleData'
-import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
+import type { Cluster, ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
+import { clustersInForce } from './clusters'
 import { deviceCounts } from './deviceRows'
 import { devicesInRange, macVendorOf } from './devices'
-import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import {
+  advanceDiscovery, applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery,
+} from './discovery'
 import {
   EXCLUSION_RULE_KINDS, RULE_KIND_LABELS, addExclusionRule, addSampleExclusionRules,
   alsoExcludedLine, excludeCounts,
@@ -21,7 +24,7 @@ import { fillSampleMonitor } from './monitor'
 import { collectorPlan } from './plan'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
-import { filledSample, withoutRules } from './testStates'
+import { changeCluster, filledSample, testCluster, withCluster, withoutRules } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
 // three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
@@ -1011,4 +1014,103 @@ test("the sample's three rules are built from its IP exclusion and its two step 
     { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
     { id: 'rule-3', kind: 'range', value: SAMPLE_IP_EXCLUSION },
   ])
+})
+
+// A cluster's own IP exclusions (Task 3b), over the fill with only step 2's IP exclusion 10.10.30.0/24.
+const filledMonitor = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const dataCenter = (excludeText = '10.10.19.0/27'): Cluster =>
+  testCluster('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21', { excludeText })
+const discoveredWith = (c: Cluster): NetworkAgentState =>
+  skipDiscovery(startDiscovery(withCluster(filledMonitor(), c)))
+const pdu = () => {
+  const found = buildInventory().find((d) => d.hostname === 'NJ-SEC-DC02-PDU278')
+  if (found === undefined) throw new Error('The inventory has no NJ-SEC-DC02-PDU278')
+  return found
+}
+
+test("a cluster's IP exclusions take its devices out, and step 4's line counts them", () => {
+  const s = discoveredWith(dataCenter())
+  expect(exclusionOf(s, pdu())).toEqual({
+    kind: 'cluster', cluster: clustersInForce(s)[0], entry: '10.10.19.0/27',
+  })
+  expect(excludeCounts(s)).toEqual({ found: 10214, monitored: 10214 - 96, excluded: 96 })
+  expect(alsoExcludedLine(s)).toBe(
+    "Also excluded: 96 devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2.",
+  )
+  expect(alsoExcludedLine(withCluster(filledMonitor(), dataCenter()))).toBe(
+    "Also excluded: devices in 10.10.30.0/24 and Data center's 10.10.19.0/27, set in step 2.",
+  )
+})
+
+test("they cover only the cluster's ranges", () => {
+  const s = discoveredWith(dataCenter('10.64.1.0/24'))
+  expect(excludeCounts(s).excluded).toBe(64)
+  expect(alsoExcludedLine(s)).toBe(
+    "Also excluded: 64 devices in 10.10.30.0/24 and Data center's 10.64.1.0/24, set in step 2.",
+  )
+})
+
+test('Include makes an exception of a device its cluster takes', () => {
+  const s = includeDevice(discoveredWith(dataCenter()), pdu().id)
+  expect([exclusionOf(s, pdu()).kind, s.review.included.includes(pdu().id)]).toEqual(['monitored', true])
+  expect(excludeCounts(s).excluded).toBe(64 + 31)
+})
+
+test("after the first discovery, a cluster's exclusions apply once step 2 is saved", () => {
+  const edited = changeCluster(discoveredWith(dataCenter('')), 'data-center', {
+    excludeText: '10.10.19.0/27',
+  })
+  expect(exclusionOf(edited, pdu()).kind).toBe('monitored')
+  expect(exclusionOf(applyLiveMonitor(edited), pdu()).kind).toBe('cluster')
+})
+
+test("a rule that matches a device comes before its cluster's lines, and they name both", () => {
+  // The cluster's ranges hold step 2's 10.10.30.0/24, and it excludes the same addresses.
+  const wide = testCluster('hq', 'Headquarters', '10.10.0.0/16', { excludeText: '10.10.30.0/24' })
+  const s = skipDiscovery(startDiscovery(withCluster(filledMonitor(), wide)))
+  const [taken] = devicesInRange(s, '10.10.30.0/24') ?? []
+  expect(exclusionOf(s, device(taken)).kind).toBe('rule')
+  expect(excludeCounts(s).excluded).toBe(64)
+  expect(alsoExcludedLine(s)).toBe(
+    "Also excluded: 64 devices in 10.10.30.0/24 and Headquarters' 10.10.30.0/24, set in step 2.",
+  )
+})
+
+test("rulePreviews gives a cluster's devices to no rule, and a new rule does not count them", () => {
+  const s = discoveredWith(dataCenter())
+  expect(rulePreviews(s).reduce((sum, { removes }) => sum + removes, 0)).toBe(64)
+  // The hostname rule would take the device its cluster takes already, so it leaves that one out.
+  const open = skipDiscovery(startDiscovery(withCluster(filledMonitor(), dataCenter(''))))
+  const before = previewNewRule(open, 'hostname', 'PDU278')
+  expect(before).toBeGreaterThan(0)
+  expect(previewNewRule(s, 'hostname', 'PDU278')).toBe(before! - 1)
+})
+
+test("a device the customer excluded stays the customer's, and Include takes both back", () => {
+  const taken = excludeDevices(discoveredWith(dataCenter()), [pdu().id])
+  expect(exclusionOf(taken, pdu())).toEqual({ kind: 'you' })
+  expect(excludeCounts(taken).excluded).toBe(96)
+  const back = includeDevice(taken, pdu().id)
+  expect(exclusionOf(back, pdu()).kind).toBe('monitored')
+  expect(back.review.excluded).not.toContain(pdu().id)
+  expect(excludeCounts(back).excluded).toBe(95)
+})
+
+test("a setup whose only exclusion is a cluster's has the line, with every cluster's lines in order", () => {
+  const west = testCluster('west', 'West stores', '10.64.0.0/16', {
+    excludeText: '10.64.60.0/24\nnot a range\n10.64.61.5',
+  })
+  const base = withoutRules(withCluster(withCluster(startSetup(initialState()), dataCenter()), west))
+  expect(alsoExcludedLine(base)).toBe(
+    "Also excluded: devices in Data center's 10.10.19.0/27, West stores' 10.64.60.0/24 and West stores' 10.64.61.5, set in step 2.",
+  )
+  const s = skipDiscovery(startDiscovery(fillSampleMonitor(base)))
+  const inWest = devicesInRange(s, '10.64.60.0/24') ?? []
+  const removed = 32 + 64 + inWest.length + (devicesInRange(s, '10.64.61.5') ?? []).length
+  expect(excludeCounts(s).excluded).toBe(removed)
+  expect(alsoExcludedLine(s)).toBe(
+    `Also excluded: ${removed} devices in 10.10.30.0/24, Data center's 10.10.19.0/27, West stores' 10.64.60.0/24 and West stores' 10.64.61.5, set in step 2.`,
+  )
+  expect(alsoExcludedLine(withoutRules(withCluster(startSetup(initialState()), dataCenter('')))))
+    .toBeNull()
 })

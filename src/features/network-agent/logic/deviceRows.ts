@@ -1,6 +1,6 @@
 import type { NetworkAgentState } from '../types'
 import { BUILDING_PROFILE, foundDevices, profileNameOf } from './discovery'
-import { exclusionOf, ruleLabel, type DeviceExclusion } from './exclusions'
+import { RULE_KIND_LABELS, exclusionOf, ruleLabel, type DeviceExclusion } from './exclusions'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { profilePolling } from './polling'
@@ -88,12 +88,14 @@ function statusOf(exclusion: DeviceExclusion, profileName: string): DeviceStatus
   return profileName === BUILDING_PROFILE ? 'Building profile' : 'Ready'
 }
 
-// Who excludes a device, as a row says it: the label of the rule, "you" for the customer, or null
-// for a device nobody excludes.
+// Who excludes a device, as a row says it: the label of the rule, a cluster's IP exclusion as "Range
+// 10.10.19.0/27 (Data center)", "you" for the customer, or null for a device nobody excludes.
 function excludedByOf(exclusion: DeviceExclusion): string | null {
   switch (exclusion.kind) {
     case 'rule':
       return ruleLabel(exclusion.rule)
+    case 'cluster':
+      return `${RULE_KIND_LABELS.range} ${exclusion.entry} (${exclusion.cluster.name})`
     case 'you':
       return 'you'
     case 'monitored':
