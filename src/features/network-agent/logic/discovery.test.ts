@@ -11,7 +11,7 @@ import type { SnmpCredential } from './credentials'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
   discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, skipDiscovery,
-  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery, takeUnscannedAnswers,
+  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery,
 } from './discovery'
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
@@ -1313,12 +1313,18 @@ test('a cluster\'s IP exclusions, flow and syslog are changes to save, never a s
   expect(liveMonitorAction(changeCluster(done, 'data-center', { flow: true, flowRate: '4,000' }))).toBe('save')
   expect(liveMonitorAction(changeCluster(done, 'data-center', { flowRate: '4,000' }))).toBe('none')
 })
-test('while the first discovery runs, a cluster\'s flow answer is taken in, a changed Never scan isn\'t', () => {
-  const running = startDiscovery(withCluster(sample(), dataCenter()))
-  const taken = takeUnscannedAnswers(changeCluster(running, 'data-center', { flow: true, flowRate: '4,000' }))
+test('while the first discovery runs, a cluster\'s flow answer is taken in and a changed Never scan starts it over', () => {
+  // Pressing Start discovery again is how the answers come in (08a took takeUnscannedAnswers out with the
+  // go-live start that called it).
+  const started = startDiscovery(withCluster(sample(), dataCenter()))
+  const running = advanceDiscovery(advanceDiscovery(started))
+  expect(running.discovery.ticks).toBe(2)
+  const taken = startDiscovery(changeCluster(running, 'data-center', { flow: true, flowRate: '4,000' }))
   expect(taken.discovery.snapshot?.clusters?.[0]).toMatchObject({ flow: true, flowRate: '4,000' })
-  const rescan = takeUnscannedAnswers(changeCluster(running, 'data-center', { neverScanText: '10.10.8.0/24' }))
-  expect(rescan.discovery.snapshot).toBe(running.discovery.snapshot)
+  expect(taken.discovery.ticks).toBe(2) // the same discovery goes on
+  const rescan = startDiscovery(changeCluster(running, 'data-center', { neverScanText: '10.10.8.0/24' }))
+  expect(rescan.discovery.snapshot?.clusters?.[0]).toMatchObject({ neverScanText: '10.10.8.0/24' })
+  expect(rescan.discovery.ticks).toBe(0) // a new discovery
 })
 test('a Never scan entry taken off a cluster is scanned by itself, named by the entry, and only inside the cluster', () => {
   // The entry reaches past the cluster's ranges, into the main list's, which scanned those addresses already.
