@@ -82,7 +82,7 @@ export function effectiveMonitoring(
   if (exclusionOf(s, device).kind !== 'monitored') return { mode: 'none', pollingSeconds: null }
   const { ping, snmp } = profilePolling(s, profileIdOf(device))
   if (snmp === null || movedToPingOnly(s).has(device.id)) {
-    return { mode: 'ping', pollingSeconds: ping ?? s.polling.defaults.ping.seconds }
+    return { mode: 'ping', pollingSeconds: ping }
   }
   return { mode: 'snmp', pollingSeconds: snmp }
 }
