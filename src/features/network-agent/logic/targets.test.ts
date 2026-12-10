@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import {
-  countOf, countTargetIps, discoveryEstimate, formatCount, inTargets, ipToNumber, parseTargets,
+  countOf, countTargetIps, countTargetLines, discoveryEstimate, formatCount, inTargets, ipToNumber, parseTargets,
   type TargetEntry,
 } from './targets'
 
@@ -336,4 +336,12 @@ test('tells whether an address is inside one of the entries', () => {
   expect(inTargets(entries, ip('10.10.2.9'))).toBe(true) // the end of a start–end range
   expect(inTargets(entries, ip('10.10.2.10'))).toBe(false)
   expect(inTargets([], ip('10.64.0.1'))).toBe(false)
+})
+
+// CIDRs and start–end ranges are ranges and single addresses are IPs, whatever their order, a line that
+// can't be read is neither, and a list with nothing in it has none of either.
+test('counts the lines that are ranges apart from those that are single addresses', () => {
+  expect(countTargetLines('10.64.0.0/16\n10.10.1.5\n10.10.2.1-10.10.2.9\n10.10.3.3')).toEqual({ ranges: 2, ips: 2 })
+  expect(countTargetLines('10.10.1.5/32\n  10.10.2.1 \n\nnot an address\n10.10.9.9-10.10.9.1')).toEqual({ ranges: 1, ips: 1 })
+  expect(countTargetLines('')).toEqual({ ranges: 0, ips: 0 })
 })

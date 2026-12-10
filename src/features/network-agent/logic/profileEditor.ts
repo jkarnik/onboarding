@@ -311,6 +311,21 @@ const PROFILES_PATH = '/network-agent/profiles'
 // The step of the setup that opens the editor, which is the page other than Profiles it leads back to.
 const REVIEW_PATH = setupPath('review')
 
+// The step that opens the drafted profile screen, which the editor opened from there leads back to
+// through that screen, and which the screen itself leads back to.
+const DISCOVER_PATH = setupPath('discover')
+
+// The address of a drafted profile's screen: /network-agent/profiles/<draft id>/draft, with a query or
+// a hash or nothing after it. The screen is in review/DraftedProfilePage.tsx, and its address is made
+// by draftedProfilePath in draftedProfile.ts, which imports this file and so cannot be imported here.
+const DRAFTED_PROFILE_ADDRESS = /^\/network-agent\/profiles\/[^/?#]+\/draft(?:[?#]|$)/
+
+// The editor's address for a profile, and the page it leads back to: the one the screen that opens it
+// is on. The Profiles table and the drafted profile screen both open the editor with it.
+export function editorPath(profileId: string, backTo: string): string {
+  return `/network-agent/profiles/${encodeURIComponent(profileId)}/edit?back=${encodeURIComponent(backTo)}`
+}
+
 // The most times an address is decoded to see what is inside it. A legitimate address changes once at
 // most, and an address that still changes after this many is not one.
 const MAX_DECODES = 4
@@ -366,12 +381,14 @@ export function backPathFrom(back: string | null): string {
     : PROFILES_PATH
 }
 
-// What the editor's back link says, for the address backPathFrom gave it. The link names the step of
-// the setup the editor was opened from, whatever the query of the address: "Back to Review and
-// customize" from that step. An address anywhere else, the Profiles page among them, is "Back to
-// profiles".
+// What the editor's back link says, for the address backPathFrom gave it. The link names the page it
+// was opened from, whatever the query of the address: "Back to Review and customize" from that step,
+// "Back to Discover" from step 3 and "Back to drafted profile" from a drafted profile's screen. An
+// address anywhere else, the Profiles page among them, is "Back to profiles".
 export function backLabelFor(path: string): string {
   if (path.startsWith(REVIEW_PATH)) return 'Back to Review and customize'
+  if (path.startsWith(DISCOVER_PATH)) return 'Back to Discover'
+  if (DRAFTED_PROFILE_ADDRESS.test(path)) return 'Back to drafted profile'
   return 'Back to profiles'
 }
 

@@ -10,8 +10,8 @@ import type { DiscoverySnapshot, DraftStage, NetworkAgentState, SetupStepKey } f
 import type { SnmpCredential } from './credentials'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, discoveryTicksFor,
-  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, skipDiscovery, snapshotDevices,
-  snapshotOfStep2, standardNameOf, startDiscovery,
+  discardLiveMonitor, discoveryView, foundDevices, liveMonitorAction, profileNameOf, skipDiscovery,
+  snapshotDevices, snapshotOfStep2, standardNameOf, startDiscovery,
 } from './discovery'
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
@@ -372,21 +372,18 @@ test('the view is empty before discovery starts', () => {
   expect(discoveryView(sampleReady())).toEqual({
     fraction: 0,
     timeLeft: '',
-    workers: 0,
     ipCount: 0,
     ipsScanned: 0,
     responding: 0,
     snmpReachable: 0,
     identified: 0,
-    unrecognized: 0,
-    recent: [],
     found: 0,
     separateNetworks: [],
     summary: '',
   })
 })
 
-test('the sample at the end: 10,214 devices found, 10,096 identified and 118 unrecognized', () => {
+test('the sample at the end: 10,214 devices found and 10,096 identified', () => {
   const view = discoveryView(tick(started(), 60))
 
   expect(view).toMatchObject({
@@ -394,10 +391,8 @@ test('the sample at the end: 10,214 devices found, 10,096 identified and 118 unr
     timeLeft: 'Finished',
     found: SAMPLE_DEVICES,
     snmpReachable: SAMPLE_DEVICES,
-    identified: 10096,
-    unrecognized: 118,
+    identified: 10096, // the 118 devices of the three models with no profile are not
     responding: 10756, // 542 more answer a ping than answer SNMP
-    workers: 96,
     ipCount: 196608,
     ipsScanned: 196608,
     // `tick` makes the discovery's ticks and no more, so no draft has started yet.
@@ -413,38 +408,30 @@ test('the sample at the end: 10,214 devices found, 10,096 identified and 118 unr
         "10.200.0.0/16 didn't answer from nyc-netagent-01. It looks like a separate network. Install an agent inside it.",
     },
   ])
-  // The last devices found are the last in the inventory.
-  expect(view.recent).toHaveLength(8)
-  expect(view.recent[0].hostname).toBe(buildInventory()[SAMPLE_DEVICES - 1].hostname)
 })
 
 test('skipping to the end gives the same view as waiting for it', () => {
   expect(discoveryView(skipDiscovery(tick(started(), 5)))).toEqual(discoveryView(tick(started(), 60)))
 })
 
-// A scan of new ranges finds its devices after all the others, so once it has ended they are the newest,
-// though 10.10.24.0/24 holds the first devices of the inventory.
-test('after a scan of new ranges, the devices it found are listed as the newest', () => {
+// A scan of new ranges finds its devices only when it ends, though 10.10.24.0/24 holds the first
+// devices of the inventory.
+test('a scan of new ranges finds its 255 devices once it has ended', () => {
   const first = skipDiscovery(startDiscovery(setTargetsText(sampleReady(), '10.64.0.0/16')))
   const added = applyLiveMonitor(setTargetsText(first, '10.64.0.0/16\n10.10.24.0/24'))
-  const lastOf = (s: NetworkAgentState) => discoveryView(s).recent.map(({ ip }) => ip)
 
-  // While it runs the newest are still the last devices of 10.64.0.0/16 in inventory order.
-  expect(lastOf(added)).toEqual(lastOf(first))
+  expect(discoveryView(added).found).toBe(discoveryView(first).found) // none while it runs
   let ended = added
   for (let i = 0; i < EXTRA_SCAN_TICKS; i++) ended = advanceExtraScan(ended)
 
-  // Once it ends they are its last eight, newest first, as its own devices are found in order.
-  const block = buildInventory().filter(({ ip }) => ip.startsWith('10.10.24.'))
-  expect(block).toHaveLength(255)
-  expect(lastOf(ended)).toEqual(block.slice(-8).reverse().map(({ ip }) => ip))
+  expect(buildInventory().filter(({ ip }) => ip.startsWith('10.10.24.'))).toHaveLength(255)
   expect(discoveryView(ended).found).toBe(discoveryView(first).found + 255)
 })
 
 test('the sample at the start has scanned and found nothing yet', () => {
   expect(discoveryView(started())).toMatchObject({
     fraction: 0, found: 0, ipsScanned: 0, responding: 0, snmpReachable: 0, identified: 0,
-    unrecognized: 0, recent: [], ipCount: 196608, workers: 96,
+    ipCount: 196608,
   })
 })
 
@@ -461,9 +448,7 @@ test('half way through the sample, half of everything is found', () => {
     ipsScanned: 98304,
     snmpReachable: 5107,
     responding: 5378, // 5,107 found and 271 more that answer a ping
-    unrecognized,
     identified: 5107 - unrecognized,
-    workers: 96,
     ipCount: 196608,
   })
 })
@@ -477,8 +462,8 @@ test('the counts only grow, tick by tick, and stay whole numbers', () => {
     expect(view.found).toBeGreaterThanOrEqual(before.found)
     expect(view.ipsScanned).toBeGreaterThanOrEqual(before.ipsScanned)
     expect(view.responding).toBeGreaterThanOrEqual(before.responding)
-    expect(view.unrecognized).toBeGreaterThanOrEqual(before.unrecognized)
-    expect(view.identified + view.unrecognized).toBe(view.found)
+    expect(view.identified).toBeGreaterThanOrEqual(before.identified)
+    expect(view.identified).toBeLessThanOrEqual(view.found)
     expect(Number.isInteger(view.ipsScanned) && Number.isInteger(view.responding)).toBe(true)
     before = view
   }
@@ -535,18 +520,30 @@ test.each<[string, string, string]>([
   ['10.64.21.14', 'RUCKUS ICX 8200-48PF', 'Building a profile automatically'],
   ['10.64.0.5', 'Northlink LTE-200', 'Building a profile automatically'],
   ['10.10.17.235', 'Voltrix PDU-24', 'Building a profile automatically'],
-])('a device found at %s shows as %s with the profile "%s"', (ip, vendorModel, profileName) => {
-  const device = buildInventory().find((d) => d.ip === ip)
+])('a device found at %s is a %s with the profile "%s"', (ip, vendorModel, profileName) => {
   const s = scanOf(ip)
 
-  expect(discoveryView(tick(s, 3)).recent).toEqual([])
-  expect(discoveryView(tick(s, 4)).recent).toEqual([
-    { hostname: device?.hostname, ip, vendorModel, profileName },
-  ])
+  expect(foundDevices(tick(s, 3))).toEqual([])
+  const found = foundDevices(tick(s, 4))
+  expect(found).toHaveLength(1)
+  expect(found[0].ip).toBe(ip)
+  expect(`${found[0].vendor} ${found[0].model}`).toBe(vendorModel)
+  expect(profileNameOf(found[0], s.drafts)).toBe(profileName)
 })
 
-// The state with one model's draft at a stage. The stage is the only thing the list of devices just
-// found reads from the drafts.
+// The profile name of the device found at this address, as step 4's rows show it.
+function profileNameAt(s: NetworkAgentState, ip: string): string {
+  const device = foundDevices(s).find((d) => d.ip === ip)
+  if (device === undefined) throw new Error(`no device found at ${ip}`)
+  return profileNameOf(device, s.drafts)
+}
+
+// The profile name of each device found, by its address.
+const profileNamesOf = (s: NetworkAgentState): Record<string, string> =>
+  Object.fromEntries(foundDevices(s).map((device) => [device.ip, profileNameOf(device, s.drafts)]))
+
+// The state with one model's draft at a stage. The stage is the only thing a device's profile name
+// reads from the drafts.
 const withStage = (s: NetworkAgentState, id: DraftModelId, stage: DraftStage): NetworkAgentState => ({
   ...s, drafts: { ...s.drafts, [id]: { ...s.drafts[id], stage } },
 })
@@ -562,26 +559,23 @@ test.each(DRAFT_NAMES)(
   'the device at %s shows "%s" once the draft of its model is monitoring, and not before',
   (ip, draftName, id) => {
     const found = tick(scanOf(ip), 4)
-    const profileNameAt = (s: NetworkAgentState) => discoveryView(s).recent[0].profileName
 
     for (const stage of ['waiting', 'walk', 'draft'] as const) {
-      expect(profileNameAt(withStage(found, id, stage))).toBe('Building a profile automatically')
+      expect(profileNameAt(withStage(found, id, stage), ip)).toBe('Building a profile automatically')
     }
-    expect(profileNameAt(withStage(found, id, 'monitoring'))).toBe(draftName)
+    expect(profileNameAt(withStage(found, id, 'monitoring'), ip)).toBe(draftName)
   },
 )
 
 test('a draft that is monitoring renames only the devices of its model', () => {
   // The LTE router at 10.64.0.5 and the Ruckus switch at 10.64.21.14 are found in the same scan.
   const found = tick(scanOf('10.64.0.5\n10.64.21.14'), 4)
-  const names = (s: NetworkAgentState) =>
-    Object.fromEntries(discoveryView(s).recent.map((d) => [d.ip, d.profileName]))
-  expect(names(found)).toEqual({
+  expect(profileNamesOf(found)).toEqual({
     '10.64.0.5': 'Building a profile automatically',
     '10.64.21.14': 'Building a profile automatically',
   })
 
-  expect(names(withStage(found, 'northlink-lte-200', 'monitoring'))).toEqual({
+  expect(profileNamesOf(withStage(found, 'northlink-lte-200', 'monitoring'))).toEqual({
     '10.64.0.5': 'Northlink LTE-200 (draft)',
     '10.64.21.14': 'Building a profile automatically',
   })
@@ -589,7 +583,7 @@ test('a draft that is monitoring renames only the devices of its model', () => {
   // A device with a standard profile keeps its profile name, whatever the drafts do.
   const standard = tick(scanOf('10.10.24.1'), 4)
   const allMonitoring = DRAFT_NAMES.reduce((s, [, , id]) => withStage(s, id, 'monitoring'), standard)
-  expect(discoveryView(allMonitoring).recent[0].profileName).toBe('Cisco ISR 4000 routers')
+  expect(profileNameAt(allMonitoring, '10.10.24.1')).toBe('Cisco ISR 4000 routers')
 })
 
 // Once the pull request of a model's draft has merged, its profile is a standard one: the devices of
@@ -604,10 +598,9 @@ test.each(STANDARD_NAMES)(
   'the device at %s shows "%s" once the pull request of its draft has merged',
   (ip, standardName, id) => {
     const monitoring = withStage(tick(scanOf(ip), 4), id, 'monitoring')
-    const profileNameAt = (s: NetworkAgentState) => discoveryView(s).recent[0].profileName
 
-    expect(profileNameAt(monitoring)).not.toBe(standardName) // the draft's name, with "(draft)"
-    expect(profileNameAt(mergeDraftPr(monitoring, id))).toBe(standardName)
+    expect(profileNameAt(monitoring, ip)).not.toBe(standardName) // the draft's name, with "(draft)"
+    expect(profileNameAt(mergeDraftPr(monitoring, id), ip)).toBe(standardName)
   },
 )
 
@@ -636,14 +629,12 @@ test('a merge renames only the devices of the model whose pull request merged', 
   const monitoring = (['northlink-lte-200', 'ruckus-icx-8200-48pf'] as const).reduce(
     (s, id) => withStage(s, id, 'monitoring'), found,
   )
-  const names = (s: NetworkAgentState) =>
-    Object.fromEntries(discoveryView(s).recent.map((d) => [d.ip, d.profileName]))
 
-  expect(names(monitoring)).toEqual({
+  expect(profileNamesOf(monitoring)).toEqual({
     '10.64.0.5': 'Northlink LTE-200 (draft)',
     '10.64.21.14': 'RUCKUS ICX 8200-48PF (draft)',
   })
-  expect(names(mergeDraftPr(monitoring, 'northlink-lte-200'))).toEqual({
+  expect(profileNamesOf(mergeDraftPr(monitoring, 'northlink-lte-200'))).toEqual({
     '10.64.0.5': 'Northlink LTE-200',
     '10.64.21.14': 'RUCKUS ICX 8200-48PF (draft)',
   })
@@ -657,7 +648,7 @@ test('a device whose draft is not monitoring is still building its profile, merg
     drafts: { ...found.drafts, 'ruckus-icx-8200-48pf': { stage: 'draft', ticksInStage: 1, merged: true } },
   }
 
-  expect(discoveryView(early).recent[0].profileName).toBe('Building a profile automatically')
+  expect(profileNameAt(early, '10.64.21.14')).toBe('Building a profile automatically')
 })
 
 test('a merged flag saved at the draft stage is ignored, and counts once the draft is monitoring', () => {
@@ -666,37 +657,9 @@ test('a merged flag saved at the draft stage is ignored, and counts once the dra
     ...found,
     drafts: { ...found.drafts, 'ruckus-icx-8200-48pf': { stage, ticksInStage: 0, merged: true } },
   })
-  const profileNameAt = (s: NetworkAgentState) => discoveryView(s).recent[0].profileName
 
-  expect(profileNameAt(flagged('draft'))).toBe('Building a profile automatically')
-  expect(profileNameAt(flagged('monitoring'))).toBe('RUCKUS ICX 8200-48PF')
-})
-
-test('the list of devices just found has the newest first, and fewer than 8 while there are fewer', () => {
-  // Three addresses, three devices, found on ticks 2, 3 and 4 of 4: the first three routers of the HQ.
-  const s = scanOf('10.10.24.1-10.10.24.3')
-
-  expect(discoveryView(tick(s, 1)).recent).toEqual([])
-  expect(discoveryView(tick(s, 2)).recent.map((d) => d.hostname)).toEqual(['NY-NYC-HQ01-RTR1'])
-  expect(discoveryView(tick(s, 3)).recent.map((d) => d.hostname)).toEqual([
-    'NY-NYC-HQ01-RTR2', 'NY-NYC-HQ01-RTR1',
-  ])
-  expect(discoveryView(tick(s, 4)).recent.map((d) => d.hostname)).toEqual([
-    'NY-NYC-HQ01-RTR3', 'NY-NYC-HQ01-RTR2', 'NY-NYC-HQ01-RTR1',
-  ])
-})
-
-test('the list of devices just found holds the last 8 found, newest first', () => {
-  // After one tick of the sample, 170 of the 10,214 devices are found: dev-170 is the newest.
-  const view = discoveryView(tick(started(), 1))
-  const inventory = buildInventory()
-
-  expect(view.found).toBe(170)
-  expect(view.recent).toHaveLength(8)
-  expect(view.recent.map((d) => d.ip)).toEqual(inventory.slice(162, 170).reverse().map((d) => d.ip))
-  expect(view.recent.map((d) => d.hostname)).toEqual(
-    inventory.slice(162, 170).reverse().map((d) => d.hostname),
-  )
+  expect(profileNameAt(flagged('draft'), '10.64.21.14')).toBe('Building a profile automatically')
+  expect(profileNameAt(flagged('monitoring'), '10.64.21.14')).toBe('RUCKUS ICX 8200-48PF')
 })
 
 const separateNetworkMessage = (text: string) =>
@@ -728,13 +691,11 @@ test('with only 10.64.0.0/16, only its 7,190 devices are found and nothing is fl
 
   expect(view).toMatchObject({
     found: 7190, // the stores' 6,950 and their 240 cameras
-    unrecognized: 78, // the 30 Northlink LTE-200 and the 48 RUCKUS ICX 8200-48PF are in the stores
-    identified: 7112,
+    identified: 7112, // not the 30 Northlink LTE-200 and the 48 RUCKUS ICX 8200-48PF in the stores
     snmpReachable: 7190,
     responding: 7572, // 7,190 found and 382 more that answer a ping
     ipCount: 65536,
     ipsScanned: 65536,
-    workers: 64,
     separateNetworks: [],
   })
 })
@@ -767,14 +728,11 @@ test('never-scan takes devices out of scope', () => {
 
   // 3,024: the HQ and the two data centres, 2,920, and the HQ's 38 printers, 2 cameras and lab of 64.
   expect(view.found).toBe(SAMPLE_DEVICES - 7190)
-  // The newest are the lab's, last in the inventory. No store device is among them, and none would
-  // be listed if it were in scope, since the stores come before the lab.
-  expect(view.recent).toHaveLength(8)
-  expect(view.recent.filter((device) => device.ip.startsWith('10.64.'))).toEqual([])
+  expect(foundDevices(done).filter((device) => device.ip.startsWith('10.64.'))).toEqual([])
   // The drafts are all still waiting, so only the start of the banner is the same at every stage.
   expect(view.summary).toMatch(/^Discovery finished: 3,024 devices/)
   // Of the three models with no profile, only the data centre's 40 PDUs are left in scope.
-  expect(view.unrecognized).toBe(40)
+  expect(view.identified).toBe(3024 - 40)
   expect(newDeviceTypes(done).map(({ id }) => id)).toEqual(['voltrix-pdu-24'])
 })
 

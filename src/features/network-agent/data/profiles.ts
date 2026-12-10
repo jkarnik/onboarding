@@ -65,6 +65,15 @@ export interface DraftModelDef {
    * checks it against the file.
    */
   metrics: number
+  /**
+   * How many MIBs the walk's start draws on: the MIBs that hold an OID the drafted profile picks or
+   * applies. The data file's own count, which a test checks against it.
+   */
+  walkMibs: number
+  /** How many of those OIDs are tags: the ones the data suggests as `metric_tag`. Tested like `walkMibs`. */
+  walkTags: number
+  /** The first three metrics in the order the data file lists them, each with the MIB that holds it. */
+  walkMetrics: ReadonlyArray<{ name: string; mib: string }>
   /** The number of the pull request that adds the drafted profile. */
   pr: number
   /** What the drafted profile is called. */
@@ -174,6 +183,13 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     oidsAnswered: 84,
     oidsPicked: 41,
     metrics: 110,
+    walkMibs: 9,
+    walkTags: 31,
+    walkMetrics: [
+      { name: 'snAgGblCpuUtil1MinAvg', mib: 'FOUNDRY-SN-AGENT-MIB' },
+      { name: 'snChasActualTemperature', mib: 'FOUNDRY-SN-AGENT-MIB' },
+      { name: 'snAgentBrd2ModuleStatus', mib: 'FOUNDRY-SN-AGENT-MIB' },
+    ],
     pr: 482,
     draftName: 'RUCKUS ICX 8200-48PF (draft)',
   },
@@ -189,6 +205,13 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     oidsAnswered: 62,
     oidsPicked: 27,
     metrics: 35,
+    walkMibs: 3,
+    walkTags: 17,
+    walkMetrics: [
+      { name: 'nlSysCpuLoad', mib: 'NORTHLINK-LTE-MIB' },
+      { name: 'nlSysMemoryUsed', mib: 'NORTHLINK-LTE-MIB' },
+      { name: 'nlSysTemperature', mib: 'NORTHLINK-LTE-MIB' },
+    ],
     pr: 483,
     draftName: 'Northlink LTE-200 (draft)',
   },
@@ -204,6 +227,13 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     oidsAnswered: 38,
     oidsPicked: 19,
     metrics: 28,
+    walkMibs: 3,
+    walkTags: 16,
+    walkMetrics: [
+      { name: 'vtInputVoltage', mib: 'VOLTRIX-PDU-MIB' },
+      { name: 'vtInputCurrent', mib: 'VOLTRIX-PDU-MIB' },
+      { name: 'vtInputActivePower', mib: 'VOLTRIX-PDU-MIB' },
+    ],
     pr: 484,
     draftName: 'Voltrix PDU-24 (draft)',
   },
@@ -222,6 +252,13 @@ export const DRAFT_MODELS: ReadonlyArray<Readonly<DraftModelDef>> = [
     oidsAnswered: 34,
     oidsPicked: 15,
     metrics: 27,
+    walkMibs: 3,
+    walkTags: 13,
+    walkMetrics: [
+      { name: 'lwSysCpuLoad', mib: 'LINKWAVE-AX-MIB' },
+      { name: 'lwSysMemoryUsed', mib: 'LINKWAVE-AX-MIB' },
+      { name: 'lwSysTemperature', mib: 'LINKWAVE-AX-MIB' },
+    ],
     pr: 485,
     draftName: 'Linkwave AX3000 (draft)',
   },
