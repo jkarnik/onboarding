@@ -6,6 +6,7 @@ import { upgradeOnJoin } from './machines'
 import { settleRoles } from './roles'
 import { machineName } from './setupNames'
 import { MACHINE_SIZE, totalNeeded } from './sizing'
+import { joinsOnNewVersion } from './upgrade'
 
 // Step 6, "Go live": machines joining. Every machine after the first runs the same command, the one
 // from step 1, and joins as the plain host the plan asks for (MACHINE_SIZE). It is named by its
@@ -30,7 +31,7 @@ function nextName(s: NetworkAgentState): string {
 
 // The next machine joins: 1 vCPU / 1 GB, with the first machine's Docker, connected, and given its
 // role in the same update (settleRoles). Once a new version of the Network Agent is on offer it
-// joins on that version (upgradeOnJoin). Roles are not given before discovery is done, so a machine
+// joins on that version, unless the company's registry pins the old one (upgradeOnJoin). Roles are not given before discovery is done, so a machine
 // that joins earlier waits for its role. One that is given failover while a failed machine's work
 // waits is a free failover machine, so it takes the work in the same update (takeWaitingWork,
 // failover.ts), restored from the newest version saved before it joined. The queue (`joining`) is
@@ -45,7 +46,7 @@ export function joinMachine(s: NetworkAgentState): NetworkAgentState {
     status: 'connected',
     clusters: [],
   }
-  const upgrade = upgradeOnJoin(s.upgrade, machine.name)
+  const upgrade = upgradeOnJoin(s.upgrade, machine.name, joinsOnNewVersion(s))
   return takeWaitingWork(settleRoles({ ...s, machines: [...s.machines, machine], upgrade }), s)
 }
 

@@ -302,6 +302,10 @@ test('a replacement that joins while the offer stands leaves the focus on the re
 
 // With the company's registry, a version that is not in it yet waits (releaseMissingVersion): the
 // banner names the images to copy and says how many are found, and Upgrade all stays off until both are.
+// The offer's first line with the company's registry, whether its images are all in it or not.
+const OFFER_WITH_IMAGES =
+  'Version 2.4.1 is available. Copy its 2 images into artifactory.acme.com/netops-mirror, then start the upgrade.'
+
 const WAITING = (found: number) => `Waiting for the images in your registry (${found} of 2 found)`
 
 test('the banner names the images to copy and says how many are found', () => {
@@ -324,12 +328,14 @@ test('the count moves as the images arrive, and Upgrade all comes on when both a
   expect(screen.getByText(WAITING(1))).toBeInTheDocument()
   expect(upgradeAllButton()).toBeDisabled()
 
-  // The two images are in: revision 2's banner, with nothing left to wait for or copy.
+  // The two images are in: nothing left to wait for, so the line goes and the button comes on, but the
+  // offer still names the images and keeps Copy the list for as long as it stands.
   tick(IMAGE_ARRIVES_TICKS)
-  expect(bannerWords()).toBe(BANNER)
+  expect(bannerWords()).toBe(OFFER_WITH_IMAGES)
   expect(screen.queryByText(/Waiting for the images/)).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Copy the list' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Copy the list' })).toBeInTheDocument()
   expect(upgradeAllButton()).toBeEnabled()
+  expect(upgradeAllButton()).not.toHaveAccessibleDescription(/Waiting/)
 
   await user.click(upgradeAllButton())
   expect(bannerWords()).toBe(ROLLING)
@@ -342,6 +348,23 @@ test('Copy the list puts the new version\'s two images on the clipboard', async 
 
   await user.click(screen.getByRole('button', { name: 'Copy the list' }))
   expect(await navigator.clipboard.readText()).toBe('newrelic/network-agent:2.4.1\nnewrelic/ktranslate:2.4.1')
+})
+
+test("the plain offer with the company's registry names the images, with Upgrade all on", async () => {
+  const user = userEvent.setup()
+  updateState(() => offerUpgrade(liveCompany()))
+  render(<UpgradeBanner />)
+
+  expect(bannerWords()).toBe(OFFER_WITH_IMAGES)
+  expect(screen.queryByText(/Waiting for the images/)).not.toBeInTheDocument()
+  expect(upgradeAllButton()).toBeEnabled()
+  await user.click(screen.getByRole('button', { name: 'Copy the list' }))
+  expect(await navigator.clipboard.readText()).toBe('newrelic/network-agent:2.4.1\nnewrelic/ktranslate:2.4.1')
+
+  // Once the roll starts, the banner says so and there is nothing to copy.
+  await user.click(upgradeAllButton())
+  expect(bannerWords()).toBe(ROLLING)
+  expect(screen.queryByRole('button', { name: 'Copy the list' })).not.toBeInTheDocument()
 })
 
 test("with New Relic's registry the offer is revision 2's, with no images to copy", () => {

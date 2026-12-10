@@ -4,6 +4,7 @@ import { takeWaitingWork } from './failover'
 import { setupHistory } from './history'
 import { isMachineFailed, upgradeOnJoin } from './machines'
 import { setupIdNumber } from './setupNames'
+import { joinsOnNewVersion } from './upgrade'
 
 // Recovering from a machine that stops responding (step 8): the customer replaces it, and the new
 // machine takes its place from the setup saved in their New Relic account. Only what the customer did
@@ -75,7 +76,7 @@ export function startReplacement(s: NetworkAgentState, name: string): NetworkAge
 // The new machine joins, in the place of the old one and under its name. It is connected, it leaves
 // `failed`, and there is no replacement waiting. Once a new version of the Network Agent is on offer it
 // joins on that version, as any machine that joins does (upgradeOnJoin, machines.ts): it is done, though
-// the machine it replaces was not upgraded. A rolling upgrade that waited for the failure to be covered
+// the machine it replaces was not upgraded, unless the company's registry pins the old version. A rolling upgrade that waited for the failure to be covered
 // goes on (advanceUpgrade). Its name goes to the end of `replaced`, and the screen is told which version
 // of the saved setup it was restored from (restoredText): the newest one saved before the replacement,
 // which is the last version of the history of the state as it is before the join. The version for the
@@ -99,7 +100,7 @@ export function joinReplacement(s: NetworkAgentState): NetworkAgentState {
     machines: s.machines.map((machine, i) =>
       i === at ? { ...machine, status: 'connected' as const } : machine,
     ),
-    upgrade: upgradeOnJoin(s.upgrade, replacing.name),
+    upgrade: upgradeOnJoin(s.upgrade, replacing.name, joinsOnNewVersion(s)),
     recovery: {
       ...s.recovery,
       failed: s.recovery.failed.filter((name) => name !== replacing.name),

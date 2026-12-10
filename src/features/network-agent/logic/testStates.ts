@@ -226,12 +226,15 @@ export const COMPANY_REGISTRY = {
 }
 
 // The live sample (running) on the company's registry, whose registry check has passed, as it has for
-// a setup that ran its install step with that registry. Tests of an upgrade that waits for the new
-// version's images (releaseMissingVersion) start from it.
+// a setup that ran its install step with that registry. Only an advanced setup has a company registry,
+// so it is one. Tests of an upgrade that waits for the new version's images (releaseMissingVersion)
+// start from it.
 export function liveCompany(machines = 3): NetworkAgentState {
   const live = running(machines)
   const preflight = { ...live.install.preflight, registry: 'pass' as const }
-  return { ...live, install: { ...live.install, preflight, registry: { ...COMPANY_REGISTRY } } }
+  return {
+    ...live, mode: 'advanced', install: { ...live.install, preflight, registry: { ...COMPANY_REGISTRY } },
+  }
 }
 
 // The journey of the presenter's sample, built a change at a time as the screens build it. Until the

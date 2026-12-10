@@ -125,6 +125,14 @@ export function releaseMissingVersion(s: NetworkAgentState): NetworkAgentState {
   return { ...s, upgrade: { ...s.upgrade, offered: true, imagesFound: 0, imageTicks: 0 } }
 }
 
+// Whether a machine that joins now runs the new version. The install command pulls the latest with
+// New Relic's registry, so it does; the company's registry pins the version the machines run now
+// (installVersion, install.ts), which is the old one until the upgrade has finished, so it joins on
+// that and is upgraded like the others. upgradeOnJoin (machines.ts) takes this as its answer.
+export function joinsOnNewVersion(s: NetworkAgentState): boolean {
+  return s.install.registry.source !== 'company' || upgradeFinished(s)
+}
+
 // Whether a machine can have a turn: it has joined, and it has not stopped responding.
 function takesATurn(s: NetworkAgentState, name: string): boolean {
   return joinedNames(s).includes(name) && !isMachineFailed(s, name)
@@ -341,16 +349,19 @@ export function advanceUpgrade(s: NetworkAgentState): NetworkAgentState {
 // happens to a machine's work while it upgrades: "nyc-netagent-23 stands in for each machine while
 // it upgrades.", or "Each machine's work pauses while it upgrades." when no failover machine can
 // stand in. It names the failover machine whoever is being upgraded, so it reads the same through
-// the whole roll. While the upgrade waits for images (waitingForImages) and nothing rolls, `text`
-// tells the company to copy the version's images into its registry, "Version 2.4.1 is available. Copy
-// its 2 images into artifactory.acme.com/netops-mirror, then start the upgrade.", and `waiting` says
-// how many are found, "Waiting for the images in your registry (1 of 2 found)": the banner's button
-// stays off while it is there. It is null otherwise.
+// the whole roll. With the company's registry, and nothing rolling, `text` tells the company to copy the
+// version's images into its registry, "Version 2.4.1 is available. Copy its 2 images into
+// artifactory.acme.com/netops-mirror, then start the upgrade.", for as long as the offer stands, and
+// `imagesToCopy` is true: the banner has "Copy the list" for them. While not both are there yet
+// (waitingForImages), `waiting` says how many are found, "Waiting for the images in your registry (1 of
+// 2 found)", and the banner's button stays off; it is null otherwise. With New Relic's registry the
+// banner has no images to name.
 export interface UpgradeBannerContent {
   rolling: boolean
   text: string
   standIn: string
   waiting: string | null
+  imagesToCopy: boolean
 }
 
 // The banner, or null when there is none: before the version is offered, while no machine has
@@ -365,17 +376,19 @@ export function upgradeBanner(s: NetworkAgentState): UpgradeBannerContent | null
   if (!rolling && !names.some((name) => canBeQueued(s, name))) return null
   const by = standInMachine(s)
   const awaiting = !rolling && waitingForImages(s)
+  const imagesToCopy = !rolling && s.install.registry.source === 'company'
   // A registry the setup has no address for yet can't be named, so the sentence says "your registry".
   const address = s.install.registry.address.trim() || 'your registry'
   const text = rolling
     ? `Upgrading to ${UPGRADE_VERSION}…`
-    : awaiting
+    : imagesToCopy
       ? `Version ${UPGRADE_VERSION} is available. Copy its ${UPGRADE_IMAGES} images into ${address}, ` +
         'then start the upgrade.'
       : `Network Agent ${UPGRADE_VERSION} is available`
   return {
     rolling,
     text,
+    imagesToCopy,
     waiting: awaiting
       ? `Waiting for the images in your registry (${s.upgrade.imagesFound} of ${UPGRADE_IMAGES} found)`
       : null,
