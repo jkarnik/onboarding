@@ -6,6 +6,7 @@ import { fleetMachineRows } from '../logic/machineRows'
 import type { FleetMachineRow, FleetMachineStatus } from '../logic/machineRows'
 import { countOf } from '../logic/targets'
 import { HeaderRow } from './HeaderRow'
+import { namesKept } from './namesKept'
 import { CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 
 // The Overview's table of machines, by role (step 7): a row for each machine that has joined, in the
@@ -36,26 +37,26 @@ const NO_FIGURE = '—'
 // the machine's name ("nyc-netagent-24") 124 px, the status pill ("Upgrading to 2.4.1") 138, the load
 // ("600%") 57, the polls ("6 timeouts · 41 ms") 131, the host's longer line ("Disk 20% · 0.6 MB/s /
 // 85 kB/s") 199, and the role 150, enough for "10.20.0.31 UDP 9995" to stand on a second line under
-// "Flow · holds". The share is left the 115 px that remain, so it wraps to a second line ("1,500
-// records a" over "second"), as it already does for the two subnets of a machine; the syslog machines'
-// "1,500 messages a second" and the failover machine's "none; stands in for any machine" take a third.
-// A status with more words than its column takes wraps to a second line.
+// "Flow · holds". The share is left the 120 px that remain, so it wraps to a second line ("1,500
+// records a" over "second"), as it already does for the two subnets of a machine. A status with more
+// words than its column takes wraps to a second line. A name in a share, "running on nyc-netagent-23",
+// is wider than the share and keeps a line of its own, its last few px in the cell's padding.
 const COLUMNS = [
-  { name: 'Machine', width: '12.65%' },
-  { name: 'Role', width: '15.31%' },
-  { name: 'Status', width: '14.1%' },
-  { name: 'Version', width: '6.73%' },
-  { name: 'Share', width: '11.71%' },
-  { name: 'Load', width: '5.8%' },
-  { name: 'Host', width: '20.29%' },
-  { name: 'Polls', width: '13.41%' },
+  { name: 'Machine', width: '12.59%' },
+  { name: 'Role', width: '15.23%' },
+  { name: 'Status', width: '14.03%' },
+  { name: 'Version', width: '6.7%' },
+  { name: 'Share', width: '12.16%' },
+  { name: 'Load', width: '5.77%' },
+  { name: 'Host', width: '20.18%' },
+  { name: 'Polls', width: '13.34%' },
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell. It is the width the
 // columns above are worked out at. The page leaves the table 990 px at 1,280 px with the notes off, so
 // it needs no scrolling there; with the notes on it has 581 px at 1,280 and 633 at 1,366, and the box
 // shows a fade at the edge where the table is cut off (ScrollBox).
-const TABLE_MIN_WIDTH = 980
+const TABLE_MIN_WIDTH = 985
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
@@ -112,15 +113,17 @@ function PollsCell({ row }: { row: Readonly<FleetMachineRow> }) {
 }
 
 // One machine: a cell for each column. The status is a pill (pillOf), and the load, host and polls
-// are dashes where the row has no figure.
-function BodyRow({ row }: { row: Readonly<FleetMachineRow> }) {
+// are dashes where the row has no figure. The share of a machine that runs its work on another, and
+// the status of one that stands in for another, name that machine, and the name is kept whole
+// (namesKept): the columns are narrower than a name and a line could otherwise break it at its hyphen.
+function BodyRow({ row, machines }: { row: Readonly<FleetMachineRow>; machines: string[] }) {
   return (
     <tr>
       <td style={CELL}>{row.name}</td>
       <td style={CELL}>{row.role}</td>
-      <td style={CELL}><StatusPill status={pillOf(row.status)} label={row.status} /></td>
+      <td style={CELL}><StatusPill status={pillOf(row.status)} label={namesKept(row.status, machines)} /></td>
       <td style={CELL}>{row.version}</td>
-      <td style={CELL}>{row.share}</td>
+      <td style={CELL}>{namesKept(row.share, machines)}</td>
       <td style={CELL}><Figure value={percentText(row.load)} /></td>
       <td style={CELL}><HostCell row={row} /></td>
       <td style={CELL}><PollsCell row={row} /></td>
@@ -185,6 +188,7 @@ function ScrollBox({ children }: { children: ReactNode }) {
 // that the keyboard can reach. With no machine to show, a line says so in place of the table.
 export function FleetMachinesTable() {
   const rows = fleetMachineRows(useNetworkAgent())
+  const machines = rows.map(({ name }) => name)
 
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
@@ -196,7 +200,7 @@ export function FleetMachinesTable() {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <BodyRow key={row.name} row={row} />
+            <BodyRow key={row.name} row={row} machines={machines} />
           ))}
         </tbody>
       </table>

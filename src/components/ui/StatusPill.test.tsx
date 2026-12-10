@@ -19,3 +19,13 @@ test('the dot keeps its size when the label wraps', () => {
   const dot = container.querySelector('span > span')
   expect(dot).toHaveStyle({ width: '8px', height: '8px', flexShrink: '0' })
 })
+
+test('a label of marked-up words stays one block beside the dot, so it wraps as one', () => {
+  const label = <>Standing in for <span>nyc-netagent-04</span></>
+  const { container } = render(<StatusPill status="syncing" label={label} />)
+
+  const [dot, words] = Array.from((container.firstElementChild as HTMLElement).children)
+  expect(dot).toHaveStyle({ width: '8px' })
+  expect(words).toHaveTextContent('Standing in for nyc-netagent-04')
+  expect(words.querySelector('span')).toHaveTextContent('nyc-netagent-04')
+})

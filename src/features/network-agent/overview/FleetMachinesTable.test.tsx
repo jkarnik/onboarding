@@ -183,6 +183,29 @@ test('a standing-in row', () => {
   expect(rowOf(TWO).Status).toEqual(['Online'])
 })
 
+test('a machine named in a share stays whole, so it is never broken at its hyphen', () => {
+  // The share of -01 says it runs on -23, and the share of -23 says it stands in for -01. The share
+  // column is narrower than a name, so each name keeps its own line, in a span that does not wrap.
+  const all = upgradeAll(offerUpgrade(up()))
+  updateState(() => tickUpgrade(all, UPGRADE_TICKS))
+  render(<FleetMachinesTable />)
+
+  const shareOf = (name: string) => {
+    const row = bodyRows().find((r) => within(r).getAllByRole('cell')[0].textContent === name)
+    return within(row as HTMLElement).getAllByRole('cell')[4]
+  }
+  const names = (cell: HTMLElement) => [...cell.querySelectorAll('span')].map((span) => span.textContent)
+  expect(names(shareOf(ONE))).toEqual([FAILOVER])
+  expect(names(shareOf(FAILOVER))).toEqual([ONE])
+  shareOf(ONE).querySelectorAll('span').forEach((span) => expect(span).toHaveStyle({ whiteSpace: 'nowrap' }))
+
+  // The pill of the machine that stands in names the machine too, and keeps it whole as well.
+  const pill = within(shareOf(FAILOVER).parentElement as HTMLElement).getByText(/^Standing in for/)
+  const inPill = [...pill.querySelectorAll('span')].filter((span) => span.textContent === ONE)
+  expect(inPill).toHaveLength(1)
+  expect(inPill[0]).toHaveStyle({ whiteSpace: 'nowrap' })
+})
+
 test("a flow machine's address stays on its row while the failover machine stands in", () => {
   // -13 holds 10.20.0.31. While it upgrades, -23 runs its records, but the address is -13's slot's
   // and only a takeover moves it: -13's role keeps it, and -23 is still the Failover.
@@ -233,7 +256,13 @@ test('the status is green online, red offline and quiet while upgrading or stand
   const pills = within(region())
   expect(pills.getByText('Offline')).toHaveStyle({ color: 'var(--red)' })
   expect(pills.getByText('Upgrading to 2.4.1')).toHaveStyle({ color: 'var(--muted)' })
-  expect(pills.getByText(`Standing in for ${ONE}`)).toHaveStyle({ color: 'var(--muted)' })
+  // The name in this pill is in a span of its own (it does not wrap), so the pill is found by its whole
+  // text: the one box that is a row, with the dot.
+  const standingIn = pills.getByText(
+    (_, element) => element?.textContent === `Standing in for ${ONE}`
+      && (element as HTMLElement).style.display === 'inline-flex',
+  )
+  expect(standingIn).toHaveStyle({ color: 'var(--muted)' })
   for (const online of pills.getAllByText('Online')) {
     expect(online).toHaveStyle({ color: 'var(--green)' })
   }
@@ -251,9 +280,9 @@ test('the table sits in a region that scrolls sideways and that the keyboard can
   expect(within(region()).queryAllByRole('link')).toEqual([])
 })
 
-// The table is 980 px wide at the least. jsdom does no layout, so a test gives the box the width it has
+// The table is 985 px wide at the least. jsdom does no layout, so a test gives the box the width it has
 // when the page leaves the table `box` px: 990 with the notes off at 1,280 px, 581 with them on.
-const TABLE_WIDTH = 980
+const TABLE_WIDTH = 985
 function boxOf(box: number) {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(box)
   vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(Math.max(box, TABLE_WIDTH))
@@ -270,18 +299,18 @@ function scrollTo(left: number) {
   fireEvent.scroll(region())
 }
 
-test('the table is 980 px wide at the least, and its columns add up to the whole of it', () => {
+test('the table is 985 px wide at the least, and its columns add up to the whole of it', () => {
   updateState(() => up())
   render(<FleetMachinesTable />)
 
-  expect(machinesTable().style.minWidth).toBe('980px')
+  expect(machinesTable().style.minWidth).toBe('985px')
   const widths = [...machinesTable().querySelectorAll('th')].map((th) => Number.parseFloat(th.style.width))
   expect(widths).toHaveLength(8)
   expect(widths.reduce((total, width) => total + width, 0)).toBeCloseTo(100, 5)
 })
 
 test('a table that is wider than its box shows a fade at the edge where it is cut', () => {
-  // The notes on at 1,280 px leave the table 581 px: the right edge is cut. Scrolling to the middle
+  // The notes on at 1,280 px leave the table 581 px of its 985: the right edge is cut. Scrolling to the middle
   // cuts both edges, and the end of the table cuts the left one only.
   boxOf(581)
   updateState(() => up())
@@ -290,7 +319,7 @@ test('a table that is wider than its box shows a fade at the edge where it is cu
   expect(fades()).toEqual(['right'])
   scrollTo(200)
   expect(fades()).toEqual(['left', 'right'])
-  scrollTo(399)
+  scrollTo(404)
   expect(fades()).toEqual(['left'])
   scrollTo(0)
   expect(fades()).toEqual(['right'])
