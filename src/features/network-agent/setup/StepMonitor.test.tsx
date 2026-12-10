@@ -1082,7 +1082,7 @@ test('an advanced step 2 pins the clusters note on the Clusters section', () => 
   renderNoted()
 
   expect(cardNames()).toEqual([
-    'Note 1: Never scan and exclusion rules',
+    'Note 1: Never scan and IP exclusions',
     'Note 2: SNMP credentials',
     'Note 3: Expected flow and syslog volumes',
     'Note 4: SNMP traps',
