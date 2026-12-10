@@ -12,7 +12,7 @@ import { useAddSetup } from './useAddSetup'
 // in decides where it goes.
 const CONTROLS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }
 
-// The setup picker for the title row of the Network Agent's pages. Overview, Profiles and Devices show
+// The setup picker for the title row of the Network Agent's pages. Overview, Profiles and Flow show
 // the picked setup, so choosing one in the list is all it takes to switch, and the page stays where it
 // is. Add a setup adds one, which picks it, and opens its step 1 (useAddSetup). The second setup is
 // added from the Integrations catalog, so with one setup the header has neither the list nor the

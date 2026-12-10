@@ -1,18 +1,22 @@
 import type { CSSProperties } from 'react'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { isFlowLive } from '../logic/flowSources'
 import { AreaEmptyState } from '../overview/AreaEmptyState'
+import { SetupPicker } from '../SetupPicker'
 import { FlowTab } from './FlowTab'
 
 const EMPTY_MESSAGE = 'Flow appears here once flow is arriving.'
 
-// The title row: the heading, and the Notes switch at its right. Like the Profiles page's it wraps, so
-// on a narrow window the switch goes under the heading and not off the page.
+// The title row: the heading at the start and, at the far end, the setup picker (while the account has
+// several setups) and the Notes switch, side by side, as on the Overview. The row wraps, so where there
+// is no room beside the heading the controls go under it and not off the page.
 const TITLE_ROW: CSSProperties = {
   display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
   margin: '0 0 16px',
 }
+const CONTROLS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }
 
 // The Flow page, from the Network Agent's left nav once flow is live: what the Flow tab of the old
 // Devices page held, on a page of its own. The customer keeps or drops flow per device and per
@@ -21,18 +25,26 @@ const TITLE_ROW: CSSProperties = {
 // not the machines the plan asks for. Flow is live when monitoring has started with flow on in force
 // (isFlowLive), the same test as the nav's link makes. Until then there is nothing to keep or drop,
 // and the page is the empty state, which is also where an old link to the Devices page's Flow tab
-// lands before flow arrives. The page has no notes of its own, but the switch sits in its title row
-// as on the other pages of the section, and hides or shows the notes of the others.
+// lands before flow arrives. The page shows the picked setup, and with several setups its title row
+// holds the picker that changes it, as the empty state's does (AreaEmptyState). The picker's note is the
+// page's only note, so the notes layout holds the title row and not the list: its card stands in the
+// rail beside the title row, and the list under it keeps the whole width, which its rows need (in a
+// column of three fifths they are cut off at 1,280 px).
 export function FlowPage() {
   const state = useNetworkAgent()
   if (!isFlowLive(state)) return <AreaEmptyState title="Flow" message={EMPTY_MESSAGE} />
 
   return (
     <div>
-      <div style={TITLE_ROW}>
-        <h1 style={{ margin: 0 }}>Flow</h1>
-        <NotesSwitch />
-      </div>
+      <NotesLayout>
+        <div style={TITLE_ROW}>
+          <h1 style={{ margin: 0 }}>Flow</h1>
+          <div style={CONTROLS}>
+            <SetupPicker />
+            <NotesSwitch />
+          </div>
+        </div>
+      </NotesLayout>
       <FlowTab />
     </div>
   )
