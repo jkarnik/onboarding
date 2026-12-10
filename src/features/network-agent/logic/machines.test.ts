@@ -36,7 +36,8 @@ test('a machine has stopped responding while it is in the failed list', () => {
 })
 
 const NOT_OFFERED: UpgradeState = {
-  offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, pullFailed: null,
+  offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, imageTicks: 0,
+  pullFailed: null,
 }
 const OFFERED: UpgradeState = { ...NOT_OFFERED, offered: true }
 

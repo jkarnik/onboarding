@@ -393,8 +393,10 @@ export interface GoLiveState {
 // list without being upgraded and is not counted as done. Nothing is under way before the offer:
 // until `offered` is true, `queue` is empty, `current` is null and `ticks` is 0. `ticks` is also 0
 // while `current` is null. `imagesFound` is how many of the upgrade's two images are in the company's
-// registry, 0 to 2, and always 2 with New Relic's. `pullFailed` is the machine that can't get an
-// image, by name, or null when none can.
+// registry, 0 to 2, and always 2 with New Relic's. `imageTicks` is how many ticks the wait for the
+// next image has had, from 0 up to IMAGE_ARRIVES_TICKS - 1, because at IMAGE_ARRIVES_TICKS the image
+// is there: `ticks` can't count it, as it is 0 while `current` is null, which is the whole wait.
+// `pullFailed` is the machine that can't get an image, by name, or null when none can.
 export interface UpgradeState {
   offered: boolean
   queue: string[]
@@ -402,6 +404,7 @@ export interface UpgradeState {
   ticks: number
   done: string[]
   imagesFound: number
+  imageTicks: number
   pullFailed: string | null
 }
 

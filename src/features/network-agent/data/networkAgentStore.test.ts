@@ -43,7 +43,7 @@ import {
 } from './normalize'
 
 // A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
-const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+const IMAGES_OK = { imagesFound: 2, imageTicks: 0, pullFailed: null }
 
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
@@ -2561,7 +2561,7 @@ test.each<[string, unknown]>([
 
   // What loads first is a whole upgrade state, so the second load has something to be compared with.
   expect(Object.keys(first).sort()).toEqual([
-    'current', 'done', 'imagesFound', 'offered', 'pullFailed', 'queue', 'ticks',
+    'current', 'done', 'imageTicks', 'imagesFound', 'offered', 'pullFailed', 'queue', 'ticks',
   ])
   expect(upgradeOf(first)).toEqual(first)
 })

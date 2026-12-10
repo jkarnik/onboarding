@@ -10,17 +10,17 @@ import { roleOf } from './roles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import {
-  MONITORING_STARTED, connectInRegion, nameOf, running, settle, startedFleet, startedWithoutFailover,
-  withMachines,
+  MONITORING_STARTED, connectInRegion, liveCompany, nameOf, running, settle, startedFleet,
+  startedWithoutFailover, withMachines,
 } from './testStates'
 import {
-  UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, standsInFor,
-  upgradeAll, upgradeBanner,
+  IMAGE_ARRIVES_TICKS, UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade,
+  releaseMissingVersion, standsInFor, upgradeAll, upgradeBanner, waitingForImages,
 } from './upgrade'
 import type { MachineUpgradeStatus } from './upgrade'
 
 // A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
-const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+const IMAGES_OK = { imagesFound: 2, imageTicks: 0, pullFailed: null }
 
 // The names the machines join under: the first is the agent's own, and the Demo adds the others.
 const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
@@ -653,12 +653,14 @@ test('the banner says who stands in', () => {
   const offer = offerUpgrade(whole())
   const standIn = 'nyc-netagent-23 stands in for each machine while it upgrades.'
   expect(upgradeBanner(offer)).toEqual({
-    rolling: false, text: 'Network Agent 2.4.1 is available', standIn,
+    rolling: false, text: 'Network Agent 2.4.1 is available', standIn, waiting: null,
   })
 
   // The roll says the same, with its own words, and no button to press (rolling).
   const all = upgradeAll(offer)
-  expect(upgradeBanner(all)).toEqual({ rolling: true, text: 'Upgrading to 2.4.1…', standIn })
+  expect(upgradeBanner(all)).toEqual({
+    rolling: true, text: 'Upgrading to 2.4.1…', standIn, waiting: null,
+  })
   expect(upgradeBanner(tickUpgrade(all, 5 * UPGRADE_TICKS))?.standIn).toBe(standIn)
 
   // With no failover machine it says the work pauses.
@@ -700,4 +702,78 @@ test('an offline machine is skipped', () => {
     offered: true, queue: BEHIND.filter((name) => name !== nameOf(5)), current: FAILOVER, ticks: 1,
     done: [], ...IMAGES_OK,
   })
+})
+
+// With the company's registry, an upgrade waits until the new version's two images are in it.
+test('the upgrade waits for both images, which arrive one at a time', () => {
+  let s = releaseMissingVersion(liveCompany())
+  expect([s.upgrade.offered, s.upgrade.imagesFound, waitingForImages(s)]).toEqual([true, 0, true])
+  // Nobody is queued, so only the images' own count can carry the wait: no image is there a tick
+  // before its time, and it comes at the tick that ends the wait.
+  s = tickUpgrade(s, IMAGE_ARRIVES_TICKS - 1)
+  expect([s.upgrade.imagesFound, waitingForImages(s)]).toEqual([0, true])
+  s = advanceUpgrade(s)
+  expect([s.upgrade.imagesFound, s.upgrade.imageTicks, waitingForImages(s)]).toEqual([1, 0, true])
+  s = tickUpgrade(s, IMAGE_ARRIVES_TICKS)
+  expect([s.upgrade.imagesFound, waitingForImages(s)]).toEqual([2, false])
+  expect(upgradeAll(releaseMissingVersion(liveCompany()))).toEqual(releaseMissingVersion(liveCompany()))
+})
+
+test('once both images are in, the ticks leave the state alone and Upgrade all rolls', () => {
+  const found = tickUpgrade(releaseMissingVersion(liveCompany()), 2 * IMAGE_ARRIVES_TICKS)
+  expect(advanceUpgrade(found)).toBe(found)
+  const all = upgradeAll(found)
+  expect(all.upgrade.queue.length + (all.upgrade.current === null ? 0 : 1)).toBe(3)
+  expect(all.upgrade.current).not.toBeNull()
+})
+
+test('the whole demo ticks the images in, and Upgrade all does nothing meanwhile', () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  expect(upgradeAll(waiting)).toBe(waiting)
+  let s = waiting
+  for (let i = 0; i < IMAGE_ARRIVES_TICKS; i++) s = advance(s)
+  expect(s.upgrade.imagesFound).toBe(1)
+})
+
+test('the release needs monitoring, the company registry and no earlier offer', () => {
+  const live = liveCompany()
+  // New Relic's registry always has the images, so there is nothing to wait for.
+  const nr = { ...live, install: { ...live.install, registry: { ...live.install.registry, source: 'new-relic' as const } } }
+  expect(releaseMissingVersion(nr)).toBe(nr)
+  // Before monitoring starts, and once a version is on offer, nothing changes.
+  const notLive = { ...live, golive: { ...live.golive, started: false } }
+  expect(releaseMissingVersion(notLive)).toBe(notLive)
+  const once = releaseMissingVersion(live)
+  expect(releaseMissingVersion(once)).toBe(once)
+  expect(offerUpgrade(once)).toBe(once)
+  // With the company's registry the Demo's plain offer finds both images already there.
+  expect(offerUpgrade(live).upgrade.imagesFound).toBe(2)
+  expect(waitingForImages(offerUpgrade(live))).toBe(false)
+})
+
+test('the registry going back to New Relic ends the wait', () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  const nr = { ...waiting, install: { ...waiting.install, registry: { ...waiting.install.registry, source: 'new-relic' as const } } }
+  expect(waitingForImages(nr)).toBe(false)
+  expect(advanceUpgrade(nr)).toBe(nr)
+  expect(upgradeAll(nr).upgrade.current).not.toBeNull()
+})
+
+test('the banner names the registry and the count while the images are awaited', () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  expect(upgradeBanner(waiting)).toEqual({
+    rolling: false,
+    text:
+      'Version 2.4.1 is available. Copy its 2 images into artifactory.acme.com/netops-mirror, ' +
+      'then start the upgrade.',
+    standIn: "Each machine's work pauses while it upgrades.",
+    waiting: 'Waiting for the images in your registry (0 of 2 found)',
+  })
+  const one = tickUpgrade(waiting, IMAGE_ARRIVES_TICKS)
+  expect(upgradeBanner(one)?.waiting).toBe('Waiting for the images in your registry (1 of 2 found)')
+  // Both found: revision 2's banner, with no wait.
+  const both = tickUpgrade(one, IMAGE_ARRIVES_TICKS)
+  expect(upgradeBanner(both)).toMatchObject({ text: 'Network Agent 2.4.1 is available', waiting: null })
+  // With New Relic's registry the banner is revision 2's whole.
+  expect(upgradeBanner(offerUpgrade(running()))?.waiting).toBeNull()
 })
