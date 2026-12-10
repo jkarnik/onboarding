@@ -46,10 +46,13 @@ export function acceptsCredential(device: Device, c: SnmpCredential): boolean {
 
 // The list a device is tried with, and the cluster whose own list that is, null when it is the setup's.
 // The cluster is read as deviceCluster has it and the setup's list as credentialsInForce has it, so both
-// are as last saved once the first discovery is done: an edit in step 2 moves no device before Save.
+// are as last saved once the first discovery is done: a credential or a cluster added in step 2, or one
+// moved, moves no device before Save, while one removed leaves the lists at once and Discard doesn't
+// bring it back. (A credential's value edited in place is read as edited: the snapshot keeps no secrets.)
 // `shown` is the same list as step 2 shows it now, every credential in it, the incomplete ones too: the
 // snapshot behind the lists in force keeps only the complete ones, and a label names the place step 2
-// numbers.
+// numbers. Every credential in `all` is in `shown`, since a credential step 2 no longer lists is out of
+// the lists in force.
 function listFor(device: Device, s: NetworkAgentState): {
   all: readonly SnmpCredential[]; shown: readonly SnmpCredential[]; cluster: Cluster | null
 } {
@@ -73,8 +76,8 @@ export function allowedCredentials(
 
 // The credential a device answers to: `position` is its place in the list as step 2 shows it now, with
 // every credential counted, the incomplete ones too, from 1, found by the credential's id. A credential
-// that step 2 no longer lists has the place it has in the list in force. `cluster` is the cluster whose
-// own list it is from, null for the setup's.
+// that answers is always in that list: one removed from step 2 is out of the lists in force at once, and
+// so answers nothing. `cluster` is the cluster whose own list it is from, null for the setup's.
 export interface AnsweredTo {
   credentialId: string
   position: number
@@ -93,8 +96,8 @@ export function answeredTo(device: Device, s: NetworkAgentState): AnsweredTo | n
   if (change === 'none' || usual === undefined) return null
   const answered = change === 'switched' ? allowed.find((c) => c !== usual) : usual
   if (answered === undefined) return null
-  const placeIn = (list: readonly SnmpCredential[]) => list.findIndex((c) => c.id === answered.id) + 1
-  return { credentialId: answered.id, position: placeIn(shown) || placeIn(all), cluster }
+  const position = shown.findIndex((c) => c.id === answered.id) + 1
+  return { credentialId: answered.id, position, cluster }
 }
 
 // What a device's credential is called on screen: "SNMPv3 user nr-poller", or "SNMPv2c community 2"

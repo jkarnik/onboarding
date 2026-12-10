@@ -27,13 +27,13 @@ test('any other saved region loads as none picked', () => {
   expect(normalizeNetworkAgent({ install: { region: 'Mars' } }, initialState()).install.region).toBeNull()
 })
 
-// A save from before there were four regions had one, US, and no way to change it. Once a machine
-// has connected the region is locked, so a save with machines and no valid region is that US.
+// Before there were four regions the list was US and EU, and US was the default. Once a machine has
+// connected the region is locked, so a save with machines and no valid region is in that default, US.
 const SAVED_MACHINE = {
   name: 'nyc-netagent-01', vcpu: 4, memoryGb: 8, dockerVersion: '26.1', status: 'connected',
 }
 
-test('a save with machines and no valid region loads its region as US, the one every save had', () => {
+test('a save with machines and no valid region loads its region as US, the default it had', () => {
   const machines = [SAVED_MACHINE]
   expect(normalizeNetworkAgent({ machines }, initialState()).install.region).toBe('US')
   expect(normalizeNetworkAgent({ machines, install: {} }, initialState()).install.region).toBe('US')

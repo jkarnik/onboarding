@@ -149,7 +149,7 @@ export function joined(live: NetworkAgentState, machines: number): NetworkAgentS
   // A region is picked before any machine joins, so the demo has one: a save with machines and none
   // loads as US, and a state that is saved and loaded back would come back with it.
   const inRegion = setInstallRegion(live, 'US')
-  return withMachines({ ...inRegion, machines: [{ ...FIRST_MACHINE }] }, machines - 1)
+  return withMachines({ ...inRegion, machines: [{ ...FIRST_MACHINE, clusters: [] }] }, machines - 1)
 }
 
 // The demo with what step 2 said changed by `monitor`, and saved: the snapshot in force and, once
