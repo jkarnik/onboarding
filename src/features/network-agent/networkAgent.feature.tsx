@@ -10,6 +10,7 @@ import { ProfileEditorPage } from './editor/ProfileEditorPage'
 import { NewDevicesPage } from './overview/NewDevicesPage'
 import { OverviewPage } from './overview/OverviewPage'
 import { SetupSummaryPage } from './overview/SetupSummaryPage'
+import { DraftedProfilePage } from './review/DraftedProfilePage'
 import { FlowPage } from './review/FlowPage'
 import { ProfilesPage } from './review/ProfilesPage'
 import { SetupPage } from './setup/SetupPage'
@@ -54,6 +55,11 @@ export const networkAgentFeature: FeatureManifest = {
     // The SNMP profile editor, full width in a page of its own. It has no link of its own in the
     // nav, so Profiles stays lit while the presenter is in it.
     { path: '/network-agent/profiles/:profileId/edit', element: <ProfileEditorPage /> },
+    // The screen of a profile drafted for a device model that had none, with its pull request. It is
+    // opened from step 3, step 5 and the Profiles table, and has no link of its own in the nav either,
+    // so Profiles stays lit while the presenter is in it. Its address is draftedProfilePath's, which
+    // the editor's Back names by the same shape (backLabelFor).
+    { path: '/network-agent/profiles/:profileId/draft', element: <DraftedProfilePage /> },
   ],
   nav: [
     {
