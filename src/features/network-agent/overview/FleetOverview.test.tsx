@@ -824,6 +824,9 @@ test('pins the discovery note on the line', () => {
   const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
   expect(within(box).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
   expect(box).not.toContainElement(runNow())
+  // The pin stands after the line (an `inline` note, in a row with it): on the corner of a block that has
+  // no padding it covered the line's last characters, "02:14" read "02:1".
+  expect(box).toHaveStyle({ display: 'inline-flex' })
   // It is the only pin in the section: the heading has none.
   expect(within(discoverySection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
 })
