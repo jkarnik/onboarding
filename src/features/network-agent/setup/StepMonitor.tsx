@@ -109,26 +109,29 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
 // React state of this page and is not saved. Everything step 2 answers is in the store, so closing the
 // screen brings step 2 back as it was, an edit that is waiting for the footer's save included. The button
 // that opened the screen goes off the page with the rest of step 2, so when the screen closes, saved or not,
-// the focus goes back to the button with the same `data-cluster-open`: Edit for a cluster, Add cluster for
-// a new one. Opening the screen moves the focus to its own heading (ClusterScreen).
+// the focus goes back to the button that opened it: the Edit with the cluster's id as its `data-cluster-open`,
+// or Add cluster, which has its own `data-cluster-add` (a cluster named "New" has the id `new`, which Add
+// cluster must not share). Opening the screen moves the focus to its own heading (ClusterScreen).
 export function StepMonitor({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const problem = startDiscoveryProblem(state)
   const saves = state.golive.started || state.discovery.status === 'done'
   const [open, setOpen] = useState<{ id: string | null } | null>(null)
   const page = useRef<HTMLElement>(null)
-  // What `data-cluster-open` the open screen came from, until the focus has gone back to it.
-  const openedFrom = useRef<string | null>(null)
+  // The cluster the open screen came from (null for Add cluster), until the focus has gone back to its button.
+  const openedFrom = useRef<{ id: string | null } | null>(null)
 
   const openCluster = (id: string | null) => {
-    openedFrom.current = id ?? 'new'
+    openedFrom.current = { id }
     setOpen({ id })
   }
 
   useEffect(() => {
     if (open !== null || openedFrom.current === null) return
-    const buttons = [...(page.current?.querySelectorAll<HTMLElement>('[data-cluster-open]') ?? [])]
-    const back = buttons.find((b) => b.dataset.clusterOpen === openedFrom.current)
+    const { id } = openedFrom.current
+    const back = id === null
+      ? page.current?.querySelector<HTMLElement>('[data-cluster-add]')
+      : [...(page.current?.querySelectorAll<HTMLElement>('[data-cluster-open]') ?? [])].find((b) => b.dataset.clusterOpen === id)
     openedFrom.current = null
     back?.focus()
   }, [open])

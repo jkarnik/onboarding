@@ -24,6 +24,16 @@ const open = (clusterId: string | null = null, onClose = vi.fn()) => {
 // hint, sits inside its label.
 const box = (name: string) => screen.getByRole('textbox', { name: new RegExp(`^${name}`) })
 
+test('"Cluster name" shows once: the panel\'s heading says it and the box\'s label is hidden', () => {
+  advanced(); open()
+  expect(screen.getByRole('heading', { name: 'Cluster name' })).toBeInTheDocument()
+  // The box is still named by its label, but the label's words take no room and show nothing.
+  const [label] = screen.getAllByText('Cluster name').filter((el) => el.tagName === 'SPAN')
+  expect(label).toHaveStyle({ position: 'absolute', width: '1px', height: '1px' })
+  expect(screen.getAllByText('Cluster name').filter((el) => el.tagName !== 'SPAN')).toHaveLength(1)
+  expect(screen.getByLabelText('Cluster name').tagName).toBe('INPUT')
+})
+
 test('a new cluster shows its id from its name, and Save cluster adds it once it has a range', async () => {
   advanced(); const onClose = open()
   expect(screen.getByRole('heading', { name: 'What to monitor › Add cluster' })).toHaveFocus()

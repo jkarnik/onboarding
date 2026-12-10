@@ -70,7 +70,8 @@ test('the buttons that open the screen are marked, and the focus returns to the 
   updateState((s) => withCluster(s, testCluster('west', 'West', '10.20.0.0/16')))
   step2()
   expect(screen.getByRole('button', { name: 'Edit West' })).toHaveAttribute('data-cluster-open', 'west')
-  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveAttribute('data-cluster-open', 'new')
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveAttribute('data-cluster-add')
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).not.toHaveAttribute('data-cluster-open')
   await userEvent.click(screen.getByRole('button', { name: 'Edit West' }))
   expect(screen.getByRole('heading', { name: 'What to monitor › Edit cluster' })).toHaveFocus()
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -89,6 +90,60 @@ test('a new cluster saved from the screen shows as a line, and the focus goes to
   await userEvent.type(screen.getByRole('textbox', { name: /^IP ranges and single IPs/ }), '10.50.0.0/24')
   await userEvent.click(screen.getByRole('button', { name: 'Save cluster' }))
   expect(screen.getByText("Lab · 10.50.0.0/24 · the setup's credentials")).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveFocus()
+})
+
+// A cluster named "New" gets the id `new` (clusterIdFor), which Add cluster must not share: the focus
+// goes back to Add cluster, and not to that cluster's Edit, in each of these.
+const withNew = () => {
+  advanced()
+  updateState((s) => withCluster(withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/20')),
+    testCluster('new', 'New', '10.60.0.0/24')))
+}
+
+test('with a cluster named New, saving a new cluster puts the focus on Add cluster', async () => {
+  withNew(); step2()
+  await userEvent.click(screen.getByRole('button', { name: '+ Add cluster' }))
+  await userEvent.type(screen.getByLabelText('Cluster name'), 'Lab')
+  await userEvent.type(screen.getByRole('textbox', { name: /^IP ranges and single IPs/ }), '10.50.0.0/24')
+  await userEvent.click(screen.getByRole('button', { name: 'Save cluster' }))
+  expect(screen.getByText("Lab · 10.50.0.0/24 · the setup's credentials")).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveFocus()
+})
+
+test('with a cluster named New, Cancel on Add cluster puts the focus on Add cluster', async () => {
+  withNew(); step2()
+  await userEvent.click(screen.getByRole('button', { name: '+ Add cluster' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveFocus()
+})
+
+test('with a cluster named New, Cancel on Edit New puts the focus back on Edit New', async () => {
+  withNew(); step2()
+  await userEvent.click(screen.getByRole('button', { name: 'Edit New' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Edit New' })).toHaveFocus()
+})
+
+test('with a cluster named New, removing another cluster puts the focus on Add cluster', async () => {
+  withNew(); step2()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Data center' }))
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveFocus()
+})
+
+test('removing the cluster named New puts the focus on Add cluster', async () => {
+  withNew(); step2()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove New' }))
+  expect(ids(getState().monitor.clusters)).toEqual(['dc'])
+  expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveFocus()
+})
+
+test('removing the last cluster puts the focus on Add cluster', async () => {
+  advanced()
+  updateState((s) => withCluster(s, testCluster('new', 'New', '10.60.0.0/24')))
+  step2()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove New' }))
+  expect(getState().monitor.clusters).toEqual([])
   expect(screen.getByRole('button', { name: '+ Add cluster' })).toHaveFocus()
 })
 

@@ -41,11 +41,11 @@ const QUIET: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSi
 
 const RED: CSSProperties = { margin: '0 0 12px', color: 'var(--red)' }
 
-// The cluster's id, beside its name box. The 30px puts the id's first line level with the middle of the
-// box, under the box's own label. A long name gives a long id, which wraps inside a share of the panel
-// and does not run out of it or squeeze the name box away.
+// The cluster's id, beside its name box. The 10px puts the id's first line level with the middle of the
+// box, which sits right under the panel's heading (its own label is hidden). A long name gives a long id,
+// which wraps inside a share of the panel and does not run out of it or squeeze the name box away.
 const ID: CSSProperties = {
-  marginTop: 30, flex: '0 1 auto', minWidth: 0, maxWidth: '45%', overflowWrap: 'anywhere',
+  marginTop: 10, flex: '0 1 auto', minWidth: 0, maxWidth: '45%', overflowWrap: 'anywhere',
   fontSize: 13, color: 'var(--muted)',
 }
 
@@ -72,7 +72,8 @@ interface PartProps {
 // The name, and the id it gives the cluster beside it once there is a name (clusterIdShown: a saved
 // cluster's own id, which it keeps for good, or the one its name would give a new one, which changes as
 // the name does). The name's error is the only one shown here, and only for a name that is typed: a box
-// still empty is for the footer to say.
+// still empty is for the footer to say. The panel's heading says "Cluster name", so the box's label is hidden
+// (it still names the box), as the other panels' boxes are, and the wireframe shows the words once.
 function NamePart({ draft, edit }: PartProps) {
   const state = useNetworkAgent()
   const typed = draft.name.trim() !== ''
@@ -84,6 +85,7 @@ function NamePart({ draft, edit }: PartProps) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <TextField
             label="Cluster name"
+            hideLabel
             value={draft.name}
             onChange={(name) => edit({ name })}
             error={problem ?? undefined}

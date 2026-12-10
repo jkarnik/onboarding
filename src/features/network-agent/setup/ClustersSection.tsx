@@ -39,8 +39,11 @@ const OVERLAP: CSSProperties = { margin: '8px 0 0', color: 'var(--red)', fontSiz
 // Step 2's clusters, advanced only: one line for each (clusterLine) with Edit and Remove, and under the
 // later of two clusters that overlap, in red, what it overlaps; then Add cluster. Edit and Add cluster
 // don't edit anything here: they ask step 2 to open the cluster screen (`onOpen`, with the cluster's id,
-// or null for a new one), and carry `data-cluster-open` so step 2 can put the focus back on the button
-// that opened it. Remove takes the cluster out at once, as step 2's other lists do (a cluster that is
+// or null for a new one), so step 2 can put the focus back on the button that opened it. Edit carries the
+// cluster's id as `data-cluster-open`, and Add cluster carries `data-cluster-add` instead, a mark of its own
+// (a cluster named "New" has the id `new`, so no value of `data-cluster-open` is safe for Add cluster).
+// Button can't take a ref, so these marks are what step 2 and Remove find the buttons by.
+// Remove takes the cluster out at once, as step 2's other lists do (a cluster that is
 // removed after the first discovery is done is not brought back by Discard changes: logic/clusters.ts).
 // The button that was pressed goes with the cluster, so the focus goes to Add cluster. The note about
 // clusters is pinned round the whole section.
@@ -50,7 +53,7 @@ export function ClustersSection({ onOpen }: { onOpen: (clusterId: string | null)
   const overlaps = clusterOverlaps(clusters)
 
   const remove = (event: MouseEvent<HTMLButtonElement>, id: string) => {
-    const add = event.currentTarget.closest('section')?.querySelector<HTMLElement>('[data-cluster-open="new"]')
+    const add = event.currentTarget.closest('section')?.querySelector<HTMLElement>('[data-cluster-add]')
     updateState((s) => removeCluster(s, id))
     add?.focus()
   }
@@ -86,7 +89,7 @@ export function ClustersSection({ onOpen }: { onOpen: (clusterId: string | null)
               })}
             </ul>
           )}
-          <Button variant="ghost" data-cluster-open="new" onClick={() => onOpen(null)}>+ Add cluster</Button>
+          <Button variant="ghost" data-cluster-add onClick={() => onOpen(null)}>+ Add cluster</Button>
         </section>
       </Noted>
     </div>
