@@ -598,10 +598,11 @@ function Devices({
 // what it will do (selectionActions), and either clears the selection. The focus is moved off a
 // button that is about to be off or gone: after Exclude or Ping only it goes to the range box. A
 // "Monitor with ping only", "SNMP again" or "Don't monitor" in a row leaves its row where it is, so the
-// focus goes to the row's box once the table is drawn again. After Include it depends on whether the row stays.
-// With Show = All it does, and has a box now, so the focus goes to its own box once the table is drawn
-// again. With Show = Excluded the row leaves, so the focus goes to the next Include in the table, or
-// else the one before it, or else the search, which is always there. The Includes are found by their
+// focus goes to the row's box once the table is drawn again. After Include it depends on whether the row
+// stays. With Show = All it does, and so it does with Show = Answer only ping, which an excluded device
+// that answers only ping is in: it has a box now, so the focus goes to its own box once the table is
+// drawn again. With Show = Excluded the row leaves, so the focus goes to the next Include in the table,
+// or else the one before it, or else the search, which is always there. The Includes are found by their
 // `data-include`.
 // The table is named by the heading over it, the id of which the step gives as `labelledBy`. The
 // heading is the one name for the list, so the table has no label of its own to read out again.
@@ -678,7 +679,7 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
   const again = moveOne(snmpAgain)
   const dontMonitorOne = moveOne(dontMonitor)
   const include = (id: string, button: HTMLButtonElement) => {
-    if (show === 'all') {
+    if (show === 'all' || show === 'ping-only') {
       actedRow.current = button.closest('tr')
     } else {
       const includes = Array.from(

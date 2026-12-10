@@ -484,15 +484,25 @@ export function excludeDevices(s: NetworkAgentState, ids: readonly string[]): Ne
   }
 }
 
+// A device that answers only ping, as a rule or a cluster's IP exclusions read it: its address is its
+// hostname, and it has no vendor (step 4's row reads it the same way).
+const responderTarget = ({ id, ip }: Readonly<PingResponder>): RuleTarget =>
+  ({ id, ip, hostname: ip, vendor: '' })
+
 // "Include": the device is monitored again. One the customer excluded is no longer. One that a rule
 // excludes is made an exception to the rules, since the rule would exclude it again: the device
 // stays monitored when the rule is taken away and added again, and no rule added later takes it.
 // So is one that its cluster's IP exclusions take, since they would take it again. A device
 // excluded by the customer that a rule or its cluster's IP exclusions match too is both taken back
-// and made an exception. An id that is none of the devices found is passed over, and so is a device that
-// nothing excludes. The very state comes back when nothing would change.
+// and made an exception. The device is one found by SNMP (foundDevices) or one found that answers only
+// ping (pingRespondersFound), which a rule or a cluster's line may exclude as well, and which is not
+// monitored when it is included until the customer chooses it. An id that is none of the devices found is
+// passed over, and so is a device that nothing excludes. The very state comes back when nothing would
+// change.
 export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentState {
-  const device = foundDevices(s).find((found) => found.id === id)
+  const found = foundDevices(s).find((device) => device.id === id)
+  const responder = found === undefined ? pingRespondersFound(s).find((r) => r.id === id) : undefined
+  const device: RuleTarget | undefined = found ?? (responder && responderTarget(responder))
   if (device === undefined) return s
   const { excluded, included } = decisionsOf(s)
   const dropping = excluded.has(id)
@@ -566,8 +576,7 @@ const monitoredRespondersOf = oncePerState((s): ReadonlyArray<Readonly<PingRespo
   return pingRespondersFound(s).filter(
     (responder) =>
       chosen.has(responder.id) &&
-      exclusionOf(s, { id: responder.id, ip: responder.ip, hostname: responder.ip, vendor: '' }).kind ===
-        'monitored',
+      exclusionOf(s, responderTarget(responder)).kind === 'monitored',
   )
 })
 

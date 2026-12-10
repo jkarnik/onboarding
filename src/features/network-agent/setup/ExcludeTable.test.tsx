@@ -8,7 +8,8 @@ import { devicesInRange } from '../logic/devices'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeRows } from '../logic/excludeRows'
 import {
-  addExclusionRule, excludeDevices, previewNewRule, removeExclusionRule, rulePreviews,
+  addExclusionRule, excludeDevices, moveToPingOnly, previewNewRule, removeExclusionRule,
+  rulePreviews,
 } from '../logic/exclusions'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
@@ -1149,4 +1150,54 @@ test('a setup with clusters has a Cluster column before Status, and a table that
   const widths = headers.map((header) => parseFloat(header.style.width))
   expect(widths.reduce((sum, width) => sum + width, 0)).toBeCloseTo(100)
   expect(parseFloat(table().style.minWidth)).toBeLessThanOrEqual(NARROWEST_COLUMN)
+})
+
+// A device that answers only ping and a rule excludes (a hostname rule typed as its address) has an Include
+// like any other excluded row, and it works: the device is an exception to the rules, and is not monitored
+// until it is chosen.
+test('Include brings back a device that answers only ping and a rule excludes, to be chosen', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const [first] = excludeRows(getState(), '', 'ping-only')
+  updateState((s) => addExclusionRule(s, 'hostname', first.ip))
+  render(<Found />)
+  await user.selectOptions(showPicker(), 'Answer only ping (542)')
+  const row = () => responderRow(first.ip)
+
+  // Excluded: muted, no box, and the words of the rule, with the count of Excluded one more.
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent(
+    `Excluded by rule: hostname contains ${first.ip}`,
+  )
+  expect(optionsOf(showPicker())[2]).toBe('Excluded (345)')
+  expect(within(row()).queryByRole('checkbox')).not.toBeInTheDocument()
+
+  // Include: it is not excluded now, with its box, the focus on it, and Excluded as it was.
+  await user.click(includeButton(first.ip))
+  expect(getState().review.included).toEqual([first.id])
+  expect(cellFromEnd(row()).firstElementChild).toHaveTextContent('Answers ping, not SNMP')
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Not monitored')
+  expect(optionsOf(showPicker())[2]).toBe('Excluded (344)')
+  expect(box(first.ip)).toHaveFocus()
+  expect(within(row()).queryByRole('button', { name: /^Include / })).not.toBeInTheDocument()
+
+  // And it is chosen like any other, a rule typed later leaving it alone.
+  await user.click(within(row()).getByRole('button', { name: 'Monitor with ping only' }))
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Ping only · added by you')
+  expect(optionsOf(showPicker())[1]).toBe('Monitored (9,871)')
+})
+
+test('a device that answers only ping, chosen and then excluded, is monitored with ping only again once included', async () => {
+  const user = userEvent.setup()
+  discovered()
+  const [first] = excludeRows(getState(), '', 'ping-only')
+  updateState((s) => addExclusionRule(moveToPingOnly(s, [first.id]), 'hostname', first.ip))
+  render(<Found />)
+  await user.selectOptions(showPicker(), 'Answer only ping (542)')
+  const row = () => responderRow(first.ip)
+  expect(optionsOf(showPicker())[1]).toBe('Monitored (9,870)')
+
+  await user.click(includeButton(first.ip))
+  expect(cellFromEnd(row()).querySelector('span')).toHaveTextContent('Ping only · added by you')
+  expect(within(row()).getByRole('button', { name: "Don't monitor" })).toBeInTheDocument()
+  expect(optionsOf(showPicker())[1]).toBe('Monitored (9,871)')
 })
