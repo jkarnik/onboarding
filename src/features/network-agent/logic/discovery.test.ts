@@ -711,7 +711,7 @@ test('with only 10.64.0.0/16, only its 7,190 devices are found and nothing is fl
     found: 7190, // the stores' 6,950 and their 240 cameras
     identified: 7112, // not the 30 Northlink LTE-200 and the 48 RUCKUS ICX 8200-48PF in the stores
     snmpReachable: 7190,
-    responding: 7572, // 7,190 found and 382 more that answer a ping
+    responding: 7440, // 7,190 found and 250 more that answer a ping, at the stores' free addresses
     ipCount: 65536,
     ipsScanned: 65536,
     separateNetworks: [],

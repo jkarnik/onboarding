@@ -13,6 +13,8 @@ import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import { parseVolume, startDiscoveryProblem } from './monitor'
+import { PING_RESPONDERS } from './pingResponders'
+import type { PingResponder } from './pingResponders'
 import {
   clustersOf, inRuns, intersectRuns, minusRuns, runsOf, scannedRuns, scopeRuns, sizeOfRuns,
 } from './scanRuns'
@@ -38,8 +40,6 @@ const SAMPLE_MINUTES = 90
 const MIN_TICKS = 4
 const MAX_TICKS = 120
 
-// Devices that answer a ping but not SNMP: the sample has 542 more of them than the 10,214 that do.
-const PING_ONLY_DEVICES = 542
 // Step 4's rows show this where a device has no profile yet and one is being drafted for its model.
 // Once the model is monitoring with its draft, they show the draft's name instead.
 export const BUILDING_PROFILE = 'Building a profile automatically'
@@ -75,6 +75,11 @@ interface Scope {
    * device models the banner counts, and their drafts are what it waits for.
    */
   newModels: ReadonlyArray<DraftModelId>
+  /**
+   * The devices that answer a ping and not SNMP at the addresses the scan visits (scopeRuns), in address
+   * order. They are records of their own (logic/pingResponders.ts): none is in `devices`.
+   */
+  pingResponders: ReadonlyArray<Readonly<PingResponder>>
   /**
    * The targets that hold no device, as typed, in the order they were typed. The note for each is made
    * with the view (discoveryView), because it names the setup's machine and setups with the same
@@ -158,6 +163,7 @@ function buildScope(snapshot: DiscoverySnapshot): Scope {
     ipCount,
     totalTicks: discoveryTicksFor(ipCount),
     ...devicesPart(devices),
+    pingResponders: PING_RESPONDERS.filter((responder) => inRuns(scanned, ipToNumber(responder.ip) ?? -1)),
     // The callout looks at the lines of the main list and of the clusters.
     separateNetworks: separateNetworksIn(
       [...targets, ...clusters.flatMap(({ entries }) => entries)], scanned,
@@ -619,14 +625,16 @@ function timeLeftText(done: boolean, made: number, scope: Scope): string {
 // that is done has made them all. Whole numbers throughout: a count multiplies before it divides,
 // which is exact for numbers this small, where a fraction multiplied back up could land just under
 // a whole number. Null before discovery starts. While a scan of added ranges is under way, the scope
-// here is without what that scan has not found out yet (withoutHeldBack): its devices, its addresses and
-// the separate networks among its ranges. So what is found, and every number and callout worked out from
-// it, is the same for every reader.
+// here is without what that scan has not found out yet (withoutHeldBack): its devices, the devices that
+// answer only ping, its addresses and the separate networks among its ranges. So what is found, and every
+// number and callout worked out from it, is the same for every reader. The devices that answer only ping
+// are found at the same even rate, the first so many of those in scope, in address order.
 interface Progress {
   scope: Scope
   done: boolean
   made: number
   found: number
+  pingFound: number
 }
 
 function progressOf(s: NetworkAgentState): Progress | null {
@@ -636,7 +644,8 @@ function progressOf(s: NetworkAgentState): Progress | null {
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
-  return { scope, done, made, found }
+  const pingFound = Math.floor((made * scope.pingResponders.length) / scope.totalTicks)
+  return { scope, done, made, found, pingFound }
 }
 
 // The devices found so far. These are the first so many of the inventory devices in scope, in
@@ -656,6 +665,15 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
   return decided.length === 0 ? fromDiscovery : [...fromDiscovery, ...decided]
 }
 
+// The devices that answer a ping and not SNMP, found so far: the first so many of those inside the ranges
+// scanned, in address order, as foundDevices finds the devices (progressOf). A range of a scan of added
+// ranges that is still under way holds none yet. They are records of their own and never join the
+// devices found, so nothing built from those, such as the list by model, has a row for them.
+export function pingRespondersFound(s: NetworkAgentState): ReadonlyArray<Readonly<PingResponder>> {
+  const progress = progressOf(s)
+  return progress === null ? [] : progress.scope.pingResponders.slice(0, progress.pingFound)
+}
+
 // Everything the Discover screen shows for this state, worked out from the snapshot and the tick,
 // so the screen holds no logic. It reads the discovery slice, and the drafts slice for the names of
 // profiles and for when the banner can say they are built. While the first discovery runs, editing
@@ -668,7 +686,7 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
-  const { scope, done, made, found } = progress
+  const { scope, done, made, found, pingFound } = progress
   const total = scope.totalTicks
   const unrecognized = scope.unrecognizedIn[found]
   return {
@@ -676,7 +694,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
     timeLeft: timeLeftText(done, made, scope),
     ipCount: scope.ipCount,
     ipsScanned: Math.floor((made * scope.ipCount) / total),
-    responding: found + Math.round((PING_ONLY_DEVICES * found) / buildInventory().length),
+    responding: found + pingFound,
     snmpReachable: found,
     identified: found - unrecognized,
     found,
@@ -972,8 +990,9 @@ export function discardLiveMonitor(s: NetworkAgentState): NetworkAgentState {
   return readsAsSaved || JSON.stringify(monitor) === JSON.stringify(s.monitor) ? s : { ...s, monitor }
 }
 
-// Whether a device is inside one of these ranges or addresses, which are lines as step 2 reads them.
-function insideLines(lines: readonly string[]): (device: Readonly<Device>) => boolean {
+// Whether a device, or a device that answers only ping, is inside one of these ranges or addresses, which
+// are lines as step 2 reads them.
+function insideLines(lines: readonly string[]): (device: Readonly<{ ip: string }>) => boolean {
   const entries = parseTargets(lines.join('\n')).entries
   return (device) => inTargets(entries, ipToNumber(device.ip) ?? -1)
 }
@@ -985,9 +1004,10 @@ function insideLines(lines: readonly string[]): (device: Readonly<Device>) => bo
 let heldBack: { scope: Scope; ranges: string; result: Scope } | null = null
 
 // The scope without what a scan of added ranges that has not ended has not found out yet, which leaves it
-// as the first discovery had it. The devices inside the scan's ranges are not found, and what follows from
-// the devices is worked out again for the ones left. The addresses inside its ranges are not counted as
-// scanned, only those the snapshot still scans (a never-scan entry may have taken part of a range since).
+// as the first discovery had it. The devices inside the scan's ranges are not found, nor are the devices that
+// answer only ping, and what follows from the devices is worked out again for the ones left. The addresses
+// inside its ranges are not counted as scanned, only those the snapshot still scans (a never-scan entry may
+// have taken part of a range since).
 // A range of step 2 that overlaps them is not called out as a separate network yet, because it is only
 // part scanned, and nothing is said of it until the whole has been tried. So the list of devices found
 // and every number and callout the Discover screen shows agree, and none says what the scan has not yet
@@ -1002,6 +1022,7 @@ function withoutHeldBack(scope: Scope, snapshot: DiscoverySnapshot, extraScan: E
   const result = {
     ...scope,
     ...devicesPart(scope.devices.filter((device) => !held(device))),
+    pingResponders: scope.pingResponders.filter((responder) => !held(responder)),
     ipCount: sizeOfRuns(minusRuns(scopeRuns(snapshot), heldRuns)),
     separateNetworks: scope.separateNetworks.filter(
       (text) => intersectRuns(runsOf(parseTargets(text).entries), heldRuns).length === 0,
