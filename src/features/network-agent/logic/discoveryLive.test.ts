@@ -13,15 +13,14 @@ import {
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
 import { connectAgentNow } from './install'
 import {
-  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
-  setTargetsText,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setFlowRate,
+  setNeverScanText, setSyslog, setSyslogRate, setTargetsText,
 } from './monitor'
 import { collectorPlan } from './plan'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import { monitoredDevices } from './summary'
-import { idsOf, liveOver, running, savedAs, settle } from './testStates'
+import { filledSample, idsOf, liveOver, running, savedAs, settle } from './testStates'
 
 // Step 2 edited once the first discovery is done, whether monitoring has started or not (see "Live
 // editing of step 2" in discovery.ts): what the edit is (nothing to save, a change to save, or a range to
@@ -218,7 +217,7 @@ test('a credential that is not finished is not a change', () => {
 
 // The sample in setup with the agent installed and its first discovery done over these ranges.
 function discoveredOver(targetsText = SAMPLE_TARGETS_TEXT): NetworkAgentState {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = filledSample(connectAgentNow(startSetup(initialState())))
   return skipDiscovery(startDiscovery(setTargetsText(ready, targetsText)))
 }
 
@@ -312,7 +311,7 @@ test('a volume or flow answer is a save, not a discovery', () => {
 })
 
 test('before the first discovery is done, Start discovery still restarts it on a changed scan', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = filledSample(connectAgentNow(startSetup(initialState())))
   let running = startDiscovery(ready)
   for (let i = 0; i < 10; i++) running = advanceDiscovery(running)
   expect(running.discovery).toMatchObject({ status: 'running', ticks: 10 })
@@ -573,7 +572,7 @@ test('a snapshot made before the credentials fingerprint was kept compares as un
 })
 
 test('in setup, pressing Start discovery again takes in a credential or listener edit', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = filledSample(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
   const edited = setSyslog(
     replaceCredential(discovered, { id: 'cred-1', version: 'v2c', community: 'fixed-a-typo' }),
@@ -656,7 +655,7 @@ test('a snapshot made before the volumes were kept compares as unchanged in them
 })
 
 test("expectedVolumes is step 2's before go live and the saved one after", () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   expect(expectedVolumes(ready)).toEqual({ flow: 12000, syslog: 3000 })
   // Nothing is saved yet, so a volume counts as soon as it is typed.
   expect(expectedVolumes(setFlowRate(ready, '20,000'))).toEqual({ flow: 20000, syslog: 3000 })
@@ -693,7 +692,7 @@ test('savedAs carries the volumes into the snapshot and the baseline, as it does
 })
 
 test('savedAs saves a demo that has not started too, and leaves its baseline as it was', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = filledSample(connectAgentNow(startSetup(initialState())))
   const done = skipDiscovery(startDiscovery(ready))
   const saved = savedAs(done, { flowRate: '20,000' })
   expect(saved.golive.baseline).toBeNull()
@@ -707,7 +706,7 @@ test('savedAs saves a demo that has not started too, and leaves its baseline as 
 })
 
 test('in setup, pressing Start discovery again takes in a volume edit, and Start monitoring starts with it', () => {
-  const ready = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const ready = filledSample(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(ready))
   const edited = setSyslogRate(setFlowRate(discovered, '20,000'), '4,500')
 

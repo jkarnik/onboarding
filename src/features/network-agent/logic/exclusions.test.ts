@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
-import { SAMPLE_EXCLUSION_RULES } from '../data/sampleData'
+import { LAB_TARGETS_TEXT, SAMPLE_EXCLUSION_RULES } from '../data/sampleData'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 import { deviceCounts } from './deviceRows'
 import { devicesInRange, macVendorOf } from './devices'
@@ -18,12 +18,12 @@ import { fillSampleMonitor } from './monitor'
 import { collectorPlan } from './plan'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
-import { withoutRules } from './testStates'
+import { filledSample, withoutRules } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
 // three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
@@ -907,4 +907,41 @@ test('before discovery is done the line has no count, and with no IP exclusion t
   expect(alsoExcludedLine(withoutRules(discovered()))).toBeNull()
   const hostnameOnly = addExclusionRule(withoutRules(discovered()), 'hostname', 'printer')
   expect(alsoExcludedLine(hostnameOnly)).toBeNull()
+})
+
+// filledSample (logic/testStates.ts) is the sample as a save from before 2026-11-30 holds it: the fill,
+// then step 4's three rules and a rule counter past them. It holds whatever the fill sets of step 4, so
+// the tests that build the sample need no change when the fill sets less of it.
+test("filledSample is the fill with the sample's three exclusions, and a reducer", () => {
+  const fresh = connectAgentNow(startSetup(initialState()))
+  const filled = filledSample(fresh)
+
+  // A new setup gets the fill's step 2, and the three rules, copies, at a counter past them.
+  expect(filled.monitor).toEqual(fillSampleMonitor(fresh).monitor)
+  expect(filled.review.rules).toEqual(SAMPLE_EXCLUSION_RULES)
+  expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[0])
+  expect(filled.review.rules[2]).not.toBe(SAMPLE_EXCLUSION_RULES[2])
+  expect(filled.review.nextRuleSeq).toBe(4)
+  // Nothing else of the state moves.
+  const { rules, nextRuleSeq } = fresh.review
+  expect({ ...filled, monitor: fresh.monitor, review: { ...filled.review, rules, nextRuleSeq } })
+    .toEqual(fresh)
+
+  // The counter never moves back.
+  const further = { ...fresh, review: { ...fresh.review, nextRuleSeq: 9 } }
+  expect(filledSample(further).review.nextRuleSeq).toBeGreaterThanOrEqual(9)
+
+  // Applied twice it is the very state, and a demo that is not in setup comes back as it is.
+  expect(filledSample(filled)).toBe(filled)
+  const live = { ...filled, status: 'live' as const }
+  expect(filledSample(live)).toBe(live)
+  const empty = initialState()
+  expect(filledSample(empty)).toBe(empty)
+
+  // The Lab's sample, for a second setup, is the fill's own: the Lab has no rule of the sample's.
+  const second = { ...fresh, id: 'setup-2' }
+  const lab = filledSample(second)
+  expect(lab).toEqual(fillSampleMonitor(second))
+  expect(lab.monitor.targetsText).toBe(LAB_TARGETS_TEXT)
+  expect(lab.review.rules).toEqual([])
 })

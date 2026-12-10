@@ -7,11 +7,11 @@ import {
 import { initialAccount, initialState } from './initialState'
 import { startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
+import { filledSample } from '../logic/testStates'
 import type { CustomizedProfile, NetworkAgentAccount, NetworkAgentState } from '../types'
 
 // The store saves an account of setups, and the rest of the app works on the picked one through the
@@ -209,7 +209,7 @@ test('a profile customized in one setup shows in the other', () => {
 })
 
 // A setup with step 2 filled in from the sample and discovery started, before its first tick.
-const discovering = (s: NetworkAgentState): NetworkAgentState => startDiscovery(fillSampleMonitor(s))
+const discovering = (s: NetworkAgentState): NetworkAgentState => startDiscovery(filledSample(s))
 
 test('updateEverySetup changes every setup in one write', () => {
   updateAccount(() => {

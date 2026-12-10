@@ -9,9 +9,9 @@ import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
 import { connectAgentNow } from '../logic/install'
-import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
+import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { filledSample, liveOver } from '../logic/testStates'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
@@ -118,7 +118,7 @@ test("Start discovery is the footer's Continue: off with the problem beside it, 
 
   // With the ranges and a credential in, the same button is on with nothing beside it. Pressing it starts
   // the discovery and opens the next step.
-  act(() => updateState(fillSampleMonitor))
+  act(() => updateState(filledSample))
   expect(startButton()).toBeEnabled()
   expect(startButton().nextElementSibling).toBeNull()
   await user.click(startButton())
@@ -296,7 +296,7 @@ test('step 2 asks for volumes and shows no listener card, address or flow-type q
   // Notes are off: the card of a note can use these words too (the volumes note names the flow types),
   // and it is the step that must not show them.
   setNotesOn(false)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
 
   expect(flowBox()).toHaveValue('12,000')
@@ -318,7 +318,7 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
   // What the discovery says at the moment the step is told to continue: the page saves the next
   // step then, so the snapshot has to be saved already for a reload on step 3 to find it.
   const atContinue: DiscoveryState[] = []
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep(() => atContinue.push(getState().discovery))
   expect(getState().discovery.status).toBe('idle')
 
@@ -779,7 +779,7 @@ test('an off button is pressed with no effect, from the mouse or the keyboard', 
 
 test('before the first discovery there is no Discard changes and no line about what pressing does', async () => {
   const user = userEvent.setup()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
   await user.clear(targetsBox())
   await enter(user, targetsBox(), '10.99.0.0/16')
@@ -846,7 +846,7 @@ test('after go live the labels are Discover the new ranges and Save changes, and
 // step 3, which shows the scan of what was added, and it never starts that discovery again. It is mounted in
 // a router as the live step is, so a test can tell it stays off the setup summary.
 function renderDiscovered(onContinue: () => void = () => {}) {
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   return render(
@@ -934,7 +934,7 @@ test('before go live, Discard changes puts back the answers discovery ran on, an
 test('while the first discovery runs the footer is still Start discovery, and a changed scan starts it again', async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < 10; i++) updateState(advanceDiscovery)
   renderStep(onContinue)
@@ -963,7 +963,7 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 test('step 2 lists the IP exclusions', () => {
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
 
   // Only the sample's range, not counted yet: nothing has been discovered. The other two rules of
@@ -982,7 +982,7 @@ test('after discovery each IP exclusion says how many it excludes', () => {
 
 test('an IP exclusion added in step 2 is in the one saved list', async () => {
   const user = userEvent.setup()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
 
   await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')

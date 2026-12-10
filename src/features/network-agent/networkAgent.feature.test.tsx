@@ -6,10 +6,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
 import { connectAgentNow } from './logic/install'
-import { fillSampleMonitor } from './logic/monitor'
 import { completeStep, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { eventFound, readyToStart, running } from './logic/testStates'
+import { eventFound, filledSample, readyToStart, running } from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -217,7 +216,7 @@ test('an old link to the Devices page with no Flow tab opens the Overview, and n
 test('/network-agent/profiles shows the Profiles page once discovery is done', () => {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   renderAt('/network-agent/profiles')
@@ -374,7 +373,7 @@ test('the summary, Back to overview: the live Overview opens, and Edit setup lea
 function atReview() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   for (const step of ['install', 'monitor', 'discover', 'exclude'] as const) {

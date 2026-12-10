@@ -11,11 +11,10 @@ import {
   addExclusionRule, excludeDevices, previewNewRule, removeExclusionRule, rulePreviews,
 } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import type { AlsoBy } from '../logic/sharedDevices'
-import { labLive } from '../logic/testStates'
+import { filledSample, labLive } from '../logic/testStates'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { ExcludeTable } from './ExcludeTable'
 
@@ -32,7 +31,7 @@ const PRINTER = 'printer-hq-01'
 function discovered() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }

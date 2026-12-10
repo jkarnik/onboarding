@@ -10,10 +10,9 @@ import {
 import { FIRST_MACHINE } from '../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../network-agent/logic/discovery'
 import { connectAgentNow } from '../network-agent/logic/install'
-import { fillSampleMonitor } from '../network-agent/logic/monitor'
 import { SETUP_SUMMARY_PATH, startSetup } from '../network-agent/logic/setup'
 import { pickSetup, startNewSetup } from '../network-agent/logic/setups'
-import { fleetOf } from '../network-agent/logic/testStates'
+import { filledSample, fleetOf } from '../network-agent/logic/testStates'
 import type { CustomizedProfile, NetworkAgentState } from '../network-agent/types'
 
 beforeEach(() => localStorage.clear())
@@ -35,7 +34,7 @@ const SETUP_MESSAGE =
 // A demo in setup with the agent connected (one machine) and step 2 filled in with the sample. It
 // still stands at step 1.
 const settingUp = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo gone live: discovery run to the end (9,870 devices) and three machines.
 const live = (): NetworkAgentState => ({
@@ -187,7 +186,7 @@ test('a setup in progress shows what it has so far, and the row follows each cha
   act(() => updateState(connectAgentNow))
   expect(screen.getByText('1 machine')).toBeInTheDocument()
 
-  act(() => updateState(fillSampleMonitor))
+  act(() => updateState(filledSample))
   expect(screen.getByText('1 machine · flow + syslog')).toBeInTheDocument()
 })
 

@@ -7,10 +7,9 @@ import { discoveryView, skipDiscovery, startDiscovery } from '../logic/discovery
 import type { SeparateNetwork } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { startSetup } from '../logic/setup'
-import { running } from '../logic/testStates'
+import { filledSample, running } from '../logic/testStates'
 import { SeparateNetworkCallout } from './SeparateNetworkCallout'
 
 beforeEach(() => localStorage.clear())
@@ -24,7 +23,7 @@ const RUN_THE_SAME = 'Run the same command on a machine inside that network. It 
 function sampleNetwork(): SeparateNetwork {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   return discoveryView(getState()).separateNetworks[0]

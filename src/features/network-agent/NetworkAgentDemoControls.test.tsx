@@ -27,8 +27,8 @@ import { startSetup } from './logic/setup'
 import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
-  DC_IDS, MONITORING_STARTED, accountOf, customizedOf, discovered, nameOf, running, savedAs, settle,
-  startedFleet, withMachines, withStatus,
+  DC_IDS, MONITORING_STARTED, accountOf, customizedOf, discovered, filledSample, nameOf, running,
+  savedAs, settle, startedFleet, withMachines, withStatus,
 } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -163,7 +163,7 @@ test('skip discovery is disabled until discovery runs, and ends it', async () =>
   act(() => {
     updateState(startSetup)
     updateState(connectAgentNow)
-    updateState(fillSampleMonitor)
+    updateState(filledSample)
   })
   expect(skipButton()).toBeDisabled()
 
@@ -180,7 +180,7 @@ test('skip discovery is disabled until discovery runs, and ends it', async () =>
 
 // The skip button follows its reducer the same way: off exactly when skipping would change nothing.
 // Only a discovery that is running has an end to jump to.
-const filledState = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+const filledState = filledSample(connectAgentNow(startSetup(initialState())))
 const runningState = startDiscovery(filledState)
 
 test.each<[string, NetworkAgentState]>([

@@ -12,8 +12,8 @@ import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
 import { connectAgentNow } from './install'
 import {
-  fillSampleMonitor, removeCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
-  setSyslogRate, setTargetsText,
+  removeCredential, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
+  setTargetsText,
 } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
@@ -26,8 +26,8 @@ import { renameSetup } from './setups'
 import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
-  customizedOf, discovered, fleetOf, idsOf, liveOver, nameOf, pollEvery, running, savedAs, settle,
-  withoutRules,
+  customizedOf, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf, pollEvery, running,
+  savedAs, settle, withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -447,7 +447,7 @@ test('the rules line counts the rules and the devices they remove together', () 
 // fields then hold an edit that is not saved, which a note tells of. Until then nothing is saved and the
 // fields are the answers, while the discovery runs as well.
 test('after the first discovery What to monitor is what is saved, before monitoring has started too', () => {
-  const filled = fillSampleMonitor(startSetup(initialState()))
+  const filled = filledSample(startSetup(initialState()))
   expect(answersOf(filled)).toEqual(SAMPLE_ANSWERS)
   expect(answersOf(setTargetsText(filled, '10.10.0.0/16'))[0]).toBe('1 range: 10.10.0.0/16')
   const rate = setFlowRate(filled, '15,000')
@@ -669,7 +669,7 @@ test('every Edit link is named for what it edits, and none opens a tab', () => {
 // has started (isFlowLive), as the nav's Flow link is not.
 test('the links are the same before monitoring has started, but for the Flow section, which is not there', () => {
   const linksOf = (s: NetworkAgentState) => setupSummary(s).map(({ id, links }) => [id, links])
-  const filled = fillSampleMonitor(startSetup(initialState()))
+  const filled = filledSample(startSetup(initialState()))
   expect(sectionIds(filled)).not.toContain('flow')
   expect(linksOf(filled)).toEqual(linksOf(acme()).filter(([id]) => id !== 'flow'))
 })

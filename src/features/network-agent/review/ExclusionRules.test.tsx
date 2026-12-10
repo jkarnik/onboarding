@@ -6,8 +6,8 @@ import { MAC_VENDORS } from '../logic/devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { filledSample } from '../logic/testStates'
 import { ExclusionRules, IpExclusions } from './ExclusionRules'
 
 beforeEach(() => localStorage.clear())
@@ -22,7 +22,7 @@ const RANGE = '10.64.60.0/24'
 function filled(sampleRules = false) {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
 }
 
@@ -410,7 +410,7 @@ test('until discovery is done a rule applies as devices are found, and then it c
   const user = userEvent.setup()
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   render(<><IpExclusions /><ExclusionRules /></>)
 
   expect(ruleLines(ipCard())).toEqual([`Range 10.10.30.0/24 · ${APPLIES}`])

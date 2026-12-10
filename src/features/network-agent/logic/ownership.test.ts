@@ -2,10 +2,10 @@ import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { setTargetsText } from './monitor'
 import { rangeOverlaps } from './ownership'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
-import { accountOf, liveOver, withoutRules } from './testStates'
+import { accountOf, filledSample, liveOver, withoutRules } from './testStates'
 
 const LAB = 'Acme Retail – Lab'
 
@@ -26,7 +26,7 @@ const typed = (id: string, name: string, ranges: string): NetworkAgentState => (
 // A setup that has not gone live: the sample filled in, its discovery run to the end over these ranges,
 // and the steps before `step` finished, so it stands at step 3 (Discover) or step 4 (Exclude devices).
 const beforeGoLive = (ranges: string, step: 'discover' | 'exclude'): NetworkAgentState => {
-  const filled = setTargetsText(fillSampleMonitor(startSetup(initialState())), ranges)
+  const filled = setTargetsText(filledSample(startSetup(initialState())), ranges)
   return SETUP_STEPS.slice(0, stepIndex(step)).reduce(
     (acc, { key }) => completeStep(acc, key), skipDiscovery(startDiscovery(filled)),
   )

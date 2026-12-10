@@ -7,13 +7,12 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { setOverride } from '../logic/polling'
 import { backPathFrom } from '../logic/profileEditor'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
-import { discovered as sampleDiscovered } from '../logic/testStates'
+import { discovered as sampleDiscovered, filledSample } from '../logic/testStates'
 import { SetupPage } from '../setup/SetupPage'
 import { ProfilesPage } from './ProfilesPage'
 
@@ -31,7 +30,7 @@ const SAVED = 'Saved to your account'
 function discovering() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
 }
 

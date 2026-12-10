@@ -12,6 +12,7 @@ import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { recordVersions } from './history'
+import { seqPastIds } from './ids'
 import { connectAgentNow } from './install'
 import { addEveryMachine, joinMachine } from './joining'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
@@ -19,6 +20,7 @@ import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
+import { setupIdNumber } from './setupNames'
 import { advance } from './simulation'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
@@ -90,11 +92,33 @@ export const MONITORING_STARTED = {
   golive: { started: true, baseline: null },
 }
 
+// The presenter's sample as a save from before 2026-11-30 holds it (Decision 7): the fill of step 2
+// (fillSampleMonitor), and step 4 holding the sample's three exclusion rules, rule-1 to rule-3, with
+// the rule counter past them. Tests that need only the sample build it with this and not with
+// the fill, so what they expect (344 devices excluded, 9,870 monitored, rule-4 as the next
+// id) holds whatever the fill sets of step 4. Outside setup, and for a second setup, whose Lab
+// sample has none of the three rules, it is exactly what the fill gives. The tests of the fill
+// itself call fillSampleMonitor.
+export function filledSample(s: NetworkAgentState): NetworkAgentState {
+  const filled = fillSampleMonitor(s)
+  if (filled.status !== 'setup') return filled
+  // The fill gives Production's sample to the first setup (and to an id that is no `setup-N`), and
+  // the Lab's to any other, as monitor.ts has it.
+  const seq = setupIdNumber(filled.id)
+  if (seq !== null && seq !== 1) return filled
+  // Copies, so no state shares an object with the sample data. The counter never moves back.
+  const rules = SAMPLE_EXCLUSION_RULES.map((rule) => ({ ...rule }))
+  const past = seqPastIds(rules.map(({ id }) => id), 'rule')
+  const nextRuleSeq = Math.max(filled.review.nextRuleSeq, past)
+  const review = { ...filled.review, rules, nextRuleSeq }
+  return JSON.stringify(review) === JSON.stringify(filled.review) ? filled : { ...filled, review }
+}
+
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
 // ranges, less the never-scan list: the sample's three /16 ranges unless others are given. Its
 // baseline is the snapshot of that discovery, as the real start keeps it.
 export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''): NetworkAgentState {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   const configured = setNeverScanText(setTargetsText(ready, targetsText), neverScanText)
   const discovered = skipDiscovery(startDiscovery(configured))
   const golive = { ...MONITORING_STARTED.golive, baseline: discovered.discovery.snapshot }
@@ -157,7 +181,7 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
 
 // A demo in setup with the agent installed and the presenter's sample in step 2.
 export const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The sample with discovery run to the end and the drafts built, so a pull request can merge. The
 // ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).

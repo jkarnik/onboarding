@@ -4,11 +4,13 @@ import { LAB_TARGETS_TEXT, POLLED_OUTSIDE_IDS } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeDevices, removeExclusionRule } from './exclusions'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
 import { alsoMonitoredBy, alsoMonitoredLine, OUTSIDE_AGENT, sharedDeviceRows } from './sharedDevices'
-import { accountOf, idsOf, labLive, liveOver, settle, withoutRules } from './testStates'
+import {
+  accountOf, filledSample, idsOf, labLive, liveOver, settle, withoutRules,
+} from './testStates'
 
 const PRODUCTION = 'Acme Retail – Production'
 const LAB = 'Acme Retail – Lab'
@@ -33,7 +35,7 @@ const typed = (id: string, name: string, ranges: string): NetworkAgentState => (
 // A setup that has not gone live: the sample filled in, its discovery run to the end over these ranges,
 // and the steps before `step` finished, so it stands at step 3 (Discover) or step 4 (Exclude devices).
 const beforeGoLive = (ranges: string, step: 'discover' | 'exclude'): NetworkAgentState => {
-  const filled = setTargetsText(fillSampleMonitor(startSetup(initialState())), ranges)
+  const filled = setTargetsText(filledSample(startSetup(initialState())), ranges)
   return SETUP_STEPS.slice(0, stepIndex(step)).reduce(
     (acc, { key }) => completeStep(acc, key), skipDiscovery(startDiscovery(filled)),
   )

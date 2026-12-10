@@ -7,11 +7,11 @@ import { getAccount, getState, updateAccount, updateSetup, updateState } from '.
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { excludeDevices } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setTargetsText } from '../logic/monitor'
+import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import { alsoMonitoredBy } from '../logic/sharedDevices'
-import { labLive, liveOver } from '../logic/testStates'
+import { filledSample, labLive, liveOver } from '../logic/testStates'
 import { StepExclude } from './StepExclude'
 
 beforeEach(() => localStorage.clear())
@@ -38,7 +38,7 @@ const PRINTER = 'printer-hq-01'
 function sampled() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
 }
 
 // The sample with discovery run to the end, so all 10,214 devices are found, 344 of them excluded

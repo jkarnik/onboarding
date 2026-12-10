@@ -5,9 +5,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor, setTargetsText, startDiscoveryProblem } from '../logic/monitor'
+import { setTargetsText, startDiscoveryProblem } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
+import { filledSample } from '../logic/testStates'
 import { StepMonitor } from './StepMonitor'
 import { TargetsSection } from './TargetsSection'
 
@@ -266,7 +267,7 @@ test("the flag doesn't stop Continue", async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
   // Production's sample covers the lab's range, and has everything else step 2 asks for.
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   addLab('10.10.30.0/24')
   render(<StepMonitor onBack={() => {}} onContinue={onContinue} />)
 
@@ -288,7 +289,7 @@ test("the flag doesn't stop Continue", async () => {
 test('after discovery, with the line showing, Continue is on', async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   addLab('10.10.30.0/24')
