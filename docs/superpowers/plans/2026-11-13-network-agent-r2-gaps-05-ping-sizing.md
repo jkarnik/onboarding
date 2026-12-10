@@ -239,7 +239,7 @@ test('a cluster edit not saved yet moves nothing', () => {
 - [ ] **Step 1: Write the failing tests** — the card group and share in step 6; `fleetMachineRows`
   naming the role "Ping only" with "58 devices"; `failMachine` on the Ping only machine leaving
   the failover machine in `roles.ping`; `roleCapacityAlerts` with enough ping-only devices (raise
-  `pingOnly` to 8,100 ids made up for the test) giving the alert text above.
+  `pingOnly` to 9,500 ids made up for the test; amended 2026-12-10: a machine's alert counts against its unfilled capacity, about 10,300 ping-only devices, as every role's does) giving the alert text above.
 - [ ] **Step 2: Run them** — FAIL. **Step 3: Implement.**
 - [ ] **Step 4: Run them, `npm test 2>&1 | tail -n 40`, `npm run build 2>&1 | tail -n 40`; look at
   step 6 and the Overview with a ping-only device in the running app** — PASS.

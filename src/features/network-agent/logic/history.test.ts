@@ -125,8 +125,8 @@ test('step 2 is a version once discovery has started, and the discovery once it 
   const done = skipDiscovery(running)
 
   // Filling in step 2 saves nothing of its own until the customer moves on with Start discovery. The
-  // three rules the fill sets are the only other versions, and they say "devices": no discovery has
-  // told yet what they remove.
+  // sample's three rules (the fill's IP exclusion, and the two of step 4 that filledSample adds) are
+  // the only other versions, and they say "devices": no discovery has told yet what they remove.
   expect(whats(filled)).toEqual([
     'Installed the agent on nyc-netagent-01',
     'Excluded devices with hostnames containing printer',

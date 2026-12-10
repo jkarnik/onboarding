@@ -88,12 +88,13 @@ function LiveFooter({ onBack, onContinue, problem }: StepProps & { problem: stri
 }
 
 // Step 2: what to scan and never scan, the IP exclusions, which credentials to try, and whether to collect
-// flow and syslog, with how many of each to expect. The IP exclusions are the rules by range of the one list
-// of exclusion rules that step 4 reads, in a card of their own under the one with Never scan, so one added
-// here is the one step 4 counts. A note is pinned to one element, and Never scan is a box inside the first
-// card and not a card of its own, so the note on Never scan and the IP exclusions goes round the two cards
-// together. The note on the credentials goes round their card, and the ones on the volumes and the traps
-// question are pinned by the Also collect section itself, and the one on the clusters by their section.
+// flow and syslog, with how many of each to expect. The IP exclusions are the rules by range of the one
+// list of exclusion rules that step 4 reads, in a card of their own under the one with Never scan, so one
+// added here is the one step 4 counts. A note is pinned to one element, and Never scan is a box inside the
+// first card and not a card of its own, so the note on Never scan and the IP exclusions goes round the two
+// cards together. The note on the credentials goes round their card, and the ones on the volumes and the
+// traps question are pinned by the Also collect section itself, and the one on the clusters by their
+// section.
 // Its footer's Continue is Start discovery, which unlocks when startDiscoveryProblem has nothing left to say,
 // and until then the footer shows that problem beside it. Pressing it starts discovery over a snapshot of
 // this step, and only then moves on, so the snapshot is saved before the page saves step 3 as the place to

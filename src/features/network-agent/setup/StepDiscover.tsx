@@ -1,15 +1,16 @@
 import type { CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { discoveryView } from '../logic/discovery'
-import { newTypesLine } from '../logic/drafts'
+import { draftedModelOf } from '../logic/draftedProfile'
 import { SETUP_STEPS, setupPath, stepIndex } from '../logic/setup'
 import { scanLine } from '../logic/setupSummary'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { SetupStepKey } from '../types'
 import { DiscoveryProgress } from './DiscoveryProgress'
+import { ModelsFound } from './ModelsFound'
 import { SeparateNetworkCallout } from './SeparateNetworkCallout'
 import type { StepProps } from './SetupPage'
 import { StepFooter } from './StepFooter'
@@ -56,15 +57,14 @@ const SCAN: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)' }
 // The callouts about ranges that look like separate networks, one under the other, each with its note.
 const CALLOUTS: CSSProperties = { margin: '0 0 20px', display: 'grid', gap: 12 }
 
-// The one line that stands where step 3's panel of new device types was, under the progress panel, in the
-// same quiet words as the running note. It is outside the status region on purpose: its count changes as
-// models are found, and each change is not worth reading out. It goes once the banner says the profiles
-// got drafted (newTypesLine).
-const NEW_TYPES: CSSProperties = { margin: '12px 0 0', color: 'var(--muted)' }
-
 // The step is one column, about as wide as the progress panel was beside the side panels. The panel's count
-// tiles are laid out for that width, three to a row, and the banner and the callouts above it match it.
+// tiles are laid out for that width, three to a row, and the banner, the callouts and the list match it.
 const PAGE: CSSProperties = { maxWidth: 720 }
+
+// What the list's note is pinned on. The list's heading row has a margin above it, which would pass out of the
+// note's box and leave the pin over the device count at the row's right end. `flow-root` keeps the margin
+// inside the box, so that the pin has the margin's room above the row, and nothing else moves.
+const LIST: CSSProperties = { display: 'flow-root' }
 
 // What the step says about the discovery, in one status region. The region is on the page from the
 // moment discovery has started, because a screen reader announces a change inside a region and not
@@ -105,23 +105,25 @@ function NotStarted() {
 
 // Step 3: finding the devices in the ranges chosen in step 2 and matching each to a profile. It lays
 // out the pieces and decides which of them to show, and works nothing out itself: the banner line and
-// the ranges to call out come from discoveryView, the line about the device models that get a profile
-// drafted from newTypesLine, the line about a scan of added ranges from the setup summary's scanLine,
-// and the progress panel reads its own numbers. Nothing arrives from flow or syslog before go live, so
-// there is no panel of senders, and the stages of each draft are step 5's, so the one line stands in for
-// the panel of new device types. The app's clock (NetworkAgentRuntime) ticks discovery, so the screen is
-// a view of the saved ticks: leaving it stops nothing, and coming back finds it where it got to. Step 4
-// is reached through the banner once the discovery is done, and through the footer's Continue, which
-// waits for the same thing and says what it is waiting for. With no discovery started, the progress
-// panel would have nothing but zeros to show, so the step offers the way back to step 2 instead. Two
-// notes are pinned here: one on each callout for a separate network, and one on the progress panel and the
-// line under it together, because a note's card goes under its block in a narrow layout and so cannot fall
-// between the two.
+// the ranges to call out come from discoveryView, the line about a scan of added ranges from the setup
+// summary's scanLine, the progress panel reads its own numbers, and under it the devices found are
+// listed by model (ModelsFound), with the models that have no profile marked. Nothing arrives from flow
+// or syslog before go live, so there is no panel of senders, and the stages of each draft are step 5's.
+// The app's clock (NetworkAgentRuntime) ticks discovery, so the screen is a view of the saved ticks:
+// leaving it stops nothing, and coming back finds it where it got to. Step 4 is reached through the
+// banner once the discovery is done, and through the footer's Continue, which waits for the same thing
+// and says what it is waiting for. With no discovery started, the progress panel would have nothing but
+// zeros to show, so the step offers the way back to step 2 instead. Three notes are pinned here, each on
+// a block of its own: one on each callout for a separate network, one on the progress panel, and one on
+// the list by model, heading, table and the line under it together, so that its card comes after all
+// three. A drafted profile's screen leads back to this step with `?model=<draft id>`; the list opens
+// that model's row, but only when it mounts, which coming back to the step does.
 export function StepDiscover({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const { status } = state.discovery
   const { summary, separateNetworks } = discoveryView(state)
-  const newTypes = newTypesLine(state)
+  const [params] = useSearchParams()
+  const openDraft = draftedModelOf(params.get('model') ?? '')
   const reason = status === 'done' ? null : status === 'idle' ? START_FIRST : STILL_RUNNING
 
   return (
@@ -149,7 +151,11 @@ export function StepDiscover({ onBack, onContinue }: StepProps) {
           )}
           <Noted note={SETUP_NOTES.discoverProgress}>
             <DiscoveryProgress />
-            {newTypes !== null && <p style={NEW_TYPES}>{newTypes}</p>}
+          </Noted>
+          <Noted note={SETUP_NOTES.discoverModels}>
+            <div style={LIST}>
+              <ModelsFound openDraft={openDraft} />
+            </div>
           </Noted>
         </>
       )}

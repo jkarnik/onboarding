@@ -3,6 +3,7 @@ import { TextArea } from '../../../components/ui/TextArea'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { monitorTargets, setNeverScanText, setTargetsText } from '../logic/monitor'
 import { rangeOverlaps } from '../logic/ownership'
+import { MONITORED_BY_SEVERAL } from '../logic/sharedDevices'
 import { formatCount, type TargetEntry, type TargetProblem } from '../logic/targets'
 
 const PANEL: CSSProperties = {
@@ -48,8 +49,8 @@ export function ProblemList({ problems }: { problems: TargetProblem[] }) {
 }
 
 // What the overlap comes to, said after each line: the devices both setups monitor are monitored by
-// each, and step 4 shows them as "Monitored by more than one agent". The wording is the spec's.
-const BOTH = "Devices both setups monitor will show 'Monitored by more than one agent'."
+// each, and step 4 shows them as MONITORED_BY_SEVERAL, its choice of Show. The wording is the spec's.
+const BOTH = `Devices both setups monitor will show '${MONITORED_BY_SEVERAL}'.`
 
 // The ranges that share an address with another setup's, in amber, a line for each range and setup
 // as rangeOverlaps words it, with what the overlap comes to (BOTH). Nothing is blocked: it is a

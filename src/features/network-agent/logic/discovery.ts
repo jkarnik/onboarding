@@ -32,16 +32,10 @@ const SAMPLE_MINUTES = 90
 const MIN_TICKS = 4
 const MAX_TICKS = 120
 
-// One worker takes a /22 of address space, and no more than 96 run at once. Every /16 is split
-// across workers this way.
-const IPS_PER_WORKER = 1024
-const MAX_WORKERS = 96
 // Devices that answer a ping but not SNMP: the sample has 542 more of them than the 10,214 that do.
 const PING_ONLY_DEVICES = 542
-// The devices listed as just found, newest first.
-const RECENT_COUNT = 8
-// The list shows this where a device has no profile yet and one is being drafted for its model. Once
-// the model is monitoring with its draft, the list shows the draft's name instead.
+// Step 4's rows show this where a device has no profile yet and one is being drafted for its model.
+// Once the model is monitoring with its draft, they show the draft's name instead.
 export const BUILDING_PROFILE = 'Building a profile automatically'
 
 // How many ticks a scan of this many addresses takes.
@@ -330,31 +324,20 @@ export function skipDiscovery(s: NetworkAgentState): NetworkAgentState {
   return { ...s, discovery: { ...s.discovery, status: 'done', ticks } }
 }
 
-// A device in the list of devices just found.
-export interface FoundDevice {
-  hostname: string
-  ip: string
-  vendorModel: string
-  profileName: string
-}
-
 // Everything the Discover screen shows. `fraction` runs from 0 to 1, `timeLeft` is a line like
-// "About 1 h 12 min left" ("" before discovery starts), `recent` is the last devices found, newest
-// first, and `summary` is the line for the banner once discovery is done ("" until then; it says
-// the profiles are still being drafted until the drafts of the device models are monitoring, see
-// summaryLine). Nothing arrives from flow or syslog before go live, so the screen counts no senders.
-// Before discovery starts every number is 0 and every text and list is empty.
+// "About 1 h 12 min left" ("" before discovery starts), and `summary` is the line for the banner once
+// discovery is done ("" until then; it says the profiles are still being drafted until the drafts of
+// the device models are monitoring, see summaryLine). Nothing arrives from flow or syslog before go
+// live, so the screen counts no senders. Before discovery starts every number is 0 and every text and
+// list is empty.
 export interface DiscoveryView {
   fraction: number
   timeLeft: string
-  workers: number
   ipCount: number
   ipsScanned: number
   responding: number
   snmpReachable: number
   identified: number
-  unrecognized: number
-  recent: FoundDevice[]
   found: number
   separateNetworks: SeparateNetwork[]
   summary: string
@@ -364,14 +347,11 @@ function emptyView(): DiscoveryView {
   return {
     fraction: 0,
     timeLeft: '',
-    workers: 0,
     ipCount: 0,
     ipsScanned: 0,
     responding: 0,
     snmpReachable: 0,
     identified: 0,
-    unrecognized: 0,
-    recent: [],
     found: 0,
     separateNetworks: [],
     summary: '',
@@ -410,58 +390,6 @@ export function profileNameOf(device: Readonly<Device>, drafts: NetworkAgentStat
   if (model === null || drafts[model].stage !== 'monitoring') return BUILDING_PROFILE
   if (isMerged(drafts[model])) return standardNameOf(model)
   return DRAFT_NAMES.get(model) ?? BUILDING_PROFILE
-}
-
-// The last newest-first list worked out for a scan of added ranges that has ended, and what it was
-// worked out from. The readers of one state ask for it again and again, and finding the devices of the
-// scan takes a pass over all of them, so one is kept, as heldBack keeps its scope.
-let newestOfScan: {
-  scope: Scope; found: number; ranges: string; devices: ReadonlyArray<Readonly<Device>>
-} | null = null
-
-// The last RECENT_COUNT devices found, newest first. Devices are found in inventory order, except that
-// a scan of added ranges finds the ones inside its ranges after all the others, on its last tick, so
-// once it has ended those are the newest, wherever the inventory lists them.
-function newestFound(
-  scope: Scope,
-  found: number,
-  extraScan: ExtraScan | null,
-): ReadonlyArray<Readonly<Device>> {
-  const newest: Array<Readonly<Device>> = []
-  const take = (keep: (device: Readonly<Device>) => boolean) => {
-    for (let i = found - 1; i >= 0 && newest.length < RECENT_COUNT; i--) {
-      if (keep(scope.devices[i])) newest.push(scope.devices[i])
-    }
-  }
-  if (extraScan === null || scanUnderway(extraScan) !== null) {
-    take(() => true)
-    return newest
-  }
-  const ranges = extraScan.ranges.join('\n')
-  const kept = newestOfScan
-  if (kept !== null && kept.scope === scope && kept.found === found && kept.ranges === ranges) {
-    return kept.devices
-  }
-  const inScan = insideLines(extraScan.ranges)
-  take(inScan)
-  take((device) => !inScan(device))
-  newestOfScan = { scope, found, ranges, devices: newest }
-  return newest
-}
-
-// The last RECENT_COUNT devices found, newest first (newestFound), as the list shows them.
-function recentDevices(
-  scope: Scope,
-  found: number,
-  drafts: NetworkAgentState['drafts'],
-  extraScan: ExtraScan | null,
-): FoundDevice[] {
-  return newestFound(scope, found, extraScan).map((device) => ({
-    hostname: device.hostname,
-    ip: device.ip,
-    vendorModel: `${device.vendor} ${device.model}`,
-    profileName: profileNameOf(device, drafts),
-  }))
 }
 
 // Whether the draft of every one of these models is monitoring, which is when its profile is drafted.
@@ -535,8 +463,7 @@ function progressOf(s: NetworkAgentState): Progress | null {
 }
 
 // The devices found so far. These are the first so many of the inventory devices in scope, in
-// inventory order, which is the order a discovery finds them in (a scan of added ranges finds its own
-// after the rest, which only the list of the newest shows), and then the devices of the scheduled
+// inventory order, which is the order a discovery finds them in, and then the devices of the scheduled
 // discovery that the customer has decided about, in the order of the data: those added, and those
 // ignored, which are excluded by the customer (see ignoreScheduled in scheduled.ts), found but not
 // monitored, and step 4 lists them as "Excluded by you". The event's devices are not in the inventory,
@@ -560,7 +487,7 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
 // that is still under way is not counted yet: the numbers are those of the devices found, the same as
 // foundDevices lists, over the addresses the first discovery scanned, and the ranges called out are the
 // first discovery's. Once that scan has ended, its addresses count, a range of it that nothing answers in
-// is called out, and its devices are the newest in `recent`.
+// is called out, and its devices count.
 export function discoveryView(s: NetworkAgentState): DiscoveryView {
   const progress = progressOf(s)
   if (progress === null) return emptyView()
@@ -570,14 +497,11 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
   return {
     fraction: made / total,
     timeLeft: timeLeftText(done, made, scope),
-    workers: Math.min(MAX_WORKERS, Math.ceil(scope.ipCount / IPS_PER_WORKER)),
     ipCount: scope.ipCount,
     ipsScanned: Math.floor((made * scope.ipCount) / total),
     responding: found + Math.round((PING_ONLY_DEVICES * found) / buildInventory().length),
     snmpReachable: found,
     identified: found - unrecognized,
-    unrecognized,
-    recent: recentDevices(scope, found, s.drafts, s.discovery.extraScan),
     found,
     // A target that nothing answers in is called out once a quarter of the scan is done. One in the ranges
     // of a scan of added ranges that is still under way is not in the scope yet (withoutHeldBack). The
@@ -590,21 +514,6 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
         : [],
     summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
   }
-}
-
-// Whether the banner of a finished discovery says its device models got profiles drafted, and no longer that
-// they are getting them: the discovery is done, it met at least one model with no profile, and the draft of
-// every model in the scan is monitoring. summaryLine words the banner by the same three conditions without
-// calling this: it is only asked once the discovery is done, it leaves the models out when the scan met
-// none, and it asks draftsMonitoring of the same models, which is the piece the two share. Step 3's other
-// line about the drafts, which says they are being drafted (newTypesLine in drafts.ts), goes when this is
-// true, so that it never disagrees with the banner. A change to one of the two rules wants the same change
-// to the other, and the tests of both hold them together (drafts.test.ts, StepDiscover.test.tsx).
-export function profilesDrafted(s: NetworkAgentState): boolean {
-  const progress = progressOf(s)
-  if (progress === null || !progress.done) return false
-  const { newModels } = progress.scope
-  return newModels.length > 0 && draftsMonitoring(newModels, s.drafts)
 }
 
 // Live editing of step 2: changing what to monitor once the first discovery is done, whether monitoring
