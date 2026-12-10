@@ -86,7 +86,7 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 |---|---|---|---|
 | 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
 | 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
-| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T13 done (3cad77c); phase end clean; landing merge of network-agent-deployment (09 in) with the minors running (p13-land); then review, land |
+| 13 rules in step 4 | gaps `p13` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` (copied from p13) | **landed** (f0df207; phase end clean, landing merge reviewed; suite 185 / 4,380) |
 | 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1); took 13's lane early (e951588, fb1e69e, review clean); lands after 13: merge network-agent-deployment, suite, build, the walk if that merge touches its screens |
 | 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | **landed** with revision 2's 09 (a264ae8; phase end, fix wave and re-review clean) |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (7942b5b; d39ff04 with 08a); took 13's lane early (6243adc..f09bf6b: 04's two fill fixes cherry-picked, suite 4,489), its review running; lands after 13 and 14 |
