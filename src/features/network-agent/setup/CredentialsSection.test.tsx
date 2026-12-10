@@ -1,11 +1,14 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
-import { AUTH_PROTOCOLS, PRIV_PROTOCOLS } from '../logic/credentials'
+import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, newCredential } from '../logic/credentials'
 import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
-import { CredentialsSection } from './CredentialsSection'
+import { testCluster, withCluster } from '../logic/testStates'
+import {
+  CredentialList, CredentialsSection, SETUP_LIST_USERS, type CredentialEdits,
+} from './CredentialsSection'
 
 beforeEach(() => {
   localStorage.clear()
@@ -241,4 +244,44 @@ test('shows the storage note', async () => {
   await user.click(addV3())
   expect(isAfter(screen.getAllByRole('listitem')[1], note)).toBe(true)
   expect(isAfter(addV3(), note)).toBe(true)
+})
+
+test('says who the list is tried on once the setup has a cluster, and keeps its intro until then', () => {
+  const intro = 'Discovery uses the first one that works for each device.'
+  const { unmount } = render(<CredentialsSection />)
+  expect(screen.getByText(intro)).toBeInTheDocument()
+  expect(screen.queryByText(SETUP_LIST_USERS)).not.toBeInTheDocument()
+  unmount()
+
+  updateState((s) => withCluster(s, testCluster('stores', 'Stores', '10.64.0.0/19')))
+  render(<CredentialsSection />)
+  expect(SETUP_LIST_USERS).toBe(
+    "Tried on devices in no cluster, and in clusters that use the setup's credentials.",
+  )
+  expect(screen.getByText(SETUP_LIST_USERS)).toBeInTheDocument()
+  expect(screen.queryByText(intro)).not.toBeInTheDocument()
+})
+
+test("a list hands each edit to its owner and writes nothing to the setup's answers", async () => {
+  const user = userEvent.setup()
+  const edits: CredentialEdits = { add: vi.fn(), replace: vi.fn(), move: vi.fn(), remove: vi.fn() }
+  const mine = [newCredential('own-1', 'v2c'), newCredential('own-2', 'v3')]
+  const before = getState().monitor
+
+  render(<CredentialList credentials={mine} edits={edits} />)
+  expect(titles()).toEqual(['1. SNMPv2c community', '2. SNMPv3 user'])
+
+  await user.click(addV2c())
+  await user.click(addV3())
+  await user.click(screen.getByRole('button', { name: 'Move down SNMPv2c community 1' }))
+  await user.click(screen.getByRole('button', { name: 'Remove SNMPv3 user 2' }))
+  await fill(user, screen.getByLabelText('Community string'), 'team-ro')
+
+  expect(edits.add).toHaveBeenNthCalledWith(1, 'v2c')
+  expect(edits.add).toHaveBeenNthCalledWith(2, 'v3')
+  expect(edits.move).toHaveBeenCalledWith('own-1', 1)
+  expect(edits.remove).toHaveBeenCalledWith('own-2')
+  expect(edits.replace).toHaveBeenLastCalledWith({ id: 'own-1', version: 'v2c', community: 'team-ro' })
+  expect(screen.getByText(STORAGE_NOTE)).toBeInTheDocument()
+  expect(getState().monitor).toBe(before)
 })
