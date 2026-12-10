@@ -11,12 +11,12 @@ import { parseTargets, type TargetEntry } from './targets'
 
 // A range as the check reads it: the words that begin its line when it is this setup's, and the
 // addresses it covers.
-type Range = Pick<TargetEntry, 'text' | 'start' | 'end'>
+type ScannedRange = Pick<TargetEntry, 'text' | 'start' | 'end'>
 
 // The ranges of a setup's monitor, its main box's and then each cluster's, read from the lines that
 // can be read. A cluster's are written with its name ("West stores' 10.110.0.0/16"), as the cluster
 // owns them; the others' are only compared, so their words are never shown.
-const rangesOf = (m: MonitorState): Range[] => [
+const rangesOf = (m: MonitorState): ScannedRange[] => [
   ...parseTargets(m.targetsText).entries,
   ...m.clusters.flatMap((c) => parseTargets(c.targetsText).entries
     .map((entry) => ({ ...entry, text: `${possessive(c.name)} ${entry.text}` }))),

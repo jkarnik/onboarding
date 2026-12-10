@@ -330,9 +330,10 @@ export function draftOverlap(s: NetworkAgentState, draft: Cluster): ClusterOverl
 // line that can be read, in order, with the line as typed. A line takes the devices found inside the
 // draft's own ranges that it is the first of the draft's lines to hold, less those that come before an
 // exclusion, as in step 4: the exceptions, the devices the customer excluded, and the devices a rule
-// of step 4's list matches. A line outside the draft's ranges takes none, because it covers only this
-// cluster. The lines of the draft's Never scan list are not counted: they are never scanned, so no
-// device of theirs is found.
+// of step 4's list matches. That list also holds the setup's step 2 IP exclusions as `range` rules, so a
+// device they cover is left out of the count. A line outside the draft's ranges takes none, because it
+// covers only this cluster. The lines of the draft's Never scan list are not counted: they are never
+// scanned, so no device of theirs is found.
 export function draftExcludeCounts(
   s: NetworkAgentState,
   draft: Cluster,
