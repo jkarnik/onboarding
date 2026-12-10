@@ -1125,7 +1125,7 @@ test("a device that doesn't answer ping says so under its address", async () => 
 test('a setup with clusters has a Cluster column before Status, and a table that still fits', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   // The cluster holds the head office's range, so the first router sits in it and most devices do not.
   updateState((s) => withCluster(s, testCluster('hq', 'Headquarters', '10.10.24.0/24')))

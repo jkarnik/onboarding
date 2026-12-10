@@ -6,7 +6,7 @@ import {
 import type { ExclusionRule, NetworkAgentState } from '../types'
 import { addCluster, setClusterCredentials, setClusterTargets } from './clusterEdits'
 import { newCredential, type SnmpCredential } from './credentials'
-import { skipDiscovery, startDiscovery } from './discovery'
+import { skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
 import { excludeCounts } from './exclusions'
 import { connectAgentNow } from './install'
 import {
@@ -28,6 +28,7 @@ import {
   startDiscoveryProblem,
   volumeProblem,
 } from './monitor'
+import { scopeRuns, sizeOfRuns } from './scanRuns'
 import { startSetup } from './setup'
 import { filledSample, testCluster, withCluster } from './testStates'
 
@@ -538,6 +539,25 @@ test('a cluster\'s Never scan takes off only inside its own ranges, and the setu
   expect(monitorTargets(s).ipCount).toBe(512 + 256 - 128)
   s = setNeverScanText(s, '10.30.0.128/26')
   expect([monitorTargets(s).ipCount, monitorTargets(s).skipped]).toEqual([512 + 128 - 64, 128 + 64])
+})
+
+// The count step 2 shows and the scan discovery makes are one rule (scannedRuns): a cluster's Never scan is
+// cut down to its own ranges in both, wherever its lines reach.
+test('step 2\'s counts are the size of the scan the snapshot makes, clusters\' Never scan included', () => {
+  // The main list's 10.20.0.0/23 and 10.30.0.0/23 (West's 10.30.0.0/24 is inside the second) and East's
+  // 10.40.0.0/24: 1,280 addresses. West's Never scan takes off 128 + 1 of West's, and its 10.20.0.0/24
+  // line, outside West's ranges, nothing. East's 10.30.0.128/26 line takes nothing off East.
+  const west = testCluster('west', 'West', '10.30.0.0/24', {
+    neverScanText: '10.30.0.0/25\n10.20.0.0/24\n10.30.0.255',
+  })
+  const east = testCluster('east', 'East', '10.40.0.0/24', { neverScanText: '10.30.0.128/26' })
+  const ready = withCluster(withCluster(setTargetsText(initialState(), '10.20.0.0/23\n10.30.0.0/23'), west), east)
+  const never = setNeverScanText(ready, '10.30.1.0/25\n10.40.0.0/28')
+  for (const [s, ipCount] of [[ready, 1280 - 129], [never, 1280 - 129 - 128 - 16]] as const) {
+    const t = monitorTargets(s)
+    expect([t.ipCount, t.ipCount + t.skipped]).toEqual([ipCount, 1280])
+    expect(t.ipCount).toBe(sizeOfRuns(scopeRuns(snapshotOfStep2(s))))
+  }
 })
 
 test('a line that can\'t be read in a cluster\'s lists is a line to correct', () => {

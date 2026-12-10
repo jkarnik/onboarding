@@ -74,8 +74,8 @@ export const savedSnapshot = (s: NetworkAgentState) =>
 // the snapshot lists, in its order. A credential added since isn't in force, and one removed since
 // isn't brought back, as savedMonitor treats them; one edited in place stays as edited, because the
 // snapshot keeps an id and a fingerprint and not the secret. What decides which credential a device
-// answers to reads this and not step 2's list, so a credential edit moves nothing before step 2 is
-// saved.
+// answers to reads this and not step 2's list, so a credential added, reordered or edited in place
+// moves nothing before step 2 is saved, while one removed acts at once.
 export const credentialsInForce = oncePerState((s): readonly SnmpCredential[] => {
   const saved = savedSnapshot(s)
   if (saved === null) return s.monitor.credentials

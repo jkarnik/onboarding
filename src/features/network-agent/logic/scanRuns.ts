@@ -57,11 +57,16 @@ export const inRuns = (runs: readonly Run[], address: number): boolean =>
 export const sizeOfRuns = (runs: readonly Run[]): number =>
   runs.reduce((sum, [first, last]) => sum + (last - first + 1), 0)
 
-// A cluster of a snapshot with its ranges and its own never-scan list as step 2 reads them.
-export interface ClusterRanges {
-  cluster: SnapshotCluster
+// The two lists of a cluster that decide which of its addresses are scanned: its ranges and its own
+// never-scan list, as step 2 reads them.
+export interface RangeLists {
   entries: TargetEntry[]
   neverScan: TargetEntry[]
+}
+
+// A cluster of a snapshot with those lists.
+export interface ClusterRanges extends RangeLists {
+  cluster: SnapshotCluster
 }
 
 export function clustersOf({ clusters }: DiscoverySnapshot): ClusterRanges[] {
@@ -78,9 +83,11 @@ export function clustersOf({ clusters }: DiscoverySnapshot): ClusterRanges[] {
 // them less the setup's never-scan list. So a cluster's never-scan list takes off only addresses of its
 // own ranges, wherever the main list reaches (minusRuns leaves an entry outside them with nothing to
 // take), while the setup's takes off an address wherever it is. An address that two clusters hold, which
-// step 2 is to refuse, belongs to the first in the list.
+// step 2 is to refuse, belongs to the first in the list. This is the one place that cuts a cluster's
+// never-scan list down to its own ranges: the scope of a discovery and the counts step 2 shows
+// (monitorTargets) both come through it, so they agree.
 export function scannedRuns(
-  main: readonly TargetEntry[], neverScan: readonly TargetEntry[], clusters: readonly ClusterRanges[],
+  main: readonly TargetEntry[], neverScan: readonly TargetEntry[], clusters: readonly RangeLists[],
 ): Run[] {
   let held: Run[] = []
   const own = clusters.flatMap((c) => {

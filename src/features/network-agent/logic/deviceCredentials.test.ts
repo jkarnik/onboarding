@@ -139,7 +139,8 @@ test('a cluster with its own list never falls back to the setup\'s, and skips it
 })
 
 // Once the first discovery is done, the credentials and clusters in force are the ones last saved, so
-// an edit in step 2 moves nothing before Save (clustersInForce and credentialsInForce, clusters.ts).
+// an addition, a reorder or an edit in place in step 2 moves nothing before Save, while a removal acts at
+// once (clustersInForce and credentialsInForce, clusters.ts).
 const discovered = (...clusters: Cluster[]) =>
   skipDiscovery(startDiscovery(clusters.reduce((s, c) => withCluster(s, c), filledSample(startSetup(initialState())))))
 test('a credential added after the first discovery waits for Save', () => {
