@@ -12,7 +12,7 @@ import {
   fillOrderLine, raiseFlowVolume, roleCapacityAlerts, takesNextMachine, takesOne,
 } from './roleCapacity'
 import { roleOf } from './roles'
-import { PING_PER_MACHINE, roleNeeds } from './sizing'
+import { PING_PER_MACHINE, provisionRows, roleNeeds } from './sizing'
 import {
   DATA_CENTER_ONLY, HQ_ONLY, discovered, nameOf, pollEvery, savedAs, settle, startedFleet,
 } from './testStates'
@@ -375,9 +375,10 @@ test('with no role short, the next machine takes no role, and there is no line',
   }
 })
 
-// The Ping only role. A machine takes 8,750 devices that are only pinged (the plan's own figure, which
-// does not follow the polling settings), and its alert is the one a role with no address and nothing
-// to poll less often has: add a machine.
+// The Ping only role. A core takes 10,300 devices that are only pinged, which does not follow the
+// polling settings, and the role alerts at 90% of that as every role does, though the plan asks for a
+// machine for every 8,750. Its alert is the one a role with no address and nothing to poll less often
+// has: add a machine.
 const pingOnly = (s: NetworkAgentState, devices: number): NetworkAgentState => ({
   ...s,
   review: { ...s.review, pingOnly: monitoredLoads(s).slice(0, devices).map((l) => l.device.id) },
@@ -394,14 +395,16 @@ const withPingMachine = (devices: number): NetworkAgentState => {
   return pingOnly(joined, devices)
 }
 
-test('one Ping only machine takes 8,750 devices, whatever the polling settings', () => {
+test('one core pings 10,300 devices, whatever the polling settings, and the plan asks 8,750 of a machine', () => {
   const base = startedFleet()
-  expect(takesOne(base, 'ping')).toBe(PING_PER_MACHINE)
-  expect(takesOne(base, 'ping')).toBe(8750)
+  // Like the other roles' figure, it is all a machine has and not what the plan fills it to.
+  expect(takesOne(base, 'ping')).toBe(10300)
+  expect(PING_PER_MACHINE).toBe(8750)
+  expect(PING_PER_MACHINE).toBeLessThan(takesOne(base, 'ping'))
   // SNMP polling's figure follows the settings and Ping only's does not.
   const slow = pollEvery(base, 120)
   expect(takesOne(slow, 'snmp')).toBeGreaterThan(takesOne(base, 'snmp'))
-  expect(takesOne(slow, 'ping')).toBe(8750)
+  expect(takesOne(slow, 'ping')).toBe(10300)
   const others = [takesOne(base, 'snmp'), takesOne(base, 'flow'), takesOne(base, 'syslog')]
   expect(others).toEqual([1030, 2000, 2000])
 })
@@ -419,24 +422,28 @@ test('a Ping only role no machine holds alerts, and offers a machine and nothing
   expect(takesNextMachine(s, 'snmp')).toBe(false)
 })
 
-test("a Ping only machine's use is its devices over the 8,750 it takes", () => {
-  // 58 devices are 1% of it, and no alert. 8,050 are 92%.
+test("a Ping only machine's use is its devices over the 10,300 a core takes", () => {
+  // 58 devices are 1% of it, and 8,050 are 78%: the plan still says one machine takes 8,750 and
+  // asks for one, so neither alerts.
   expect(roleCapacityAlerts(withPingMachine(58))).toEqual([])
-  expect(roleCapacityAlerts(withPingMachine(8050))).toEqual([{
-    role: 'ping',
-    text: 'Ping only is at 92% of what its 1 machine takes',
-    percent: 92,
-    actions: ['add-machine'],
-  }])
+  const near = withPingMachine(8050)
+  expect(roleNeeds(near).ping).toBe(1)
+  expect(roleCapacityAlerts(near)).toEqual([])
+  expect(provisionRows(near).find(({ role }) => role === 'ping')?.takes).toBe('~8,750')
 })
 
-test('a Ping only machine alerts when the plan needs a second, even at 100%', () => {
-  // 8,751 devices need two machines and one holds the role: it is short, and that machine is at 100%.
+test('a Ping only machine alerts when the plan needs a second, at the use of its core', () => {
+  // 8,751 devices need two machines and one holds the role: it is short, at 85% of what it takes.
   const s = withPingMachine(8751)
   expect(roleNeeds(s).ping).toBe(2)
-  expect(roleCapacityAlerts(s).map(({ role, text }) => [role, text])).toEqual([
-    ['ping', 'Ping only is at 100% of what its 1 machine takes'],
-  ])
+  expect(roleCapacityAlerts(s)).toEqual([{
+    role: 'ping',
+    text: 'Ping only is at 85% of what its 1 machine takes',
+    percent: 85,
+    actions: ['add-machine'],
+  }])
+  // With every one of the 9,870 devices pinged, the one machine is at 96%.
+  expect(roleCapacityAlerts(withPingMachine(9870)).map(({ percent }) => percent)).toEqual([96])
 })
 
 test('polling less often counts SNMP machines only, and Ping only never offers it', () => {

@@ -1,11 +1,11 @@
 import type { NetworkAgentState } from '../types'
 import { addressHolders, machineShare } from './containers'
-import { capacityAtSettings } from './load'
+import { COLLECTOR_CAPACITY, PING_LOAD, capacityAtSettings } from './load'
 import { collectorPlan } from './plan'
 import { listOf } from './planText'
 import { MACHINE_ROLES, isWorkRole, roleFill } from './roles'
 import type { WorkRole } from './roles'
-import { PER_CORE, PING_PER_MACHINE, roleLoads, roleNeeds } from './sizing'
+import { PER_CORE, roleLoads, roleNeeds } from './sizing'
 import type { DataKind } from './sizing'
 import { countOf } from './targets'
 
@@ -58,14 +58,20 @@ export interface RoleCapacityAlert {
   nearText?: string
 }
 
-// What one machine of the role takes at one core: devices for SNMP polling, which follow the
-// polling settings (1,030 at the defaults), records or messages a second for flow and syslog
-// (2,000), and devices for ping only, 8,750, which is the plan's own figure (PING_PER_MACHINE) and
-// does not follow the settings. The rows of the machines divide a machine's share by it too
-// (machineRows.ts), so a row's load and the alert of its role are the same figure.
+// A ping-only device loads a tenth of what an SNMP one does (PING_LOAD) and a core takes the
+// collector's whole capacity, so a core pings 10,300 devices. The plan fills a machine to 85% of its
+// capacity, which is the 8,750 it asks of a Ping only machine (PING_PER_MACHINE, sizing.ts). It does
+// not follow the polling settings, as the load is flat.
+const PING_PER_CORE = Math.round(COLLECTOR_CAPACITY / PING_LOAD)
+
+// What one machine of the role takes at one core, all it has and not what the plan fills it to:
+// devices for SNMP polling, which follow the polling settings (1,030 at the defaults), records or
+// messages a second for flow and syslog (2,000), and devices for ping only (10,300). A role alerts
+// at the same use of this figure whichever it is. The rows of the machines divide a machine's share
+// by it too (machineRows.ts), so a row's load and the alert of its role are the same figure.
 export function takesOne(s: NetworkAgentState, role: WorkRole): number {
   if (role === 'snmp') return capacityAtSettings(s)
-  return role === 'ping' ? PING_PER_MACHINE : PER_CORE[role]
+  return role === 'ping' ? PING_PER_CORE : PER_CORE[role]
 }
 
 // What polling every device half as often would do about SNMP polling: the SNMP machines the plan
