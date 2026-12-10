@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Arial,Helvetica,sans-serif" font-size="12" fill="#333">
+<style>.p{fill:#f2f2f2;stroke:#ccc}.w{fill:#fff;stroke:#ccc}.b{font-weight:bold}.h{font-size:14px;font-weight:bold}.bt{fill:#fff;stroke:#999}.pr{fill:#1d7af3}</style>
+<rect width="1000" height="640" fill="#fff"/>
+<rect width="1000" height="36" fill="#e4e4e4"/>
+<text x="16" y="23" class="h">New Relic · Network Agent · Overview · Acme Retail – Production</text>
+<rect x="16" y="48" width="968" height="52" fill="#fde8e8" stroke="#e5a0a0"/>
+<text x="28" y="69" font-size="13">nyc-netagent-02 stopped responding. nyc-netagent-23, the failover machine, took over its container,</text>
+<text x="28" y="88" font-size="13">config and address. No devices need re-pointing.</text>
+<g class="p"><rect x="16" y="110" width="186" height="50"/><rect x="211" y="110" width="186" height="50"/><rect x="406" y="110" width="186" height="50"/><rect x="601" y="110" width="186" height="50"/><rect x="796" y="110" width="188" height="50"/></g>
+<g stroke="none"><text x="28" y="130">Devices</text><text x="28" y="150" class="h" font-size="15">9,870</text>
+<text x="223" y="130">Poll success</text><text x="223" y="150" class="h" font-size="15">99.2%</text>
+<text x="418" y="130">Timeouts</text><text x="418" y="150" class="h" font-size="15">0.4%</text>
+<text x="613" y="130">Flow</text><text x="613" y="150" class="h" font-size="15">12,000 records/s</text>
+<text x="808" y="130">Syslog</text><text x="808" y="150" class="h" font-size="15">3,000 messages/s</text></g>
+<rect x="16" y="172" width="634" height="226" class="p"/>
+<text x="28" y="194" class="h">Machines</text>
+<rect x="28" y="204" width="610" height="26" fill="#e4e4e4"/>
+<text x="38" y="221" class="b">Machine</text><text x="208" y="221" class="b">Role</text><text x="400" y="221" class="b">Status</text><text x="510" y="221" class="b">CPU</text><text x="570" y="221" class="b">Memory</text>
+<g class="w"><rect x="28" y="230" width="610" height="38"/><rect x="28" y="268" width="610" height="38"/><rect x="28" y="306" width="610" height="38"/><rect x="28" y="344" width="610" height="38"/></g>
+<text x="38" y="253">nyc-netagent-01</text><text x="208" y="253">SNMP polling</text><text x="400" y="253">Healthy</text><text x="510" y="253">71%</text><text x="570" y="253">64%</text>
+<text x="38" y="291">nyc-netagent-02</text><text x="208" y="291">SNMP polling</text><text x="400" y="291" fill="#b3261e" class="b">Down</text><text x="510" y="291">–</text><text x="570" y="291">–</text>
+<text x="38" y="329">nyc-netagent-23</text><text x="208" y="329">Failover, now SNMP polling</text><text x="400" y="329">Taking over</text><text x="510" y="329">38%</text><text x="570" y="329">41%</text>
+<text x="38" y="367">nyc-netagent-13</text><text x="208" y="367">Flow</text><text x="400" y="367">Healthy</text><text x="510" y="367">66%</text><text x="570" y="367">58%</text>
+<rect x="668" y="172" width="316" height="312" class="p"/>
+<text x="680" y="194" class="h">Needs attention</text>
+<g class="w"><rect x="680" y="204" width="292" height="108"/><rect x="680" y="322" width="292" height="72"/><rect x="680" y="404" width="292" height="68"/></g>
+<text x="692" y="226">Discovery found 14 new devices</text><text x="692" y="244">in 3 ranges</text>
+<rect x="692" y="266" width="84" height="30" class="bt"/><text x="716" y="285">Review</text>
+<rect x="786" y="266" width="84" height="30" class="bt"/><text x="805" y="285">Add all</text>
+<text x="692" y="344">Credential 1 stopped working on 3</text><text x="692" y="362">devices. Now using credential 2.</text>
+<text x="692" y="426">Problems: 2 device or network issues ·</text><text x="692" y="444">1 agent or machine issue</text>
+<rect x="16" y="500" width="968" height="64" class="p"/>
+<text x="30" y="527" class="h">Network Agent 2.5.1 is available</text>
+<text x="30" y="548">One machine at a time; the failover machine stands in</text>
+<rect x="828" y="516" width="142" height="34" rx="3" class="pr"/><text x="899" y="538" fill="#fff" text-anchor="middle" class="b" font-size="13">Rolling upgrade</text>
+</svg>

@@ -11,9 +11,11 @@ const TITLE_ROW: CSSProperties = {
   display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 0 8px',
 }
 
-// What Devices and Profiles show while they have nothing to list, which for both is until discovery
-// is done. For an empty demo the button leads to the overview, which offers to start setup. For a setup
-// in progress it opens the step setup is on, because the overview would only show a second Resume setup.
+// What Profiles and Flow show while they have nothing to list: Profiles until discovery is done, Flow
+// until flow is arriving. For an empty demo the button leads to the overview, which offers to start
+// setup. For a setup in progress it opens the step setup is on, because the overview would only show
+// a second Resume setup. A live demo has deployed the agent already, and reaches this only on the Flow
+// page, with flow turned off and saved: its button goes back to the overview, which is its fleet.
 // The page shows the picked setup, which with several setups may be one that has nothing to list while
 // another has, so the title row holds the setup picker: the way to that other setup.
 export function AreaEmptyState({ title, message }: { title: string; message: string }) {
@@ -21,6 +23,9 @@ export function AreaEmptyState({ title, message }: { title: string; message: str
   const { status, currentStep } = useNetworkAgent()
   // The words and the place they lead to go together.
   const resuming = status === 'setup'
+  const label = resuming
+    ? 'Resume setup'
+    : status === 'live' ? 'Back to overview' : 'Deploy the Network Agent'
 
   return (
     <div>
@@ -30,7 +35,7 @@ export function AreaEmptyState({ title, message }: { title: string; message: str
       </div>
       <p style={{ margin: '0 0 20px', color: 'var(--muted)' }}>{message}</p>
       <Button onClick={() => navigate(resuming ? setupPath(currentStep) : OVERVIEW_PATH)}>
-        {resuming ? 'Resume setup' : 'Deploy the Network Agent'}
+        {label}
       </Button>
     </div>
   )

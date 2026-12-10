@@ -1,0 +1,75 @@
+<h2>Simple and advanced setup: a first sketch</h2>
+<p class="subtitle">Green marks what you said. Everything in grey is my guess, for you to correct.</p>
+
+<style>
+  .yours{background:#e6f4ea;color:#137333;border-radius:8px;padding:0 6px;font-size:11px;white-space:nowrap}
+  .guess{background:#eee;color:#555;border-radius:8px;padding:0 6px;font-size:11px;white-space:nowrap}
+  .sa td,.sa th{border-top:1px solid #ddd;padding:5px 6px;vertical-align:top;text-align:left}
+  .sa th{color:#888;font-weight:600;border-top:none}
+</style>
+
+<div class="mockup">
+  <div class="mockup-header">Step 1 · Install the agent (top of the page)</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.5">
+    <div class="label">How do you want to set this up?</div>
+    <div style="display:flex;gap:10px;margin-top:6px">
+      <div style="flex:1;border:2px solid #1a73e8;border-radius:6px;padding:8px 10px">
+        <b>● Simple</b> <span style="color:#888">(recommended)</span><br>
+        One list of SNMP credentials for all your devices. New Relic decides which machine does
+        what, and every machine runs the same command.
+      </div>
+      <div style="flex:1;border:1px solid #999;border-radius:6px;padding:8px 10px">
+        <b>○ Advanced</b><br>
+        For sites or teams with their own credentials and machines, your company's image
+        registry, and profiles and polling tuned your way.
+      </div>
+    </div>
+    <div style="color:#888;font-size:12px;margin-top:6px">You can switch a simple setup to advanced
+      at any time, and nothing you've set up is lost.</div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:14px">
+  <div class="mockup-header">What each setup has, step by step</div>
+  <div class="mockup-body" style="font-size:13px">
+    <table class="sa" style="width:100%;border-collapse:collapse">
+      <tr><th style="width:18%">Step</th><th style="width:41%">Simple</th><th>Advanced adds</th></tr>
+      <tr><td>1 · Install</td>
+        <td>Data region (not preselected), account, a proxy if you need one</td>
+        <td>Your company's image registry <span class="guess">guess</span></td></tr>
+      <tr><td>2 · What to monitor</td>
+        <td>Ranges and IPs, Never scan, one credentials list, flow, syslog and traps</td>
+        <td>Clusters of ranges with their own machines <span class="yours">yours</span><br>
+          A cluster's own credentials <span class="yours">yours</span><br>
+          Exclusion rules by range, vendor or hostname <span class="guess">guess</span></td></tr>
+      <tr><td>3 · Discover</td><td>The same in both</td><td></td></tr>
+      <tr><td>4 · Exclude devices</td>
+        <td>Exclude or include devices one by one; each device's credential shown</td>
+        <td>The exclusion rules again, and each device's cluster</td></tr>
+      <tr><td>5 · Review and customize</td>
+        <td>Which profile each device got, and the polling defaults</td>
+        <td>Customizing a profile, and polling overrides per profile <span class="guess">guess</span></td></tr>
+      <tr><td>6 · Go live</td>
+        <td>The plan, and one command for every machine</td>
+        <td>A row and a command per cluster <span class="yours">yours</span></td></tr>
+      <tr><td>Overview</td>
+        <td>Machines, alerts, problems, traps, flow</td>
+        <td>Each cluster's machines and alerts</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="section" style="margin-top:16px">
+  <h3>The rest of my guesses</h3>
+  <ul style="font-size:14px;line-height:1.6">
+    <li>Simple is about not needing control per site or team, not about size. Acme Retail's 9,870
+      devices could be a simple setup if one credentials list reaches them all.</li>
+    <li>Simple is preselected, as the recommended choice. The region still isn't.</li>
+    <li>Each setup is simple or advanced on its own, so one account can have both.</li>
+    <li>Advanced can go back to simple only while it uses nothing simple lacks.</li>
+    <li>A separate network still works in simple: the machine you install inside it takes its
+      polling, as revision 2 already does. Nobody assigns it.</li>
+    <li>The click-through gets a Demo control to show Acme either way: simple is revision 2 as it
+      stands, and advanced adds the four clusters.</li>
+  </ul>
+</div>

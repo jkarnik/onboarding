@@ -83,9 +83,15 @@ say.
    - Do round 1's cleanup with superpowers:finishing-a-development-branch, without pushing:
      - delete `.superpowers/sdd/2026-10-31-network-agent-10b-edit-setup`;
      - remove the worktrees `/Users/jkarnik/Code/onboarding-network-golive` and
-       `/Users/jkarnik/Code/onboarding-network-management`;
+       `/Users/jkarnik/Code/onboarding-network-management` (done 2026-11-13);
      - delete their merged side branches (`network-agent-golive`, `-recover`, `-recover-ui`,
        `-history-live`, `-summary-fix`, `-logic-fix`), checking first that each is merged.
+   - Do revision 2's cleanup the same way, without pushing: remove the worktrees in
+     `~/.superpowers/scratch/onboarding/network-agent-r2/worktrees/` once their branches are merged
+     (the progress file's "Where things are now" lists them), delete those merged branches and the
+     already-merged `network-agent-r2-*` branches of the worktrees removed on 2026-11-13, checking
+     first that each is merged, and last delete `~/.superpowers/scratch/onboarding/network-agent-r2/`
+     itself (its ledger backups and what was in `/tmp/na-r2`).
 7. **Hand over for review, then stop.** Send the user a short message with the URL, the Demo
    controls to use, a click path through the revision's changes, and the known limits. Push the
    branch and open the PR to `main` only when they say go. Never merge it: merging updates the

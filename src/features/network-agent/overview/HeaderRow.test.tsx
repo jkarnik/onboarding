@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { HeaderRow } from './HeaderRow'
 
 // The header row the Network Agent's tables of what is running share: the Overview's tables of machines
-// and of collectors, and step 6's table of collectors. The tables have tests of their own for the
+// and of collectors, and step 6's table of what to provision. The tables have tests of their own for the
 // columns they give it, so these are for the row alone, in a table of its own because a row stands in one.
 const COLUMNS = [
   { name: 'Collector', width: '60%' },

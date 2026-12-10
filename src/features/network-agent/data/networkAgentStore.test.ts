@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
+import { failMachine } from '../logic/failover'
 import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, subscribe, updateAccount, updateState,
   useNetworkAgent,
 } from './networkAgentStore'
 import {
-  ACCOUNTS, EXTRA_FLOW_PORT, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, LISTENER_IP, MASKED_JOIN_TOKEN,
+  ACCOUNTS, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, MASKED_JOIN_TOKEN,
   REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
 } from './sampleData'
-import { CONTAINER_START_TICKS } from '../logic/containers'
+import { CONTAINER_START_TICKS, containerStatus, startRoles } from '../logic/containers'
 import {
   AUTH_PROTOCOLS, PRIV_PROTOCOLS, credentialProblem, newCredential, type SnmpCredential,
 } from '../logic/credentials'
@@ -19,19 +20,17 @@ import {
   ruleMatches,
 } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
-import { STARTING_TICKS, startMonitoring } from '../logic/golive'
 import { connectAgentNow } from '../logic/install'
-import { addMachine } from '../logic/machines'
+import { joinMachine } from '../logic/joining'
 import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
-import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
-} from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
+import { settle, withMachines } from '../logic/testStates'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
@@ -75,7 +74,6 @@ test('initialState is empty, on the install step, with every check pending, the 
       nextCredentialSeq: 1,
       flow: false,
       syslog: false,
-      extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
     },
@@ -92,7 +90,7 @@ test('initialState is empty, on the install step, with every check pending, the 
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
     },
-    golive: { started: false, collectors: {}, baseline: null },
+    golive: { started: false, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: {
       found: false,
@@ -100,7 +98,9 @@ test('initialState is empty, on the install step, with every check pending, the 
       lastRun: { kind: 'setup', time: '02:14', found: 0 },
       running: null,
     },
-    recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
+    recovery: {
+      failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [], takeovers: [],
+    },
     history: { versions: [] },
     fleet: {
       roles: { snmp: [], flow: [], syslog: [], failover: [] },
@@ -340,6 +340,38 @@ test('drops a machine whose size is not a finite number', () => {
   expect(loadSaved(`{"machines":[${infiniteMemory}]}`).machines).toEqual([])
 })
 
+// Every machine is 1 vCPU / 1 GB now. Round 1 made its machines 4 vCPU / 8 GB, so a save from then
+// loads them at the size every machine has.
+test('a first machine saved at round 1\'s size, 4 vCPU / 8 GB, loads as 1 vCPU / 1 GB', () => {
+  const first = { ...FIRST_MACHINE, vcpu: 4, memoryGb: 8 }
+  const state = loadSaved(JSON.stringify({ machines: [first, SECOND_MACHINE] }))
+
+  expect(state.machines).toEqual([FIRST_MACHINE, SECOND_MACHINE])
+})
+
+// Round 1's "Add a machine" made every machine 4 vCPU / 8 GB, so each one loads at the size every
+// machine has now. The damaged record before them is dropped, which must not move which machines are
+// converted.
+test('every machine saved at 4 vCPU / 8 GB loads as 1 vCPU / 1 GB, with a damaged record before them', () => {
+  const big = (machine: typeof FIRST_MACHINE) => ({ ...machine, vcpu: 4, memoryGb: 8 })
+  const damaged = { name: 'broken', vcpu: 4 }
+  const saved = { machines: [damaged, big(FIRST_MACHINE), big(SECOND_MACHINE)] }
+
+  expect(loadSaved(JSON.stringify(saved)).machines).toEqual([FIRST_MACHINE, SECOND_MACHINE])
+})
+
+// Only round 1's size is changed. A first machine of another size is not round 1's, and loads as saved.
+test.each<[string, number, number]>([
+  ['4 vCPU / 4 GB', 4, 4],
+  ['8 vCPU / 8 GB', 8, 8],
+  ['2 vCPU / 8 GB', 2, 8],
+  ['1 vCPU / 1 GB', 1, 1],
+])('a first machine saved as %s loads as it was saved', (_size, vcpu, memoryGb) => {
+  const machine = { ...FIRST_MACHINE, vcpu, memoryGb }
+
+  expect(loadSaved(JSON.stringify({ machines: [machine] })).machines).toEqual([machine])
+})
+
 // The statuses a saved value is checked against. Each list is built from a record keyed by its
 // type, so a status added to the type and not to the record fails to compile. Without that, a
 // demo saved with the new status would load back at its default. These pin what the lists hold now.
@@ -355,8 +387,7 @@ test('accepts the preflight statuses pending, running, pass and warn', () => {
   expect(PREFLIGHT_STATUSES).toEqual(['pending', 'running', 'pass', 'warn'])
 })
 
-// Step 2 filled in: two credentials, flow and syslog on with their expected volumes. The extra flow
-// listener is off, which is the only way a load leaves it.
+// Step 2 filled in: two credentials, flow and syslog on with their expected volumes.
 const FILLED_MONITOR: MonitorState = {
   targetsText: SAMPLE_TARGETS_TEXT,
   neverScanText: '10.10.250.0/24',
@@ -364,7 +395,6 @@ const FILLED_MONITOR: MonitorState = {
   nextCredentialSeq: 3,
   flow: true,
   syslog: true,
-  extraFlowListener: false,
   flowRate: '12,000',
   syslogRate: '3,000',
 }
@@ -496,15 +526,7 @@ test('keeps valid saved state as it is', () => {
     ...finished,
     status: 'live',
     currentStep: 'go-live',
-    golive: {
-      started: true,
-      collectors: {
-        '10.10.0.0/21@nyc-netagent-01': 0,
-        '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01': 1,
-        '10.64.0.0/22@nyc-netagent-02': STARTING_TICKS,
-      },
-      baseline: SNAPSHOT,
-    },
+    golive: { started: true, baseline: SNAPSHOT },
   }
   // A live demo that has added a range: the scan of it is under way.
   const scanning: NetworkAgentState = {
@@ -529,6 +551,10 @@ test('keeps valid saved state as it is', () => {
       shareWithSupport: true,
       restored: { version: 14, machine: 'nyc-netagent-02' },
       replaced: ['nyc-netagent-02', 'nyc-netagent-02'],
+      takeovers: [{
+        failed: 'nyc-netagent-04', by: 'nyc-netagent-03', role: 'syslog', slot: 0, version: 12,
+        when: '3 days ago',
+      }],
     },
   }
   const versioned: NetworkAgentState = {
@@ -574,7 +600,6 @@ test('repairs a bad monitor field without touching the good ones around it', () 
       nextCredentialSeq: 0,
       flow: 'yes',
       syslog: true,
-      extraFlowListener: 1,
     },
   }))
 
@@ -591,11 +616,11 @@ test.each<[string, string]>([['a number', '7'], ['null', 'null'], ['a list', '[]
 )
 
 test.each(['"yes"', '1', 'null', '[]'])(
-  'loads flow, syslog and the extra flow listener saved as %s as off',
+  'loads flow and syslog saved as %s as off',
   (value) => {
-    const state = loadSaved(`{"monitor":{"flow":${value},"syslog":${value},"extraFlowListener":${value}}}`)
+    const state = loadSaved(`{"monitor":{"flow":${value},"syslog":${value}}}`)
 
-    expect(state.monitor).toMatchObject({ flow: false, syslog: false, extraFlowListener: false })
+    expect(state.monitor).toMatchObject({ flow: false, syslog: false })
   },
 )
 
@@ -722,19 +747,17 @@ test('keeps the credential counter past every saved cred-N id', () => {
   expect(loadSaved(saved(40)).monitor.nextCredentialSeq).toBe(40) // far past them, as after removals
 })
 
-// Step 2 no longer asks about the extra flow listener, so a save from before that, which may have it on,
-// loads with it off, with flow on or off.
-test('turns the extra flow listener off in every save', () => {
-  const extraOf = (json: string) => loadSaved(json).monitor.extraFlowListener
+// There is no extra flow listener any more, so a save from before that, which may have it on, loads
+// without it, with flow on or off.
+test('a save with the extra listener on loads without it', () => {
+  const monitorOf = (json: string) => loadSaved(json).monitor
 
-  expect(extraOf('{"monitor":{"flow":false,"extraFlowListener":true}}')).toBe(false)
-  expect(extraOf('{"monitor":{"extraFlowListener":true}}')).toBe(false)
-  expect(loadSaved('{"monitor":{"flow":"yes","extraFlowListener":true}}').monitor).toMatchObject({
-    flow: false, extraFlowListener: false,
+  expect(monitorOf('{"monitor":{"flow":true,"extraFlowListener":true}}')).toStrictEqual({
+    ...initialState().monitor, flow: true,
   })
-  expect(loadSaved('{"monitor":{"flow":true,"extraFlowListener":true}}').monitor).toMatchObject({
-    flow: true, extraFlowListener: false,
-  })
+  expect(monitorOf('{"monitor":{"flow":false,"extraFlowListener":true}}')).toStrictEqual(initialState().monitor)
+  expect(monitorOf('{"monitor":{"extraFlowListener":true}}')).not.toHaveProperty('extraFlowListener')
+  expect(monitorOf('{"monitor":{"flow":"yes","extraFlowListener":true}}')).toStrictEqual(initialState().monitor)
 })
 
 // The expected volumes are text the customer typed, so a save keeps them as they are, even half typed
@@ -835,22 +858,19 @@ test('keeps only the known fields of a saved snapshot', () => {
   expect(discoveryOf(saved).snapshot).toStrictEqual(SNAPSHOT)
 })
 
-// A snapshot also keeps what tells apart a credential edited in place (a fingerprint of the complete
-// credentials) and the extra flow listener's answer, which the live step 2 compares. A save made before
-// they were kept has neither, which that comparison reads as unchanged, so they are never made up: a
-// field that is missing or damaged is left out, and the rest of the snapshot is kept.
+// A snapshot also keeps what tells apart a credential edited in place: a fingerprint of the complete
+// credentials, which the live step 2 compares. A save made before it was kept has none, which that
+// comparison reads as unchanged, so it is never made up: one that is missing or damaged is left out,
+// and the rest of the snapshot is kept.
 const FINGERPRINT = '1a2b3c4d'
-const WITH_BOTH = { ...SNAPSHOT, credentialsFingerprint: FINGERPRINT, extraFlowListener: true }
+const WITH_FINGERPRINT = { ...SNAPSHOT, credentialsFingerprint: FINGERPRINT }
 const snapshotOf = (snapshot: unknown) => discoveryOf({ status: 'running', ticks: 12, snapshot }).snapshot
 
-test('keeps the credentials fingerprint and the extra flow listener answer of a snapshot', () => {
-  expect(snapshotOf(WITH_BOTH)).toStrictEqual(WITH_BOTH)
-  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: false })).toStrictEqual({
-    ...WITH_BOTH, extraFlowListener: false,
-  })
+test('keeps the credentials fingerprint of a snapshot', () => {
+  expect(snapshotOf(WITH_FINGERPRINT)).toStrictEqual(WITH_FINGERPRINT)
 })
 
-test('a snapshot saved without them comes back without them', () => {
+test('a snapshot saved without it comes back without it', () => {
   expect(snapshotOf(SNAPSHOT)).toStrictEqual(SNAPSHOT)
 })
 
@@ -862,19 +882,21 @@ test.each<[string, unknown]>([
   ['text that is not a fingerprint', 'not a fingerprint'],
   ['a fingerprint too long', '1a2b3c4d5'],
 ])('a credentials fingerprint saved as %s is left out, and the rest is kept', (_name, fingerprint) => {
-  expect(snapshotOf({ ...WITH_BOTH, credentialsFingerprint: fingerprint })).toStrictEqual({
-    ...SNAPSHOT, extraFlowListener: true,
-  })
+  expect(snapshotOf({ ...SNAPSHOT, credentialsFingerprint: fingerprint })).toStrictEqual(SNAPSHOT)
 })
 
+// There is no extra flow listener any more: a snapshot saved with its answer, of any kind, comes back
+// without it, and keeps the rest.
 test.each<[string, unknown]>([
+  ['on', true],
+  ['off', false],
   ['text', 'yes'],
-  ['a number', 1],
   ['null', null],
-])('an extra flow listener answer saved as %s is left out, and the rest is kept', (_name, answer) => {
-  expect(snapshotOf({ ...WITH_BOTH, extraFlowListener: answer })).toStrictEqual({
-    ...SNAPSHOT, credentialsFingerprint: FINGERPRINT,
-  })
+])('a snapshot saved with the extra flow listener %s loads without it', (_name, answer) => {
+  const loaded = snapshotOf({ ...WITH_FINGERPRINT, extraFlowListener: answer })
+
+  expect(loaded).not.toHaveProperty('extraFlowListener')
+  expect(loaded).toStrictEqual(WITH_FINGERPRINT)
 })
 
 // The expected volumes are kept in a snapshot the same way, as typed. One saved before they were kept
@@ -888,7 +910,9 @@ test('keeps the expected volumes of a snapshot as typed', () => {
   })
   // Each is kept on its own, and beside the other two answers a snapshot may hold.
   expect(snapshotOf({ ...SNAPSHOT, flowRate: '5' })).toStrictEqual({ ...SNAPSHOT, flowRate: '5' })
-  expect(snapshotOf({ ...WITH_BOTH, ...WITH_VOLUMES })).toStrictEqual({ ...WITH_BOTH, ...WITH_VOLUMES })
+  expect(snapshotOf({ ...WITH_FINGERPRINT, ...WITH_VOLUMES })).toStrictEqual({
+    ...WITH_FINGERPRINT, ...WITH_VOLUMES,
+  })
 })
 
 test.each<[string, unknown]>([
@@ -1850,7 +1874,7 @@ const RAN: ScheduledState['lastRun'] = { kind: 'manual', time: '10:42', found: 5
 // a snapshot to look at again. A save without them loads with no run (stopRunWithoutStartOrSnapshot in
 // normalize.ts, tested after the reload test below), so the saves in this part that hold a run are live.
 const LIVE_BASE: Pick<NetworkAgentState, 'golive' | 'discovery'> = {
-  golive: { started: true, collectors: {}, baseline: null },
+  golive: { started: true, baseline: null },
   discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null },
 }
 const liveScheduledOf = (scheduled: unknown) =>
@@ -2055,14 +2079,15 @@ test('a run in progress needs monitoring started and a snapshot, or the save loa
     .toEqual(LIVE_BASE.golive)
 })
 
-// Step 6's choices: whether the customer pressed Start monitoring, and how far each collector that
-// has started has got, keyed by the collector's ranges and the machine it runs on. The two parts are
-// repaired on their own, and so is each collector. Nothing has started before the start, so the
-// collectors are kept only when it has.
+// Step 6's choices: whether the customer pressed Start monitoring, and the step 2 answers it started
+// with. Round 1 also saved how far each collector that had started had got, keyed by the collector's
+// ranges and the machine it runs on, and a save from then loads without them: the containers of the
+// roles (the fleet part, below) are what start now. The fields are repaired on their own. Nothing has
+// started before the start, so the baseline is kept only when it has.
 const goliveOf = (golive: unknown) => loadSaved(JSON.stringify({ golive })).golive
 const ONE_RANGE = '10.10.0.0/21@nyc-netagent-01'
 const TWO_RANGES = '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01'
-const NOT_STARTED = { started: false, collectors: {}, baseline: null }
+const NOT_STARTED = { started: false, baseline: null }
 
 test('a save without golive loads as not started', () => {
   const state = loadSaved('{"status":"setup"}')
@@ -2079,7 +2104,7 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads golive saved as %s as
 })
 
 // A started that is not true or false is not started. Nothing has started then, so the collectors
-// beside it go too (the next test), and the whole of it is the default.
+// of a round 1 save beside it go too, and the whole of it is the default.
 test.each<[string, unknown]>([
   ['text', 'yes'],
   ['a number', 1],
@@ -2090,19 +2115,19 @@ test.each<[string, unknown]>([
   expect(goliveOf({ started, collectors: { [ONE_RANGE]: 1 } })).toEqual(NOT_STARTED)
 })
 
-// Collectors that are not a record are none, or missing, and the start beside them is kept.
+// Collectors that are not a record are left out like any others, and the start beside them is kept.
 test.each<[string, unknown]>([
   ['text', 'x'],
   ['a number', 5],
   ['true', true],
   ['null', null],
   ['a list', [ONE_RANGE]],
-])('golive saved with collectors as %s has none and keeps the start', (_what, collectors) => {
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
+])('golive saved with collectors as %s loads without them and keeps the start', (_what, collectors) => {
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, baseline: null })
 })
 
-test('golive saved without collectors has none and keeps the start', () => {
-  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {}, baseline: null })
+test('golive saved without collectors keeps the start', () => {
+  expect(goliveOf({ started: true })).toEqual({ started: true, baseline: null })
 })
 
 test('nothing has started before the start', () => {
@@ -2110,7 +2135,7 @@ test('nothing has started before the start', () => {
 
   expect(goliveOf({ started: false, collectors })).toEqual(NOT_STARTED)
   expect(goliveOf({ collectors })).toEqual(NOT_STARTED) // the start is missing
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors, baseline: null })
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, baseline: null })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not started
@@ -2124,118 +2149,35 @@ test.each<[string, unknown]>([
   const first = goliveOf(golive)
 
   // What loads first is a whole go-live state, so the second load has something to be compared with.
-  expect(first).toEqual({ started: expect.any(Boolean), collectors: expect.any(Object), baseline: null })
+  expect(first).toEqual({ started: expect.any(Boolean), baseline: null })
   expect(goliveOf(first)).toEqual(first)
 })
 
-// Each collector is kept or dropped on its own. Its key is one or more ranges joined by commas, then
-// @ and the machine's name. Its ticks are a whole number from 0 up to the last, STARTING_TICKS,
-// where it stays.
-test('collector entries are checked', () => {
-  const state = goliveOf({
-    started: true,
-    collectors: {
-      [ONE_RANGE]: 0,
-      [TWO_RANGES]: 2,
-      'nyc-netagent-01': 1, // not shaped <ranges>@<machine>
-      '10.10.8.0/21@nyc-netagent-02': -1,
-      '10.10.16.0/21@nyc-netagent-02': 1.5,
-      '10.64.0.0/22@nyc-netagent-02': '2',
-      '10.64.4.0/22@nyc-netagent-02': 9,
-    },
-  })
-
-  expect(state).toEqual({
-    started: true,
-    collectors: { [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': STARTING_TICKS },
-    baseline: null,
-  })
+// The collectors round 1 saved are left out, whatever they hold: keys of any shape, ticks of any kind,
+// or none that is valid. The start beside them is kept, and so is the save.
+test.each<[string, unknown]>([
+  ['collectors of round 1', {
+    [ONE_RANGE]: 0, [TWO_RANGES]: 2, '10.64.4.0/22@nyc-netagent-02': 6,
+  }],
+  ['a collector past its last tick', { [ONE_RANGE]: 9 }],
+  ['a collector with ticks that are not a count', { [ONE_RANGE]: -1, [TWO_RANGES]: 1.5, bad: '2' }],
+  ['a key that is not a collector', { 'nyc-netagent-01': 1 }],
+])('golive saved with %s loads without collectors', (_what, collectors) => {
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, baseline: null })
 })
 
-test.each([0, 1, STARTING_TICKS - 1, STARTING_TICKS])(
-  'keeps a collector saved with %i ticks',
-  (ticks) => {
-    const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
-
-    expect(state.collectors).toEqual({ [ONE_RANGE]: ticks })
-  },
-)
-
-test.each([STARTING_TICKS + 1, 9, 99, Number.MAX_SAFE_INTEGER])(
-  'a collector saved with %i ticks has the last, STARTING_TICKS',
-  (ticks) => {
-    const state = goliveOf({ started: true, collectors: { [ONE_RANGE]: ticks } })
-
-    expect(state.collectors).toEqual({ [ONE_RANGE]: STARTING_TICKS })
-  },
-)
-
-// The ticks are JSON text, because JSON.stringify would save infinity as null and -0 as 0, and
-// neither would reach the normalizer.
-test.each<[string, string]>([
-  ['a negative number', '-1'],
-  ['a fraction', '1.5'],
-  ['text', '"2"'],
-  ['null', 'null'],
-  ['true', 'true'],
-  ['a list', '[2]'],
-  ['an object', '{"ticks":2}'],
-  ['infinity', '1e999'], // JSON.parse turns this into Infinity
-  ['too big to count on', '1e300'],
-])('a collector saved with ticks as %s is dropped, and the one beside it is kept', (_what, ticks) => {
-  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":${ticks},"${TWO_RANGES}":1}}}`
-
-  expect(loadSaved(saved).golive).toEqual({
-    started: true, collectors: { [TWO_RANGES]: 1 }, baseline: null,
-  })
-})
-
-test('a collector saved with negative zero ticks has 0, and not -0, which prints as "-0"', () => {
-  const saved = `{"golive":{"started":true,"collectors":{"${ONE_RANGE}":-0}}}` // JSON.parse keeps the sign
-  const ticks = loadSaved(saved).golive.collectors[ONE_RANGE]
-
-  expect(Object.is(ticks, 0)).toBe(true)
-})
-
-test.each<[string, string]>([
-  ['no machine', '10.10.0.0/21'],
-  ['no ranges', '@nyc-netagent-01'],
-  ['an empty machine name', '10.10.0.0/21@'],
-  ['a range with no prefix length', '10.10.0.0@nyc-netagent-01'],
-  ['a range that is not an address', 'banana/21@nyc-netagent-01'],
-  ['a comma with no range after it', '10.10.0.0/21,@nyc-netagent-01'],
-  ['a space in the machine name', '10.10.0.0/21@nyc netagent'],
-  ['a second @', '10.10.0.0/21@nyc@netagent'],
-  ['a line break at the end', '10.10.0.0/21@nyc-netagent-01\n'],
-  ['only a machine name', 'nyc-netagent-01'],
-  ['nothing at all', ''],
-])('a collector with %s as its key is dropped, and the one beside it is kept', (_what, key) => {
-  const state = goliveOf({ started: true, collectors: { [key]: 1, [ONE_RANGE]: 2 } })
-
-  expect(state.collectors).toEqual({ [ONE_RANGE]: 2 })
-})
-
-test('keeps a collector with several ranges in its key, and a machine name with dots and dashes', () => {
-  const collectors = {
-    '10.10.24.0/22,10.64.60.0/24,10.200.0.0/16@nyc-netagent-01': 1,
-    '10.64.0.0/22@nyc_netagent.02-b': 0,
-  }
-
-  expect(goliveOf({ started: true, collectors }).collectors).toEqual(collectors)
-})
-
-test('keeps only the fields and the collector keys that are known', () => {
+test('keeps only the fields that are known, and none of the collectors', () => {
   // Written as text, because an object literal would take "__proto__" for its parent.
   const state = loadSaved(
     `{"golive":{"started":true,"extra":1,"collectors":{"__proto__":2,"constructor":1,"${ONE_RANGE}":1}}}`,
   )
 
-  expect(state.golive).toEqual({ started: true, collectors: { [ONE_RANGE]: 1 }, baseline: null })
-  expect(Object.getPrototypeOf(state.golive.collectors)).toBe(Object.prototype)
+  expect(state.golive).toEqual({ started: true, baseline: null })
+  expect(Object.keys(state.golive).sort()).toEqual(['baseline', 'started'])
 })
 
 test('keeps the go-live state through a reload', () => {
-  const golive = { started: true, collectors: { [ONE_RANGE]: 1, [TWO_RANGES]: 2 }, baseline: null }
+  const golive = { started: true, baseline: null }
   updateState((s) => ({ ...s, status: 'live', golive }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -2251,7 +2193,7 @@ test('keeps the go-live state through a reload', () => {
 
 // The baseline is the step 2 answers monitoring started with, a snapshot like the discovery's and
 // repaired by the same rules. Nothing has started before the start, so it is kept only once it has.
-const STARTED = { started: true, collectors: { [ONE_RANGE]: 1 } }
+const STARTED = { started: true }
 
 test('keeps the baseline of a demo whose monitoring has started, across a reload', () => {
   const golive = { ...STARTED, baseline: SNAPSHOT }
@@ -2269,7 +2211,7 @@ test('keeps the baseline of a demo whose monitoring has started, across a reload
 
 test('a save made before the baseline existed loads with none', () => {
   expect(goliveOf(STARTED)).toEqual({ ...STARTED, baseline: null })
-  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {}, baseline: null })
+  expect(goliveOf({ started: true })).toEqual({ started: true, baseline: null })
   expect(goliveOf({ ...STARTED, baseline: undefined }).baseline).toBeNull()
 })
 
@@ -2296,9 +2238,12 @@ test.each<[string, Partial<Record<keyof DiscoverySnapshot, unknown>>, Partial<Di
   })
 })
 
-test('the baseline keeps the fingerprint and the listener answer the same way', () => {
-  expect(goliveOf({ ...STARTED, baseline: WITH_BOTH }).baseline).toStrictEqual(WITH_BOTH)
-  const damaged = { ...WITH_BOTH, credentialsFingerprint: 7, extraFlowListener: 'yes' }
+test('the baseline keeps the fingerprint the same way, and drops a saved extra flow listener', () => {
+  expect(goliveOf({ ...STARTED, baseline: WITH_FINGERPRINT }).baseline).toStrictEqual(WITH_FINGERPRINT)
+  const withExtra = { ...WITH_FINGERPRINT, extraFlowListener: true }
+
+  expect(goliveOf({ ...STARTED, baseline: withExtra }).baseline).toStrictEqual(WITH_FINGERPRINT)
+  const damaged = { ...SNAPSHOT, credentialsFingerprint: 7 }
 
   expect(goliveOf({ ...STARTED, baseline: damaged }).baseline).toStrictEqual(SNAPSHOT)
 })
@@ -2310,14 +2255,14 @@ test('keeps only the known fields of a saved baseline', () => {
 })
 
 test('nothing has started before the start, so there is no baseline either', () => {
-  expect(goliveOf({ started: false, collectors: {}, baseline: SNAPSHOT })).toEqual(NOT_STARTED)
+  expect(goliveOf({ started: false, baseline: SNAPSHOT })).toEqual(NOT_STARTED)
   expect(goliveOf({ baseline: SNAPSHOT })).toEqual(NOT_STARTED) // the start is missing
   expect(goliveOf({ started: 'yes', baseline: SNAPSHOT })).toEqual(NOT_STARTED)
 })
 
-test('Reset empties it: monitoring is not started and no collector has started', () => {
+test('Reset empties it: monitoring is not started', () => {
   updateState((s) => ({
-    ...s, golive: { started: true, collectors: { [ONE_RANGE]: 2 }, baseline: SNAPSHOT },
+    ...s, golive: { started: true, baseline: SNAPSHOT },
   }))
   expect(getState().golive.started).toBe(true)
 
@@ -2327,12 +2272,47 @@ test('Reset empties it: monitoring is not started and no collector has started',
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
 })
 
+// A save from round 1, which kept the collectors that had started under their ranges and machines, made
+// its machines 4 vCPU / 8 GB, and had no roles or containers (no `fleet`). It loads: the collectors are
+// left out, each machine is the size every machine is, and the ticks give each machine its role and
+// start its container.
+test('a round-1 save with collectors loads, and its machines settle into roles', () => {
+  const found = withMachines(discovered(), 2)
+  const { fleet: _fleet, ...withoutFleet } = found
+  const save = {
+    ...withoutFleet,
+    status: 'live',
+    currentStep: 'go-live',
+    machines: found.machines.map((machine) => ({ ...machine, vcpu: 4, memoryGb: 8 })),
+    golive: {
+      started: true,
+      collectors: { [ONE_RANGE]: 6, [TWO_RANGES]: 3, '10.64.0.0/22@nyc-netagent-02': 0 },
+      baseline: found.discovery.snapshot,
+    },
+  }
+  const loaded = loadSaved(JSON.stringify(save))
+
+  expect(loaded.golive).toEqual({ started: true, baseline: found.discovery.snapshot })
+  // Every machine is 1 vCPU / 1 GB.
+  expect(loaded.machines.map(({ vcpu, memoryGb }) => `${vcpu} vCPU / ${memoryGb} GB`)).toEqual([
+    '1 vCPU / 1 GB', '1 vCPU / 1 GB', '1 vCPU / 1 GB',
+  ])
+  expect(loaded.fleet).toEqual(initialState().fleet)
+
+  // Each machine has a role once the ticks have settled it, and its container has come up. Nothing
+  // brings the collectors back.
+  const up = settle(loaded)
+  expect(up.fleet.roles.snmp).toEqual(['nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03'])
+  expect(up.golive).toEqual({ started: true, baseline: found.discovery.snapshot })
+  for (const name of up.fleet.roles.snmp) expect(containerStatus(up, name)).toBe('running')
+})
+
 // The rolling upgrade (step 7): whether the presenter offered the new version, and how far the
 // upgrade has come, by machine name. The five fields are repaired on their own, and so is each name
 // in the two lists. A name is in one place only (done, being upgraded or waiting), and nothing is
 // under way before the offer, or before monitoring has started (see the end of this section). The
 // saves here say monitoring has started, so that an upgrade under way is kept.
-const LIVE_GOLIVE = { started: true, collectors: {}, baseline: null }
+const LIVE_GOLIVE = { started: true, baseline: null }
 const STARTED_JSON = JSON.stringify(LIVE_GOLIVE)
 const upgradeOf = (upgrade: unknown) =>
   loadSaved(JSON.stringify({ golive: LIVE_GOLIVE, upgrade })).upgrade
@@ -2573,18 +2553,21 @@ test('Reset empties it: nothing is offered and nobody is waiting, upgrading or d
 
 // Recovery from a machine that stops responding (step 8): which machines have failed, the
 // replacement that is waiting to join, whether Support may read the saved setup, the version of
-// it that the last replacement restored, with the machine it replaced, and the machines replaced so
-// far. The five fields are repaired on their own, and so is each name in the lists and each field of
-// the replacement.
+// it that the last replacement restored, with the machine it replaced, the machines replaced so far,
+// and the failed machines whose work a failover machine took over. The six fields are repaired on
+// their own, and so is each name in the lists, each field of the replacement and each takeover.
 const recoveryOf = (recovery: unknown) => loadSaved(JSON.stringify({ recovery })).recovery
 const NO_RECOVERY: RecoveryState = {
-  failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [],
+  failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [], takeovers: [],
 }
 const REPLACING_02 = { name: NYC_02, token: REPLACEMENT_TOKEN, ticks: 2 }
 const RESTORED_02 = { version: 14, machine: NYC_02 }
+const TAKEOVER_04 = {
+  failed: NYC_04, by: NYC_03, role: 'flow' as const, slot: 0, version: 14, when: '2 days ago',
+}
 const RECOVERING: RecoveryState = {
   failed: [NYC_02, NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
-  replaced: [NYC_02, NYC_02],
+  replaced: [NYC_02, NYC_02], takeovers: [TAKEOVER_04],
 }
 
 test('a save without recovery loads at the default', () => {
@@ -2669,7 +2652,69 @@ test('a recovery saved before replaced existed loads with none replaced, and the
     failed: [NYC_04], replacing: REPLACING_02, shareWithSupport: true, restored: RESTORED_02,
   }
 
-  expect(recoveryOf(saved)).toEqual({ ...saved, replaced: [] })
+  expect(recoveryOf(saved)).toEqual({ ...saved, replaced: [], takeovers: [] })
+})
+
+// The takeovers: for each failed machine whose work a failover machine took over, the machine that
+// took it (`by`), the role and slot it took, and the saved version it was restored from with when
+// that version was saved. Each entry is kept or dropped on its own, and a value that is not a list
+// has none, as a save made before takeovers existed has. An entry needs both names, a role with work
+// to take over (a failover machine has none) and a slot that is a whole number from 0 up. A failed
+// machine is taken over once, so a name listed again is kept where it first is. Only the six fields
+// are kept.
+test.each([undefined, 'x', 5, true, null, {}])('takeovers saved as %j load as none', (takeovers) => {
+  expect(recoveryOf({ ...RECOVERING, takeovers })).toEqual({ ...RECOVERING, takeovers: [] })
+})
+
+test.each<[string, unknown[], RecoveryState['takeovers']]>([
+  ['entries that are not objects are dropped', [7, 'x', null, [], TAKEOVER_04], [TAKEOVER_04]],
+  [
+    'an entry without both names is dropped',
+    [{ ...TAKEOVER_04, failed: '' }, { ...TAKEOVER_04, by: 7 }, { slot: 0 }, TAKEOVER_04],
+    [TAKEOVER_04],
+  ],
+  [
+    'an entry whose role has no work to take over is dropped',
+    [{ ...TAKEOVER_04, role: 'failover' }, { ...TAKEOVER_04, role: 'poller' }, TAKEOVER_04],
+    [TAKEOVER_04],
+  ],
+  [
+    'an entry whose slot is not a whole number from 0 up is dropped',
+    [{ ...TAKEOVER_04, slot: -1 }, { ...TAKEOVER_04, slot: 1.5 }, { ...TAKEOVER_04, slot: '0' }],
+    [],
+  ],
+  [
+    'a failed machine listed again is kept where it first is',
+    [TAKEOVER_04, { failed: NYC_04, by: NYC_01, role: 'snmp', slot: 3 }],
+    [TAKEOVER_04],
+  ],
+  ['only the six fields are kept', [{ ...TAKEOVER_04, ticks: 3 }], [TAKEOVER_04]],
+  ['every role with work is kept', [
+    { ...TAKEOVER_04, failed: NYC_01, role: 'snmp', slot: 11 },
+    { ...TAKEOVER_04, failed: NYC_02, role: 'syslog', slot: 1 },
+  ], [
+    { ...TAKEOVER_04, failed: NYC_01, role: 'snmp', slot: 11 },
+    { ...TAKEOVER_04, failed: NYC_02, role: 'syslog', slot: 1 },
+  ]],
+])('takeovers are repaired: %s', (_what, takeovers, expected) => {
+  expect(recoveryOf({ ...RECOVERING, takeovers }).takeovers).toEqual(expected)
+})
+
+// The version is a whole number from 1 up and when it was saved is text. One without the other can't
+// be told, so a takeover with either one damaged, or saved before they were kept, loads with neither,
+// and its banner cites the latest saved version (failover.ts).
+test.each<[string, Record<string, unknown>]>([
+  ['version 0', { version: 0 }],
+  ['a version that is not whole', { version: 1.5 }],
+  ['a version as text', { version: '14' }],
+  ['no time', { when: '' }],
+  ['a time that is not text', { when: 5 }],
+  ['neither, as before they were kept', { version: undefined, when: undefined }],
+])('a takeover saved with %s loads with no version', (_what, damage) => {
+  const takeovers = [{ ...TAKEOVER_04, ...damage }]
+  expect(recoveryOf({ ...RECOVERING, takeovers }).takeovers).toEqual([
+    { ...TAKEOVER_04, version: null, when: null },
+  ])
 })
 
 // A replacement is the name of the failed machine it takes the place of, with a token and the ticks
@@ -2849,12 +2894,13 @@ test.each<[string, unknown]>([
   ['restored with no machine', { ...RECOVERING, restored: { version: 14, machine: '' } }],
   ['replaced as text', { ...RECOVERING, replaced: 'x' }],
   ['replaced with names that are not names', { ...RECOVERING, replaced: [NYC_03, 7, '', NYC_03, null] }],
+  ['damaged takeovers', { ...RECOVERING, takeovers: [7, { ...TAKEOVER_04, version: 0 }] }],
 ])('recovery saved with %s loads the same when it is loaded again', (_what, recovery) => {
   const first = recoveryOf(recovery)
 
   // What loads first is a whole recovery state, so the second load has something to be compared with.
   expect(Object.keys(first).sort()).toEqual([
-    'failed', 'replaced', 'replacing', 'restored', 'shareWithSupport',
+    'failed', 'replaced', 'replacing', 'restored', 'shareWithSupport', 'takeovers',
   ])
   expect(recoveryOf(first)).toEqual(first)
 })
@@ -2866,7 +2912,9 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
     '{"recovery":{"extra":1,"failed":["__proto__","constructor","toString","constructor"],' +
       '"replacing":{"name":"valueOf","extra":1,"ticks":1},"shareWithSupport":true,' +
       '"restored":{"version":3,"machine":"hasOwnProperty","extra":1},' +
-      '"replaced":["__proto__","constructor","constructor"]}}',
+      '"replaced":["__proto__","constructor","constructor"],' +
+      '"takeovers":[{"failed":"__proto__","by":"constructor","role":"snmp","slot":0,"version":3,' +
+      '"when":"today","extra":1}]}}',
   )
 
   expect(state.recovery).toEqual({
@@ -2875,6 +2923,9 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
     shareWithSupport: true,
     restored: { version: 3, machine: 'hasOwnProperty' },
     replaced: ['__proto__', 'constructor', 'constructor'],
+    takeovers: [
+      { failed: '__proto__', by: 'constructor', role: 'snmp', slot: 0, version: 3, when: 'today' },
+    ],
   })
 })
 
@@ -3063,7 +3114,9 @@ test('Reset empties it: the log has no versions and nothing is saved', () => {
 // time, as the screens do it.
 function startMonitoringInTheStore(): void {
   for (const change of [
-    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery, startMonitoring,
+    startSetup, connectAgentNow, fillSampleMonitor, startDiscovery, skipDiscovery,
+    // The ticks give the first machine its role, which the start needs.
+    (s: NetworkAgentState) => startRoles(settle(s)),
   ]) updateState(change)
 }
 
@@ -3106,7 +3159,7 @@ test('an update that changes nothing leaves the very state, and one that makes n
   expect(getState()).toBe(live)
   expect(listener).not.toHaveBeenCalled()
 
-  // A tick changes the state (the collectors count up) and makes no version.
+  // A tick changes the state (the containers count up) and makes no version.
   updateState(advance)
   expect(listener).toHaveBeenCalledTimes(1)
   expect(getState()).not.toBe(live)
@@ -3134,7 +3187,7 @@ test('Reset empties the log the store recorded, and the next go live starts it a
 test('a replacement saved through the store adds "Replaced ..." after the version it cites', () => {
   const second = 'nyc-netagent-02'
   startMonitoringInTheStore()
-  updateState(addMachine)
+  updateState(joinMachine)
   const cited = getState().history.versions.length
   updateState((s) => failMachine(s, second))
   updateState((s) => startReplacement(s, second))
@@ -3757,8 +3810,8 @@ test('sample data uses an en dash in account names and eight bullets in the mask
   expect(MASKED_JOIN_TOKEN).toBe(`nrjt-${bullet.repeat(8)}`)
 })
 
-test('sample data for step 2 holds the listener address, three ranges and two complete credentials', () => {
-  expect([LISTENER_IP, FLOW_PORT, EXTRA_FLOW_PORT, SYSLOG_PORT]).toEqual(['10.20.0.15', 9995, 9996, 514])
+test('sample data for step 2 holds the flow and syslog ports, three ranges and two complete credentials', () => {
+  expect([FLOW_PORT, SYSLOG_PORT]).toEqual([9995, 514])
   expect(SAMPLE_TARGETS_TEXT).toBe('10.10.0.0/16\n10.64.0.0/16\n10.200.0.0/16')
   expect(SAMPLE_CREDENTIALS).toEqual([
     { id: 'cred-1', version: 'v2c', community: 'acme-ro-7Rq2' },

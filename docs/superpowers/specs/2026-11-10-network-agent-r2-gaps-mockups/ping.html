@@ -1,0 +1,92 @@
+<h2>Ping: devices monitored by ping only, and ping deciding online or offline</h2>
+<p class="subtitle">Green marks what you said. Grey is my guess, for you to correct. Acme Retail, simple setup.</p>
+
+<style>
+  .yours{background:#e6f4ea;color:#137333;border-radius:8px;padding:0 6px;font-size:11px;white-space:nowrap}
+  .guess{background:#eee;color:#555;border-radius:8px;padding:0 6px;font-size:11px;white-space:nowrap}
+  .t td,.t th{border-top:1px solid #ddd;padding:4px 6px;text-align:left;vertical-align:top}
+  .t th{color:#888;font-weight:600;border-top:none}
+  .eng{background:#e8f0fe;border-left:3px solid #1a73e8;border-radius:4px;padding:8px 10px;margin-top:10px}
+  .warn{color:#b06000}
+</style>
+
+<div class="mockup">
+  <div class="mockup-header">Step 4 · Exclude devices (after discovery)</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.5">
+    <div>Discovery found <b>10,756 devices</b> · 10,214 answer SNMP · 542 answer ping only</div>
+    <div style="margin:6px 0">
+      <button class="mock-button">Exclude 1 selected</button>
+      <button class="mock-button">Ping only 1 selected</button>
+      <span class="yours">yours: move to ping only after discovery</span>
+    </div>
+    <table class="t" style="width:100%;border-collapse:collapse">
+      <tr><th></th><th>Hostname</th><th>IP</th><th>Vendor and model</th><th>Monitoring</th></tr>
+      <tr><td>☑</td><td>store-0142-ups</td><td>10.64.12.30</td><td>APC Smart-UPS</td><td>SNMP and ping</td></tr>
+      <tr><td>☐</td><td>core-sw-01</td><td>10.10.0.2</td><td>Cisco Catalyst 9500</td><td>SNMP and ping</td></tr>
+      <tr><td>☐</td><td>store-0142-pdu</td><td>10.64.12.31</td><td>Voltrix PDU-24</td><td>Ping only · moved by you · <a>SNMP again</a></td></tr>
+      <tr><td>☐</td><td>10.64.12.77</td><td>10.64.12.77</td><td style="color:#888">Answers ping, not SNMP</td>
+        <td>Not monitored · <a>Monitor with ping only</a> <span class="guess">guess</span></td></tr>
+      <tr><td>☐</td><td>dc-fw-02</td><td>10.10.0.9</td><td>Palo Alto PA-5450</td>
+        <td class="warn">SNMP · doesn't answer ping <span class="guess">guess</span></td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:14px">
+  <div class="mockup-header">Step 6 · What to provision</div>
+  <div class="mockup-body" style="font-size:13px">
+    <div style="margin-bottom:4px"><b>Provision 24 machines</b> · 1 vCPU / 1 GB each</div>
+    <table class="t" style="width:100%;border-collapse:collapse">
+      <tr><th>Role</th><th>Load</th><th>One machine takes</th><th>Machines</th></tr>
+      <tr><td>SNMP polling</td><td>9,812 devices</td><td>~875</td><td>12</td></tr>
+      <tr><td><b>Ping only</b> <span class="yours">yours</span></td><td>600 devices</td>
+        <td>~8,750 <span class="guess">guess</span></td><td>1</td></tr>
+      <tr><td>Flow</td><td>12,000 records a second</td><td>~1,700</td><td>8 (one holds the address)</td></tr>
+      <tr><td>Syslog</td><td>3,000 messages a second</td><td>~1,700</td><td>2 (one holds the address)</td></tr>
+      <tr><td>Failover</td><td>Stands in for any machine</td><td></td><td>1</td></tr>
+    </table>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:14px">
+  <div class="mockup-header">Overview · devices</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.6">
+    <div><b>10,412 devices</b> · 10,380 online · <span style="color:#d93025">32 offline</span> ·
+      <span style="color:#888">online or offline comes from ping</span></div>
+    <div class="label" style="margin-top:8px">Problems</div>
+    <div style="color:#d93025">32 devices are offline: they stopped answering ping. <a>See them</a></div>
+    <div class="warn">3 devices are online but stopped answering SNMP, so their metrics stopped. <a>See them</a></div>
+    <div class="warn">dc-fw-02 doesn't answer ping, so its status comes from its SNMP data until you allow
+      ping from your machines. <span class="guess">guess</span></div>
+
+    <div class="eng">
+      <b>Engineering note · Online or offline comes from ping, not the metrics stream</b> <span class="yours">yours</span><br>
+      <i>Today:</i> a device is judged online or offline from its metrics stream. So a changed
+      credential, an SNMP timeout or an agent outage looks like the device went down. A ping-only
+      device is a container type of its own, and creates an entity of its own. <span class="yours">yours</span><br>
+      <i>New:</i> a device is online while it answers ping, and offline when it stops. SNMP data
+      stopping while ping still answers is a polling problem, not an outage. A ping-only device is
+      the device's one entity, as when SNMP polls it.<br>
+      <i>Why:</i> parity with the API-based integrations. The Meraki integration gets each device's
+      status straight from Meraki's API, and SNMP devices have nothing like it today. <span class="yours">yours</span><br>
+      <i>Must get right:</i> no ping-only device ever creates an entity of its own <span class="yours">yours</span>;
+      an outage of the agent's own machines never marks devices offline; moving a device to ping
+      only, or back, keeps its entity and its history; a device that blocks ping is flagged, never
+      shown offline.<br>
+      <i>Open question:</i> can the ping-only container type's work be merged into the SNMP poller?
+      Then the plan's Ping only row folds into SNMP polling. <span class="yours">yours</span>
+    </div>
+  </div>
+</div>
+
+<div class="section" style="margin-top:16px">
+  <h3>My other guesses</h3>
+  <ul style="font-size:14px;line-height:1.6">
+    <li>Ping can't be turned off any more, since it decides online or offline. Its interval still can.</li>
+    <li>The 542 devices that answer only ping aren't monitored until you choose, since many could be
+      servers or printers.</li>
+    <li>A device whose credentials all stop working stays online from ping, and its alert says only
+      SNMP stopped.</li>
+    <li>Moving devices to ping only works the same in simple and advanced.</li>
+  </ul>
+</div>

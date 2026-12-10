@@ -1,21 +1,30 @@
 import { beforeEach, expect, test } from 'vitest'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { getState, initialState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
+import { setNotesOn } from '../../../components/notes/notesStore'
+import { initialAccount } from '../data/initialState'
+import {
+  getState, initialState, resetNetworkAgent, updateAccount, updateState,
+} from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { EXTRA_SCAN_TICKS, applyLiveMonitor } from '../logic/discovery'
+import { failMachine } from '../logic/failover'
+import { setupHistory } from '../logic/history'
 import { setSyslog, setTargetsText } from '../logic/monitor'
-import {
-  REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement,
-} from '../logic/recovery'
+import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
+import { startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import { joined, liveOver, readyToStart, running, settle } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { SetupSummaryPage } from './SetupSummaryPage'
 
-beforeEach(() => localStorage.clear())
+// The notes are off but for the tests about them, so that their cards do not stand among the lines.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 // Stands in for every page the summary leads to, and for the Overview a visit before go live is sent
 // back to. Each has tests of its own, so here it only says where the router is and how it got there.
@@ -43,11 +52,20 @@ function renderPage(arrival?: unknown) {
 const sectionOf = (title: string) => screen.getByRole('region', { name: title })
 const itemsOf = (title: string) => within(sectionOf(title)).queryAllByRole('listitem')
 const linesOf = (title: string) => itemsOf(title).map(({ textContent }) => textContent)
+const lastItemOf = (title: string) => {
+  const items = itemsOf(title)
+  return items[items.length - 1]
+}
 const linksOf = (title: string) =>
   within(sectionOf(title)).queryAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])
 
+// The field of the Name section and the button that saves it. A problem is part of the label's words, so
+// the field's name goes on past "Setup name" while it shows.
+const nameField = () => within(sectionOf('Name')).getByRole('textbox', { name: /^Setup name/ })
+const saveName = () => within(sectionOf('Name')).getByRole('button', { name: 'Save' })
+
 // The names the machines join under, and `count` ticks of the demo with the page on the screen.
-const [ONE, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
+const [, TWO, THREE] = [1, 2, 3].map((n) => `nyc-netagent-0${n}`)
 function tick(count: number) {
   for (let i = 0; i < count; i++) act(() => updateState(advance))
 }
@@ -56,54 +74,59 @@ function tick(count: number) {
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('lists the four sections, each with its lines and the links into its step', () => {
+test('lists the seven sections, each with its lines', () => {
   updateState(() => running())
   renderPage()
 
   expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
   const titles = screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)
-  expect(titles).toEqual(['Machines', 'What to monitor', 'Devices, profiles and flow', 'Deployment plan'])
-  expect(linesOf('Machines')).toEqual([
-    `${ONE} · 4 vCPU / 8 GB · Online`, `${TWO} · 4 vCPU / 8 GB · Online`, `${THREE} · 4 vCPU / 8 GB · Online`,
+  expect(titles).toEqual([
+    'Name', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
+    'Deployment plan',
   ])
+  // The name is a field and no list of lines.
+  expect(nameField()).toHaveValue('Acme Retail – Production')
+  expect(linesOf('Name')).toEqual([])
+  // The three machines that have joined all poll SNMP so far: the plan asks for 20 more.
+  expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
     'Never scan: none',
     '2 credentials',
-    'Flow and syslog listeners on',
+    'Exclusion rules: 3 · 344 devices',
+    'Flow: on · 12,000 records a second expected',
+    'Syslog: on · 3,000 messages a second expected',
+    'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
-  expect(linesOf('Devices, profiles and flow')).toEqual([
-    '9,870 devices monitored · 3 exclusion rules · 0 customized profiles · 0 flow interfaces dropped',
+  expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 3 rules · 0 by you · 0 exceptions'])
+  expect(linesOf('Profiles and polling')).toEqual([
+    'Ping every 1 min · SNMP every 1 min by default', '3 Local profiles',
   ])
-  expect(linesOf('Deployment plan')).toEqual([
-    '9,870 devices · 12 SNMP collectors + flow + syslog · needs ~12 vCPU on 3 machines',
-  ])
+  expect(linesOf('Flow')).toEqual(['Keeping 222 interfaces · dropping 0'])
+  expect(linesOf('Deployment plan')).toEqual(['Provision 23 machines · 1 vCPU / 1 GB each'])
 })
 
-// The machines have no link: adding one and replacing one are buttons of the page itself.
+// The machines have no link: adding one is the command under them, and replacing one is the button of
+// its banner.
 test('the links of each section are the ones into its step', () => {
   updateState(() => running())
   renderPage()
 
+  expect(linksOf('Name')).toEqual([])
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
-  // Devices, profiles and flow open their live pages (flow is the Flow tab of Devices), and the plan
-  // opens the step that has no page of its own.
-  expect(linksOf('Devices, profiles and flow')).toEqual([
-    ['Edit devices', '/network-agent/devices'],
-    ['Edit profiles', '/network-agent/profiles'],
-    ['Edit flow', '/network-agent/devices?tab=flow'],
-  ])
+  expect(linksOf('Excluded devices')).toEqual([['Edit', '/network-agent/setup/exclude']])
+  expect(linksOf('Profiles and polling')).toEqual([['Edit', '/network-agent/setup/review']])
+  expect(linksOf('Flow')).toEqual([['Edit', '/network-agent/flow']])
   expect(linksOf('Deployment plan')).toEqual([['View plan', '/network-agent/setup/go-live']])
 })
 
-// The name of the link into What to monitor is longer than its word, so a list of the page's links says
-// what it edits.
+// The name of an Edit link is longer than its word, so a list of the page's links says what it edits.
 test.each([
   ['What to monitor', 'Edit what to monitor', '/network-agent/setup/monitor'],
-  ['Devices, profiles and flow', 'Edit devices', '/network-agent/devices'],
-  ['Devices, profiles and flow', 'Edit profiles', '/network-agent/profiles'],
-  ['Devices, profiles and flow', 'Edit flow', '/network-agent/devices?tab=flow'],
+  ['Excluded devices', 'Edit excluded devices', '/network-agent/setup/exclude'],
+  ['Profiles and polling', 'Edit profiles and polling', '/network-agent/setup/review'],
+  ['Flow', 'Edit flow', '/network-agent/flow'],
   ['Deployment plan', 'View plan', '/network-agent/setup/go-live'],
 ])('%s: the link %s opens %s', async (title, label, address) => {
   const user = userEvent.setup()
@@ -125,7 +148,7 @@ test('Copy install command, under the machines, copies the command that adds a m
   const machines = within(sectionOf('Machines'))
   const copy = machines.getByRole('button', { name: 'Copy install command' })
 
-  expect(follows(machines.getAllByRole('listitem')[2], copy)).toBe(true)
+  expect(follows(lastItemOf('Machines'), copy)).toBe(true)
   expect(screen.getAllByRole('button', { name: 'Copy install command' })).toHaveLength(1)
   expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
 
@@ -146,7 +169,7 @@ test('a line above the command says that it adds a machine', () => {
   const machines = within(sectionOf('Machines'))
   const leadIn = machines.getByText(ADD_A_MACHINE)
 
-  expect(follows(machines.getAllByRole('listitem')[2], leadIn)).toBe(true)
+  expect(follows(lastItemOf('Machines'), leadIn)).toBe(true)
   expect(follows(leadIn, container.querySelector('pre') as HTMLElement)).toBe(true)
   expect(follows(leadIn, machines.getByRole('button', { name: 'Copy install command' }))).toBe(true)
 })
@@ -163,32 +186,44 @@ function lineOf(name: string): HTMLElement {
   return item
 }
 
-test('a machine that stopped responding reads Offline, with Replace machine beside its line', () => {
+// The banner of a machine that stopped responding, by what it says: each machine in it sits in a span of
+// its own, which does not wrap, so the banner has no single text node to find the sentence by.
+const bannerSaying = (pattern: RegExp) =>
+  screen.getByText((_, element) => element?.getAttribute('role') === 'status' && pattern.test(element.textContent ?? ''))
+
+// The banner of the machine that stopped responding, and the row of the alert that holds it and its
+// button (RecoveryPanel): the text is in a status, one level inside the row.
+const bannerOf = (name: string) => bannerSaying(new RegExp(`^${name} stopped responding`))
+const rowOf = (banner: HTMLElement) => banner.parentElement?.parentElement as HTMLElement
+
+// The one place that asks for the new machine is the banner of the machine that is down, as on the
+// Overview, so the line of the machine in the Machines section has no button beside it.
+test('a machine that stopped responding has a line of its own, and its banner has the one Replace machine', () => {
   updateState(failedTwo)
   renderPage()
 
-  expect(within(lineOf(TWO)).getByText(`${TWO} · 4 vCPU / 8 GB · Offline`)).toBeInTheDocument()
-  expect(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
-  // The machines that respond have a line and no button.
-  for (const name of [ONE, THREE]) {
-    expect(lineOf(name).textContent).toBe(`${name} · 4 vCPU / 8 GB · Online`)
-    expect(within(lineOf(name)).queryByRole('button')).not.toBeInTheDocument()
-  }
+  expect(within(lineOf(TWO)).getByText(`${TWO} · stopped responding`)).toBeInTheDocument()
+  expect(within(sectionOf('Machines')).queryByRole('button', { name: 'Replace machine' }))
+    .not.toBeInTheDocument()
+  // The machines that respond have no line of their own: they are counted by role.
+  expect(itemsOf('Machines')).toHaveLength(2)
+  expect(linesOf('Machines')[0]).toBe('SNMP polling · 3 machines')
   expect(screen.getAllByRole('button', { name: 'Replace machine' })).toHaveLength(1)
+  expect(within(rowOf(bannerOf(TWO))).getByRole('button', { name: 'Replace machine' })).toBeEnabled()
 })
 
-test('Replace machine asks for a new machine, as the Machines table does, and the machine comes back', async () => {
+test('Replace machine, on the banner, asks for a new machine, and the machine comes back', async () => {
   const user = userEvent.setup()
   updateState(failedTwo)
   renderPage()
 
-  await user.click(within(lineOf(TWO)).getByRole('button', { name: 'Replace machine' }))
+  await user.click(within(rowOf(bannerOf(TWO))).getByRole('button', { name: 'Replace machine' }))
 
-  // Saved as the table saves it. The machine stays down until the new one joins, and its line says so
-  // in place of the button.
+  // The machine stays down until the new one joins, and its line says so. The button has gone from
+  // the banner, which has the box for the new machine below it.
   expect(getState().recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
-  expect(within(lineOf(TWO)).getByText('Replacing…')).toBeInTheDocument()
-  expect(within(lineOf(TWO)).queryByRole('button')).not.toBeInTheDocument()
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · stopped responding`)
+  expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   // The box for the new machine opens at the top of the page, and the focus goes to it, because the
   // button that was pressed has gone.
   const leadIn = screen.getByText(/^Replacing nyc-netagent-02\. Run this command on the new machine/)
@@ -199,19 +234,19 @@ test('Replace machine asks for a new machine, as the Machines table does, and th
 
   tick(REPLACE_WAIT_TICKS)
 
-  // The new machine joined under the old one's name: its line is Online and the box gives way to the
-  // line that says where it was restored from, which has the focus.
-  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Online`)
+  // The new machine joined under the old one's name: its line is gone and the box gives way to the line
+  // that says where it was restored from, which has the focus.
+  expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   expect(screen.queryByText('Waiting for the new machine…')).not.toBeInTheDocument()
   expect(screen.getByText(/^Restored from your saved setup \(version \d+, saved .+\)\./)).toHaveFocus()
 })
 
-test('the failure of a machine whose collectors found room is told at the top, above the sections', () => {
+test('the failure of a machine is told at the top, above the sections', () => {
   updateState(() => advance(failMachine(running(4), TWO)))
   renderPage()
 
-  const banner = screen.getByText(/^nyc-netagent-02 stopped responding\. Its 3 collectors moved to /)
+  const banner = bannerSaying(/^nyc-netagent-02 stopped responding\. Its SNMP polling .* waits /)
   expect(follows(screen.getByRole('heading', { level: 1 }), banner)).toBe(true)
   expect(follows(banner, screen.getByRole('heading', { level: 2, name: 'Machines' }))).toBe(true)
 })
@@ -259,7 +294,7 @@ test('with a replacement on its way, the Replace machine of another machine that
   updateState(() => advance(failMachine(failMachine(running(4), THREE), TWO)))
   renderPage()
   const replaceOf = (name: string) =>
-    within(lineOf(name)).getByRole('button', { name: 'Replace machine' })
+    within(rowOf(bannerOf(name))).getByRole('button', { name: 'Replace machine' })
   expect(replaceOf(THREE)).toBeEnabled()
 
   await user.click(replaceOf(TWO))
@@ -287,15 +322,18 @@ test('the scan of an added range shows while it runs, and says nothing was found
   updateState(() => scanning(running(), '10.20.0.0/16'))
   renderPage()
 
-  // The answers are the four lines of the list. The scan comes after them, in the section's live region.
+  // The answers are the lines of the list. The scan comes after them, in the section's live region.
   expect(linesOf('What to monitor')).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
     'Never scan: none',
     '2 credentials',
-    'Flow and syslog listeners on',
+    'Exclusion rules: 3 · 344 devices',
+    'Flow: on · 12,000 records a second expected',
+    'Syslog: on · 3,000 messages a second expected',
+    'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
   expect(notesOf('What to monitor')).toEqual([SCANNING])
-  expect(follows(itemsOf('What to monitor')[3], regionOf('What to monitor'))).toBe(true)
+  expect(follows(lastItemOf('What to monitor'), regionOf('What to monitor'))).toBe(true)
   tick(EXTRA_SCAN_TICKS - 1)
   expect(notesOf('What to monitor')).toEqual([SCANNING])
 
@@ -306,18 +344,18 @@ test('the scan of an added range shows while it runs, and says nothing was found
 })
 
 test('the devices a scan finds are counted when it ends, and the scan says how many', () => {
-  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 2,920 of them monitored.
-  // 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
+  // This demo scans 10.10.0.0/16 and 10.200.0.0/16, which hold 3,024 devices, 104 of them excluded by the
+  // rules. 10.64.0.0/16 holds 7,190, the stores' 6,950 and their 240 cameras.
   const base = settle(joined(liveOver('10.10.0.0/16\n10.200.0.0/16'), 3))
   updateState(() => scanning(base, '10.64.0.0/16'))
   renderPage()
-  const devices = () => linesOf('Devices, profiles and flow')[0]
-  expect(devices()).toMatch(/^2,920 devices monitored · /)
+  const excluded = () => linesOf('Excluded devices')[0]
+  expect(excluded()).toMatch(/^104 devices excluded · /)
 
   tick(EXTRA_SCAN_TICKS)
 
   expect(notesOf('What to monitor')).toEqual(['Found 7,190 new devices in 10.64.0.0/16.'])
-  expect(devices()).toMatch(/^9,870 devices monitored · /)
+  expect(excluded()).toMatch(/^344 devices excluded · /)
 })
 
 // The scan and the note about unsaved changes change under the open page, and a screen reader says what
@@ -355,7 +393,7 @@ test('the other sections have no live region of their own', () => {
   updateState(() => scanning(running(), '10.20.0.0/16'))
   renderPage()
 
-  for (const title of ['Machines', 'Devices, profiles and flow', 'Deployment plan']) {
+  for (const title of ['Name', 'Machines', 'Excluded devices', 'Profiles and polling', 'Flow', 'Deployment plan']) {
     expect(within(sectionOf(title)).queryByRole('status')).not.toBeInTheDocument()
   }
 })
@@ -495,4 +533,167 @@ test('a demo reset under the open page sends the visitor to the Overview too', (
 
   expect(elsewhere().textContent).toBe('/network-agent')
   expect(screen.queryByRole('heading', { name: 'Setup summary' })).not.toBeInTheDocument()
+})
+
+// The Name section is a field, with Save beside it, and the name is saved by Save and not as it is typed:
+// the field holds what is typed until then, and Save is off while there is nothing to save. A saved name is
+// a change of the setup, a version of its history.
+test('the name is a field that saves', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  const versions = setupHistory(getState()).length
+  expect(nameField()).toHaveValue('Acme Retail – Production')
+  expect(saveName()).toBeDisabled()
+
+  await user.clear(nameField())
+  await user.type(nameField(), 'Plant 7')
+
+  expect(getState().name).toBe('Acme Retail – Production')
+  expect(saveName()).toBeEnabled()
+
+  await user.click(saveName())
+
+  expect(getState().name).toBe('Plant 7')
+  expect(nameField()).toHaveValue('Plant 7')
+  expect(saveName()).toBeDisabled()
+  const history = setupHistory(getState())
+  expect(history).toHaveLength(versions + 1)
+  expect(history[history.length - 1].what).toBe('Renamed the setup to Plant 7')
+})
+
+// Save turns itself off once the name is saved, so the focus would drop to the page: it goes to the field.
+test('after Save, the focus is on the name field', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  await user.clear(nameField())
+  await user.type(nameField(), 'Plant 7')
+
+  await user.click(saveName())
+
+  expect(saveName()).toBeDisabled()
+  expect(nameField()).toHaveFocus()
+})
+
+test('Enter in the field saves the name as Save does', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+
+  await user.clear(nameField())
+  await user.type(nameField(), 'Plant 7{Enter}')
+
+  expect(getState().name).toBe('Plant 7')
+})
+
+// The second setup is the one picked here, and the first is Acme Retail – Production. Its own name is fine.
+const NAME_IN_USE = 'Another setup is already called acme retail – production.'
+function pickLab() {
+  updateAccount(() => startNewSetup(startNewSetup(initialAccount())))
+  updateState(() => ({ ...running(), name: 'Acme Retail – Lab' }))
+}
+
+test('a name in use shows its problem and saves nothing', async () => {
+  const user = userEvent.setup()
+  pickLab()
+  renderPage()
+  const versions = setupHistory(getState()).length
+
+  fireEvent.change(nameField(), { target: { value: 'acme retail – production' } })
+
+  expect(nameField().closest('label')).toHaveTextContent(NAME_IN_USE)
+  expect(saveName()).toBeDisabled()
+  await user.click(saveName())
+  await user.type(nameField(), '{Enter}')
+  expect(getState().name).toBe('Acme Retail – Lab')
+  expect(setupHistory(getState())).toHaveLength(versions)
+
+  // Put right, the field has no problem, and Save saves.
+  fireEvent.change(nameField(), { target: { value: 'Plant 7' } })
+
+  expect(nameField().closest('label')).not.toHaveTextContent('Another setup')
+  await user.click(saveName())
+  expect(getState().name).toBe('Plant 7')
+})
+
+// Spaces round a name make no other name: the version would read as the one before it.
+test('a change of the spaces round the name saves nothing', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  const versions = setupHistory(getState()).length
+
+  await user.type(nameField(), '  ')
+
+  expect(nameField()).toHaveValue('Acme Retail – Production  ')
+  expect(saveName()).toBeDisabled()
+  await user.type(nameField(), '{Enter}')
+  expect(getState().name).toBe('Acme Retail – Production')
+  expect(setupHistory(getState())).toHaveLength(versions)
+})
+
+test('a name with no text shows its problem, and the setup keeps the name it had', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+
+  await user.clear(nameField())
+
+  expect(nameField().closest('label')).toHaveTextContent('Give the setup a name.')
+  expect(saveName()).toBeDisabled()
+  expect(getState().name).toBe('Acme Retail – Production')
+})
+
+// The Devices page is a redirect now, and step 5 has no tabs: nothing on the page leads to either.
+test('no link of the page goes to the Devices redirect or to a tab of step 5', () => {
+  updateState(() => running())
+  renderPage()
+
+  const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '')
+
+  expect(hrefs.length).toBeGreaterThan(5)
+  expect(hrefs.filter((href) => href.includes('/network-agent/devices') || href.includes('?tab='))).toEqual([])
+})
+
+// The page's notes are in a layout of its own, with the title row and the way back inside it. jsdom does no
+// layout and the layout counts a width it cannot measure as wide, so the card is in its rail.
+const cardNames = () => screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+const pins = () => screen.queryAllByRole('img', { name: /^Note \d+$/ })
+
+// One note: the Edit of What to monitor, which is the one Edit that is noted, its pin beside the link. The
+// note says what every Edit does. Notes off takes the pin and the card away and leaves the link as it was.
+test('the Edit note is pinned, notes off hides it', async () => {
+  const user = userEvent.setup()
+  setNotesOn(true)
+  updateState(() => running())
+  renderPage()
+  const edit = within(sectionOf('What to monitor')).getByRole('link', { name: 'Edit what to monitor' })
+
+  expect(cardNames()).toEqual(['Note 1: Edit'])
+  expect(pins()).toHaveLength(1)
+  expect(sectionOf('What to monitor')).toContainElement(pins()[0])
+  expect(edit.parentElement).toContainElement(pins()[0])
+  // The layout's column holds the title row and the sections, beside the rail with the card.
+  const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Setup summary' }))
+  expect(column).toContainElement(screen.getByRole('link', { name: 'Back to overview' }))
+  expect(column).toContainElement(sectionOf('Deployment plan'))
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(cardNames()).toEqual([])
+  expect(pins()).toEqual([])
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
+  expect(within(sectionOf('What to monitor')).getByRole('link', { name: 'Edit what to monitor' })).toBe(edit)
+})
+
+// The switch is on the title row, as on the other pages with notes.
+test('the Notes switch shares the title row with the heading', () => {
+  updateState(() => running())
+  renderPage()
+
+  const title = screen.getByRole('heading', { level: 1, name: 'Setup summary' })
+
+  expect(screen.getByRole('button', { name: 'Notes: Off' }).parentElement).toBe(title.parentElement)
 })

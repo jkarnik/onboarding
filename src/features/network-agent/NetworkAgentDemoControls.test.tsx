@@ -8,17 +8,24 @@ import {
   NETWORK_AGENT_KEY, getState, initialState, resetNetworkAgent, updateState,
 } from './data/networkAgentStore'
 import type { DraftModelId } from './data/profiles'
+import { startRoles } from './logic/containers'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
-import { startMonitoring } from './logic/golive'
+import { failMachine } from './logic/failover'
 import { connectAgentNow } from './logic/install'
-import { MAX_MACHINES, addMachine } from './logic/machines'
+import { addEveryMachine, joinMachine } from './logic/joining'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
-import { failMachine, startReplacement } from './logic/recovery'
+import { startReplacement } from './logic/recovery'
+import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
+import { roleOf } from './logic/roles'
+import { addressOfMachine } from './logic/routing'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
 import { startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { DC_IDS, MONITORING_STARTED, running, withMachines } from './logic/testStates'
+import {
+  DC_IDS, MONITORING_STARTED, discovered, nameOf, running, savedAs, settle, startedFleet, withMachines,
+  withStatus,
+} from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { ScheduledAlert } from './overview/ScheduledAlert'
@@ -303,26 +310,49 @@ test.each<[string, string]>([
   expect(mergeButton()).toBeDisabled()
 })
 
-// The add button simulates one more machine joining, as if the customer ran the install command on
-// another server. It follows its reducer the way the others do: off exactly when adding would change
-// nothing, which is before the first machine has connected and once the demo has the most machines
-// it adds up to.
+// "Add a machine" simulates one more machine joining, as if the customer ran the install command on
+// another server: the next machine joins and the control plane gives it the next role (joinMachine).
+// "Add every machine the plan needs" queues the rest of the plan and the ticker joins one a tick
+// (addEveryMachine). Both follow their reducers the way the others do: off exactly when they would
+// change nothing.
 const connectedState = connectAgentNow(setupState)
+// The sample with discovery done: the plan needs 23 machines, and the first is in with its role.
+const planState = discovered()
+// Every machine the plan needs has joined.
+const fullState = Array.from({ length: 22 }).reduce<NetworkAgentState>((s) => joinMachine(s), planState)
+
+const addEveryButton = () => screen.getByRole('button', { name: 'Add every machine the plan needs' })
 
 const machineNames = () => getState().machines.map((machine) => machine.name)
 
-test('add a machine adds a machine named after the first, one for each click', async () => {
+// `count` ticks of the ticker, with the controls on the page.
+function tick(count: number) {
+  act(() => {
+    for (let i = 0; i < count; i++) updateState(advance)
+  })
+}
+
+test('add a machine adds the next machine with its role', async () => {
   const user = userEvent.setup()
-  updateState(() => connectedState)
+  updateState(() => planState)
   render(<NetworkAgentDemoControls />)
-  expect(addMachineButton()).toBeEnabled()
+  expect(machineNames()).toEqual(['nyc-netagent-01'])
 
   await user.click(addMachineButton())
+
+  // The machine is named after the first, is the 1 vCPU / 1 GB host the plan asks for, and has its
+  // role as it joins: SNMP polling comes first.
   expect(machineNames()).toEqual(['nyc-netagent-01', 'nyc-netagent-02'])
+  expect(getState().machines[1]).toMatchObject({ vcpu: 1, memoryGb: 1, status: 'connected' })
+  expect(getState().fleet.roles.snmp).toEqual(['nyc-netagent-01', 'nyc-netagent-02'])
 
-  // Each click after it adds the next, and the button stays on while the demo has room.
+  // With 12 machines polling SNMP the plan has enough of them, so the 13th takes flow.
+  act(() => {
+    for (let i = 0; i < 10; i++) updateState(joinMachine)
+  })
+  expect(getState().fleet.roles.snmp).toHaveLength(12)
   await user.click(addMachineButton())
-  expect(machineNames()).toEqual(['nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03'])
+  expect(getState().fleet.roles.flow).toEqual(['nyc-netagent-13'])
   expect(addMachineButton()).toBeEnabled()
 })
 
@@ -341,56 +371,75 @@ test('add a machine waits for the first machine', async () => {
   expect(addMachineButton()).toBeEnabled()
 })
 
-test('add a machine stops at nine machines', async () => {
+test('add every machine the plan needs fills the plan over the ticks', async () => {
   const user = userEvent.setup()
-  // One machine short of the most the demo adds up to (nine), so one click reaches it.
-  updateState(() => withMachines(connectedState, MAX_MACHINES - 2))
+  updateState(() => planState)
   render(<NetworkAgentDemoControls />)
-  expect(getState().machines).toHaveLength(MAX_MACHINES - 1)
-  expect(addMachineButton()).toBeEnabled()
+  expect(addEveryButton()).toBeEnabled()
 
-  await user.click(addMachineButton())
+  await user.click(addEveryButton())
 
-  expect(getState().machines).toHaveLength(MAX_MACHINES)
-  // Nothing left to add once the demo has the most machines it allows.
-  expect(addMachineButton()).toBeDisabled()
+  // The 22 machines the sample still needs are queued and none has joined yet. The button is off while
+  // the queue runs, because pressing it again would queue the same machines.
+  expect(getState().fleet.joining).toBe(22)
+  expect(machineNames()).toEqual(['nyc-netagent-01'])
+  expect(addEveryButton()).toBeDisabled()
+
+  // The ticker joins one a tick, each given its role as it joins.
+  tick(1)
+  expect(machineNames()).toEqual(['nyc-netagent-01', 'nyc-netagent-02'])
+  expect(addEveryButton()).toBeDisabled()
+  tick(21)
+  const { roles, joining } = getState().fleet
+  expect(machineNames()).toHaveLength(23)
+  expect([roles.snmp, roles.flow, roles.syslog, roles.failover].map((r) => r.length)).toEqual([12, 8, 2, 1])
+  expect(joining).toBe(0)
+  // The plan has every machine it needs, so there is nothing left to add.
+  expect(addEveryButton()).toBeDisabled()
 })
 
-test.each<[string, NetworkAgentState, boolean]>([
-  ['an empty demo', initialState(), true],
-  ['setup, still waiting for the agent', setupState, true],
-  ['the first machine connected', connectedState, false],
-  ['a second machine joined', withMachines(connectedState, 1), false],
-  ['one machine short of the most', withMachines(connectedState, MAX_MACHINES - 2), false],
-  ['the most machines', withMachines(connectedState, MAX_MACHINES - 1), true],
-])('add a machine is disabled exactly when adding changes nothing: %s', (_name, state, disabled) => {
+test.each<[string, NetworkAgentState, boolean, boolean]>([
+  ['an empty demo', initialState(), true, true],
+  ['setup, still waiting for the agent', setupState, true, true],
+  // The machine joins and waits for its role, but what the plan needs is not known yet.
+  ['the agent connected, discovery not done', connectedState, false, true],
+  ['discovery done, the first machine in', planState, false, false],
+  ['a queue joining', addEveryMachine(planState), false, true],
+  // There is no cap on machines, so one more can always join.
+  ['every machine the plan needs in', fullState, false, true],
+])('both machine buttons are off when they would change nothing: %s', (_name, state, addOff, everyOff) => {
   updateState(() => state)
   render(<NetworkAgentDemoControls />)
 
-  expect(addMachineButton()).toHaveProperty('disabled', disabled)
-  expect(disabled).toBe(addMachine(state) === state) // the same answer the control reads
+  expect(addMachineButton()).toHaveProperty('disabled', addOff)
+  expect(addEveryButton()).toHaveProperty('disabled', everyOff)
+  // The same answers the controls read.
+  expect(addOff).toBe(joinMachine(state) === state)
+  expect(everyOff).toBe(addEveryMachine(state) === state)
 })
 
-// The add button reads the machines of any demo, empty or in setup, so a save with no machine list
-// could make it throw. The store repairs it on load to no machines, so there is no first machine to
-// add another beside and the button is off either way.
+// The add buttons read the machines of any demo, empty or in setup, so a save with no machine list
+// could make them throw. The store repairs it on load to no machines, so there is no first machine to
+// add another beside and both buttons are off either way.
 test.each<[string, string]>([
   ['an empty demo', '{"machines":null}'],
   ['a demo in setup', '{"status":"setup","machines":null}'],
-])('add a machine renders with a machines:null save: %s', (_name, saved) => {
+])('the add buttons render with a machines:null save: %s', (_name, saved) => {
   localStorage.setItem(NETWORK_AGENT_KEY, saved)
   render(<NetworkAgentDemoControls />)
 
   expect(addMachineButton()).toBeDisabled()
+  expect(addEveryButton()).toBeDisabled()
 })
 
 // The next two buttons simulate the events of step 7 that the Overview reacts to: the scheduled
 // discovery finding new devices, and a new version of the agent being offered. Both come once
 // monitoring has started, which is when the customer presses Start monitoring in step 6, so these
 // are the states either side of it: the Acme sample with its first discovery done, and the same demo
-// once monitoring has started, on its one machine.
-const discoveredState = skipDiscovery(runningState)
-const monitoringState = startMonitoring(discoveredState)
+// once monitoring has started, on its one machine. The ticks give that machine its role, which the
+// start needs, so the first state is settled.
+const discoveredState = settle(skipDiscovery(runningState))
+const monitoringState = startRoles(discoveredState)
 
 // Monitoring that has started on a demo with no snapshot of a discovery. The setup is over, but the
 // trigger has no ranges to look at again, so it stays off while the offer is on.
@@ -417,7 +466,7 @@ test('trigger a scheduled discovery waits for monitoring, then brings the alert 
   expect(triggerButton()).toBeDisabled()
 
   // Pressing Start monitoring elsewhere turns the button on. The alert waits for the trigger.
-  act(() => updateState(startMonitoring))
+  act(() => updateState(startRoles))
   expect(triggerButton()).toBeEnabled()
   expect(screen.queryByText(ALERT)).not.toBeInTheDocument()
 
@@ -489,7 +538,7 @@ test('offer an upgrade waits for monitoring, then brings the banner to the Overv
   expect(offerButton()).toBeDisabled()
 
   // Pressing Start monitoring elsewhere turns the button on. The banner waits for the offer.
-  act(() => updateState(startMonitoring))
+  act(() => updateState(startRoles))
   expect(offerButton()).toBeEnabled()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
 
@@ -541,7 +590,7 @@ test.each<[string, string, boolean]>([
 // The last control fails a machine (step 8): one of the machines stops responding. It needs a choice
 // the buttons above don't, so it is a list of the machines that are connected and have not failed,
 // and a button that fails the one picked. The list starts on the second machine, which is the one the
-// story fails (the first holds the listeners), or on the first when that is the only one. The pick is
+// story fails, or on the first when that is the only one. The pick is
 // the panel's own and is not saved. Fail clears it: the list then reads "Pick a machine" and Fail stays
 // off until one is picked, so a double-click fails one machine and not the next as well. A reset
 // clears a pick too, and the list is off, with Fail, while no machine can fail.
@@ -633,7 +682,7 @@ test('the pick stays while its machine is in the list, even as more machines joi
   render(<NetworkAgentDemoControls />)
 
   await user.selectOptions(machineList(), THREE)
-  act(() => updateState(addMachine))
+  act(() => updateState(joinMachine))
 
   expect(listedMachines()).toEqual([ONE, TWO, THREE, FOUR])
   expect(machineList()).toHaveValue(THREE)
@@ -672,6 +721,82 @@ test('a pick whose machine leaves the list is dropped for good, not hidden until
   expect(listedMachines()).toEqual([PICK, ONE, TWO, THREE, FOUR])
   expect(machineList()).toHaveValue('')
   expect(failButton()).toBeDisabled()
+})
+
+// The Demo's fleet events (step 8 and the Overview): "Fail a machine" offers the machines that are
+// connected, and "Raise flow volume" grows measured flow to 15,000 records a second, more than the
+// eight flow machines of the plan take. Both run on the started fleet: the whole Acme plan joined, 23
+// machines, -13 to -20 taking flow and -23 the failover machine.
+const raiseButton = () => screen.getByRole('button', { name: 'Raise flow volume' })
+
+test('Fail a machine lists connected machines only', () => {
+  // -03 has dropped off (offline) and -05 has failed, so neither is one to pick. The 21 others are.
+  updateState(() => failMachine(withStatus(startedFleet(), 3, 'offline'), nameOf(5)))
+  render(<NetworkAgentDemoControls />)
+
+  const listed = listedMachines()
+  expect(listed).toHaveLength(21)
+  expect(listed).not.toContain(nameOf(3))
+  expect(listed).not.toContain(nameOf(5))
+  expect(listed).toContain(nameOf(23)) // the failover machine is connected, so it can fail
+})
+
+test('Raise flow volume raises it once', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+  expect(getState().fleet.flowRaised).toBe(false)
+
+  await user.click(raiseButton())
+
+  // The same state the reducer gives, and the button is off for as long as flow stays raised.
+  expect(getState().fleet.flowRaised).toBe(true)
+  expect(getState()).toEqual(raiseFlowVolume(startedFleet()))
+  expect(raiseButton()).toBeDisabled()
+  // The flow capacity alert is up, naming the eight machines.
+  expect(roleCapacityAlerts(getState()).map(({ text }) => text)).toEqual([
+    'Flow is at 94% of what its 8 machines take',
+  ])
+})
+
+test('Raise flow volume is off until monitoring has started, and on after it', () => {
+  // Measured flow exists only once monitoring runs. Before the start the plan is all there is, with
+  // flow on in force, and the button waits.
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeDisabled()
+  unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(raiseButton()).toBeEnabled()
+})
+
+test('Raise flow volume is off while flow is off', () => {
+  // The customer collects no flow, so more of it needs no machine and the Demo has nothing to raise.
+  const quiet = savedAs(startedFleet(), { flow: false })
+  updateState(() => quiet)
+  render(<NetworkAgentDemoControls />)
+
+  expect(raiseButton()).toBeDisabled()
+  expect(getState().fleet.flowRaised).toBe(false)
+})
+
+test('Raise flow volume, then Add a machine: the ninth flow machine gets the next address', async () => {
+  const user = userEvent.setup()
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+
+  await user.click(raiseButton())
+  await user.click(addMachineButton())
+
+  // -24 joins as flow slot 8, after the eight flow machines (-13 to -20 at 10.20.0.31 to .38), and
+  // -23 stays the failover machine. Nine machines take the 15,000, so no alert is left.
+  expect(roleOf(getState(), nameOf(24))).toEqual({ role: 'flow', slot: 8 })
+  expect(roleOf(getState(), nameOf(23))?.role).toBe('failover')
+  expect(addressOfMachine(getState(), nameOf(24))?.ip).toBe('10.20.0.39')
+  expect(roleCapacityAlerts(getState())).toEqual([])
 })
 
 // "Reset demo to empty" is in the shared panel, and the panel does not mount the controls again: they

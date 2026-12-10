@@ -6,7 +6,6 @@ import type { Machine, NetworkAgentState } from '../types'
 import { startDiscovery } from './discovery'
 import { connectAgentNow } from './install'
 import { addEveryMachine, advanceJoining, joinMachine } from './joining'
-import { MAX_MACHINES } from './machines'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { startSetup } from './setup'
 import { pickedSetup, startNewSetup } from './setups'
@@ -167,8 +166,8 @@ test('the queue joins one machine per tick', () => {
   expect(namesOf(s)).toEqual(named(1, 23))
   expect(s.fleet.roles).toEqual(ACME_ROLES)
   expect(roleNeeds(s)).toEqual({ snmp: 12, flow: 8, syslog: 2, failover: 1 })
-  // There is no cap: round 1's nine machines are for round 1's "Add a machine".
-  expect(s.machines.length).toBeGreaterThan(MAX_MACHINES)
+  // There is no cap: the fleet is as big as the plan says, 23 machines.
+  expect(s.machines).toHaveLength(23)
   // The queue is empty, so the next tick changes nothing.
   expect(advanceJoining(s)).toBe(s)
 })

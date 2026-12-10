@@ -301,7 +301,7 @@ test('step 2 asks for volumes and shows no listener card, address or flow-type q
   expect(flowBox()).toHaveValue('12,000')
   expect(syslogBox()).toHaveValue('3,000')
   expect(
-    screen.getByText("You'll get the address to send to when its machine connects, in step 6."),
+    screen.getByText("You'll get the addresses to send to as the machines connect, in step 6."),
   ).toBeInTheDocument()
   expect(screen.queryByRole('list', { name: 'Running listeners' })).not.toBeInTheDocument()
   expect(screen.queryByText(/10\.20\.0\.15/)).not.toBeInTheDocument()
@@ -333,7 +333,6 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       flow: true,
       syslog: true,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
-      extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
     },
@@ -794,7 +793,7 @@ const mainButton = () => screen.getByRole('button', { name: /^(Save changes|Disc
 test.each([
   ['a range is added', ADD_RANGE, `Scans ${NEW_RANGE}.`],
   ['a range is taken out', REMOVE_RANGE, 'Stops monitoring 10.200.0.0/16.'],
-  ['syslog is turned off', SYSLOG_OFF, 'Stops the syslog listener.'],
+  ['syslog is turned off', SYSLOG_OFF, 'Stops collecting syslog.'],
 ])('when %s, the line beside the button says what pressing does', async (_change, change, words) => {
   const user = userEvent.setup()
   renderLive()
@@ -814,10 +813,10 @@ test('the line follows the changes as they are made, and goes when the last is t
   await ADD_RANGE(user)
   expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}.`)).toBeInTheDocument()
   await SYSLOG_OFF(user)
-  expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}; stops the syslog listener.`)).toBeInTheDocument()
+  expect(screen.getByText(`${APPLIES} Scans ${NEW_RANGE}; stops collecting syslog.`)).toBeInTheDocument()
   await typeTargets(user, SAMPLE_TARGETS_TEXT)
-  expect(screen.getByText(`${APPLIES} Stops the syslog listener.`)).toBeInTheDocument()
-  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Stops the syslog listener.`)
+  expect(screen.getByText(`${APPLIES} Stops collecting syslog.`)).toBeInTheDocument()
+  expect(saveButton()).toHaveAccessibleDescription(`${APPLIES} Stops collecting syslog.`)
 
   // With the last change taken back the line goes, and the button is Continue with nothing beside it.
   await SYSLOG_ON(user)

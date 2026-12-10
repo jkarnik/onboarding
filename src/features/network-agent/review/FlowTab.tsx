@@ -3,24 +3,24 @@ import type { CSSProperties } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { listenersInForce } from '../logic/discovery'
 import {
   deviceFlowState, flowDevices, flowIngest, flowSavingLine, formatIngest, interfaceKept,
   setDeviceKept, setInterfaceKept,
 } from '../logic/flowSources'
 import type { FlowDevice, FlowDeviceState, FlowInterface } from '../logic/flowSources'
-import { listeners } from '../logic/monitor'
-import { formatCount } from '../logic/targets'
+import { addresses, addressSpan } from '../logic/routing'
+import type { AddressInfo } from '../logic/routing'
+import { countOf } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
 
-// Step 4's Flow tab: the flow senders discovery matched to devices, a box to keep or drop the flow
+// The Flow page: the flow senders discovery matched to devices, a box to keep or drop the flow
 // of each device and of each of its interfaces, and the ingest a month that dropping the rest at
 // the edge saves. The flow senders, their interfaces, the figures and the saving line come from the
 // logic, and so does whether each interface is kept. The one figure worked out here is the volume a
 // card still keeps once some of its interfaces are dropped: it is summed in this file from the
 // logic's interface figures, those of the interfaces still kept. The choices are saved with the
 // demo, so they are there after a reload. Which cards have their interfaces showing is not saved:
-// an open card stays open for as long as the tab stays mounted, and a reload closes it.
+// an open card stays open for as long as the page stays mounted, and a reload closes it.
 
 const NOTHING = 'No flow senders found.'
 
@@ -184,27 +184,29 @@ function DeviceCard({ device }: { device: Readonly<FlowDevice> }) {
   )
 }
 
-// The line above the cards: how many devices send flow, and where it arrives. With no flow
-// listener there is no address to give.
-function arrivesLine(count: number, address: string | undefined): string {
-  const from = `Flow from ${formatCount(count)} ${count === 1 ? 'device' : 'devices'}`
-  return address === undefined ? from : `${from} arrives at ${address}`
+// The line above the cards: how many devices send flow, and where it arrives: the flow machines
+// that hold an address and the addresses together. With no flow machine in, or flow off, there is
+// no address to give.
+function arrivesLine(count: number, list: readonly AddressInfo[]): string {
+  const from = `Flow from ${countOf(count, 'device')}`
+  return list.length === 0
+    ? from
+    : `${from} arrives at ${countOf(list.length, 'flow machine')}: ${addressSpan(list)}`
 }
 
-// The Flow tab: where flow arrives, the ingest a month that dropping the rest at the edge saves and
+// The Flow page: where flow arrives, the ingest a month that dropping the rest at the edge saves and
 // what is kept, then a card for each flow sender. The figures sit in a live region, so a screen
 // reader hears them change as boxes are checked. The choices are made on the saved demo, not held
-// here, so wherever the tab is shown it has the same ones. With no flow sender found, a line says
+// here, so wherever it is shown it has the same ones. With no flow sender found, a line says
 // so in place of all that.
 export function FlowTab() {
   const state = useNetworkAgent()
   const devices = flowDevices(state)
   if (devices.length === 0) return <p style={EMPTY}>{NOTHING}</p>
 
-  const address = listeners(listenersInForce(state)).find(({ id }) => id === 'flow')?.address
   return (
     <div>
-      <p style={ARRIVES}>{arrivesLine(devices.length, address)}</p>
+      <p style={ARRIVES}>{arrivesLine(devices.length, addresses(state).flow)}</p>
       <div aria-live="polite">
         <p style={SAVING}>{flowSavingLine(state)}</p>
         <p style={KEPT}>{`Kept: about ${formatIngest(flowIngest(state).keptGb)} a month`}</p>

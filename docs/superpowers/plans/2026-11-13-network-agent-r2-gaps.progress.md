@@ -1,0 +1,121 @@
+# Network Agent revision 2 additions — progress
+
+**Scratch folder:** `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/` (give it to every
+subagent; worktrees go in its `worktrees/`). The project's last task stops anything using it and
+deletes it, and also deletes the brainstorm folder
+`~/.superpowers/scratch/onboarding/credentials-by-range/` once its mockup server is stopped.
+
+**Spec:** `docs/superpowers/specs/2026-11-10-network-agent-r2-gaps-design.md` (the user asked for
+the plan on 2026-11-13, after a point-by-point check of the doc against their messages).
+**Builds on:** revision 2 (`2026-11-04-network-agent-r2.progress.md`). Its phases 06b, 08a, 08b T2,
+08c and 09 are merged first; its phase 11 and end steps run after these additions.
+**Index plan:** `2026-11-13-network-agent-r2-gaps-00-index.md`.
+
+## Status
+
+Plan written: 66 tasks in 11 phases (01: 10, 02: 6, 03: 6, 04: 5, 05: 6, 06: 8, 07: 9, 08: 4, 09: 4,
+10: 4, 11: 4). Execution has not started: the user said to write the plan and not execute yet
+(2026-11-13), and the offline count was added on 2026-11-16 (01 T10, 05 T5 and T6). When they say go: finish revision 2's remaining lanes first (its progress file), then
+these phases in the index's order and lanes, then revision 2's phase 11 and end steps, then this
+project's 11 T4 cleanup.
+
+## Planning steps
+
+- [x] Read the code and revision 2's unbuilt plans for the interfaces the additions touch
+- [x] Index plan (7e6e41b)
+- [x] Phase plans, one file each (listed in the index): 01–11
+- [x] Self-review against the spec (coverage, placeholders, names, review focus); fixes applied
+
+## Log
+
+**2026-11-13** — progress file created; scratch folder made.
+
+**2026-11-13** — index and phase plans 01–11 written and committed; self-review fixes applied
+(missing notes for each device's credential, the company registry, Ping always on and images
+waiting; the `cluster` tag; cluster machines in the rolling upgrade). Execution waits for the user.
+
+**2026-11-16** — the user added the offline count (missed pings in a row before a device shows
+offline, 3 by default, the customer's to change), ping once a minute, and kept step 5's SNMP
+interval. Spec §9, §10–§14 and `ping-offline.html` updated; plans: index (constraint, state, review
+focus 1, phases), 01 T10, 05 T5–T6, 07 T2 and T9, 08 T3–T4, 10 T2–T3, 11 T3. Still not executing.
+
+**2026-12-09** — six of the user's changes from `docs/todo.md` (items 1, 2 and 12 to 15) went into
+the designs: see the "Updated 2026-12-09" notes at the top of both specs. The 2026-11-30 removal of
+the single flow and syslog address is in the design but not yet in the prototype. Neither has a
+plan yet. The kickoff prompt (`2026-11-13-network-agent-r2-gaps-prompt.md`) now has them planned
+first, as phases 12 onward, amending any unbuilt plan they touch, then the order above.
+
+**2026-12-09, session 2 (user: go — run everything to the end, parallelize).** Kickoff:
+`2026-11-13-network-agent-r2-gaps-prompt.md`. Tools for every subagent (standing instructions):
+`~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`implementer.md`,
+`task-reviewer.md`, `re-reviewer.md`, `phase-reviewer.md`, `planner.md`, `browser.md`, `drive.mjs`).
+Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorkers=2` alone).
+- Index amended for phases 12–16 (order, lanes, constraints, review focus 6–10, cross-phase
+  decisions of 2026-12-09, the click path's new part). Rulings, all mine:
+  - Ruling: 12 (an address per flow and syslog machine) runs in 08a's lane before 08a T7, and 15
+    (devices more than one setup monitors) in 09's lane before 09 T12 — why: those lanes are
+    finishing the very screens the changes touch, so nothing is built twice — cost if wrong: two
+    lanes run a little longer before their merges.
+  - Ruling: 13 (rules in step 4) and 14 (step 3 by model, drafted profiles) run in worktrees of
+    their own beside revision 2's lanes and land, 13 then 14, after 09 and before 01 — why: they
+    change built code no unbuilt plan rebuilds, and 01–05 build on them — cost if wrong: merge
+    conflicts in StepExclude/StepMonitor when they land.
+  - Ruling: 16 (secret managers) is a phase of its own after 10, adding its own state — why: it
+    extends 03's editor, 02's and 06's commands, 07's alerts and 10's rule without rebuilding any
+    of them, and runs alone — cost if wrong: a field 01 could have added.
+  - Ruling: the clusters' 2026-12-09 changes (own flow, syslog, Never scan, IP exclusions, own
+    screen, own trap address) amend plans 01, 03–07, 09–11 instead of a new phase — why: none of
+    those phases has run — cost if wrong: none.
+  - Ruling: addresses are per slot, `10.20.<r>.<h>` for the setup's and `10.<30+r>.<seq>.<h>` for a
+    cluster's (h: traps 23, flow 31+i, syslog 41+i) — why: keeps revision 2's sample addresses and
+    survives a cluster's removal — cost if wrong: address text in tests.
+  - Ruling: todo item 10 (no version history) isn't in the designs yet, so the history stays — why:
+    the kickoff scopes the run to the designs' notes of 2026-11-30 and 2026-12-09.
+- Planners dispatched (opus): plan12, plan13, plan14, plan15, plan16 (new plans 12–16) and
+  amendA1 (01, 03, 04, 05), amendA2 (06, 07, 09), amendA3 (02, 08, 10, 11).
+- amendA3 done (02 T6 control-plane note; 08 T3–T4 cluster fields; 10 T1 ordered switch-back list, T2b hides the drafted screen's Edit in simple; 11 T1–T3 Data center's Never scan `10.10.8.61-10.10.8.110` and IP exclusion `10.10.19.0/27`, flow 4,000, syslog 800). Ruling: the advanced sample monitors 9,788 devices (10,164 found, 376 excluded; 26 machines, 25 once Stores north and south share) while simple keeps 9,870 — why: Data center's own lists exclude real devices, which shows what they do; the spec's "still 9,870" predates them — cost if wrong: the advanced counts in 11's tests. Requests passed: 04 (Also excluded counts a cluster's IP exclusions), 06 (summary's machines grouped by cluster with address spans), 09 (no second version for a moved flow or syslog), 14 (Edit in profile builder stays one button → p14 T9), 16 (secret manager in step 1's notes and simpleSetup.test.tsx; one wording for the switch-back item).
+- plan14 done (11 tasks, 8db1254) → executing in p14 (T1–T4 at once). plan15 done (8 tasks + 09 T12 amended, 1dc9ccd) → executing in the 09 lane (T1, T2, T5 at once).
+- plan13 done (13 tasks, 37ac77c) → executing in p13 (T1 ∥ T2). plan16 done (13 tasks, 561 lines). Rulings on 16: every secret in the mock holds the user `nr-poller` whatever its name or cloud; a Demo control "Run the command again on the listed machines" clears the re-run list (a replacement machine leaves it; a listed machine still reads the secret in the mock); the firewall rule adds the clouds' sign-in addresses (`login.microsoftonline.com`, `oauth2.googleapis.com`); GCP's key at the absolute `/gcp_snmp_sa_key.json`; step 4's Answered to reads `SNMPv3 secret <name>`; commands follow step 2 as it stands; the Lab's fill is marked too in advanced — cost if wrong: wording and one Demo control.
+- amendA2 done (06: 2b, 4b, 5b added, 715 lines; 07: 3b, 3c, 3d, 5b added; 09: 1b, 1c added). Rulings accepted: a cluster's machine can't come back as the failover machine, so a stand-in ends when the cluster has a machine again; a Demo control "Put a cluster in another network" and `FleetState.otherNetwork` trigger "the failover machine can't take this address"; during a flow move the setup's machines keep the share the cluster's machines haven't taken; a cluster's spare machine holds no role; the allow list covers all of a cluster's machines; machine IPs `10.21.<r>.<n>` — cost if wrong: one Demo control and some wording.
+- plan12 done (8 tasks, 21b6a48; 08a T7–T9 and T12 amended) → executing in the 08a lane (T1 ∥ T5 ∥ T6).
+- amendA1 done (01: T8b snapshot clusters, T8c clustersInForce + volumeLeft; 03: T2b cluster draft and Save, T3b ClusterScreen.tsx, T5b other setups' check covers clusters; 04: T1b a cluster's Never scan, T3b a cluster's IP exclusions, T4b ping-only devices count as shared; 05: T3b the setup's flow and syslog machines take what clusters don't keep). Rulings: clusters (and, by my ruling, credentials through a new `credentialsInForce`) are read as last saved once the first discovery is done, so an edit moves nothing before Save; `volumeLeft` lives in sizing.ts (import cycle); step 2's Yes/No are aria-pressed buttons in 03's tests; `snapshotDevices` may take the state — cost if wrong: one helper's home.
+- **All plans written** (12–16 new; 01–11, 08a T7–T12 and 09 T12 amended). Every plan is committed on network-agent-deployment.
+
+### Lanes (2026-12-09, evening) — each lane's ledger holds its task lines, rulings and carries
+| Lane | Worktree (branch) | Ledger | State |
+|---|---|---|---|
+| 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
+| 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
+| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T4 done; T5+ wait for revision 2's merges |
+| 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
+| 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done; T7 (merge of main) running; then T8, 09 T12, phase end |
+| 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
+| 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
+| 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
+| 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | T1, T2, T5, T6 done, 01's final merged (4140ca7); T3, T3b, T4 wait for 08a in network-agent-deployment |
+| 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done; phase end and fix wave clean (6e2944b); 5b waits for 09; lands after 01 |
+| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b done (604030d, with 14 and 01's final merged); T2 and T4b wait for 15, T3, T3b, T4, T5 for 13 |
+| 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
+| 06b | — | — | merged (62ba21a) |
+Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
+
+**2026-12-09 ~22:20 — more parallel work (user: "Can nothing else be parallelized?").** Rulings:
+- Ruling: later phases start before earlier ones merge, on branches that merge the earlier work in when it lands — 01 now, in three lanes by state slice (worktrees `a01-A` T1, T2, T3, T7; `a01-B` T4, T8, T8b, T8c, T9; `a01-C` T5, T6, T10; ledger main `.superpowers/sdd/2026-11-13-network-agent-r2-gaps-01-groundwork/`); 02 and 05 follow 01's lanes A and C early; 08a T7 ∥ T9 beside 12 T4; 08b T2 and 15 T8 start once 08a T8 lays out the Overview — why: the remaining chain was ~39 hours; this takes ~8–10 off — cost if wrong: larger merge tasks (additive state, resolved by keeping both).
+- 14: all 11 tasks done; phase review running (opus). 12: T1–T3, T5–T7 done, T4 in review, T8 next.
+- 2026-12-10 ~01:00: the machine's load reached 93 (13 test processes at once; a suite took 35 minutes). Ruling: one full suite per task or fix round, in the foreground, never two at once (implementer.md), and about six agents at a time — cost if wrong: none. ~01:30: HTTP 418 (VPN off) stopped four agents; all resumed by name once the API answered.
+
+### Carries to phases not started yet (each phase's pre-flight reads this list)
+- 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
+- 02 or 03, whichever lands second, at its merge of network-agent-deployment: 02's `logic/firewall.ts` `trapsOn` reads `trapsInForce` from `logic/traps` (03 T1 moved it there). (The `'traps' in` guard and the widened test helper went at 02's merge of 01.)
+- 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED`, and since 02's phase end keeps Continue off ("Enter your registry's address first."), with no section to type the address in.
+- 01's merge of network-agent-deployment with 08a: done (d39ff04; `'ping'` entries behave as SNMP polling). 02, at its merge: 08a's tests that connect a machine without a region use `connectInRegion` (02's region hold). 05 T3: the ping branches in roleCapacity.ts get their own capacity, and `WORK_WORDS.ping` ("ping polling") its wording.
+- 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
+- 16: `credentialMatch` (`logic/deviceCredentials.ts`, 04 T1) matches a v3 credential by its user name; one kept in a secret manager has none, so 16 makes it match by what the secret manager holds.
+- Every lane whose tests deep-equal a discovery snapshot: add 04 T1's optional `credentialMatches` at its merge.
+- 07: a flow or syslog takeover shows no gap (revision 2 §7's "A short gap shows, then data continues" shows only for SNMP, as a dash in Polls); 07's status during failover should show it (08a's phase review, Minor 5).
+- 08 T4: `logic/history.ts`'s `kindsRemoved` reads the discovery snapshot's own device list; since 04 T1 a removal acts at once through `scopeInForce`, so the history should count from what's in force (04 T1's fix round).
+- 03 or 04, whichever lands second: 03 T5 (`monitorTargets`, logic/monitor.ts) and 04 T1b (the scope, logic/discovery.ts) each clip a cluster's Never scan to its own ranges; one helper serves both after the merge.
+- 08 T4: `logic/history.ts` (~431) reads only the setup's Never scan; a cluster's own Never scan (04 T1b) should count too.
+- 02, at its merge of network-agent-deployment: confirm 08a T13 removed the extra flow listener (UDP 9996, `extraFlowListener`); then step 1's firewall rules need no inbound 9996 line. Since 02's phase end the image has its own last line in every command (tests elsewhere that pin the command follow).
+- 04 T4 (or whichever of 03 or 04 lands second): 03's `trapsAvailable` (logic/traps.ts) counts devices polled over SNMP without the ones moved to ping only one by one (`review.pingOnly`), so the traps question goes off when every device left is ping only.
+- 14, at its merge of network-agent-deployment (08c in): `logic/setupSummary.ts`'s range and IP count (~79-87) switches to 14's `countTargetLines` (logic/targets.ts).

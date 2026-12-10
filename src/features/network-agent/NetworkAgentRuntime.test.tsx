@@ -4,12 +4,12 @@ import { initialAccount } from './data/initialState'
 import {
   NETWORK_AGENT_KEY, getAccount, getState, updateAccount, updateSetup, updateState,
 } from './data/networkAgentStore'
-import { startMonitoring } from './logic/golive'
+import { startRoles } from './logic/containers'
 import { CONNECT_AFTER_TICKS, markCopied } from './logic/install'
 import { startSetup } from './logic/setup'
 import { pickSetup, startNewSetup, withSetup } from './logic/setups'
 import { TICK_MS } from './logic/simulation'
-import { readyToStart, recorded } from './logic/testStates'
+import { readyToStart, recorded, settle } from './logic/testStates'
 import { UPGRADE_TICKS, UPGRADE_VERSION, offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
 
@@ -78,7 +78,7 @@ test("a tick in a live setup that isn't picked records history in that setup", (
   vi.useFakeTimers()
   // Two setups that have gone live as the store records it, so each history holds the ten versions up
   // to "Started monitoring". startNewSetup leaves the second picked.
-  const live = recorded(readyToStart(), startMonitoring)
+  const live = recorded(settle(readyToStart()), startRoles)
   const account = startNewSetup(startNewSetup(initialAccount()))
   updateAccount(() =>
     account.setups.reduce((a, { id, name }) => withSetup(a, { ...live, id, name }), account),

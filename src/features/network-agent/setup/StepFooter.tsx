@@ -1,5 +1,7 @@
 import { createContext, useContext, useId } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { Button } from '../../../components/ui/Button'
 
 // The row at the foot of a step, under a line so the step's content ends above it: Back on the left,
@@ -14,6 +16,16 @@ const FOOTER: CSSProperties = {
 const ONWARD: CSSProperties = {
   marginLeft: 'auto', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12,
 }
+
+// The two rows when Continue carries a note, as step 6's start does. With the notes on and the cards
+// under their elements (a narrow page), the card is in the box of the note, with the button. Its words
+// would make Continue's side as wide as the row, so that the side went under Back, and as tall as the
+// card, so that a row that centres put Back and the reason level with the middle of the card. So the
+// row keeps Back and the side on one line, the side narrowing to the room beside Back (the reason then
+// goes under the button, on the left), and both rows line up on the button's line, its baseline. With
+// room to spare the side is pushed to the right as it always is.
+const FOOTER_NOTED: CSSProperties = { ...FOOTER, flexWrap: 'nowrap', alignItems: 'baseline' }
+const ONWARD_NOTED: CSSProperties = { ...ONWARD, alignItems: 'baseline' }
 
 // The reason or the note beside Continue, in the same quiet words as the line beside Start discovery
 // in step 2.
@@ -37,6 +49,9 @@ interface Props {
   note?: ReactNode
   // Other buttons, after Continue and the words beside it.
   extra?: ReactNode
+  // A note to pin on Continue, as step 6 does on its start. The pin goes just after the button, which is
+  // not a block, so the note is inline. With no Continue there is nothing to pin it to.
+  continueNote?: Note
   // Whether Continue can hold the focus while it is off. It is then aria-disabled and not disabled, which
   // would take the focus away, and a press does nothing. A step needs this when it hands the focus to
   // Continue, as step 2 does once the first discovery is done: Discard changes takes itself off the page,
@@ -52,29 +67,33 @@ interface Props {
 // their own, and rely on it being the only one on the page. Continue carries a `data-continue` mark,
 // so a step that hands it the focus finds it by what it is and not by where it stands.
 export function StepFooter({
-  onBack, onContinue, continueLabel = 'Continue', reason, note, extra, holdFocus = false,
+  onBack, onContinue, continueLabel = 'Continue', reason, note, continueNote, extra, holdFocus = false,
 }: Props) {
   const messageId = useId()
   const backLabel = useContext(BackLabelContext)
   const message = reason || note
   const off = Boolean(reason)
+  const noted = Boolean(onContinue && continueNote)
+  const button = (
+    <Button
+      data-continue=""
+      disabled={off && !holdFocus}
+      aria-disabled={off && holdFocus ? true : undefined}
+      aria-describedby={message ? messageId : undefined}
+      onClick={off ? undefined : onContinue}
+    >
+      {continueLabel}
+    </Button>
+  )
 
   return (
-    <div style={FOOTER}>
+    <div style={noted ? FOOTER_NOTED : FOOTER}>
       <Button variant="ghost" onClick={onBack}>{backLabel}</Button>
       {(onContinue || extra) && (
-        <div style={ONWARD}>
+        <div style={noted ? ONWARD_NOTED : ONWARD}>
           {onContinue && (
             <>
-              <Button
-                data-continue=""
-                disabled={off && !holdFocus}
-                aria-disabled={off && holdFocus ? true : undefined}
-                aria-describedby={message ? messageId : undefined}
-                onClick={off ? undefined : onContinue}
-              >
-                {continueLabel}
-              </Button>
+              {continueNote ? <Noted note={continueNote} inline>{button}</Noted> : button}
               {message && <span id={messageId} style={MESSAGE}>{message}</span>}
             </>
           )}
