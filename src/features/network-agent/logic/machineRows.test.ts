@@ -407,10 +407,11 @@ test('a Ping only row says the role and its devices, with the load of its core',
 
   // The role has no address, and the share has no range. 58 devices are 1% of the 10,300 a core
   // pings, so the host is nearly idle: the system and the agent are on it, and 2% of the disk is for
-  // its container.
+  // its container. A pinged device brings in a tenth of what a polled one does (0.08 kB/s), so the
+  // 58 bring in 4.6 kB/s, with 15% of that going out.
   expect(rows[PING]).toEqual({
     name: PING, role: 'Ping only', status: 'Online', version: '2.4.0', share: '58 devices',
-    paused: false, load: 1, cpu: 0, memory: 1, disk: 20, networkIn: '46 kB/s', networkOut: '7 kB/s',
+    paused: false, load: 1, cpu: 0, memory: 1, disk: 20, networkIn: '5 kB/s', networkOut: '1 kB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
   // Its neighbours are as they were: the SNMP machines poll the rest and the failover machine idles.
@@ -426,6 +427,7 @@ test("a Ping only machine's load is the figure of its role's capacity alert", ()
   expect(alert).toMatchObject({ role: 'ping', percent: 92 })
   expect(fleetMachineRows(short).find(({ name }) => name === PING)).toMatchObject({
     share: '9,500 devices', load: alert.percent, cpu: 74, memory: 83,
+    networkIn: '0.8 MB/s', networkOut: '0.1 MB/s',
   })
   expect(takesOne(short, 'ping')).toBe(10300)
 })
@@ -436,8 +438,10 @@ test('a failed Ping only machine reads Offline, and the failover machine takes i
     name: PING, role: 'Failover', status: 'Offline', version: '2.4.0',
     share: 'none', paused: false, ...NO_FIGURES,
   })
+  // The standing-in machine reads the failed one's figures, network included.
   expect(taken[PING_FAILOVER]).toMatchObject({
     role: 'Ping only', status: 'Online', share: '58 devices', load: 1,
+    networkIn: '5 kB/s', networkOut: '1 kB/s',
   })
 })
 
