@@ -93,7 +93,7 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); taking 01's lane with 13's (a02-m01, 53 conflicted files); lands after 13, 14 and 01 |
 | 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **done** (phase end and fix wave clean, 75c3a87); taking 01's lane with 13's and the 08a carries (a05-m01); lands after 01 |
-| 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done (6e2944b); taking 01's lane with 13's (a03-m01), then 5b; lands after 01 |
+| 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done; took 01's lane with 13's (592d660..a471749, suite 4,584), its review running; 5b running (a03-t5b); lands after 01 |
 | 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2 done; 13's lane merged (c0494ff, 309343e, review clean; pre-flight rulings 1–9 in the ledger); T3 running (a04-t3); then T3b, T4, T4b, T5 |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
