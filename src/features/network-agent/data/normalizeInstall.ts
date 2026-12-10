@@ -64,9 +64,9 @@ function normalizePreflight(
 }
 
 // The region is kept when it is one of the four, and otherwise loads as none picked. A save that has
-// machines is the exception: before there were four regions every setup was in US, and the region is
-// locked once a machine has connected, so such a save is in US, as it was, and not left with none
-// picked, which the customer could never change.
+// machines is the exception: US was the default before there were four regions (the list was US and
+// EU), and the region is locked once a machine has connected, so such a save with no valid region is
+// in US and not left with none picked, which the customer could never change.
 function normalizeRegion(saved: unknown, machines: readonly Machine[]): DataRegion | null {
   if (isOneOf(DATA_REGIONS, saved)) return saved
   return machines.length > 0 ? 'US' : null

@@ -68,7 +68,7 @@ export const SETUP_MODES: readonly SetupMode[] = Object.keys(SETUP_MODE_MEMBERS)
 
 // The machine, preflight and discovery status lists, the draft stage list and the image registry
 // sources are built the same way, in the file of the slice that checks them. They are exported from
-// here too, so a test takes all six from one file.
+// here too, so a test takes these five and the two lists above from one file.
 export { MACHINE_STATUSES, PREFLIGHT_STATUSES, REGISTRY_SOURCES } from './normalizeInstall'
 export { DISCOVERY_STATUSES } from './normalizeDiscovery'
 export { DRAFT_STAGES } from './normalizeDrafts'

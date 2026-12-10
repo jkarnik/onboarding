@@ -61,6 +61,7 @@ test('the agent connects CONNECT_AFTER_TICKS ticks after Copy, not before', () =
   expect(connected.machines[0].name).toBe('nyc-netagent-01')
   // The state holds its own copy, so changing it can never change the sample data.
   expect(connected.machines[0]).not.toBe(FIRST_MACHINE)
+  expect(connected.machines[0].clusters).not.toBe(FIRST_MACHINE.clusters)
   expect(isAgentConnected(connected)).toBe(true)
   // The connect tick only connects; the first check starts on the next tick.
   expect(preflightOf(connected)).toEqual(Array(6).fill('pending'))
