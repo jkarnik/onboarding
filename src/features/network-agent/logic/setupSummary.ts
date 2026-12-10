@@ -54,7 +54,7 @@ const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text
 // advanced setup only, where the machines get the images. A simple setup shows no registry at all, as
 // step 1 doesn't. The company's registry is its address, as the command names it (trimmed, no closing
 // slash), with the version the machines run now (installVersion); a company registry with no address
-// yet says so. The page puts Edit address under the lines, for the company's registry.
+// yet says so. The page puts Edit address at the end of the Images line, for the company's registry.
 const REGION_LOCK = 'Locked: machines send their data there'
 
 function installLines(s: NetworkAgentState): string[] {

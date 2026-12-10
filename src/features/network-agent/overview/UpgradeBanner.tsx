@@ -63,10 +63,11 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // registry (1 of 2 found)", says why, carries the note about the wait, and is what describes the off
 // button to a screen reader; once both are found the line goes and the button comes on. With New Relic's
 // registry the banner is the one above, with no list to copy, and it never waits.
-// A machine that joins after the offer is on the new version already, so it is not offered the upgrade
-// and does not bring the banner back. The banner shows no count such as "2 of 3 upgraded": the machines
-// that are done include those that joined on the new version, so they are not the ones the roll has
-// moved. The Machines table shows how far the roll has come.
+// With New Relic's registry a machine that joins after the offer is on the new version already, so it is
+// not offered the upgrade and does not bring the banner back; with the company's registry it joins on the
+// version the others run (joinsOnNewVersion) and is upgraded like them. The banner shows no count such as
+// "2 of 3 upgraded": the machines that are done include those that joined on the new version, so they are
+// not the ones the roll has moved. The Machines table shows how far the roll has come.
 //
 // The words are in a status region, so a screen reader announces them when the offer gives way to
 // "Upgrading to 2.4.1…". The region takes the focus by script and is no stop on the Tab key
@@ -81,9 +82,9 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // layout effect moves the focus as soon as the button is gone, before the browser can drop it, and a ref
 // holds the count from before. The focus moves only when it has been dropped, that is when it is on the
 // page's body: a button that left the page took it there. A focus anywhere else is left alone. A
-// replacement that joins with the banner up is on the new version, so one machine fewer can be
-// upgraded, but that is no press; the panel above has put the focus on its "Restored from…" line, and
-// the banner leaves it there.
+// replacement that joins with the banner up can be on the new version (with New Relic's registry), so
+// one machine fewer can be upgraded, but that is no press; the panel above has put the focus on its
+// "Restored from…" line, and the banner leaves it there.
 //
 // The banner goes when the roll ends with no machine left to upgrade, and the focus the press left on its
 // text would fall to the page. So when the banner goes while its text holds the focus, the focus moves to

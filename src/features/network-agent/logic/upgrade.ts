@@ -22,7 +22,8 @@ import { roleOf, waitingWork } from './roles'
 //
 // The roll passes over a machine that has stopped responding: it can't be upgraded, so it leaves
 // the queue, or ends its turn if it was being upgraded, and it is not counted as done. Its
-// replacement joins on the new version (joinReplacement, recovery.ts). And the roll waits while a
+// replacement joins on the new version with New Relic's registry, and on the version the machines run
+// with the company's (joinReplacement, recovery.ts; joinsOnNewVersion). And the roll waits while a
 // failure is not covered, which is when the failed machine's work waits in its slot because no
 // failover machine has taken it: taking another machine down would stop more work. A turn that has
 // started finishes, and the next one starts once the failure is covered, when a failover machine
@@ -68,9 +69,10 @@ function joinedNames(s: NetworkAgentState): string[] {
 }
 
 // The version a machine runs: the new one once it is done, which is when it has been upgraded, or
-// when it joined after the new version was offered (joinMachine, joining.ts), and the one it came
-// with until then. It is worked out from the machines that are done, so it says nothing about
-// whether the new version has been offered.
+// when it joined on the new version (joinsOnNewVersion: after the offer with New Relic's registry,
+// once the upgrade has finished with the company's), and the one it came with until then. It is
+// worked out from the machines that are done, so it says nothing about whether the new version has
+// been offered.
 export function machineVersion(s: NetworkAgentState, name: string): string {
   return s.upgrade.done.includes(name) ? UPGRADE_VERSION : AGENT_VERSION
 }
@@ -259,9 +261,10 @@ export function failImagePull(s: NetworkAgentState): NetworkAgentState {
   return name === null ? s : { ...s, upgrade: { ...s.upgrade, pullFailed: name } }
 }
 
-// "Try again" on the alert: the machine that couldn't get an image gets it, and the roll goes on at
-// once, from that machine, as the press of "Upgrade all" would start it. With no machine failed, the
-// state comes back as it is.
+// "Try again" on the alert: the machine that couldn't get an image gets it, and the alert goes. If
+// "Upgrade all" has been pressed, the roll goes on at once, from that machine, as that press would
+// start it. Before the press nobody is queued, so Try again only clears the alert and the press
+// starts the roll. With no machine failed, the state comes back as it is.
 export function retryImagePull(s: NetworkAgentState): NetworkAgentState {
   if (s.upgrade.pullFailed === null) return s
   return queueUp({ ...s, upgrade: { ...s.upgrade, pullFailed: null } }, [])
@@ -275,10 +278,10 @@ export function retryImagePull(s: NetworkAgentState): NetworkAgentState {
 //
 // A machine that has stopped responding is passed over. At every tick it leaves the queue, and if
 // it is the machine being upgraded its turn ends at once, without it being done: it was not
-// upgraded, and its replacement joins on the new version. When a turn ends, or nobody is being
-// upgraded, the next machine does not start while a failure is not covered (failureIsUncovered):
-// the roll waits, with the machines in the queue, and goes on at the first tick that finds it
-// covered.
+// upgraded, and its replacement joins on the version joinsOnNewVersion gives. When a turn ends, or
+// nobody is being upgraded, the next machine does not start while a failure is not covered
+// (failureIsUncovered): the roll waits, with the machines in the queue, and goes on at the first
+// tick that finds it covered.
 //
 // The save is only repaired when it loads, so this keeps the rules itself. A name is in one place:
 // the machine that starts leaves the queue, and the one that is done leaves `current`. The ticks go

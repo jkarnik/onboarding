@@ -105,9 +105,10 @@ function Section({ title, headingRef, note, children }: {
 
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
 // the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
-// machine that can't get an image (ImagePullAlert) and the scheduled-discovery alert. A kind with nothing to say adds no row, so a fleet with nothing to
-// warn about shows no alerts at all. The upgrade banner hands the focus to `focusGoesTo` when it goes
-// with the focus on it.
+// machine that can't get an image (ImagePullAlert) and the scheduled-discovery alert. A kind with
+// nothing to say adds no row, so a fleet with nothing to warn about shows no alerts at all. The
+// upgrade banner hands the focus to `focusGoesTo` when it goes with the focus on it, and the image
+// alert does when "Try again" takes the focus off the page with it.
 //
 // The capacity alerts and the upgrade banner each have a note, pinned to them while they show, so a
 // fleet with neither has no pin for them. The upgrade banner is mounted anew when its note comes or
@@ -129,7 +130,7 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
       {upgradeBanner(state) === null
         ? banner
         : <Noted note={LIVE_NOTES.overviewUpgrade}>{banner}</Noted>}
-      <ImagePullAlert />
+      <ImagePullAlert focusGoesTo={focusGoesTo} />
       <ScheduledAlert />
     </div>
   )

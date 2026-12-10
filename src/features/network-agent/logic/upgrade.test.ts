@@ -835,6 +835,19 @@ test('before "Upgrade all" the machine is the first the press would queue, and t
   expect(retryImagePull(pressed).upgrade.current).toBe(FOUR)
 })
 
+test('Try again before "Upgrade all" only clears the alert, and the press then starts the roll', () => {
+  const failed = failImagePull(offerUpgrade(liveCompany()))
+  expect(failed.upgrade.pullFailed).toBe(ONE)
+  const again = retryImagePull(failed)
+  expect([again.upgrade.pullFailed, imagePullAlert(again)]).toEqual([null, null])
+  // Nobody was queued before the press, so nothing starts.
+  expect([again.upgrade.current, again.upgrade.queue]).toEqual([null, []])
+  expect(statuses(again)).toEqual(['available', 'available', 'available'])
+  expect(advanceUpgrade(again)).toBe(again)
+  // The customer's press is what starts the roll.
+  expect(upgradeAll(again).upgrade.current).toBe(ONE)
+})
+
 test('the Demo can fail a pull only with the company registry, a version offered and its images in', () => {
   const rolling = rollingCompany()
   const nr = { ...rolling, install: { ...rolling.install, registry: { ...rolling.install.registry, source: 'new-relic' as const } } }
