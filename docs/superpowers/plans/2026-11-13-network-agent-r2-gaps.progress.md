@@ -116,3 +116,4 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 08 T4: `logic/history.ts`'s `kindsRemoved` reads the discovery snapshot's own device list; since 04 T1 a removal acts at once through `scopeInForce`, so the history should count from what's in force (04 T1's fix round).
 - 03 or 04, whichever lands second: 03 T5 (`monitorTargets`, logic/monitor.ts) and 04 T1b (the scope, logic/discovery.ts) each clip a cluster's Never scan to its own ranges; one helper serves both after the merge.
 - 08 T4: `logic/history.ts` (~431) reads only the setup's Never scan; a cluster's own Never scan (04 T1b) should count too.
+- 02, at its merge of network-agent-deployment: confirm 08a T13 removed the extra flow listener (UDP 9996, `extraFlowListener`); then step 1's firewall rules need no inbound 9996 line. Since 02's phase end the image has its own last line in every command (tests elsewhere that pin the command follow).
