@@ -18,6 +18,7 @@ import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { upgradeBanner } from '../logic/upgrade'
 import { LIVE_NOTES } from '../notes/liveNotes'
+import { SetupPicker } from '../SetupPicker'
 import { CapacityAlerts } from './CapacityAlerts'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { ProblemList } from './ProblemList'
@@ -37,12 +38,12 @@ const SECTION_HEADING: CSSProperties = { margin: '32px 0 12px' }
 // customer on.
 const EDIT_LINK: CSSProperties = buttonLinkStyle('ghost')
 
-// The title row: the heading, and at the far end of the row Edit setup and the Notes switch, side by
-// side. The two drop under the heading where there is no room beside it. The gap under the row is the
-// heading's own, as it was before the link was there.
+// The title row: the heading, and at the far end of the row the setup picker (while the account has
+// several setups), Edit setup and the Notes switch, side by side. They drop under the heading where
+// there is no room beside them. The gap under the row is the heading's own, as it was before the link
+// was there.
 const HEADING_ROW: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
-  margin: '0 0 8px',
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 0 8px',
 }
 const HEADING_ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }
 
@@ -154,7 +155,8 @@ function FlowAndSyslog() {
 // 40%", with a bar under it, and the button is off: one discovery runs at a time. The button is marked
 // aria-disabled and not disabled, so that the focus the press gave it stays on it through the run (a
 // disabled button gives the focus up), and a press while it is off changes nothing, because the
-// reducer hands the same state back. The discovery note is pinned to the line.
+// reducer hands the same state back. The discovery note is pinned to the line, `inline`: its pin stands
+// after the line, since a pin on the corner of a block with no padding covers the line's last characters.
 function DiscoveryRow() {
   const state = useNetworkAgent()
   const fraction = discoveryRunFraction(state)
@@ -162,7 +164,7 @@ function DiscoveryRow() {
   const off = !canRunDiscoveryNow(state)
   return (
     <div style={DISCOVERY_ROW}>
-      <Noted note={LIVE_NOTES.overviewDiscovery}>
+      <Noted note={LIVE_NOTES.overviewDiscovery} inline>
         <div>
           <p style={LINE}>{discoveryLine(state)}</p>
           {percent !== null && (
@@ -191,17 +193,18 @@ function DiscoveryRow() {
 }
 
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom, in a notes layout
-// that holds the whole page, the title row too: the heading, with Edit setup (the link to the setup
+// that holds the whole page, the title row too: the heading, with the setup picker (there while the
+// account has several setups, and the page shows the picked one), Edit setup (the link to the setup
 // summary, which the Integrations row's Edit opens too) and the Notes switch beside it, and under it
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
 // there is nothing to say), the alerts, then the sections: the machines, in one table by role; flow
 // and syslog, the two diagrams from step 6; the discovery (it runs every 24 hours on its own, so
 // there is no schedule to choose: the line that says when it last ran, and Run discovery now) and, last,
-// the saved setup. The notes are numbered down the page: the machines' heading, the failover note on
-// their table and the discovery note on its line, and the capacity and upgrade notes on their alerts,
-// above the machines, while those show. The heading of the machines takes the focus
-// when the upgrade banner goes with the focus on it, which is when the roll that the banner followed
-// ends.
+// the saved setup. The notes are numbered down the page: the picker's note first, while it shows, then
+// the capacity and upgrade notes on their alerts, above the machines, while those show, the machines'
+// heading, the failover note on their table and the discovery note on its line. The heading of the
+// machines takes the focus when the upgrade banner goes with the focus on it, which is when the roll
+// that the banner followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   const machinesHeading = useRef<HTMLHeadingElement>(null)
@@ -210,6 +213,7 @@ export function FleetOverview() {
       <div style={HEADING_ROW}>
         <h1 style={{ margin: 0 }}>Network Agent</h1>
         <div style={HEADING_ACTIONS}>
+          <SetupPicker />
           <Link to={SETUP_SUMMARY_PATH} style={EDIT_LINK}>Edit setup</Link>
           <NotesSwitch />
         </div>

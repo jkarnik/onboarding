@@ -29,7 +29,7 @@ const store = createPersistedStore<NetworkAgentAccount>(
 // getAccount() returns the same object until the saved account changes, and updateAccount(fn) saves
 // fn(account) and notifies, unless fn returns the very account it was given. Nothing written here
 // goes past the recorder, because a setup's history is of the changes made inside it, which
-// updateState and updateEverySetup write.
+// updateState, updateSetup and updateEverySetup write.
 export const getAccount = store.get
 export function updateAccount(fn: (a: NetworkAgentAccount) => NetworkAgentAccount): void {
   store.update(fn)
@@ -42,41 +42,42 @@ export function useNetworkAgentAccount(): NetworkAgentAccount {
   return usePersistedStore(store)
 }
 
-// The view of each setup of an account (setupView), made the first time it is asked for and kept as
-// long as the account object is: keyed by the account, then by the setup's id. So getState() returns
-// the same object until the account changes, which useSyncExternalStore needs to avoid a render
-// loop, and a change or a tick that has nothing to do is handed a view it can give back as it is.
-const views = new WeakMap<NetworkAgentAccount, Map<string, NetworkAgentState>>()
+// The view of each stored setup (setupView), made the first time it is asked for and kept until
+// the setup or the account's local profiles change. It is keyed by the stored setup object, which
+// a write replaces only when it changes that setup, and it is good while its `profiles.customized`
+// is still the account's `localProfiles`. So getState() returns the same object until the picked
+// setup or the local profiles change: useSyncExternalStore needs that to avoid a render loop, and
+// it keeps the picked setup's pages from rendering again for a change or a tick in another setup.
+// A change or a tick that has nothing to do is handed a view it can give back as it is.
+const views = new WeakMap<NetworkAgentState, NetworkAgentState>()
 
 function viewOf(a: NetworkAgentAccount, setup: NetworkAgentState): NetworkAgentState {
-  let byId = views.get(a)
-  if (byId === undefined) {
-    byId = new Map()
-    views.set(a, byId)
-  }
-  let view = byId.get(setup.id)
-  if (view === undefined) {
-    view = setupView(a, setup)
-    byId.set(setup.id, view)
-  }
+  const kept = views.get(setup)
+  if (kept !== undefined && kept.profiles.customized === a.localProfiles) return kept
+  const view = setupView(a, setup)
+  views.set(setup, view)
   return view
 }
 
-// Runs fn on the view of one of the account's setups and writes what it gives back to that setup,
-// past the recorder (recordVersions in logic/history.ts) first: once monitoring is live, the versions
-// the change made are added to the history the setup holds, so no screen or tick has to record its
-// own. What fn gives back goes to this setup whatever id it has (a state built from initialState()
-// has setup-1's), so a change can't land in another setup. A view given back as it was changes
-// nothing, and the account comes back as it went in.
+// Runs fn on the view of the account's setup with this id and writes what it gives back to that
+// setup, past the recorder (recordVersions in logic/history.ts) first: once monitoring is live, the
+// versions the change made are added to the history the setup holds, so no screen or tick has to
+// record its own. fn must build on the view it is given. What it gives back is saved to this setup
+// whatever id it has, so a change can't land in another setup, but nothing else is put right: a
+// state made fresh from initialState() has setup-1's name, which this setup would take, and no
+// local profiles, which would empty the ones the setups share. A view given back as it was changes
+// nothing, and neither does an id that no setup has, and the account comes back as it went in.
 function changeSetup(
   a: NetworkAgentAccount,
-  setup: NetworkAgentState,
+  id: string,
   fn: (s: NetworkAgentState) => NetworkAgentState,
 ): NetworkAgentAccount {
+  const setup = a.setups.find((s) => s.id === id)
+  if (setup === undefined) return a
   const view = viewOf(a, setup)
   const next = fn(view)
   if (next === view) return a
-  return withSetup(a, { ...recordVersions(view, next), id: setup.id })
+  return withSetup(a, { ...recordVersions(view, next), id })
 }
 
 // getState() is the picked setup as the rest of the app sees it, with the profiles the setups share
@@ -88,16 +89,24 @@ export function getState(): NetworkAgentState {
   return viewOf(a, pickedSetup(a))
 }
 export function updateState(fn: (s: NetworkAgentState) => NetworkAgentState): void {
-  store.update((a) => changeSetup(a, pickedSetup(a), fn))
+  store.update((a) => changeSetup(a, pickedSetup(a).id, fn))
 }
 
-// updateState for every setup in turn, in the order they were added, saved in one write: the tick
-// (NetworkAgentRuntime) moves every setup on, not only the picked one. Each setup's view is taken from
-// the account as the setups before it left it. The setups share the profiles, and a setup's write
-// puts back the ones its view holds, so a view taken before an earlier setup's write would undo a
-// profile that setup saved. When no setup changes, nothing is written.
+// updateState for the setup with this id, whether or not it is the picked one: fn is given that
+// setup's view, and what it gives back is saved to that setup alone. An id that no setup has
+// changes nothing.
+export function updateSetup(id: string, fn: (s: NetworkAgentState) => NetworkAgentState): void {
+  store.update((a) => changeSetup(a, id, fn))
+}
+
+// updateSetup for every setup in turn, in the order they were added, saved in one write: the tick
+// (NetworkAgentRuntime) moves every setup on, not only the picked one. Each setup's view is taken
+// from the account as the setups before it left it: the one the store keeps for it, unless they
+// changed the profiles the setups share. A setup's write puts back the profiles its view holds, so
+// a view taken before an earlier setup's write would undo a profile that setup saved. When no
+// setup changes, nothing is written.
 export function updateEverySetup(fn: (s: NetworkAgentState) => NetworkAgentState): void {
-  store.update((a) => a.setups.reduce((next, setup) => changeSetup(next, setup, fn), a))
+  store.update((a) => a.setups.reduce((next, { id }) => changeSetup(next, id, fn), a))
 }
 
 export function useNetworkAgent(): NetworkAgentState {

@@ -7,9 +7,10 @@ import {
   advanceDiscovery, foundDevices, skipDiscovery, standardNameOf, startDiscovery,
 } from './discovery'
 import { mergeDraftPr } from './drafts'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { setTargetsText } from './monitor'
 import { startSetup } from './setup'
 import { advance } from './simulation'
+import { filledSample } from './testStates'
 import { noticeText, unrecognizedCards } from './unrecognized'
 
 const RUCKUS: DraftModelId = 'ruckus-icx-8200-48pf'
@@ -20,7 +21,7 @@ afterEach(() => vi.restoreAllMocks())
 
 // A demo in setup with the presenter's sample in step 2: three /16 ranges and two complete
 // credentials, so discovery can start.
-const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const sampleReady = (): NetworkAgentState => filledSample(startSetup(initialState()))
 
 // The state after `n` ticks of the ticker.
 function ticks(s: NetworkAgentState, n: number): NetworkAgentState {

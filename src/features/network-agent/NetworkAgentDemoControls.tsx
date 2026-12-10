@@ -4,6 +4,7 @@ import { Select } from '../../components/ui/Select'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
 import { listenersInForce, skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
+import { addSampleExclusionRules } from './logic/exclusions'
 import { canFailMachine, failMachine } from './logic/failover'
 import { connectAgentNow } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
@@ -126,6 +127,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(skipDiscovery)}
       >
         Skip discovery to the end
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={addSampleExclusionRules(state) === state}
+        onClick={() => updateState(addSampleExclusionRules)}
+      >
+        Add Acme Retail's exclusion rules
       </Button>
       <Button
         variant="ghost"

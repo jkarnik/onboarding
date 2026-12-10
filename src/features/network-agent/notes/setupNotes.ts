@@ -17,6 +17,7 @@ export type SetupNoteKey =
   | 'discoverProgress'
   | 'discoverSeparate'
   | 'excludeDevices'
+  | 'excludeShared'
   | 'reviewDefaults'
   | 'reviewEntity'
   | 'reviewCustomize'
@@ -97,22 +98,23 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   },
   monitorExclusions: {
     id: 'monitorExclusions',
-    title: 'Never scan and exclusion rules',
+    title: 'Never scan and IP exclusions',
     kind: 'behaviour',
     parts: [
       {
         label: 'What happens',
         text:
-          'Never scan means no packets at all go to those addresses. An exclusion rule lets ' +
-          'discovery find a device, then leaves it unmonitored; step 4 shows what each rule ' +
-          'caught.',
+          'Never scan means no packets at all go to those addresses. An excluded range\'s ' +
+          'devices are found by discovery, then left unmonitored, and each range shows how ' +
+          'many it caught. Rules by MAC vendor or hostname wait for step 4, since they match ' +
+          'what discovery learns about each device.',
       },
       {
         label: 'Backend',
         text:
-          'The never-scan list is applied before any probe is sent. Exclusion rules are saved ' +
-          'with the setup and applied to every device discovery finds, now and in later ' +
-          'discoveries.',
+          'The never-scan list is applied before any probe is sent. IP exclusions are saved ' +
+          'with the setup and applied to every device discovery finds in those ranges, now ' +
+          'and in later discoveries.',
       },
     ],
   },
@@ -189,28 +191,56 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   // Step 4: Exclude devices
   excludeDevices: {
     id: 'excludeDevices',
-    title: 'Exclude devices',
+    title: 'Exclusion rules and excluded devices',
     kind: 'behaviour',
     parts: [
       {
         label: 'What happens',
         text:
-          "Catches what step 2's rules missed. Excluded devices drop out of the " +
-          'profiles and the plan at once, and can be included again. After go live, the setup ' +
-          "summary's Edit opens this same step.",
+          'Rules by MAC vendor or hostname are made only here, once discovery has found the ' +
+          'devices, and later discoveries apply them. Excluding devices one at a time catches ' +
+          'what the rules miss. Excluded devices drop out of the profiles and the plan at ' +
+          "once, and can be included again. After go live, the setup summary's Edit opens this " +
+          'same step.',
       },
       {
         label: 'Backend',
         text:
           'Rules and single exclusions are saved with the setup, and later discoveries apply ' +
-          "them to the devices they find. An excluded device isn't polled and isn't counted " +
-          "when sizing. A device another setup monitors can't be included here.",
+          'them to the devices they find. A MAC vendor rule matches the company that owns the ' +
+          "device's MAC address block (OUI), and a hostname rule part of its hostname, both of " +
+          "which discovery records. An excluded device isn't polled and isn't counted when " +
+          'sizing.',
+      },
+    ],
+  },
+  excludeShared: {
+    id: 'excludeShared',
+    title: 'Monitored by more than one agent',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Nothing stops another setup, or an agent outside the setups, from monitoring a ' +
+          'device this setup monitors. The device is monitored here like any other and can be ' +
+          'excluded or included as usual; its row names who else monitors it, and Show lists ' +
+          'them together. Today, customers who split their ranges across kTranslate containers ' +
+          'by hand get such devices polled twice without being told.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'The account knows which devices each of its setups monitors, so the warning can ' +
+          'name the other setup. Each agent polls the device and sends its data, so its data ' +
+          'arrives once from each, and the device must stay one entity whichever setups poll it.',
       },
       {
         label: 'Open question',
         text:
-          'Who makes sure two setups never monitor the same device, and what happens to a ' +
-          "device's entity and history if it moves from one setup to another?",
+          "What does the device's entity show when two setups poll it, and how does a setup " +
+          'learn that an agent outside the Network Agent polls a device too? What happens to ' +
+          'its entity and history if it moves from one setup to another?',
       },
     ],
   },

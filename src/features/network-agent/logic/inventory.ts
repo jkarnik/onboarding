@@ -2,8 +2,9 @@
 // laid out on the shared site list in src/sample/acmeRetail.ts, so every screen that shows a device
 // (the device tables, the collector plan, Network management) agrees on its name, address and
 // profile. The 344 after them are the HQ's 38 printers, 242 Axis cameras and a lab of 64 devices:
-// the devices the sample's three exclusion rules take out of monitoring (SAMPLE_EXCLUSION_RULES), so
-// that with the rules on, everything the rest of the sample is built on is the 9,870.
+// the devices the sample's exclusions take out of monitoring: the lab, by step 2's IP exclusion
+// (SAMPLE_IP_EXCLUSION), and the printers and cameras, by the two rules of step 4 (SAMPLE_RULES). So
+// that with all three on, everything the rest of the sample is built on is the 9,870.
 // The inventory comes from fixed rules: no randomness and no dates. It is generated data, so it is
 // never saved.
 
