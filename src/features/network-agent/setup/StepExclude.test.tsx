@@ -185,7 +185,7 @@ test('each count of the count line keeps its words together', () => {
   }
 })
 
-test('the count lines follow devices moved to ping only, and chosen from those that answer only ping', async () => {
+test('the count lines follow devices moved to ping only and those chosen from ping-only ones', async () => {
   const user = userEvent.setup()
   discovered()
   renderStep()

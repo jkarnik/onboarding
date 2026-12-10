@@ -1143,7 +1143,7 @@ test('moving to ping only and back', () => {
   expect(snmpAgain(s, 'dev-1').review.pingOnly).toEqual(['dev-10229'])
 })
 
-test('moving to ping only keeps the order chosen, passes over ids that are no device, and adds each once', () => {
+test('moving to ping only keeps the order chosen, passes over ids that are no device, adds each once', () => {
   const first = moveToPingOnly(initialState(), ['dev-5', 'dev-3'])
   expect(first.review.pingOnly).toEqual(['dev-5', 'dev-3'])
   // dev-5 is there already, dev-9999999 and "banana" are no device of the inventory or the responders.

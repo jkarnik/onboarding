@@ -1,6 +1,7 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, RefObject } from 'react'
 import { Noted } from '../../../components/notes/Noted'
+import { useNotesOn } from '../../../components/notes/notesStore'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Select } from '../../../components/ui/Select'
@@ -53,31 +54,42 @@ const NOTHING = 'No devices match.'
 
 // The widths are fixed, so the columns stay where they are however long the rows turn out to be,
 // and with the box's they add up to 100%. The box has a column before the others, just wide enough
-// for a checkbox. They are cut to fit the step's column, which is only 583px wide at a 1280px
-// window with the notes on: IP has what its longest address needs, 83px of its own once the cell's
-// padding is taken off, in either cut. Status has the most room, as it holds the longest words, like
-// "Excluded by rule: MAC vendor is Axis Communications", and the Include or the button beside them
-// (it goes under the words when the cell is too narrow for both), and a hostname, a model, the
-// credential a device answered to or a cluster's name longer than its column goes on to a second
-// line. A setup with clusters has a Cluster column too, which takes its room from the others, so it
-// has a cut of its own. With the notes off the table is wider, and a row stays on one line unless a
-// model or a status is very long. A cell keeps 20px of its width for padding.
+// for a checkbox. The cut depends on the room the step has. With the notes on the step's column is only
+// 583px wide at a 1280px window (633px at 1366px), so each column has what its longest word needs, with
+// the 20px a cell keeps for padding: IP its longest address (80px), Answered to "community" (67px),
+// Status "Communications" in "Excluded by rule: MAC vendor is Axis Communications" (101px), Vendor and
+// model "Cradlepoint" (70px) and Hostname the longest part of a hostname before a hyphen. A word wider
+// than its column is broken, and in the sample only the Lab's hostnames, like "lab_camera_02" (93px),
+// and the model "SMT1500RM2U" (95px) are wider. Status has the Include or the button beside the words,
+// which goes under them when the cell is too narrow for both, so its words never give up room to it.
+// A hostname, a model, the credential a device answered to or a cluster's name longer than its column
+// goes on to a second line. With the notes off the table is about 990px wide, and the columns have room
+// to spare, so the cut gives Status the most (a row stays on one line unless a model or a status is
+// long). A setup with clusters has a Cluster column too, which takes its room from the others, so it
+// has a cut of its own.
 const BOX_WIDTH = '4.9%'
-const COLUMNS = [
-  { name: 'Hostname', width: '15.5%', withClusters: '15.8%' },
-  { name: 'IP', width: '17.7%', withClusters: '17.7%' },
-  { name: 'Vendor and model', width: '17%', withClusters: '13%' },
-  { name: 'Answered to', width: '15.5%', withClusters: '13.7%' },
-  { name: 'Status', width: '29.4%', withClusters: '23.2%' },
-]
-const CLUSTER_COLUMN = { name: 'Cluster', width: '11.7%', withClusters: '11.7%' }
+const COLUMN_NAMES = ['Hostname', 'IP', 'Vendor and model', 'Answered to', 'Status']
+const CUTS = {
+  // With the notes on, then with clusters.
+  narrow: {
+    plain: ['19.7%', '17.5%', '20.2%', '15.2%', '22.5%'],
+    clusters: ['15.5%', '17.4%', '15.6%', '15.2%', '21.2%'],
+    cluster: '10.2%',
+  },
+  // With the notes off, then with clusters.
+  wide: {
+    plain: ['15.5%', '17.7%', '17%', '15.5%', '29.4%'],
+    clusters: ['15.8%', '17.7%', '13%', '13.7%', '23.2%'],
+    cluster: '11.7%',
+  },
+}
 
 // The columns a table has: Cluster comes before Status, and only when the setup has clusters.
-function columnsOf(withClusters: boolean) {
-  const columns = COLUMNS.map(({ name, width, withClusters: narrow }) => ({
-    name, width: withClusters ? narrow : width,
-  }))
-  if (withClusters) columns.splice(columns.length - 1, 0, CLUSTER_COLUMN)
+function columnsOf(withClusters: boolean, notesOn: boolean) {
+  const cut = CUTS[notesOn ? 'narrow' : 'wide']
+  const widths = withClusters ? cut.clusters : cut.plain
+  const columns = COLUMN_NAMES.map((name, i) => ({ name, width: widths[i] }))
+  if (withClusters) columns.splice(columns.length - 1, 0, { name: 'Cluster', width: cut.cluster })
   return columns
 }
 
@@ -145,12 +157,18 @@ const STATUS_TEXT: CSSProperties = { flex: '1 1 auto', minWidth: 0 }
 // The words of a device that another agent monitors too are a warning, in amber.
 const STATUS_ALSO: CSSProperties = { ...STATUS_TEXT, color: 'var(--amber)' }
 
-// A status with a button to move the device, "SNMP again" or "Monitor with ping only", has the button
-// beside the words when the cell has room for both, and under them when it has not, as it hasn't with
-// the notes on. The words keep their size, so a button is never squeezed.
+// A status with a button, Include or one that moves the device ("SNMP again", "Monitor with ping only"),
+// has the button beside the words when the cell has room for both, and under them when it has not, as it
+// hasn't with the notes on. The words keep their size, so a button is never squeezed, and a word is never
+// broken to make room for it.
 const STATUS_ACTION: CSSProperties = { ...STATUS, flexWrap: 'wrap', rowGap: 2 }
 
-const STATUS_ACTION_TEXT: CSSProperties = { flex: '0 1 auto', minWidth: 0 }
+// The words start from the width of the longest word a status has, "Communications" (101px, 102 here),
+// and take what the line has beyond that and the button. So the button stands beside them when the
+// cell has room for both, the words wrapping on as many lines as they need, and goes under them when it
+// has not, and the words are never narrower than their longest word.
+const STATUS_WORD_MIN = 102
+const STATUS_ACTION_TEXT: CSSProperties = { flex: '1 1 0', minWidth: STATUS_WORD_MIN }
 
 // The slot of such a button may be narrower than the button's words, as it is in a cell with the notes
 // on, so the button gives way and its words go on to a second line, rather than run past the cell.
@@ -170,6 +188,22 @@ const NO_PING: CSSProperties = { fontSize: 12, color: 'var(--amber)', whiteSpace
 
 // A cell with nothing to say, such as the credential of a device that answers only ping.
 const NONE: CSSProperties = { color: 'var(--muted)' }
+
+// An address or range in a status's words, like step 2's "10.10.19.0/27", has no place to break and half
+// of it is of no use, so it stays on one line, as the IP column's addresses do.
+const ADDRESS_WORDS: CSSProperties = { whiteSpace: 'nowrap' }
+const ADDRESS = /(\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2}|-\d{1,3}(?:\.\d{1,3}){3})?)/
+
+// The words of a status, with each address in them on one line. The text is the same, in pieces.
+function StatusWords({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(ADDRESS).map((part, i) =>
+        // The odd pieces are the addresses the pattern caught.
+        (i % 2 === 1 ? <span key={i} style={ADDRESS_WORDS}>{part}</span> : part))}
+    </>
+  )
+}
 
 // The Include stands in a slot as tall as the box it takes the place of. That makes an excluded row
 // as tall as a monitored one, so the rows don't shift when a device changes from one to the other.
@@ -419,15 +453,19 @@ function Pager({
 // box, since it can't be selected, and an Include after its status instead. A device that another
 // agent monitors too is monitored here, so it has its box and no Include, and its status is amber.
 // A device that answers SNMP and not ping has "Doesn't answer ping" under its address. A device that
-// answers only ping says so above its status, which is "Not monitored" with a "Monitor with ping
-// only" until the customer chooses it, and "Don't monitor" after, to take it back. A device the
+// answers only ping has no hostname, and no vendor or model, so those cells are the muted "–" as the
+// credential's and the cluster's are for none (its row keeps the address as its hostname, for the search
+// and the rules). It says it answers only ping above its status, which is "Not monitored" with a "Monitor
+// with ping only" until the customer chooses it, and "Don't monitor" after, to take it back. A device the
 // customer moved to ping only has "SNMP again" after its status, whatever the words of the status are,
-// since "Also monitored by …" stands in for them. The
-// Include is named for its device, like "Include printer-hq-01", so a screen reader can tell the
-// buttons apart, and it is marked `data-include`, so the table finds the Includes and not any
-// other button in the rows. The click hands over the button itself, so the table can move the
-// focus off it before it goes, and the buttons that move a device hand it over too, so the table can
-// put the focus on the row's box, since the button is gone from the row once the device is moved.
+// since "Also monitored by …" stands in for them. The Include is named for its device, like "Include
+// printer-hq-01", so a screen reader can tell the buttons apart, and it is marked `data-include`, so the
+// table finds the Includes and not any other button in the rows. The buttons that move a device are
+// named by what they do, so each is described by its device (aria-describedby: the hostname cell, and for
+// a device with none the IP cell), and the one that takes a device back is marked `data-dont-monitor` for
+// the same reason as Include. The click hands over the button itself, so the table can move the focus off
+// it before it goes, and the buttons that move a device hand it over too, so the table can put the focus
+// on the row's box, since the button is gone from the row once the device is moved.
 function BodyRow({
   row, selected, moved, chosen, withCluster, onSelect, onInclude, onPingOnly, onSnmpAgain,
   onDontMonitor,
@@ -443,17 +481,20 @@ function BodyRow({
   onSnmpAgain: (id: string, button: HTMLButtonElement) => void
   onDontMonitor: (id: string, button: HTMLButtonElement) => void
 }) {
+  const cellId = useId()
   // Only a device a rule or the customer excludes is muted and can be included. Any other has its box,
   // one that answers only ping and is not chosen as well: it is selected to be chosen.
   const excluded = row.status === 'rule' || row.status === 'you'
   const responder = row.kind === 'ping-responder'
   const action = row.status === 'not-monitored'
-    ? { label: 'Monitor with ping only', onClick: onPingOnly }
+    ? { label: 'Monitor with ping only', onClick: onPingOnly, mark: {} }
     : moved
-      ? { label: 'SNMP again', onClick: onSnmpAgain }
+      ? { label: 'SNMP again', onClick: onSnmpAgain, mark: {} }
       : chosen
-        ? { label: "Don't monitor", onClick: onDontMonitor }
+        ? { label: "Don't monitor", onClick: onDontMonitor, mark: { 'data-dont-monitor': row.id } }
         : null
+  const withButton = action !== null || excluded
+  const textStyle = row.alsoBy !== null ? STATUS_ALSO : withButton ? STATUS_ACTION_TEXT : STATUS_TEXT
   return (
     <tr style={excluded ? MUTED_ROW : undefined}>
       <td style={{ ...CELL, padding: BOX_PADDING }}>
@@ -465,12 +506,14 @@ function BodyRow({
           />
         )}
       </td>
-      <td style={CELL}>{row.hostname}</td>
-      <td style={IP_CELL}>
+      <td id={`${cellId}-host`} style={CELL}>
+        {responder ? <span style={NONE}>–</span> : row.hostname}
+      </td>
+      <td id={`${cellId}-ip`} style={IP_CELL}>
         {row.ip}
         {row.kind === 'snmp' && !row.answersPing && <div style={NO_PING}>Doesn't answer ping</div>}
       </td>
-      <td style={CELL}>{row.vendorModel}</td>
+      <td style={CELL}>{row.vendorModel === '' ? <span style={NONE}>–</span> : row.vendorModel}</td>
       <td style={CELL}>
         {row.answeredTo === null ? <span style={NONE}>–</span> : row.answeredTo}
       </td>
@@ -479,13 +522,9 @@ function BodyRow({
       )}
       <td style={CELL}>
         {responder && <div style={ANSWERS_PING_ONLY}>Answers ping, not SNMP</div>}
-        <div style={action === null ? STATUS : STATUS_ACTION}>
-          <span
-            style={row.alsoBy !== null
-              ? STATUS_ALSO
-              : action === null ? STATUS_TEXT : STATUS_ACTION_TEXT}
-          >
-            {row.statusText}
+        <div style={withButton ? STATUS_ACTION : STATUS}>
+          <span style={textStyle}>
+            <StatusWords text={row.statusText} />
           </span>
           {action !== null && (
             <span style={ACTION}>
@@ -493,6 +532,8 @@ function BodyRow({
                 type="button"
                 variant="ghost"
                 size="small"
+                aria-describedby={`${cellId}-${responder ? 'ip' : 'host'}`}
+                {...action.mark}
                 onClick={(event) => action.onClick(row.id, event.currentTarget)}
               >
                 <span style={ACTION_WORDS}>{action.label}</span>
@@ -541,6 +582,8 @@ function Devices({
   onDontMonitor: (id: string, button: HTMLButtonElement) => void
   labelledBy: string
 }) {
+  // The room the step has depends on the notes, so the cut of the columns does (see CUTS).
+  const notesOn = useNotesOn()
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
   const view = pageOf(rows, page)
@@ -553,7 +596,7 @@ function Devices({
               <th scope="col" style={BOX_HEAD}>
                 <span style={VISUALLY_HIDDEN}>Select</span>
               </th>
-              {columnsOf(withCluster).map(({ name, width }) => (
+              {columnsOf(withCluster, notesOn).map(({ name, width }) => (
                 <th key={name} scope="col" style={{ ...HEAD_CELL, width }}>{name}</th>
               ))}
             </tr>
@@ -599,13 +642,14 @@ function Devices({
 // ping only yet, those that answer only ping among them, which is how they are chosen; each counts
 // what it will do (selectionActions), and either clears the selection. The focus is moved off a
 // button that is about to be off or gone: after Exclude or Ping only it goes to the range box. A
-// "Monitor with ping only", "SNMP again" or "Don't monitor" in a row leaves its row where it is, so the
-// focus goes to the row's box once the table is drawn again. After Include it depends on whether the row
-// stays. With Show = All it does, and so it does with Show = Answer only ping, which an excluded device
-// that answers only ping is in: it has a box now, so the focus goes to its own box once the table is
-// drawn again. With Show = Excluded the row leaves, so the focus goes to the next Include in the table,
-// or else the one before it, or else the search, which is always there. The Includes are found by their
-// `data-include`.
+// "Monitor with ping only" and "SNMP again" in a row leave the row where it is, so the focus goes to the
+// row's box once the table is drawn again. After Include and "Don't monitor" it depends on whether the
+// row stays. With Show = All it does, and so it does with Show = Answer only ping, which an excluded
+// device that answers only ping is in: the focus goes to its own box once the table is drawn again. With
+// another Show the row leaves (an included device with Show = Excluded, a device taken back from ping
+// only with Show = Monitored), so the focus goes to the next button of its kind in the table, or else
+// the one before it, or else the search, which is always there. The Includes are found by their
+// `data-include`, and the "Don't monitor" buttons by their `data-dont-monitor`.
 // The table is named by the heading over it, the id of which the step gives as `labelledBy`. The
 // heading is the one name for the list, so the table has no label of its own to read out again.
 // Who else monitors a device is asked of the account and not of the picked setup, which knows
@@ -673,8 +717,23 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
     updateState((s) => moveToPingOnly(s, toPingOnly))
     setChosen(NOBODY)
   }
-  // A device moved by the button in its own row, and moved back, or chosen and taken back: the row stays,
-  // and the focus goes to its box, since the button is gone.
+  // After a button in a row is pressed: when the row stays in the list the button is gone from it and
+  // the focus waits for the table to be drawn again, to go to the row's box. When the row leaves the list
+  // the focus goes to the next button of its kind in the table (found by `marker`, its data attribute),
+  // or else the one before it, or else the search, which is always there.
+  const focusAfter = (button: HTMLButtonElement, marker: string, rowStays: boolean) => {
+    if (rowStays) {
+      actedRow.current = button.closest('tr')
+      return
+    }
+    const buttons = Array.from(button.closest('table')?.querySelectorAll<HTMLElement>(`[${marker}]`) ?? [])
+    const at = buttons.indexOf(button)
+    const searchBox = searchField.current?.querySelector('input')
+    const beside = buttons[at + 1] ?? buttons[at - 1] ?? searchBox
+    beside?.focus()
+  }
+  // A device moved by the button in its own row, and moved back: the row stays, and the focus goes to its
+  // box, since the button is gone.
   const moveOne = (move: (s: NetworkAgentState, id: string) => NetworkAgentState) =>
     (id: string, button: HTMLButtonElement) => {
       actedRow.current = button.closest('tr')
@@ -682,19 +741,16 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
     }
   const pingOnlyOne = moveOne((s, id) => moveToPingOnly(s, [id]))
   const again = moveOne(snmpAgain)
-  const dontMonitorOne = moveOne(dontMonitor)
+  // The rows stay with Show = All, and with Show = Answer only ping, which every device that answers only
+  // ping is in. With another Show the row leaves, as an included device does with Show = Excluded, and a
+  // device taken back from ping only does with Show = Monitored.
+  const staysInList = show === 'all' || show === 'ping-only'
+  const dontMonitorOne = (id: string, button: HTMLButtonElement) => {
+    focusAfter(button, 'data-dont-monitor', staysInList)
+    updateState((s) => dontMonitor(s, id))
+  }
   const include = (id: string, button: HTMLButtonElement) => {
-    if (show === 'all' || show === 'ping-only') {
-      actedRow.current = button.closest('tr')
-    } else {
-      const includes = Array.from(
-        button.closest('table')?.querySelectorAll<HTMLElement>('[data-include]') ?? [],
-      )
-      const at = includes.indexOf(button)
-      const searchBox = searchField.current?.querySelector('input')
-      const beside = includes[at + 1] ?? includes[at - 1] ?? searchBox
-      beside?.focus()
-    }
+    focusAfter(button, 'data-include', staysInList)
     updateState((s) => includeDevice(s, id))
   }
 
