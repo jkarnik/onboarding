@@ -562,6 +562,20 @@ test('the name is a field that saves', async () => {
   expect(history[history.length - 1].what).toBe('Renamed the setup to Plant 7')
 })
 
+// Save turns itself off once the name is saved, so the focus would drop to the page: it goes to the field.
+test('after Save, the focus is on the name field', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderPage()
+  await user.clear(nameField())
+  await user.type(nameField(), 'Plant 7')
+
+  await user.click(saveName())
+
+  expect(saveName()).toBeDisabled()
+  expect(nameField()).toHaveFocus()
+})
+
 test('Enter in the field saves the name as Save does', async () => {
   const user = userEvent.setup()
   updateState(() => running())

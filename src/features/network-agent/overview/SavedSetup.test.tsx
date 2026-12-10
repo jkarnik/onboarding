@@ -19,8 +19,8 @@ import { SavedSetup } from './SavedSetup'
 beforeEach(() => localStorage.clear())
 
 const INTRO =
-  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), exclusion rules, ' +
-  'profiles and the deployment plan.'
+  'Your setup is saved in your New Relic account: its name, ranges, credentials (encrypted), ' +
+  'exclusions, polling, profiles, expected volumes and the deployment plan.'
 const SWITCH = 'Share with New Relic Support'
 const SWITCH_NOTE = 'Gives New Relic Support read-only access to your saved setup.'
 const NO_VERSIONS = 'No versions are saved yet.'

@@ -147,10 +147,12 @@ function Lines({ lines, notes }: { lines: readonly string[]; notes?: readonly st
 // empty, or another setup's) has its problem under the field and Save off, and nothing is saved. Save is
 // off as well when the field holds the name the setup has, spaces round it aside (they make no other
 // name, and a version of them would read as the one before), which is also how a saved name shows. The
-// saved name is kept as typed, spaces and all, and the field goes back to showing it.
+// saved name is kept as typed, spaces and all, and the field goes back to showing it. Pressing Save turns
+// Save off, which would drop the focus to the page, so the focus goes to the field, where it stays.
 function NameField() {
   const state = useNetworkAgent()
   const account = useNetworkAgentAccount()
+  const field = useRef<HTMLDivElement>(null)
   const [typed, setTyped] = useState<{ id: string; text: string } | null>(null)
   const text = typed !== null && typed.id === state.id ? typed.text : state.name
   const problem = setupNameProblem(account, state.id, text)
@@ -159,6 +161,7 @@ function NameField() {
     if (problem !== null || unchanged) return
     updateState((s) => renameSetup(s, text))
     setTyped(null)
+    field.current?.querySelector('input')?.focus()
   }
   return (
     <form
@@ -168,7 +171,7 @@ function NameField() {
         save()
       }}
     >
-      <div style={NAME_FIELD}>
+      <div ref={field} style={NAME_FIELD}>
         <TextField
           label="Setup name"
           value={text}

@@ -42,6 +42,8 @@ const PANEL: CSSProperties = {
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
 const NOTE: CSSProperties = { margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }
+// The link inside a note takes the app's link colour, and not the browser's, which the dark theme does not suit.
+const NOTE_LINK: CSSProperties = { color: 'var(--blue)' }
 
 // The name of a live setup, as text in the place of the field: the label in the field's look, the name
 // under it, and the line that says where to change it.
@@ -109,7 +111,7 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
           <span style={NAME_LABEL}>Setup name</span>
           <p style={NAME_TEXT}>{state.name}</p>
           <p style={{ ...NOTE, margin: '4px 0 0' }}>
-            Change the name in the <Link to={SETUP_SUMMARY_PATH}>setup summary</Link>.
+            Change the name in the <Link to={SETUP_SUMMARY_PATH} style={NOTE_LINK}>setup summary</Link>.
           </p>
         </div>
       ) : (

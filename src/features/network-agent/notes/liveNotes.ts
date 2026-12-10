@@ -174,7 +174,7 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'Each Edit opens the step the section came from. ' +
+          'Each Edit opens the step or page where that part is changed. ' +
           'Changes apply live, and each saved change adds a version to the history.',
       },
       {

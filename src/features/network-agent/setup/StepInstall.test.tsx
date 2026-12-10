@@ -212,6 +212,8 @@ test('once the setup is live the name is read-only, and the change goes to the s
   const link = screen.getByRole('link', { name: 'setup summary' })
   expect(link).toHaveAttribute('href', SETUP_SUMMARY_PATH)
   expect(link.parentElement).toHaveTextContent('Change the name in the setup summary.')
+  // The link takes the app's link colour, as the other links in the text do, and not the browser's.
+  expect(link).toHaveStyle({ color: 'var(--blue)' })
 
   // Nothing typed reaches the name, so no version is saved.
   await user.click(name.getByText('Acme Retail – Production'))
