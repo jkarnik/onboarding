@@ -35,8 +35,13 @@ test('the line says how many and that each sends the data once, with the list cl
   const line = '6 devices are also monitored by another agent · their data is sent once by each'
   expect(alsoMonitoredLine(6)).toBe(line)
   const button = screen.getByRole('button', { name: 'See them' })
-  expect(button.parentElement?.tagName).toBe('P')
-  expect(button.parentElement?.textContent).toBe(`${line} · See them`)
+  // The separator and the button are in one span that does not wrap, so they move to the next line
+  // together where the line has no room for them.
+  const together = button.parentElement as HTMLElement
+  expect(together).toHaveStyle({ whiteSpace: 'nowrap' })
+  expect(together.textContent).toBe(' · See them')
+  expect(together.parentElement?.tagName).toBe('P')
+  expect(together.parentElement?.textContent).toBe(`${line} · See them`)
   expect(button).toHaveAttribute('aria-expanded', 'false')
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 })
@@ -91,7 +96,7 @@ test('one device: is, its, and See it', async () => {
   render(<SharedDevices rows={productionRows().slice(0, 1)} />)
 
   const button = screen.getByRole('button', { name: 'See it' })
-  expect(button.parentElement?.textContent)
+  expect(button.parentElement?.parentElement?.textContent)
     .toBe('1 device is also monitored by another agent · its data is sent once by each · See it')
 
   await user.click(button)

@@ -18,6 +18,10 @@ import { CELL, MUTED, TABLE_BOX, tableStyle } from './tableStyles'
 // The line, in the amber of a warning.
 const LINE: CSSProperties = { margin: 0, color: 'var(--amber)' }
 
+// The separator and the button go together: where the line has no room for them at its end they move
+// to the next line as one, and do not leave the dot behind.
+const TOGETHER: CSSProperties = { whiteSpace: 'nowrap' }
+
 // How many devices the list shows, the first ones the setup found. A setup can share thousands of
 // devices, and a page that long helps no one find one of them.
 const SHOWN = 50
@@ -70,7 +74,8 @@ function SharedTable({ rows }: { rows: ReadonlyArray<Readonly<SharedDeviceRow>> 
 
 // The line with its button, and while the list is open the list under them. The button says "See them"
 // and then "Hide them" ("See it" and "Hide it" for the one device), and is marked expanded or not, with
-// the list it opens as what it controls.
+// the list it opens as what it controls. The separator and the button are one unit to the line's wrap
+// (TOGETHER).
 export function SharedDevices({ rows }: { rows: ReadonlyArray<Readonly<SharedDeviceRow>> }) {
   const [open, setOpen] = useState(false)
   const listId = useId()
@@ -79,16 +84,18 @@ export function SharedDevices({ rows }: { rows: ReadonlyArray<Readonly<SharedDev
     <div>
       <p style={LINE}>
         {alsoMonitoredLine(rows.length)}
-        {' · '}
-        <Button
-          variant="ghost"
-          size="small"
-          aria-expanded={open}
-          aria-controls={listId}
-          onClick={() => setOpen(!open)}
-        >
-          {`${open ? 'Hide' : 'See'} ${them}`}
-        </Button>
+        <span style={TOGETHER}>
+          {' · '}
+          <Button
+            variant="ghost"
+            size="small"
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setOpen(!open)}
+          >
+            {`${open ? 'Hide' : 'See'} ${them}`}
+          </Button>
+        </span>
       </p>
       <div id={listId}>{open && <SharedTable rows={rows} />}</div>
     </div>

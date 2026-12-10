@@ -935,7 +935,7 @@ test('the section sits between Flow and syslog and Discovery while the setup sha
   const after = sharedSection().nextElementSibling as HTMLElement
   expect(within(before).getByRole('heading', { level: 2 })).toHaveTextContent('Flow and syslog')
   expect(within(after).getByRole('heading', { level: 2 })).toHaveTextContent('Discovery')
-  expect(within(sharedSection()).getByRole('button', { name: 'See them' }).parentElement?.textContent)
+  expect(within(sharedSection()).getByRole('button', { name: 'See them' }).closest('p')?.textContent)
     .toBe(`${TWO_LINE} · See them`)
   // The list is closed until the customer opens it.
   expect(within(sharedSection()).queryByRole('table')).not.toBeInTheDocument()
@@ -959,7 +959,7 @@ test('with the Lab beside it, Production lists 6, and the Lab its 4 as also moni
   productionBesideTheLab()
   renderOverview()
 
-  expect(screen.getByRole('button', { name: 'See them' }).parentElement?.textContent)
+  expect(screen.getByRole('button', { name: 'See them' }).closest('p')?.textContent)
     .toContain('6 devices are also monitored by another agent')
   await user.click(screen.getByRole('button', { name: 'See them' }))
   expect(sharedRows()).toEqual([
@@ -975,7 +975,7 @@ test('with the Lab beside it, Production lists 6, and the Lab its 4 as also moni
 
   // The Lab's Overview is its own: 4 devices, with no router the agent outside polls. The list stays
   // open, as the customer left it, and lists the Lab's devices.
-  expect(within(sharedSection()).getByRole('button', { name: 'Hide them' }).parentElement?.textContent)
+  expect(within(sharedSection()).getByRole('button', { name: 'Hide them' }).closest('p')?.textContent)
     .toBe('4 devices are also monitored by another agent · their data is sent once by each · Hide them')
   expect(sharedRows()).toEqual([
     ['NY-NYC-HQ01-SW1', '10.10.24.9', 'Acme Retail – Production'],
