@@ -13,7 +13,7 @@ import {
 import { roleOf } from './roles'
 import { roleNeeds } from './sizing'
 import {
-  DATA_CENTER_ONLY, discovered, nameOf, savedAs, settle, startedFleet,
+  DATA_CENTER_ONLY, HQ_ONLY, discovered, nameOf, savedAs, settle, startedFleet,
 } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
@@ -191,17 +191,27 @@ test('polling less often says when it would save nothing', () => {
     roleCapacityAlerts(s).find(({ role }) => role === 'snmp')
   expect(snmpAlert(first)?.pollLessText).toBe('would need 6 machines')
 
-  // A device that is only pinged loads the same whatever its interval, so with SNMP off for every
-  // profile, by the default, the 9,870 devices need 2 SNMP machines either way. The one machine is
-  // at 96% of the 1,030 it takes, and polling every 2 min would still need 2.
+  // A device that is only pinged is on a Ping only machine and not on an SNMP one, so with SNMP off for
+  // every profile, by the default, no device loads SNMP polling: the plan asks for no SNMP machine and
+  // there is nothing to alert about on the one that holds the role.
   const ping = setDefault(first, 'snmp', { on: false, seconds: 60 })
-  expect(collectorPlan(ping).whatIf.collectors).toBe(roleNeeds(ping).snmp)
-  expect(snmpAlert(ping)).toEqual({
+  expect(roleNeeds(ping).snmp).toBe(0)
+  expect(snmpAlert(ping)).toBeUndefined()
+
+  // With the HQ's three own profiles polled by SNMP (466 devices) and the rest only pinged, SNMP polling
+  // needs one machine, and half the polling would still need one: the wording says "still", in the
+  // singular. A machine of the role is never full with one collector (a collector is filled to 85%), so
+  // the alert is the one for a role with no machine, which the test makes by emptying the role.
+  const hq = HQ_ONLY.reduce((now, id) => setOverride(now, id, 'snmp', 60), ping)
+  expect(roleNeeds(hq).snmp).toBe(1)
+  expect(collectorPlan(hq).whatIf.collectors).toBe(1)
+  const none = { ...hq, fleet: { ...hq.fleet, roles: { ...hq.fleet.roles, snmp: [] } } }
+  expect(snmpAlert(none)).toEqual({
     role: 'snmp',
-    text: 'SNMP polling is at 96% of what its 1 machine takes',
-    percent: 96,
+    text: 'SNMP polling has no machines yet',
+    percent: 100,
     actions: ['add-machine', 'poll-less'],
-    pollLessText: 'Polling every 2 min would still need 2 machines',
+    pollLessText: 'Polling every 2 min would still need 1 machine',
   })
 })
 
