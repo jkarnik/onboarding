@@ -7,6 +7,7 @@ import { excludeRows, excludeShowCounts, monitoredIds } from './excludeRows'
 import type { ExcludeRow, ExcludeShow } from './excludeRows'
 import {
   addExclusionRule, excludeCounts, excludeDevices, includeDevice, removeExclusionRule,
+  rulePreviewsIn,
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { addScheduled, ignoreScheduled, pendingDevices } from './scheduled'
@@ -120,9 +121,11 @@ test("statuses read as the spec's", () => {
     status: 'rule',
     statusText: 'Excluded by rule: MAC vendor is Axis Communications',
   })
+  // The lab's rule is step 2's IP exclusion, so its row says where it was set, not a rule's words.
   expect(rowOf(s, LAB)).toMatchObject({
     status: 'rule',
-    statusText: 'Excluded by rule: IP range 10.10.30.0/24',
+    statusText: 'Excluded in step 2: 10.10.30.0/24',
+    alsoBy: null,
   })
 
   // Every row says one of four things: Monitored for 9,870, and the rules' 38, 242 and 64.
@@ -134,7 +137,7 @@ test("statuses read as the spec's", () => {
     Monitored: 9870,
     'Excluded by rule: hostname contains printer': 38,
     'Excluded by rule: MAC vendor is Axis Communications': 242,
-    'Excluded by rule: IP range 10.10.30.0/24': 64,
+    'Excluded in step 2: 10.10.30.0/24': 64,
   })
 
   // A device the customer excluded says so, and says it of any device no rule matches.
@@ -168,6 +171,32 @@ test('a device names the first rule in the list that matches it', () => {
   // With the first rule gone the printers go to the one after it.
   const first = removeExclusionRule(later, 'rule-1')
   expect(rowOf(first, PRINTER).statusText).toBe('Excluded by rule: hostname contains hq')
+})
+
+test("a device step 2's IP exclusion takes says where it was set, and Include makes it an exception", () => {
+  const s = discovered()
+  const step2Row = (state: NetworkAgentState) =>
+    rulePreviewsIn(state, 'monitor').find(({ rule }) => rule.kind === 'range')
+
+  // The row names step 2 and the value as it was typed, not a rule. The status stays a rule's.
+  expect(rowOf(s, LAB)).toMatchObject({
+    status: 'rule', statusText: 'Excluded in step 2: 10.10.30.0/24', alsoBy: null,
+  })
+  expect(excludeShowCounts(s)).toEqual({ all: 10214, monitored: 9870, excluded: 344, shared: 0 })
+  expect(step2Row(s)?.removes).toBe(64)
+
+  // Include makes the lab device an exception: it reads Monitored, and step 2's row removes 63.
+  const exception = includeDevice(s, LAB)
+  expect(rowOf(exception, LAB)).toMatchObject({
+    status: 'monitored', statusText: 'Monitored', alsoBy: null,
+  })
+  expect(excludeShowCounts(exception)).toEqual({
+    all: 10214, monitored: 9871, excluded: 343, shared: 0,
+  })
+  expect(step2Row(exception)?.removes).toBe(63)
+  // The other 63 still say where the exclusion was set.
+  expect(excludeRows(exception, '', 'excluded')
+    .filter((row) => row.statusText === 'Excluded in step 2: 10.10.30.0/24')).toHaveLength(63)
 })
 
 test('Show keeps monitored or excluded rows', () => {
@@ -424,10 +453,14 @@ test('a device another setup monitors too is monitored here, with who else does'
     [`Also monitored by ${OUTSIDE_AGENT}`]: 2,
     'Excluded by rule: hostname contains printer': 38,
     'Excluded by rule: MAC vendor is Axis Communications': 242,
-    'Excluded by rule: IP range 10.10.30.0/24': 64,
+    'Excluded in step 2: 10.10.30.0/24': 64,
   })
   expect(rows.filter((row) => row.alsoBy !== null).every((row) => row.status === 'monitored'))
     .toBe(true)
+  // The 64 rows step 2's IP exclusion takes name no one else, and say where it was set.
+  const step2 = rows.filter((row) => row.statusText === 'Excluded in step 2: 10.10.30.0/24')
+  expect(step2).toHaveLength(64)
+  expect(step2.every((row) => row.status === 'rule' && row.alsoBy === null)).toBe(true)
   expect(rows.find((row) => row.id === 'dev-9')).toEqual({
     id: 'dev-9',
     hostname: 'NY-NYC-HQ01-SW1',
@@ -465,13 +498,18 @@ test('a device this setup excludes carries no warning', () => {
 
   // A map that holds a device this setup does not monitor changes nothing for it: a customer's
   // exclusion, and a rule's, are what the row says.
-  const held = new Map([[ROUTER, LAB_SETUP], [PRINTER, LAB_SETUP], [CAMERA, LAB_SETUP]])
+  const held = new Map([
+    [ROUTER, LAB_SETUP], [PRINTER, LAB_SETUP], [CAMERA, LAB_SETUP], [LAB, LAB_SETUP],
+  ])
   const s = excludeDevices(discovered(), [ROUTER])
   expect(rowOf(s, ROUTER, held)).toMatchObject({
     status: 'you', statusText: 'Excluded by you', alsoBy: null,
   })
   expect(rowOf(s, PRINTER, held)).toMatchObject({
     status: 'rule', statusText: 'Excluded by rule: hostname contains printer', alsoBy: null,
+  })
+  expect(rowOf(s, LAB, held)).toMatchObject({
+    status: 'rule', statusText: 'Excluded in step 2: 10.10.30.0/24', alsoBy: null,
   })
   expect(rowOf(includeDevice(s, PRINTER), PRINTER, held)).toMatchObject({
     status: 'monitored', statusText: `Also monitored by ${LAB_SETUP}`, alsoBy: LAB_SETUP,
