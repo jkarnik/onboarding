@@ -116,14 +116,14 @@ test('the snapshot keeps each cluster\'s number and answers, and only the ids of
     { id: 'data-center-cred-2', version: 'v2c' as const, community: 'dc-ro' }]
   const dc = testCluster('data-center', 'Data center', '10.10.0.0/20', { neverScanText: '10.10.9.0/24',
     excludeText: '10.10.12.0/24', credentials: 'own', ownCredentials: own, nextCredentialSeq: 3, flow: true, flowRate: '4,000' })
-  const s = withCluster(withCluster(fillSampleMonitor(startSetup(initialState())), dc), testCluster('lab', 'Lab', '10.10.30.0/24'))
+  const s = withCluster(withCluster(filledSample(startSetup(initialState())), dc), testCluster('lab', 'Lab', '10.10.30.0/24'))
   expect(snapshotOfStep2(s).clusters).toEqual([
     { id: 'data-center', seq: 1, targetsText: '10.10.0.0/20', neverScanText: '10.10.9.0/24', excludeText: '10.10.12.0/24',
       credentialIds: ['data-center-cred-2'], flow: true, flowRate: '4,000', syslog: false, syslogRate: '' },
     { id: 'lab', seq: 2, targetsText: '10.10.30.0/24', neverScanText: '', excludeText: '', credentialIds: null,
       flow: false, flowRate: '', syslog: false, syslogRate: '' },
   ])
-  expect(snapshotOfStep2(fillSampleMonitor(startSetup(initialState()))).clusters).toEqual([])
+  expect(snapshotOfStep2(filledSample(startSetup(initialState()))).clusters).toEqual([])
 })
 
 test('the snapshot keeps the answers to the flow and syslog questions', () => {
@@ -1095,7 +1095,7 @@ test('snapshotDevices holds none of the devices a scheduled discovery found and 
 // Discovery with each device's allowed credentials: a device is found only when one credential it is
 // tried with answers, which is its cluster's own list when it sits in a cluster with one, else the
 // setup's. A cluster's ranges are scanned with the main list's.
-const sample = () => fillSampleMonitor(startSetup(initialState()))
+const sample = () => filledSample(startSetup(initialState()))
 test('revision 2\'s sample still finds its 10,214 devices', () => {
   expect(snapshotDevices(snapshotOfStep2(sample()))).toHaveLength(10214)
 })

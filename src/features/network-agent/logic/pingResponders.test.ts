@@ -14,11 +14,12 @@ import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
 import { startSetup } from './setup'
 import { inTargets, ipToNumber, parseTargets } from './targets'
+import { filledSample } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
 // The presenter's sample in step 2, and the discovery of it run to its end.
-const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const sampleReady = (): NetworkAgentState => filledSample(startSetup(initialState()))
 const sampleDone = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
 
 // The state after `n` ticks of the discovery that has started.

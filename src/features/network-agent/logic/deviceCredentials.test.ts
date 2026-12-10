@@ -9,10 +9,9 @@ import {
   acceptsCredential, acceptsMatch, allowedCredentials, answeredTo, answeredToLabel, credentialMatch, matchKey,
 } from './deviceCredentials'
 import { buildInventory } from './inventory'
-import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { changeCluster, testCluster, withCluster } from './testStates'
+import { changeCluster, filledSample, testCluster, withCluster } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -142,7 +141,7 @@ test('a cluster with its own list never falls back to the setup\'s, and skips it
 // Once the first discovery is done, the credentials and clusters in force are the ones last saved, so
 // an edit in step 2 moves nothing before Save (clustersInForce and credentialsInForce, clusters.ts).
 const discovered = (...clusters: Cluster[]) =>
-  skipDiscovery(startDiscovery(clusters.reduce((s, c) => withCluster(s, c), fillSampleMonitor(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(clusters.reduce((s, c) => withCluster(s, c), filledSample(startSetup(initialState())))))
 test('a credential added after the first discovery waits for Save', () => {
   const s = discovered()
   const added: SnmpCredential = { id: 'cred-3', version: 'v2c', community: 'new-ro' }
@@ -165,7 +164,7 @@ test('a cluster\'s own list after the first discovery is the one last saved', ()
 // credentials in force keeps only the complete ones, so the place is looked up in step 2's own list by
 // the credential's id (a cluster's own list for a cluster's own credential).
 const discoveredBlankFirst = () => {
-  const s = fillSampleMonitor(startSetup(initialState()))
+  const s = filledSample(startSetup(initialState()))
   const [community, user] = s.monitor.credentials
   const blank: SnmpCredential = { id: 'cred-3', version: 'v2c', community: '' }
   return skipDiscovery(startDiscovery({ ...s, monitor: { ...s.monitor, credentials: [blank, user, community] } }))

@@ -1,8 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { snapshotOfStep2 } from '../logic/discovery'
-import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { testCluster, withCluster } from '../logic/testStates'
+import { filledSample, testCluster, withCluster } from '../logic/testStates'
 import { initialState } from './networkAgentStore'
 import { normalizeSnapshot } from './normalizeDiscovery'
 
@@ -67,7 +66,7 @@ test('a snapshot saved before the matches were kept has none, and so does one wh
 // credentials' matches are kept.
 test('a snapshot with clusters and matches loads back as it was saved', () => {
   const own = { id: 'dc-cred-1', version: 'v2c' as const, community: 'dc-ro' }
-  const s = withCluster(fillSampleMonitor(startSetup(initialState())), testCluster('dc', 'Data center', '10.10.0.0/20',
+  const s = withCluster(filledSample(startSetup(initialState())), testCluster('dc', 'Data center', '10.10.0.0/20',
     { credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 }))
   const snapshot = snapshotOfStep2(s)
   expect(snapshot.clusters).toEqual([expect.objectContaining({ id: 'dc', seq: 1, credentialIds: ['dc-cred-1'] })])

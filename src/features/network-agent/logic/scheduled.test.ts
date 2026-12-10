@@ -358,7 +358,7 @@ test('a new discovery over other ranges decides which of the 14 are inside, and 
 // A cluster's own Never scan takes off the event's devices inside the cluster's ranges, as it does the first
 // discovery's, and a cluster's ranges outside the main list's are scanned again too.
 const clusterEvent = (ranges: string, neverScan: string, main = SAMPLE_TARGETS_TEXT): NetworkAgentState => {
-  const ready = withCluster(setTargetsText(fillSampleMonitor(startSetup(initialState())), main),
+  const ready = withCluster(setTargetsText(filledSample(startSetup(initialState())), main),
     testCluster('dc2', 'Data center 2', ranges, { neverScanText: neverScan }))
   const discovered = skipDiscovery(startDiscovery(ready))
   const golive = { ...MONITORING_STARTED.golive, baseline: discovered.discovery.snapshot }
