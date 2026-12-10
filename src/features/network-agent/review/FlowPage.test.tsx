@@ -80,7 +80,9 @@ test('once flow is live the Flow page lists the flow senders under its title row
   const h1 = screen.getByRole('heading', { level: 1, name: 'Flow' })
   expect(within(h1.parentElement as HTMLElement).getByRole('button', { name: 'Notes: On' }))
     .toHaveAttribute('aria-pressed', 'true')
-  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  // Only the first machine is in, and no flow machine yet: the line gives no address.
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
   expect(screen.getAllByRole('group')).toHaveLength(37)
   expect(within(card(ROUTER)).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()

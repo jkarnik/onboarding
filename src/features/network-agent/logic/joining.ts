@@ -1,5 +1,6 @@
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
+import { takeWaitingWork } from './failover'
 import { isAgentConnected } from './install'
 import { upgradeOnJoin } from './machines'
 import { settleRoles } from './roles'
@@ -13,10 +14,8 @@ import { MACHINE_SIZE, totalNeeded } from './sizing'
 // machine the plan needs" queues the rest (`fleet.joining`), and the ticker joins one machine a
 // tick. The queue is a target and not a count: a machine joins only while the plan still needs
 // one, so a machine joined by hand, or a plan that shrinks, while the queue runs ends it early.
-// Round 1's "Add a machine" (addMachine, machines.ts) is not this: it adds a bigger host and stops
-// at MAX_MACHINES, and it stays for the tests that build round 1's fleets (withMachines,
-// testStates.ts). The Demo's "Add a machine" is joinMachine. The machines here have no cap. Every
-// function here is pure.
+// The Demo's "Add a machine" is joinMachine. The machines here have no cap. Every function here is
+// pure.
 
 // What a setup's machines are named after: the first setup is the production one, the second the
 // lab, and the rest take their number. An id that doesn't read as `setup-N`, which a saved id
@@ -48,9 +47,11 @@ function nextName(s: NetworkAgentState): string {
 // The next machine joins: 1 vCPU / 1 GB, with the first machine's Docker, connected, and given its
 // role in the same update (settleRoles). Once a new version of the Network Agent is on offer it
 // joins on that version (upgradeOnJoin). Roles are not given before discovery is done, so a machine
-// that joins earlier waits for its role. The queue (`joining`) is not touched here: advanceJoining
-// counts it down. Nothing happens before the first machine has connected, and the same state comes
-// back.
+// that joins earlier waits for its role. One that is given failover while a failed machine's work
+// waits is a free failover machine, so it takes the work in the same update (takeWaitingWork,
+// failover.ts), restored from the newest version saved before it joined. The queue (`joining`) is
+// not touched here: advanceJoining counts it down. Nothing happens before the first machine has
+// connected, and the same state comes back.
 export function joinMachine(s: NetworkAgentState): NetworkAgentState {
   if (!isAgentConnected(s)) return s
   const machine: Machine = {
@@ -60,7 +61,7 @@ export function joinMachine(s: NetworkAgentState): NetworkAgentState {
     status: 'connected',
   }
   const upgrade = upgradeOnJoin(s.upgrade, machine.name)
-  return settleRoles({ ...s, machines: [...s.machines, machine], upgrade })
+  return takeWaitingWork(settleRoles({ ...s, machines: [...s.machines, machine], upgrade }), s)
 }
 
 // Whether what the plan needs is known: the first machine has connected and discovery is done,

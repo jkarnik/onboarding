@@ -6,7 +6,7 @@ import { joinReplacement } from './recovery'
 // of Copy: the agent is not being installed until the command has been copied.
 export const CONNECT_AFTER_TICKS = 12
 
-// A machine's size as "4 vCPU / 8 GB", the way the machine summary and the resources check show it.
+// A machine's size as "1 vCPU / 1 GB", the way the machine summary and the resources check show it.
 function machineSize(m: Machine): string {
   return `${m.vcpu} vCPU / ${m.memoryGb} GB`
 }
@@ -125,7 +125,7 @@ const MACHINE_STATUS_LABEL: Record<Machine['status'], string> = {
   offline: 'Offline',
 }
 
-// A machine on one line: "nyc-netagent-01 · 4 vCPU / 8 GB · Docker 26.1 · Connected".
+// A machine on one line: "nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected".
 export function machineSummary(m: Machine): string {
   return [m.name, machineSize(m), `Docker ${m.dockerVersion}`, MACHINE_STATUS_LABEL[m.status]].join(' · ')
 }

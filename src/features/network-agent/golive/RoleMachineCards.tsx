@@ -14,8 +14,8 @@ import type { MachineRole, NetworkAgentState } from '../types'
 
 // Step 6's machine cards, grouped by role: for each role the plan asks for, a group with a card for
 // each machine the plan needs of it. A machine that has joined shows its name, that it is
-// connected, the share of the work its container takes and, if it holds the flow or the syslog
-// address, that address. Once monitoring has started it also says how far its container has got. A
+// connected, the share of the work its container takes and, for a flow or syslog machine, the
+// address it receives at. Once monitoring has started it also says how far its container has got. A
 // machine the plan still needs is a dashed card named by its role, and when the machine joins it
 // becomes that machine's card where it stands. The cards keep nothing of their own and work nothing
 // out: the roles, the shares, the statuses and the addresses come from the saved demo through the
@@ -130,13 +130,13 @@ function groupsOf(state: NetworkAgentState, rows: ProvisionRow[]): Group[] {
   })
 }
 
-// The address each machine holds, by its name. The first flow machine holds the flow address and
-// the first syslog machine the syslog address, so no machine holds more than one.
+// The address each machine holds, by its name. Every flow and syslog machine holds the address of
+// its slot, and a machine holds one role, so no machine holds more than one.
 function addressesHeld(state: NetworkAgentState): Map<string, string> {
   const holds = new Map<string, string>()
   const { flow, syslog } = addresses(state)
-  for (const info of [flow, syslog]) {
-    if (info?.holder) holds.set(info.holder, info.address)
+  for (const info of [...flow, ...syslog]) {
+    if (info.holder !== null) holds.set(info.holder, info.address)
   }
   return holds
 }

@@ -301,7 +301,7 @@ test('step 2 asks for volumes and shows no listener card, address or flow-type q
   expect(flowBox()).toHaveValue('12,000')
   expect(syslogBox()).toHaveValue('3,000')
   expect(
-    screen.getByText("You'll get the address to send to when its machine connects, in step 6."),
+    screen.getByText("You'll get the addresses to send to as the machines connect, in step 6."),
   ).toBeInTheDocument()
   expect(screen.queryByRole('list', { name: 'Running listeners' })).not.toBeInTheDocument()
   expect(screen.queryByText(/10\.20\.0\.15/)).not.toBeInTheDocument()
@@ -333,7 +333,6 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       flow: true,
       syslog: true,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
-      extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
     },

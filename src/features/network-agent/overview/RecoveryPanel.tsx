@@ -1,37 +1,40 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { CSSProperties, Ref } from 'react'
-import { useNetworkAgent } from '../data/networkAgentStore'
-import { failureBanner, listenerNote, restoredText } from '../logic/recovery'
+import { Button } from '../../../components/ui/Button'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { failureBanners, replacementTakes } from '../logic/failover'
+import { restoredText, startReplacement } from '../logic/recovery'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
+import { namesKept } from './namesKept'
 
 // What the Overview says about a machine that stopped responding and the machine that takes its place
-// (step 8), at the top of the alerts. From top to bottom, each only while it has something to say:
-// the banner for a failure whose collectors found room on the other machines ("nyc-netagent-02
-// stopped responding. Its 4 collectors moved to nyc-netagent-01 and nyc-netagent-03."); the note about
-// the address the devices send to, when the machine that holds the listeners is the one that is down;
-// the box for a replacement that has been asked for; and, once the new machine has joined, where it
-// was restored from. A machine whose collectors found no room is not told here: its row in the
-// Machines table reads Offline, with "Replace machine", and the problems list the collectors that
-// wait. The panel keeps nothing of its own and works nothing out. Every sentence comes from the saved
-// demo through the logic, so the panel follows the failure, the wait for the new machine and its join.
+// (step 8), at the top of the alerts. From top to bottom, each only while it has something to say: a
+// banner for each machine that has stopped responding, the oldest first, which says who took over its
+// work or that the work waits ("nyc-netagent-13 stopped responding. nyc-netagent-23 took over its flow
+// processing (1,500 records a second) and its flow address 10.20.0.31, …", failureBanners in
+// failover.ts), with "Replace machine" beside it; the box for a replacement that has been asked for;
+// and, once the new machine has joined, where it was restored from. The banner is where the customer
+// asks for the new machine. The panel keeps nothing of its own and works nothing out. Every sentence
+// comes from the saved demo through the logic, so the panel follows the failure, the wait for the new
+// machine and its join.
 //
-// "Replace machine" is a button in the Machines table that goes when it is pressed, and the box it opens
-// is up here, above that table, so the panel moves the focus itself and a keyboard user keeps their
-// place: to the box's lead-in when the box opens, and to the restored line when the new machine has
-// joined and the box goes. A panel that opens with the box or the line already there, as a reloaded
-// page does, leaves the focus alone.
+// "Replace machine" is a button in the banner that goes when it is pressed, and the box it opens is
+// under the banners, so the panel moves the focus itself and a keyboard user keeps their place: to the
+// box's lead-in when the box opens, and to the restored line when the new machine has joined and the
+// box goes. A panel that opens with the box or the line already there, as a reloaded page does, leaves
+// the focus alone.
 
-// The end of the lead-in over the command, which starts with the name of the machine that is being
-// replaced; the line that says the new machine has not joined yet, the one that says its command has a
-// token of its own, and the one that says where its credentials come from: the customer does not type
-// them again.
-const TAKES_OVER = 'it takes over the collectors that are waiting for it.'
+// The line that says the new machine has not joined yet, the one that says its command has a token of
+// its own, and the one that says where its credentials come from: the customer does not type them
+// again. And what the button of a banner says when it is off, hovered: the saved setup holds one
+// replacement at a time, so the others have to wait for the new machine to join.
 const WAITING = 'Waiting for the new machine…'
 const NEW_TOKEN = 'The command has a new token; the old one no longer works.'
 const CREDENTIALS =
   'Credentials come from your New Relic account, stored encrypted, so the new machine gets them ' +
   'automatically. Nothing needs re-entering.'
+const ONE_AT_A_TIME = 'One machine is replaced at a time.'
 
 // The lead-in over the command, with a gap under it. Under the command comes the line about its token,
 // in the grey of a hint, then the wait, a little below, and then where the credentials come from, in
@@ -46,18 +49,19 @@ const RESTORED_LINE: CSSProperties = { margin: 0 }
 // The box for a replacement that has been asked for: the command to run on the new machine, which is
 // the first install's with the replacement's own token, masked on the screen and whole on the
 // clipboard (Copy), a line saying the token is new, the wait, and the line about the credentials. The
-// new machine joins under the old one's name and takes over the collectors that are waiting for it, so
-// the lead-in names the machine that is being replaced. A collector that found room on another machine
-// stays there. The lead-in can take the focus, from the script and not from the Tab key (`tabIndex` -1),
+// new machine joins under the old one's name, and the lead-in, which names the machine that is being
+// replaced, says what it takes (`takes`, from replacementTakes in failover.ts): the work and the address
+// that wait for it, or that it joins as the new failover machine when a failover machine has the work
+// already. The lead-in can take the focus, from the script and not from the Tab key (`tabIndex` -1),
 // and the panel gives it the ref (`leadIn`) to do so. The wait is a status, so a screen reader reads it
 // as it is written.
-function ReplacementBox({ name, token, leadIn }: {
-  name: string; token: string; leadIn: Ref<HTMLParagraphElement>
+function ReplacementBox({ name, token, takes, leadIn }: {
+  name: string; token: string; takes: string; leadIn: Ref<HTMLParagraphElement>
 }) {
   return (
     <AlertRow>
       <p ref={leadIn} tabIndex={-1} style={LEAD}>
-        {`Replacing ${name}. Run this command on the new machine: ${TAKES_OVER}`}
+        {`Replacing ${name}. Run this command on the new machine: ${takes}`}
       </p>
       <InstallCommand token={token} />
       <p style={TOKEN_HINT}>{NEW_TOKEN}</p>
@@ -67,15 +71,40 @@ function ReplacementBox({ name, token, leadIn }: {
   )
 }
 
-// The panel: the banner, the note, the box and the message, in that order, as far as the demo has
-// them. The banner is a status, so a screen reader says it when the machine stops responding. A fleet
+// The banner of one machine that has stopped responding, with "Replace machine" beside it. The words are
+// a status, so a screen reader says them when the machine stops responding; the button is outside it,
+// so its coming and going says nothing. The machine that is being replaced has no button, as the box
+// below is its own, and while a replacement is on its way the button of any other machine that is down
+// is off until the new machine has joined, with the reason on hover.
+function Banner({ name, by, text, replacing }: {
+  name: string; by: string | undefined; text: string; replacing: string | null
+}) {
+  const waitsForAnother = replacing !== null
+  const action = replacing === name ? undefined : (
+    <Button
+      disabled={waitsForAnother}
+      title={waitsForAnother ? ONE_AT_A_TIME : undefined}
+      onClick={() => updateState((s) => startReplacement(s, name))}
+    >
+      Replace machine
+    </Button>
+  )
+  return (
+    <AlertRow action={action}>
+      <div role="status">{namesKept(text, by === undefined ? [name] : [name, by])}</div>
+    </AlertRow>
+  )
+}
+
+// The panel: the banners, the box and the message, in that order, as far as the demo has them. A banner
+// is for each machine that has stopped responding, in the order of failureBanners, which is the order of
+// the failed machines (`recovery.failed`), so the name for a banner is the one at its place. A fleet
 // whose machines all respond, and that has not just replaced one, has no row, so no room is taken.
 export function RecoveryPanel() {
   const state = useNetworkAgent()
-  const banner = failureBanner(state)
-  const note = listenerNote(state)
+  const banners = failureBanners(state)
   const restored = restoredText(state)
-  const { replacing } = state.recovery
+  const { replacing, failed, takeovers } = state.recovery
   const isReplacing = replacing !== null
   const hasRestored = restored !== null
   const leadIn = useRef<HTMLParagraphElement>(null)
@@ -98,14 +127,19 @@ export function RecoveryPanel() {
 
   return (
     <>
-      {banner !== null && (
-        <div role="status">
-          <AlertRow>{banner}</AlertRow>
-        </div>
-      )}
-      {note !== null && <AlertRow>{note}</AlertRow>}
+      {banners.map((text, i) => (
+        <Banner
+          key={failed[i]} name={failed[i]} text={text} replacing={replacing?.name ?? null}
+          by={takeovers.find((takeover) => takeover.failed === failed[i])?.by}
+        />
+      ))}
       {replacing !== null && (
-        <ReplacementBox name={replacing.name} token={replacing.token} leadIn={leadIn} />
+        <ReplacementBox
+          name={replacing.name}
+          token={replacing.token}
+          takes={replacementTakes(state, replacing.name)}
+          leadIn={leadIn}
+        />
       )}
       {restored !== null && (
         <AlertRow>

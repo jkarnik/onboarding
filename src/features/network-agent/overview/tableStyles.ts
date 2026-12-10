@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 
-// The look the Network Agent's tables of what is running share: the Overview's tables of machines
-// and of collectors, and step 6's table of what to provision. They take it from here, so they look
+// The look the Network Agent's tables of what is running share: the Overview's table of machines,
+// and step 6's table of what to provision. They take it from here, so they look
 // alike and cannot drift apart. What differs from table to table, its columns, their widths and the
 // width below which it scrolls, stays with the table. Their header row is HeaderRow, beside this file.
 
@@ -29,21 +29,12 @@ export const HEAD_CELL: CSSProperties = {
 
 // A cell, with a line above it that divides it from the row before. The text starts at the top of
 // the row's height, so the first lines of a row stand level when one cell, like the ranges of a
-// collector that takes two, has more than one line.
+// machine that takes two subnets, has more than one line.
 export const CELL: CSSProperties = {
   padding: '8px 10px', textAlign: 'left', verticalAlign: 'top',
   borderTop: '1px solid var(--border)',
 }
 
-// A cell whose text stands in the middle of the row's height. It is for a table with a button in
-// its rows, which is taller than the words, so that the words stay level with the button.
-export const CELL_MIDDLE: CSSProperties = { ...CELL, verticalAlign: 'middle' }
-
 // Words in the quiet grey: a dash for a figure there is none of, and the line that stands in place
 // of a table with nothing to show.
 export const MUTED: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
-
-// What stands in place of the Overview's table of collectors while the plan has no collector, in the
-// MUTED look. (The table of machines has a line of its own, and so has step 6's table of what to
-// provision.)
-export const NOTHING = 'No collectors yet: there are no devices to monitor.'
