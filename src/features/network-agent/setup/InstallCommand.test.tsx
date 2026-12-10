@@ -4,11 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
-import { setInstallRegion } from '../logic/install'
+import { setInstallRegion, setRegistryAddress, setRegistrySource } from '../logic/install'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { running } from '../logic/testStates'
 import { SETUP_NOTES } from '../notes/setupNotes'
-import { InstallCommand, REGION_NEEDED } from './InstallCommand'
+import { InstallCommand, REGION_NEEDED, REGISTRY_NEEDED } from './InstallCommand'
 
 // The command needs a data region, so most of these tests have one picked. The tests of the command
 // before a region is picked clear it again in their own block, at the end.
@@ -195,5 +195,35 @@ describe('before a data region is picked', () => {
 
     expect(screen.queryByText(REGION_NEEDED)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+  })
+})
+
+// The company's registry names the image by its address, so with none typed there is no command.
+describe("the company's registry", () => {
+  const registry = { source: 'company' as const, address: 'artifactory.acme.com/netops-mirror' }
+
+  test('with no address typed, what the command needs stands in its place, with no Copy', () => {
+    updateState((s) => setRegistrySource(s, 'company'))
+    render(<InstallCommand label="Copy install command" />)
+
+    expect(screen.getByText(REGISTRY_NEEDED)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+    expect(document.querySelector('pre')).toBeNull()
+  })
+
+  test('typing the address brings the command, at the pinned version and never latest', async () => {
+    const user = userEvent.setup()
+    updateState((s) => setRegistrySource(s, 'company'))
+    const { container } = render(<InstallCommand />)
+
+    act(() => updateState((s) => setRegistryAddress(s, registry.address)))
+
+    expect(screen.queryByText(REGISTRY_NEEDED)).not.toBeInTheDocument()
+    expect(container.querySelector('pre')?.textContent)
+      .toBe(installCommand(MASKED_JOIN_TOKEN, { registry, version: '2.4.0' }))
+    await user.click(screen.getByRole('button', { name: 'Copy' }))
+    const copied = await navigator.clipboard.readText()
+    expect(copied).toBe(installCommand(JOIN_TOKEN, { registry, version: '2.4.0' }))
+    expect(copied).not.toContain('latest')
   })
 })

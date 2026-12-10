@@ -108,6 +108,14 @@ export function setRegistryAddress(s: NetworkAgentState, text: string): NetworkA
   return { ...s, install: { ...s.install, registry: { ...s.install.registry, address: text } } }
 }
 
+// Whether the setup uses the company's registry and has no address for it yet. The image is named by the
+// address, so there is no command to show or copy until one is typed: step 1 and the Overview's capacity
+// alerts both say so (REGISTRY_NEEDED) and give no command, so no caller hands out a wrong image.
+export function registryAddressMissing(s: NetworkAgentState): boolean {
+  const { source, address } = s.install.registry
+  return source === 'company' && address.trim() === ''
+}
+
 // The version the setup's machines run now, which is the new one once the upgrade has finished and the
 // one the machines came with until then. It is what the install command and the company registry's image
 // list are built at.
@@ -175,13 +183,27 @@ function resultOf(id: PreflightCheckId, clockRechecked: boolean): PreflightStatu
   return id === 'clock' && !clockRechecked ? 'warn' : 'pass'
 }
 
-// One tick of the install step, and only while setup is running. Until the agent connects, a
-// tick counts the wait, once Copy has been pressed and a region is picked: before that nothing is being
-// installed, so no tick counts and the state comes back as it is. After the agent has connected, a tick
-// moves the checklist along one line: the first check that is not finished goes from waiting to
-// "Checking…", then to its result.
+// One step of one check: from waiting to "Checking…", then to its result.
+function advanceCheck(s: NetworkAgentState, id: PreflightCheckId): NetworkAgentState {
+  const { preflight, clockRechecked } = s.install
+  const next = preflight[id] === 'pending' ? 'running' : resultOf(id, clockRechecked)
+  return { ...s, install: { ...s.install, preflight: { ...preflight, [id]: next } } }
+}
+
+// One tick of the install step. The install is over once setup is, with one exception: step 1 stays open
+// from the setup summary, so a company registry picked or changed there still has its check to run, and
+// the registry check goes on being ticked (the other checks and the wait for the agent are not, so a save
+// stays as it was) or step 1 would wait on it for good. While setup is running: until the agent
+// connects, a tick counts the wait, once Copy has been pressed and a region is picked: before that
+// nothing is being installed, so no tick counts and the state comes back as it is. After the agent has
+// connected, a tick moves the checklist along one line: the first check that is not finished goes from
+// waiting to "Checking…", then to its result.
 export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
-  if (s.status !== 'setup') return s
+  if (s.status !== 'setup') {
+    const registryOpen =
+      isAgentConnected(s) && s.install.registry.source === 'company' && isOpen(s.install.preflight.registry)
+    return registryOpen ? advanceCheck(s, 'registry') : s
+  }
 
   if (!isAgentConnected(s)) {
     if (!s.install.copied || waitingForRegion(s)) return s
@@ -190,11 +212,9 @@ export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
     return { ...s, install: { ...s.install, waitTicks } }
   }
 
-  const { preflight, clockRechecked } = s.install
+  const { preflight } = s.install
   const open = preflightChecks(s).find(({ id }) => isOpen(preflight[id]))
-  if (open === undefined) return s // every check has its result
-  const next = preflight[open.id] === 'pending' ? 'running' : resultOf(open.id, clockRechecked)
-  return { ...s, install: { ...s.install, preflight: { ...preflight, [open.id]: next } } }
+  return open === undefined ? s : advanceCheck(s, open.id) // none open: every check has its result
 }
 
 // The "Re-check" button: a clock that is warning goes back to "Checking…", and the next tick

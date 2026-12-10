@@ -749,3 +749,28 @@ describe('the firewall rules in "Before you start"', () => {
     expect(within(panel()).queryByText(/^Outbound TCP 443 to metric-api\.newrelic\.com/)).not.toBeInTheDocument()
   })
 })
+
+// Step 1 stays open from the setup summary once monitoring has started. A registry picked there has its
+// check to run like any other, or Continue would wait on a check that never runs.
+test("a company registry picked after go live is checked, and Continue stays on", async () => {
+  const user = userEvent.setup()
+  // A setup whose checks all ran during setup, and that has since gone live.
+  updateState(startSetup)
+  updateState(connectInRegion)
+  tick(ALL_CHECKS_TICKS)
+  updateState((s) => ({ ...s, status: 'live' as const, mode: 'advanced' as const }))
+  render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+  expect(continueButton()).toBeEnabled()
+
+  await user.click(screen.getByLabelText("Your company's registry"))
+  await user.type(screen.getByLabelText('Registry address'), 'artifactory.acme.com/netops-mirror')
+
+  expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
+  expect(screen.getByText('Waiting')).toBeInTheDocument()
+  expect(continueButton()).toBeDisabled()
+
+  tick(2)
+
+  expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+  expect(continueButton()).toBeEnabled()
+})

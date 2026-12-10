@@ -4,7 +4,7 @@ import type { Note } from '../../../components/notes/types'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { installCommand, maskedToken } from '../data/sampleData'
-import { commandOptions } from '../logic/install'
+import { commandOptions, registryAddressMissing } from '../logic/install'
 import { joinToken } from '../logic/recovery'
 
 const COMMAND: CSSProperties = {
@@ -44,8 +44,7 @@ export function InstallCommand({ token, label, onCopy, note }: {
   if (state.install.region === null) {
     return <div style={{ ...COMMAND, color: 'var(--muted)', fontFamily: 'inherit' }}>{REGION_NEEDED}</div>
   }
-  const { registry } = state.install
-  if (registry.source === 'company' && registry.address.trim() === '') {
+  if (registryAddressMissing(state)) {
     return <div style={{ ...COMMAND, color: 'var(--muted)', fontFamily: 'inherit' }}>{REGISTRY_NEEDED}</div>
   }
   const shown = token ?? joinToken(state)

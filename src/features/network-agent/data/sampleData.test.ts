@@ -39,3 +39,10 @@ test("New Relic's registry names the same image whatever the version, and a comp
     'artifactory.acme.com/netops-mirror/network-agent:2.4.1',
   )).toBe(true)
 })
+
+test('a company registry never names latest, even before its address is typed', () => {
+  const blank = { source: 'company' as const, address: '  ' }
+  const lines = installCommand('t', { registry: blank, version: '2.4.0' }).split('\n')
+  expect(lines[lines.length - 1]).toBe('  -e NR_JOIN_TOKEN=t newrelic/network-agent:2.4.0')
+  expect(installCommand('t', { registry: blank, version: '2.4.0' })).not.toContain('latest')
+})

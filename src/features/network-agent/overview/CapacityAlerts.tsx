@@ -7,8 +7,9 @@ import { installCommand } from '../data/sampleData'
 import type { InstallCommandOptions } from '../data/sampleData'
 import { capacityAlerts } from '../logic/fleetAlerts'
 import type { CapacityAlert } from '../logic/fleetAlerts'
-import { commandOptions } from '../logic/install'
+import { commandOptions, registryAddressMissing } from '../logic/install'
 import { joinToken } from '../logic/recovery'
+import { REGISTRY_NEEDED } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
 
 // The Overview's capacity alerts (step 7): a machine that is nearly full, each as an alert row
@@ -40,13 +41,16 @@ const POLL_LINK: CSSProperties = buttonLinkStyle('ghost')
 // command is the one step 1 shows, the real token included, which stays off the screen. Its token is
 // the one that works now (joinToken): the first install's until a replacement has been asked for, and
 // the replacement's from then on, because the old one no longer works. The command carries the setup's
-// proxy, as step 1's does.
-function CapacityAlertRow({ alert, token, command }: {
-  alert: CapacityAlert; token: string; command: InstallCommandOptions
+// proxy and registry, as step 1's does. With the company's registry and no address there is no command to
+// copy, and REGISTRY_NEEDED stands where the button is, as it does in step 1.
+function CapacityAlertRow({ alert, token, command, noCommand }: {
+  alert: CapacityAlert; token: string; command: InstallCommandOptions; noCommand: boolean
 }) {
   const options = (
     <>
-      <CopyButton text={installCommand(token, command)} label={COPY_LABEL} />
+      {noCommand
+        ? <span style={{ color: 'var(--muted)', fontSize: 13 }}>{REGISTRY_NEEDED}</span>
+        : <CopyButton text={installCommand(token, command)} label={COPY_LABEL} />}
       <Link to={PROFILES_PATH} style={POLL_LINK}>{POLL_LABEL}</Link>
     </>
   )
@@ -65,10 +69,13 @@ export function CapacityAlerts() {
   const state = useNetworkAgent()
   const token = joinToken(state)
   const command = commandOptions(state)
+  const noCommand = registryAddressMissing(state)
   return (
     <>
       {capacityAlerts(state).map((alert) => (
-        <CapacityAlertRow key={alert.machine} alert={alert} token={token} command={command} />
+        <CapacityAlertRow
+          key={alert.machine} alert={alert} token={token} command={command} noCommand={noCommand}
+        />
       ))}
     </>
   )

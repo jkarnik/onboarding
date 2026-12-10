@@ -36,8 +36,8 @@ export const TOKEN_EXPIRY = '24 hours'
 // What the command takes besides the token. `proxy` is the address the setup sends its data through,
 // as typed: blank adds nothing. `clusters` are the ids of the clusters a machine is set up for, the
 // machine's NR_CLUSTERS, none for a machine of the setup. `registry` and `version` are what the image
-// is built from: the company's registry, once it has an address, pins the version, and New Relic's
-// registry (or none given) names its `latest`.
+// is built from: a company's registry pins the version, and New Relic's registry (or none given) names
+// its `latest`.
 export interface InstallCommandOptions {
   proxy?: string
   registry?: ImageRegistry
@@ -45,15 +45,16 @@ export interface InstallCommandOptions {
   clusters?: readonly string[]
 }
 
-// The image the command runs. A company registry is named by its address, trimmed and without a closing
-// slash, and always at a fixed version, never `latest`, so every machine runs what the company approved.
-// A company registry that has no address yet, or no version to pin, gives New Relic's image: step 1
-// shows no command in that case, so this is only what a caller that has no such check gets.
+// The image the command runs. New Relic's registry names its `latest`, as revision 2 did. A company
+// registry is named by its address, trimmed and without a closing slash, and always at a fixed version,
+// never `latest`, so every machine runs what the company approved. Until an address is typed there is no
+// such image, and the last line of defence names New Relic's at the same pinned version, as the list of
+// images to copy does: the callers show no command in that case (registryAddressMissing), so this only
+// keeps a caller that forgot the check from handing out `latest`.
 function agentImage({ registry, version }: InstallCommandOptions): string {
-  const address = registry?.source === 'company' ? registry.address.trim().replace(/\/+$/, '') : ''
-  return address !== '' && version !== undefined
-    ? `${address}/network-agent:${version}`
-    : 'newrelic/network-agent:latest'
+  if (registry?.source !== 'company') return 'newrelic/network-agent:latest'
+  const address = registry.address.trim().replace(/\/+$/, '')
+  return `${address === '' ? 'newrelic' : address}/network-agent:${version ?? 'latest'}`
 }
 
 // The command that installs the agent on a machine. Its lines are the docker run line and the socket,

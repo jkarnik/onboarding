@@ -8,9 +8,10 @@ import { capacityAlerts } from '../logic/fleetAlerts'
 import { addMachine } from '../logic/machines'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { setInstallProxy } from '../logic/install'
+import { setInstallProxy, setRegistryAddress, setRegistrySource } from '../logic/install'
 import { running } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
+import { REGISTRY_NEEDED } from '../setup/InstallCommand'
 import { CapacityAlerts } from './CapacityAlerts'
 
 beforeEach(() => localStorage.clear())
@@ -94,6 +95,31 @@ test("Copy install command carries the setup's proxy, as step 1's command does",
 
   expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN, { proxy }))
   expect(await navigator.clipboard.readText()).toContain(`-e HTTPS_PROXY=${proxy}`)
+})
+
+test("with the company's registry, the command carries its address and the pinned version", async () => {
+  const user = userEvent.setup()
+  const registry = { source: 'company' as const, address: 'artifactory.acme.com/netops-mirror' }
+  updateState(() => setRegistryAddress(setRegistrySource(running(), 'company'), registry.address))
+  renderAlerts()
+
+  await user.click(screen.getByRole('button', { name: 'Copy install command' }))
+
+  expect(await navigator.clipboard.readText())
+    .toBe(installCommand(JOIN_TOKEN, { registry, version: '2.4.0' }))
+  expect(await navigator.clipboard.readText())
+    .toContain('artifactory.acme.com/netops-mirror/network-agent:2.4.0')
+})
+
+test("with the company's registry and no address there is no command to copy, as in step 1", () => {
+  updateState(() => setRegistrySource(running(), 'company'))
+  renderAlerts()
+
+  const row = within(rowOf(TWO_AT_94))
+  expect(row.getByText(REGISTRY_NEEDED)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Copy install command' })).not.toBeInTheDocument()
+  // Polling less often is still the other way out.
+  expect(row.getByRole('link', { name: 'Poll less often' })).toBeInTheDocument()
 })
 
 // The second machine stopped responding and its replacement was asked for (the third is nearly full

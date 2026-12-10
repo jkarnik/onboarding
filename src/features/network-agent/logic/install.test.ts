@@ -404,3 +404,30 @@ test("the registry source and address are saved as chosen and typed, and the add
 test('the image list is the two images at the version, one a line', () => {
   expect(imageList('2.4.0')).toBe('newrelic/network-agent:2.4.0\nnewrelic/ktranslate:2.4.0')
 })
+
+// Step 1 stays open once monitoring has started, so a registry picked there is checked like any other.
+const liveChecked = { ...ticks(copied, CONNECT_AFTER_TICKS + PREFLIGHT_TICKS), status: 'live' as const }
+
+test('a registry picked after go live is checked too, so step 1 is never left waiting on it', () => {
+  expect(preflightDone(liveChecked)).toBe(true)
+  const picked = setRegistrySource(liveChecked, 'company')
+  expect(preflightDone(picked)).toBe(false)
+  expect(preflightOf(advanceInstall(picked)).slice(-1)).toEqual(['running'])
+  const done = ticks(picked, 2)
+  expect(done.install.preflight.registry).toBe('pass')
+  expect(preflightDone(done)).toBe(true)
+  // Nothing is left to run, so a further tick has nothing to write.
+  expect(advanceInstall(done)).toBe(done)
+})
+
+test('after go live only the registry check runs: the other checks and the wait for the agent stay as saved', () => {
+  // A live save whose Docker check never ran stays so, with New Relic's registry and with the company's.
+  const stale = { ...liveChecked, install: { ...liveChecked.install, preflight: { ...liveChecked.install.preflight, docker: 'pending' as const } } }
+  expect(advanceInstall(stale)).toBe(stale)
+  const company = setRegistrySource(stale, 'company')
+  const ran = ticks(company, 2)
+  expect(ran.install.preflight).toEqual({ ...stale.install.preflight, registry: 'pass' })
+  // No machine has connected, so there is nothing to check yet, whatever the status says.
+  const none = { ...setRegistrySource(initialState(), 'company'), status: 'live' as const }
+  expect(advanceInstall(none)).toBe(none)
+})
