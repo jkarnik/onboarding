@@ -91,7 +91,7 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | T1–T6 done (notes at 0f545b1); T7–T8 wait for 08a, 08b T2 and 08c in main; then 09 T12, phase end |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | all tasks done, phase review ready; merge-main-brief.md waits for 06b, 08a+12, 08b T2 in main |
-| 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | T1–T6 done, 01's final merged (81d909d); phase end running (opus) |
+| 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
 | 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | T1, T2, T5, T6 done, 01's final merged (4140ca7); T3, T3b, T4 wait for 08a in network-agent-deployment |
 | 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T4, T2b, T3b done (dadb168); T5 running; then 6; 5b waits for 09; 01's final still to merge |
 | 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1 done (5972ae8); merging 14 (a04-m14), then T1b; T2 and T4b wait for 15, T3, T3b, T4, T5 for 13; 01's final still to merge |
@@ -107,7 +107,7 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 ### Carries to phases not started yet (each phase's pre-flight reads this list)
 - 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
 - 02 or 03, whichever lands second, at its merge of network-agent-deployment: 02's `logic/firewall.ts` `trapsOn` reads `trapsInForce` from `logic/traps` (03 T1 moved it there). (The `'traps' in` guard and the widened test helper went at 02's merge of 01.)
-- 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED` with no section to type the address in.
+- 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED`, and since 02's phase end keeps Continue off ("Enter your registry's address first."), with no section to type the address in.
 - 01, at its merge of network-agent-deployment (once 08a is in): `'ping'` entries in failover.ts, roleCapacity.ts and machineRows.ts; tests that connect without a region use `connectInRegion`.
 - 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
 - 16: `credentialMatch` (`logic/deviceCredentials.ts`, 04 T1) matches a v3 credential by its user name; one kept in a secret manager has none, so 16 makes it match by what the secret manager holds.
