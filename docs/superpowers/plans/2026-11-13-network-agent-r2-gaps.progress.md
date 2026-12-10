@@ -110,3 +110,5 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED` with no section to type the address in.
 - 01, at its merge of network-agent-deployment (once 08a is in): `'ping'` entries in failover.ts, roleCapacity.ts and machineRows.ts; tests that connect without a region use `connectInRegion`.
 - 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
+- 16: `credentialMatch` (`logic/deviceCredentials.ts`, 04 T1) matches a v3 credential by its user name; one kept in a secret manager has none, so 16 makes it match by what the secret manager holds.
+- Every lane whose tests deep-equal a discovery snapshot: add 04 T1's optional `credentialMatches` at its merge.
