@@ -1,5 +1,5 @@
-import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
 import { failMachine } from '../logic/failover'
 import { named, nameOf, startedFleet, startedWithoutFailover } from '../logic/testStates'
@@ -8,6 +8,8 @@ import type { NetworkAgentState } from '../types'
 import { FleetMachinesTable } from './FleetMachinesTable'
 
 beforeEach(() => localStorage.clear())
+// A test that gives the box a width replaces something of jsdom's. Put it back.
+afterEach(() => vi.restoreAllMocks())
 
 // The Overview's table of machines (step 7), on the presenter's whole fleet, started: 23 machines,
 // -01 to -12 polling SNMP, -13 to -20 taking flow, -21 and -22 syslog and -23 the failover machine
@@ -247,6 +249,69 @@ test('the table sits in a region that scrolls sideways and that the keyboard can
   expect(region()).toHaveAttribute('tabindex', '0')
   expect(within(region()).queryAllByRole('button')).toEqual([])
   expect(within(region()).queryAllByRole('link')).toEqual([])
+})
+
+// The table is 980 px wide at the least. jsdom does no layout, so a test gives the box the width it has
+// when the page leaves the table `box` px: 990 with the notes off at 1,280 px, 581 with them on.
+const TABLE_WIDTH = 980
+function boxOf(box: number) {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(box)
+  vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(Math.max(box, TABLE_WIDTH))
+}
+
+// Which edges of the box have a fade over them.
+const fades = () =>
+  [...(region().parentElement as HTMLElement).querySelectorAll('[data-cut]')]
+    .map((fade) => fade.getAttribute('data-cut'))
+
+// Moves the box's scroll, as a mouse or the keyboard does.
+function scrollTo(left: number) {
+  Object.defineProperty(region(), 'scrollLeft', { value: left, configurable: true })
+  fireEvent.scroll(region())
+}
+
+test('the table is 980 px wide at the least, and its columns add up to the whole of it', () => {
+  updateState(() => up())
+  render(<FleetMachinesTable />)
+
+  expect(machinesTable().style.minWidth).toBe('980px')
+  const widths = [...machinesTable().querySelectorAll('th')].map((th) => Number.parseFloat(th.style.width))
+  expect(widths).toHaveLength(8)
+  expect(widths.reduce((total, width) => total + width, 0)).toBeCloseTo(100, 5)
+})
+
+test('a table that is wider than its box shows a fade at the edge where it is cut', () => {
+  // The notes on at 1,280 px leave the table 581 px: the right edge is cut. Scrolling to the middle
+  // cuts both edges, and the end of the table cuts the left one only.
+  boxOf(581)
+  updateState(() => up())
+  render(<FleetMachinesTable />)
+
+  expect(fades()).toEqual(['right'])
+  scrollTo(200)
+  expect(fades()).toEqual(['left', 'right'])
+  scrollTo(399)
+  expect(fades()).toEqual(['left'])
+  scrollTo(0)
+  expect(fades()).toEqual(['right'])
+})
+
+test('a table that fits its box has no fade, as with the notes off at 1,280 px', () => {
+  boxOf(990)
+  updateState(() => up())
+  render(<FleetMachinesTable />)
+
+  expect(fades()).toEqual([])
+})
+
+test('the fades are not read out and take no clicks', () => {
+  boxOf(581)
+  updateState(() => up())
+  render(<FleetMachinesTable />)
+
+  const [fade] = (region().parentElement as HTMLElement).querySelectorAll('[data-cut]')
+  expect(fade).toHaveAttribute('aria-hidden', 'true')
+  expect(fade).toHaveStyle({ pointerEvents: 'none' })
 })
 
 test('before monitoring has started a line says there are no machines to show', () => {

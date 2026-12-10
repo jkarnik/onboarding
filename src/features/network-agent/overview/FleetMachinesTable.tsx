@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { StatusPill } from '../../../components/ui/StatusPill'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { fleetMachineRows } from '../logic/machineRows'
@@ -29,25 +31,31 @@ const NOTHING = 'No machines yet: monitoring has not started.'
 const NO_FIGURE = '—'
 
 // The widths are fixed, so the columns stay where they are when a status changes from "Online" to
-// "Standing in for nyc-netagent-04", and they add up to 100%. The share, host and polls have the most
-// room, because the ranges of a machine that takes two subnets and the two lines of the host and the
-// polls are the longest things in the table. A role, a share or a status that has more words than its
-// column takes wraps to a second line, as the host and the polls are two lines already.
+// "Standing in for nyc-netagent-04", and they add up to 100%. At TABLE_MIN_WIDTH they give each column
+// the room its longest line needs at 13 px, with the cell's 20 px of padding, measured in the browser:
+// the machine's name ("nyc-netagent-24") 124 px, the status pill ("Upgrading to 2.4.1") 138, the load
+// ("600%") 57, the polls ("6 timeouts · 41 ms") 131, the host's longer line ("Disk 20% · 0.6 MB/s /
+// 85 kB/s") 199, and the role 150, enough for "10.20.0.31 UDP 9995" to stand on a second line under
+// "Flow · holds". The share is left the 115 px that remain, so it wraps to a second line ("1,500
+// records a" over "second"), as it already does for the two subnets of a machine; the syslog machines'
+// "1,500 messages a second" and the failover machine's "none; stands in for any machine" take a third.
+// A status with more words than its column takes wraps to a second line.
 const COLUMNS = [
-  { name: 'Machine', width: '11%' },
-  { name: 'Role', width: '14%' },
-  { name: 'Status', width: '14%' },
-  { name: 'Version', width: '7%' },
-  { name: 'Share', width: '18%' },
-  { name: 'Load', width: '5%' },
-  { name: 'Host', width: '18%' },
-  { name: 'Polls', width: '13%' },
+  { name: 'Machine', width: '12.65%' },
+  { name: 'Role', width: '15.31%' },
+  { name: 'Status', width: '14.1%' },
+  { name: 'Version', width: '6.73%' },
+  { name: 'Share', width: '11.71%' },
+  { name: 'Load', width: '5.8%' },
+  { name: 'Host', width: '20.29%' },
+  { name: 'Polls', width: '13.41%' },
 ]
 
-// A table narrower than this scrolls sideways, rather than squeezing every cell. It is sized so that
-// the longest line of the host ("Disk 30% · 2.3 / 1.1 MB/s") and of the polls ("2 timeouts · 41 ms")
-// stand on one line in their columns, at 13 px.
-const TABLE_MIN_WIDTH = 1200
+// A table narrower than this scrolls sideways, rather than squeezing every cell. It is the width the
+// columns above are worked out at. The page leaves the table 990 px at 1,280 px with the notes off, so
+// it needs no scrolling there; with the notes on it has 581 px at 1,280 and 633 at 1,366, and the box
+// shows a fade at the edge where the table is cut off (ScrollBox).
+const TABLE_MIN_WIDTH = 980
 
 const TABLE = tableStyle(TABLE_MIN_WIDTH)
 
@@ -120,6 +128,59 @@ function BodyRow({ row }: { row: Readonly<FleetMachineRow> }) {
   )
 }
 
+// The fade over the edge of the box where the table is cut off: the right edge while there is more of
+// the table to the right, the left edge once the box has been scrolled. It stands over the corner of
+// the box and takes no clicks.
+const WIDTH_OF_FADE = 40
+const FADE: CSSProperties = {
+  position: 'absolute', top: 1, bottom: 1, width: WIDTH_OF_FADE, pointerEvents: 'none',
+}
+const FADE_RIGHT: CSSProperties = {
+  ...FADE, right: 1, borderRadius: '0 calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0',
+  background: 'linear-gradient(to right, transparent, var(--bg))',
+}
+const FADE_LEFT: CSSProperties = {
+  ...FADE, left: 1, borderRadius: 'calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px)',
+  background: 'linear-gradient(to left, transparent, var(--bg))',
+}
+
+// The box the table scrolls in, with the fades (above) at the edges where it is cut off. Whether it is
+// depends on the room the page leaves the table, which the notes change, so the edges are read when the
+// box goes on the page, when it is scrolled and whenever it is resized, where the browser has a
+// ResizeObserver (jsdom has none: a test scrolls the box or resizes the window).
+function ScrollBox({ children }: { children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [cut, setCut] = useState({ left: false, right: false })
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return undefined
+    const read = () => {
+      const left = el.scrollLeft > 0
+      const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+      setCut((was) => (was.left === left && was.right === right ? was : { left, right }))
+    }
+    read()
+    el.addEventListener('scroll', read)
+    window.addEventListener('resize', read)
+    const watcher = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read)
+    watcher?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', read)
+      window.removeEventListener('resize', read)
+      watcher?.disconnect()
+    }
+  }, [])
+  return (
+    <div style={{ position: 'relative' }}>
+      <div ref={box} role="region" aria-label="Machines" tabIndex={0} style={TABLE_BOX}>
+        {children}
+      </div>
+      {cut.left && <div aria-hidden="true" data-cut="left" style={FADE_LEFT} />}
+      {cut.right && <div aria-hidden="true" data-cut="right" style={FADE_RIGHT} />}
+    </div>
+  )
+}
+
 // The table of machines, in a region that scrolls sideways where the page is too narrow for it and
 // that the keyboard can reach. With no machine to show, a line says so in place of the table.
 export function FleetMachinesTable() {
@@ -128,7 +189,7 @@ export function FleetMachinesTable() {
   if (rows.length === 0) return <p style={{ ...MUTED, margin: 0 }}>{NOTHING}</p>
 
   return (
-    <div role="region" aria-label="Machines" tabIndex={0} style={TABLE_BOX}>
+    <ScrollBox>
       <table style={TABLE}>
         <thead>
           <HeaderRow columns={COLUMNS} />
@@ -139,6 +200,6 @@ export function FleetMachinesTable() {
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   )
 }

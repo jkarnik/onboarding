@@ -107,6 +107,8 @@ test('a rate under 0.1 MB/s is written in kB/s, and 0.1 MB/s and up in MB/s', ()
   expect(rateText(0)).toBe('0 kB/s')
   expect(rateText(25.005)).toBe('25 kB/s')
   expect(rateText(99.4)).toBe('99 kB/s')
+  // A rate that rounds to 100 kB/s reads as 0.1 MB/s, as 100 does.
+  expect(rateText(99.6)).toBe('0.1 MB/s')
   expect(rateText(100)).toBe('0.1 MB/s')
   expect(rateText(2300)).toBe('2.3 MB/s')
 })

@@ -560,7 +560,8 @@ test('the title row is inside the notes layout: Note 1 is on the Machines headin
   // Note 1 is pinned to the heading and Note 2 to the table.
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
   expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
-  const table = machinesRegion().parentElement as HTMLElement
+  // The note's box holds the scroll box (the region and the fades over its edges).
+  const table = machinesRegion().parentElement?.parentElement as HTMLElement
   expect(within(table).getByRole('img', { name: 'Note 2' })).toBeInTheDocument()
 })
 

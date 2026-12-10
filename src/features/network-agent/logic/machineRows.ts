@@ -44,9 +44,10 @@ export const KB_PER_MESSAGE = 0.3
 export const OUT_PER_IN = 0.15
 
 // A rate of kB/s written in MB/s, as in "2.3 MB/s", or in kB/s, as in "25 kB/s", while it is under 0.1
-// MB/s: a machine that sends flow on would otherwise read as sending none.
+// MB/s: a machine that sends flow on would otherwise read as sending none. A rate that rounds up to 100
+// kB/s is written as the 0.1 MB/s it reads, so no rate is "100 kB/s".
 export const rateText = (kilobytes: number): string =>
-  kilobytes < 100 ? `${Math.round(kilobytes)} kB/s` : `${oneDecimal(kilobytes / 1000)} MB/s`
+  Math.round(kilobytes) < 100 ? `${Math.round(kilobytes)} kB/s` : `${oneDecimal(kilobytes / 1000)} MB/s`
 
 // A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
 // all of it reads as `whenFull`. The share is the one the machine's planned load is worked out
