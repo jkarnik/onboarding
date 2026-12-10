@@ -1,8 +1,8 @@
 // The fictional customer's flow and syslog senders: the devices that push flow records and syslog
-// messages to the agent's listeners at 10.20.0.15. During discovery each sender is matched to the
-// discovered device with its address, so a device's flow, syslog and SNMP data land on one entity.
-// The list comes from fixed rules over the device inventory: no randomness and no dates. It is
-// generated data, so it is never saved.
+// messages to the addresses of the flow and syslog machines. During discovery each sender is
+// matched to the discovered device with its address, so a device's flow, syslog and SNMP data land
+// on one entity. The list comes from fixed rules over the device inventory: no randomness and no
+// dates. It is generated data, so it is never saved.
 
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { AcmeSite, SiteKind } from '../../../sample/acmeRetail'

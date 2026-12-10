@@ -23,6 +23,18 @@ export function isMachineRole(v: unknown): v is MachineRole {
   return MACHINE_ROLES.some((role) => role === v)
 }
 
+// The roles whose machines do work, which a failover machine can take over. The failover machine
+// carries none until it stands in for another.
+export type WorkRole = Exclude<MachineRole, 'failover'>
+
+export const isWorkRole = (role: MachineRole): role is WorkRole => role !== 'failover'
+
+// What the work of each role is called in a sentence about a machine ("its SNMP polling pauses", "takes
+// on the flow processing"), in the words of the banners about a machine that has stopped responding.
+export const WORK_WORDS: Record<WorkRole, string> = {
+  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
+}
+
 // Where a machine stands: the role it holds and its slot in it, counting from 0 in the order the
 // machines took the role in. The first failover machine is the one in slot 0. A machine that holds
 // no role, and a name that no role lists, give null.
@@ -35,6 +47,17 @@ export function roleOf(
     if (slot !== -1) return { role, slot }
   }
   return null
+}
+
+// The failed machines whose work waits, oldest first: the ones that still hold a slot of SNMP
+// polling, flow or syslog. One that holds no slot, the failover machine itself or one whose slot the
+// plan dropped, has no work waiting. A failover machine that takes the work (takeWaitingWork,
+// failover.ts) or a replacement that joins ends the wait.
+export function waitingWork(s: NetworkAgentState): string[] {
+  return s.recovery.failed.filter((name) => {
+    const held = roleOf(s, name)
+    return held !== null && isWorkRole(held.role)
+  })
 }
 
 // How full one role is: `need` is the machines the plan asks of it (roleNeeds), `held` the machines

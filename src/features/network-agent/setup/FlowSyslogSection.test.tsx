@@ -15,7 +15,7 @@ beforeEach(() => {
 const FLOW = 'Collect flow from your devices?'
 const SYSLOG = 'Collect syslog from your devices?'
 const BAD_VOLUME = 'Enter a whole number above 0.'
-const ADDRESS_LINE = "You'll get the address to send to when its machine connects, in step 6."
+const ADDRESS_LINE = "You'll get the addresses to send to as the machines connect, in step 6."
 
 // A question's Yes or No button. Both questions have the pair, so the group is found by its question.
 const answer = (question: string, name: 'Yes' | 'No') =>
@@ -28,8 +28,8 @@ const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog me
 
 test('asks the two questions with no flow-type question', async () => {
   const user = userEvent.setup()
-  // The note beside the section names the flow types its address takes, so it is switched off here:
-  // it is the section itself that must not ask about them.
+  // The note beside the section names the flow types every flow machine takes, so it is switched
+  // off here: it is the section itself that must not ask about them.
   setNotesOn(false)
   render(<FlowSyslogSection />)
 

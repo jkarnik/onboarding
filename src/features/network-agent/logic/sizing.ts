@@ -148,16 +148,15 @@ export function volumeText(load: number | null, noun: string): string {
   return load === null ? NO_VOLUME : `${countOf(load, noun)} a second`
 }
 
-// The row of a kind of data. One of its machines holds the address, and a kind that has one
-// machine says that machine does.
+// The row of a kind of data. Each of its machines has an address of its own, so the Machines cell
+// is the count alone, as it is for SNMP polling.
 function dataRow(role: DataKind, load: string, perMachine: number, machines: number): ProvisionRow {
-  const held = machines === 1 ? 'holds the address' : 'one holds the address'
   return {
     role,
     label: ROLE_LABELS[role],
     load,
     takes: `~${formatCount(perMachine)}`,
-    machines: `${formatCount(machines)} (${held})`,
+    machines: formatCount(machines),
   }
 }
 

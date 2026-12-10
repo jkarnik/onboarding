@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Select } from '../../components/ui/Select'
 import { updateState, useNetworkAgent } from './data/networkAgentStore'
-import { skipDiscovery } from './logic/discovery'
+import { listenersInForce, skipDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
+import { canFailMachine, failMachine } from './logic/failover'
 import { connectAgentNow } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { isMachineFailed } from './logic/machines'
 import { fillSampleMonitor } from './logic/monitor'
-import { failMachine } from './logic/recovery'
+import { raiseFlowVolume } from './logic/roleCapacity'
 import { triggerScheduledDiscovery } from './logic/scheduled'
 import { offerUpgrade } from './logic/upgrade'
 import type { NetworkAgentState } from './types'
@@ -19,6 +20,14 @@ import type { NetworkAgentState } from './types'
 function mergeNextDraftPr(s: NetworkAgentState): NetworkAgentState {
   const id = nextMergeable(s)
   return id === null ? s : mergeDraftPr(s, id)
+}
+
+// Raises flow volume once monitoring has started, while the customer collects flow. Measured flow
+// exists only then, and with flow off (in force, as the plan reads it) a rise needs no machine and
+// shows nothing. Otherwise it hands back the state it was given, which is what turns the button off.
+// Once raised, the reducer does the same.
+function raiseFlow(s: NetworkAgentState): NetworkAgentState {
+  return s.golive.started && listenersInForce(s).flow ? raiseFlowVolume(s) : s
 }
 
 // The machines the Demo can pick to fail: the ones that are connected and have not failed already,
@@ -37,8 +46,8 @@ const PICK_ONE = 'Pick a machine'
 // "Fail a machine" (step 8): a machine stops responding. Unlike the buttons around it this needs a
 // choice, so it is a list of the machines that can fail and a button that fails the one picked. The
 // pick is this panel's own and is not saved, and it is one of three things:
-//   - not made yet (null): the list starts on the second machine, the one the story fails (the first
-//     holds the listeners), or on the first when that is the only one;
+//   - not made yet (null): the list starts on the second machine, the one the story fails, or on the
+//     first when that is the only one;
 //   - NONE: the list reads "Pick a machine" and Fail is off until one is picked;
 //   - a machine the presenter picked, which stands for as long as that machine is in the list.
 // Fail clears the pick to NONE, so a double-click fails one machine and not the next as well, and a
@@ -46,9 +55,9 @@ const PICK_ONE = 'Pick a machine'
 // mounted when the demo is reset (the Reset button is in the open panel), so a pick whose machine has
 // gone from the list is cleared to NONE there and then, not just hidden, or it would come back when a
 // machine of that name joins again. A list nobody has used has no pick to take away, so it starts on
-// the second machine again. The button follows its reducer like the others, so it is off before
-// monitoring has started and when no machine is left that can fail, and the list is off with it: it
-// has nothing to offer then.
+// the second machine again. The button follows its reducer like the others, asking it whether the
+// machine can fail (canFailMachine), so it is off before monitoring has started and when no machine
+// is left that can fail, and the list is off with it: it has nothing to offer then.
 function FailAMachine({ state }: { state: NetworkAgentState }) {
   const [picked, setPicked] = useState<string | null>(null)
   const names = failableMachines(state)
@@ -57,7 +66,7 @@ function FailAMachine({ state }: { state: NetworkAgentState }) {
   const machines = names.map((name) => ({ value: name, label: name }))
   const options =
     chosen === NONE && machines.length > 0 ? [{ value: NONE, label: PICK_ONE }, ...machines] : machines
-  const nothingToFail = names.every((name) => failMachine(state, name) === state)
+  const nothingToFail = !names.some((name) => canFailMachine(state, name))
   // A column, like the panel, so the button spreads to the same width as the others.
   return (
     <div role="group" aria-label="Fail a machine" style={{ display: 'flex', flexDirection: 'column' }}>
@@ -70,7 +79,7 @@ function FailAMachine({ state }: { state: NetworkAgentState }) {
       />
       <Button
         variant="ghost"
-        disabled={failMachine(state, chosen) === state}
+        disabled={!canFailMachine(state, chosen)}
         onClick={() => {
           updateState((s) => failMachine(s, chosen))
           setPicked(NONE)
@@ -138,6 +147,13 @@ export function NetworkAgentDemoControls() {
         onClick={() => updateState(addEveryMachine)}
       >
         Add every machine the plan needs
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={raiseFlow(state) === state}
+        onClick={() => updateState(raiseFlow)}
+      >
+        Raise flow volume
       </Button>
       <Button
         variant="ghost"

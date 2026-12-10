@@ -147,9 +147,6 @@ export function normalizeMonitor(saved: unknown, initial: MonitorState): Monitor
     nextCredentialSeq: normalizeSeq(saved.nextCredentialSeq, initial.nextCredentialSeq, credentials),
     flow: booleanOr(saved.flow, initial.flow),
     syslog: booleanOr(saved.syslog, initial.syslog),
-    // Step 2 no longer asks about the extra flow listener, so it is off whatever a save says. A save made
-    // before the question went must not bring back a listener that nothing can turn off now.
-    extraFlowListener: false,
     // The expected volumes are text as typed. They are kept as they are, even when they are not a
     // number: step 2 says what is wrong with one, which is better than the load dropping it.
     flowRate: stringOr(saved.flowRate, initial.flowRate),

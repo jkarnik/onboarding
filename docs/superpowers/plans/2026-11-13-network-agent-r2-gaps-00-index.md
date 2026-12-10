@@ -77,7 +77,7 @@ recreated).
   setup's number − 1, `seq` = the cluster's `seq`), with `h` = 23 for the trap address, 31 + i for
   flow slot i and 41 + i for syslog slot i (i from 0). Past a kind's tenth slot the setup's go on in a
   block per kind, `10.22.<r>.<i − 9>` for flow and `10.23.<r>.<i − 9>` for syslog; a cluster's at
-  h = 101 + i (flow) and 151 + i (syslog) in its own block. No two ever match for any plan the mock
+  flow slot i ≥ 10 at `10.<30 + r>.<100 + seq>.<i − 9>` and syslog at `10.<30 + r>.<200 + seq>.<i − 9>`. No two ever match for any plan the mock
   can size below 264 machines of a kind (ruled 2026-12-09 after 12 T2's review). Ports: flow UDP 9995, syslog UDP 514, traps UDP 162.
   Acme as a simple setup: flow `10.20.0.31`–`.38` on `-13`–`-20` (the raised ninth `10.20.0.39`),
   syslog `10.20.0.41`–`.42` on `-21`–`-22`, traps `10.20.0.23`. A cluster that keeps flow or syslog
@@ -208,7 +208,9 @@ starts and is merged back, and removed, when its phase ends.
   without `mode` loads as `'advanced'`, so nothing a customer set up before disappears.
 - `type DataRegion = 'US' | 'US FedRAMP' | 'EU' | 'JP'`; `DATA_REGIONS` in that order
   (`data/sampleData.ts`, replacing `REGIONS`); `InstallState.region: DataRegion | null`, `null`
-  until picked. A saved region that's one of the four is kept; anything else loads as `null`.
+  until picked. A saved region that's one of the four is kept; anything else loads as `null`,
+  except in a save with machines, which loads as `'US'` (before there were four, the regions were US
+  and EU with US the default; ruled at 01 Task 2's review, built in 01 Task 3).
   `regionLocked(s)` (`logic/install.ts`) is true once `s.machines.length > 0`, failed or not.
 - `InstallState.proxy: string`, `''` for none, trimmed where it's used.
 - `interface ImageRegistry { source: 'new-relic' | 'company'; address: string }`;
@@ -306,7 +308,10 @@ Acme's clusters answer to their own lists.
   `logic/sizing.ts` (not clusters.ts, which would make an import cycle), `volumeLeft(s, kind): number`
   (the setup's volume less the clusters' kept volumes, never below 0). `clustersInForce(s)` and
   `credentialsInForce(s)` read clusters and credentials as last saved once the first discovery is
-  done; `SnapshotCluster` and `DiscoverySnapshot.clusters` keep each cluster in the snapshot (01 T8b);
+  done; `SnapshotCluster` and `DiscoverySnapshot.clusters` keep each cluster in the snapshot, with its
+  `seq` (01 T8b, T9; a snapshot cluster without a valid seq is dropped on load, so fixtures give one);
+  after the first discovery, removing a credential, a cluster or a cluster's own credential acts at
+  once, and Discard doesn't bring it back (01's phase end ruling);
   `DeviceExclusion` gains a cluster kind (04 T3b).
 
 **Roles and addresses:**

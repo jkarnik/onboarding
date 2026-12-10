@@ -52,6 +52,12 @@ DC02's PDUs, from `NJ-SEC-DC02-PDU278` (`10.10.19.0`). Step 2's IP exclusion `10
 
 ### Task 1: Discovery with each device's allowed credentials (amended 2026-12-09)
 
+**Controller's ruling (2026-12-10, from 01 Tasks 8c and 9):** until Save, a device's Answered to and the
+credential it accepts come from the last discovery's answers, so a credential edited in place (its
+community string, say) shows as waiting for Save and moves nothing; the snapshot keeps its
+`credentialsFingerprint`, never the secrets. Test it: edit a credential's secret in place after the
+first discovery, and step 4's Answered to is unchanged until Save.
+
 **Files:**
 - Modify: `logic/discovery.ts` (`snapshotOfStep2`'s fingerprint, the scope and its cache, `sameScan`,
   `sameAnswers`, and `scopeRuns` and `addedRanges` for clusters' ranges)
@@ -94,8 +100,10 @@ test('a cluster\'s devices are found with its own list, and only with it', () =>
   expect(snapshotDevices(snapshotOfStep2(dc({ ...own, user: 'someone-else' }))).some((d) => d.hostname === 'TX-DAL-DC01-SW1')).toBe(false)
 })
 test('editing a cluster after discovery calls for another scan', () => {
-  const done = skipDiscovery(startDiscovery(withCluster(sample(), testCluster('west', 'West', '10.64.0.0/22'))))
-  expect(liveMonitorAction(changeCluster(done, 'west', { targetsText: '10.64.0.0/21' }))).toBe('discover')
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), testCluster('west', 'West', '10.220.0.0/22'))))
+  // widened outside the main list: new addresses, so a scan (amended 2026-12-10, Task 1's review: inside
+  // ranges already scanned, widening is a save, as spec §4 leaves monitored devices where they are)
+  expect(liveMonitorAction(changeCluster(done, 'west', { targetsText: '10.220.0.0/21' }))).toBe('discover')
   expect(liveMonitorAction(changeCluster(done, 'west', { credentials: 'own', ownCredentials: [own] }))).toBe('save')
 })
 ```
