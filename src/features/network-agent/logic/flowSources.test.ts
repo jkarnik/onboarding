@@ -1,16 +1,17 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
-import { advanceDiscovery, skipDiscovery, startDiscovery } from './discovery'
+import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
 import {
   buildInterfaces, deviceFlowState, flowDevices, flowIngest, flowSavingLine, formatIngest,
-  interfaceKept, isInterfaceId, setDeviceKept, setInterfaceKept,
+  interfaceKept, isFlowLive, isInterfaceId, setDeviceKept, setInterfaceKept,
 } from './flowSources'
 import type { FlowDevice } from './flowSources'
 import { connectAgentNow } from './install'
-import { fillSampleMonitor } from './monitor'
+import { fillSampleMonitor, setFlow } from './monitor'
 import { buildSenders } from './senders'
 import { startSetup } from './setup'
+import { liveOver } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
@@ -303,4 +304,31 @@ test('the choices leave the rest of the state alone', () => {
   expect(next.discovery).toBe(s.discovery)
   expect(next.review.excluded).toBe(s.review.excluded)
   expect(next.review.rules).toBe(s.review.rules)
+})
+
+// Flow is live once monitoring has started with flow on in force. That is the saved answer once the
+// first discovery is done, so an edit of step 2 that is not saved moves nothing.
+test('flow is live once monitoring has started with flow on', () => {
+  // Before the start flow is not arriving, whether or not step 2 says it is on.
+  expect(isFlowLive(initialState())).toBe(false)
+  expect(isFlowLive(sampleReady())).toBe(false)
+  expect(isFlowLive(discovered())).toBe(false)
+
+  expect(isFlowLive(liveOver())).toBe(true)
+})
+
+test('flow is not live once flow is turned off and saved, and is again when it is turned on and saved', () => {
+  const off = applyLiveMonitor(setFlow(liveOver(), false))
+
+  expect(off.golive.started).toBe(true)
+  expect(isFlowLive(off)).toBe(false)
+  expect(isFlowLive(applyLiveMonitor(setFlow(off, true)))).toBe(true)
+})
+
+test('an edit of flow in step 2 that is not saved changes nothing', () => {
+  const live = liveOver()
+  const off = applyLiveMonitor(setFlow(live, false))
+
+  expect(isFlowLive(setFlow(live, false))).toBe(true)
+  expect(isFlowLive(setFlow(off, true))).toBe(false)
 })

@@ -1,0 +1,56 @@
+<h2>Ping: how many missed pings make a device offline</h2>
+<p class="subtitle">Green marks what you said. Grey is my guess, for you to correct. Acme Retail, simple setup.</p>
+
+<style>
+  .yours{background:#e6f4ea;color:#137333;border-radius:8px;padding:0 6px;font-size:11px;white-space:nowrap}
+  .guess{background:#e5e5e7;color:#3a3a3c;border-radius:8px;padding:0 6px;font-size:11px;white-space:nowrap}
+  .sel{display:inline-block;border:1px solid var(--text-tertiary);border-radius:4px;padding:0 8px;
+    background:var(--bg-secondary);color:var(--text-primary);min-width:44px}
+  .row{margin:6px 0}
+  .hint{color:var(--text-secondary);font-size:12px;margin-left:22px}
+  .aside{color:var(--text-secondary);font-size:12px}
+  .eng{background:rgba(26,115,232,.14);color:var(--text-primary);border-left:3px solid #1a73e8;
+    border-radius:4px;padding:8px 10px;margin-top:10px}
+  .warn{color:#d97706}
+</style>
+
+<div class="mockup">
+  <div class="mockup-header">Step 5 · How every device is monitored, unless its profile says otherwise</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.5">
+    <div class="row">☑ <b>Ping</b> every <span class="sel">1 min ▾</span>
+      <span class="yours">yours: once a minute</span>
+      <span class="guess">guess: still changeable, 10 s to 5 min, as revision 2 has it</span></div>
+    <div class="hint">Ping is always on, since it decides whether a device is online or offline.</div>
+    <div class="row" style="margin-top:10px">A device is offline after <span class="sel">3 ▾</span> missed pings in a row
+      <span class="yours">yours: the customer sets it, 3 by default</span></div>
+    <div class="hint">About 3 min with Ping every 1 min. One answered ping brings it back online.
+      <span class="guess">guess: 1 to 10, misses in a row, back on the first answer</span></div>
+    <div class="row" style="margin-top:10px">☑ <b>SNMP</b> every <span class="sel">1 min ▾</span>
+      <span class="aside">today: only in the config file, every 5 min in the docs' starter file</span></div>
+    <div class="aside" style="margin-top:8px">One number for the whole setup, in simple and advanced alike; no
+      per-profile or per-cluster count <span class="guess">guess</span></div>
+  </div>
+</div>
+
+<div class="mockup" style="margin-top:14px">
+  <div class="mockup-header">Overview · after the Demo's "Take some devices offline"</div>
+  <div class="mockup-body" style="font-size:13px;line-height:1.5">
+    <div><b>10,412 devices</b> · 10,380 online · <span class="warn">32 offline</span> · online or offline comes from
+      ping, offline after 3 missed pings in a row <span class="guess">guess: wording</span></div>
+    <div style="margin-top:6px" class="warn">⚠ 32 devices are offline: they missed 3 pings in a row. <a>See them</a>
+      <span class="guess">guess</span></div>
+    <div class="aside" style="margin-top:6px">Change the count later and the line and the problem follow it, from
+      the next ping; the change is a version in the history <span class="guess">guess</span></div>
+  </div>
+</div>
+
+<div class="eng">
+  <b>Engineering note</b> (added to "Online or offline comes from ping, not the metrics stream")<br>
+  <b>Today:</b> the ping-only container sends a ping every second.<br>
+  <b>New:</b> ping goes out once a minute <span class="yours">yours</span>. A device is offline after the customer's
+  number of missed pings in a row, 3 unless they change it <span class="yours">yours</span>.<br>
+  <b>Why:</b> ping isn't fully reliable: devices and firewalls drop or rate-limit pings, so one lost ping mustn't
+  mark a device offline <span class="yours">yours</span>.<br>
+  <b>Open question:</b> what counts as one missed ping (one packet, or a few sent together each minute), and how
+  round-trip time and packet loss are measured at one ping a minute <span class="guess">guess</span>.
+</div>

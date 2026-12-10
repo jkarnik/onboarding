@@ -25,6 +25,19 @@ that branch are merged.
 example), §10 (Fail a machine, Offer an upgrade, Raise flow volume), §4 (Overview notes), §12 items
 1 and 5. Mockup: `sites-and-live.html`, lower half.
 
+**Amended 2026-12-09:** Tasks 7, 8, 9 and 12 build on the additions' phase 12
+(`2026-11-13-network-agent-r2-gaps-12-addresses.md`), which runs in this lane after Task 13 and
+before Task 7: revision 2's change of 2026-11-30 gives each flow and syslog machine an address of
+its own, by its slot (§5 rules 3, 5 and 6, §6 step 6, §7 Overview and Recovering from a failure,
+§9, §10 Raise flow volume). So the takeover banner names the failed machine's own address
+("…and its flow address 10.20.0.31" when `-13` fails), a waiting machine's banner names the
+address waiting with it, the replacement box says what the new machine takes
+(`replacementTakes`), the Overview's diagrams draw each machine at its own address, Raise flow's
+ninth machine (`-24`) is at `10.20.0.39`, flow and syslog capacity alerts also name the machines
+near what one machine takes (`nearText`, phase 12 Task 6), and round 1's `listenerNote`,
+`LISTENER_IP` and `listenersDown` go. The quotes and values below that predate the change are
+updated, marked "(amended 2026-12-09)".
+
 ## Global Constraints
 
 - §5 rule 5: "When a machine fails, the failover machine takes over its container, its config and
@@ -32,7 +45,7 @@ example), §10 (Fail a machine, Offer an upgrade, Raise flow volume), §4 (Overv
   work waits until a replacement joins". §7: "**With a failover machine:** "nyc-netagent-02 stopped
   responding. nyc-netagent-23 took over its SNMP polling (710 devices), restored from your saved
   setup (version 14, saved 2 days ago). No re-discovery needed." If the failed machine held an
-  address, the banner adds it ("…and the flow address 10.20.0.21"). A short gap shows, then data
+  address, the banner adds it ("…and its flow address 10.20.0.31") (amended 2026-12-09). A short gap shows, then data
   continues. **Replace machine** gives the command; the replacement joins as the new failover
   machine." "**Without one:** the failed machine's work waits. **Replace machine**; the replacement
   takes the waiting work, with the same "Restored from your saved setup…" line." "A failed machine
@@ -48,15 +61,17 @@ example), §10 (Fail a machine, Offer an upgrade, Raise flow volume), §4 (Overv
   or machine issue."
 - §7: "**Capacity alerts, per role,** e.g. "Flow is at 92% of what its 2 machines take": **Add a
   machine** (the command; the machine that joins gets that role) or, for SNMP polling, poll less
-  often, showing the effect." "**Upgrades:** a rolling upgrade, one machine at a time, with the
+  often, showing the effect. For flow and syslog, where the customer decides which devices send to
+  which machine, an alert also names any machine nearing what one machine takes (my call)" (amended
+  2026-12-09). "**Upgrades:** a rolling upgrade, one machine at a time, with the
   failover machine standing in for each machine while it upgrades. Without a failover machine, each
   machine's work pauses for its own upgrade".
 - §10: "**Fail a machine:** the failover machine takes over, or the work waits". "**Offer an
   upgrade:** the rolling upgrade has the failover machine standing in, machine by machine." "**New:
   Raise flow volume**: Measured flow grows from 12,000 to 15,000 records a second, above what eight
   flow machines take (~13,600). The flow capacity alert appears; when the next machine joins it
-  becomes a ninth flow machine, and the flow diagram shows the address forwarding some devices to
-  it."
+  becomes a ninth flow machine, and the flow diagram shows its address with some devices pointed at
+  it." (amended 2026-12-09)
 - §3: every machine is 1 vCPU / 1 GB (`-01`'s card and preflight now say so).
 - §4 rows: Overview machines table, failover and replacement (engineering), upgrade, capacity alert
   (`LIVE_NOTES.overviewMachines`, `.overviewFailover`, `.overviewUpgrade`, `.overviewCapacity`).
@@ -79,11 +94,14 @@ example), §10 (Fail a machine, Offer an upgrade, Raise flow volume), §4 (Overv
   "<failed> stopped responding. <by> took over its
   <role words> (<share>), restored from your saved setup (version <n>, saved <when>). No re-discovery
   needed." — role words "SNMP polling", "flow processing", "syslog processing"; share as on the
-  cards ("710 devices", "1,500 records a second"); "…and the flow address 10.20.0.21" (or syslog)
-  inserted after the share when the slot held an address; the version and age are round 1's
-  `restoredText` figures for the latest saved version. Without one: "<failed> stopped responding. Its
-  <role words> (<share>) waits for a replacement." Both offer **Replace machine** (round 1's
-  replacement flow and token, unchanged).
+  cards ("710 devices", "1,500 records a second"); " and its flow address 10.20.0.31" (or syslog)
+  inserted after the share for any flow or syslog slot, each of which has its own address (amended
+  2026-12-09, phase 12 Task 2); the version and age are round 1's `restoredText` figures for the
+  latest saved version. Without one: "<failed> stopped responding. Its <role words> (<share>) waits
+  for a replacement.", or for a flow or syslog slot "Its flow processing (1,500 records a second)
+  and its flow address 10.20.0.31 wait for a replacement." (amended 2026-12-09, phase 12 Task 3).
+  Both offer **Replace machine** (round 1's replacement flow and token); the replacement box says
+  what the new machine takes with phase 12's `replacementTakes` (amended 2026-12-09).
 - **Replacement** (round 1's `startReplacement` / `joinReplacement`, kept): when it joins, the failed
   machine's name comes back `connected`; after a takeover it is already in the failover list, so it
   is the new failover machine; without one it takes its waiting slot again. Either way the "Restored
@@ -105,8 +123,13 @@ example), §10 (Fail a machine, Offer an upgrade, Raise flow volume), §4 (Overv
   2 min" with its effect ("would need 6 machines"). A role with a gap (needs more machines than it
   has) also alerts, even under 90%. Raised flow: `raiseFlowVolume(s)` sets `fleet.flowRaised`
   (Demo), so flow's load is 15,000 and the alert reads "Flow is at 94% of what its 8 machines take".
+  (Amended 2026-12-09.) Flow and syslog alerts also carry phase 12's `nearText`, naming the
+  connected machines at 90% or more of one core: raised, "nyc-netagent-13, … and nyc-netagent-20
+  are each at 94% of what one machine takes. Point some of their devices at the machine you add,
+  once it connects."; the ninth machine brings each to 83% and the alert goes.
 - **Rows** (`fleetMachineRows(s)`): one per machine in join order: name; role ("SNMP polling", "Flow
-  · holds 10.20.0.21 UDP 9995", …, "Failover"); status ("Online", "Offline", "Upgrading to 2.4.1",
+  · holds 10.20.0.31 UDP 9995" for `-13`, ".32" for `-14` and so on, each flow and syslog machine
+  its own (amended 2026-12-09), …, "Failover"); status ("Online", "Offline", "Upgrading to 2.4.1",
   "Standing in for nyc-netagent-04"); version; share (SNMP "710 devices · 10.10.0.0/21", data "1,500
   records a second", failover "none; stands in for any machine"); load % (share over one core);
   host figures and, for SNMP rows, poll statistics from round 1's deterministic generators
@@ -125,24 +148,28 @@ example), §10 (Fail a machine, Offer an upgrade, Raise flow volume), §4 (Overv
   texts, `CollectorsTable`, `Listeners`, `listenerNote`, `LISTENER_IP`/`EXTRA_FLOW_PORT`,
   `extraFlowListener` everywhere; `FIRST_MACHINE` becomes 1 vCPU / 1 GB. Whatever else read them
   (summary.ts, history.ts, setupSummary.ts, SavedSetup) switches to the role model with the least
-  change (08c rebuilds the setup summary).
-- **From 07a's review.** `routing()` lists machines as `{ name, share }`; the one holding the
-  address is the one `addresses(s)[kind].holder` names (derive it; add no field). Its `live` means
-  the holder is connected, not that data arrives.
+  change (08c rebuilds the setup summary). (Amended 2026-12-09: phase 12 Task 7 removes
+  monitor.ts's `listeners()`; `listenerNote` and `LISTENER_IP` go in Task 7, `listenersDown` in
+  Task 12.)
+- **From 07a's review** (amended 2026-12-09). Since phase 12, `routing()` lists machines as `{ name,
+  share, address }`, each with its own `AddressInfo`, and `addresses(s)` lists one per held slot;
+  `live` means the holder is connected, not that data arrives.
 - **Order.** 1 → 2 → 4 → 5; 3 beside 1–2; 6 after 4; 7 after 1–3; 8 after 6–7; 9 after 1 and 3;
-  10 → 11 → 12 → 13 after 8.
+  10 → 11 → 12 → 13 after 8. (Amended 2026-12-09: 13 ran first, then the additions' phase 12, then
+  7 beside 9, 8, and 10 → 11 → 12.)
 
 ## Review Focus
 
-- `-13` (holds the flow address) fails → `-23` takes slot 0 and the address; the banner names the
-  address; the flow diagram shows the address on `-23` (Tasks 1 and 8).
+- `-13` (at `10.20.0.31`) fails → `-23` takes slot 0 and `10.20.0.31`, the other flow machines keep
+  theirs; the banner names it; the Overview's flow diagram lists `10.20.0.31` on `-23` (Tasks 1, 7
+  and 8; amended 2026-12-09).
 - Two machines fail one after the other → the first is taken over; the second waits; replacing the
   second gives it back its own work; replacing the first brings it back as the failover machine,
   which at once takes the second's waiting work (Task 1).
 - An upgrade while a machine has failed and been taken over → the queue skips the offline machine;
   the stand-in is whichever failover machine is free, or none (Task 2).
-- Raise flow, then Add a machine → `-24` is the ninth flow machine, `-23` stays failover, the alert
-  goes (Task 3).
+- Raise flow, then Add a machine → `-24` is the ninth flow machine at `10.20.0.39`, `-23` stays
+  failover; the alert named the eight flow machines and goes (Tasks 3, 7, 9; amended 2026-12-09).
 - A round-1 save with collectors on 4 vCPU machines → loads with 1 vCPU / 1 GB machines and the
   roles settle from scratch; nothing round 1 saved under `golive.collectors` breaks a load (Tasks
   11 and 13).
@@ -292,38 +319,56 @@ Model: opus (cross-slice state transitions everything after builds on).
 - [ ] **Step 4: Run** the same command → PASS.
 - [ ] **Step 5: Commit** `feat(network-agent): the Overview's machines table, by role`.
 
-### Task 7: The Overview's alerts on the role model
+### Task 7: The Overview's alerts on the role model (amended 2026-12-09)
 
 **Files:**
 - Modify: `src/features/network-agent/overview/CapacityAlerts.tsx`, `overview/UpgradeBanner.tsx`,
-  `overview/RecoveryPanel.tsx` (+ their tests)
+  `overview/RecoveryPanel.tsx` (+ their tests); `logic/recovery.ts` (`listenerNote` goes),
+  `data/sampleData.ts` (`LISTENER_IP` goes)
+- Test: also `logic/recovery.test.ts` and `logic/listenersInForce.test.ts` (their `listenerNote`
+  checks go), `data/networkAgentStore.test.ts` (its `LISTENER_IP` check goes)
 
 **Interfaces:**
-- Consumes: Tasks 1–3 (`failureBanners`, `upgradeBanner`, `roleCapacityAlerts`); round 1's
-  replacement flow in RecoveryPanel (Replace machine, the command and token, the wait, the restored
-  line) unchanged.
+- Consumes: Tasks 1–3 (`failureBanners`, `upgradeBanner`, `roleCapacityAlerts`); phase 12's
+  banners (each flow and syslog slot's own address), `replacementTakes(s, name)` and
+  `RoleCapacityAlert.nearText`; round 1's replacement flow in RecoveryPanel (Replace machine, the
+  command and token, the wait, the restored line), with its lead-in on the roles.
 - Produces: the three components, each reading only the new logic.
 
-- [ ] **Step 1: Write the failing tests:** `the takeover banner names the address` (fail `-13`);
-  `one banner per failed machine`;
-  `without a failover machine the work waits`; `the replacement joins as the failover machine` (the
-  "Restored from your saved setup…" line); `the upgrade banner says who stands in`; `raised flow
-  alerts flow, and Add a machine opens the command`; `SNMP near capacity offers Poll every 2 min
-  with its effect`.
+- [ ] **Step 1: Write the failing tests:** `the takeover banner names the address` (fail `-13`:
+  "…took over its flow processing (1,500 records a second) and its flow address 10.20.0.31,
+  restored from …"); `one banner per failed machine`; `without a failover machine the work waits`
+  (fail `-02`, then `-13`: "…Its flow processing (1,500 records a second) and its flow address
+  10.20.0.31 wait for a replacement."); `the replacement box says what the new machine takes`
+  (Replace machine for `-02` after its takeover: "Replacing nyc-netagent-02. Run this command on
+  the new machine: it joins as the new failover machine."; for the waiting `-13`: "…: it takes
+  over the flow processing (1,500 records a second) waiting for it, with the flow address
+  10.20.0.31."); `the replacement joins as the failover machine` (the "Restored from your saved
+  setup…" line); `no note about one listener address` (fail `-01`: no "Your devices send");
+  `the upgrade banner says who stands in`; `raised flow alerts flow, names its machines, and Add a
+  machine opens the command` (the alert's text and, under it, its `nearText`); `the ninth flow
+  machine clears the alert` (raised, then a machine joins: no capacity alert); `SNMP near capacity
+  offers Poll every 2 min with its effect`.
 - [ ] **Step 2: Run** `npx vitest run src/features/network-agent/overview 2>&1 | tail -n 40` → FAIL.
-- [ ] **Step 3: Implement.**
+- [ ] **Step 3: Implement.** RecoveryPanel: the `listenerNote` row goes; the replacement box's
+  lead-in is `` `Replacing ${name}. Run this command on the new machine: ${replacementTakes(state,
+  name)}` `` in place of round 1's `TAKES_OVER`. CapacityAlerts: `nearText`, when set, is a line of
+  its own under the alert's text. Delete `listenerNote` (recovery.ts, with the imports only it used)
+  and `LISTENER_IP` (sampleData.ts), and their tests; `listenersDown` stays until Task 12.
 - [ ] **Step 4: Run** `npm test 2>&1 | tail -n 40` → PASS.
 - [ ] **Step 5: Commit** `feat(network-agent): the Overview's alerts follow the roles`.
 
-### Task 8: The Overview's layout and notes
+### Task 8: The Overview's layout and notes (amended 2026-12-09)
 
 **Files:**
 - Modify: `src/features/network-agent/overview/FleetOverview.tsx` (+ test)
 
 **Interfaces:**
-- Consumes: Tasks 6–7; 07b's `RoutingDiagram`; phase 02's `NotesLayout`, `Noted`, `NotesSwitch`;
+- Consumes: Tasks 6–7; `RoutingDiagram` and `routing` as phase 12 left them (each machine at its
+  own address, with its address list and Copy); phase 02's `NotesLayout`, `Noted`, `NotesSwitch`;
   `LIVE_NOTES.overviewMachines`, `.overviewFailover`, `.overviewCapacity`, `.overviewUpgrade`.
-- Produces: the Decisions' layout. "Flow and syslog" is left out when both kinds are off;
+- Produces: the Decisions' layout. "Flow and syslog" is left out when `routing(s, 'flow')` and
+  `routing(s, 'syslog')` are both null, as step 6's diagrams row is;
   "Discovery" keeps today's line until 08b Task 2; the Collectors and Listeners sections go (their
   components are deleted in Task 10). The summary line under the title stays as `agentIntegration`
   gives it (08c rebuilds it).
@@ -331,24 +376,32 @@ Model: opus (cross-slice state transitions everything after builds on).
 - [ ] **Step 1: Write the failing tests:** `the sections in order` (Machines, Flow and syslog,
   Discovery, Saved setup); `no Collectors or Listeners`; `the title row is inside the notes layout`
   (the first pin is Note 1, on the Machines heading); `the capacity and upgrade notes show only with
-  their alerts`; `notes off: no pins or cards`; `only the diagrams of kinds that are on`.
+  their alerts`; `notes off: no pins or cards`; `only the diagrams of kinds that are on`; `each
+  flow machine is at its own address` (the started fleet: the "Flow addresses" list has
+  `10.20.0.31`…`.38` on `-13`…`-20`, and the table's role for `-14` is "Flow · holds 10.20.0.32 UDP
+  9995"); `after -13 fails, its address is on -23` (`10.20.0.31 UDP 9995` "on nyc-netagent-23").
+  The address lists must fit the Overview's column with notes on at 1280 and 1366 px (the phase
+  end checks it in the browser).
 - [ ] **Step 2: Run** `npx vitest run src/features/network-agent/overview 2>&1 | tail -n 40` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm test 2>&1 | tail -n 40` → PASS, then `npm run build 2>&1 | tail -n 40`.
 - [ ] **Step 5: Commit** `feat(network-agent): the Overview by role, with its notes`.
 
-### Task 9: The Demo's fleet events
+### Task 9: The Demo's fleet events (amended 2026-12-09)
 
 **Files:**
 - Modify: `src/features/network-agent/NetworkAgentDemoControls.tsx` (+ test)
 
 **Interfaces:**
-- Consumes: Tasks 1, 3 (`canFailMachine`, `raiseFlowVolume`).
+- Consumes: Tasks 1, 3 (`canFailMachine`, `raiseFlowVolume`); phase 12's `addressOfMachine`.
 - Produces: "Fail a machine" lists the connected machines only; "Raise flow volume" after 07b's
   machine buttons, off once raised or while flow is off; "Offer an upgrade" unchanged.
 
 - [ ] **Step 1: Write the failing tests:** `Raise flow volume raises it once`; `Raise flow volume is
-  off while flow is off`; `Fail a machine lists connected machines only`.
+  off while flow is off`; `Fail a machine lists connected machines only`; `Raise flow volume, then
+  Add a machine: the ninth flow machine gets the next address` (on the started fleet: `-24` holds
+  flow slot 8, `addressOfMachine(getState(), 'nyc-netagent-24')?.ip` is `10.20.0.39`, and
+  `roleCapacityAlerts(getState())` is empty).
 - [ ] **Step 2: Run** `npx vitest run src/features/network-agent/NetworkAgentDemoControls.test.tsx 2>&1 | tail -n 40` → FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `npm test 2>&1 | tail -n 40` → PASS.
@@ -386,17 +439,23 @@ Model: opus (cross-slice state transitions everything after builds on).
 - [ ] **Step 3: Run** `npm test 2>&1 | tail -n 40` → PASS.
 - [ ] **Step 4: Commit** `refactor(network-agent): no collectors at go live`.
 
-### Task 12: Round 1's placement goes
+### Task 12: Round 1's placement goes (amended 2026-12-09)
 
 **Files:**
 - Modify: `logic/machines.ts` (drop `COLLECTOR_SIZE`, `NEW_MACHINE_SIZE`, `MAX_MACHINES`,
   `listenerSize`, `placement`, `addMachine` and what only they use), and its readers:
   `logic/recovery.ts`, `logic/summary.ts`, `logic/upgrade.ts`, `logic/fleetAlerts.ts`,
   `overview/SetupSummaryPage.tsx`, `logic/testStates.ts` (each switches to the role model with the
-  least change; 08c rebuilds the setup summary)
-- Test: as Task 10
+  least change; 08c rebuilds the setup summary); `logic/failover.ts` (exports `workWaits`)
+- Test: as Task 10; also `logic/summary.test.ts` and `logic/listenersInForce.test.ts` (the
+  `listenersDown` checks go)
 
-- [ ] **Step 1: Delete and switch** the readers, in small edits.
+- [ ] **Step 1: Delete and switch** the readers, in small edits. `needsAttention` (summary.ts) is
+  true while a replacement is on its way or a failed machine's work waits: `workWaits(s)`, exported
+  from failover.ts on its `waitingWork`. Round 1's `uncoveredFailures` and `listenersDown` go: no
+  listener runs on the first machine, and a failed flow or syslog machine's address moves with its
+  slot (phase 12). Tests: the row needs attention while `-13`'s work waits with no failover machine
+  free, and not once `-23` has taken it over.
 - [ ] **Step 2: Run** `npx tsc --noEmit 2>&1 | tail -n 40` → clean.
 - [ ] **Step 3: Run** `npm test 2>&1 | tail -n 40` → PASS.
 - [ ] **Step 4: Commit** `refactor(network-agent): no collector placement`.
@@ -422,7 +481,10 @@ Model: opus (cross-slice state transitions everything after builds on).
 
 `npm test` and `npm run build` (each `| tail -n 40`). In the running app, notes on, at 1280 and
 1366 px: go live with the sample (Demo: Add every machine the plan needs) → the Overview's machines
-table and both diagrams → Demo: Fail a machine `-13` → the banner names the address and the flow
-diagram shows `-23` holding it → Replace machine → it joins as the failover machine → Offer an
-upgrade → `-23` stands in → Raise flow volume → the flow alert → Add a machine → `-24` is the ninth
-flow machine and the alert goes. Then notes off. Commit; update the progress file.
+table (each flow and syslog machine with its own address) and both diagrams with their address
+lists → Demo: Fail a machine `-13` → the banner names "its flow address 10.20.0.31" and the flow
+diagram lists `10.20.0.31` on `-23` → Replace machine → the box says it joins as the new failover
+machine, and it does → Offer an upgrade → the failover machine (`-13` now) stands in → Raise flow volume → the flow alert
+names the eight flow machines near what one takes → Add a machine → `-24` is the ninth flow machine,
+listed at `10.20.0.39`, and the alert goes. Then notes off. Commit; update the progress file.
+(Amended 2026-12-09.)

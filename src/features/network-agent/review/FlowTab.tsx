@@ -13,14 +13,14 @@ import type { AddressInfo } from '../logic/routing'
 import { countOf } from '../logic/targets'
 import type { NetworkAgentState } from '../types'
 
-// Step 4's Flow tab: the flow senders discovery matched to devices, a box to keep or drop the flow
+// The Flow page: the flow senders discovery matched to devices, a box to keep or drop the flow
 // of each device and of each of its interfaces, and the ingest a month that dropping the rest at
 // the edge saves. The flow senders, their interfaces, the figures and the saving line come from the
 // logic, and so does whether each interface is kept. The one figure worked out here is the volume a
 // card still keeps once some of its interfaces are dropped: it is summed in this file from the
 // logic's interface figures, those of the interfaces still kept. The choices are saved with the
 // demo, so they are there after a reload. Which cards have their interfaces showing is not saved:
-// an open card stays open for as long as the tab stays mounted, and a reload closes it.
+// an open card stays open for as long as the page stays mounted, and a reload closes it.
 
 const NOTHING = 'No flow senders found.'
 
@@ -194,10 +194,10 @@ function arrivesLine(count: number, list: readonly AddressInfo[]): string {
     : `${from} arrives at ${countOf(list.length, 'flow machine')}: ${addressSpan(list)}`
 }
 
-// The Flow tab: where flow arrives, the ingest a month that dropping the rest at the edge saves and
+// The Flow page: where flow arrives, the ingest a month that dropping the rest at the edge saves and
 // what is kept, then a card for each flow sender. The figures sit in a live region, so a screen
 // reader hears them change as boxes are checked. The choices are made on the saved demo, not held
-// here, so wherever the tab is shown it has the same ones. With no flow sender found, a line says
+// here, so wherever it is shown it has the same ones. With no flow sender found, a line says
 // so in place of all that.
 export function FlowTab() {
   const state = useNetworkAgent()
