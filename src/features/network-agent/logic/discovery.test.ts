@@ -16,6 +16,7 @@ import {
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied, setInstallRegion } from './install'
+import { excludeRows } from './excludeRows'
 import { buildInventory } from './inventory'
 import {
   addCredential, clusterNoCredential, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -726,6 +727,19 @@ test('each target with no device is flagged once, by its text, in the order type
     { text: '172.16.5.0/24', message: separateNetworkMessage('172.16.5.0/24') },
     { text: '10.200.0.21', message: separateNetworkMessage('10.200.0.21') },
   ])
+})
+
+// A range that only devices answering just ping are in is not a separate network: the machine reaches it.
+// 10.10.2.224/27 holds two such devices (10.10.2.226 and 10.10.2.254) and none of the inventory's, so step 3
+// calls out no range for a cluster over it, and the two devices are in step 4, in that cluster.
+test('a cluster over a range where only ping answers is no separate network, and its devices are in step 4', () => {
+  const racks = testCluster('lab-racks', 'Lab racks', '10.10.2.224/27')
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), racks)))
+
+  expect(discoveryView(done).separateNetworks.map(({ text }) => text)).toEqual(['10.200.0.0/16'])
+  expect(
+    excludeRows(done, '', 'all').filter((row) => row.cluster === 'Lab racks').map(({ ip, kind }) => [ip, kind]),
+  ).toEqual([['10.10.2.226', 'ping-responder'], ['10.10.2.254', 'ping-responder']])
 })
 
 test('a target that the never-scan list takes off whole is not scanned, so it is not flagged', () => {

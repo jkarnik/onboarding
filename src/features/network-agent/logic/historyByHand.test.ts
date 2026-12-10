@@ -1,8 +1,10 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
-import { foundDevices } from './discovery'
-import { excludeDevices, exclusionOf, includeDevice, removeExclusionRule } from './exclusions'
+import { foundDevices, pingRespondersFound } from './discovery'
+import {
+  addExclusionRule, excludeDevices, exclusionOf, includeDevice, moveToPingOnly, removeExclusionRule,
+} from './exclusions'
 import { recordVersions, setupHistory } from './history'
 import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { advance } from './simulation'
@@ -197,4 +199,59 @@ test('ignoring new devices excludes them by hand, and including one is a version
   const [first] = DC_IDS
   const again = recorded(ignored, (s) => includeDevice(s, first))
   expect(newest(again).what).toBe(`Monitored ${hostnameOf(again, first)} again`)
+})
+
+// A device that answers only ping is named by its address, as step 4's table names it, and not by its id.
+// Included, it is not monitored until the customer chooses it for ping only, so its version says the
+// exclusion stopped ("Stopped excluding 10.10.2.199") and not that the device is monitored again. One that
+// is chosen is monitored once it is included, so that version stays "Monitored 10.10.2.199 again".
+// dev-10229 is at 10.10.2.199, and a hostname rule on the address excludes it.
+const RESPONDER = 'dev-10229'
+const RESPONDER_ADDRESS = '10.10.2.199'
+const ruledResponder = (base: NetworkAgentState) => addExclusionRule(base, 'hostname', RESPONDER_ADDRESS)
+
+test("including a device that answers only ping and isn't chosen is a stopped exclusion, named by its address", () => {
+  const ruled = recorded(live, (s) => ruledResponder(s))
+  const included = recorded(ruled, (s) => includeDevice(s, RESPONDER))
+
+  expect(newest(included)).toMatchObject({ what: `Stopped excluding ${RESPONDER_ADDRESS}`, when: 'today' })
+  expect(included.history.versions[included.history.versions.length - 1]).toMatchObject({
+    step: 'byHand', what: `Stopped excluding ${RESPONDER_ADDRESS}`,
+  })
+})
+
+test('including a device that answers only ping and is chosen is monitored again, named by its address', () => {
+  const chosen = recorded(live, (s) => moveToPingOnly(s, [RESPONDER]), (s) => ruledResponder(s))
+  const included = recorded(chosen, (s) => includeDevice(s, RESPONDER))
+
+  expect(newest(included).what).toBe(`Monitored ${RESPONDER_ADDRESS} again`)
+})
+
+test('choosing the device after the include changes nothing in the history', () => {
+  const included = recorded(live, (s) => ruledResponder(s), (s) => includeDevice(s, RESPONDER))
+  const chosen = recorded(included, (s) => moveToPingOnly(s, [RESPONDER]))
+
+  expect(whats(chosen)).toEqual(whats(included))
+})
+
+test('a draft names it the same way: its address, and stopped when it is not chosen', () => {
+  const stopped = recorded(draft, (s) => ruledResponder(s), (s) => includeDevice(s, RESPONDER))
+  expect(whats(stopped)).toContain(`Stopped excluding ${RESPONDER_ADDRESS}`)
+  expect(whats(stopped).join('|')).not.toContain(RESPONDER)
+
+  const chosen = recorded(draft, (s) => moveToPingOnly(s, [RESPONDER]), (s) => ruledResponder(s),
+    (s) => includeDevice(s, RESPONDER))
+  expect(whats(chosen)).toContain(`Monitored ${RESPONDER_ADDRESS} again`)
+})
+
+test('one change that includes a chosen device and one that is not chosen is two versions', () => {
+  const chosen = recorded(live, (s) => moveToPingOnly(s, [RESPONDER]))
+  const other = pingRespondersFound(chosen).find(({ id }) => id === 'dev-10230')
+  // No screen includes more than one device at a time, but a change may take several onto the list.
+  const both = recorded(chosen, (s) => ({ ...s, review: { ...s.review, included: [RESPONDER, 'dev-10230'] } }))
+
+  expect(other).toBeDefined()
+  expect(whats(both).slice(before.length)).toEqual([
+    `Monitored ${RESPONDER_ADDRESS} again`, `Stopped excluding ${other?.ip}`,
+  ])
 })

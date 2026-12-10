@@ -5,10 +5,10 @@ import type {
   DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
 } from '../types'
 import {
-  discoveryView, foundDevices, isMerged, liveMonitorAction, scannedBySave, snapshotDevices,
-  snapshotOfStep2, standardNameOf,
+  discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound, scannedBySave,
+  snapshotDevices, snapshotOfStep2, standardNameOf,
 } from './discovery'
-import { excludingRule, ruleLabel } from './exclusions'
+import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
 import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
 import { intervalWords } from './polling'
@@ -268,30 +268,50 @@ function mergedPullRequests(s: NetworkAgentState): Item[] {
 // What the customer decided about single devices in step 4, as the history tells it: "Excluded 2
 // devices by hand" for the devices they excluded (Exclude N selected, and Ignore on a new device, which
 // excludes it), and "Monitored NY-NYC-HQ01-RTR1 again" for a device they included, one they had excluded
-// or one a rule excludes (an exception to that rule). The step comes after the rules, as step 4 does,
-// but its versions are not items that a state holds. A state holds the ids of the devices
-// (`review.excluded`, `review.included`), and a version counts the devices that one press changed, so
-// once live they come from the two states a change goes between (`byHandBetween`). The items (`byHand`)
-// are what a draft shows and go live saves: each list as it is then, in all.
+// or one a rule excludes (an exception to that rule). A device that answers only ping is not monitored
+// by an include until the customer chooses it, so for that one the version says "Stopped excluding
+// 10.10.2.199". The step comes after the rules, as step 4 does, but its versions are not items that a
+// state holds. A state holds the ids of the devices (`review.excluded`, `review.included`), and a
+// version counts the devices that one press changed, so once live they come from the two states a
+// change goes between (`byHandBetween`). The items (`byHand`) are what a draft shows and go live saves:
+// each list as it is then, in all.
 
-// One device by its hostname, as step 4's table names it, and several by how many they are. An id that
-// is no device found, which a save keeps for a later discovery, is named by the id.
+// One device by its hostname, as step 4's table names it (a device that answers only ping by its address,
+// which is its hostname there), and several by how many they are. An id that is no device found, which a
+// save keeps for a later discovery, is named by the id.
 function devicesNamed(s: NetworkAgentState, ids: readonly string[]): string {
   if (ids.length !== 1) return countOf(ids.length, 'device')
   const device = foundDevices(s).find(({ id }) => id === ids[0])
-  return device === undefined ? ids[0] : device.hostname
+  if (device !== undefined) return device.hostname
+  const responder = pingRespondersFound(s).find(({ id }) => id === ids[0])
+  return responder === undefined ? ids[0] : responder.ip
 }
 
-// The two versions of the step, in this order, each left out when it has no devices: how many devices
-// were excluded by hand (key `excluded`), and which were monitored again (key `again`), as the state
-// `s` names them.
-function byHandVersions(s: NetworkAgentState, excluded: number, monitored: readonly string[]): Item[] {
+// Whether an included device is not monitored for it: one that answers only ping, which an include does
+// not choose, so it is monitored only once the customer chooses it (`monitoredPingResponders`).
+function notMonitoredAfter(s: NetworkAgentState, id: string): boolean {
+  return (
+    pingRespondersFound(s).some((responder) => responder.id === id) &&
+    !monitoredPingResponders(s).some((responder) => responder.id === id)
+  )
+}
+
+// The versions of the step, in this order, each left out when it has no devices: how many devices were
+// excluded by hand (key `excluded`), which were monitored again (key `again`), and which of the devices
+// included are not monitored, because they answer only ping and are not chosen: their exclusion stopped
+// (key `stopped`), as the state `s` names them.
+function byHandVersions(s: NetworkAgentState, excluded: number, included: readonly string[]): Item[] {
   const versions: Item[] = []
+  const stopped = included.filter((id) => notMonitoredAfter(s, id))
+  const monitored = included.filter((id) => !stopped.includes(id))
   if (excluded > 0) {
     versions.push({ key: 'excluded', what: `Excluded ${countOf(excluded, 'device')} by hand` })
   }
   if (monitored.length > 0) {
     versions.push({ key: 'again', what: `Monitored ${devicesNamed(s, monitored)} again` })
+  }
+  if (stopped.length > 0) {
+    versions.push({ key: 'stopped', what: `Stopped excluding ${devicesNamed(s, stopped)}` })
   }
   return versions
 }

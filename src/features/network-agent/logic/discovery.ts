@@ -105,12 +105,13 @@ const separateNetworkMessage = (text: string, machine: string): string =>
   `${text} didn't answer from ${machine}. It looks like a separate network. ` +
   'Install an agent inside it.'
 
-// The targets that hold no device of the inventory: nothing in them answers from the agent's
-// machine, so they look like a separate network that needs an agent of its own. A line that none of
-// `scanned` holds is not scanned (the never-scan lists take it off whole), so it can't be one. A line
+// The targets that hold no device of the inventory and none that answers only ping: nothing in them
+// answers from the agent's machine, so they look like a separate network that needs an agent of its own.
+// A device that answers a ping is reached, so a range it is in is no separate network. A line that none
+// of `scanned` holds is not scanned (the never-scan lists take it off whole), so it can't be one. A line
 // typed twice is told once. Each is the text as typed: the note is made with the view (discoveryView).
 function separateNetworksIn(targets: TargetEntry[], scanned: readonly Run[]): string[] {
-  const addresses = addressesOfInventory()
+  const addresses = [...addressesOfInventory(), ...PING_RESPONDERS.map(({ ip }) => ipToNumber(ip) ?? -1)]
   const networks: string[] = []
   for (const entry of targets) {
     const hasDevice = addresses.some((address) => address >= entry.start && address <= entry.end)
