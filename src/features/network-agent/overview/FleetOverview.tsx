@@ -15,16 +15,19 @@ import {
   canRunDiscoveryNow, discoveryLine, discoveryRunFraction, runDiscoveryNow,
 } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
+import { sharedDeviceRows } from '../logic/sharedDevices'
 import { agentIntegration } from '../logic/summary'
 import { upgradeBanner } from '../logic/upgrade'
 import { LIVE_NOTES } from '../notes/liveNotes'
 import { SetupPicker } from '../SetupPicker'
+import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { ProblemList } from './ProblemList'
 import { RecoveryPanel } from './RecoveryPanel'
 import { SavedSetup } from './SavedSetup'
 import { ScheduledAlert } from './ScheduledAlert'
+import { SharedDevices } from './SharedDevices'
 import { UpgradeBanner } from './UpgradeBanner'
 
 // The line under the heading, in the grey of the intro on the other pages.
@@ -151,6 +154,19 @@ function FlowAndSyslog() {
   )
 }
 
+// The devices the picked setup monitors that another agent monitors too, as a line that says how many
+// with the list behind a button (SharedDevices). The section is on the page only while the setup has
+// such a device, and its note is pinned to its heading, as the machines' is.
+function SharedDevicesSection() {
+  const rows = sharedDeviceRows(useNetworkAgent(), useAlsoMonitoredBy())
+  if (rows.length === 0) return null
+  return (
+    <Section title="Devices more than one agent monitors" note={LIVE_NOTES.overviewShared}>
+      <SharedDevices rows={rows} />
+    </Section>
+  )
+}
+
 // When discovery last ran, what it found and when the next one is (the logic's line), with Run discovery
 // now after it. While a run the customer started is in progress the line is its progress, "Discovering…
 // 40%", with a bar under it, and the button is off: one discovery runs at a time. The button is marked
@@ -199,13 +215,14 @@ function DiscoveryRow() {
 // summary, which the Integrations row's Edit opens too) and the Notes switch beside it, and under it
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
 // there is nothing to say), the alerts, then the sections: the machines, in one table by role; flow
-// and syslog, the two diagrams from step 6; the discovery (it runs every 24 hours on its own, so
-// there is no schedule to choose: the line that says when it last ran, and Run discovery now) and, last,
-// the saved setup. The notes are numbered down the page: the picker's note first, while it shows, then
-// the capacity and upgrade notes on their alerts, above the machines, while those show, the machines'
-// heading, the failover note on their table and the discovery note on its line. The heading of the
-// machines takes the focus when the upgrade banner goes with the focus on it, which is when the roll
-// that the banner followed ends.
+// and syslog, the two diagrams from step 6; the devices more than one agent monitors (while the setup
+// has any: a line that says how many, and the list behind a button); the discovery (it runs every 24
+// hours on its own, so there is no schedule to choose: the line that says when it last ran, and Run
+// discovery now) and, last, the saved setup. The notes are numbered down the page: the picker's note
+// first, while it shows, then the capacity and upgrade notes on their alerts, above the machines, while
+// those show, the machines' heading, the failover note on their table, the shared devices' note on
+// their heading and the discovery note on its line. The heading of the machines takes the focus when
+// the upgrade banner goes with the focus on it, which is when the roll that the banner followed ends.
 export function FleetOverview() {
   const summary = agentIntegration(useNetworkAgent())?.summary ?? ''
   const machinesHeading = useRef<HTMLHeadingElement>(null)
@@ -225,6 +242,7 @@ export function FleetOverview() {
         <Machines />
       </Section>
       <FlowAndSyslog />
+      <SharedDevicesSection />
       <Section title="Discovery">
         <DiscoveryRow />
       </Section>

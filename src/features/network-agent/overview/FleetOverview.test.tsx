@@ -18,7 +18,8 @@ import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
 import {
-  discovered, joined, liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withoutRules,
+  accountOf, discovered, joined, labLive, liveOver, nameOf, running, savedAs, settle, startedFleet,
+  upgrading, withoutRules,
 } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
@@ -53,6 +54,9 @@ function renderOverview({ notes = false } = {}) {
 const threeMachines = () => joined(liveOver(), 3)
 
 const SUMMARY = '9,870 devices · 3 machines · flow + syslog'
+
+// The section that lists the devices more than one agent monitors.
+const SHARED = 'Devices more than one agent monitors'
 
 test('a live demo shows the heading and what the agent is monitoring', () => {
   updateState(threeMachines)
@@ -243,12 +247,12 @@ function wholeFleet(): NetworkAgentState {
   return built
 }
 
-test('the sections come in order: machines, flow and syslog, discovery, then the saved setup', () => {
+test('the sections come in order: machines, flow and syslog, shared devices, discovery, then the saved setup', () => {
   updateState(() => wholeFleet())
   renderOverview()
 
   const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-  expect(headings).toEqual(['Machines', 'Flow and syslog', 'Discovery', 'Saved setup'])
+  expect(headings).toEqual(['Machines', 'Flow and syslog', SHARED, 'Discovery', 'Saved setup'])
 })
 
 // A machine runs one container, so round 1's tables of collectors and of listeners are gone: the page
@@ -608,16 +612,18 @@ const cardNames = () =>
 
 const MACHINES_NOTE = 'Note 1: Machines'
 const FAILOVER_NOTE = 'Note 2: Failover and replacement'
-const DISCOVERY_NOTE = 'Note 3: Discovery'
+const SHARED_NOTE = `Note 3: ${SHARED}`
+const DISCOVERY_NOTE = 'Note 4: Discovery'
 
 test('notes on with no machine rows: the one line has Note 1 on the heading and no failover note', () => {
   // Monitoring has not started, so no machine has a row and the table is one line saying so. The
-  // failover note has no table to pin to, so the Discovery section's note comes second.
+  // failover note has no table to pin to, so the shared devices' note (the 2 routers an agent outside
+  // the setups polls) comes second and the Discovery section's third.
   updateState(() => discovered())
   renderOverview({ notes: true })
 
   expect(screen.getByText('No machines yet: monitoring has not started.')).toBeInTheDocument()
-  expect(cardNames()).toEqual([MACHINES_NOTE, 'Note 2: Discovery'])
+  expect(cardNames()).toEqual([MACHINES_NOTE, `Note 2: ${SHARED}`, 'Note 3: Discovery'])
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
   expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
 })
@@ -626,14 +632,15 @@ test('the title row is inside the notes layout: Note 1 is on the Machines headin
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
 
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
   // The layout's column, beside the rail, holds the title row and the sections.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
   expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Network Agent' }))
   expect(column).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
   expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Saved setup' }))
-  // Note 1 is pinned to the heading and Note 2 to the table; Note 3 is the discovery line's.
+  // Note 1 is pinned to the heading and Note 2 to the table; Note 3 is the shared devices'
+  // heading's and Note 4 the discovery line's.
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
   expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   // The note's box holds the scroll box (the region and the fades over its edges).
@@ -644,35 +651,36 @@ test('the title row is inside the notes layout: Note 1 is on the Machines headin
 test('the capacity and upgrade notes show only with their alerts', () => {
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
 
   act(() => updateState(raiseFlowVolume))
   expect(cardNames()).toEqual([
     'Note 1: Capacity alerts', 'Note 2: Machines', 'Note 3: Failover and replacement',
-    'Note 4: Discovery',
+    `Note 4: ${SHARED}`, 'Note 5: Discovery',
   ])
 
   act(() => updateState(offerUpgrade))
   expect(cardNames()).toEqual([
     'Note 1: Capacity alerts', 'Note 2: Upgrades', 'Note 3: Machines',
-    'Note 4: Failover and replacement', 'Note 5: Discovery',
+    'Note 4: Failover and replacement', `Note 5: ${SHARED}`, 'Note 6: Discovery',
   ])
 
   // The machine the alert asks for joins, and the alert and its note go.
   act(() => updateState((s) => settle(joinMachine(s))))
   expect(cardNames()).toEqual([
-    'Note 1: Upgrades', 'Note 2: Machines', 'Note 3: Failover and replacement', 'Note 4: Discovery',
+    'Note 1: Upgrades', 'Note 2: Machines', 'Note 3: Failover and replacement', `Note 4: ${SHARED}`,
+    'Note 5: Discovery',
   ])
 
   act(() => updateState(() => wholeFleet()))
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
 })
 
 test('notes off: no pins or cards, and the page is whole', async () => {
   const user = userEvent.setup()
   updateState(() => offerUpgrade(raiseFlowVolume(wholeFleet())))
   renderOverview({ notes: true })
-  expect(cardNames()).toHaveLength(5)
+  expect(cardNames()).toHaveLength(6)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -719,7 +727,7 @@ test('only the diagrams of kinds that are on', () => {
   expect(diagram('flow')).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Flow and syslog' })).not.toBeInTheDocument()
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
-    'Machines', 'Discovery', 'Saved setup',
+    'Machines', SHARED, 'Discovery', 'Saved setup',
   ])
 })
 
@@ -894,14 +902,127 @@ test('pins the discovery note on the line', () => {
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
 
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
   // The pin is on the block that holds the line, and not on the heading or the button.
   const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
-  expect(within(box).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  expect(within(box).getByRole('img', { name: 'Note 4' })).toBeInTheDocument()
   expect(box).not.toContainElement(runNow())
   // The pin stands after the line (an `inline` note, in a row with it): on the corner of a block that has
   // no padding it covered the line's last characters, "02:14" read "02:1".
   expect(box).toHaveStyle({ display: 'inline-flex' })
   // It is the only pin in the section: the heading has none.
   expect(within(discoverySection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+})
+
+// The devices more than one agent monitors: a section that is on the page only while the picked setup
+// has such a device. Production shares the 2 DC02 routers an agent outside the setups polls from the
+// start, so the Demo's journey has the section from the day monitoring starts.
+const sharedHeading = () => screen.queryByRole('heading', { level: 2, name: SHARED })
+const sharedSection = () => sharedHeading()?.closest('section') as HTMLElement
+const TWO_LINE = '2 devices are also monitored by another agent · their data is sent once by each'
+
+// The names the section lists, in its rows.
+const sharedRows = () =>
+  within(within(sharedSection()).getByRole('table', { name: SHARED })).getAllByRole('row').slice(1)
+    .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+
+test('the section sits between Flow and syslog and Discovery while the setup shares a device', () => {
+  updateState(() => wholeFleet())
+  renderOverview()
+
+  // The sections are siblings: Flow and syslog stands right before it and Discovery right after.
+  const before = sharedSection().previousElementSibling as HTMLElement
+  const after = sharedSection().nextElementSibling as HTMLElement
+  expect(within(before).getByRole('heading', { level: 2 })).toHaveTextContent('Flow and syslog')
+  expect(within(after).getByRole('heading', { level: 2 })).toHaveTextContent('Discovery')
+  expect(within(sharedSection()).getByRole('button', { name: 'See them' }).parentElement?.textContent)
+    .toBe(`${TWO_LINE} · See them`)
+  // The list is closed until the customer opens it.
+  expect(within(sharedSection()).queryByRole('table')).not.toBeInTheDocument()
+})
+
+test('with the Flow and syslog section left out the section follows Machines', () => {
+  updateState(() => applyLiveMonitor(setSyslog(setFlow(wholeFleet(), false), false)))
+  renderOverview()
+
+  expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent))
+    .toEqual(['Machines', SHARED, 'Discovery', 'Saved setup'])
+})
+
+// Production and the Lab, both live, Production picked: the Lab's 4 core switches are Production's too.
+function productionBesideTheLab() {
+  updateAccount(() => accountOf(threeMachines(), joined(labLive(), 2)))
+}
+
+test('with the Lab beside it, Production lists 6, and the Lab its 4 as also monitored by Production', async () => {
+  const user = userEvent.setup()
+  productionBesideTheLab()
+  renderOverview()
+
+  expect(screen.getByRole('button', { name: 'See them' }).parentElement?.textContent)
+    .toContain('6 devices are also monitored by another agent')
+  await user.click(screen.getByRole('button', { name: 'See them' }))
+  expect(sharedRows()).toEqual([
+    ['NY-NYC-HQ01-SW1', '10.10.24.9', 'Acme Retail – Lab'],
+    ['NY-NYC-HQ01-SW2', '10.10.24.10', 'Acme Retail – Lab'],
+    ['NY-NYC-HQ01-SW3', '10.10.24.11', 'Acme Retail – Lab'],
+    ['NY-NYC-HQ01-SW4', '10.10.24.12', 'Acme Retail – Lab'],
+    ['NJ-SEC-DC02-RTR1', '10.10.16.1', 'An agent outside your setups'],
+    ['NJ-SEC-DC02-RTR2', '10.10.16.2', 'An agent outside your setups'],
+  ])
+
+  await user.selectOptions(setupList(), LAB)
+
+  // The Lab's Overview is its own: 4 devices, with no router the agent outside polls. The list stays
+  // open, as the customer left it, and lists the Lab's devices.
+  expect(within(sharedSection()).getByRole('button', { name: 'Hide them' }).parentElement?.textContent)
+    .toBe('4 devices are also monitored by another agent · their data is sent once by each · Hide them')
+  expect(sharedRows()).toEqual([
+    ['NY-NYC-HQ01-SW1', '10.10.24.9', 'Acme Retail – Production'],
+    ['NY-NYC-HQ01-SW2', '10.10.24.10', 'Acme Retail – Production'],
+    ['NY-NYC-HQ01-SW3', '10.10.24.11', 'Acme Retail – Production'],
+    ['NY-NYC-HQ01-SW4', '10.10.24.12', 'Acme Retail – Production'],
+  ])
+})
+
+test('no section when the setup shares nothing', () => {
+  // Over 10.64.0.0/16 the setup finds none of the devices another agent monitors.
+  updateState(() => joined(liveOver('10.64.0.0/16'), 3))
+  renderOverview()
+
+  expect(screen.getByRole('heading', { level: 2, name: 'Machines' })).toBeInTheDocument()
+  expect(sharedHeading()).not.toBeInTheDocument()
+  expect(screen.queryByText(/also monitored by another agent/)).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'See them' })).not.toBeInTheDocument()
+})
+
+test('the section comes and goes as a setup starts and stops sharing', () => {
+  updateState(() => joined(liveOver('10.64.0.0/16'), 3))
+  renderOverview()
+  expect(sharedHeading()).not.toBeInTheDocument()
+
+  act(() => updateState(() => wholeFleet()))
+  expect(sharedHeading()).toBeInTheDocument()
+
+  act(() => updateState(() => joined(liveOver('10.64.0.0/16'), 3)))
+  expect(sharedHeading()).not.toBeInTheDocument()
+})
+
+test("the section's heading carries its note, and with the notes off the section stays", async () => {
+  const user = userEvent.setup()
+  updateState(() => wholeFleet())
+  renderOverview({ notes: true })
+
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, SHARED_NOTE, DISCOVERY_NOTE])
+  const heading = sharedHeading() as HTMLElement
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  // The note is on the heading and not on the line or the button under it.
+  expect(within(sharedSection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(cardNames()).toEqual([])
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toEqual([])
+  expect(sharedHeading()).toBeInTheDocument()
+  expect(within(sharedSection()).getByRole('button', { name: 'See them' })).toBeInTheDocument()
 })
