@@ -15,7 +15,9 @@ import { pickedSetup, setupView, startNewSetup } from './setups'
 import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import { roleNeeds, totalNeeded } from './sizing'
 import { agentIntegrations, monitoredDevices } from './summary'
-import { accountOf, idsOf, labLive, settle, startedFleet } from './testStates'
+import {
+  accountOf, idsOf, labLive, settle, startedFleet, testCluster, withCluster,
+} from './testStates'
 
 // The Lab sample: what "Fill in Acme Retail's ranges and credentials" puts into a second setup in
 // place of Production's, and what the Lab then does beside Production.
@@ -71,6 +73,9 @@ test('in a second setup Fill in gives the Lab sample', () => {
     syslog: false,
     flowRate: '',
     syslogRate: '',
+    clusters: [],
+    nextClusterSeq: 1,
+    traps: false,
   })
   expect(LAB_TARGETS_TEXT).toBe('10.10.30.0/24\n10.10.24.9-10.10.24.12')
   // No IP exclusion and no rule: the Lab monitors everything it finds.
@@ -103,6 +108,15 @@ test('only the first setup gets the Production sample; any other gets the Lab sa
   expect(fillSampleMonitor(started('mine')).monitor.targetsText).toBe(SAMPLE_TARGETS_TEXT)
 })
 
+test('the Lab fill leaves the setup\'s clusters and their counter as they are', () => {
+  const clustered = withCluster(
+    withCluster(started('setup-2'), testCluster('a', 'A', '10.1.0.0/24')), testCluster('b', 'B', '10.2.0.0/24'),
+  )
+  const { monitor } = fillSampleMonitor(clustered)
+  expect(monitor.clusters).toEqual(clustered.monitor.clusters)
+  expect(monitor.nextClusterSeq).toBe(3)
+})
+
 test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the counters stay", () => {
   const typed = started('setup-2')
   const messy: NetworkAgentState = {
@@ -125,6 +139,7 @@ test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the c
   expect(filled.monitor).toEqual({
     targetsText: LAB_TARGETS_TEXT, neverScanText: '', credentials: SAMPLE_CREDENTIALS,
     nextCredentialSeq: 6, flow: false, syslog: false, flowRate: '', syslogRate: '',
+    clusters: [], nextClusterSeq: 1, traps: false,
   })
   expect(filled.review.rules).toEqual([{ id: 'rule-6', kind: 'hostname', value: 'lab' }])
   expect(filled.review.nextRuleSeq).toBe(7)
