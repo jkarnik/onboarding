@@ -612,10 +612,8 @@ test('profiles and polling', () => {
     setDefault(acme(), 'ping', { on: true, seconds: 10 }), 'snmp', { on: true, seconds: 30 },
   )
   expect(profileLines(quick)[0]).toBe('Ping every 10 s · SNMP every 30 s by default')
-  // A default that is turned off says so, and the other stays on.
-  expect(profileLines(setDefault(acme(), 'ping', { on: false, seconds: 60 }))[0]).toBe(
-    'Ping off · SNMP every 1 min by default',
-  )
+  // SNMP turned off says so, and Ping stays on. Ping is always on, so asking for it off changes nothing.
+  expect(profileLines(setDefault(acme(), 'ping', { on: false, seconds: 60 }))[0]).toBe(DEFAULTS)
   expect(profileLines(setDefault(acme(), 'snmp', { on: false, seconds: 60 }))[0]).toBe(
     'Ping every 1 min · SNMP off by default',
   )
@@ -626,7 +624,7 @@ test('profiles with their own polling are counted once each, and one set back to
   expect(profileLines(one)).toEqual([DEFAULTS, '1 profile with its own polling', '3 Local profiles'])
   // A second kind on the same profile is still one profile; another profile makes two.
   expect(profileLines(setOverride(one, 'ruckus-icx', 'ping', 30))[1]).toBe('1 profile with its own polling')
-  const two = setOverride(one, 'cisco-catalyst-9300', 'ping', 'off')
+  const two = setOverride(one, 'cisco-catalyst-9300', 'ping', 30)
   expect(profileLines(two)[1]).toBe('2 profiles with their own polling')
   expect(profileLines(setOverride(one, 'ruckus-icx', 'snmp', 'default'))).toEqual([DEFAULTS, '3 Local profiles'])
 })
