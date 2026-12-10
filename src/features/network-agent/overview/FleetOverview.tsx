@@ -23,6 +23,7 @@ import { SetupPicker } from '../SetupPicker'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { CapacityAlerts } from './CapacityAlerts'
 import { FleetMachinesTable } from './FleetMachinesTable'
+import { ImagePullAlert } from './ImagePullAlert'
 import { ProblemList } from './ProblemList'
 import { RecoveryPanel } from './RecoveryPanel'
 import { SavedSetup } from './SavedSetup'
@@ -103,8 +104,8 @@ function Section({ title, headingRef, note, children }: {
 }
 
 // The alerts, one bordered row (AlertRow) each, in this order: a machine that stopped responding and
-// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner and
-// the scheduled-discovery alert. A kind with nothing to say adds no row, so a fleet with nothing to
+// the one that replaces it (RecoveryPanel), the problems, the capacity alerts, the upgrade banner, the
+// machine that can't get an image (ImagePullAlert) and the scheduled-discovery alert. A kind with nothing to say adds no row, so a fleet with nothing to
 // warn about shows no alerts at all. The upgrade banner hands the focus to `focusGoesTo` when it goes
 // with the focus on it.
 //
@@ -128,6 +129,7 @@ function Alerts({ focusGoesTo }: { focusGoesTo: RefObject<HTMLElement> }) {
       {upgradeBanner(state) === null
         ? banner
         : <Noted note={LIVE_NOTES.overviewUpgrade}>{banner}</Noted>}
+      <ImagePullAlert />
       <ScheduledAlert />
     </div>
   )

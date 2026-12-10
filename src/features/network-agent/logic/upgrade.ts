@@ -34,6 +34,11 @@ import { roleOf, waitingWork } from './roles'
 // an image arrives every IMAGE_ARRIVES_TICKS ticks until both are. Those ticks have a count of their
 // own (UpgradeState.imageTicks): nobody is queued or being upgraded during the wait, and `ticks` is 0
 // then. "Upgrade all" does nothing while an image is missing.
+//
+// A machine can also fail to get an image from the company's registry (failImagePull): it is named in
+// UpgradeState.pullFailed and stays on its version, and the roll waits at it, without starting any
+// machine behind it, until the customer tries again (retryImagePull). The alert says it
+// (imagePullAlert).
 
 // The version every machine runs until it is upgraded.
 export const AGENT_VERSION = '2.4.0'
@@ -125,6 +130,15 @@ function takesATurn(s: NetworkAgentState, name: string): boolean {
   return joinedNames(s).includes(name) && !isMachineFailed(s, name)
 }
 
+// The machine that can't get an image, or null when none can: the one `pullFailed` names, while it
+// still has an upgrade to wait for. That is while it can take a turn and is not done, and the setup
+// pulls from the company's registry, which is what the machine can't sign in to.
+function failedPull(s: NetworkAgentState): string | null {
+  const { pullFailed, done } = s.upgrade
+  if (pullFailed === null || s.install.registry.source !== 'company') return null
+  return takesATurn(s, pullFailed) && !done.includes(pullFailed) ? pullFailed : null
+}
+
 // The failover machine that stands in for the others: the first in the failover list that has
 // joined, is connected and has not stopped responding, or null when none can. A failed machine that
 // was taken over waits offline in the list, so it is passed over.
@@ -163,12 +177,13 @@ function failureIsUncovered(s: NetworkAgentState): boolean {
 // turn comes, and leave the queue without being upgraded, and the names after it keep their places.
 // If no name in the queue is such a machine, they are all skipped. While somebody is being
 // upgraded, or nobody waits, or a failure is not covered (failureIsUncovered), the same upgrade
-// comes back: the roll waits, and the machines stay in the queue.
+// comes back: the roll waits, and the machines stay in the queue. It waits too when the machine
+// that is next can't get an image (failedPull), and none behind it is taken in its place.
 function startNext(s: NetworkAgentState, upgrade: UpgradeState): UpgradeState {
   if (upgrade.current !== null || upgrade.queue.length === 0) return upgrade
   const at = upgrade.queue.findIndex((name) => takesATurn(s, name))
   if (at === -1) return { ...upgrade, queue: [] }
-  if (failureIsUncovered(s)) return upgrade
+  if (failureIsUncovered(s) || upgrade.queue[at] === failedPull(s)) return upgrade
   return { ...upgrade, queue: upgrade.queue.slice(at + 1), current: upgrade.queue[at], ticks: 0 }
 }
 
@@ -190,6 +205,15 @@ function canBeQueued(s: NetworkAgentState, name: string): boolean {
   return takesATurn(s, name) && machineUpgradeStatus(s, name) === 'available'
 }
 
+// The machines "Upgrade all" would queue, in the order the roll takes them: the failover machine
+// first, and the rest in the order they joined.
+function rollOrder(s: NetworkAgentState): string[] {
+  const failover = s.fleet.roles.failover
+  const first = failover.filter((name) => canBeQueued(s, name))
+  const rest = joinedNames(s).filter((name) => !failover.includes(name) && canBeQueued(s, name))
+  return [...first, ...rest]
+}
+
 // "Upgrade all": every machine that has joined and can be upgraded joins the queue, after the ones
 // that are waiting already: the failover machine first, which then stands in for the others on the
 // new version, and the rest in the order they joined. A machine that is done, being upgraded or
@@ -203,10 +227,36 @@ function canBeQueued(s: NetworkAgentState, name: string): boolean {
 // this.
 export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
   if (waitingForImages(s)) return s
-  const failover = s.fleet.roles.failover
-  const first = failover.filter((name) => canBeQueued(s, name))
-  const rest = joinedNames(s).filter((name) => !failover.includes(name) && canBeQueued(s, name))
-  return queueUp(s, [...first, ...rest])
+  return queueUp(s, rollOrder(s))
+}
+
+// The next machine the roll would take: the first in the queue that can take a turn or, with nobody
+// queued, the first "Upgrade all" would queue. Null when there is none, such as when the last machine
+// is being upgraded.
+function nextToPull(s: NetworkAgentState): string | null {
+  const queued = s.upgrade.queue.find((name) => takesATurn(s, name))
+  return queued ?? rollOrder(s)[0] ?? null
+}
+
+// The Demo's "Make a machine fail to get an image": the next machine the roll would take can't get the
+// version's images from the company's registry (`pullFailed`). It stays on its version and the roll
+// waits at it, taking no machine behind it, until retryImagePull. It needs the company's registry, a
+// version on offer with its images in it (a machine pulls nothing before then), and no machine that
+// can't get an image already; otherwise, or with no machine left to take, the state comes back as it
+// is.
+export function failImagePull(s: NetworkAgentState): NetworkAgentState {
+  if (s.install.registry.source !== 'company' || !s.upgrade.offered) return s
+  if (waitingForImages(s) || failedPull(s) !== null) return s
+  const name = nextToPull(s)
+  return name === null ? s : { ...s, upgrade: { ...s.upgrade, pullFailed: name } }
+}
+
+// "Try again" on the alert: the machine that couldn't get an image gets it, and the roll goes on at
+// once, from that machine, as the press of "Upgrade all" would start it. With no machine failed, the
+// state comes back as it is.
+export function retryImagePull(s: NetworkAgentState): NetworkAgentState {
+  if (s.upgrade.pullFailed === null) return s
+  return queueUp({ ...s, upgrade: { ...s.upgrade, pullFailed: null } }, [])
 }
 
 // One tick of the upgrade. The machine being upgraded has one more tick. At UPGRADE_TICKS it is
@@ -268,11 +318,20 @@ function advanceImages(s: NetworkAgentState): NetworkAgentState {
   return { ...s, upgrade }
 }
 
-// One tick of the upgrade: the wait for images (advanceImages) and the roll of the machines
-// (advanceRoll, which the comments above describe). Both are no more than a tick of their own, and
-// when neither has anything to do the same state comes back, so the store skips the write.
+// A machine that can't get an image stops being so when it has nothing left to wait for: it has
+// stopped responding, it has been upgraded or replaced, or the setup no longer pulls from the
+// company's registry. Its name leaves `pullFailed`, so the alert goes and another pull can fail.
+function dropStalePull(s: NetworkAgentState): NetworkAgentState {
+  if (s.upgrade.pullFailed === null || failedPull(s) !== null) return s
+  return { ...s, upgrade: { ...s.upgrade, pullFailed: null } }
+}
+
+// One tick of the upgrade: the wait for images (advanceImages), the roll of the machines
+// (advanceRoll, which the comments above describe) and the end of a failed pull that has nothing left
+// to wait for (dropStalePull). Each is no more than a tick of its own, and when none has anything to
+// do the same state comes back, so the store skips the write.
 export function advanceUpgrade(s: NetworkAgentState): NetworkAgentState {
-  return advanceRoll(advanceImages(s))
+  return advanceRoll(advanceImages(dropStalePull(s)))
 }
 
 // What the Overview's banner for a new version says (step 7). `rolling`: some machine that has
@@ -324,5 +383,24 @@ export function upgradeBanner(s: NetworkAgentState): UpgradeBannerContent | null
       by === null
         ? "Each machine's work pauses while it upgrades."
         : `${by} stands in for each machine while it upgrades.`,
+  }
+}
+
+// The Overview's alert for a machine that can't get an image (step 7), or null when none can: the
+// machine, which the alert's "Try again" is about, and the words. It names the image as step 1's image
+// list does ("kTranslate"), and what to check.
+export interface ImagePullAlertContent {
+  machine: string
+  text: string
+}
+
+export function imagePullAlert(s: NetworkAgentState): ImagePullAlertContent | null {
+  const machine = failedPull(s)
+  if (machine === null) return null
+  return {
+    machine,
+    text:
+      `${machine} can't get kTranslate ${UPGRADE_VERSION} from your registry. Check that the image ` +
+      'is there and that this machine can sign in to the registry.',
   }
 }

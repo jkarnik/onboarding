@@ -11,11 +11,12 @@ import { startSetup } from './setup'
 import { advance } from './simulation'
 import {
   MONITORING_STARTED, connectInRegion, liveCompany, nameOf, running, settle, startedFleet,
-  startedWithoutFailover, withMachines,
+  startedWithoutFailover, withFailoverMachine, withMachines,
 } from './testStates'
 import {
-  IMAGE_ARRIVES_TICKS, UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade,
-  releaseMissingVersion, standsInFor, upgradeAll, upgradeBanner, waitingForImages,
+  IMAGE_ARRIVES_TICKS, UPGRADE_TICKS, advanceUpgrade, failImagePull, imagePullAlert, machineUpgradeStatus,
+  machineVersion, offerUpgrade, releaseMissingVersion, retryImagePull, standsInFor, upgradeAll,
+  upgradeBanner, waitingForImages,
 } from './upgrade'
 import type { MachineUpgradeStatus } from './upgrade'
 
@@ -776,4 +777,82 @@ test('the banner names the registry and the count while the images are awaited',
   expect(upgradeBanner(both)).toMatchObject({ text: 'Network Agent 2.4.1 is available', waiting: null })
   // With New Relic's registry the banner is revision 2's whole.
   expect(upgradeBanner(offerUpgrade(running()))?.waiting).toBeNull()
+})
+
+// A machine that can't get an image: the next one the roll would take can't pull it from the company's
+// registry, stays on its version, and the roll waits for it until the customer tries again.
+const pullAlertText = (name: string) =>
+  `${name} can't get kTranslate 2.4.1 from your registry. Check that the image is there and that ` +
+  'this machine can sign in to the registry.'
+
+// The company's sample with the roll under way: the first machine is being upgraded and the other two wait.
+const rollingCompany = (): NetworkAgentState => upgradeAll(offerUpgrade(liveCompany()))
+
+test('the next machine the roll would take is the one that cannot get the image, and the roll waits for it', () => {
+  const failed = failImagePull(rollingCompany())
+  expect(failed.upgrade.pullFailed).toBe(TWO)
+  expect(imagePullAlert(failed)).toEqual({ machine: TWO, text: pullAlertText(TWO) })
+  // The machine being upgraded finishes, and the roll stops at the one that can't pull: it stays on its
+  // version and in the queue, and the machine behind it is not taken in its place.
+  const stuck = tickUpgrade(failed, 3 * UPGRADE_TICKS)
+  expect(statuses(stuck)).toEqual(['current', 'queued', 'queued'])
+  expect(versions(stuck)).toEqual(['2.4.1', '2.4.0', '2.4.0'])
+  expect([stuck.upgrade.current, stuck.upgrade.queue]).toEqual([null, [TWO, THREE]])
+  expect(imagePullAlert(stuck)?.machine).toBe(TWO)
+  expect(advanceUpgrade(stuck)).toBe(stuck)
+})
+
+test('Try again clears the alert and the roll goes on at once, through every machine', () => {
+  const stuck = tickUpgrade(failImagePull(rollingCompany()), 2 * UPGRADE_TICKS)
+  const again = retryImagePull(stuck)
+  expect([again.upgrade.pullFailed, imagePullAlert(again)]).toEqual([null, null])
+  expect(statuses(again)).toEqual(['current', 'upgrading', 'queued'])
+  const done = tickUpgrade(again, 2 * UPGRADE_TICKS)
+  expect(versions(done)).toEqual(['2.4.1', '2.4.1', '2.4.1'])
+  expect(done.upgrade.done).toEqual([ONE, TWO, THREE])
+})
+
+test('before "Upgrade all" the machine is the first the press would queue, and the press waits at it', () => {
+  const offeredCompany = offerUpgrade(withFailoverMachine(liveCompany(4)))
+  const failed = failImagePull(offeredCompany)
+  expect(failed.upgrade.pullFailed).toBe(FOUR)
+  const pressed = upgradeAll(failed)
+  expect([pressed.upgrade.current, pressed.upgrade.queue]).toEqual([null, [FOUR, ONE, TWO, THREE]])
+  expect(advanceUpgrade(pressed)).toBe(pressed)
+  expect(retryImagePull(pressed).upgrade.current).toBe(FOUR)
+})
+
+test('the Demo can fail a pull only with the company registry, a version offered and its images in', () => {
+  const rolling = rollingCompany()
+  const nr = { ...rolling, install: { ...rolling.install, registry: { ...rolling.install.registry, source: 'new-relic' as const } } }
+  expect(failImagePull(nr)).toBe(nr)
+  const live = liveCompany()
+  expect(failImagePull(live)).toBe(live)
+  const waiting = releaseMissingVersion(live)
+  expect(failImagePull(waiting)).toBe(waiting)
+  // Once one machine can't pull, there is no second; and with none left to take, there is none to fail.
+  const failed = failImagePull(rolling)
+  expect(failImagePull(failed)).toBe(failed)
+  const last = tickUpgrade(rolling, 2 * UPGRADE_TICKS)
+  expect([last.upgrade.current, last.upgrade.queue]).toEqual([THREE, []])
+  expect(failImagePull(last)).toBe(last)
+})
+
+test('Try again does nothing when no machine failed', () => {
+  const rolling = rollingCompany()
+  expect(retryImagePull(rolling)).toBe(rolling)
+  expect(imagePullAlert(rolling)).toBeNull()
+})
+
+test('a failed pull ends when the machine stops responding or the registry is New Relic\'s', () => {
+  const failed = failImagePull(rollingCompany())
+  // The machine that can't pull stops responding: the next tick takes its name out, so the alert
+  // goes and another pull can fail.
+  const down = failMachine(failed, TWO)
+  expect(imagePullAlert(down)).toBeNull()
+  expect(advanceUpgrade(down).upgrade.pullFailed).toBeNull()
+  // The setup moves to New Relic's registry: there is no company registry to sign in to.
+  const nr = { ...failed, install: { ...failed.install, registry: { ...failed.install.registry, source: 'new-relic' as const } } }
+  expect(imagePullAlert(nr)).toBeNull()
+  expect(advanceUpgrade(nr).upgrade.pullFailed).toBeNull()
 })
