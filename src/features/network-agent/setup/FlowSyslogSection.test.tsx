@@ -3,7 +3,8 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
-import { fillSampleMonitor } from '../logic/monitor'
+import { fillSampleMonitor, setTraps, TRAPS_NEED_SNMP } from '../logic/monitor'
+import { setDefault } from '../logic/polling'
 import { startSetup } from '../logic/setup'
 import { FlowSyslogSection } from './FlowSyslogSection'
 
@@ -14,6 +15,7 @@ beforeEach(() => {
 
 const FLOW = 'Collect flow from your devices?'
 const SYSLOG = 'Collect syslog from your devices?'
+const TRAPS = 'Receive SNMP traps from your devices?'
 const BAD_VOLUME = 'Enter a whole number above 0.'
 const ADDRESS_LINE = "You'll get the address to send to when its machine connects, in step 6."
 
@@ -262,4 +264,46 @@ test('the space under the section is outside the note, so the card sits close un
   // Notes off take the pin and the card away, and the space under the section stays.
   act(() => setNotesOn(false))
   expect(spaceBelow(spaced)).toBe(20)
+})
+
+test('step 2 asks about traps beside flow and syslog, with no volume', async () => {
+  render(<FlowSyslogSection />)
+  // Opens on No, like the other two.
+  expect(answer(TRAPS, 'No')).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(answer(TRAPS, 'Yes'))
+  expect(getState().monitor.traps).toBe(true)
+  expect(answer(TRAPS, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(answer(TRAPS, 'No')).toHaveAttribute('aria-pressed', 'false')
+  // A Yes to traps brings no box for a volume, as a Yes to flow or syslog does.
+  expect(screen.queryByLabelText(/traps a second/i)).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  await userEvent.click(answer(TRAPS, 'No'))
+  expect(getState().monitor.traps).toBe(false)
+  expect(screen.queryByText(TRAPS_NEED_SNMP)).not.toBeInTheDocument()
+})
+
+test('with SNMP off everywhere the question is off and says why, keeping its answer', async () => {
+  updateState((s) => setDefault(setTraps(s, true), 'snmp', { on: false, seconds: 60 }))
+  render(<FlowSyslogSection />)
+  expect(answer(TRAPS, 'Yes')).toBeDisabled()
+  expect(answer(TRAPS, 'No')).toBeDisabled()
+  expect(answer(TRAPS, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByText(TRAPS_NEED_SNMP)).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: TRAPS })).toHaveAccessibleDescription(TRAPS_NEED_SNMP)
+  // Its buttons do nothing while it is off, and the two other questions stay on.
+  await userEvent.click(answer(TRAPS, 'No'))
+  expect(getState().monitor.traps).toBe(true)
+  expect(answer(FLOW, 'Yes')).toBeEnabled()
+  expect(answer(SYSLOG, 'Yes')).toBeEnabled()
+})
+
+test('turning SNMP back on turns the question back on with its answer kept', () => {
+  const off = setDefault(setTraps(getState(), true), 'snmp', { on: false, seconds: 60 })
+  updateState(() => off)
+  render(<FlowSyslogSection />)
+  expect(answer(TRAPS, 'Yes')).toBeDisabled()
+  act(() => updateState((s) => setDefault(s, 'snmp', { on: true, seconds: 60 })))
+  expect(answer(TRAPS, 'Yes')).toBeEnabled()
+  expect(answer(TRAPS, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByText(TRAPS_NEED_SNMP)).not.toBeInTheDocument()
 })

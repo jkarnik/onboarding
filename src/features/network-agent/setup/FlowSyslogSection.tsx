@@ -4,7 +4,9 @@ import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
-import { setFlow, setFlowRate, setSyslog, setSyslogRate, volumeProblem } from '../logic/monitor'
+import {
+  setFlow, setFlowRate, setSyslog, setSyslogRate, setTraps, TRAPS_NEED_SNMP, trapsAvailable, volumeProblem,
+} from '../logic/monitor'
 import { SETUP_NOTES } from '../notes/setupNotes'
 
 // The 20px under the section is on a box outside the note, and not on the section. The note's card
@@ -31,17 +33,28 @@ const VOLUME: CSSProperties = { paddingLeft: 16, maxWidth: 300 }
 
 const ADDRESS_LINE: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
 
+// Why a question is off, quietly under it. The question gives up its 12px below for 4, and the reason
+// brings the 12 itself.
+const OFF_REASON: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', fontSize: 13 }
+
 // One of the two answers. The one that is picked is outlined in blue, bold and marked with a check,
 // so it stands out by more than colour, and it is not a solid button: Start discovery is the only
 // one of those on the screen. The check is for the eye. aria-pressed says which answer is picked,
 // so the button keeps the name "Yes" or "No" for a screen reader.
-function Answer({ label, pressed, onClick }: {
+function Answer({ label, pressed, disabled, onClick }: {
   label: string
   pressed: boolean
+  disabled: boolean
   onClick: () => void
 }) {
   return (
-    <Button type="button" variant={pressed ? 'selected' : 'ghost'} aria-pressed={pressed} onClick={onClick}>
+    <Button
+      type="button"
+      variant={pressed ? 'selected' : 'ghost'}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
       {pressed && <span aria-hidden="true">{'✓ '}</span>}
       {label}
     </Button>
@@ -49,22 +62,35 @@ function Answer({ label, pressed, onClick }: {
 }
 
 // A yes or no question. Its two buttons are one group, named by the question. Nothing is collected
-// until the customer says yes, so a question that has not been touched reads as No.
-function YesNo({ question, yes, onAnswer }: {
+// until the customer says yes, so a question that has not been touched reads as No. A question that
+// can't be answered now has `offReason`: both buttons go off, the answer stays marked as it was, and
+// the reason shows under the question.
+function YesNo({ question, yes, offReason, onAnswer }: {
   question: string
   yes: boolean
+  offReason?: string
   onAnswer: (yes: boolean) => void
 }) {
   const questionId = useId()
+  const reasonId = useId()
+  const off = offReason !== undefined
 
   return (
-    <div style={QUESTION}>
-      <span id={questionId} style={{ fontWeight: 600 }}>{question}</span>
-      <div role="group" aria-labelledby={questionId} style={{ display: 'flex', gap: 6 }}>
-        <Answer label="Yes" pressed={yes} onClick={() => onAnswer(true)} />
-        <Answer label="No" pressed={!yes} onClick={() => onAnswer(false)} />
+    <>
+      <div style={off ? { ...QUESTION, margin: '0 0 4px' } : QUESTION}>
+        <span id={questionId} style={{ fontWeight: 600 }}>{question}</span>
+        <div
+          role="group"
+          aria-labelledby={questionId}
+          aria-describedby={off ? reasonId : undefined}
+          style={{ display: 'flex', gap: 6 }}
+        >
+          <Answer label="Yes" pressed={yes} disabled={off} onClick={() => onAnswer(true)} />
+          <Answer label="No" pressed={!yes} disabled={off} onClick={() => onAnswer(false)} />
+        </div>
       </div>
-    </div>
+      {off && <p id={reasonId} style={OFF_REASON}>{offReason}</p>}
+    </>
   )
 }
 
@@ -93,13 +119,16 @@ function VolumeField({ label, value, onChange }: {
   )
 }
 
-// What step 2 asks about flow and syslog: for each, whether to collect it, and if so how many to expect
-// each second. The numbers only size the plan, in step 6. There is no question about the kinds of flow,
-// because one address takes them all, and no listener or address to show: the address comes when the
-// machine that runs it connects, which the last line says. Every answer is saved as it is given. The
-// note about the volumes is pinned round the whole section, which is always on the page.
+// What step 2 asks about flow, syslog and traps: for flow and syslog, whether to collect it, and if so
+// how many to expect each second; for traps, only whether to receive them, since traps are sized with
+// SNMP polling and have no volume. The numbers only size the plan, in step 6. There is no question about
+// the kinds of flow, because one address takes them all, and no listener or address to show: the address
+// comes when the machine that runs it connects, which the last line says. The traps question is off,
+// with its answer kept, while no device is polled with SNMP (trapsAvailable). Every answer is saved as
+// it is given. The note about the volumes is pinned round the whole section, which is always on the page.
 export function FlowSyslogSection() {
-  const { flow, flowRate, syslog, syslogRate } = useNetworkAgent().monitor
+  const state = useNetworkAgent()
+  const { flow, flowRate, syslog, syslogRate, traps } = state.monitor
 
   return (
     <div style={SPACE}>
@@ -130,6 +159,12 @@ export function FlowSyslogSection() {
               onChange={(text) => updateState((s) => setSyslogRate(s, text))}
             />
           )}
+          <YesNo
+            question="Receive SNMP traps from your devices?"
+            yes={traps}
+            offReason={trapsAvailable(state) ? undefined : TRAPS_NEED_SNMP}
+            onAnswer={(yes) => updateState((s) => setTraps(s, yes))}
+          />
           <p style={ADDRESS_LINE}>You'll get the address to send to when its machine connects, in step 6.</p>
         </section>
       </Noted>

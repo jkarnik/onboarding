@@ -5,6 +5,8 @@ import {
 import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
+import { profilePolling } from './polling'
+import { profileRows } from './profiles'
 import {
   countTargetIps, discoveryEstimate, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
 } from './targets'
@@ -104,6 +106,31 @@ export function setFlow(s: NetworkAgentState, on: boolean): NetworkAgentState {
 // "Collect syslog from your devices?"
 export function setSyslog(s: NetworkAgentState, on: boolean): NetworkAgentState {
   return patchMonitor(s, { syslog: on })
+}
+
+// "Receive SNMP traps from your devices?" Yes has the machines that poll with SNMP receive them. There
+// is no volume to ask for, because traps are sized with SNMP polling, by devices. The answer is kept as
+// given even while it can't be in force (see trapsInForce).
+export function setTraps(s: NetworkAgentState, on: boolean): NetworkAgentState {
+  return patchMonitor(s, { traps: on })
+}
+
+export const TRAPS_NEED_SNMP = 'Traps need at least one device polled with SNMP.'
+
+// Whether some device is polled over SNMP, which is what a trap needs a machine for. Before the first
+// discovery there are no devices to ask, so it is the SNMP default being on. After it, it is some
+// profile in use (one that monitors a device, a greyed row monitoring none) polling with SNMP on,
+// whether by the default or by its own override.
+export function trapsAvailable(s: NetworkAgentState): boolean {
+  if (s.discovery.status !== 'done') return s.polling.defaults.snmp.on
+  return profileRows(s).some((row) => row.devices > 0 && profilePolling(s, row.id).snmp !== null)
+}
+
+// Whether traps are received: the answer is Yes and some device is polled over SNMP. The answer is
+// kept while SNMP is off everywhere, and comes back in force when SNMP does, so what step 6, the
+// firewall rules and the Overview show about traps read this and not `monitor.traps`.
+export function trapsInForce(s: NetworkAgentState): boolean {
+  return s.monitor.traps && trapsAvailable(s)
 }
 
 // The extra flow listener, for Cisco ASA, NBAR and Palo Alto flow. Step 2 no longer asks about it, so
