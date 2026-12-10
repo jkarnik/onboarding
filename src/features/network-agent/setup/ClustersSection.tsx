@@ -1,11 +1,17 @@
 import type { CSSProperties, MouseEvent } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { clusterLine, removeCluster } from '../logic/clusterEdits'
 import { clusterOverlaps, overlapMessage } from '../logic/clusters'
+import { SETUP_NOTES } from '../notes/setupNotes'
+
+// The 20px under the section is on a box outside the note, and not on the section, so that the note's
+// card sits 8px under the section and the 20px comes after the card (as in FlowSyslogSection).
+const SPACE: CSSProperties = { margin: '0 0 20px' }
 
 const PANEL: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 16px',
+  padding: '12px 16px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
@@ -36,7 +42,8 @@ const OVERLAP: CSSProperties = { margin: '8px 0 0', color: 'var(--red)', fontSiz
 // or null for a new one), and carry `data-cluster-open` so step 2 can put the focus back on the button
 // that opened it. Remove takes the cluster out at once, as step 2's other lists do (a cluster that is
 // removed after the first discovery is done is not brought back by Discard changes: logic/clusters.ts).
-// The button that was pressed goes with the cluster, so the focus goes to Add cluster.
+// The button that was pressed goes with the cluster, so the focus goes to Add cluster. The note about
+// clusters is pinned round the whole section.
 export function ClustersSection({ onOpen }: { onOpen: (clusterId: string | null) => void }) {
   const state = useNetworkAgent()
   const { clusters } = state.monitor
@@ -49,35 +56,39 @@ export function ClustersSection({ onOpen }: { onOpen: (clusterId: string | null)
   }
 
   return (
-    <section style={PANEL}>
-      <h3 style={SUBHEADING}>Clusters (optional)</h3>
-      <p style={LEAD}>
-        Group the ranges of a site or a team. Each cluster is polled by the machines you set up for it.
-      </p>
-      {clusters.length > 0 && (
-        <ul style={LIST}>
-          {clusters.map((c) => {
-            const overlap = overlaps.find((o) => o.clusterId === c.id)
-            return (
-              <li key={c.id} style={ROW}>
-                <div style={LINE}>
-                  <span style={TEXT}>{clusterLine(state, c)}</span>
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <Button variant="ghost" aria-label={`Edit ${c.name}`} data-cluster-open={c.id} onClick={() => onOpen(c.id)}>
-                      Edit
-                    </Button>
-                    <Button variant="ghost" aria-label={`Remove ${c.name}`} onClick={(event) => remove(event, c.id)}>
-                      Remove
-                    </Button>
-                  </div>
-                </div>
-                {overlap !== undefined && <p style={OVERLAP}>{overlapMessage(overlap)}</p>}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      <Button variant="ghost" data-cluster-open="new" onClick={() => onOpen(null)}>+ Add cluster</Button>
-    </section>
+    <div style={SPACE}>
+      <Noted note={SETUP_NOTES.monitorClusters}>
+        <section style={PANEL}>
+          <h3 style={SUBHEADING}>Clusters (optional)</h3>
+          <p style={LEAD}>
+            Group the ranges of a site or a team. Each cluster is polled by the machines you set up for it.
+          </p>
+          {clusters.length > 0 && (
+            <ul style={LIST}>
+              {clusters.map((c) => {
+                const overlap = overlaps.find((o) => o.clusterId === c.id)
+                return (
+                  <li key={c.id} style={ROW}>
+                    <div style={LINE}>
+                      <span style={TEXT}>{clusterLine(state, c)}</span>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <Button variant="ghost" aria-label={`Edit ${c.name}`} data-cluster-open={c.id} onClick={() => onOpen(c.id)}>
+                          Edit
+                        </Button>
+                        <Button variant="ghost" aria-label={`Remove ${c.name}`} onClick={(event) => remove(event, c.id)}>
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+                    {overlap !== undefined && <p style={OVERLAP}>{overlapMessage(overlap)}</p>}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <Button variant="ghost" data-cluster-open="new" onClick={() => onOpen(null)}>+ Add cluster</Button>
+        </section>
+      </Noted>
+    </div>
   )
 }

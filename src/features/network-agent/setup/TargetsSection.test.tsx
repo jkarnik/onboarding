@@ -3,8 +3,9 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { connectAgentNow } from '../logic/install'
-import { startDiscoveryProblem } from '../logic/monitor'
+import { setNeverScanText, startDiscoveryProblem } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
+import { testCluster, withCluster } from '../logic/testStates'
 import { TargetsSection } from './TargetsSection'
 
 beforeEach(() => {
@@ -202,4 +203,38 @@ test('keeps the text in order while typing, and shows it again when reopened', a
   expect(neverScanBox()).toHaveValue('10.64.0.0/24')
   expect(screen.getByText('65,281 IPs to scan · Discovery ≈30 min')).toBeInTheDocument()
   expect(screen.getByText('Never scan skips 256 IPs')).toBeInTheDocument()
+})
+
+// Step 2's lists are the setup's own and every cluster's, so "nothing left to scan" is about all of them:
+// the setup's own box being empty does not make a cluster's ranges, which a Never scan list covers, "no
+// addresses yet".
+test('says nothing is left to scan when the setup lists none and a cluster\'s ranges are all never-scanned', () => {
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/24', { neverScanText: '10.10.0.0/24' })))
+  render(<TargetsSection />)
+  expect(screen.getByText('Nothing left to scan')).toBeInTheDocument()
+  expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
+})
+
+test("says nothing is left to scan when the setup's Never scan covers every cluster's ranges", () => {
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/24')))
+  updateState((s) => setNeverScanText(s, '10.10.0.0/16'))
+  render(<TargetsSection />)
+  expect(screen.getByText('Nothing left to scan')).toBeInTheDocument()
+  expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
+})
+
+test("counts a cluster's ranges as addresses to scan when the setup lists none", () => {
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '10.10.0.0/24')))
+  render(<TargetsSection />)
+  expect(screen.getByText(/^256 IPs to scan/)).toBeInTheDocument()
+  expect(screen.queryByText('No addresses yet')).not.toBeInTheDocument()
+  expect(screen.queryByText('Nothing left to scan')).not.toBeInTheDocument()
+})
+
+test('still says no addresses yet when no list holds an address that can be read', () => {
+  updateState((s) => withCluster(s, testCluster('dc', 'Data center', '')))
+  updateState((s) => withCluster(s, testCluster('west', 'West', 'banana', { neverScanText: '10.10.5.0/24' })))
+  render(<TargetsSection />)
+  expect(screen.getByText('No addresses yet')).toBeInTheDocument()
+  expect(screen.queryByText('Nothing left to scan')).not.toBeInTheDocument()
 })

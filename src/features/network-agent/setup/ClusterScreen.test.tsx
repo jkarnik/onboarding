@@ -1,12 +1,13 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { fillSampleMonitor, setSyslog } from '../logic/monitor'
+import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { testCluster, withCluster } from '../logic/testStates'
-import { CLUSTER_LIST_LINE, ClusterScreen } from './ClusterScreen'
+import { CLUSTER_LIST_LINE, CLUSTER_VOLUME_LINE, ClusterScreen } from './ClusterScreen'
 
 beforeEach(() => {
   localStorage.clear()
@@ -119,4 +120,40 @@ test("a new cluster's own credentials take its id once it is saved", async () =>
   expect([saved.id, saved.credentials, saved.ownCredentials.map((c) => c.id)]).toEqual([
     'west-stores', 'own', ['west-stores-cred-1'],
   ])
+})
+
+// With notes on, inside the layout that numbers the pins, as StepMonitor's note tests render a screen. The
+// layout counts a width it can't measure as wide, so the cards are listed in its rail, by their labels.
+const openNoted = () => render(
+  <NotesLayout><ClusterScreen clusterId={null} onClose={() => {}} /></NotesLayout>,
+)
+const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
+// The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
+const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
+const cardNames = () =>
+  screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+
+test("notes pin a cluster's Never scan and IP exclusions, credentials and flow and syslog", () => {
+  advanced(); openNoted()
+  expect(cardNames()).toEqual([
+    "Note 1: A cluster's Never scan and IP exclusions",
+    "Note 2: A cluster's credentials",
+    "Note 3: A cluster's flow and syslog",
+  ])
+  // The first is round both lists, which are one part of the screen.
+  expect(boxOfPin(1)).toContainElement(screen.getByRole('heading', { name: 'Never scan (optional)' }))
+  expect(boxOfPin(1)).toContainElement(screen.getByRole('heading', { name: 'Exclude IP ranges (optional)' }))
+  expect(boxOfPin(2)).toContainElement(screen.getByRole('group', { name: 'SNMP credentials for this cluster' }))
+  expect(boxOfPin(2)).not.toContainElement(screen.getByRole('heading', { name: 'Exclude IP ranges (optional)' }))
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('group', { name: "Keep this cluster's flow on its own machines?" }))
+  expect(boxOfPin(3)).toContainElement(screen.getByText(CLUSTER_VOLUME_LINE))
+})
+
+test('there is no flow and syslog note where the setup collects neither', () => {
+  advanced(); updateState((s) => setSyslog(setFlow(s, false), false)); openNoted()
+  expect(cardNames()).toEqual([
+    "Note 1: A cluster's Never scan and IP exclusions",
+    "Note 2: A cluster's credentials",
+  ])
+  expect(pin(3)).toBeNull()
 })

@@ -229,8 +229,10 @@ test('pins the volumes note to the whole section, and notes off leave the sectio
 
   const section = screen.getByRole('heading', { level: 3, name: 'Also collect' }).closest('section') as HTMLElement
   const pinned = section.parentElement as HTMLElement
-  // The pin and the card sit in the box round the section, not inside it.
-  const pin = within(pinned).getByRole('img', { name: 'Note 1' })
+  // The pin and the card sit in the box round the section, not inside it. With no layout the traps note's
+  // pin inside the section is a Note 1 too, and the box's own pin is the last of them.
+  const pins = within(pinned).getAllByRole('img', { name: 'Note 1' })
+  const pin = pins[pins.length - 1]
   const card = within(pinned).getByRole('note', { name: 'Note 1: Expected flow and syslog volumes' })
   expect(section).not.toContainElement(pin)
   expect(section).not.toContainElement(card)
@@ -242,6 +244,28 @@ test('pins the volumes note to the whole section, and notes off leave the sectio
   expect(screen.queryByRole('note')).not.toBeInTheDocument()
   expect(answer(FLOW, 'No')).toBeInTheDocument()
   expect(answer(SYSLOG, 'No')).toBeInTheDocument()
+})
+
+// The traps note is on the words of the traps question, inside the section: its box holds those words, the
+// pin and the card, and not the Yes and No buttons, which the pin would stand on, or the other questions.
+test('pins the traps note to its question, with its card under it, and notes off take it away', () => {
+  render(<FlowSyslogSection />)
+
+  const buttons = screen.getByRole('group', { name: TRAPS })
+  // The card is in its own div in the note's box.
+  const card = screen.getByRole('note', { name: 'Note 1: SNMP traps' })
+  const pinned = card.parentElement?.parentElement as HTMLElement
+  expect(pinned).toContainElement(screen.getByText(TRAPS))
+  expect(pinned).not.toContainElement(buttons)
+  expect(pinned).not.toContainElement(screen.getByRole('group', { name: FLOW }))
+  expect(pinned).not.toContainElement(screen.getByRole('group', { name: SYSLOG }))
+  expect(card).toHaveTextContent('Devices send their traps to a trap address shown in step 6')
+  expect(card).toHaveTextContent('How is each trap tied to its device')
+
+  act(() => setNotesOn(false))
+
+  expect(screen.queryByRole('note', { name: /SNMP traps/ })).not.toBeInTheDocument()
+  expect(answer(TRAPS, 'No')).toBeInTheDocument()
 })
 
 // The margin under an element, in px. None set reads as 0.

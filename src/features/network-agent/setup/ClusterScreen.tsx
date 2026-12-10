@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
+import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { TextArea } from '../../../components/ui/TextArea'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
@@ -10,6 +12,7 @@ import {
 } from '../logic/clusterEdits'
 import { keptVolumeProblem, overlapMessage } from '../logic/clusters'
 import { countOf, parseTargets } from '../logic/targets'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { Cluster } from '../types'
 import { CredentialList, type CredentialEdits } from './CredentialsSection'
 import { Answer, VolumeField, YesNo } from './FlowSyslogSection'
@@ -23,9 +26,12 @@ export const CLUSTER_LIST_LINE = 'Tried in this order, and never tried outside t
 export const CLUSTER_VOLUME_LINE =
   "Part of the setup's expected volume, not added to it: the setup's machines take the rest."
 
-// Each part of the screen is a panel like step 2's, with its heading over what it holds.
+// Each part of the screen is a panel like step 2's, with its heading over what it holds. The 20px under
+// it is on a box outside the note, and not on the panel, so that the note's card sits 8px under the panel.
+const SPACE: CSSProperties = { margin: '0 0 20px' }
+
 const PANEL: CSSProperties = {
-  margin: '0 0 20px', padding: '12px 16px',
+  padding: '12px 16px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
 }
 
@@ -43,13 +49,15 @@ const ID: CSSProperties = {
   fontSize: 13, color: 'var(--muted)',
 }
 
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
+// A part's note, if it has one, is pinned round the whole panel.
+function Panel({ title, note, children }: { title: string; note?: Note; children: ReactNode }) {
+  const panel = (
     <section style={PANEL}>
       <h3 style={SUBHEADING}>{title}</h3>
       {children}
     </section>
   )
+  return <div style={SPACE}>{note === undefined ? panel : <Noted note={note}>{panel}</Noted>}</div>
 }
 
 // What a part of the screen is given: the draft it shows, and how it changes the draft: by laying
@@ -120,7 +128,7 @@ function ExclusionsPart({ draft, edit }: PartProps) {
   const counts = draftExcludeCounts(state, draft)
 
   return (
-    <Panel title="Never scan (optional)">
+    <Panel title="Never scan (optional)" note={SETUP_NOTES.monitorClusterLists}>
       <TextArea
         label="Never scan"
         value={draft.neverScanText}
@@ -169,7 +177,7 @@ function CredentialsPart({ draft, edit, update }: PartProps) {
   }
 
   return (
-    <Panel title="SNMP credentials">
+    <Panel title="SNMP credentials" note={SETUP_NOTES.monitorClusterCredentials}>
       <div role="group" aria-label="SNMP credentials for this cluster" style={{ display: 'flex', gap: 6, margin: '0 0 12px' }}>
         <Answer label="The setup's" pressed={!own} disabled={false} onClick={() => edit({ credentials: 'setup' })} />
         <Answer label="Its own" pressed={own} disabled={false} onClick={() => edit({ credentials: 'own' })} />
@@ -198,7 +206,7 @@ function KeptPart({ draft, edit }: PartProps) {
   const problem = keptVolumeProblem(withClusterDraft(state, draft))
 
   return (
-    <Panel title="Flow and syslog">
+    <Panel title="Flow and syslog" note={SETUP_NOTES.monitorClusterData}>
       {flow && (
         <>
           <YesNo
@@ -245,7 +253,9 @@ function KeptPart({ draft, edit }: PartProps) {
 // drops. An overlap with another cluster and clusters keeping more than the setup expects are shown as
 // typed and don't hold Save cluster back (clusterProblem), because step 2 holds Start discovery back on
 // them. Both buttons then close the screen (`onClose`). The heading takes the focus when the screen opens,
-// as the screen replaces step 2's content and the button that opened it goes with that.
+// as the screen replaces step 2's content and the button that opened it goes with that. Three parts carry
+// a note, each round its panel: the Never scan and Exclude IP ranges part (the two lists are one note),
+// the credentials, and the flow and syslog, which is there only where that part is.
 export function ClusterScreen({ clusterId, onClose }: { clusterId: string | null; onClose: () => void }) {
   const state = useNetworkAgent()
   const [draft, setDraft] = useState<Cluster>(

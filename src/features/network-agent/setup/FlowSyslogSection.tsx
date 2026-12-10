@@ -1,6 +1,7 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
+import type { Note } from '../../../components/notes/types'
 import { Button } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
@@ -63,9 +64,12 @@ export function Answer({ label, pressed, disabled, onClick }: {
 // A yes or no question. Its two buttons are one group, named by the question. Nothing is collected
 // until the customer says yes, so a question that has not been touched reads as No. A question that
 // can't be answered now has `offReason`: both buttons go off, the answer stays marked as it was, and
-// the reason shows under the question.
-export function YesNo({ question, yes, offReason, onAnswer }: {
+// the reason shows under the question. A question with a `note` carries its pin just after its words, in
+// a box of its own (`inline`): the pin of a note round the whole row would stand on the corner of the No
+// button, and there is no room above the row for it between one question and the next.
+export function YesNo({ question, note, yes, offReason, onAnswer }: {
   question: string
+  note?: Note
   yes: boolean
   offReason?: string
   onAnswer: (yes: boolean) => void
@@ -73,11 +77,12 @@ export function YesNo({ question, yes, offReason, onAnswer }: {
   const questionId = useId()
   const reasonId = useId()
   const off = offReason !== undefined
+  const text = <span id={questionId} style={{ fontWeight: 600 }}>{question}</span>
 
   return (
     <>
       <div style={off ? { ...QUESTION, margin: '0 0 4px' } : QUESTION}>
-        <span id={questionId} style={{ fontWeight: 600 }}>{question}</span>
+        {note === undefined ? text : <Noted note={note} inline>{text}</Noted>}
         <div
           role="group"
           aria-labelledby={questionId}
@@ -124,7 +129,8 @@ export function VolumeField({ label, value, onChange }: {
 // the kinds of flow, because one address takes them all, and no listener or address to show: the address
 // comes when the machine that runs it connects, which the last line says. The traps question is off,
 // with its answer kept, while no device is polled with SNMP (trapsAvailable). Every answer is saved as
-// it is given. The note about the volumes is pinned round the whole section, which is always on the page.
+// it is given. The note about the volumes is pinned round the whole section, which is always on the page,
+// and the note about traps on the words of its question inside it, since the question is always on the page too.
 export function FlowSyslogSection() {
   const state = useNetworkAgent()
   const { flow, flowRate, syslog, syslogRate, traps } = state.monitor
@@ -160,6 +166,7 @@ export function FlowSyslogSection() {
           )}
           <YesNo
             question="Receive SNMP traps from your devices?"
+            note={SETUP_NOTES.monitorTraps}
             yes={traps}
             offReason={trapsAvailable(state) ? undefined : TRAPS_NEED_SNMP}
             onAnswer={(yes) => updateState((s) => setTraps(s, yes))}

@@ -80,9 +80,10 @@ export function TargetsSection() {
       />
       <ProblemList problems={excluded.problems} />
       {ipCount === 0 ? (
-        // With addresses listed, it is the never-scan list that left none, not a box still empty.
+        // With addresses listed anywhere in step 2, the setup's or a cluster's, it is the never-scan lists
+        // that left none, not boxes still empty. `skipped` counts every address listed that they took off.
         <p style={{ margin: '12px 0 0', color: 'var(--muted)' }}>
-          {entries.length > 0 ? 'Nothing left to scan' : 'No addresses yet'}
+          {skipped > 0 ? 'Nothing left to scan' : 'No addresses yet'}
         </p>
       ) : (
         <p style={{ margin: '12px 0 0' }}>{`${ips(ipCount)} to scan · Discovery ${estimate}`}</p>
