@@ -56,6 +56,12 @@ export function machineVersion(s: NetworkAgentState, name: string): string {
   return s.upgrade.done.includes(name) ? UPGRADE_VERSION : AGENT_VERSION
 }
 
+// Whether the upgrade has finished: there are machines, and every one of them is on the new version.
+export function upgradeFinished(s: NetworkAgentState): boolean {
+  const done = new Set(s.upgrade.done)
+  return s.machines.length > 0 && s.machines.every(({ name }) => done.has(name))
+}
+
 // Where a machine is in the upgrade, which is what the fleet view shows beside it. `current`: it
 // runs the newest version there is, because it has been upgraded, because it joined after the new
 // version was offered, or because no new version has been offered. `upgrading`: it is being
@@ -111,10 +117,11 @@ export function standsInFor(s: NetworkAgentState): { by: string; for: string } |
 }
 
 // Whether a failure is not covered: a machine that has stopped responding still holds the slot of
-// SNMP polling, flow or syslog, so its work waits. A failure is covered once a failover machine
-// holds the work, when the failed machine sits in the failover list (takeWaitingWork, failover.ts),
-// or once its replacement has joined. One that held no slot, the failover machine itself or a
-// machine whose slot the plan dropped, has no work to wait. This does not depend on the upgrade.
+// SNMP polling, ping only, flow or syslog, so its work waits. A failure is covered once a failover
+// machine holds the work, when the failed machine sits in the failover list (takeWaitingWork,
+// failover.ts), or once its replacement has joined. One that held no slot, the failover machine
+// itself or a machine whose slot the plan dropped, has no work to wait. This does not depend on the
+// upgrade.
 function failureIsUncovered(s: NetworkAgentState): boolean {
   return waitingWork(s).length > 0
 }

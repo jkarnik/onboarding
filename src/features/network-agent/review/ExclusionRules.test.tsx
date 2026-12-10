@@ -5,9 +5,8 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { MAC_VENDORS } from '../logic/devices'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, macVendorChoices } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
-import { filledSample } from '../logic/testStates'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { ExclusionRules, IpExclusions } from './ExclusionRules'
 
 beforeEach(() => localStorage.clear())
@@ -15,13 +14,13 @@ beforeEach(() => localStorage.clear())
 const RANGE = '10.64.60.0/24'
 
 // A demo with the presenter's sample in step 2, before any discovery. Most of these tests are of the
-// list as a customer builds it, rule by rule, so they start from a list of none: the three rules the
-// sample's fill sets are left out, and so is the counter that moved past their ids. Without them the 8
-// cameras in the range below are monitored like the rest, and the range holds 240 devices. The sample's
-// own rules have a test at the end.
+// list as a customer builds it, rule by rule, so they start from a list of none: the sample's three
+// rules (the fill's IP exclusion and step 4's two) are left out, and so is the counter that moved past
+// their ids. Without them the 8 cameras in the range below are monitored like the rest, and the range
+// holds 240 devices. The sample's own rules have a test at the end.
 function filled(sampleRules = false) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   if (!sampleRules) updateState((s) => ({ ...s, review: { ...s.review, rules: [], nextRuleSeq: 1 } }))
 }
@@ -399,8 +398,8 @@ test('a range with no device found in it removes none and can still be added', a
   expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.250.0.0/24' }])
 })
 
-// The rules the sample's fill sets, as the cards show them once discovery is done: each with the devices
-// it removes, which add up to the 344 of the 10,214 found that are not monitored.
+// The sample's three rules (filledSample), as the cards show them once discovery is done: each with the
+// devices it removes, which add up to the 344 of the 10,214 found that are not monitored.
 test("lists the sample's three rules, each with what it removes", () => {
   discovered(true)
   render(<><IpExclusions /><ExclusionRules /></>)
@@ -423,7 +422,7 @@ const APPLIES = 'Applies as devices are found'
 test('until discovery is done a rule applies as devices are found, and then it counts', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   render(<><IpExclusions /><ExclusionRules /></>)
 

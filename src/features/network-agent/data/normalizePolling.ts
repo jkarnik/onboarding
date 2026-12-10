@@ -22,22 +22,23 @@ function normalizeSetting(
   }
 }
 
-// The two defaults, each repaired on its own. At least one of them stays on, so a save with both off
-// keeps Ping on, as a profile left with both off is pinged (profilePolling in logic/polling.ts).
+// The two defaults, each repaired on its own. Ping is always on, so a save with it off loads with it on,
+// at the interval it had, as revision 2's saves could have it off.
 function normalizeDefaults(saved: unknown, initial: PollingState['defaults']): PollingState['defaults'] {
   const record = isRecord(saved) ? saved : {}
   const ping = normalizeSetting(record.ping, initial.ping, isPingSeconds)
   const snmp = normalizeSetting(record.snmp, initial.snmp, isSnmpSeconds)
-  return !ping.on && !snmp.on ? { ping: { ...ping, on: true }, snmp } : { ping, snmp }
+  return { ping: { ...ping, on: true }, snmp }
 }
 
 // The override a saved value stands for, built again from its known fields, or null when nothing is
-// left of it. Each kind is kept when it is `off` or one of its choices, as a number, and left out
-// otherwise, so the other kind of the same profile is kept. Fields that are not a kind are not kept.
+// left of it. Ping is kept when it is one of its choices, and SNMP when it is `off` or one of its
+// choices, and a kind is left out otherwise, so the other kind of the same profile is kept. A Ping `off`
+// from a revision 2 save goes, as Ping is always on. Fields that are not a kind are not kept.
 function normalizeOverride(saved: unknown): ProfileOverride | null {
   if (!isRecord(saved)) return null
   const override: ProfileOverride = {}
-  if (saved.ping === 'off' || isPingSeconds(saved.ping)) override.ping = saved.ping
+  if (isPingSeconds(saved.ping)) override.ping = saved.ping
   if (saved.snmp === 'off' || isSnmpSeconds(saved.snmp)) override.snmp = saved.snmp
   return override.ping === undefined && override.snmp === undefined ? null : override
 }

@@ -4,12 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState } from '../data/networkAgentStore'
+import { PING_ALWAYS_ON } from '../logic/polling'
 import { PollingDefaults } from './PollingDefaults'
 
 beforeEach(() => localStorage.clear())
 
 const TITLE = 'How every device is monitored, unless its profile says otherwise'
-const KEEP_ONE = 'Keep Ping or SNMP on.'
 
 // The panel with the notes off. The tests that are not about the notes use it, because the cards of
 // the notes are long text that a query could match.
@@ -18,7 +18,6 @@ function renderPanel() {
   return render(<PollingDefaults />)
 }
 
-const pingBox = () => screen.getByRole('checkbox', { name: 'Ping' })
 const snmpBox = () => screen.getByRole('checkbox', { name: 'SNMP' })
 const pingEvery = () => screen.getByRole('combobox', { name: 'Ping interval' })
 const snmpEvery = () => screen.getByRole('combobox', { name: 'SNMP interval' })
@@ -32,15 +31,14 @@ test('shows Ping and SNMP on, every 1 min', () => {
   renderPanel()
 
   expect(screen.getByRole('heading', { level: 3, name: TITLE })).toBeInTheDocument()
-  expect(pingBox()).toBeChecked()
   expect(snmpBox()).toBeChecked()
   expect(pingEvery()).toHaveDisplayValue('1 min')
   expect(snmpEvery()).toHaveDisplayValue('1 min')
 
-  // Both are on, so either can be turned off, and nothing asks to keep one.
-  expect(pingBox()).toBeEnabled()
+  // SNMP can be turned off. Ping can't, and the words beside its list say why.
   expect(snmpBox()).toBeEnabled()
-  expect(screen.queryByText(KEEP_ONE)).not.toBeInTheDocument()
+  expect(pingEvery()).toBeEnabled()
+  expect(screen.getByText(PING_ALWAYS_ON)).toBeInTheDocument()
 
   // Ping goes down to every 10 s, which SNMP does not.
   expect(wordsOf(pingEvery())).toEqual(['10 s', '30 s', '1 min', '2 min', '5 min'])
@@ -82,35 +80,35 @@ test('changing an interval saves it', async () => {
   expect(snmpEvery()).toHaveDisplayValue('5 min')
 })
 
-test("the last one on can't be turned off", async () => {
-  const user = userEvent.setup()
+test('the defaults offer no way to turn Ping off, and say why', () => {
   renderPanel()
 
-  // Ping off leaves SNMP as the one that is on. Its box is locked, and the words beside it say why.
-  await user.click(pingBox())
-  expect(pingBox()).not.toBeChecked()
-  expect(snmpBox()).toBeChecked()
-  expect(snmpBox()).toBeDisabled()
-  expect(screen.getByText(KEEP_ONE)).toBeInTheDocument()
-  expect(snmpBox()).toHaveAccessibleDescription(KEEP_ONE)
+  expect(screen.queryByRole('switch', { name: /ping/i })).not.toBeInTheDocument()
+  expect(screen.queryByRole('checkbox', { name: /ping/i })).not.toBeInTheDocument()
+  expect(screen.getByText(PING_ALWAYS_ON)).toBeInTheDocument()
+  expect(pingEvery()).toBeEnabled()
+  expect(getState().polling.defaults.ping.on).toBe(true)
+})
 
-  // Pressing it changes nothing.
-  await user.click(snmpBox())
-  expect(getState().polling.defaults.ping.on).toBe(false)
-  expect(getState().polling.defaults.snmp.on).toBe(true)
+test('SNMP can be turned off and on, and Ping stays on and keeps its interval', async () => {
+  const user = userEvent.setup()
+  renderPanel()
+  await user.selectOptions(pingEvery(), '30 s')
 
-  // Ping on again frees SNMP, and the words go.
-  await user.click(pingBox())
-  expect(snmpBox()).toBeEnabled()
-  expect(screen.queryByText(KEEP_ONE)).not.toBeInTheDocument()
-
-  // The same the other way round: with SNMP off it is Ping that is locked.
   await user.click(snmpBox())
   expect(snmpBox()).not.toBeChecked()
-  expect(pingBox()).toBeChecked()
-  expect(pingBox()).toBeDisabled()
-  expect(pingBox()).toHaveAccessibleDescription(KEEP_ONE)
-  expect(screen.getAllByText(KEEP_ONE)).toHaveLength(1)
+  expect(snmpBox()).toBeEnabled()
+  expect(pingEvery()).toBeEnabled()
+  expect(pingEvery()).toHaveDisplayValue('30 s')
+  expect(getState().polling.defaults).toEqual({
+    ping: { on: true, seconds: 30 }, snmp: { on: false, seconds: 60 },
+  })
+
+  // The same words stay beside Ping, and nothing else is said about keeping one on.
+  expect(screen.getAllByText(PING_ALWAYS_ON)).toHaveLength(1)
+  await user.click(snmpBox())
+  expect(snmpBox()).toBeChecked()
+  expect(getState().polling.defaults.snmp).toEqual({ on: true, seconds: 60 })
 })
 
 test('an interval waits, as it was, while its kind is off', async () => {
@@ -131,6 +129,74 @@ test('an interval waits, as it was, while its kind is off', async () => {
   expect(getState().polling.defaults.snmp).toEqual({ on: true, seconds: 120 })
 })
 
+// The offline count, under the Ping row: "A device is offline after [3 missed pings] in a row", with the time
+// it comes to under it, worked out from the Ping default's interval.
+const missedList = () => screen.getByRole('combobox', { name: 'Missed pings before offline' })
+const hintFor = (time: string, every: string) =>
+  `About ${time} with Ping every ${every}. One answered ping brings it back online.`
+
+test('step 5 sets how many missed pings make a device offline', async () => {
+  const user = userEvent.setup()
+  renderPanel()
+  const list = missedList()
+  expect(list).toHaveDisplayValue('3 missed pings')
+  expect(screen.getByText(hintFor('3 min', '1 min'))).toBeInTheDocument()
+  await user.selectOptions(list, '5 missed pings')
+  expect(screen.getByText(hintFor('5 min', '1 min'))).toBeInTheDocument()
+})
+
+test('the offline count runs from 1 to 10, is saved as it is made and is the setup\'s one number', async () => {
+  const user = userEvent.setup()
+  const { unmount } = renderPanel()
+  expect(wordsOf(missedList())).toEqual([
+    '1 missed ping', '2 missed pings', '3 missed pings', '4 missed pings', '5 missed pings',
+    '6 missed pings', '7 missed pings', '8 missed pings', '9 missed pings', '10 missed pings',
+  ])
+  expect(valuesOf(missedList())).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
+
+  await user.selectOptions(missedList(), '1 missed ping')
+  expect(getState().polling.offlineAfter).toBe(1)
+  expect(getState().polling.overrides).toEqual({})
+
+  // Saved, so a panel that mounts afresh shows it.
+  unmount()
+  render(<PollingDefaults />)
+  expect(missedList()).toHaveDisplayValue('1 missed ping')
+})
+
+test('the line under the offline count follows the Ping interval, with the seconds left over', async () => {
+  const user = userEvent.setup()
+  renderPanel()
+
+  await user.selectOptions(pingEvery(), '2 min')
+  expect(screen.getByText(hintFor('6 min', '2 min'))).toBeInTheDocument()
+
+  await user.selectOptions(pingEvery(), '10 s')
+  await user.selectOptions(missedList(), '7 missed pings')
+  expect(screen.getByText(hintFor('1 min 10 s', '10 s'))).toBeInTheDocument()
+})
+
+test('the offline count stays on while SNMP is off, and the row reads as one sentence', async () => {
+  const user = userEvent.setup()
+  renderPanel()
+  await user.click(snmpBox())
+  expect(missedList()).toBeEnabled()
+  expect(screen.getByText('A device is offline after')).toBeInTheDocument()
+  expect(screen.getByText('in a row')).toBeInTheDocument()
+})
+
+// The words beside Ping say why it has no box, so a screen reader reads them after the list's name; and
+// the list is never off, since Ping is always on. The line under the offline count is tied the same way.
+test('each list is tied to the words that explain it', () => {
+  renderPanel()
+  const wordsId = (list: HTMLElement) => list.getAttribute('aria-describedby')!
+  expect(document.getElementById(wordsId(pingEvery())))
+    .toHaveTextContent(PING_ALWAYS_ON)
+  expect(document.getElementById(wordsId(missedList())))
+    .toHaveTextContent(hintFor('3 min', '1 min'))
+  expect(snmpEvery()).not.toHaveAttribute('aria-describedby')
+})
+
 // The panel inside the notes layout that numbers its pins. jsdom does no layout, and the layout counts
 // a width it cannot measure as wide, so the cards are listed in its rail. The pins are found by their
 // names ("Note 1") and the cards by their labels ("Note 1: Defaults and overrides").
@@ -142,25 +208,56 @@ const pin = (n: number) => screen.getByRole('img', { name: `Note ${n}` })
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
-// A box comes before the boxes inside it, so the note on the panel is 1 and the one on its title is 2.
-test('pins the defaults and the one-entity notes', () => {
+// A box comes before the boxes inside it, so the note on the panel is 1, the one on its title is 2, and
+// the one on the Ping row, which comes after the title, is 3, and the one on the offline count's row,
+// under it, is 4.
+test('pins the defaults, the one-entity, the Ping always on and the offline notes', () => {
   renderNoted()
 
   expect(cardNames()).toEqual([
     'Note 1: Ping and SNMP: one entity',
     'Note 2: Defaults and overrides',
+    'Note 3: Ping always on',
+    'Note 4: Offline after missed pings',
   ])
 
-  // The first note is round the whole panel, the boxes for Ping and SNMP included.
+  // The first note is round the whole panel, the Ping list and the box for SNMP included.
   const title = screen.getByRole('heading', { level: 3, name: TITLE })
   const panelBox = title.closest('section')!.parentElement!
   expect(panelBox).toContainElement(pin(1))
-  expect(panelBox).toContainElement(pingBox())
+  expect(panelBox).toContainElement(pingEvery())
   expect(panelBox).toContainElement(snmpBox())
 
   // The second is round the title alone, with its pin right after the words.
   const titleBox = title.parentElement!
   expect(titleBox).toContainElement(pin(2))
   expect(titleBox).not.toContainElement(pin(1))
-  expect(titleBox).not.toContainElement(pingBox())
+  expect(titleBox).not.toContainElement(pingEvery())
+})
+
+// The third is round the Ping row alone: its list and the words beside it, and not the SNMP row.
+test('pins the Ping always on note on the Ping row', () => {
+  renderNoted()
+
+  // The words are in the row, and the row is in the box the note puts round it.
+  const pingRow = screen.getByText(PING_ALWAYS_ON).parentElement!.parentElement!
+  expect(pingRow).toContainElement(pin(3))
+  expect(pingRow).toContainElement(pingEvery())
+  expect(pingRow).not.toContainElement(snmpEvery())
+  expect(pingRow).not.toContainElement(pin(2))
+  expect(pingRow).not.toContainElement(missedList())
+  expect(pingRow).not.toContainElement(pin(4))
+})
+
+// The fourth is round the offline count's row alone: its list and the line under it, and neither Ping's
+// row nor SNMP's.
+test('pins the offline note on the offline count row', () => {
+  renderNoted()
+
+  const offlineRow = screen.getByText(hintFor('3 min', '1 min')).parentElement!.parentElement!
+  expect(offlineRow).toContainElement(pin(4))
+  expect(offlineRow).toContainElement(missedList())
+  expect(offlineRow).not.toContainElement(pingEvery())
+  expect(offlineRow).not.toContainElement(snmpEvery())
+  expect(offlineRow).not.toContainElement(pin(3))
 })

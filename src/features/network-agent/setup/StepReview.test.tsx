@@ -6,10 +6,10 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { ProfileEditorPage } from '../editor/ProfileEditorPage'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { collectorPlan } from '../logic/plan'
+import { PING_ALWAYS_ON } from '../logic/polling'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
-import { filledSample, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, liveOver } from '../logic/testStates'
 import { SetupPage } from './SetupPage'
 
 beforeEach(() => localStorage.clear())
@@ -26,7 +26,7 @@ const REVIEW = setupPath('review')
 // as the four Continue buttons before it would leave it.
 function atReview() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
@@ -129,7 +129,8 @@ test('has the defaults and the profiles, no tabs', () => {
   const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
   expect(profileGroups()).toHaveLength(31)
   expectInOrder(title, defaults, heading, profilesTable(), stuckBar())
-  expect(screen.getByRole('checkbox', { name: 'Ping' })).toBeChecked()
+  expect(screen.getByText(PING_ALWAYS_ON)).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
   expect(screen.getByRole('combobox', { name: 'SNMP interval' })).toHaveDisplayValue('1 min')
 
   // The table of devices and Do this later went with the Devices tab: the footer is Back and Continue,
@@ -141,13 +142,14 @@ test('has the defaults and the profiles, no tabs', () => {
   expect(within(stuckBar()).getAllByRole('button').map((b) => b.textContent)).toEqual(['Back', 'Continue'])
 })
 
-// The defaults' controls are named Ping, SNMP, Ping interval and SNMP interval, and the lists on the
-// table's rows are named for their profiles, so each of the four names is the defaults' alone.
+// The defaults' controls are named SNMP, Ping interval and SNMP interval (Ping has the word and no box),
+// and the lists on the table's rows are named for their profiles, so each of the three names is the
+// defaults' alone.
 test('the defaults keep their names beside the lists of the profiles', () => {
   atReview()
   renderStep()
 
-  expect(screen.getByLabelText('Ping')).toBe(screen.getByRole('checkbox', { name: 'Ping' }))
+  expect(screen.queryByLabelText('Ping')).not.toBeInTheDocument()
   expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
   expect(screen.getByLabelText('Ping interval')).toBe(screen.getByRole('combobox', { name: 'Ping interval' }))
   expect(screen.getByLabelText('SNMP interval')).toBe(screen.getByRole('combobox', { name: 'SNMP interval' }))
@@ -157,7 +159,7 @@ test('the defaults keep their names beside the lists of the profiles', () => {
 
 // The step in the setup frame, with the notes on. The frame puts the notes layout round the step. jsdom
 // does no layout and the layout counts a width it cannot measure as wide, so the cards are in its rail,
-// numbered in the order of their elements down the page: the defaults' two, then the table's.
+// numbered in the order of their elements down the page: the defaults' four, then the table's.
 test('numbers its notes from the defaults down', () => {
   atReview()
   renderStep()
@@ -166,12 +168,14 @@ test('numbers its notes from the defaults down', () => {
   expect(screen.getAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))).toEqual([
     'Note 1: Ping and SNMP: one entity',
     'Note 2: Defaults and overrides',
-    'Note 3: Drafted profiles',
-    'Note 4: Customize and Local profiles',
+    'Note 3: Ping always on',
+    'Note 4: Offline after missed pings',
+    'Note 5: Drafted profiles',
+    'Note 6: Customize and Local profiles',
   ])
   // The defaults' pins come before the heading Profiles, and the table's after it.
   const heading = screen.getByRole('heading', { level: 3, name: 'Profiles' })
-  expectInOrder(screen.getByRole('img', { name: 'Note 2' }), heading, screen.getByRole('img', { name: 'Note 3' }))
+  expectInOrder(screen.getByRole('img', { name: 'Note 4' }), heading, screen.getByRole('img', { name: 'Note 5' }))
   expect(screen.getByRole('img', { name: 'Note 1' }).compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy()
 })

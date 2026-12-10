@@ -19,12 +19,12 @@ import { namesKept } from './namesKept'
 // the line under the text is what polling every device half as often would do. Beside the message are
 // the ways out: "Add a machine", which opens the install command, and, for SNMP polling only, "Poll
 // every 2 min", which goes to the Profiles page, where the polling interval is set. The machine that
-// joins fills the first role that is short of a machine (SNMP polling, then flow, then syslog), so the
-// command's lead-in says the machine takes the role's work only for that role; with more than one role
-// alerting, a row of its own under them says the order. The rows are in the order the roles are given
-// out, and with no role near its limit there is no row, so no room is taken. The alerts work nothing
-// out: every sentence comes from the logic (roleCapacityAlerts, takesNextMachine and fillOrderLine in
-// roleCapacity.ts), so they follow a machine that joins.
+// joins fills the first role that is short of a machine (SNMP polling, then ping only, then flow,
+// then syslog), so the command's lead-in says the machine takes the role's work only for that role;
+// with more than one role alerting, a row of its own under them says the order. The rows are in the
+// order the roles are given out, and with no role near its limit there is no row, so no room is
+// taken. The alerts work nothing out: every sentence comes from the logic (roleCapacityAlerts,
+// takesNextMachine and fillOrderLine in roleCapacity.ts), so they follow a machine that joins.
 
 // The words of the two ways out. The button that adds a machine says its role to a screen reader, as
 // more than one role can be alerting and the buttons would otherwise all have the same name.
@@ -57,7 +57,9 @@ const EFFECT: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSi
 // The command, under the lines of the alert, when "Add a machine" has opened it: the lead-in, then the
 // command with its token masked and a Copy button (InstallCommand), which puts the whole command on the
 // clipboard. The token is the one that works now: the first install's until a replacement has been
-// asked for, and the replacement's from then on.
+// asked for, and the replacement's from then on. The command carries the setup's proxy and registry,
+// as step 1's does; with the company's registry and no address, InstallCommand puts its words in the
+// box and there is nothing to copy.
 const COMMAND: CSSProperties = { margin: '12px 0 0' }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
 

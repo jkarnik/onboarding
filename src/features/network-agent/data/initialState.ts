@@ -28,6 +28,7 @@ export function initialState(): NetworkAgentState {
         ports: 'pending',
         resources: 'pending',
         clock: 'pending',
+        registry: 'pending',
       },
       clockRechecked: false,
       // The command has not been copied, so the agent is not being waited for yet. Step 1 offers the

@@ -3,6 +3,9 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
+import { setTraps } from '../logic/monitor'
+import { setDefault } from '../logic/polling'
+import { TRAPS_NEED_SNMP } from '../logic/traps'
 import { startSetup } from '../logic/setup'
 import { filledSample } from '../logic/testStates'
 import { FlowSyslogSection } from './FlowSyslogSection'
@@ -14,6 +17,7 @@ beforeEach(() => {
 
 const FLOW = 'Collect flow from your devices?'
 const SYSLOG = 'Collect syslog from your devices?'
+const TRAPS = 'Receive SNMP traps from your devices?'
 const BAD_VOLUME = 'Enter a whole number above 0.'
 const ADDRESS_LINE = "You'll get the addresses to send to as the machines connect, in step 6."
 
@@ -33,7 +37,7 @@ test('asks the two questions with no flow-type question', async () => {
   setNotesOn(false)
   render(<FlowSyslogSection />)
 
-  expect(screen.getByRole('heading', { level: 3, name: 'Flow and syslog' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 3, name: 'Also collect' })).toBeInTheDocument()
   // Each question has a Yes and a No, and both open on No.
   for (const question of [FLOW, SYSLOG]) {
     expect(answer(question, 'No')).toHaveAttribute('aria-pressed', 'true')
@@ -224,10 +228,12 @@ test('no listener card or address shows', async () => {
 test('pins the volumes note to the whole section, and notes off leave the section as it is', () => {
   render(<FlowSyslogSection />)
 
-  const section = screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }).closest('section') as HTMLElement
+  const section = screen.getByRole('heading', { level: 3, name: 'Also collect' }).closest('section') as HTMLElement
   const pinned = section.parentElement as HTMLElement
-  // The pin and the card sit in the box round the section, not inside it.
-  const pin = within(pinned).getByRole('img', { name: 'Note 1' })
+  // The pin and the card sit in the box round the section, not inside it. With no layout the traps note's
+  // pin inside the section is a Note 1 too, and the box's own pin is the last of them.
+  const pins = within(pinned).getAllByRole('img', { name: 'Note 1' })
+  const pin = pins[pins.length - 1]
   const card = within(pinned).getByRole('note', { name: 'Note 1: Expected flow and syslog volumes' })
   expect(section).not.toContainElement(pin)
   expect(section).not.toContainElement(card)
@@ -241,6 +247,28 @@ test('pins the volumes note to the whole section, and notes off leave the sectio
   expect(answer(SYSLOG, 'No')).toBeInTheDocument()
 })
 
+// The traps note is on the words of the traps question, inside the section: its box holds those words, the
+// pin and the card, and not the Yes and No buttons, which the pin would stand on, or the other questions.
+test('pins the traps note to its question, with its card under it, and notes off take it away', () => {
+  render(<FlowSyslogSection />)
+
+  const buttons = screen.getByRole('group', { name: TRAPS })
+  // The card is in its own div in the note's box.
+  const card = screen.getByRole('note', { name: 'Note 1: SNMP traps' })
+  const pinned = card.parentElement?.parentElement as HTMLElement
+  expect(pinned).toContainElement(screen.getByText(TRAPS))
+  expect(pinned).not.toContainElement(buttons)
+  expect(pinned).not.toContainElement(screen.getByRole('group', { name: FLOW }))
+  expect(pinned).not.toContainElement(screen.getByRole('group', { name: SYSLOG }))
+  expect(card).toHaveTextContent('Devices send their traps to a trap address shown in step 6')
+  expect(card).toHaveTextContent('How is each trap tied to its device')
+
+  act(() => setNotesOn(false))
+
+  expect(screen.queryByRole('note', { name: /SNMP traps/ })).not.toBeInTheDocument()
+  expect(answer(TRAPS, 'No')).toBeInTheDocument()
+})
+
 // The margin under an element, in px. None set reads as 0.
 const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBottom) || 0
 
@@ -250,7 +278,7 @@ const spaceBelow = (el: HTMLElement) => parseFloat(getComputedStyle(el).marginBo
 test('the space under the section is outside the note, so the card sits close under the section', () => {
   render(<FlowSyslogSection />)
 
-  const section = screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }).closest('section') as HTMLElement
+  const section = screen.getByRole('heading', { level: 3, name: 'Also collect' }).closest('section') as HTMLElement
   const noted = section.parentElement as HTMLElement
   const spaced = noted.parentElement as HTMLElement
   // The card is in the note's box with the section, which is what the 20px must not come between.
@@ -262,4 +290,46 @@ test('the space under the section is outside the note, so the card sits close un
   // Notes off take the pin and the card away, and the space under the section stays.
   act(() => setNotesOn(false))
   expect(spaceBelow(spaced)).toBe(20)
+})
+
+test('step 2 asks about traps beside flow and syslog, with no volume', async () => {
+  render(<FlowSyslogSection />)
+  // Opens on No, like the other two.
+  expect(answer(TRAPS, 'No')).toHaveAttribute('aria-pressed', 'true')
+  await userEvent.click(answer(TRAPS, 'Yes'))
+  expect(getState().monitor.traps).toBe(true)
+  expect(answer(TRAPS, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(answer(TRAPS, 'No')).toHaveAttribute('aria-pressed', 'false')
+  // A Yes to traps brings no box for a volume, as a Yes to flow or syslog does.
+  expect(screen.queryByLabelText(/traps a second/i)).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  await userEvent.click(answer(TRAPS, 'No'))
+  expect(getState().monitor.traps).toBe(false)
+  expect(screen.queryByText(TRAPS_NEED_SNMP)).not.toBeInTheDocument()
+})
+
+test('with SNMP off everywhere the question is off and says why, keeping its answer', async () => {
+  updateState((s) => setDefault(setTraps(s, true), 'snmp', { on: false, seconds: 60 }))
+  render(<FlowSyslogSection />)
+  expect(answer(TRAPS, 'Yes')).toBeDisabled()
+  expect(answer(TRAPS, 'No')).toBeDisabled()
+  expect(answer(TRAPS, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByText(TRAPS_NEED_SNMP)).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: TRAPS })).toHaveAccessibleDescription(TRAPS_NEED_SNMP)
+  // Its buttons do nothing while it is off, and the two other questions stay on.
+  await userEvent.click(answer(TRAPS, 'No'))
+  expect(getState().monitor.traps).toBe(true)
+  expect(answer(FLOW, 'Yes')).toBeEnabled()
+  expect(answer(SYSLOG, 'Yes')).toBeEnabled()
+})
+
+test('turning SNMP back on turns the question back on with its answer kept', () => {
+  const off = setDefault(setTraps(getState(), true), 'snmp', { on: false, seconds: 60 })
+  updateState(() => off)
+  render(<FlowSyslogSection />)
+  expect(answer(TRAPS, 'Yes')).toBeDisabled()
+  act(() => updateState((s) => setDefault(s, 'snmp', { on: true, seconds: 60 })))
+  expect(answer(TRAPS, 'Yes')).toBeEnabled()
+  expect(answer(TRAPS, 'Yes')).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByText(TRAPS_NEED_SNMP)).not.toBeInTheDocument()
 })

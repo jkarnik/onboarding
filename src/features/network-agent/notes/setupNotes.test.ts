@@ -1,13 +1,16 @@
 import { expect, test } from 'vitest'
 import { SETUP_NOTES } from './setupNotes'
 
-// The 19 elements the design lists for the six setup steps, by the key their note is kept under.
+// The elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
-  'installCopy', 'installConnect',
-  'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
+  'installMode', 'installRegion', 'installFirewall', 'installProxy', 'installRegistry',
+  'installRegistryScope', 'installControlPlane', 'installCopy', 'installConnect',
+  'monitorCredentials', 'monitorExclusions', 'monitorVolumes', 'monitorTraps', 'monitorClusters',
+  'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData',
   'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared',
-  'reviewDefaults', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
+  'reviewDefaults', 'reviewPingAlways', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
+  'reviewOfflineAfter',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
 ]
 
@@ -55,9 +58,11 @@ test('excludeShared is titled for step 4 and keeps its open question', () => {
   )
 })
 
-test('the two engineering notes are reviewEntity and goLiveEndpoints', () => {
+test('the engineering notes are the ones the design names', () => {
   const engineering = notes.filter(([, note]) => note.kind === 'engineering').map(([key]) => key)
-  expect(engineering.sort()).toEqual(['goLiveEndpoints', 'reviewEntity'])
+  expect(engineering.sort()).toEqual([
+    'goLiveEndpoints', 'installControlPlane', 'installRegistryScope', 'reviewEntity',
+  ])
 })
 
 test('the engineering notes name their parts in full', () => {
@@ -68,6 +73,8 @@ test('the engineering notes name their parts in full', () => {
   expect(labelsOf(SETUP_NOTES.goLiveEndpoints.parts)).toEqual(
     ['Today', 'New', 'Must get right', 'Needs validation', 'Open questions'],
   )
+  expect(labelsOf(SETUP_NOTES.installControlPlane.parts)).toEqual(['Today', 'Must get right'])
+  expect(labelsOf(SETUP_NOTES.installRegistryScope.parts)).toEqual(['Must get right'])
 })
 
 test('no note names Kentik', () => {
@@ -76,6 +83,31 @@ test('no note names Kentik', () => {
     const words = [note.title, ...note.parts.flatMap((part) => [part.label, part.text])].join(' ')
     expect(words, key).not.toMatch(/kentik/i)
   }
+})
+
+// The notes on step 2 and the cluster screen are about the product the customer is shown, so they say
+// "New Relic's discovery" and "today's agent", and never the name of the agent they are built on. The
+// one exception is the volumes note, whose open question is about what today's agent does with each
+// flow type and so names it.
+test('the step 2 and cluster notes name neither Kentik nor kTranslate', () => {
+  const keys = Object.keys(SETUP_NOTES).filter((key) => key.startsWith('monitor'))
+  expect(keys).toHaveLength(8)
+  for (const key of keys) {
+    const note = SETUP_NOTES[key as keyof typeof SETUP_NOTES]
+    const words = [note.title, ...note.parts.map((part) => part.text)].join(' ')
+    expect(words, key).not.toMatch(key === 'monitorVolumes' ? /kentik/i : /kentik|ktranslate/i)
+  }
+})
+
+test('only the volumes and traps notes have an open question, and the cluster notes are behaviour notes', () => {
+  const withQuestion = notes
+    .filter(([key, note]) => key.startsWith('monitor') && note.parts.some((p) => p.label === 'Open question'))
+    .map(([key]) => key)
+  expect(withQuestion).toEqual(['monitorVolumes', 'monitorTraps'])
+  for (const key of ['monitorClusters', 'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData'] as const) {
+    expect(SETUP_NOTES[key].kind, key).toBe('behaviour')
+  }
+  expect(SETUP_NOTES.monitorCredentials.title).toBe('SNMP credentials')
 })
 
 // What a note says about the addresses: one for each flow and syslog machine, nothing forwarded.

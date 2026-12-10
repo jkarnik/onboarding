@@ -1,5 +1,5 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { DataRegion, ExclusionRule, Machine, PollingState } from '../types'
+import type { DataRegion, ExclusionRule, ImageRegistry, Machine, PollingState } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
@@ -37,11 +37,44 @@ export const MASKED_JOIN_TOKEN = maskedToken(JOIN_TOKEN)
 
 export const TOKEN_EXPIRY = '24 hours'
 
-export function installCommand(token: string): string {
+// What the command takes besides the token. `proxy` is the address the setup sends its data through,
+// as typed: blank adds nothing. `clusters` are the ids of the clusters a machine is set up for, the
+// machine's NR_CLUSTERS, none for a machine of the setup. `registry` and `version` are what the image
+// is built from: a company's registry pins the version, and New Relic's registry (or none given) names
+// its `latest`.
+export interface InstallCommandOptions {
+  proxy?: string
+  registry?: ImageRegistry
+  version?: string
+  clusters?: readonly string[]
+}
+
+// The image the command runs. New Relic's registry names its `latest`, as revision 2 did. A company
+// registry is named by its address, trimmed and without a closing slash, and always at a fixed version,
+// never `latest`, so every machine runs what the company approved. Until an address is typed there is no
+// such image, and the last line of defence names New Relic's at the same pinned version, as the list of
+// images to copy does: the callers show no command in that case (registryAddressMissing), so this only
+// keeps a caller that forgot the check from handing out `latest`.
+function agentImage({ registry, version }: InstallCommandOptions): string {
+  if (registry?.source !== 'company') return 'newrelic/network-agent:latest'
+  const address = registry.address.trim().replace(/\/+$/, '')
+  return `${address === '' ? 'newrelic' : address}/network-agent:${version ?? 'latest'}`
+}
+
+// The command that installs the agent on a machine. Its lines are the docker run line and the socket,
+// then the proxy and the clusters when there are any, then the join token, and last the image on a line of
+// its own: a company registry's address makes the image a long line, and with the token in front of it the
+// command box cut the pinned version off. Every line but the last ends in a backslash.
+export function installCommand(token: string, options: InstallCommandOptions = {}): string {
+  const proxy = options.proxy?.trim() ?? ''
+  const clusters = options.clusters ?? []
   return [
     'docker run -d --name nr-network-agent --restart unless-stopped \\',
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
-    `  -e NR_JOIN_TOKEN=${token} newrelic/network-agent:latest`,
+    ...(proxy === '' ? [] : [`  -e HTTPS_PROXY=${proxy} \\`]),
+    ...(clusters.length === 0 ? [] : [`  -e NR_CLUSTERS=${clusters.join(',')} \\`]),
+    `  -e NR_JOIN_TOKEN=${token} \\`,
+    `  ${agentImage(options)}`,
   ].join('\n')
 }
 

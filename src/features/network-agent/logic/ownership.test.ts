@@ -1,11 +1,13 @@
 import { expect, test } from 'vitest'
 import { initialAccount, initialState } from '../data/initialState'
 import type { NetworkAgentState } from '../types'
-import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, skipDiscovery, snapshotOfStep2, startDiscovery } from './discovery'
 import { setTargetsText } from './monitor'
 import { rangeOverlaps } from './ownership'
 import { completeStep, SETUP_STEPS, startSetup, stepIndex } from './setup'
-import { accountOf, filledSample, liveOver, withoutRules } from './testStates'
+import {
+  accountOf, filledSample, liveOver, sampleReady, testCluster, withCluster, withoutRules,
+} from './testStates'
 
 const LAB = 'Acme Retail – Lab'
 
@@ -168,4 +170,21 @@ test('a setup that has found no device yet still has its typed range flagged', (
 
   // Step 2 flags what is typed, found devices or not.
   expect(rangeOverlaps(a, 'setup-1')).toHaveLength(1)
+})
+
+test('clusters\' ranges count on both sides of the check', () => {
+  const production = withCluster(liveOver('10.10.0.0/16'), testCluster('west', 'West stores', '10.110.0.0/16'))
+  const lab = { ...liveOver('10.110.4.0/22'), id: 'setup-2', name: 'Acme Retail – Lab' }
+  expect(rangeOverlaps(accountOf(production, lab), production.id)).toEqual(["West stores' 10.110.0.0/16 overlaps Acme Retail – Lab"])
+  const other = withCluster({ ...sampleReady(), id: 'setup-3', name: 'Setup 3' }, testCluster('dc', 'DC', '10.10.8.0/24'))
+  const withOther = { ...other, monitor: { ...other.monitor, targetsText: '10.200.0.0/16' } }
+  expect(rangeOverlaps(accountOf(production, withOther), production.id)).toEqual(['10.10.0.0/16 overlaps Setup 3'])
+})
+
+test('another setup\'s cluster counts once its snapshot keeps it, and not while it is only typed', () => {
+  const production = liveOver('10.10.0.0/16')
+  const pending = withCluster({ ...liveOver('10.200.0.0/16'), id: 'setup-2', name: LAB }, testCluster('dc', 'DC', '10.10.8.0/24'))
+  expect(rangeOverlaps(accountOf(production, pending), production.id)).toEqual([])
+  const kept = { ...pending, discovery: { ...pending.discovery, snapshot: snapshotOfStep2(pending) } }
+  expect(rangeOverlaps(accountOf(production, kept), production.id)).toEqual([`10.10.0.0/16 overlaps ${LAB}`])
 })

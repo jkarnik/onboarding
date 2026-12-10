@@ -44,7 +44,8 @@ export type DeviceShow = 'all' | 'snmp' | 'ping' | 'excluded' | 'building'
 // `none` for a device that is not monitored, which is one a rule removes or the customer excluded,
 // and its `pollingSeconds` is null. Otherwise `mode` is `snmp` and `pollingSeconds` is the seconds
 // between its polls, the interval of its profile. `ping` is for a device that is only pinged, because
-// its profile has SNMP off, and `pollingSeconds` is the seconds between its pings.
+// the customer moved it to ping only or its profile has SNMP off, and `pollingSeconds` is the seconds
+// between its pings.
 export interface EffectiveMonitoring {
   mode: 'snmp' | 'ping' | 'none'
   pollingSeconds: number | null
@@ -61,19 +62,29 @@ const MONITORING_TEXT: Record<EffectiveMonitoring['mode'], DeviceRow['monitoring
   none: NONE,
 }
 
-// How a device is really monitored, and the one place that says so. A device that a rule removes,
-// or that the customer excluded (exclusionOf), is not monitored, so it is not polled either; with
-// the rule gone, or the device included again, it is monitored again. Any other device is monitored
-// with SNMP at the interval of its profile, and Ping beside it adds nothing to that, so only the SNMP
-// interval is asked. When the profile has SNMP off the device is only pinged. The table is written from
-// this, and whatever else needs to know what is polled should ask this and not work it out again.
+// The ids of the devices the customer moved to ping only, as a set kept for the state, so that asking
+// of each of thousands of devices is not a search of the list.
+const movedToPingOnly = oncePerState((s): ReadonlySet<string> => new Set(s.review.pingOnly))
+
+// How a device is really monitored, and the one place that says so, the first of these that applies.
+// A device that a rule removes, or that the customer excluded (exclusionOf), is not monitored, so it is
+// not polled either; with the rule gone, or the device included again, it is monitored again, and a
+// device the customer also moved to ping only stays excluded. A device the customer moved to ping only
+// (`review.pingOnly`), or whose profile has SNMP off, is only pinged, at the Ping interval of its
+// profile. Any other device is monitored with SNMP at the interval of its profile, and Ping beside it
+// adds nothing to that, so only the SNMP interval is asked. The table and the loads of the plan are
+// written from this, and whatever else needs to know what is polled should ask this and not work it
+// out again.
 export function effectiveMonitoring(
   s: NetworkAgentState,
   device: Readonly<Device>,
 ): EffectiveMonitoring {
   if (exclusionOf(s, device).kind !== 'monitored') return { mode: 'none', pollingSeconds: null }
   const { ping, snmp } = profilePolling(s, profileIdOf(device))
-  return snmp === null ? { mode: 'ping', pollingSeconds: ping } : { mode: 'snmp', pollingSeconds: snmp }
+  if (snmp === null || movedToPingOnly(s).has(device.id)) {
+    return { mode: 'ping', pollingSeconds: ping }
+  }
+  return { mode: 'snmp', pollingSeconds: snmp }
 }
 
 // How a device polls: "—" when it is not polled, or "60 s" at the interval of its profile.

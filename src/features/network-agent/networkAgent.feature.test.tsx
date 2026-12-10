@@ -6,10 +6,11 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'rea
 import { resetNetworkAgent, updateState } from './data/networkAgentStore'
 import { draftedProfilePath } from './logic/draftedProfile'
 import { EXTRA_SCAN_TICKS, skipDiscovery, startDiscovery } from './logic/discovery'
-import { connectAgentNow } from './logic/install'
 import { completeStep, startSetup } from './logic/setup'
 import { advance } from './logic/simulation'
-import { discovered, eventFound, filledSample, readyToStart, running } from './logic/testStates'
+import {
+  connectInRegion, discovered, eventFound, filledSample, readyToStart, running,
+} from './logic/testStates'
 import { networkAgentFeature } from './networkAgent.feature'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
 import { NetworkAgentRuntime } from './NetworkAgentRuntime'
@@ -90,6 +91,11 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
+// The Flow page's cards are groups named for their device. While the notes are on the page's rail is a
+// group too, named Notes, so the cards are the groups it is not.
+const flowCards = () =>
+  screen.getAllByRole('group').filter((group) => group.getAttribute('aria-label') !== 'Notes')
+
 test('/network-agent shows the overview', () => {
   renderAt('/network-agent')
 
@@ -167,7 +173,7 @@ test('/network-agent/flow shows the Flow page once flow is live', () => {
   // Three machines are in, none of them a flow machine yet: the line gives no address.
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
   expect(screen.queryByText('Flow appears here once flow is arriving.')).not.toBeInTheDocument()
 })
 
@@ -201,7 +207,7 @@ test("an old link to the Devices page's Flow tab, once flow is live, opens the F
   renderAt('/network-agent/devices?tab=flow')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
 })
 
 test('an old link to the Devices page with no Flow tab opens the Overview, and nothing of Devices is left', () => {
@@ -217,7 +223,7 @@ test('an old link to the Devices page with no Flow tab opens the Overview, and n
 // The table is only on the page, which makes this the proof that the route's element is ProfilesPage.
 test('/network-agent/profiles shows the Profiles page once discovery is done', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
@@ -384,7 +390,7 @@ test('the summary, Edit flow: the live Flow page opens, with no setup frame', as
   await user.click(screen.getByRole('link', { name: 'Edit flow' }))
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
   expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
 })
 
@@ -403,7 +409,7 @@ test('the summary, Back to overview: the live Overview opens, and Edit setup lea
 // buttons before it would leave it, so that the step opens.
 function atReview() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)

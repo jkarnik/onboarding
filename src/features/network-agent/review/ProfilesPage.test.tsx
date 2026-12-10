@@ -6,13 +6,12 @@ import type { Location } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
-import { setOverride } from '../logic/polling'
+import { PING_ALWAYS_ON, setOverride } from '../logic/polling'
 import { backPathFrom } from '../logic/profileEditor'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
 import { advance } from '../logic/simulation'
-import { discovered as sampleDiscovered, filledSample } from '../logic/testStates'
+import { connectInRegion, discovered as sampleDiscovered, filledSample } from '../logic/testStates'
 import { SetupPage } from '../setup/SetupPage'
 import { ProfilesPage } from './ProfilesPage'
 
@@ -29,7 +28,7 @@ const SAVED = 'Saved to your account'
 // has found nothing yet.
 function discovering() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
 }
@@ -150,10 +149,11 @@ test('shows the same defaults and table', () => {
   const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
   const notes = screen.getByRole('button', { name: 'Notes: Off' })
   expect(notes).toHaveAttribute('aria-pressed', 'false')
-  expect(notes.parentElement).toBe(title.parentElement)
+  expect(title.parentElement).toContainElement(notes)
   // Under the h1 the defaults' title is an h2, so the page goes down one level at a time.
   const defaults = screen.getByRole('heading', { level: 2, name: DEFAULTS })
-  expect(screen.getByRole('checkbox', { name: 'Ping' })).toBeChecked()
+  expect(screen.getByText(PING_ALWAYS_ON)).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
   // The table of the 31 profiles in use, the drafts first, which are Local profiles.
   expect(bodyRows()).toHaveLength(31)
   expect(bodyRows().slice(0, 3).map(nameOf)).toEqual(MODELS)
@@ -165,8 +165,15 @@ test('shows the same defaults and table', () => {
   expect(screen.queryByRole('heading', { name: 'Unrecognized devices' })).not.toBeInTheDocument()
   expect(screen.queryAllByRole('region')).toEqual([])
 
-  // The four names of the defaults' controls are theirs alone beside the lists of the rows.
-  expect(screen.getByLabelText('Ping')).toBe(screen.getByRole('checkbox', { name: 'Ping' }))
+  // The offline count is on the page's panel too, with the line that says what it comes to.
+  expect(screen.getByRole('combobox', { name: 'Missed pings before offline' })).toHaveDisplayValue('3 missed pings')
+  expect(
+    screen.getByText('About 3 min with Ping every 1 min. One answered ping brings it back online.'),
+  ).toBeInTheDocument()
+
+  // The names of the defaults' controls are theirs alone beside the lists of the rows. Ping has the
+  // word and no box.
+  expect(screen.queryByLabelText('Ping')).not.toBeInTheDocument()
   expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
   expect(screen.getByLabelText('Ping interval')).toBe(screen.getByRole('combobox', { name: 'Ping interval' }))
   expect(screen.getByLabelText('SNMP interval')).toBe(screen.getByRole('combobox', { name: 'SNMP interval' }))
@@ -176,7 +183,7 @@ test('shows the same defaults and table', () => {
 // The page's notes are in one layout with the title row, so that a note in the title row (the setup
 // picker's) is numbered with the rest. jsdom does no layout and the layout counts a width it cannot
 // measure as wide, so the cards are in its rail, numbered down the page from the defaults: theirs are 1
-// and 2, and the table's follow.
+// to 4, and the table's follow.
 test('numbers its notes from the defaults down, and its switch hides them', async () => {
   const user = userEvent.setup()
   draftsBuilt()
@@ -185,8 +192,10 @@ test('numbers its notes from the defaults down, and its switch hides them', asyn
   expect(cardNames()).toEqual([
     'Note 1: Ping and SNMP: one entity',
     'Note 2: Defaults and overrides',
-    'Note 3: Drafted profiles',
-    'Note 4: Customize and Local profiles',
+    'Note 3: Ping always on',
+    'Note 4: Offline after missed pings',
+    'Note 5: Drafted profiles',
+    'Note 6: Customize and Local profiles',
   ])
   // The layout's column, beside the rail, holds the title row, the defaults and the table.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
@@ -344,6 +353,56 @@ test("the empty state of a picked setup keeps the picker, to get back to one wit
   expect(polyList()).toHaveDisplayValue('Every 2 min')
 })
 
+// The title row has the heading at the start and one group of controls at the far end: the row spreads
+// them apart, and with no room beside the heading the group drops under it as one line. The group never
+// wraps, so the picker, Add a setup and the Notes switch stay together whatever a setup is called.
+const notesSwitch = () => screen.getByRole('button', { name: /^Notes: / })
+const heading = () => screen.getByRole('heading', { level: 1, name: 'Profiles' })
+
+test('the title row keeps the heading at the start and the picker, Add a setup and Notes at the far end', () => {
+  twoSetups()
+  renderAt()
+
+  const row = heading().parentElement as HTMLElement
+  const controls = row.lastElementChild as HTMLElement
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading())
+  expect(row.children).toHaveLength(2)
+  expect(controls).toHaveStyle({ display: 'flex', flexWrap: 'nowrap' })
+  expect(controls).toContainElement(setupList())
+  expect(controls).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
+  expect(controls).toContainElement(notesSwitch())
+  // The picker comes before the switch, as on the Overview.
+  expect(setupList().compareDocumentPosition(notesSwitch())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+test('with one setup the title row is the heading and the Notes switch, at the far end', () => {
+  discovered()
+  renderAt()
+
+  const row = heading().parentElement as HTMLElement
+  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading())
+  expect(row.lastElementChild).toContainElement(notesSwitch())
+  expect(row.children).toHaveLength(2)
+})
+
+// The empty state's title row is the heading and, after it, the picker, which the heading's auto margin
+// pushes to the far end of the row.
+test("the empty state's title row has the heading first and the picker after it", () => {
+  twoSetups({ labDone: false })
+  updateAccount((a) => pickSetup(a, 'setup-2'))
+  renderAt()
+
+  const row = heading().parentElement as HTMLElement
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+  expect(row.firstElementChild).toBe(heading())
+  expect(heading()).toHaveStyle({ marginRight: 'auto' })
+  expect(row.lastElementChild).toContainElement(setupList())
+  expect(row.children).toHaveLength(2)
+})
+
 test('with one setup the title row has neither the list nor Add a setup', () => {
   discovered()
   renderAt()
@@ -362,8 +421,10 @@ test("the picker's note is Note 1 on Profiles", () => {
     'Note 1: Setups',
     'Note 2: Ping and SNMP: one entity',
     'Note 3: Defaults and overrides',
-    'Note 4: Drafted profiles',
-    'Note 5: Customize and Local profiles',
+    'Note 4: Ping always on',
+    'Note 5: Offline after missed pings',
+    'Note 6: Drafted profiles',
+    'Note 7: Customize and Local profiles',
   ])
   const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
   expect(title.parentElement).toContainElement(screen.getByRole('img', { name: 'Note 1' }))

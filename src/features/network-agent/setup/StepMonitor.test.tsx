@@ -8,17 +8,16 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
-import { connectAgentNow } from '../logic/install'
 import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { filledSample, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, liveOver, testCluster, withCluster } from '../logic/testStates'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
 beforeEach(() => {
   localStorage.clear()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 })
 
 type User = ReturnType<typeof userEvent.setup>
@@ -39,6 +38,7 @@ const syslogBox = () => screen.getByRole('textbox', { name: /^Expected syslog me
 
 const FLOW_QUESTION = 'Collect flow from your devices?'
 const SYSLOG_QUESTION = 'Collect syslog from your devices?'
+const TRAPS_QUESTION = 'Receive SNMP traps from your devices?'
 
 // A question's Yes or No button. Both questions have the pair, so the group is found by its question.
 const answer = (question: string, name: 'Yes' | 'No') =>
@@ -72,7 +72,7 @@ test('opens with its heading, an intro line and all its sections', () => {
   // Each section puts its own heading over its card.
   const headings = [
     'IP ranges and individual IPs', 'Exclude IP ranges (optional)', 'SNMP credentials to try, in order',
-    'Flow and syslog',
+    'Also collect',
   ]
   for (const heading of headings) {
     expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument()
@@ -1047,36 +1047,68 @@ const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
 
 // The notes are numbered down the page: Never scan and the rules come first, then the credentials, then the
-// volumes that Flow and syslog pins. The first note is round the card with Never scan and the card of the rules.
-test('step 2 pins the credentials and never-scan notes', () => {
+// volumes that Also collect pins, and inside that card the traps question's. The first note is round the card
+// with Never scan and the card of the rules. A simple setup has no Clusters section, so no note for it.
+test('step 2 pins the credentials, never-scan, volumes and traps notes', () => {
   renderNoted()
 
   expect(cardNames()).toEqual([
     'Note 1: Never scan and IP exclusions',
     'Note 2: SNMP credentials',
     'Note 3: Expected flow and syslog volumes',
+    'Note 4: SNMP traps',
   ])
   expect(boxOfPin(1)).toContainElement(neverScanBox())
   expect(boxOfPin(1)).toContainElement(rulesCard())
   expect(boxOfPin(1)).not.toContainElement(credentialsHeading())
   expect(boxOfPin(2)).toContainElement(credentialsHeading())
-  expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Flow and syslog' }))
+  expect(boxOfPin(3)).toContainElement(screen.getByRole('heading', { level: 3, name: 'Also collect' }))
+  // The traps note is on the words of its question, which carry their pin beside them and not over the
+  // Yes and No buttons, and not on the flow or syslog questions above it.
+  const trapsBox = pin(4)!.parentElement!
+  expect(trapsBox).toContainElement(screen.getByText(TRAPS_QUESTION))
+  expect(trapsBox).not.toContainElement(screen.getByRole('group', { name: TRAPS_QUESTION }))
+  expect(trapsBox).not.toContainElement(screen.getByRole('group', { name: FLOW_QUESTION }))
+  expect(screen.queryByRole('heading', { name: 'Clusters (optional)' })).not.toBeInTheDocument()
+})
+
+// An advanced setup that collects flow, with one cluster: the clusters' note is round their section, which
+// follows the questions about flow, syslog and traps.
+test('an advanced step 2 pins the clusters note on the Clusters section', () => {
+  updateState((s) => withCluster(
+    { ...filledSample(s), mode: 'advanced' as const },
+    testCluster('dc', 'Data center', '10.10.0.0/20'),
+  ))
+  renderNoted()
+
+  expect(cardNames()).toEqual([
+    'Note 1: Never scan and IP exclusions',
+    'Note 2: SNMP credentials',
+    'Note 3: Expected flow and syslog volumes',
+    'Note 4: SNMP traps',
+    'Note 5: Clusters',
+  ])
+  const clusters = screen.getByRole('heading', { level: 3, name: 'Clusters (optional)' })
+  expect(boxOfPin(5)).toContainElement(clusters)
+  expect(boxOfPin(5)).toContainElement(screen.getByRole('button', { name: '+ Add cluster' }))
+  expect(boxOfPin(5)).not.toContainElement(screen.getByText(TRAPS_QUESTION))
 })
 
 // Notes off takes the pins and the cards away and leaves the step as it was: what was typed is still in the
 // box, and it is the box that was there, not a new one.
-test('notes off takes the three notes away and leaves step 2 as it was', async () => {
+test('notes off takes the four notes away and leaves step 2 as it was', async () => {
   const user = userEvent.setup()
   renderNoted()
   const box = neverScanBox()
   await enter(user, box, '10.10.5.0/24')
-  expect(cardNames()).toHaveLength(3)
+  expect(cardNames()).toHaveLength(4)
 
   act(() => setNotesOn(false))
 
   expect(cardNames()).toEqual([])
-  expect([1, 2, 3].map(pin)).toEqual([null, null, null])
+  expect([1, 2, 3, 4].map(pin)).toEqual([null, null, null, null])
   expect(neverScanBox()).toBe(box)
   expect(box).toHaveValue('10.10.5.0/24')
   expect(rulesCard()).toBeInTheDocument()
+  expect(screen.getByRole('group', { name: TRAPS_QUESTION })).toBeInTheDocument()
 })

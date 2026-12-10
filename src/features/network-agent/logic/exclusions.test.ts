@@ -18,19 +18,21 @@ import {
   replaceExclusionRule, ruleKey, ruleLabel, ruleMatches, rulePreviews, rulePreviewsIn, ruleText,
   snmpAgain,
 } from './exclusions'
-import { connectAgentNow } from './install'
+import {
+  changeCluster, connectInRegion, filledSample, testCluster, withCluster, withoutRules,
+} from './testStates'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
 import { fillSampleMonitor } from './monitor'
 import { collectorPlan } from './plan'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
-import { changeCluster, filledSample, testCluster, withCluster, withoutRules } from './testStates'
 
-// A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
-// three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
+// A demo in setup with the agent connected and the presenter's sample in step 2, with its three
+// exclusion rules (filledSample adds step 4's two to the fill's IP exclusion): rule-1 to rule-3, so the
+// rules these tests add are rule-4 and on.
 const sampleReady = (): NetworkAgentState =>
-  filledSample(connectAgentNow(startSetup(initialState())))
+  filledSample(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))
@@ -917,10 +919,11 @@ test('before discovery is done the line has no count, and with no IP exclusion t
 })
 
 // filledSample (logic/testStates.ts) is the sample as a save from before 2026-11-30 holds it: the fill,
-// then step 4's three rules and a rule counter past them. It holds whatever the fill sets of step 4, so
-// the tests that build the sample need no change when the fill sets less of it.
+// which sets only step 2's IP exclusion, then the sample's three rules and a rule counter past them. It
+// holds whatever the fill sets of the three, so the tests that build the sample need no change when the
+// fill sets less of them.
 test("filledSample is the fill with the sample's three exclusions, and a reducer", () => {
-  const fresh = connectAgentNow(startSetup(initialState()))
+  const fresh = connectInRegion(startSetup(initialState()))
   const filled = filledSample(fresh)
 
   // A new setup gets the fill's step 2, and the three rules, copies, at a counter past them.
@@ -958,7 +961,7 @@ test("filledSample is the fill with the sample's three exclusions, and a reducer
 test("Add Acme Retail's exclusion rules is offered in step 4 during setup and adds the two rules once", () => {
   // The fill alone, and discovery to its end: rule-1 is the IP exclusion, and the printers and the
   // cameras are monitored until step 4's rules take them out.
-  const found = skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
+  const found = skipDiscovery(startDiscovery(fillSampleMonitor(connectInRegion(startSetup(initialState())))))
   const at = (step: NetworkAgentState['currentStep']): NetworkAgentState => ({ ...found, currentStep: step })
 
   // Step 4 is not reachable yet at Discover: the very state.

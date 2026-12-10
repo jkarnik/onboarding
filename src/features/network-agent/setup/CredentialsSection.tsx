@@ -12,6 +12,28 @@ import { addCredential, moveCredential, removeCredential, replaceCredential } fr
 type V2cCredential = Extract<SnmpCredential, { version: 'v2c' }>
 type V3Credential = Extract<SnmpCredential, { version: 'v3' }>
 
+// What a list of credentials can do to itself. The list takes these from its owner, so one editor
+// serves the setup's list (saved as it is made) and a cluster's own (a draft on the cluster's screen).
+export interface CredentialEdits {
+  add(version: SnmpCredential['version']): void
+  replace(c: SnmpCredential): void
+  move(id: string, by: -1 | 1): void
+  remove(id: string): void
+}
+
+// Who the setup's list is tried on once the setup has a cluster: the clusters with credentials of
+// their own don't use it.
+export const SETUP_LIST_USERS =
+  "Tried on devices in no cluster, and in clusters that use the setup's credentials."
+
+// The setup's list: every edit goes straight into step 2's saved answers.
+const SETUP_EDITS: CredentialEdits = {
+  add: (version) => updateState((s) => addCredential(s, version)),
+  replace: (credential) => updateState((s) => replaceCredential(s, credential)),
+  move: (id, by) => updateState((s) => moveCredential(s, id, by)),
+  remove: (id) => updateState((s) => removeCredential(s, id)),
+}
+
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
   background: 'var(--panel)', border: '1px solid var(--border)', borderRadius: 'var(--radius)',
@@ -39,16 +61,16 @@ const PROBLEM: CSSProperties = { margin: '0 0 12px', color: 'var(--muted)', font
 const AUTH_OPTIONS = AUTH_PROTOCOLS.map((protocol) => ({ value: protocol, label: protocol }))
 const PRIV_OPTIONS = PRIV_PROTOCOLS.map((protocol) => ({ value: protocol, label: protocol }))
 
-// Every edit puts a new credential in the place of the one with the same id.
-const edit = (credential: SnmpCredential) => updateState((s) => replaceCredential(s, credential))
-
 // The protocol in `protocols` that a picker's value names, or undefined if it names none. A picker
 // only gives back one of its own options, so this is a check for the types, not a filter.
 function pick<T extends string>(protocols: readonly T[], value: string): T | undefined {
   return protocols.find((protocol) => protocol === value)
 }
 
-function CommunityFields({ credential }: { credential: V2cCredential }) {
+// Every edit puts a new credential in the place of the one with the same id.
+type Replace = CredentialEdits['replace']
+
+function CommunityFields({ credential, edit }: { credential: V2cCredential; edit: Replace }) {
   return (
     <TextField
       label="Community string"
@@ -59,7 +81,7 @@ function CommunityFields({ credential }: { credential: V2cCredential }) {
   )
 }
 
-function UserFields({ credential }: { credential: V3Credential }) {
+function UserFields({ credential, edit }: { credential: V3Credential; edit: Replace }) {
   return (
     <div style={FIELDS}>
       <div style={{ gridColumn: '1 / -1' }}>
@@ -107,10 +129,11 @@ function UserFields({ credential }: { credential: V3Credential }) {
 // and what it still needs while it is incomplete. The buttons are named by kind and place, like
 // "Move up SNMPv3 user 2", so a screen reader can tell the rows apart. A credential at either
 // end of the list can't move further that way, so that button is off.
-function CredentialRow({ credential, position, count }: {
+function CredentialRow({ credential, position, count, edits }: {
   credential: SnmpCredential
   position: number
   count: number
+  edits: CredentialEdits
 }) {
   const kind = credentialLabel(credential)
   const name = `${kind} ${position}`
@@ -125,7 +148,7 @@ function CredentialRow({ credential, position, count }: {
             variant="ghost"
             aria-label={`Move up ${name}`}
             disabled={position === 1}
-            onClick={() => updateState((s) => moveCredential(s, credential.id, -1))}
+            onClick={() => edits.move(credential.id, -1)}
           >
             ↑
           </Button>
@@ -133,41 +156,37 @@ function CredentialRow({ credential, position, count }: {
             variant="ghost"
             aria-label={`Move down ${name}`}
             disabled={position === count}
-            onClick={() => updateState((s) => moveCredential(s, credential.id, 1))}
+            onClick={() => edits.move(credential.id, 1)}
           >
             ↓
           </Button>
           <Button
             variant="ghost"
             aria-label={`Remove ${name}`}
-            onClick={() => updateState((s) => removeCredential(s, credential.id))}
+            onClick={() => edits.remove(credential.id)}
           >
             ✕
           </Button>
         </div>
       </div>
       {credential.version === 'v2c' ? (
-        <CommunityFields credential={credential} />
+        <CommunityFields credential={credential} edit={edits.replace} />
       ) : (
-        <UserFields credential={credential} />
+        <UserFields credential={credential} edit={edits.replace} />
       )}
       {problem !== null && <p style={PROBLEM}>{problem}</p>}
     </li>
   )
 }
 
-// What step 2 tries on each device: the SNMPv2c community strings and SNMPv3 users, in the order
-// listed. Every change is saved as it is made. The secrets are masked, and the note under the
-// fields says where they are kept.
-export function CredentialsSection() {
-  const { credentials } = useNetworkAgent().monitor
-
+// A list of credentials, tried in the order listed: its rows, the two buttons that add one, and the
+// note on where the secrets are kept. The secrets are masked. The list changes only through `edits`.
+export function CredentialList({ credentials, edits }: {
+  credentials: readonly SnmpCredential[]
+  edits: CredentialEdits
+}) {
   return (
-    <section style={PANEL}>
-      <h3 style={SUBHEADING}>SNMP credentials to try, in order</h3>
-      <p style={{ margin: '0 0 12px', color: 'var(--muted)' }}>
-        Discovery uses the first one that works for each device.
-      </p>
+    <>
       {credentials.length === 0 ? (
         <p style={{ margin: '0 0 12px', color: 'var(--muted)' }}>No credentials yet.</p>
       ) : (
@@ -178,19 +197,39 @@ export function CredentialsSection() {
               credential={credential}
               position={i + 1}
               count={credentials.length}
+              edits={edits}
             />
           ))}
         </ol>
       )}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        <Button variant="ghost" onClick={() => updateState((s) => addCredential(s, 'v2c'))}>
+        <Button variant="ghost" onClick={() => edits.add('v2c')}>
           + Add SNMPv2c community
         </Button>
-        <Button variant="ghost" onClick={() => updateState((s) => addCredential(s, 'v3'))}>
+        <Button variant="ghost" onClick={() => edits.add('v3')}>
           + Add SNMPv3 user
         </Button>
       </div>
       <p style={{ margin: '12px 0 0', color: 'var(--muted)', fontSize: 13 }}>{CREDENTIALS_NOTE}</p>
+    </>
+  )
+}
+
+// What step 2 tries on each device: the SNMPv2c community strings and SNMPv3 users, in the order
+// listed. Every change is saved as it is made. Once the setup has clusters, the line under the
+// heading says whose devices the list is tried on, as some clusters may keep credentials of their own.
+export function CredentialsSection() {
+  const { credentials, clusters } = useNetworkAgent().monitor
+
+  return (
+    <section style={PANEL}>
+      <h3 style={SUBHEADING}>SNMP credentials to try, in order</h3>
+      <p style={{ margin: '0 0 12px', color: 'var(--muted)' }}>
+        {clusters.length > 0
+          ? SETUP_LIST_USERS
+          : 'Discovery uses the first one that works for each device.'}
+      </p>
+      <CredentialList credentials={credentials} edits={SETUP_EDITS} />
     </section>
   )
 }

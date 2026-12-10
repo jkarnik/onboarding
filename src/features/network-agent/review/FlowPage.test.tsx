@@ -3,12 +3,12 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
-import { getState, updateState } from '../data/networkAgentStore'
+import { initialState } from '../data/initialState'
+import { getState, updateAccount, updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { setFlow } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { filledSample, liveOver } from '../logic/testStates'
+import { accountOf, connectInRegion, filledSample, labLive, liveOver } from '../logic/testStates'
 import { FlowPage } from './FlowPage'
 
 // The switch says what it is now, so the notes are on for every test, as they are in a new demo.
@@ -25,7 +25,7 @@ const SAVES = 'Dropping these at the edge saves about'
 // A demo in setup with the presenter's sample in step 2 (flow on) and discovery started.
 function discovering() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
 }
@@ -42,8 +42,10 @@ function renderPage() {
   )
 }
 
-// A flow card is a group named for its device.
+// A flow card is a group named for its device. The rail of the notes layout is a group too, named
+// Notes, while the notes are on, so the cards are the groups it is not.
 const card = (hostname: string) => screen.getByRole('group', { name: hostname })
+const cards = () => screen.getAllByRole('group').filter((group) => group.getAttribute('aria-label') !== 'Notes')
 const deviceBox = (hostname: string) =>
   within(card(hostname)).getByRole('checkbox', { name: 'Keep flow' })
 const interfaceBox = (hostname: string, name: string) =>
@@ -84,7 +86,7 @@ test('once flow is live the Flow page lists the flow senders under its title row
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getByText('Kept: about 78.9 TB a month')).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(cards()).toHaveLength(37)
   expect(within(card(ROUTER)).getByText('6 interfaces · 2.4 TB a month')).toBeInTheDocument()
   // Setup is over, so there is no way back to a step.
   expect(screen.queryByRole('link', { name: 'Back to setup' })).not.toBeInTheDocument()
@@ -136,11 +138,11 @@ test('the Flow page keeps or drops flow per interface, and the choice is there w
 test('the Flow page follows the flow that is saved', () => {
   updateState(() => liveOver())
   renderPage()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(cards()).toHaveLength(37)
 
   // An edit of step 2 that is not saved changes nothing.
   act(() => updateState((s) => setFlow(s, false)))
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(cards()).toHaveLength(37)
 
   act(() => updateState(applyLiveMonitor))
   expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
@@ -148,7 +150,7 @@ test('the Flow page follows the flow that is saved', () => {
 
   act(() => updateState((s) => applyLiveMonitor(setFlow(s, true))))
   expect(screen.queryByText(EMPTY_MESSAGE)).not.toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(cards()).toHaveLength(37)
 })
 
 // A demo that is live has deployed the agent already, so with flow turned off and saved the way on from
@@ -176,5 +178,139 @@ test('the Notes switch in the title row turns the notes off and on', async () =>
 
   expect(screen.getByRole('button', { name: 'Notes: Off' })).toHaveAttribute('aria-pressed', 'false')
   // The page has no notes of its own: the cards and figures are as they were.
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(cards()).toHaveLength(37)
+})
+
+// Production live beside the Lab, which is live too: the picker is in the title row of each.
+const LAB = 'Acme Retail – Lab'
+const setupList = () => screen.getByRole('combobox', { name: 'Setup' })
+const titleRow = () => screen.getByRole('heading', { level: 1, name: 'Flow' }).parentElement as HTMLElement
+
+test('with several setups the title row holds the picker, Add a setup and the Notes switch at its far end', () => {
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+
+  const row = titleRow()
+  const controls = row.lastElementChild as HTMLElement
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(screen.getByRole('heading', { level: 1, name: 'Flow' }))
+  expect(row.children).toHaveLength(2)
+  // The group never wraps inside itself: the row decides where it goes, the picker's name gives way.
+  expect(controls).toHaveStyle({ display: 'flex', flexWrap: 'nowrap' })
+  expect(controls).toContainElement(setupList())
+  expect(controls).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
+  expect(controls).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
+  // The picker comes before the switch, as on the Overview.
+  expect(setupList().compareDocumentPosition(screen.getByRole('button', { name: 'Notes: On' })))
+    .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+})
+
+// The empty state's title row is the heading and, after it, the picker, which the heading's auto margin
+// pushes to the far end of the row.
+test('the picker is in the title row of the empty state too, after the heading', () => {
+  // Production is live and the Lab is picked while it is still in setup, so its Flow page is empty.
+  const second = { ...startSetup(initialState()), id: 'setup-2', name: LAB }
+  updateAccount(() => ({ ...accountOf(liveOver(), second), pickedId: 'setup-2' }))
+  renderPage()
+
+  const row = titleRow()
+  expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
+  expect(row).toContainElement(setupList())
+  expect(setupList()).toHaveDisplayValue(LAB)
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+  expect(row.firstElementChild).toBe(screen.getByRole('heading', { level: 1, name: 'Flow' }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toHaveStyle({ marginRight: 'auto' })
+  expect(row.lastElementChild).toContainElement(setupList())
+  expect(row.children).toHaveLength(2)
+})
+
+test('with one setup the title row has the Notes switch and neither the list nor Add a setup', () => {
+  updateState(() => liveOver())
+  renderPage()
+
+  expect(titleRow()).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
+  expect(screen.queryByRole('combobox', { name: 'Setup' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
+})
+
+// With one setup there is no picker and so no note, and a notes layout would only reserve an empty rail
+// and cut the title row to a column, which stranded the Notes switch in the middle of the page with the
+// notes on. The title row is bare then, as before the picker: the heading at the start and the switch
+// at the end of a row that has the page's whole width, notes on or off, and the cards in the same box.
+test('with one setup the title row is not in a notes layout, with the notes on or off', async () => {
+  const user = userEvent.setup()
+  updateState(() => liveOver())
+  renderPage()
+
+  const row = titleRow()
+  const heading = screen.getByRole('heading', { level: 1, name: 'Flow' })
+  const switchButton = () => screen.getByRole('button', { name: /^Notes: / })
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(row.parentElement).toContainElement(card(ROUTER))
+  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading)
+  expect(row.lastElementChild).toContainElement(switchButton())
+  expect(row.children).toHaveLength(2)
+
+  await user.click(switchButton())
+
+  expect(screen.getByRole('button', { name: 'Notes: Off' })).toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(titleRow().parentElement).toContainElement(card(ROUTER))
+  expect(titleRow().lastElementChild).toContainElement(switchButton())
+})
+
+// The layout comes with the picker: with a second setup the title row is inside it, and so is the
+// switch, which is then in the layout's column beside the rail.
+test('with two setups the title row is in a notes layout', () => {
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+
+  const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(titleRow())
+  expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
+})
+
+// The picker's note is the page's only note. The notes layout holds the title row and not the list: it
+// puts the card in a rail beside the title row, and the list keeps the whole width its rows need.
+test("the picker's note is Note 1, in a layout that holds the title row and not the list", () => {
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+
+  expect(within(titleRow()).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+  expect(screen.getByLabelText('Note 1: Setups')).toBeInTheDocument()
+  const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
+  expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Flow' }))
+  expect(column).not.toContainElement(card(ROUTER))
+})
+
+test('with the notes off the picker stays and its note goes', async () => {
+  const user = userEvent.setup()
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+
+  await user.click(screen.getByRole('button', { name: 'Notes: On' }))
+
+  expect(screen.queryByRole('img', { name: /^Note \d+$/ })).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
+  expect(titleRow()).toContainElement(setupList())
+  expect(cards()).toHaveLength(37)
+})
+
+test('the picker changes the setup the page shows', async () => {
+  const user = userEvent.setup()
+  updateAccount(() => accountOf(liveOver(), labLive()))
+  renderPage()
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+
+  await user.selectOptions(setupList(), LAB)
+
+  // The Lab sends no flow, and its page says so: the line that only its page shows. A page left blank
+  // would also lack the Production's line.
+  expect(setupList()).toHaveDisplayValue(LAB)
+  expect(screen.getByText('No flow senders found.')).toBeInTheDocument()
+  expect(screen.queryByText('Flow from 37 devices')).not.toBeInTheDocument()
+  expect(cards()).toHaveLength(0)
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
 })

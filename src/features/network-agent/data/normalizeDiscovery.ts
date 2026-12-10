@@ -78,7 +78,7 @@ function normalizeMatches(saved: unknown): Record<string, string> | null {
 // without one as unchanged in that respect (without the matches, every device in the ranges is found),
 // so one that is missing or damaged is left out and not made up. A volume is text as typed, so any text
 // is kept, whether or not it is a number. Fields that are not part of a snapshot are not kept, so the
-// extra flow listener answer a round 1 save may hold is dropped. The go-live normalizer repairs its
+// extra flow answer a round 1 save may hold is dropped. The go-live normalizer repairs its
 // baseline with this too, because the baseline is a snapshot.
 export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   if (!isRecord(saved) || typeof saved.targetsText !== 'string') return null

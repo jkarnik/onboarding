@@ -8,10 +8,9 @@ import type { DraftModelId } from '../data/profiles'
 import {
   EXTRA_SCAN_TICKS, advanceDiscovery, advanceExtraScan, applyLiveMonitor, skipDiscovery, startDiscovery,
 } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { setTargetsText } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { filledSample } from '../logic/testStates'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { DraftedProfilePage } from '../review/DraftedProfilePage'
 import { SetupPage } from './SetupPage'
 import { StepDiscover } from './StepDiscover'
@@ -49,7 +48,7 @@ const MODELS: DraftModelId[] = ['ruckus-icx-8200-48pf', 'northlink-lte-200', 'vo
 // discovery started and `ticks` ticks in, on step 3 as Start discovery leaves it.
 function discovering(ticks: number, targets?: string) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   if (targets !== undefined) updateState((s) => setTargetsText(s, targets))
   updateState(startDiscovery)

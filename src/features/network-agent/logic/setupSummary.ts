@@ -12,7 +12,7 @@ import { discoveryLine } from './scheduled'
 import { FLOW_PATH, setupPath } from './setup'
 import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from './sizing'
 import type { DataKind } from './sizing'
-import { countOf, formatCount, parseTargets } from './targets'
+import { countOf, countTargetLines, formatCount, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // The setup summary: what the page behind Edit says once the agent is live. It has a section for each
@@ -107,8 +107,7 @@ function answersOf(s: NetworkAgentState): Answers {
 // addresses, then each line as typed, in order. A count of 0 is left out.
 function rangesLine({ targetsText }: Answers): string {
   const { entries } = parseTargets(targetsText)
-  const ips = entries.filter(({ kind }) => kind === 'ip').length
-  const ranges = entries.length - ips
+  const { ranges, ips } = countTargetLines(targetsText)
   const counts = [
     ranges > 0 ? countOf(ranges, 'range') : null,
     ips > 0 ? countOf(ips, 'IP') : null,
@@ -231,8 +230,9 @@ function excludedLine(s: NetworkAgentState): string {
   ].join(' · ')
 }
 
-// A default as the line says it: "Ping every 1 min", or "Ping off" while it is off. The interval is worded
-// as step 5 words it (intervalWords), so the summary says "every 2 min" where the defaults panel does.
+// A default as the line says it: "Ping every 1 min", or "SNMP off" while it is off (Ping is always on).
+// The interval is worded as step 5 words it (intervalWords), so the summary says "every 2 min" where the
+// defaults panel does.
 const defaultWords = (name: string, { on, seconds }: PollSetting): string =>
   on ? `${name} every ${intervalWords(seconds)}` : `${name} off`
 

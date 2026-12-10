@@ -3,6 +3,7 @@ import { TextArea } from '../../../components/ui/TextArea'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { monitorTargets, setNeverScanText, setTargetsText } from '../logic/monitor'
 import { rangeOverlaps } from '../logic/ownership'
+import { MONITORED_BY_SEVERAL } from '../logic/sharedDevices'
 import { formatCount, type TargetEntry, type TargetProblem } from '../logic/targets'
 
 const PANEL: CSSProperties = {
@@ -21,7 +22,7 @@ const EXAMPLES = ['10.64.0.0/16', '10.10.5.20', '10.10.1.1-10.10.1.200'].join('\
 const ips = (n: number) => `${formatCount(n)} ${n === 1 ? 'IP' : 'IPs'}`
 
 // The lines of the box that were read, each with the number of IPs it covers.
-function EntryList({ entries }: { entries: TargetEntry[] }) {
+export function EntryList({ entries }: { entries: TargetEntry[] }) {
   if (entries.length === 0) return null
   return (
     <ul style={LINES}>
@@ -34,7 +35,7 @@ function EntryList({ entries }: { entries: TargetEntry[] }) {
 
 // The lines of the box that could not be read, in red, each with its line number in the box and
 // the reason. Blank lines are counted, so the number is where the customer will find the line.
-function ProblemList({ problems }: { problems: TargetProblem[] }) {
+export function ProblemList({ problems }: { problems: TargetProblem[] }) {
   if (problems.length === 0) return null
   return (
     <ul style={LINES}>
@@ -48,8 +49,8 @@ function ProblemList({ problems }: { problems: TargetProblem[] }) {
 }
 
 // What the overlap comes to, said after each line: the devices both setups monitor are monitored by
-// each, and step 4 shows them as "Monitored by more than one agent". The wording is the spec's.
-const BOTH = "Devices both setups monitor will show 'Monitored by more than one agent'."
+// each, and step 4 shows them as MONITORED_BY_SEVERAL, its choice of Show. The wording is the spec's.
+const BOTH = `Devices both setups monitor will show '${MONITORED_BY_SEVERAL}'.`
 
 // The ranges that share an address with another setup's, in amber, a line for each range and setup
 // as rangeOverlaps words it, with what the overlap comes to (BOTH). Nothing is blocked: it is a
@@ -106,9 +107,10 @@ export function TargetsSection() {
       />
       <ProblemList problems={excluded.problems} />
       {ipCount === 0 ? (
-        // With addresses listed, it is the never-scan list that left none, not a box still empty.
+        // With addresses listed anywhere in step 2, the setup's or a cluster's, it is the never-scan lists
+        // that left none, not boxes still empty. `skipped` counts every address listed that they took off.
         <p style={{ margin: '12px 0 0', color: 'var(--muted)' }}>
-          {entries.length > 0 ? 'Nothing left to scan' : 'No addresses yet'}
+          {skipped > 0 ? 'Nothing left to scan' : 'No addresses yet'}
         </p>
       ) : (
         <p style={{ margin: '12px 0 0' }}>{`${ips(ipCount)} to scan · Discovery ${estimate}`}</p>

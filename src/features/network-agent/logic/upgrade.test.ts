@@ -4,14 +4,14 @@ import { normalizeUpgrade } from '../data/normalizeUpgrade'
 import type { NetworkAgentState, UpgradeState } from '../types'
 import { CONTAINER_START_TICKS } from './containers'
 import { failMachine } from './failover'
-import { connectAgentNow } from './install'
 import { joinMachine } from './joining'
 import { joinReplacement, startReplacement } from './recovery'
 import { roleOf } from './roles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import {
-  MONITORING_STARTED, nameOf, running, settle, startedFleet, startedWithoutFailover, withMachines,
+  MONITORING_STARTED, connectInRegion, nameOf, running, settle, startedFleet, startedWithoutFailover,
+  withMachines,
 } from './testStates'
 import {
   UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, standsInFor,
@@ -28,7 +28,7 @@ const THREE_MACHINES = [ONE, TWO, THREE]
 
 // A demo with `machines` machines joined, before the customer has pressed Start monitoring.
 const joined = (machines: number): NetworkAgentState =>
-  withMachines(connectAgentNow(startSetup(initialState())), machines - 1)
+  withMachines(connectInRegion(startSetup(initialState())), machines - 1)
 
 // The same demo once monitoring has started, which is when an upgrade can be offered.
 const started = (machines: number): NetworkAgentState => ({

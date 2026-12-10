@@ -10,13 +10,16 @@ import { excludeRows } from '../logic/excludeRows'
 import {
   addExclusionRule, excludeDevices, previewNewRule, removeExclusionRule, rulePreviews,
 } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import type { AlsoBy } from '../logic/sharedDevices'
-import { filledSample, labLive, testCluster, withCluster } from '../logic/testStates'
+import {
+  connectInRegion, filledSample, labLive, testCluster, withCluster,
+} from '../logic/testStates'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
-import { ExcludeTable } from './ExcludeTable'
+import {
+  ExcludeTable, RANGE_BASIS, SEARCH_BASIS, SHOW_BASIS, SHOW_PX_PER_CHAR, TOOLBAR_GAP, showOptions,
+} from './ExcludeTable'
 
 beforeEach(() => localStorage.clear())
 
@@ -30,7 +33,7 @@ const PRINTER = 'printer-hq-01'
 // are found, 344 of them excluded by the sample's three rules.
 function discovered() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
@@ -805,6 +808,42 @@ test("Show's Monitored by more than one agent lists them", async () => {
   // A search narrows the choice like any other.
   await enter(user, search(), 'DC02')
   expect(bodyRows().map((row) => cellsOf(row)[1].textContent)).toEqual(OUTSIDE_ROUTERS)
+})
+
+// Show's field is a flex item whose basis is its width where the toolbar has room, and a list that is
+// narrower than its longest choice cuts the choice once it is chosen ("Monitored by more than c"). The
+// basis holds the longest choice whole with the largest count a list can show; the browser has it at
+// 351px for the 41 letters of "Monitored by more than one agent (10,214)".
+test("Show's field has room for its longest choice with the largest count", () => {
+  discovered()
+  render(<Found />)
+
+  const biggest = 10214
+  const longest = showOptions({ all: biggest, monitored: biggest, excluded: biggest, shared: biggest })
+    .map((option) => option.label)
+    .reduce((a, b) => (b.length > a.length ? b : a))
+  expect(longest).toBe('Monitored by more than one agent (10,214)')
+  const field = showPicker().closest('label')?.parentElement as HTMLElement
+  expect(field).toHaveStyle({ flexGrow: '0', flexShrink: '1' })
+  expect(parseFloat(field.style.flexBasis)).toBe(SHOW_BASIS)
+  expect(SHOW_BASIS).toBeGreaterThanOrEqual(Math.ceil(longest.length * SHOW_PX_PER_CHAR))
+})
+
+// The toolbar's three fields start from their bases, and a line holds them while the bases and the gaps
+// add up to its width. The step has 992px at a 1280px window with the notes off, and the toolbar is one
+// line there: Show's wider basis (360px) took the search's from 280px to 260px to keep it so.
+const STEP_WIDTH_1280_NOTES_OFF = 992
+
+test('the toolbar fits on one line at 1280px with the notes off', () => {
+  discovered()
+  render(<Found />)
+
+  const searchField = search().closest('label')?.parentElement as HTMLElement
+  expect(searchField).toHaveStyle({ flexGrow: '1', flexShrink: '1' })
+  expect(parseFloat(searchField.style.flexBasis)).toBe(SEARCH_BASIS)
+  expect(SEARCH_BASIS + SHOW_BASIS + RANGE_BASIS + 2 * TOOLBAR_GAP)
+    .toBeLessThanOrEqual(STEP_WIDTH_1280_NOTES_OFF)
+  expect(searchField.parentElement).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
 })
 
 test('select by range picks a shared device like any other', async () => {

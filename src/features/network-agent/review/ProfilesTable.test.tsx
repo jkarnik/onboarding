@@ -9,7 +9,6 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { draftedProfilePath } from '../logic/draftedProfile'
 import { mergeDraftPr } from '../logic/drafts'
-import { connectAgentNow } from '../logic/install'
 import { setTargetsText } from '../logic/monitor'
 import { collectorPlan } from '../logic/plan'
 import { setDefault, setOverride } from '../logic/polling'
@@ -17,7 +16,7 @@ import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
 import { startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
-import { customizedOf, filledSample } from '../logic/testStates'
+import { connectInRegion, customizedOf, filledSample } from '../logic/testStates'
 import { PollingDefaults } from './PollingDefaults'
 import { ProfilesTable } from './ProfilesTable'
 
@@ -44,7 +43,7 @@ const ALL_MONITORING = 9
 // library and has Edit.
 function discovered(ticks = 0) {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
@@ -298,8 +297,6 @@ test("sets a row's Ping from the table, and Default gives it back", async () => 
   expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Default')
   expect(getState().polling.overrides).toEqual({ [RUCKUS]: { ping: 30 } })
 
-  await user.selectOptions(pingOf(RUCKUS_NAME), 'Off')
-  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { ping: 'off' } })
   expectListsToSayWhatTheRowSays(RUCKUS_NAME, RUCKUS)
 
   await user.selectOptions(pingOf(RUCKUS_NAME), 'Default')
@@ -312,13 +309,13 @@ test('SNMP off reads Off · Ping only', async () => {
   const before = collectorPlan(getState())
   renderTable()
 
-  // The lists: Default, the intervals of the kind, and Off, which for SNMP says that the devices are
-  // only pinged. Ping goes down to every 10 s, which SNMP does not.
+  // The lists: Default, the intervals of the kind, and for SNMP Off, which says that the devices are
+  // only pinged. Ping has no Off, since it is always on, and goes down to every 10 s, which SNMP does not.
   expect(wordsOf(snmpOf(RUCKUS_NAME))).toEqual([
     'Default', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min', 'Off · Ping only',
   ])
   expect(wordsOf(pingOf(RUCKUS_NAME))).toEqual([
-    'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min', 'Off',
+    'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
   ])
 
   await user.selectOptions(snmpOf(RUCKUS_NAME), 'Off · Ping only')
@@ -331,8 +328,9 @@ test('SNMP off reads Off · Ping only', async () => {
   expect(collectorPlan(getState()).load).toBeLessThan(before.load)
 })
 
-// The names Ping, SNMP, Ping interval and SNMP interval are the defaults' own. The lists on the rows
-// are named for their profiles, so a page with the defaults and the table has each of the four once.
+// The names SNMP, Ping interval and SNMP interval are the defaults' own (Ping has the word and no box).
+// The lists on the rows are named for their profiles, so a page with the defaults and the table has
+// each of the three once.
 test("the rows' lists are named for their profiles, apart from the defaults' own", () => {
   discovered()
   setNotesOn(false)
@@ -343,7 +341,8 @@ test("the rows' lists are named for their profiles, apart from the defaults' own
     </MemoryRouter>,
   )
 
-  expect(screen.getByLabelText('Ping')).toBe(screen.getByRole('checkbox', { name: 'Ping' }))
+  // Ping has no box: only SNMP does, and the lists on the rows are not named Ping or SNMP alone.
+  expect(screen.queryByLabelText('Ping')).not.toBeInTheDocument()
   expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
   expect(screen.getByLabelText('Ping interval')).toBe(screen.getByRole('combobox', { name: 'Ping interval' }))
   expect(screen.getByLabelText('SNMP interval')).toBe(screen.getByRole('combobox', { name: 'SNMP interval' }))
@@ -446,47 +445,38 @@ test('Reset to standard moves the devices back', async () => {
   expect(snmpOf(RUCKUS_NAME)).toHaveDisplayValue('Every 2 min')
 })
 
-test('an option that would leave a row with nothing on is not offered', async () => {
+test("Ping is never off for a row, whatever its SNMP is", async () => {
   const user = userEvent.setup()
   discovered()
   renderTable()
 
-  // With Ping off for a profile, SNMP can't be turned off for it as well: that option is left out of
-  // its list, and only its list.
-  await user.selectOptions(pingOf(RUCKUS_NAME), 'Off')
-  expect(wordsOf(snmpOf(RUCKUS_NAME))).toEqual([
-    'Default', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
-  ])
+  // No row's Ping list offers Off, and SNMP's list still does, for a row with a Ping interval of its own
+  // as for any other.
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Every 30 s')
+  expect(wordsOf(pingOf(RUCKUS_NAME))).not.toContain('Off')
+  expect(wordsOf(pingOf(POLY_NAME))).not.toContain('Off')
+  expect(wordsOf(snmpOf(RUCKUS_NAME))).toContain('Off · Ping only')
   expect(wordsOf(snmpOf(POLY_NAME))).toContain('Off · Ping only')
-  // Ping's own list still has the Off that is picked.
-  expect(wordsOf(pingOf(RUCKUS_NAME))).toContain('Off')
-  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Off')
 
-  // The other way round: with SNMP off for a profile, its Ping can't be turned off.
-  await user.selectOptions(pingOf(RUCKUS_NAME), 'Default')
+  // With SNMP off for a row its Ping list is the same, and its interval still changes.
   await user.selectOptions(snmpOf(RUCKUS_NAME), 'Off · Ping only')
   expect(wordsOf(pingOf(RUCKUS_NAME))).toEqual([
     'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
   ])
-  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { snmp: 'off' } })
+  await user.selectOptions(pingOf(RUCKUS_NAME), 'Every 10 s')
+  expect(getState().polling.overrides).toEqual({ [RUCKUS]: { ping: 10, snmp: 'off' } })
+  expectListsToSayWhatTheRowSays(RUCKUS_NAME, RUCKUS)
 })
 
-test('a choice a row has stays in its list, though a default has since made it one that could not be set', () => {
+test('a row keeps the Ping interval it has, though SNMP has since gone off by default', () => {
   discovered()
-  // Ruckus has Ping off by its own override, and then the default SNMP goes off, which the defaults
-  // allow because the default Ping is on. The profile is pinged at the default interval so it is not
-  // left unmonitored, and its row still says what the customer set.
-  updateState((s) => setOverride(s, RUCKUS, 'ping', 'off'))
+  updateState((s) => setOverride(s, RUCKUS, 'ping', 30))
   updateState((s) => setDefault(s, 'snmp', { on: false, seconds: 60 }))
   renderTable()
 
-  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Off')
-  // The Off that is picked stays in its list, or the list would show another choice than the one set.
-  expect(wordsOf(pingOf(RUCKUS_NAME))).toEqual([
-    'Default', 'Every 10 s', 'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min', 'Off',
-  ])
-  // A profile that follows the defaults has SNMP off already, so its Ping can't be turned off as well.
-  // Its SNMP can be set to Off, which leaves its Ping on.
+  // Ruckus still says what the customer set, and a row that follows the defaults has SNMP off already,
+  // and Ping with no Off.
+  expect(pingOf(RUCKUS_NAME)).toHaveDisplayValue('Every 30 s')
   expect(wordsOf(pingOf(POLY_NAME))).not.toContain('Off')
   expect(wordsOf(snmpOf(POLY_NAME))).toContain('Off · Ping only')
 })
