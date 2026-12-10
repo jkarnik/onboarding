@@ -112,3 +112,4 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
 - 16: `credentialMatch` (`logic/deviceCredentials.ts`, 04 T1) matches a v3 credential by its user name; one kept in a secret manager has none, so 16 makes it match by what the secret manager holds.
 - Every lane whose tests deep-equal a discovery snapshot: add 04 T1's optional `credentialMatches` at its merge.
+- 07: a flow or syslog takeover shows no gap (revision 2 §7's "A short gap shows, then data continues" shows only for SNMP, as a dash in Polls); 07's status during failover should show it (08a's phase review, Minor 5).
