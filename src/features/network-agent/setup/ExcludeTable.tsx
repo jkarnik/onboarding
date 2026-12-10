@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, RefObject } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { Checkbox } from '../../../components/ui/Checkbox'
 import { Select } from '../../../components/ui/Select'
@@ -19,6 +20,7 @@ import {
 import { MONITORED_BY_SEVERAL } from '../logic/sharedDevices'
 import type { AlsoBy } from '../logic/sharedDevices'
 import { countOf, formatCount } from '../logic/targets'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { NetworkAgentState } from '../types'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 
@@ -608,6 +610,9 @@ function Devices({
 // heading is the one name for the list, so the table has no label of its own to read out again.
 // Who else monitors a device is asked of the account and not of the picked setup, which knows
 // nothing of the others, so the rows follow a change in another setup as well.
+// Two notes are pinned here, both outside the table: the devices that answer only ping on Show, inside its
+// field so that the field keeps its size in the toolbar, and ping only on its button, inline, which stands
+// with the pin after it. A pin in a cell would stand inside a row.
 export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
   const state = useNetworkAgent()
   const alsoBy = useAlsoMonitoredBy()
@@ -705,12 +710,14 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
           />
         </div>
         <div style={SHOW_FIELD}>
-          <Select
-            label="Show"
-            value={show}
-            onChange={showOnly}
-            options={showOptions(excludeShowCounts(state, alsoBy))}
-          />
+          <Noted note={SETUP_NOTES.excludePingResponders}>
+            <Select
+              label="Show"
+              value={show}
+              onChange={showOnly}
+              options={showOptions(excludeShowCounts(state, alsoBy))}
+            />
+          </Noted>
         </div>
         <RangeSelect
           selected={selected}
@@ -725,11 +732,13 @@ export function ExcludeTable({ labelledBy }: { labelledBy: string }) {
             ? 'Exclude selected'
             : `Exclude ${formatCount(toExclude.length)} selected`}
         </Button>
-        <Button type="button" variant="ghost" disabled={toPingOnly.length === 0} onClick={pingOnlySelected}>
-          {toPingOnly.length === 0
-            ? 'Ping only selected'
-            : `Ping only ${formatCount(toPingOnly.length)} selected`}
-        </Button>
+        <Noted note={SETUP_NOTES.excludePingOnly} inline>
+          <Button type="button" variant="ghost" disabled={toPingOnly.length === 0} onClick={pingOnlySelected}>
+            {toPingOnly.length === 0
+              ? 'Ping only selected'
+              : `Ping only ${formatCount(toPingOnly.length)} selected`}
+          </Button>
+        </Noted>
       </div>
       <Devices
         rows={rows}

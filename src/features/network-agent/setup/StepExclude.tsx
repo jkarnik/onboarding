@@ -80,11 +80,15 @@ function countLines(s: NetworkAgentState, alsoBy: AlsoBy): [found: string, monit
 // many another agent monitors too (alsoMonitoredLine), in amber, with its note. It is a live region as
 // well, so a new number is read out; it is on the page only while there is something to say, and its
 // number is the table's Show count (excludeShowCounts), so the two agree.
-// The step's note is pinned on the rules card, a block of its own, and not on the table or the heading
-// over it, because a card shown under the table's element would land between the table's rows. The rules
-// card stands before discovery is done, so the note shows then too, and is the step's only note until the
-// line under the count line comes: that line waits for discovery. Nothing here is required, so Continue is
-// always on, with no reason beside it.
+// The rules card's note is pinned on the card, a block of its own, and not on the table, because a card
+// shown under the table's element would land between the table's rows. The rules card stands before
+// discovery is done, so the note shows then too, and is the step's only note until the line under the count
+// line comes: that line waits for discovery. The notes of the table's columns and choices are pinned on what
+// is over it and never in it, since a pin in a cell would stand inside a row: the heading carries the one on
+// the credential a device answered to and the engineering note behind it (the heading's box for the first,
+// the heading's own words for the second, whose pin stands after them), and the table's toolbar carries
+// Show's and the Ping only button's (ExcludeTable). Nothing here is required, so Continue is always on, with
+// no reason beside it.
 // The heading also names the table: the table is labelled by it and not by words of its own, so a
 // screen reader does not come across two landmarks called "Devices found".
 export function StepExclude({ onBack, onContinue }: StepProps) {
@@ -117,7 +121,11 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
       </Noted>
       {done && (
         <>
-          <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
+          <Noted note={SETUP_NOTES.excludeAnsweredTo}>
+            <Noted note={SETUP_NOTES.excludeCredentialScope} inline>
+              <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
+            </Noted>
+          </Noted>
           <ExcludeTable labelledBy={headingId} />
         </>
       )}

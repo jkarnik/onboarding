@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { setNotesOn } from '../../../components/notes/notesStore'
 import {
   getAccount, getState, updateAccount, updateSetup, updateState,
 } from '../data/networkAgentStore'
@@ -22,7 +23,13 @@ import {
   ExcludeTable, RANGE_BASIS, SEARCH_BASIS, SHOW_BASIS, SHOW_PX_PER_CHAR, TOOLBAR_GAP, showOptions,
 } from './ExcludeTable'
 
-beforeEach(() => localStorage.clear())
+// Notes are on until someone turns them off, and the table's notes are on its Show and its Ping only button
+// (and the step's on the heading over it), so the tests that look for the table's own words and buttons start
+// with them off. The notes' own tests are in StepExclude.test.tsx.
+beforeEach(() => {
+  localStorage.clear()
+  setNotesOn(false)
+})
 
 const RANGE = '10.64.60.0/24'
 const ROUTER_1 = 'NY-NYC-HQ01-RTR1'
@@ -826,7 +833,8 @@ test("Show's field has room for its longest choice with the largest count", () =
     .map((option) => option.label)
     .reduce((a, b) => (b.length > a.length ? b : a))
   expect(longest).toBe('Monitored by more than one agent (10,214)')
-  const field = showPicker().closest('label')?.parentElement as HTMLElement
+  // The list's label stands in the box its note makes, which takes no room, and that in the field.
+  const field = showPicker().closest('label')?.parentElement?.parentElement as HTMLElement
   expect(field).toHaveStyle({ flexGrow: '0', flexShrink: '1' })
   expect(parseFloat(field.style.flexBasis)).toBe(SHOW_BASIS)
   expect(SHOW_BASIS).toBeGreaterThanOrEqual(Math.ceil(longest.length * SHOW_PX_PER_CHAR))

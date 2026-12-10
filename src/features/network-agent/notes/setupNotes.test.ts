@@ -8,7 +8,8 @@ const KEYS = [
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes', 'monitorTraps', 'monitorClusters',
   'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData',
   'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
-  'excludeDevices', 'excludeShared',
+  'excludeDevices', 'excludeShared', 'excludeAnsweredTo', 'excludePingOnly',
+  'excludeCredentialScope', 'excludePingResponders',
   'reviewDefaults', 'reviewPingAlways', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'reviewOfflineAfter',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
@@ -61,7 +62,8 @@ test('excludeShared is titled for step 4 and keeps its open question', () => {
 test('the engineering notes are the ones the design names', () => {
   const engineering = notes.filter(([, note]) => note.kind === 'engineering').map(([key]) => key)
   expect(engineering.sort()).toEqual([
-    'goLiveEndpoints', 'installControlPlane', 'installRegistryScope', 'reviewEntity',
+    'excludeCredentialScope', 'goLiveEndpoints', 'installControlPlane', 'installRegistryScope',
+    'reviewEntity',
   ])
 })
 
@@ -75,6 +77,27 @@ test('the engineering notes name their parts in full', () => {
   )
   expect(labelsOf(SETUP_NOTES.installControlPlane.parts)).toEqual(['Today', 'Must get right'])
   expect(labelsOf(SETUP_NOTES.installRegistryScope.parts)).toEqual(['Must get right'])
+  expect(labelsOf(SETUP_NOTES.excludeCredentialScope.parts)).toEqual(['Today', 'Must get right'])
+})
+
+// Step 4's notes on the credential a device answered to and on ping only: three behaviour notes and the
+// engineering note on which credential each device is polled with. The open question on ping only is the
+// vision's own (spec §14, item 7), so it stays as asked.
+test("step 4's credential and ping-only notes carry the titles and parts the design words", () => {
+  const titles = ['excludeAnsweredTo', 'excludePingOnly', 'excludeCredentialScope', 'excludePingResponders']
+    .map((key) => SETUP_NOTES[key as keyof typeof SETUP_NOTES].title)
+  expect(titles).toEqual([
+    'Answered to', 'Ping only', "Each device's credential", 'Devices that answer only ping',
+  ])
+  const labels = (key: 'excludeAnsweredTo' | 'excludePingOnly' | 'excludePingResponders') =>
+    SETUP_NOTES[key].parts.map((part) => part.label)
+  expect(labels('excludeAnsweredTo')).toEqual(['What happens', 'Backend'])
+  expect(labels('excludePingResponders')).toEqual(['What happens', 'Backend'])
+  expect(labels('excludePingOnly')).toEqual(['What happens', 'Backend', 'Open question'])
+  expect(SETUP_NOTES.excludePingOnly.parts[2].text).toBe(
+    'Can the ping-only work be merged into the SNMP poller?',
+  )
+  expect(SETUP_NOTES.excludeCredentialScope.kind).toBe('engineering')
 })
 
 test('no note names Kentik', () => {
