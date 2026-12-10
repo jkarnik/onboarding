@@ -7,7 +7,8 @@ import {
 } from './networkAgentStore'
 import {
   ACCOUNTS, FIRST_MACHINE, FLOW_PORT, JOIN_TOKEN, MASKED_JOIN_TOKEN,
-  REGIONS, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT, installCommand,
+  DATA_REGIONS, PROXY_EXAMPLE, REGISTRY_EXAMPLE, SAMPLE_CREDENTIALS, SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
+  installCommand,
 } from './sampleData'
 import { CONTAINER_START_TICKS, containerStatus, startRoles } from '../logic/containers'
 import {
@@ -20,7 +21,7 @@ import {
   ruleMatches,
 } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
-import { connectAgentNow } from '../logic/install'
+import { connectAgentNow, setInstallRegion } from '../logic/install'
 import { joinMachine } from '../logic/joining'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
@@ -41,6 +42,9 @@ import {
   SCHEDULED_DECISIONS,
 } from './normalize'
 
+// A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
+const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+
 beforeEach(() => localStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
@@ -48,11 +52,12 @@ test('starts empty', () => {
   expect(getState()).toEqual(initialState())
 })
 
-test('initialState is empty, on the install step, with every check pending, the command not copied, the first account and region chosen, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
+test('initialState is empty, simple, on the install step, with every check pending, the command not copied, the first account chosen and no region, nothing to monitor, discovery idle, no exclusion rules or excluded devices, every draft waiting, no customized profiles, no profile intervals, monitoring not started, no upgrade offered, discovery after go live with nothing found, the last discovery the one in setup at 02:14 and no run in progress, and no machine failed, being replaced or replaced so far, with sharing with Support off, no versions in the setup history, and no machine holding a role, none joining, flow volume not raised and no container started', () => {
   expect(initialState()).toEqual({
     id: 'setup-1',
     name: 'Acme Retail – Production',
     status: 'empty',
+    mode: 'simple',
     currentStep: 'install',
     machines: [],
     install: {
@@ -64,7 +69,9 @@ test('initialState is empty, on the install step, with every check pending, the 
       clockRechecked: false,
       copied: false,
       account: 'Acme Retail – Production',
-      region: 'US',
+      region: null,
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: {
       targetsText: '',
@@ -75,9 +82,14 @@ test('initialState is empty, on the install step, with every check pending, the 
       syslog: false,
       flowRate: '',
       syslogRate: '',
+      clusters: [],
+      nextClusterSeq: 1,
+      traps: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
-    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
+    review: {
+      rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
+    },
     drafts: {
       'ruckus-icx-8200-48pf': { stage: 'waiting', ticksInStage: 0, merged: false },
       'northlink-lte-200': { stage: 'waiting', ticksInStage: 0, merged: false },
@@ -88,9 +100,10 @@ test('initialState is empty, on the install step, with every check pending, the 
     polling: {
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
+      offlineAfter: 3,
     },
     golive: { started: false, baseline: null },
-    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK },
     scheduled: {
       found: false,
       decisions: {},
@@ -102,10 +115,19 @@ test('initialState is empty, on the install step, with every check pending, the 
     },
     history: { versions: [] },
     fleet: {
-      roles: { snmp: [], flow: [], syslog: [], failover: [] },
+      roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
       joining: 0,
       flowRaised: false,
       containers: {},
+      grownClusters: [],
+    },
+    devices: {
+      offline: [],
+      snmpStopped: [],
+      pingBlocked: [],
+      credentialChanged: {},
+      refuseFailover: [],
+      traps: { today: 0, unknownSenders: [] },
     },
   })
 })
@@ -160,8 +182,9 @@ function loadSaved(json: string): NetworkAgentState {
 test('repairs wrong-shaped slices', () => {
   const defaults = initialState()
 
+  // A save with no mode loads as advanced, not as the simple a new setup starts at.
   expect(loadSaved('{"status":"setup","machines":null}')).toEqual({
-    ...defaults, status: 'setup', machines: [],
+    ...defaults, status: 'setup', machines: [], mode: 'advanced',
   })
   expect(loadSaved('{"status":"bogus"}').status).toBe('empty')
   expect(loadSaved('{"status":"setup","currentStep":"nope"}')).toMatchObject({
@@ -208,6 +231,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     id: initialState().id, // this save has no id or name, so the defaults
     name: initialState().name,
     status: 'empty',
+    mode: 'advanced', // this save has no mode, so it is advanced, not the new setup's simple
     currentStep: 'monitor',
     machines: [FIRST_MACHINE],
     install: {
@@ -217,6 +241,8 @@ test('repairs a bad field without touching the good ones around it', () => {
       copied: false,
       account: ACCOUNTS[0], // not in this save, so the default
       region: 'EU', // the one good field among the bad
+      proxy: '', // not in this save, so none
+      registry: { source: 'new-relic', address: '' }, // nor this, so New Relic's
     },
     monitor: initialState().monitor, // not in this save, so the defaults
     discovery: initialState().discovery,
@@ -230,6 +256,7 @@ test('repairs a bad field without touching the good ones around it', () => {
     recovery: initialState().recovery,
     history: initialState().history,
     fleet: initialState().fleet,
+    devices: initialState().devices,
   })
 })
 
@@ -284,14 +311,14 @@ test.each<[string, string]>([
 
 // Whether Copy was pressed is a yes or no, and the account and the region are kept when they are ones
 // step 1 offers. Anything else, and a save from before step 1 kept them, loads as the default: not copied,
-// and the first account and region. Each is repaired alone, so a good one beside a bad one is kept.
+// the first account and no region picked. Each is repaired alone, so a good one beside a bad one is kept.
 test('repairs copied, account and region', () => {
   const chosen = '{"copied":true,"account":"Acme Retail – Staging","region":"EU"}'
   expect(loadSaved(`{"install":${chosen}}`).install).toMatchObject({
-    copied: true, account: ACCOUNTS[1], region: REGIONS[1],
+    copied: true, account: ACCOUNTS[1], region: DATA_REGIONS[2],
   })
   expect(loadSaved('{"install":{"waitTicks":5}}').install).toMatchObject({
-    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: REGIONS[0],
+    waitTicks: 5, copied: false, account: ACCOUNTS[0], region: null,
   })
 
   for (const bad of ['"true"', '1', 'null', '[]', '{}']) {
@@ -302,11 +329,11 @@ test('repairs copied, account and region', () => {
     expect(loadSaved(`{"install":{"account":${bad}}}`).install.account).toBe(ACCOUNTS[0])
   }
   for (const bad of ['"eu"', '"APAC"', '""', '1', 'null', '["EU"]']) {
-    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBe(REGIONS[0])
+    expect(loadSaved(`{"install":{"region":${bad}}}`).install.region).toBeNull()
   }
 
   const mixed = loadSaved('{"install":{"copied":"yes","account":"Acme Retail – Staging","region":"APAC"}}')
-  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: REGIONS[0] })
+  expect(mixed.install).toMatchObject({ copied: false, account: ACCOUNTS[1], region: null })
 })
 
 const SECOND_MACHINE = { ...FIRST_MACHINE, name: 'nyc-netagent-02', status: 'offline' as const }
@@ -396,6 +423,9 @@ const FILLED_MONITOR: MonitorState = {
   syslog: true,
   flowRate: '12,000',
   syslogRate: '3,000',
+  clusters: [],
+  nextClusterSeq: 1,
+  traps: false,
 }
 
 // Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses
@@ -437,6 +467,7 @@ test('keeps valid saved state as it is', () => {
     id: 'setup-1',
     name: 'Acme Retail – Production',
     status: 'setup',
+    mode: 'simple',
     currentStep: 'install',
     machines: [FIRST_MACHINE],
     install: {
@@ -448,7 +479,9 @@ test('keeps valid saved state as it is', () => {
       clockRechecked: false,
       copied: true,
       account: ACCOUNTS[0],
-      region: REGIONS[0],
+      region: DATA_REGIONS[0],
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: initialState().monitor,
     discovery: initialState().discovery,
@@ -462,11 +495,13 @@ test('keeps valid saved state as it is', () => {
     recovery: initialState().recovery,
     history: initialState().history,
     fleet: initialState().fleet,
+    devices: initialState().devices,
   }
   const clockWarning: NetworkAgentState = {
     id: 'setup-2',
     name: 'Acme Retail – Lab',
     status: 'setup',
+    mode: 'advanced',
     currentStep: 'monitor',
     machines: [FIRST_MACHINE, SECOND_MACHINE],
     install: {
@@ -480,7 +515,10 @@ test('keeps valid saved state as it is', () => {
       // are chosen.
       copied: false,
       account: ACCOUNTS[1],
-      region: REGIONS[1],
+      region: DATA_REGIONS[2],
+      // A proxy and the company's own registry, so the next load has something to keep.
+      proxy: PROXY_EXAMPLE,
+      registry: { source: 'company', address: REGISTRY_EXAMPLE },
     },
     monitor: FILLED_MONITOR,
     discovery: initialState().discovery,
@@ -488,10 +526,12 @@ test('keeps valid saved state as it is', () => {
     drafts: initialState().drafts,
     profiles: initialState().profiles,
     // Polling that is not the default, so the next load has something to keep: Ping every 10 s beside
-    // SNMP every 2 min, one profile with its own intervals and one with SNMP off.
+    // SNMP every 2 min, one profile with its own intervals and one with SNMP off, and a device offline
+    // after 5 missed pings.
     polling: {
       defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } },
       overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
+      offlineAfter: 5,
     },
     golive: initialState().golive,
     upgrade: initialState().upgrade,
@@ -499,6 +539,7 @@ test('keeps valid saved state as it is', () => {
     recovery: initialState().recovery,
     history: initialState().history,
     fleet: initialState().fleet,
+    devices: initialState().devices,
   }
   const rechecking: NetworkAgentState = {
     ...clockWarning,
@@ -540,6 +581,7 @@ test('keeps valid saved state as it is', () => {
       current: 'nyc-netagent-02',
       ticks: 2,
       done: ['nyc-netagent-01'],
+      ...IMAGES_OK,
     },
   }
   const recovering: NetworkAgentState = {
@@ -1201,7 +1243,7 @@ test('the Linkwave is repaired on its own like the other models', () => {
 // "Do this later" (`deferred`), loads without them.
 const reviewOf = (review: unknown) => loadSaved(JSON.stringify({ review })).review
 const EMPTY_REVIEW: ReviewState = {
-  rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [],
+  rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
 }
 
 test('a save from before step 4 loads with an empty review', () => {
@@ -1230,6 +1272,7 @@ test('repairs a hand-edited review', () => {
     excluded: ['dev-2'],
     included: [],
     droppedInterfaces: ['dev-1:2'],
+    pingOnly: [],
   })
 })
 
@@ -1244,6 +1287,7 @@ test('keeps a valid review as it is', () => {
     excluded: ['dev-10', 'dev-2', 'dev-9871'],
     included: ['dev-1', 'dev-9999'],
     droppedInterfaces: ['dev-1:6', 'dev-2921:6', 'dev-641:2', 'dev-641:6'],
+    pingOnly: ['dev-9', 'dev-10229'],
   }
 
   expect(reviewOf(chosen)).toEqual(chosen)
@@ -1445,6 +1489,7 @@ test('a review saved before the dropped interfaces were kept loads with none', (
     excluded: ['dev-9'],
     included: [],
     droppedInterfaces: [],
+    pingOnly: [],
   })
   expect(initialState().review.droppedInterfaces).toEqual([])
 })
@@ -1458,7 +1503,9 @@ test('repairs dropped interfaces without touching the rules and exclusions besid
     droppedInterfaces: ['dev-2:1', 5, 'dev-1:9', 'dev-1:3', 'dev-2:1'],
   }
 
-  expect(reviewOf(review)).toEqual({ ...review, droppedInterfaces: ['dev-1:3', 'dev-2:1'] })
+  expect(reviewOf(review)).toEqual({
+    ...review, droppedInterfaces: ['dev-1:3', 'dev-2:1'], pingOnly: [],
+  })
 })
 
 test('keeps the dropped interfaces that are chosen on the screen as they are', () => {
@@ -1485,9 +1532,12 @@ test('keeps the dropped interfaces of all 37 flow senders as they are', () => {
 })
 
 // A demo in setup with the agent connected, the presenter's sample in step 2 and discovery run to
-// the end, so all 10,214 devices are found.
+// the end, so all 10,214 devices are found. The region is picked first, as a machine cannot join
+// before it is, and a save with machines and none loads as US.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(filledSample(connectAgentNow(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(filledSample(
+    connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')),
+  )))
 
 // All of the review at the size of the sample. The reducers each take every id at once, so the state
 // is built in a few calls and not in 10,214, and it is read back from its saved text as a reload does.
@@ -1698,11 +1748,13 @@ test('repairs saved polling', () => {
   const saved = {
     defaults: { ping: { on: true, seconds: 45 }, snmp: { on: false, seconds: 120 } },
     overrides: { 'ruckus-icx': { snmp: 120 }, nope: { snmp: 30 }, 'cisco-asa': { snmp: 45 } },
+    offlineAfter: 11,
   }
 
   expect(pollingOf(saved)).toEqual({
     defaults: { ping: { on: true, seconds: 60 }, snmp: { on: false, seconds: 120 } },
     overrides: { 'ruckus-icx': { snmp: 120 } },
+    offlineAfter: 3,
   })
 })
 
@@ -1732,7 +1784,7 @@ test('a round-1 save loads a profile polled every 120 s as an SNMP override, wit
   }))
 
   expect(state.polling).toEqual({
-    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } }, offlineAfter: 3,
   })
   expect(state.profiles).toEqual({ customized: {} })
   expect(state.review).toEqual({ ...initialState().review, nextRuleSeq: 4 })
@@ -1747,7 +1799,7 @@ test.each(['[]', 'null', '"x"', '5', '{}'])('loads the default polling for polli
 
 test('repairs the customized profiles and the polling on their own', () => {
   const polling = {
-    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } }, offlineAfter: 3,
   }
   const withProfiles = (profiles: unknown, saved: unknown) =>
     loadSaved(JSON.stringify({ profiles, polling: saved }))
@@ -1776,6 +1828,7 @@ test('keeps the polling the customer set through a reload', () => {
   expect(reloaded.polling).toEqual({
     defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 60 } },
     overrides: { 'ruckus-icx': { snmp: 120 }, 'northlink-lte-200': { snmp: 'off' } },
+    offlineAfter: 3,
   })
   expect(reloaded).toEqual(saved)
 })
@@ -2319,7 +2372,9 @@ const NYC_01 = 'nyc-netagent-01'
 const NYC_02 = 'nyc-netagent-02'
 const NYC_03 = 'nyc-netagent-03'
 const NYC_04 = 'nyc-netagent-04'
-const NOT_OFFERED = { offered: false, queue: [], current: null, ticks: 0, done: [] }
+const NOT_OFFERED = {
+  offered: false, queue: [], current: null, ticks: 0, done: [], ...IMAGES_OK,
+}
 
 test('a save without upgrade loads as not offered', () => {
   const state = loadSaved('{"status":"setup"}')
@@ -2336,14 +2391,14 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads upgrade saved as %s a
 })
 
 test('a save with an upgrade under way keeps it whole', () => {
-  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01] }
+  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 2, done: [NYC_01], ...IMAGES_OK }
 
   expect(upgradeOf(upgrade)).toEqual(upgrade)
 })
 
 // Each field is repaired on its own, so a field that is damaged does not cost the good ones beside
 // it. Every test below damages one field of an upgrade that is under way.
-const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
+const UNDER_WAY = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01], ...IMAGES_OK }
 
 // The offer is repaired first, and nothing is under way before it, so the machine being upgraded and
 // the ones waiting go with an offer that is damaged, as they do with one that says false. What is
@@ -2438,7 +2493,7 @@ test.each<[string, Record<string, unknown>, Record<string, unknown>]>([
     { queue: [NYC_03], current: null, ticks: 0, done: [NYC_01] },
   ],
 ])('a name %s', (_what, saved, expected) => {
-  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected })
+  expect(upgradeOf({ offered: true, ...saved })).toEqual({ offered: true, ...expected, ...IMAGES_OK })
 })
 
 // The version every machine runs, the version on offer, and how long one machine takes to upgrade:
@@ -2485,7 +2540,7 @@ test.each<[string, Record<string, unknown>]>([
 ])('with %s, nobody is waiting or upgrading, and done is kept', (_what, offer) => {
   const saved = { ...offer, queue: [NYC_03], current: NYC_02, ticks: 2, done: [NYC_01] }
 
-  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01] })
+  expect(upgradeOf(saved)).toEqual({ offered: false, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not offered
@@ -2505,7 +2560,9 @@ test.each<[string, unknown]>([
   const first = upgradeOf(upgrade)
 
   // What loads first is a whole upgrade state, so the second load has something to be compared with.
-  expect(Object.keys(first).sort()).toEqual(['current', 'done', 'offered', 'queue', 'ticks'])
+  expect(Object.keys(first).sort()).toEqual([
+    'current', 'done', 'imagesFound', 'offered', 'pullFailed', 'queue', 'ticks',
+  ])
   expect(upgradeOf(first)).toEqual(first)
 })
 
@@ -2520,12 +2577,14 @@ test('keeps only the fields that are known, and a name like __proto__ is just a 
 
   expect(state.upgrade).toEqual({
     offered: true, queue: ['__proto__', 'constructor', 'toString'], current: 'valueOf', ticks: 0,
-    done: ['hasOwnProperty'],
+    done: ['hasOwnProperty'], ...IMAGES_OK,
   })
 })
 
 test('keeps the upgrade through a reload', () => {
-  const upgrade = { offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01] }
+  const upgrade = {
+    offered: true, queue: [NYC_03, NYC_04], current: NYC_02, ticks: 3, done: [NYC_01], ...IMAGES_OK,
+  }
   updateState((s) => ({ ...s, golive: LIVE_GOLIVE, upgrade }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -2540,7 +2599,9 @@ test('keeps the upgrade through a reload', () => {
 })
 
 test('Reset empties it: nothing is offered and nobody is waiting, upgrading or done', () => {
-  const upgrade = { offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01] }
+  const upgrade = {
+    offered: true, queue: [NYC_03], current: NYC_02, ticks: 1, done: [NYC_01], ...IMAGES_OK,
+  }
   updateState((s) => ({ ...s, upgrade }))
   expect(getState().upgrade.offered).toBe(true)
 
@@ -3201,19 +3262,21 @@ test('a replacement saved through the store adds "Replaced ..." after the versio
   })
 })
 
-// The fleet: which machine holds which role (SNMP polling, flow, syslog or failover), how many
-// machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
-// volume" is on, and how far each machine's container has got since monitoring started. `roles`
-// lists machine names in slot order, and a name is in one list only. The four fields are repaired
-// on their own, and so is each name. That every name is a saved machine is for the normalizer to
-// decide after the slices (see the end of the cross-slice tests below).
+// The fleet: which machine holds which role (SNMP polling, ping only, flow, syslog or failover), how
+// many machines "Add every machine the plan needs" has still to join, whether the Demo's "Raise flow
+// volume" is on, how far each machine's container has got since monitoring started, and which
+// clusters the Demo has grown. `roles` lists machine names in slot order, and a name is in one list
+// only. The five fields are repaired on their own, and so is each name. That every name is a saved
+// machine is for the normalizer to decide after the slices (see the end of the cross-slice tests
+// below).
 const machineNamed = (name: string) => ({ ...FIRST_MACHINE, name })
 const THREE_MACHINES = [NYC_01, NYC_02, NYC_03].map(machineNamed)
 const NO_FLEET: FleetState = {
-  roles: { snmp: [], flow: [], syslog: [], failover: [] },
+  roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
   joining: 0,
   flowRaised: false,
   containers: {},
+  grownClusters: [],
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3233,6 +3296,77 @@ test('a save from before the fleet loads with an empty fleet', () => {
   expect(state.monitor).toEqual(FILLED_MONITOR)
 })
 
+// Revision 2's additions put new fields in the state: the setup's mode, the data region, the proxy and
+// the image registry, the upgrade's images found and failed pull, the clusters and their counter, the
+// machines' clusters, the snapshot's clusters, the traps answer, the ping-only list, the Demo's device
+// events, the ping only role, the grown clusters and the offline count. A save from before them has
+// none, and loads with each at its default while everything it did save is kept. A save with no mode
+// is advanced, and one with machines and no region is in US (the defaults of phase 01's Task 2 and 3).
+test('a save from before the additions loads every new field at its default', () => {
+  const kept: NetworkAgentState = {
+    ...initialState(),
+    status: 'setup',
+    mode: 'advanced',
+    currentStep: 'monitor',
+    machines: THREE_MACHINES,
+    install: { ...initialState().install, region: 'US' },
+    monitor: FILLED_MONITOR,
+    // The snapshot of a save from before has no clusters: the key is absent, not an empty list.
+    discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null },
+    review: { ...EMPTY_REVIEW, nextRuleSeq: 4 },
+    polling: {
+      defaults: { ping: { on: true, seconds: 30 }, snmp: { on: true, seconds: 120 } },
+      overrides: { 'ruckus-icx': { snmp: 30 } },
+      offlineAfter: 3,
+    },
+    golive: LIVE_GOLIVE,
+    fleet: {
+      ...NO_FLEET, roles: { ...NO_FLEET.roles, snmp: [NYC_01], flow: [NYC_02], failover: [NYC_03] },
+    },
+  }
+  // The save as the version before had it: none of the new fields.
+  const before = JSON.parse(JSON.stringify(kept))
+  delete before.mode
+  delete before.install.region
+  delete before.install.proxy
+  delete before.install.registry
+  delete before.upgrade.imagesFound
+  delete before.upgrade.pullFailed
+  delete before.monitor.clusters
+  delete before.monitor.nextClusterSeq
+  delete before.monitor.traps
+  for (const machine of before.machines) delete machine.clusters
+  delete before.review.pingOnly
+  delete before.devices
+  delete before.polling.offlineAfter
+  delete before.fleet.roles.ping
+  delete before.fleet.grownClusters
+  const state = loadSaved(JSON.stringify(before))
+
+  expect(state.mode).toBe('advanced')
+  expect(state.install.region).toBe('US')
+  // The same save with no machine has not picked one.
+  expect(loadSaved('{"status":"setup"}').install.region).toBeNull()
+  expect(state.install.proxy).toBe('')
+  expect(state.install.registry).toEqual({ source: 'new-relic', address: '' })
+  expect(state.upgrade.imagesFound).toBe(2)
+  expect(state.upgrade.pullFailed).toBeNull()
+  expect(state.monitor.clusters).toEqual([])
+  expect(state.monitor.nextClusterSeq).toBe(1)
+  expect(state.machines.map((m) => m.clusters)).toEqual([[], [], []])
+  expect(state.discovery.snapshot).not.toHaveProperty('clusters')
+  expect(state.monitor.traps).toBe(false)
+  expect(state.review.pingOnly).toEqual([])
+  expect(state.devices).toEqual({
+    offline: [], snmpStopped: [], pingBlocked: [], credentialChanged: {}, refuseFailover: [],
+    traps: { today: 0, unknownSenders: [] },
+  })
+  expect(state.polling.offlineAfter).toBe(3)
+  expect(state.fleet.roles.ping).toEqual([])
+  expect(state.fleet.grownClusters).toEqual([])
+  expect(state).toEqual(kept)
+})
+
 test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('a fleet saved as %s loads empty', (value) => {
   const state = loadSaved(`{"status":"setup","fleet":${value}}`)
 
@@ -3242,19 +3376,32 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('a fleet saved as %s loads e
 
 test('keeps a valid fleet as it is', () => {
   const fleet: FleetState = {
-    roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [NYC_03] },
+    roles: { snmp: [NYC_01], ping: [], flow: [NYC_02], syslog: [], failover: [NYC_03] },
     joining: 4,
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
+    grownClusters: ['stores', 'stores-north'],
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
 })
 
+// The ping only role is given after SNMP polling, so a machine in both is kept in SNMP polling, and
+// a ping only machine's container is saved as `ping-<slot>@<machine>`.
+test('keeps a ping only machine and its container', () => {
+  const fleet = fleetOf({
+    roles: { snmp: [NYC_01], ping: [NYC_01, NYC_02] },
+    containers: { [`ping-0@${NYC_02}`]: 3, [`ping-0@${NYC_01}`]: 1 },
+  })
+
+  expect(fleet.roles).toEqual({ ...NO_FLEET.roles, snmp: [NYC_01], ping: [NYC_02] })
+  expect(fleet.containers).toEqual({ [`ping-0@${NYC_02}`]: 3, [`ping-0@${NYC_01}`]: 1 })
+})
+
 // The names of a role are in slot order, which is the order they were given. They are not sorted,
 // and a role can have several machines.
 test('keeps the names of a role in the order saved', () => {
-  const roles = { snmp: [NYC_03, NYC_01], flow: [NYC_02], syslog: [], failover: [] }
+  const roles = { snmp: [NYC_03, NYC_01], ping: [], flow: [NYC_02], syslog: [], failover: [] }
 
   expect(rolesOf(roles)).toEqual(roles)
 })
@@ -3262,7 +3409,7 @@ test('keeps the names of a role in the order saved', () => {
 // A save with the defects a hand edit can leave, all at once. A role that is not a list, or is
 // missing, has nobody. In a list, an entry that is not a name is dropped, and so is a name that is
 // repeated, or that an earlier role has already: a machine is kept in the first role it is in, the
-// roles ranking in the order they are given. Each of the four fields is repaired on its own.
+// roles ranking in the order they are given. Each of the five fields is repaired on its own.
 test('repairs a hand-edited fleet', () => {
   const state = loadSaved(JSON.stringify({
     machines: THREE_MACHINES,
@@ -3280,10 +3427,11 @@ test('repairs a hand-edited fleet', () => {
   }))
 
   expect(state.fleet).toEqual({
-    roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
+    roles: { snmp: [NYC_01, NYC_02], ping: [], flow: [NYC_03], syslog: [], failover: [] },
     joining: 0,
     flowRaised: false,
     containers: {},
+    grownClusters: [],
   })
 })
 
@@ -3293,7 +3441,7 @@ test.each(['x', 5, true, null, {}])(
     const roles = { snmp: [NYC_01], flow: list, syslog: [NYC_02], failover: [NYC_03] }
 
     expect(rolesOf(roles)).toEqual({
-      snmp: [NYC_01], flow: [], syslog: [NYC_02], failover: [NYC_03],
+      snmp: [NYC_01], ping: [], flow: [], syslog: [NYC_02], failover: [NYC_03],
     })
   },
 )
@@ -3324,7 +3472,7 @@ test('keeps a name that is repeated in its list once, where it first is', () => 
   expect(rolesOf({ snmp: [NYC_02, NYC_01, NYC_02] }).snmp).toEqual([NYC_02, NYC_01])
 })
 
-// The saved order of the keys does not matter: the roles rank as they are given, snmp, flow,
+// The saved order of the keys does not matter: the roles rank as they are given, snmp, ping, flow,
 // syslog, failover, so a machine in several keeps its place in the first of them.
 test('a machine in several roles is kept in the first one given, not the first saved', () => {
   const roles = rolesOf({
@@ -3333,7 +3481,7 @@ test('a machine in several roles is kept in the first one given, not the first s
     flow: [NYC_03],
   })
 
-  expect(roles).toEqual({ snmp: [], flow: [NYC_03], syslog: [NYC_02], failover: [NYC_01] })
+  expect(roles).toEqual({ ...NO_FLEET.roles, flow: [NYC_03], syslog: [NYC_02], failover: [NYC_01] })
 })
 
 // How many machines still have to join is a whole number from 0 up that can be counted on.
@@ -3475,18 +3623,22 @@ test('keeps only the fields and the roles that are known, and __proto__ is just 
     `"cashier":["${NYC_02}"],"__proto__":["${NYC_03}"]},"joining":1,"flowRaised":true,"extra":1}}`
 
   expect(loadSaved(saved).fleet).toEqual({
-    roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true, containers: {},
+    ...NO_FLEET, roles: { ...NO_FLEET.roles, snmp: [NYC_01] }, joining: 1, flowRaised: true,
   })
 })
 
 test('keeps the fleet through a reload', () => {
   const fleet: FleetState = {
-    roles: { snmp: [NYC_01, NYC_02], flow: [NYC_03], syslog: [], failover: [] },
+    roles: { snmp: [NYC_01, NYC_02], ping: [], flow: [NYC_03], syslog: [], failover: [] },
     joining: 2,
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
+    grownClusters: ['stores'],
   }
-  updateState((s) => ({ ...s, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet }))
+  // A region is picked before any machine joins, and a save with machines and none loads as US.
+  updateState((s) => ({
+    ...s, install: { ...s.install, region: 'US' }, machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet,
+  }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
   // Loading an empty store first makes the next load read the string, as the tests above do.
@@ -3508,6 +3660,7 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       joining: 2,
       flowRaised: true,
       containers: { [`snmp-0@${NYC_01}`]: 4 },
+      grownClusters: ['stores'],
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3535,7 +3688,7 @@ test.each<[string, unknown]>([
 
   expect(state.golive.started).toBe(false)
   expect(state.upgrade).toEqual({
-    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01],
+    offered: true, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK,
   })
 })
 
@@ -3556,7 +3709,7 @@ test('an upgrade cleared for want of a start loads the same when it is loaded ag
 // Nothing under way means nothing to clear: an offer and a list of machines done, saved before the
 // start, load as they are.
 test('a save that is not started but has nothing under way loads as it is', () => {
-  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01] }
+  const upgrade = { offered: true, queue: [], current: null, ticks: 0, done: [NYC_01], ...IMAGES_OK }
 
   expect(loadSaved(JSON.stringify({ upgrade })).upgrade).toEqual(upgrade)
 })
@@ -3667,10 +3820,9 @@ test('drops role names that are not saved machines', () => {
   }))
 
   expect(state.fleet).toEqual({
-    roles: { snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] },
+    ...NO_FLEET, roles: { ...NO_FLEET.roles, snmp: [NYC_01], flow: [NYC_02] },
     joining: 2,
     flowRaised: true,
-    containers: {},
   })
 })
 
@@ -3679,9 +3831,7 @@ test('a save with no machines has nobody in a role, and keeps joining and the fl
   const state = loadSaved(JSON.stringify({ fleet: { roles, joining: 3, flowRaised: true } }))
 
   expect(state.machines).toEqual([])
-  expect(state.fleet).toEqual({
-    roles: NO_FLEET.roles, joining: 3, flowRaised: true, containers: {},
-  })
+  expect(state.fleet).toEqual({ ...NO_FLEET, joining: 3, flowRaised: true })
 })
 
 // A machine that is dropped for being damaged is not a saved machine, so its role goes with it.
@@ -3691,7 +3841,7 @@ test('a machine dropped for being damaged loses its role', () => {
   const state = loadSaved(JSON.stringify({ machines: [FIRST_MACHINE, damaged], fleet: { roles } }))
 
   expect(state.machines).toEqual([FIRST_MACHINE])
-  expect(state.fleet.roles).toEqual({ snmp: [NYC_01], flow: [], syslog: [], failover: [] })
+  expect(state.fleet.roles).toEqual({ ...NO_FLEET.roles, snmp: [NYC_01] })
 })
 
 // No container runs before monitoring has started, because the containers come up with the start
@@ -3700,10 +3850,11 @@ test('a machine dropped for being damaged loses its role', () => {
 // started, or says it in a way that is damaged, which loads as not started, has no containers,
 // whatever its fleet holds. The roles, joining and the flow volume are kept.
 const FLEET_WITH_CONTAINERS = {
-  roles: { snmp: [NYC_01], flow: [], syslog: [], failover: [NYC_03] },
+  roles: { snmp: [NYC_01], ping: [], flow: [], syslog: [], failover: [NYC_03] },
   joining: 2,
   flowRaised: true,
   containers: SOME_CONTAINERS,
+  grownClusters: [],
 }
 
 test.each<[string, unknown]>([
@@ -3745,7 +3896,7 @@ test('the fleet a save is repaired to is valid, so loading it again changes noth
   const saved = JSON.stringify({ machines: THREE_MACHINES, golive: LIVE_GOLIVE, fleet })
   const repaired = loadSaved(saved)
 
-  expect(repaired.fleet.roles).toEqual({ snmp: [NYC_01], flow: [NYC_02], syslog: [], failover: [] })
+  expect(repaired.fleet.roles).toEqual({ ...NO_FLEET.roles, snmp: [NYC_01], flow: [NYC_02] })
   expect(repaired.fleet.containers).toEqual({ [`snmp-0@${NYC_01}`]: 2 })
   expect(loadSaved(JSON.stringify(repaired))).toEqual(repaired)
 })

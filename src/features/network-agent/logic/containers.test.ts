@@ -45,7 +45,7 @@ function ticks(s: NetworkAgentState, count: number): NetworkAgentState {
 // The state with the roles set by hand, every role empty but the ones given, for a state the rules
 // alone would not leave.
 const holding = (s: NetworkAgentState, roles: Partial<FleetState['roles']>): NetworkAgentState => ({
-  ...s, fleet: { ...s.fleet, roles: { snmp: [], flow: [], syslog: [], failover: [], ...roles } },
+  ...s, fleet: { ...s.fleet, roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [], ...roles } },
 })
 
 test('a container is keyed by its role, its slot and its machine', () => {

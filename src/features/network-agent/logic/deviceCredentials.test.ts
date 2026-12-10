@@ -1,0 +1,191 @@
+import { beforeEach, expect, test } from 'vitest'
+import { initialState } from '../data/networkAgentStore'
+import { SAMPLE_CREDENTIALS } from '../data/sampleData'
+import type { Cluster, NetworkAgentState } from '../types'
+import type { SnmpCredential } from './credentials'
+import { credentialsInForce } from './clusters'
+import { skipDiscovery, startDiscovery } from './discovery'
+import { acceptsCredential, allowedCredentials, answeredTo, answeredToLabel } from './deviceCredentials'
+import { buildInventory } from './inventory'
+import { startSetup } from './setup'
+import { inTargets, ipToNumber, parseTargets } from './targets'
+import { changeCluster, filledSample, testCluster, withCluster } from './testStates'
+
+beforeEach(() => localStorage.clear())
+
+// Which credential each device answers to, in the sample's own rule (the index's "sample's credential
+// rule"): SAMPLE_CREDENTIALS are cred-1, the v2c community acme-ro-7Rq2, and cred-2, the v3 user
+// nr-poller.
+
+const host = (h: string) => buildInventory().find((d) => d.hostname === h)!
+const setupWith = (clusters: Cluster[] = []) => {
+  const s = initialState()
+  return { ...s, monitor: { ...s.monitor, credentials: SAMPLE_CREDENTIALS, clusters } }
+}
+// The first device of a kind in a part of the sample's addresses.
+const firstIn = (cidr: string, category?: string) =>
+  buildInventory().find((d) =>
+    inTargets(parseTargets(cidr).entries, ipToNumber(d.ip)!) && (category === undefined || d.category === category))!
+// The two sample credentials by their kind, so a copy of one with another id or name still has a kind.
+const COMMUNITY = SAMPLE_CREDENTIALS[0] as Extract<SnmpCredential, { version: 'v2c' }>
+const USER = SAMPLE_CREDENTIALS[1] as Extract<SnmpCredential, { version: 'v3' }>
+const dcPoller: SnmpCredential = { ...USER, id: 'dc-cred', user: 'dc-poller' }
+const own: SnmpCredential = { id: 'stores-cred-1', version: 'v2c', community: 'stores-ro-4Lp9' }
+const stores = () => testCluster('stores', 'Stores', '10.64.0.0/19', { credentials: 'own', ownCredentials: [own], nextCredentialSeq: 2 })
+
+test('a head office router answers to the SNMPv3 user, a phone to the community', () => {
+  const s = setupWith()
+  expect(answeredTo(host('NY-NYC-HQ01-RTR1'), s)).toEqual({ credentialId: 'cred-2', position: 2, cluster: null })
+  expect(answeredToLabel(answeredTo(host('NY-NYC-HQ01-RTR1'), s)!, SAMPLE_CREDENTIALS[1])).toBe('SNMPv3 user nr-poller')
+  // The inventory calls a phone 'ip-phone'.
+  const phone = buildInventory().find((d) => d.siteId === host('NY-NYC-HQ01-RTR1').siteId && d.category === 'ip-phone')!
+  expect(answeredToLabel(answeredTo(phone, s)!, SAMPLE_CREDENTIALS[0])).toBe('SNMPv2c community 1')
+})
+test('a cluster with its own list is tried with only that, and its label names it', () => {
+  const store = buildInventory().find((d) => d.ip.startsWith('10.64.1.'))!
+  const s = setupWith([stores()])
+  expect(allowedCredentials(store, s)).toEqual({ list: [own], cluster: s.monitor.clusters[0] })
+  expect(answeredToLabel(answeredTo(store, s)!, own)).toBe('Stores · SNMPv2c community 1')
+})
+test('a data center device accepts both v3 users and no community', () => {
+  const sw = host('TX-DAL-DC01-SW1')
+  expect(acceptsCredential(sw, SAMPLE_CREDENTIALS[1])).toBe(true)
+  expect(acceptsCredential(sw, dcPoller)).toBe(true)
+  expect(acceptsCredential(sw, SAMPLE_CREDENTIALS[0])).toBe(false)
+})
+test('after the Demo\'s change one device switches and one answers none', () => {
+  const s = setupWith()
+  const sw = host('NY-NYC-HQ01-SW1'), ups = host('NY-NYC-HQ01-UPS1')
+  const changed = { ...s, devices: { ...s.devices, credentialChanged: { [sw.id]: 'switched' as const, [ups.id]: 'none' as const } } }
+  expect(answeredTo(sw, changed)?.credentialId).toBe('cred-1')
+  expect(answeredTo(ups, changed)).toBeNull()
+})
+test('an incomplete credential is skipped', () => {
+  const s = setupWith()
+  const blank = { ...s, monitor: { ...s.monitor, credentials: [{ id: 'cred-1', version: 'v2c' as const, community: '' }, SAMPLE_CREDENTIALS[1]] } }
+  expect(allowedCredentials(host('NY-NYC-HQ01-RTR1'), blank).list.map((c) => c.id)).toEqual(['cred-2'])
+})
+
+// What each part of the sample's addresses accepts: the two communities and the two v3 users.
+const CREDENTIALS: Record<string, SnmpCredential> = {
+  acme: SAMPLE_CREDENTIALS[0],
+  nr: SAMPLE_CREDENTIALS[1],
+  dc: dcPoller,
+  stores: own,
+}
+const acceptedBy = (d: ReturnType<typeof host>) =>
+  Object.keys(CREDENTIALS).filter((name) => acceptsCredential(d, CREDENTIALS[name]))
+test.each([
+  ['a head office router', () => firstIn('10.10.24.0/22', 'router'), ['nr']],
+  ['a head office firewall', () => firstIn('10.10.24.0/22', 'firewall'), ['nr']],
+  ['a head office switch', () => firstIn('10.10.24.0/22', 'switch'), ['nr']],
+  ['a head office UPS', () => firstIn('10.10.24.0/22', 'ups'), ['acme']],
+  ['a head office phone', () => firstIn('10.10.24.0/22', 'ip-phone'), ['acme']],
+  ['a lab switch', () => firstIn('10.10.30.0/24', 'switch'), ['acme']],
+  ['a data center 1 router', () => firstIn('10.10.0.0/20', 'router'), ['nr', 'dc']],
+  ['a data center 2 firewall', () => firstIn('10.10.16.0/21', 'firewall'), ['nr', 'dc']],
+  ['a store router', () => firstIn('10.64.0.0/16', 'router'), ['acme', 'stores']],
+  ['a store phone', () => firstIn('10.64.0.0/16', 'ip-phone'), ['acme', 'stores']],
+  ['a device anywhere else, as the lab', () => ({ ...host('NY-NYC-HQ01-RTR1'), ip: '192.0.2.5' }), ['acme']],
+])('%s accepts %j', (_name, device, accepted) => expect(acceptedBy(device())).toEqual(accepted))
+test('a setup with revision 2\'s two credentials finds every device in the sample', () => {
+  const s = setupWith()
+  expect(buildInventory().filter((d) => answeredTo(d, s) === null)).toEqual([])
+})
+test('a device answers to the first allowed credential it accepts, and the position counts every credential', () => {
+  const blank: SnmpCredential = { id: 'cred-1', version: 'v2c', community: '' }
+  const third: SnmpCredential = { ...COMMUNITY, id: 'cred-3' }
+  const s = setupWith()
+  const withBlank = { ...s, monitor: { ...s.monitor, credentials: [blank, SAMPLE_CREDENTIALS[1], third] } }
+  const phone = firstIn('10.10.24.0/22', 'ip-phone')
+  expect(answeredTo(phone, withBlank)).toEqual({ credentialId: 'cred-3', position: 3, cluster: null })
+  expect(answeredToLabel(answeredTo(phone, withBlank)!, third)).toBe('SNMPv2c community 3')
+  expect(answeredTo(host('NY-NYC-HQ01-RTR1'), withBlank)?.position).toBe(2)
+})
+test('a device none of the credentials is accepted by answers to none', () => {
+  const s = setupWith()
+  const onlyV3 = { ...s, monitor: { ...s.monitor, credentials: [SAMPLE_CREDENTIALS[1]] } }
+  expect(answeredTo(firstIn('10.10.24.0/22', 'ups'), onlyV3)).toBeNull()
+})
+test('a switched device answers the first allowed credential other than its usual one, and none when there is none', () => {
+  const s = setupWith()
+  const rtr = host('NY-NYC-HQ01-RTR1')
+  const switched = (state: NetworkAgentState) =>
+    ({ ...state, devices: { ...state.devices, credentialChanged: { [rtr.id]: 'switched' as const } } })
+  const third: SnmpCredential = { ...COMMUNITY, id: 'cred-3', community: 'other' }
+  const three = { ...s, monitor: { ...s.monitor, credentials: [third, ...SAMPLE_CREDENTIALS] } }
+  expect(answeredTo(rtr, switched(three))).toEqual({ credentialId: 'cred-3', position: 1, cluster: null })
+  const onlyV3 = { ...s, monitor: { ...s.monitor, credentials: [SAMPLE_CREDENTIALS[1]] } }
+  expect(answeredTo(rtr, onlyV3)?.credentialId).toBe('cred-2')
+  expect(answeredTo(rtr, switched(onlyV3))).toBeNull()
+})
+test('a cluster on the setup\'s credentials gives the setup\'s list and no cluster name', () => {
+  const north = testCluster('north', 'Stores north', '10.64.0.0/19')
+  const store = firstIn('10.64.0.0/19', 'router')
+  const s = setupWith([north])
+  expect(allowedCredentials(store, s)).toEqual({ list: SAMPLE_CREDENTIALS, cluster: null })
+  expect(answeredToLabel(answeredTo(store, s)!, SAMPLE_CREDENTIALS[0])).toBe('SNMPv2c community 1')
+})
+test('a cluster with its own list never falls back to the setup\'s, and skips its incomplete credentials', () => {
+  const blank: SnmpCredential = { id: 'stores-cred-2', version: 'v2c', community: '' }
+  const store = firstIn('10.64.0.0/19', 'router')
+  const onlyBlank = setupWith([testCluster('stores', 'Stores', '10.64.0.0/19', { credentials: 'own', ownCredentials: [blank] })])
+  expect(allowedCredentials(store, onlyBlank).list).toEqual([])
+  expect(answeredTo(store, onlyBlank)).toBeNull()
+  const mixed = setupWith([testCluster('stores', 'Stores', '10.64.0.0/19', { credentials: 'own', ownCredentials: [blank, own] })])
+  expect(answeredTo(store, mixed)).toMatchObject({ credentialId: 'stores-cred-1', position: 2 })
+})
+
+// Once the first discovery is done, the credentials and clusters in force are the ones last saved, so
+// an edit in step 2 moves nothing before Save (clustersInForce and credentialsInForce, clusters.ts).
+const discovered = (...clusters: Cluster[]) =>
+  skipDiscovery(startDiscovery(clusters.reduce((s, c) => withCluster(s, c), filledSample(startSetup(initialState())))))
+test('a credential added after the first discovery waits for Save', () => {
+  const s = discovered()
+  const added: SnmpCredential = { id: 'cred-3', version: 'v2c', community: 'new-ro' }
+  const edited = { ...s, monitor: { ...s.monitor, credentials: [added, ...s.monitor.credentials] } }
+  const phone = firstIn('10.10.24.0/22', 'ip-phone')
+  expect(allowedCredentials(phone, edited).list.map((c) => c.id)).toEqual(['cred-1', 'cred-2'])
+  // The credential in force is the same one; its place in the label is the one step 2 shows now.
+  expect(answeredTo(phone, edited)).toEqual({ credentialId: 'cred-1', position: 2, cluster: null })
+})
+test('a cluster\'s own list after the first discovery is the one last saved', () => {
+  const s = discovered(stores())
+  const store = firstIn('10.64.0.0/19', 'router')
+  const added: SnmpCredential = { id: 'stores-cred-2', version: 'v2c', community: 'new-ro' }
+  const edited = changeCluster(s, 'stores', { ownCredentials: [added, own], nextCredentialSeq: 3 })
+  expect(allowedCredentials(store, edited).list).toEqual([own])
+  expect(allowedCredentials(store, edited).cluster?.id).toBe('stores')
+})
+
+// The place a label names is the one step 2 shows, every credential counted. The snapshot behind the
+// credentials in force keeps only the complete ones, so the place is looked up in step 2's own list by
+// the credential's id (a cluster's own list for a cluster's own credential).
+const discoveredBlankFirst = () => {
+  const s = filledSample(startSetup(initialState()))
+  const [community, user] = s.monitor.credentials
+  const blank: SnmpCredential = { id: 'cred-3', version: 'v2c', community: '' }
+  return skipDiscovery(startDiscovery({ ...s, monitor: { ...s.monitor, credentials: [blank, user, community] } }))
+}
+test('after the first discovery a blank credential is still counted in the label\'s place, as step 2 numbers it', () => {
+  const s = discoveredBlankFirst()
+  expect(credentialsInForce(s).map((c) => c.id)).toEqual(['cred-2', 'cred-1'])
+  const phone = firstIn('10.10.24.0/22', 'ip-phone')
+  expect(answeredTo(phone, s)).toEqual({ credentialId: 'cred-1', position: 3, cluster: null })
+  expect(answeredToLabel(answeredTo(phone, s)!, COMMUNITY)).toBe('SNMPv2c community 3')
+  expect(answeredTo(host('NY-NYC-HQ01-RTR1'), s)).toEqual({ credentialId: 'cred-2', position: 2, cluster: null })
+})
+test('the same holds for a cluster\'s own list after the first discovery', () => {
+  const blank: SnmpCredential = { id: 'stores-cred-2', version: 'v2c', community: '' }
+  const s = discovered(testCluster('stores', 'Stores', '10.64.0.0/19',
+    { credentials: 'own', ownCredentials: [blank, own], nextCredentialSeq: 3 }))
+  const answered = answeredTo(firstIn('10.64.0.0/19', 'router'), s)!
+  expect(answered).toMatchObject({ credentialId: 'stores-cred-1', position: 2 })
+  expect(answeredToLabel(answered, own)).toBe('Stores · SNMPv2c community 2')
+})
+test('a credential removed from step 2 after the first discovery stops answering, and the rest keep step 2\'s places', () => {
+  const s = discoveredBlankFirst()
+  const removed = { ...s, monitor: { ...s.monitor, credentials: s.monitor.credentials.filter((c) => c.id !== 'cred-1') } }
+  expect(answeredTo(firstIn('10.10.24.0/22', 'ip-phone'), removed)).toBeNull()
+  expect(answeredTo(host('NY-NYC-HQ01-RTR1'), removed)).toMatchObject({ credentialId: 'cred-2', position: 2 })
+})

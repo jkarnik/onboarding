@@ -1,7 +1,8 @@
 import { EXTRA_SCAN_TICKS, snapshotTicks } from '../logic/discovery'
 import { parseTargets } from '../logic/targets'
-import type { DiscoverySnapshot, DiscoveryState, ExtraScan } from '../types'
+import type { DiscoverySnapshot, DiscoveryState, ExtraScan, SnapshotCluster } from '../types'
 import { booleanOr, isOneOf, isRecord, stringOr, tickCountOr } from './normalizeHelpers'
+import { isClusterSeq } from './normalizeMonitor'
 
 // The discovery part of the saved state: step 3's progress. The rules every normalizer follows are
 // in normalize.ts.
@@ -21,18 +22,56 @@ export const DISCOVERY_STATUSES: readonly DiscoveryState['status'][] =
 // discovery writes it (a 32-bit hash). One that is not shaped so was not written by the discovery.
 const FINGERPRINT = /^[0-9a-f]{1,8}$/
 
+// A cluster of a saved snapshot: its answers as typed, with a text or rate that is missing coming
+// out as '' and an answer as false, and `credentialIds` null unless it is a list, when it holds the
+// list's strings. Null when it is not a record or its id is not text or is empty, as a cluster of
+// step 2 with none is dropped (normalizeMonitor): no cluster in force has one to match. Its number
+// must be one a cluster of step 2 can have (isClusterSeq), and a cluster without one is dropped the
+// same way: unlike a cluster of step 2 it has no list to be numbered from, and a made-up number would
+// give the cluster other addresses than the ones it was saved with.
+function normalizeSnapshotCluster(saved: unknown): SnapshotCluster | null {
+  if (!isRecord(saved) || typeof saved.id !== 'string' || saved.id === '') return null
+  if (!isClusterSeq(saved.seq)) return null
+  const { credentialIds } = saved
+  return {
+    id: saved.id,
+    seq: saved.seq,
+    targetsText: stringOr(saved.targetsText, ''),
+    neverScanText: stringOr(saved.neverScanText, ''),
+    excludeText: stringOr(saved.excludeText, ''),
+    credentialIds: Array.isArray(credentialIds)
+      ? credentialIds.filter((id): id is string => typeof id === 'string')
+      : null,
+    flow: booleanOr(saved.flow, false),
+    flowRate: stringOr(saved.flowRate, ''),
+    syslog: booleanOr(saved.syslog, false),
+    syslogRate: stringOr(saved.syslogRate, ''),
+  }
+}
+
+// The clusters a saved list stands for, in their order. Each is read on its own: one that cannot be
+// read is left out, and so is one whose id an earlier one has.
+function normalizeSnapshotClusters(saved: readonly unknown[]): SnapshotCluster[] {
+  const clusters: SnapshotCluster[] = []
+  for (const item of saved) {
+    const cluster = normalizeSnapshotCluster(item)
+    if (cluster !== null && !clusters.some(({ id }) => id === cluster.id)) clusters.push(cluster)
+  }
+  return clusters
+}
+
 // The snapshot a saved value stands for, built again from its known fields, or null when the value
 // has no targets text to work from. The other fields come out at their defaults when they are
 // missing or of the wrong kind: nothing never scanned, no credentials, and flow and syslog off. The
-// credentials fingerprint and the two expected volumes have no default: a snapshot made before they
-// were kept has none of them, and the live step 2 reads a snapshot without one as unchanged in that
-// respect, so one that is missing or damaged is left out and not made up. A volume is text as typed,
-// so any text is kept, whether or not it is a number. Fields that are not part of a snapshot are not
-// kept, so the extra flow answer a round 1 save may hold is dropped. The go-live normalizer
-// repairs its baseline with this too, because the baseline is a snapshot.
+// credentials fingerprint, the two expected volumes and the clusters have no default: a snapshot made
+// before they were kept has none of them, and the live step 2 reads a snapshot without one as
+// unchanged in that respect, so one that is missing or damaged is left out and not made up. A volume
+// is text as typed, so any text is kept, whether or not it is a number. Fields that are not part of a
+// snapshot are not kept, so the extra flow answer a round 1 save may hold is dropped. The
+// go-live normalizer repairs its baseline with this too, because the baseline is a snapshot.
 export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   if (!isRecord(saved) || typeof saved.targetsText !== 'string') return null
-  const { credentialIds, credentialsFingerprint, flowRate, syslogRate } = saved
+  const { credentialIds, credentialsFingerprint, flowRate, syslogRate, clusters } = saved
   const snapshot: DiscoverySnapshot = {
     targetsText: saved.targetsText,
     neverScanText: stringOr(saved.neverScanText, ''),
@@ -47,6 +86,7 @@ export function normalizeSnapshot(saved: unknown): DiscoverySnapshot | null {
   }
   if (typeof flowRate === 'string') snapshot.flowRate = flowRate
   if (typeof syslogRate === 'string') snapshot.syslogRate = syslogRate
+  if (Array.isArray(clusters)) snapshot.clusters = normalizeSnapshotClusters(clusters)
   return snapshot
 }
 

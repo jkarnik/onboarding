@@ -199,3 +199,17 @@ export function formatCount(n: number): string {
 export function countOf(n: number, noun: string): string {
   return `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`
 }
+
+// What an expected volume is written as: digits, or digits in threes with commas between them, as in
+// "12000" and "12,000". Nothing else is a volume, so "12,00", "12.5" and "1e4" are not.
+const VOLUME_TEXT = /^(\d+|\d{1,3}(,\d{3})+)$/
+
+// The number a typed volume stands for, or null when it isn't one: a whole number above 0, written
+// with digits, commas allowed and spaces round it. A number too big to count on isn't one either.
+// What sizing reads (expectedVolumes, discovery.ts) and what volumeProblem checks are both this.
+export function parseVolume(text: string): number | null {
+  const typed = text.trim()
+  if (!VOLUME_TEXT.test(typed)) return null
+  const volume = Number(typed.replace(/,/g, ''))
+  return Number.isSafeInteger(volume) && volume > 0 ? volume : null
+}

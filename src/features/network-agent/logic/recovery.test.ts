@@ -624,7 +624,7 @@ test('the machine is put back in its place, with the size it had, connected', ()
   const back = joinReplacement(startReplacement(resized, TWO))
 
   expect(namesOf(back)).toEqual([ONE, TWO, THREE])
-  expect(back.machines[1]).toEqual({ name: TWO, ...old, status: 'connected' })
+  expect(back.machines[1]).toEqual({ name: TWO, ...old, status: 'connected', clusters: [] })
   expect(back.machines[0]).toBe(resized.machines[0])
   expect(back.machines[2]).toBe(resized.machines[2])
 })

@@ -135,7 +135,7 @@ test('the start and the addresses agree on who is in', () => {
   // its slot, and its address is live under exactly the same conditions: one rule decides both.
   const base = fleetOf(2)
   for (const kind of ['flow', 'syslog'] as const) {
-    const roles = { snmp: [], flow: [], syslog: [], failover: [], [kind]: [nameOf(1), nameOf(2)] }
+    const roles = { snmp: [], ping: [], flow: [], syslog: [], failover: [], [kind]: [nameOf(1), nameOf(2)] }
     const holders = { ...base, fleet: { ...base.fleet, roles } }
     const off = applyLiveMonitor(
       kind === 'flow' ? setFlow(holders, false) : setSyslog(holders, false),

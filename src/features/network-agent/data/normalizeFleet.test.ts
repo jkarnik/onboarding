@@ -1,5 +1,8 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { FleetState } from '../types'
+import { initialState } from './initialState'
+import { normalizeNetworkAgent } from './normalize'
+import { FIRST_MACHINE } from './sampleData'
 
 // The fleet normalizer checks the key of a container against the roles (MACHINE_ROLES, in
 // logic/roles.ts). It has to read them when it runs and not when its module loads: the module is
@@ -13,10 +16,11 @@ afterEach(() => {
 })
 
 const NO_FLEET: FleetState = {
-  roles: { snmp: [], flow: [], syslog: [], failover: [] },
+  roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
   joining: 0,
   flowRaised: false,
   containers: {},
+  grownClusters: [],
 }
 
 test('the fleet normalizer reads the roles when it runs, not when its module loads', async () => {
@@ -37,4 +41,13 @@ test('the fleet normalizer reads the roles when it runs, not when its module loa
   expect(normalizeFleet({ containers }, NO_FLEET).containers).toEqual({
     'snmp-0@nyc-netagent-01': 3,
   })
+})
+
+test('a save without the ping role or grown clusters loads with none', () => {
+  const fleet = {
+    roles: { snmp: ['nyc-netagent-01'], flow: [], syslog: [], failover: [] },
+    joining: 0, flowRaised: false, containers: {},
+  }
+  const s = normalizeNetworkAgent({ machines: [FIRST_MACHINE], fleet }, initialState())
+  expect([s.fleet.roles.ping, s.fleet.grownClusters]).toEqual([[], []])
 })

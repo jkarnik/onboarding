@@ -5,7 +5,7 @@ import { Noted } from '../../../components/notes/Noted'
 import { Select } from '../../../components/ui/Select'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
-import { ACCOUNTS, REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
+import { ACCOUNTS, DATA_REGIONS, TOKEN_EXPIRY } from '../data/sampleData'
 import {
   isAgentConnected, machineSummary, markCopied, preflightDone, setInstallAccount, setInstallRegion,
 } from '../logic/install'
@@ -51,7 +51,7 @@ const NAME_LABEL: CSSProperties = { display: 'block', fontSize: 13, color: 'var(
 const NAME_TEXT: CSSProperties = { margin: 0 }
 
 // The Selects take { value, label } pairs, and for these lists the two are the same text.
-const toOptions = (values: string[]) => values.map((value) => ({ value, label: value }))
+const toOptions = (values: readonly string[]) => values.map((value) => ({ value, label: value }))
 
 // The machine that has connected, on one line, with a green dot.
 function MachineCard({ machine }: { machine: Machine }) {
@@ -136,9 +136,13 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
       />
       <Select
         label="Data region"
-        value={state.install.region}
-        onChange={(region) => updateState((s) => setInstallRegion(s, region))}
-        options={toOptions(REGIONS)}
+        value={state.install.region ?? ''}
+        onChange={(region) => {
+          // The placeholder is not a region: only one of the four is saved.
+          const picked = DATA_REGIONS.find((r) => r === region)
+          if (picked) updateState((s) => setInstallRegion(s, picked))
+        }}
+        options={[{ value: '', label: 'Choose a region' }, ...toOptions(DATA_REGIONS)]}
       />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
       <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />

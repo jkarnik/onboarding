@@ -11,7 +11,7 @@ import {
   snapshotOfStep2, snapshotTicks, startDiscovery,
 } from './discovery'
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
-import { connectAgentNow } from './install'
+import { connectAgentNow, setInstallRegion } from './install'
 import {
   addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setFlowRate,
   setNeverScanText, setSyslog, setSyslogRate, setTargetsText,
@@ -217,7 +217,7 @@ test('a credential that is not finished is not a change', () => {
 
 // The sample in setup with the agent installed and its first discovery done over these ranges.
 function discoveredOver(targetsText = SAMPLE_TARGETS_TEXT): NetworkAgentState {
-  const ready = filledSample(connectAgentNow(startSetup(initialState())))
+  const ready = filledSample(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
   return skipDiscovery(startDiscovery(setTargetsText(ready, targetsText)))
 }
 

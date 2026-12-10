@@ -133,11 +133,11 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
 }
 
 // The IP of a slot's address, for a slot of flow or syslog, each of which has an address of its own
-// while the kind is on (addresses, routing.ts), and null for SNMP polling or a slot with no address.
-// It looks the IP up in those addresses; the rule that makes it is routing.ts's addressIp. The
-// banners give the address without its port.
+// while the kind is on (addresses, routing.ts), and null for SNMP polling, ping only (it polls and
+// takes no data in) or a slot with no address. It looks the IP up in those addresses; the rule that
+// makes it is routing.ts's addressIp. The banners give the address without its port.
 function slotAddressIp(s: NetworkAgentState, role: WorkRole, slot: number): string | null {
-  if (role === 'snmp') return null
+  if (role === 'snmp' || role === 'ping') return null
   return addresses(s)[role].find((info) => info.slot === slot)?.ip ?? null
 }
 

@@ -1,18 +1,18 @@
 import type { MachineRole, NetworkAgentState } from '../types'
 import { roleNeeds } from './sizing'
 
-// The roles a machine can hold: SNMP polling, flow, syslog and failover. They are given out in a
-// fixed order, SNMP polling until it has enough machines, then flow, then syslog, then failover,
-// and the order of the list is that order. The customer never picks a machine's role: the control
-// plane gives them as machines join and as the plan changes (settleRoles). Every function here is
-// pure.
+// The roles a machine can hold: SNMP polling, ping only, flow, syslog and failover. They are given
+// out in a fixed order, SNMP polling until it has enough machines, then ping only, then flow, then
+// syslog, then failover, and the order of the list is that order. The customer never picks a
+// machine's role: the control plane gives them as machines join and as the plan changes
+// (settleRoles). Every function here is pure.
 
 // The list is built from a record keyed by the type, so a role added to the type and left out of
 // the record fails to compile. A list typed out by hand would still compile, and a fleet saved
 // with the new role would load back without it. The list keeps the order of the record, so a role
 // goes in the record where it is to be given out.
 const MACHINE_ROLE_MEMBERS: Record<MachineRole, true> = {
-  snmp: true, flow: true, syslog: true, failover: true,
+  snmp: true, ping: true, flow: true, syslog: true, failover: true,
 }
 
 export const MACHINE_ROLES: readonly MachineRole[] =
@@ -32,7 +32,7 @@ export const isWorkRole = (role: MachineRole): role is WorkRole => role !== 'fai
 // What the work of each role is called in a sentence about a machine ("its SNMP polling pauses", "takes
 // on the flow processing"), in the words of the banners about a machine that has stopped responding.
 export const WORK_WORDS: Record<WorkRole, string> = {
-  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
+  snmp: 'SNMP polling', ping: 'ping polling', flow: 'flow processing', syslog: 'syslog processing',
 }
 
 // Where a machine stands: the role it holds and its slot in it, counting from 0 in the order the
@@ -89,7 +89,8 @@ export function roleFill(s: NetworkAgentState): Record<MachineRole, RoleFill> {
     }
   }
   return {
-    snmp: fill('snmp'), flow: fill('flow'), syslog: fill('syslog'), failover: fill('failover'),
+    snmp: fill('snmp'), ping: fill('ping'), flow: fill('flow'), syslog: fill('syslog'),
+    failover: fill('failover'),
   }
 }
 
@@ -104,12 +105,13 @@ const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
 // Gives each machine that has joined one role, in the fixed order, as machines join or the plan
 // changes. Nothing is given before discovery is done: until then the devices are not all found, so
 // how many machines each role needs is not known. From the roles as they stand, a name that is not
-// a machine is dropped and the slots close up behind it. SNMP polling, flow and syslog, in that
-// order, keep the first machines they need and give up the rest, so a role that is off, or needs
-// fewer, lets its machines go. Each then fills the slots it is short of, the lowest first, from the
-// machines given up, then the failover machines beyond the first connected one, then the connected
-// machines with no role, each group in the order its machines joined. What is left over joins the
-// failover list after the machines already in it.
+// a machine is dropped and the slots close up behind it. SNMP polling, ping only, flow and syslog,
+// in that order, keep the first machines they need and give up the rest, so a role that is off, or
+// needs fewer, lets its machines go (ping only needs none until the devices monitored with ping only
+// are counted). Each then fills the slots it is short of, the lowest first, from the machines given
+// up, then the failover machines beyond the first connected one, then the connected machines with no
+// role, each group in the order its machines joined. What is left over joins the failover list after
+// the machines already in it.
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first

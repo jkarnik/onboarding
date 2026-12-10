@@ -1,6 +1,6 @@
 import { defaultSetupName, setupId } from '../logic/setupNames'
 import type { DraftProgress, NetworkAgentAccount, NetworkAgentState } from '../types'
-import { ACCOUNTS, REGIONS } from './sampleData'
+import { ACCOUNTS } from './sampleData'
 
 // A model whose pipeline has not started. A fresh object each time, so no state shares one.
 const waiting = (): DraftProgress => ({ stage: 'waiting', ticksInStage: 0, merged: false })
@@ -15,6 +15,8 @@ export function initialState(): NetworkAgentState {
     id: setupId(1),
     name: defaultSetupName(1),
     status: 'empty',
+    // A new setup is simple. Only a save from before there were modes loads as advanced (normalize.ts).
+    mode: 'simple',
     currentStep: 'install',
     machines: [],
     install: {
@@ -28,11 +30,14 @@ export function initialState(): NetworkAgentState {
         clock: 'pending',
       },
       clockRechecked: false,
-      // The command has not been copied, so the agent is not being waited for yet, and step 1 offers
-      // the first account and region until the customer chooses another.
+      // The command has not been copied, so the agent is not being waited for yet. Step 1 offers the
+      // first account, and no region: the customer picks one.
       copied: false,
       account: ACCOUNTS[0],
-      region: REGIONS[0],
+      region: null,
+      // No proxy, and the images come from New Relic's registry.
+      proxy: '',
+      registry: { source: 'new-relic', address: '' },
     },
     monitor: {
       targetsText: '',
@@ -43,11 +48,18 @@ export function initialState(): NetworkAgentState {
       syslog: false,
       flowRate: '',
       syslogRate: '',
+      // No cluster yet, and the first one will be number 1.
+      clusters: [],
+      nextClusterSeq: 1,
+      // The devices have not been said to send traps.
+      traps: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device
     // and made no exception to a rule, and no flow interface is dropped yet.
-    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
+    review: {
+      rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
+    },
     // Every model with no profile waits for discovery to find it: the first three for the first
     // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
     // the type, means a model added to DraftModelId must be added here too.
@@ -60,15 +72,20 @@ export function initialState(): NetworkAgentState {
     // Every profile is as it ships until the customer saves a change to it in the profile editor.
     profiles: { customized: {} },
     // Ping and SNMP are both on, every 60 seconds, which keeps the sizing base of "about 1,000 devices
-    // at 60-second polling". No profile does otherwise until the customer sets an override for it.
+    // at 60-second polling". No profile does otherwise until the customer sets an override for it. A
+    // device is offline after 3 missed pings in a row.
     polling: {
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
+      offlineAfter: 3,
     },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
     golive: { started: false, baseline: null },
-    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
-    upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
+    // No upgrade has been offered, so nobody is waiting for one, being upgraded or done. Both of its
+    // images are found, and no machine has failed to pull one.
+    upgrade: {
+      offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, pullFailed: null,
+    },
     // Discovery runs every 24 hours on its own once monitoring has started. The last one was the
     // discovery of setup, at 02:14 in the sample, so the next is tomorrow at 02:14. Its one event has
     // not happened yet, so it has found no devices and there is nothing to decide, and no run the
@@ -87,13 +104,24 @@ export function initialState(): NetworkAgentState {
     },
     // No change has been saved yet, so the setup history has no versions.
     history: { versions: [] },
-    // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, and with
-    // monitoring not started no container has either.
+    // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, no cluster
+    // has been grown, and with monitoring not started no container has either.
     fleet: {
-      roles: { snmp: [], flow: [], syslog: [], failover: [] },
+      roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
       joining: 0,
       flowRaised: false,
       containers: {},
+      grownClusters: [],
+    },
+    // The Demo has not made anything happen to a device: none is offline, none has stopped answering
+    // SNMP or ping, no credential was changed, none refuses the failover, and no trap has come in.
+    devices: {
+      offline: [],
+      snmpStopped: [],
+      pingBlocked: [],
+      credentialChanged: {},
+      refuseFailover: [],
+      traps: { today: 0, unknownSenders: [] },
     },
   }
 }

@@ -1,11 +1,16 @@
 import type { SnmpCredential } from '../logic/credentials'
-import type { ExclusionRule, Machine, PollingState } from '../types'
+import type { DataRegion, ExclusionRule, Machine, PollingState } from '../types'
 
 // Fictional values for the Network Agent mocks. Nothing here is a real account, host or token.
 
 export const ACCOUNTS: string[] = ['Acme Retail – Production', 'Acme Retail – Staging']
 
-export const REGIONS: string[] = ['US', 'EU']
+// The data regions step 1 offers, in this order. None is picked until the customer chooses one.
+export const DATA_REGIONS: readonly DataRegion[] = ['US', 'US FedRAMP', 'EU', 'JP']
+
+// What the proxy and company registry boxes show as examples.
+export const PROXY_EXAMPLE = 'http://proxy.acme.com:3128'
+export const REGISTRY_EXAMPLE = 'artifactory.acme.com/netops-mirror'
 
 // The first machine of the first setup. Another setup's first machine is this one under the name
 // that setup gives it (machineName in logic/setupNames.ts).
@@ -15,6 +20,7 @@ export const FIRST_MACHINE: Machine = {
   memoryGb: 1,
   dockerVersion: '26.1',
   status: 'connected',
+  clusters: [],
 }
 
 // The join token of the first setup. Another setup's is made from it (setupToken in logic/recovery.ts).
