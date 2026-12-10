@@ -141,11 +141,15 @@ const PAGER_BUTTONS: CSSProperties = { display: 'flex', gap: 8 }
 
 // The toolbar: the search, Show and the range side by side, wrapping on a narrow screen. Their
 // fields stand level at the top, and the line under the range hangs from its own field.
+export const TOOLBAR_GAP = 12
 const TOOLBAR: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 12, marginBottom: 4,
+  display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: TOOLBAR_GAP, marginBottom: 4,
 }
 
-const SEARCH_FIELD: CSSProperties = { flex: '1 1 280px' }
+// The search takes what the line leaves and starts from 260px, so that the three fields and their gaps
+// (260 + 360 + 340 + 2 x 12 = 984px) fit the 992px the step has at 1280px with the notes off, on one line.
+export const SEARCH_BASIS = 260
+const SEARCH_FIELD: CSSProperties = { flex: `1 1 ${SEARCH_BASIS}px` }
 
 // Show's field has room for its longest choice whole, once chosen and with the largest count: "Monitored
 // by more than one agent (10,214)" is 351px in the browser, its words, the list's padding and its
@@ -158,7 +162,8 @@ const SHOW_FIELD: CSSProperties = { flex: `0 1 ${SHOW_BASIS}px` }
 
 // The range: its box and button side by side, and the line under them. The fields have a margin
 // under them of their own, so the button has the same one to stand level with the box.
-const RANGE: CSSProperties = { flex: '0 1 340px' }
+export const RANGE_BASIS = 340
+const RANGE: CSSProperties = { flex: `0 1 ${RANGE_BASIS}px` }
 
 const RANGE_ROW: CSSProperties = {
   display: 'flex', alignItems: 'flex-end', columnGap: 8, margin: 0,

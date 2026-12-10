@@ -17,7 +17,9 @@ import { pickSetup } from '../logic/setups'
 import type { AlsoBy } from '../logic/sharedDevices'
 import { labLive } from '../logic/testStates'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
-import { ExcludeTable, SHOW_BASIS, SHOW_PX_PER_CHAR, showOptions } from './ExcludeTable'
+import {
+  ExcludeTable, RANGE_BASIS, SEARCH_BASIS, SHOW_BASIS, SHOW_PX_PER_CHAR, TOOLBAR_GAP, showOptions,
+} from './ExcludeTable'
 
 beforeEach(() => localStorage.clear())
 
@@ -811,6 +813,23 @@ test("Show's field has room for its longest choice with the largest count", () =
   expect(field).toHaveStyle({ flexGrow: '0', flexShrink: '1' })
   expect(parseFloat(field.style.flexBasis)).toBe(SHOW_BASIS)
   expect(SHOW_BASIS).toBeGreaterThanOrEqual(Math.ceil(longest.length * SHOW_PX_PER_CHAR))
+})
+
+// The toolbar's three fields start from their bases, and a line holds them while the bases and the gaps
+// add up to its width. The step has 992px at a 1280px window with the notes off, and the toolbar is one
+// line there: Show's wider basis (360px) took the search's from 280px to 260px to keep it so.
+const STEP_WIDTH_1280_NOTES_OFF = 992
+
+test('the toolbar fits on one line at 1280px with the notes off', () => {
+  discovered()
+  render(<Found />)
+
+  const searchField = search().closest('label')?.parentElement as HTMLElement
+  expect(searchField).toHaveStyle({ flexGrow: '1', flexShrink: '1' })
+  expect(parseFloat(searchField.style.flexBasis)).toBe(SEARCH_BASIS)
+  expect(SEARCH_BASIS + SHOW_BASIS + RANGE_BASIS + 2 * TOOLBAR_GAP)
+    .toBeLessThanOrEqual(STEP_WIDTH_1280_NOTES_OFF)
+  expect(searchField.parentElement).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
 })
 
 test('select by range picks a shared device like any other', async () => {
