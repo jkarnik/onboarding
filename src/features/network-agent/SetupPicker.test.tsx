@@ -117,8 +117,42 @@ test('the picker carries its note', () => {
   startSetups(2)
   renderPicker()
 
-  const controls = screen.getByRole('button', { name: 'Add a setup' }).parentElement
+  const controls = screen.getByRole('button', { name: 'Add a setup' }).parentElement?.parentElement
   expect(controls).toContainElement(setupList())
   expect(controls?.nextElementSibling).toBe(screen.getByRole('img', { name: 'Note 1' }))
   expect(screen.getByLabelText('Note 1: Setups')).toBeInTheDocument()
+})
+
+// A setup can be given any name, so the picker is as wide whatever the name: the list has the same
+// room as the sample's names need (220px) and narrows where there is less, the row never wraps, and
+// Add a setup keeps its words on one line, so the name is what gives way. The list says the whole
+// name in its title, for the one it cuts (with an ellipsis, the list's own style).
+test('a long name is cut in the list and stays whole in its title, and the row never wraps', () => {
+  const LONG = 'Acme Retail – Production – North America East Coast and Great Lakes Region Data Centers'
+  startSetups(2)
+  updateAccount((a) => ({
+    ...a, setups: a.setups.map((s) => (s.id === 'setup-1' ? renameSetup(s, LONG) : s)),
+  }))
+  renderPicker()
+
+  expect(setupList()).toHaveAttribute('title', LONG)
+  expect(setupList()).toHaveStyle({ textOverflow: 'ellipsis' })
+  const room = setupList().closest('label')?.parentElement as HTMLElement
+  expect(room).toHaveStyle({ flexGrow: '0', flexShrink: '1', flexBasis: '220px', minWidth: '0' })
+  const controls = room.parentElement as HTMLElement
+  expect(controls).toHaveStyle({ display: 'flex', flexWrap: 'nowrap', minWidth: '0' })
+  const add = screen.getByRole('button', { name: 'Add a setup' }).parentElement as HTMLElement
+  expect(add.parentElement).toBe(controls)
+  expect(add).toHaveStyle({ flexShrink: '0', whiteSpace: 'nowrap' })
+})
+
+test("the list's title is the picked setup's name, and follows the pick", async () => {
+  const user = userEvent.setup()
+  startSetups(2)
+  renderPicker()
+  expect(setupList()).toHaveAttribute('title', 'Acme Retail – Production')
+
+  await user.selectOptions(setupList(), 'Acme Retail – Lab')
+
+  expect(setupList()).toHaveAttribute('title', 'Acme Retail – Lab')
 })

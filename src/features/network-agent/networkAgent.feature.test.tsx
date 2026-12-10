@@ -90,6 +90,11 @@ function Where() {
 
 const where = () => screen.getByTestId('where').textContent
 
+// The Flow page's cards are groups named for their device. While the notes are on the page's rail is a
+// group too, named Notes, so the cards are the groups it is not.
+const flowCards = () =>
+  screen.getAllByRole('group').filter((group) => group.getAttribute('aria-label') !== 'Notes')
+
 test('/network-agent shows the overview', () => {
   renderAt('/network-agent')
 
@@ -167,7 +172,7 @@ test('/network-agent/flow shows the Flow page once flow is live', () => {
   // Three machines are in, none of them a flow machine yet: the line gives no address.
   expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
   expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
   expect(screen.queryByText('Flow appears here once flow is arriving.')).not.toBeInTheDocument()
 })
 
@@ -201,7 +206,7 @@ test("an old link to the Devices page's Flow tab, once flow is live, opens the F
   renderAt('/network-agent/devices?tab=flow')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
 })
 
 test('an old link to the Devices page with no Flow tab opens the Overview, and nothing of Devices is left', () => {
@@ -384,7 +389,7 @@ test('the summary, Edit flow: the live Flow page opens, with no setup frame', as
   await user.click(screen.getByRole('link', { name: 'Edit flow' }))
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getAllByRole('group')).toHaveLength(37)
+  expect(flowCards()).toHaveLength(37)
   expect(screen.queryByText(/^Step \d of 6/)).not.toBeInTheDocument()
 })
 

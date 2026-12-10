@@ -23,8 +23,9 @@ import { profileRows } from './profiles'
 import { startSetup } from './setup'
 import { filledSample, withoutRules } from './testStates'
 
-// A demo in setup with the agent connected and the presenter's sample in step 2, which comes with its
-// three exclusion rules: rule-1 to rule-3, so the rules these tests add are rule-4 and on.
+// A demo in setup with the agent connected and the presenter's sample in step 2, with its three
+// exclusion rules (filledSample adds step 4's two to the fill's IP exclusion): rule-1 to rule-3, so the
+// rules these tests add are rule-4 and on.
 const sampleReady = (): NetworkAgentState =>
   filledSample(connectAgentNow(startSetup(initialState())))
 
@@ -913,8 +914,9 @@ test('before discovery is done the line has no count, and with no IP exclusion t
 })
 
 // filledSample (logic/testStates.ts) is the sample as a save from before 2026-11-30 holds it: the fill,
-// then step 4's three rules and a rule counter past them. It holds whatever the fill sets of step 4, so
-// the tests that build the sample need no change when the fill sets less of it.
+// which sets only step 2's IP exclusion, then the sample's three rules and a rule counter past them. It
+// holds whatever the fill sets of the three, so the tests that build the sample need no change when the
+// fill sets less of them.
 test("filledSample is the fill with the sample's three exclusions, and a reducer", () => {
   const fresh = connectAgentNow(startSetup(initialState()))
   const filled = filledSample(fresh)

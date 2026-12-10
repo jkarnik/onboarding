@@ -206,10 +206,14 @@ test("the fill sets step 2's IP exclusion and nothing of step 4's", () => {
   expect(filled.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
   expect(filled.review.nextRuleSeq).toBe(2)
   expect(started.review.rules).toEqual([]) // the state that went in is not changed
-  // The state holds its own copy, so changing it can never change the sample data.
-  expect(filled.review.rules[0]).not.toBe(SAMPLE_EXCLUSION_RULES[2])
   // Only that rule is set in the review slice: what the customer chose for devices stays as it is.
   expect(filled.review).toEqual({ ...started.review, rules: filled.review.rules, nextRuleSeq: 2 })
+  // The state holds its own copy, so changing it can never change another fill or the sample data.
+  const again = fillSampleMonitor(started)
+  const sampleBefore = JSON.stringify(SAMPLE_EXCLUSION_RULES)
+  Object.assign(filled.review.rules[0], { value: '10.99.0.0/24' })
+  expect(again.review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.10.30.0/24' }])
+  expect(JSON.stringify(SAMPLE_EXCLUSION_RULES)).toBe(sampleBefore)
 })
 
 test("filling replaces step 2's IP exclusions and keeps step 4's rules; the counter never moves back", () => {
