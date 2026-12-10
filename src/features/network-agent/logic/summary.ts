@@ -57,7 +57,7 @@ function statusOf(s: NetworkAgentState): AgentIntegrationStatus | null {
 // The devices being monitored: those on SNMP and those on Ping only. A device that a rule excludes
 // or the customer ignores is found but not monitored, so it is in neither count, and Delete does not
 // claim to stop monitoring it. While discovery runs, only the devices found so far are counted. The
-// setup summary says the same number (setupSummary.ts), so the two cannot differ.
+// row's devices and the number Delete says come from here, so the two cannot differ.
 export function monitoredDevices(s: NetworkAgentState): number {
   const { snmp, ping } = deviceCounts(s)
   return snmp + ping
@@ -84,15 +84,18 @@ export function listenerNames(monitor: Pick<MonitorState, 'flow' | 'syslog'>): s
   return names
 }
 
-// The yes answers about the listeners: "flow + syslog", "flow", "syslog", or null when both are off.
+// The listeners that are on, said as the row says them: "flow + syslog", "flow", "syslog", or null when
+// both are off.
 export function listenersPart(monitor: Pick<MonitorState, 'flow' | 'syslog'>): string | null {
   const names = listenerNames(monitor)
   return names.length === 0 ? null : names.join(' + ')
 }
 
 // The devices being monitored, the machines connected and the listeners that are on, in that order,
-// each left out when there is nothing to say. A machine that is offline is still one of the
-// setup's machines, so it still counts.
+// each left out when there is nothing to say, as in "9,870 devices · 23 machines · flow + syslog". The
+// listeners are the answers in force (listenersInForce), so an edit of step 2 that is not saved is not
+// in the row. Nothing else is said: the setup's sections, volumes and roles are the summary's. A
+// machine that is offline is still one of the setup's machines, so it still counts.
 function summaryOf(s: NetworkAgentState, devices: number, machines: number): string {
   const parts = [
     devices > 0 ? countOf(devices, 'device') : null,

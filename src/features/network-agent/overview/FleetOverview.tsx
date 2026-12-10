@@ -154,7 +154,8 @@ function FlowAndSyslog() {
 // 40%", with a bar under it, and the button is off: one discovery runs at a time. The button is marked
 // aria-disabled and not disabled, so that the focus the press gave it stays on it through the run (a
 // disabled button gives the focus up), and a press while it is off changes nothing, because the
-// reducer hands the same state back. The discovery note is pinned to the line.
+// reducer hands the same state back. The discovery note is pinned to the line, `inline`: its pin stands
+// after the line, since a pin on the corner of a block with no padding covers the line's last characters.
 function DiscoveryRow() {
   const state = useNetworkAgent()
   const fraction = discoveryRunFraction(state)
@@ -162,7 +163,7 @@ function DiscoveryRow() {
   const off = !canRunDiscoveryNow(state)
   return (
     <div style={DISCOVERY_ROW}>
-      <Noted note={LIVE_NOTES.overviewDiscovery}>
+      <Noted note={LIVE_NOTES.overviewDiscovery} inline>
         <div>
           <p style={LINE}>{discoveryLine(state)}</p>
           {percent !== null && (

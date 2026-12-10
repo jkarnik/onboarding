@@ -15,8 +15,8 @@ import { setShareWithSupport } from '../logic/recovery'
 
 // What is saved and where, in the words the customer knows their account by.
 const WHAT_IS_SAVED =
-  'Your setup is saved in your New Relic account: ranges, credentials (encrypted), device choices, ' +
-  'exclusion rules, profiles and the deployment plan.'
+  'Your setup is saved in your New Relic account: its name, ranges, credentials (encrypted), ' +
+  'exclusions, polling, profiles, expected volumes and the deployment plan.'
 
 // What stands in place of the list while the setup has no version.
 const NO_VERSIONS = 'No versions are saved yet.'
