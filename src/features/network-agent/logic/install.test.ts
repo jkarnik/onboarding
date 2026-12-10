@@ -11,13 +11,16 @@ import {
   commandOptions,
   connectAgentNow,
   imageList,
+  installVersion,
   isAgentConnected,
   machineSummary,
   markCopied,
+  passDetailOf,
   preflightChecks,
   preflightDone,
   recheckClock,
   regionLocked,
+  registryAddressMissing,
   setInstallAccount,
   setInstallProxy,
   setInstallRegion,
@@ -359,6 +362,19 @@ test('the command names the new version only once the upgrade has finished', () 
 const COMPANY_ADDRESS = 'artifactory.acme.com/netops-mirror'
 const company = setRegistryAddress(setRegistrySource(started, 'company'), COMPANY_ADDRESS)
 
+test("the registry check's line names the version the setup's machines run, as the command and the image list do", () => {
+  const registryCheck = PREFLIGHT_CHECKS.find(({ id }) => id === 'registry')!
+  expect(passDetailOf(company, registryCheck)).toBe('Network Agent 2.4.0 and kTranslate 2.4.0 found')
+  // Once the upgrade has finished the machines run 2.4.1, and a registry picked then holds those images.
+  const upgraded = settle(upgradeAll(offerUpgrade(running(2))))
+  expect(installVersion(upgraded)).toBe(UPGRADE_VERSION)
+  const picked = setRegistryAddress(setRegistrySource(upgraded, 'company'), COMPANY_ADDRESS)
+  expect(passDetailOf(picked, registryCheck)).toBe('Network Agent 2.4.1 and kTranslate 2.4.1 found')
+  // Every other check's line is its own.
+  const docker = PREFLIGHT_CHECKS.find(({ id }) => id === 'docker')!
+  expect(passDetailOf(picked, docker)).toBe(docker.passDetail)
+})
+
 test("the registry check runs only with the company's registry", () => {
   const s = initialState()
   expect(preflightChecks(s).map((c) => c.id)).not.toContain('registry')
@@ -384,9 +400,28 @@ test('the registry check is the last one: it runs after the clock and the list i
 test("choosing the company's registry after the other checks ran starts the registry check", () => {
   const done = ticks(copied, CONNECT_AFTER_TICKS + PREFLIGHT_TICKS)
   expect(preflightDone(done)).toBe(true)
-  const switched = setRegistrySource(done, 'company')
+  const switched = setRegistryAddress(setRegistrySource(done, 'company'), COMPANY_ADDRESS)
   expect(preflightDone(switched)).toBe(false)
   expect(preflightDone(ticks(switched, 2))).toBe(true)
+})
+
+test("the registry check waits for the company registry's address: it stays pending however many ticks pass", () => {
+  const blank = setRegistrySource(copied, 'company')
+  expect(registryAddressMissing(blank)).toBe(true)
+  const sixDone = ticks(blank, CONNECT_AFTER_TICKS + PREFLIGHT_TICKS)
+  expect(preflightOf(sixDone)).toEqual(['pass', 'pass', 'pass', 'pass', 'pass', 'warn', 'pending'])
+  const later = ticks(sixDone, 20)
+  expect(later).toBe(sixDone)
+  expect(preflightDone(later)).toBe(false)
+  // A blank made of spaces is no address either.
+  const spaces = setRegistryAddress(sixDone, '   ')
+  expect(advanceInstall(spaces)).toBe(spaces)
+  // Once an address is typed the check runs and the list is done.
+  const typed = setRegistryAddress(later, COMPANY_ADDRESS)
+  expect(preflightOf(advanceInstall(typed)).slice(-1)).toEqual(['running'])
+  const done = ticks(typed, 2)
+  expect(done.install.preflight.registry).toBe('pass')
+  expect(preflightDone(done)).toBe(true)
 })
 
 test("the registry source and address are saved as chosen and typed, and the address is kept for a later switch", () => {
@@ -413,8 +448,11 @@ test('a registry picked after go live is checked too, so step 1 is never left wa
   expect(preflightDone(liveChecked)).toBe(true)
   const picked = setRegistrySource(liveChecked, 'company')
   expect(preflightDone(picked)).toBe(false)
-  expect(preflightOf(advanceInstall(picked)).slice(-1)).toEqual(['running'])
-  const done = ticks(picked, 2)
+  // With no address typed there is nothing to look for, so the check waits, as it does in setup.
+  expect(advanceInstall(picked)).toBe(picked)
+  const typed = setRegistryAddress(picked, COMPANY_ADDRESS)
+  expect(preflightOf(advanceInstall(typed)).slice(-1)).toEqual(['running'])
+  const done = ticks(typed, 2)
   expect(done.install.preflight.registry).toBe('pass')
   expect(preflightDone(done)).toBe(true)
   // Nothing is left to run, so a further tick has nothing to write.
@@ -425,7 +463,7 @@ test('after go live only the registry check runs: the other checks and the wait 
   // A live save whose Docker check never ran stays so, with New Relic's registry and with the company's.
   const stale = { ...liveChecked, install: { ...liveChecked.install, preflight: { ...liveChecked.install.preflight, docker: 'pending' as const } } }
   expect(advanceInstall(stale)).toBe(stale)
-  const company = setRegistrySource(stale, 'company')
+  const company = setRegistryAddress(setRegistrySource(stale, 'company'), COMPANY_ADDRESS)
   const ran = ticks(company, 2)
   expect(ran.install.preflight).toEqual({ ...stale.install.preflight, registry: 'pass' })
   // No machine has connected, so there is nothing to check yet, whatever the status says.

@@ -6,8 +6,8 @@ import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
 import { ACCOUNTS, DATA_REGIONS, PROXY_EXAMPLE, TOKEN_EXPIRY } from '../data/sampleData'
 import {
-  REGION_FIRST, isAgentConnected, machineSummary, markCopied, preflightDone, regionLocked,
-  setInstallAccount, setInstallProxy, setInstallRegion,
+  REGION_FIRST, REGISTRY_ADDRESS_FIRST, isAgentConnected, machineSummary, markCopied, preflightDone,
+  regionLocked, registryAddressMissing, setInstallAccount, setInstallProxy, setInstallRegion,
 } from '../logic/install'
 import { renameSetup, setupNameProblem } from '../logic/setups'
 import { SETUP_NOTES } from '../notes/setupNotes'
@@ -36,7 +36,8 @@ const CHECKS_RUNNING = 'The checks are still running.'
 
 // What the command's place says until a region is picked (InstallCommand's), and what the page says under
 // the region list once it can no longer change. Continue says REGION_FIRST beside it meanwhile, not the
-// first words again. REGISTRY_NEEDED is what it says instead while the company's registry has no address.
+// first words again. REGISTRY_NEEDED is what it says instead while the company's registry has no address,
+// and Continue says REGISTRY_ADDRESS_FIRST beside it then.
 export { REGION_NEEDED, REGISTRY_NEEDED }
 export const REGION_LOCKED =
   "The region can't change once a machine has connected, since machines send their data there."
@@ -72,21 +73,21 @@ function MachineCard({ machine }: { machine: Machine }) {
 // to the data region, so until one is picked there is no command and no Copy, the footer says to choose
 // one, and no machine joins. The region can be changed until a machine has connected, then it is locked,
 // with the reason under it. The proxy, if the machines need one to reach New Relic, is typed after the
-// region and goes into the command as it is typed; it stays open to change, since only the command and
-// the outbound check use it. An advanced setup also chooses where the machines get the agent's images,
-// after the proxy (RegistrySection); with the company's registry the command waits for its address and
-// the checks gain one for the images. The agent is waited for from the press of Copy, and the connection
-// panel is there from then, or from the moment a machine has connected if that comes first (the Demo can
-// connect one at once). Once the agent connects, the preflight checks run under its machine card, and
-// Continue unlocks when they have all run. Until then it says what it is waiting for: a region first,
-// then a name that will not do, then the connection and then the checks. The mode, the name, the account
-// and the region are saved as they are chosen. The step's notes are pinned in page order: the choice,
-// the firewall rules, the region, the proxy, the registry choice (two notes, advanced only), the
-// command's box, the Copy button and the connection panel. The command's box keeps its note, which is
-// about where every machine's config comes from, before a region is picked too. The panel is one box,
-// from the waiting line through the machine card to the checks, so its note stays on it as the waiting
-// line gives way to the card. Before there is a panel the box is not rendered, and its note is not on
-// the page, and the Copy note waits for the button.
+// region and goes into the command as it is typed; it stays open to change, since only the command, the
+// firewall rules and the outbound check use it. An advanced setup also chooses where the machines get the
+// agent's images, after the proxy (RegistrySection); with the company's registry the command waits for
+// its address and the checks gain one for the images. The agent is waited for from the press of Copy, and
+// the connection panel is there from then, or from the moment a machine has connected if that comes first
+// (the Demo can connect one at once). Once the agent connects, the preflight checks run under its machine
+// card, and Continue unlocks when they have all run. Until then it says what it is waiting for: a region
+// first, then the company registry's address if it has none, then a name that will not do, then the
+// connection and then the checks. The mode, the name, the account and the region are saved as they are
+// chosen. The step's notes are pinned in page order: the choice, the firewall rules, the region, the proxy,
+// the registry choice (two notes, advanced only), the command's box, the Copy button and the connection
+// panel. The command's box keeps its note, which is about where every machine's config comes from, before a
+// region is picked too. The panel is one box, from the waiting line through the machine card to the checks,
+// so its note stays on it as the waiting line gives way to the card. Before there is a panel the box is not
+// rendered, and its note is not on the page, and the Copy note waits for the button.
 export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const agentAccount = useNetworkAgentAccount()
@@ -112,7 +113,9 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
   const checksDone = connected && preflightDone(state)
   const reason = !regionPicked
     ? REGION_FIRST
-    : nameProblem ?? (checksDone ? null : connected ? CHECKS_RUNNING : NOT_CONNECTED)
+    : registryAddressMissing(state)
+      ? REGISTRY_ADDRESS_FIRST
+      : nameProblem ?? (checksDone ? null : connected ? CHECKS_RUNNING : NOT_CONNECTED)
   const hasWarning = Object.values(state.install.preflight).includes('warn')
 
   return (

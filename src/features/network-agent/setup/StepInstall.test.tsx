@@ -11,8 +11,8 @@ import {
   ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, PROXY_EXAMPLE, installCommand,
 } from '../data/sampleData'
 import {
-  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, connectAgentNow, markCopied, setInstallProxy,
-  setInstallRegion, setRegistrySource,
+  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, REGISTRY_ADDRESS_FIRST, connectAgentNow, markCopied,
+  setInstallProxy, setInstallRegion, setRegistrySource,
 } from '../logic/install'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
@@ -863,4 +863,66 @@ test("a company registry picked after go live is checked, and Continue stays on"
 
   expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
   expect(continueButton()).toBeEnabled()
+})
+
+// The company's registry with no address typed: the command has nothing to show (REGISTRY_NEEDED) and the
+// registry check has nowhere to look, so Continue says to enter the address, ahead of the connection and
+// the checks, and stays off through them until it is typed.
+describe("the company registry's address", () => {
+  const ADDRESS = 'artifactory.acme.com/netops-mirror'
+  const blankAddress = () => {
+    updateState(startSetup)
+    updateState((s) => setSetupMode(s, 'advanced'))
+    updateState((s) => setRegistrySource(s, 'company'))
+  }
+
+  test('Continue says to enter it before the wait for the agent, and again once the agent has connected', () => {
+    blankAddress()
+    renderStep()
+    expect(REGISTRY_ADDRESS_FIRST).toBe("Enter your registry's address first.")
+    expect(continueButton()).toBeDisabled()
+    expect(continueButton()).toHaveAccessibleDescription(REGISTRY_ADDRESS_FIRST)
+    expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
+
+    act(() => updateState(connectInRegion))
+    expect(continueButton()).toHaveAccessibleDescription(REGISTRY_ADDRESS_FIRST)
+    expect(screen.queryByText(CHECKS_RUNNING)).not.toBeInTheDocument()
+  })
+
+  test('the registry check stays waiting, and Continue stays off, however long the other checks have run', () => {
+    blankAddress()
+    renderStep()
+    act(() => updateState(connectInRegion))
+    tick(ALL_CHECKS_TICKS + 10)
+
+    expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
+    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(screen.queryByText(/Network Agent 2\.4\.0 and kTranslate 2\.4\.0 found/)).not.toBeInTheDocument()
+    expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()
+    expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
+    expect(continueButton()).toBeDisabled()
+    expect(continueButton()).toHaveAccessibleDescription(REGISTRY_ADDRESS_FIRST)
+  })
+
+  test('typing the address runs the registry check, and Continue unlocks when it passes', async () => {
+    const user = userEvent.setup()
+    blankAddress()
+    renderStep()
+    act(() => updateState(connectInRegion))
+    tick(ALL_CHECKS_TICKS + 4)
+
+    await user.type(screen.getByLabelText('Registry address'), ADDRESS)
+    // The address is there, so the reason is the checks'.
+    expect(continueButton()).toHaveAccessibleDescription(CHECKS_RUNNING)
+    tick(2)
+
+    expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+    expect(continueButton()).toBeEnabled()
+  })
+
+  test("the region still comes first: with none picked the reason is the region's", () => {
+    blankAddress()
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    expect(continueButton()).toHaveAccessibleDescription(REGION_FIRST)
+  })
 })

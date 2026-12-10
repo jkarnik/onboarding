@@ -1,5 +1,5 @@
 import { FLOW_PORT, SYSLOG_PORT } from '../data/sampleData'
-import type { DataRegion, NetworkAgentState } from '../types'
+import type { DataRegion, ImageRegistry, NetworkAgentState } from '../types'
 import { listenersInForce } from './discovery'
 
 // One line of the firewall rules step 1 lists: which way it goes and the rule as the customer reads it.
@@ -31,6 +31,18 @@ export const CONTROL_PLANE: Readonly<Record<DataRegion, string>> = {
 // Where the machines pull the agent's images from when the customer has no registry of their own.
 const NEW_RELIC_REGISTRIES = 'Docker Hub and Quay.io'
 
+// What the images rule says for the company's registry while its address is still to be typed: no machine
+// may get an image from anywhere else, so it does not name New Relic's registries.
+const COMPANY_REGISTRY = "your company's registry"
+
+// Where the images come from, as the rule names it. The company's registry is named by its host, the address
+// up to its first slash, since a firewall allows a host and not a path inside it.
+function imageSource({ source, address }: ImageRegistry): string {
+  if (source !== 'company') return NEW_RELIC_REGISTRIES
+  const host = address.trim().split('/')[0]
+  return host === '' ? COMPANY_REGISTRY : host
+}
+
 // The trap port, as the agent receives them. (Flow and syslog have theirs in sampleData.ts.)
 const TRAPS_PORT = 162
 
@@ -48,8 +60,7 @@ export function firewallRules(s: NetworkAgentState): FirewallRule[] {
   if (region === null) return []
   const proxy = s.install.proxy.trim()
   const https = proxy === '' ? 'Outbound TCP 443 to' : `Outbound TCP 443 through the proxy (${proxy}) to`
-  const registryAddress = registry.address.trim()
-  const images = registry.source === 'company' && registryAddress !== '' ? registryAddress : NEW_RELIC_REGISTRIES
+  const images = imageSource(registry)
   const { flow, syslog } = listenersInForce(s)
   const rules: FirewallRule[] = [
     { direction: 'out', text: `${https} ${REGION_ENDPOINTS[region].join(', ')}` },

@@ -3896,11 +3896,12 @@ test('useNetworkAgent re-renders on updates', () => {
   expect(result.current.status).toBe('empty')
 })
 
-test('installCommand builds the three-line docker run command', () => {
+test('installCommand builds the four-line docker run command', () => {
   expect(installCommand('nrjt-acme-7f3a91c2e8d4')).toBe([
     'docker run -d --name nr-network-agent --restart unless-stopped \\',
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
-    '  -e NR_JOIN_TOKEN=nrjt-acme-7f3a91c2e8d4 newrelic/network-agent:latest',
+    '  -e NR_JOIN_TOKEN=nrjt-acme-7f3a91c2e8d4 \\',
+    '  newrelic/network-agent:latest',
   ].join('\n'))
 })
 

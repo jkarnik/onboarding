@@ -48,16 +48,35 @@ test('with a proxy every 443 rule goes through it', () => {
   expect(rules[3].text).toBe('Outbound UDP 161 and ICMP echo (ping) to the devices')
 })
 
-test('with a company registry the registry rule names it', () => {
-  const s = withRegion('US')
-  const company = { ...s, install: { ...s.install, registry: { source: 'company' as const, address: 'artifactory.acme.com/netops-mirror' } } }
-  expect(firewallRules(company)[2].text).toBe('Outbound TCP 443 to artifactory.acme.com/netops-mirror')
+const withCompanyRegistry = (address: string, proxy = '') => {
+  const s = withRegion('US', {}, proxy)
+  return { ...s, install: { ...s.install, registry: { source: 'company' as const, address } } }
+}
+
+// A firewall allows a host, not a path inside it: the rule names the address up to its first slash.
+test('with a company registry the registry rule names its host, not the path inside it', () => {
+  expect(firewallRules(withCompanyRegistry('artifactory.acme.com/netops-mirror'))[2].text)
+    .toBe('Outbound TCP 443 to artifactory.acme.com')
+  expect(firewallRules(withCompanyRegistry(' artifactory.acme.com/netops/mirror/ '))[2].text)
+    .toBe('Outbound TCP 443 to artifactory.acme.com')
+  // An address that is only a host is named as it is, with its port if it has one.
+  expect(firewallRules(withCompanyRegistry('registry.acme.com'))[2].text).toBe('Outbound TCP 443 to registry.acme.com')
+  expect(firewallRules(withCompanyRegistry('registry.acme.com:5000/mirror'))[2].text)
+    .toBe('Outbound TCP 443 to registry.acme.com:5000')
 })
 
-test('a company registry with no address typed yet keeps the general rule', () => {
-  const s = withRegion('US')
-  const company = { ...s, install: { ...s.install, registry: { source: 'company' as const, address: '  ' } } }
-  expect(firewallRules(company)[2].text).toBe('Outbound TCP 443 to Docker Hub and Quay.io')
+test("the company registry's rule goes through the proxy like the others", () => {
+  expect(firewallRules(withCompanyRegistry('artifactory.acme.com/netops-mirror', 'http://proxy.acme.com:3128'))[2].text)
+    .toBe('Outbound TCP 443 through the proxy (http://proxy.acme.com:3128) to artifactory.acme.com')
+})
+
+// No machine may get an image from anywhere else once the company's registry is chosen, so the rule does
+// not name Docker Hub and Quay.io while its address is still to be typed.
+test("a company registry with no address typed yet names it as the company's registry", () => {
+  expect(firewallRules(withCompanyRegistry('  '))[2].text).toBe("Outbound TCP 443 to your company's registry")
+  expect(firewallRules(withCompanyRegistry(''))[2].text).toBe("Outbound TCP 443 to your company's registry")
+  // A slash alone is no host either.
+  expect(firewallRules(withCompanyRegistry(' / '))[2].text).toBe("Outbound TCP 443 to your company's registry")
 })
 
 test('no region, no rules', () => expect(firewallRules(initialState())).toEqual([]))

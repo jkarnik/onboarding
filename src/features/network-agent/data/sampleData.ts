@@ -59,8 +59,9 @@ function agentImage({ registry, version }: InstallCommandOptions): string {
 }
 
 // The command that installs the agent on a machine. Its lines are the docker run line and the socket,
-// then the proxy and the clusters when there are any, and last the join token with the image. Every line
-// but the last ends in a backslash.
+// then the proxy and the clusters when there are any, then the join token, and last the image on a line of
+// its own: a company registry's address makes the image a long line, and with the token in front of it the
+// command box cut the pinned version off. Every line but the last ends in a backslash.
 export function installCommand(token: string, options: InstallCommandOptions = {}): string {
   const proxy = options.proxy?.trim() ?? ''
   const clusters = options.clusters ?? []
@@ -69,7 +70,8 @@ export function installCommand(token: string, options: InstallCommandOptions = {
     '  -v /var/run/docker.sock:/var/run/docker.sock \\',
     ...(proxy === '' ? [] : [`  -e HTTPS_PROXY=${proxy} \\`]),
     ...(clusters.length === 0 ? [] : [`  -e NR_CLUSTERS=${clusters.join(',')} \\`]),
-    `  -e NR_JOIN_TOKEN=${token} ${agentImage(options)}`,
+    `  -e NR_JOIN_TOKEN=${token} \\`,
+    `  ${agentImage(options)}`,
   ].join('\n')
 }
 

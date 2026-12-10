@@ -15,10 +15,14 @@ function machineSize(m: Machine): string {
   return `${m.vcpu} vCPU / ${m.memoryGb} GB`
 }
 
+// The line the registry check shows once it has passed: the two images found, at `version`, named the way
+// step 1's list names them, kTranslate included, since the spec's list does.
+const imagesFound = (version: string) => `Network Agent ${version} and kTranslate ${version} found`
+
 // The preflight checklist, in the order it runs. `passDetail` is the line shown once a check
 // passes. The Docker and resources lines describe the first machine, so they follow it. The registry
-// check is the last and only runs with the company's registry (preflightChecks); its line names the
-// two images the way step 1's list does, kTranslate included, since the spec's list does.
+// check is the last and only runs with the company's registry (preflightChecks); its line here is at the
+// version the machines came with, and passDetailOf gives the one for the version they run now.
 export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; passDetail: string }> = [
   { id: 'docker', label: 'Docker version', passDetail: `Docker ${FIRST_MACHINE.dockerVersion}` },
   { id: 'permissions', label: 'Permission to start containers', passDetail: 'Docker socket is mounted' },
@@ -28,7 +32,7 @@ export const PREFLIGHT_CHECKS: Array<{ id: PreflightCheckId; label: string; pass
   { id: 'clock', label: 'Clock set to UTC (needed for flow)', passDetail: 'UTC' },
   {
     id: 'registry', label: 'Images found in your registry',
-    passDetail: `Network Agent ${AGENT_VERSION} and kTranslate ${AGENT_VERSION} found`,
+    passDetail: imagesFound(AGENT_VERSION),
   },
 ]
 
@@ -45,9 +49,12 @@ export function preflightChecks(s: NetworkAgentState): typeof PREFLIGHT_CHECKS {
 export const OUTBOUND_VIA_PROXY = 'Reached New Relic over HTTPS through the proxy'
 
 // The line a check shows once it has passed. It is the check's own, except that the outbound check says it
-// went through the proxy when the setup has one.
+// went through the proxy when the setup has one, and the registry check names the version the setup's
+// machines run now (installVersion), the one its image list and command are at.
 export function passDetailOf(s: NetworkAgentState, check: { id: PreflightCheckId; passDetail: string }): string {
-  return check.id === 'outbound' && s.install.proxy.trim() !== '' ? OUTBOUND_VIA_PROXY : check.passDetail
+  if (check.id === 'outbound' && s.install.proxy.trim() !== '') return OUTBOUND_VIA_PROXY
+  if (check.id === 'registry') return imagesFound(installVersion(s))
+  return check.passDetail
 }
 
 // The one warning in the demo, shown beside the clock check, with the fix underneath.
@@ -149,6 +156,10 @@ export function waitingForRegion(s: NetworkAgentState): boolean {
 // Why the Demo's "Connect the agent now" is off while the region is not picked.
 export const REGION_FIRST = 'Choose a data region first'
 
+// What step 1's Continue says while the company's registry has no address (registryAddressMissing): the
+// command and the registry check both wait for it.
+export const REGISTRY_ADDRESS_FIRST = "Enter your registry's address first."
+
 // Adds the first machine. Waiting out the ticks and skipping the wait both end here, so both
 // leave the same state behind, and neither changes whether Copy was pressed.
 function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
@@ -198,11 +209,14 @@ function advanceCheck(s: NetworkAgentState, id: PreflightCheckId): NetworkAgentS
 // connects, a tick counts the wait, once Copy has been pressed and a region is picked: before that
 // nothing is being installed, so no tick counts and the state comes back as it is. After the agent has
 // connected, a tick moves the checklist along one line: the first check that is not finished goes from
-// waiting to "Checking…", then to its result.
+// waiting to "Checking…", then to its result. The registry check is the exception in both: with the
+// company's registry and no address typed it has nowhere to look, so it is not ticked and stays waiting
+// (the list is not done, so Continue stays off) until an address is there.
 export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
   if (s.status !== 'setup') {
     const registryOpen =
-      isAgentConnected(s) && s.install.registry.source === 'company' && isOpen(s.install.preflight.registry)
+      isAgentConnected(s) && s.install.registry.source === 'company' && isOpen(s.install.preflight.registry) &&
+      !registryAddressMissing(s)
     return registryOpen ? advanceCheck(s, 'registry') : s
   }
 
@@ -213,8 +227,11 @@ export function advanceInstall(s: NetworkAgentState): NetworkAgentState {
     return { ...s, install: { ...s.install, waitTicks } }
   }
 
+  // The registry check has no address to look in until one is typed, so it is not ticked: it stays
+  // waiting, and the list is not done (preflightDone) until the address is there and the check has run.
   const { preflight } = s.install
-  const open = preflightChecks(s).find(({ id }) => isOpen(preflight[id]))
+  const open = preflightChecks(s).find(({ id }) =>
+    isOpen(preflight[id]) && !(id === 'registry' && registryAddressMissing(s)))
   return open === undefined ? s : advanceCheck(s, open.id) // none open: every check has its result
 }
 
