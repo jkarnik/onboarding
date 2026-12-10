@@ -16,7 +16,7 @@ import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
 import { failMachine } from './logic/failover'
-import { connectAgentNow } from './logic/install'
+import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startReplacement } from './logic/recovery'
@@ -28,8 +28,8 @@ import { startSetup } from './logic/setup'
 import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
-  DC_IDS, MONITORING_STARTED, accountOf, customizedOf, discovered, filledSample, nameOf, running,
-  savedAs, settle, startedFleet, withMachines, withStatus,
+  DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, discovered, filledSample,
+  nameOf, running, savedAs, settle, startedFleet, withMachines, withStatus,
 } from './logic/testStates'
 import { offerUpgrade, upgradeAll } from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
@@ -59,8 +59,11 @@ test('connect the agent now is disabled before setup and connects during setup',
   render(<NetworkAgentDemoControls />)
   expect(connectButton()).toBeDisabled()
 
-  // Starting setup elsewhere in the app turns the button on.
+  // Starting setup elsewhere in the app does not turn it on: no machine joins before a region is picked,
+  // so the button says so, and picking one turns it on.
   act(() => updateState(startSetup))
+  expect(connectButton()).toBeDisabled()
+  act(() => updateState((s) => setInstallRegion(s, 'US')))
   expect(connectButton()).toBeEnabled()
 
   await user.click(connectButton())
@@ -77,16 +80,46 @@ test('connect the agent now stays disabled once the demo is live', () => {
   expect(connectButton()).toBeDisabled()
 })
 
+// A machine must not join before a region is picked (ruled 2026-12-09), so the button stays off with the
+// reason under it, and the words go as soon as a region is picked.
+test('connect the agent now waits for a data region, and says so', async () => {
+  const user = userEvent.setup()
+  act(() => updateState(startSetup))
+  render(<NetworkAgentDemoControls />)
+
+  expect(connectButton()).toBeDisabled()
+  expect(screen.getByText(REGION_FIRST)).toBeInTheDocument()
+  expect(connectButton()).toHaveAccessibleDescription(REGION_FIRST)
+
+  act(() => updateState((s) => setInstallRegion(s, 'EU')))
+  expect(screen.queryByText(REGION_FIRST)).not.toBeInTheDocument()
+  await user.click(connectButton())
+  expect(getState().machines).toHaveLength(1)
+})
+
+test('the region reason shows only while a setup is waiting for one', () => {
+  // Before setup the button is off for another reason, and a live demo has its machines.
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(screen.queryByText(REGION_FIRST)).not.toBeInTheDocument()
+  unmount()
+
+  act(() => updateState((s) => ({ ...s, status: 'live' })))
+  render(<NetworkAgentDemoControls />)
+  expect(screen.queryByText(REGION_FIRST)).not.toBeInTheDocument()
+})
+
 // The button follows its reducer: it is off exactly when connecting would change nothing, so a
 // change to the reducer's guard can't leave the button behind. Reducers hand back the same state
 // when they have nothing to do, which is how a no-op shows.
 const setupState: NetworkAgentState = { ...initialState(), status: 'setup' }
+const setupInRegion = setInstallRegion(setupState, 'US')
 
 test.each<[string, NetworkAgentState]>([
   ['an empty demo', initialState()],
-  ['setup, still waiting for the agent', setupState],
-  ['setup, part-way through the wait', { ...setupState, install: { ...setupState.install, waitTicks: 5 } }],
-  ['setup, agent connected', connectAgentNow(setupState)],
+  ['setup, no region picked', setupState],
+  ['setup, still waiting for the agent', setupInRegion],
+  ['setup, part-way through the wait', { ...setupInRegion, install: { ...setupInRegion.install, waitTicks: 5 } }],
+  ['setup, agent connected', connectAgentNow(setupInRegion)],
   ['a live demo', { ...initialState(), status: 'live' }],
 ])('connect the agent now is disabled exactly when connecting changes nothing: %s', (_name, state) => {
   updateState(() => state)
@@ -101,7 +134,7 @@ test.each<[string, NetworkAgentState]>([
 // agent, and connecting the agent is a real change, so the button is on.
 test.each<[string, string, boolean]>([
   ['an empty demo', '{"machines":null}', true],
-  ['a demo in setup', '{"status":"setup","machines":null}', false],
+  ['a demo in setup', '{"status":"setup","machines":null,"install":{"region":"US"}}', false],
 ])('renders with a machines:null save: %s', (_name, saved, disabled) => {
   localStorage.setItem(NETWORK_AGENT_KEY, saved)
   render(<NetworkAgentDemoControls />)
@@ -167,7 +200,7 @@ test('skip discovery is disabled until discovery runs, and ends it', async () =>
   // A filled-in step 2 is not enough: the button waits for Start discovery.
   act(() => {
     updateState(startSetup)
-    updateState(connectAgentNow)
+    updateState(connectInRegion)
     updateState(filledSample)
   })
   expect(skipButton()).toBeDisabled()
@@ -185,7 +218,7 @@ test('skip discovery is disabled until discovery runs, and ends it', async () =>
 
 // The skip button follows its reducer the same way: off exactly when skipping would change nothing.
 // Only a discovery that is running has an end to jump to.
-const filledState = filledSample(connectAgentNow(startSetup(initialState())))
+const filledState = filledSample(connectInRegion(startSetup(initialState())))
 const runningState = startDiscovery(filledState)
 
 test.each<[string, NetworkAgentState]>([
@@ -218,7 +251,7 @@ test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup,
   // Step 2 after Fill in: the IP exclusion is the one rule, and step 4 is still out of reach.
   act(() => {
     updateState(startSetup)
-    updateState(connectAgentNow)
+    updateState(connectInRegion)
   })
   await user.click(fillButton())
   act(() => updateState((s) => ({ ...s, currentStep: 'monitor' })))
@@ -243,7 +276,7 @@ test("Add Acme Retail's exclusion rules is off until step 4 is reached in setup,
 // The button follows its reducer the same way: off exactly when adding the rules would change
 // nothing. Only a setup that has reached step 4 offers them, and a setup that has them already, or
 // one that has gone live, has nothing to add. The base is the fill alone, with rule-1 only.
-const filledOnly = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+const filledOnly = fillSampleMonitor(connectInRegion(startSetup(initialState())))
 const atStep = (step: NetworkAgentState['currentStep']): NetworkAgentState => ({
   ...filledOnly, currentStep: step,
 })
@@ -387,7 +420,7 @@ test.each<[string, string]>([
 // "Add every machine the plan needs" queues the rest of the plan and the ticker joins one a tick
 // (addEveryMachine). Both follow their reducers the way the others do: off exactly when they would
 // change nothing.
-const connectedState = connectAgentNow(setupState)
+const connectedState = connectAgentNow(setupInRegion)
 // The sample with discovery done: the plan needs 23 machines, and the first is in with its role.
 const planState = discovered()
 // Every machine the plan needs has joined.
@@ -436,6 +469,8 @@ test('add a machine waits for the first machine', async () => {
 
   // Setup has started, but the agent has not connected, so there is still no first machine.
   act(() => updateState(startSetup))
+  expect(addMachineButton()).toBeDisabled()
+  act(() => updateState((s) => setInstallRegion(s, 'US')))
   expect(addMachineButton()).toBeDisabled()
 
   // The first machine connecting turns the button on.
@@ -1033,7 +1068,10 @@ test('the Demo acts on the picked setup: the Lab first, then Production', async 
   render(<NetworkAgentDemoControls />)
   const production = getAccount().setups[0]
 
-  // The Lab is picked, so Connect and Fill in are the Lab's: its machine, and its sample.
+  // The Lab is picked, so Connect and Fill in are the Lab's: its machine, and its sample. A new setup
+  // has no region, and no machine joins before one is picked (its step 1 asks for it).
+  expect(connectButton()).toBeDisabled()
+  act(() => updateState((s) => setInstallRegion(s, 'US')))
   await user.click(connectButton())
   await user.click(fillButton())
   expect(getState().id).toBe('setup-2')
@@ -1060,6 +1098,7 @@ test('the Demo acts on the picked setup: the Lab first, then Production', async 
 test('Add a machine joins the picked setup its own machine', async () => {
   const user = userEvent.setup()
   twoSetups()
+  act(() => updateState((s) => setInstallRegion(s, 'US'))) // the Lab's machine joins only in a region
   render(<NetworkAgentDemoControls />)
   await user.click(connectButton())
   expect(addMachineButton()).toBeEnabled()

@@ -7,7 +7,7 @@ import {
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
-import { connectAgentNow } from './install'
+import { connectAgentNow, regionLocked, setInstallRegion } from './install'
 import { addEveryMachine } from './joining'
 import { fillSampleMonitor, startDiscoveryProblem } from './monitor'
 import { startSetup } from './setup'
@@ -16,7 +16,7 @@ import { alsoMonitoredBy, OUTSIDE_AGENT } from './sharedDevices'
 import { roleNeeds, totalNeeded } from './sizing'
 import { agentIntegrations, monitoredDevices } from './summary'
 import {
-  accountOf, idsOf, labLive, settle, startedFleet, testCluster, withCluster,
+  accountOf, connectInRegion, idsOf, labLive, settle, startedFleet, testCluster, withCluster,
 } from './testStates'
 
 // The Lab sample: what "Fill in Acme Retail's ranges and credentials" puts into a second setup in
@@ -43,9 +43,10 @@ const newLab = (): NetworkAgentState => {
 }
 
 // The Lab with the agent connected, the sample filled in and discovery run to its end, still in
-// setup. Then the Lab live, as step 6 leaves it once every machine its plan needs is in.
+// setup. Then the Lab live, as step 6 leaves it once every machine its plan needs is in. The Lab has its
+// own step 1, so its region is picked there before its machine connects.
 const labDiscovered = (): NetworkAgentState =>
-  settle(skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(newLab())))))
+  settle(skipDiscovery(startDiscovery(fillSampleMonitor(connectInRegion(newLab())))))
 const labRunning = (): NetworkAgentState => settle(startRoles(settle(addEveryMachine(labDiscovered()))))
 
 // The account with both setups as the Demo leaves them: Production live, the Lab live beside it.
@@ -59,9 +60,27 @@ test('the new second setup is the Lab, at step 1', () => {
   expect(lab).toMatchObject({ id: 'setup-2', name: LAB, status: 'setup', currentStep: 'install' })
 })
 
+// Each setup has its own step 1, so the Lab starts with no region whatever Production has, the fill leaves
+// that alone, and its machine joins only in the region picked there. The region is then locked.
+test("the Lab's region is its own: none at first, and its machine joins in the one picked there", () => {
+  const lab = newLab()
+
+  expect(production().install.region).toBe('US')
+  expect(lab.install.region).toBeNull()
+  expect(connectAgentNow(lab)).toBe(lab)
+  expect(fillSampleMonitor(lab).install.region).toBeNull()
+
+  const connected = connectAgentNow(setInstallRegion(fillSampleMonitor(lab), 'EU'))
+  expect(connected.install.region).toBe('EU')
+  expect(connected.machines.map(({ name }) => name)).toEqual(['lab-netagent-01'])
+  expect(regionLocked(connected)).toBe(true)
+  expect(setInstallRegion(connected, 'JP')).toBe(connected)
+  expect(production().install.region).toBe('US')
+})
+
 test('in a second setup Fill in gives the Lab sample', () => {
   const lab = newLab()
-  const filled = fillSampleMonitor(connectAgentNow(lab))
+  const filled = fillSampleMonitor(connectInRegion(lab))
 
   // The Lab's two ranges, the sample's credentials, no flow or syslog and no volumes to ask for.
   expect(filled.monitor).toEqual({

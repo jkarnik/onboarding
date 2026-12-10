@@ -5,7 +5,7 @@ import {
   NETWORK_AGENT_KEY, getAccount, getState, updateAccount, updateSetup, updateState,
 } from './data/networkAgentStore'
 import { startRoles } from './logic/containers'
-import { CONNECT_AFTER_TICKS, markCopied } from './logic/install'
+import { CONNECT_AFTER_TICKS, markCopied, setInstallRegion } from './logic/install'
 import { startSetup } from './logic/setup'
 import { pickSetup, startNewSetup, withSetup } from './logic/setups'
 import { TICK_MS } from './logic/simulation'
@@ -25,8 +25,9 @@ function pass(ms: number) {
 
 test('ticks the simulation while mounted', () => {
   vi.useFakeTimers()
-  // The wait for the agent is counted from Copy, so the install command has been copied.
-  updateState((s) => markCopied(startSetup(s)))
+  // The wait for the agent is counted from Copy, once a region is picked, so the install command has been
+  // copied in one.
+  updateState((s) => markCopied(setInstallRegion(startSetup(s), 'US')))
   const { unmount } = render(<NetworkAgentRuntime />)
 
   // One tick short of the connect: the wait has been counted, and no machine has appeared.
@@ -59,8 +60,11 @@ test('an empty demo ticks without writing anything', () => {
 test('ticks every setup, not only the picked one', () => {
   vi.useFakeTimers()
   const account = pickSetup(startNewSetup(startNewSetup(initialAccount())), 'setup-1')
-  // Both setups have had their install command copied, so both are counting down to their agent.
-  updateAccount(() => ({ ...account, setups: account.setups.map((s) => markCopied(s)) }))
+  // Both setups have a region and have had their install command copied, so both are counting down to
+  // their agent.
+  updateAccount(() => ({
+    ...account, setups: account.setups.map((s) => markCopied(setInstallRegion(s, 'US'))),
+  }))
   render(<NetworkAgentRuntime />)
 
   pass(TICK_MS * CONNECT_AFTER_TICKS)

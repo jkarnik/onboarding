@@ -6,10 +6,9 @@ import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleDat
 import { discoveryView, skipDiscovery, startDiscovery } from '../logic/discovery'
 import type { SeparateNetwork } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
-import { connectAgentNow } from '../logic/install'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { startSetup } from '../logic/setup'
-import { filledSample, running } from '../logic/testStates'
+import { connectInRegion, filledSample, running } from '../logic/testStates'
 import { SeparateNetworkCallout } from './SeparateNetworkCallout'
 
 beforeEach(() => localStorage.clear())
@@ -22,7 +21,7 @@ const RUN_THE_SAME = 'Run the same command on a machine inside that network. It 
 // discovered to the end. The range that holds no device is its only entry.
 function sampleNetwork(): SeparateNetwork {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)

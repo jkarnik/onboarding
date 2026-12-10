@@ -1,9 +1,10 @@
 import { expect, test } from 'vitest'
 import { SETUP_NOTES } from './setupNotes'
 
-// The 19 elements the design lists for the six setup steps, by the key their note is kept under.
+// The elements the design lists for the six setup steps, by the key their note is kept under.
 const KEYS = [
-  'installCopy', 'installConnect',
+  'installMode', 'installRegion', 'installFirewall', 'installProxy', 'installRegistry',
+  'installRegistryScope', 'installControlPlane', 'installCopy', 'installConnect',
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
   'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared',
@@ -55,9 +56,11 @@ test('excludeShared is titled for step 4 and keeps its open question', () => {
   )
 })
 
-test('the two engineering notes are reviewEntity and goLiveEndpoints', () => {
+test('the engineering notes are the ones the design names', () => {
   const engineering = notes.filter(([, note]) => note.kind === 'engineering').map(([key]) => key)
-  expect(engineering.sort()).toEqual(['goLiveEndpoints', 'reviewEntity'])
+  expect(engineering.sort()).toEqual([
+    'goLiveEndpoints', 'installControlPlane', 'installRegistryScope', 'reviewEntity',
+  ])
 })
 
 test('the engineering notes name their parts in full', () => {
@@ -68,6 +71,8 @@ test('the engineering notes name their parts in full', () => {
   expect(labelsOf(SETUP_NOTES.goLiveEndpoints.parts)).toEqual(
     ['Today', 'New', 'Must get right', 'Needs validation', 'Open questions'],
   )
+  expect(labelsOf(SETUP_NOTES.installControlPlane.parts)).toEqual(['Today', 'Must get right'])
+  expect(labelsOf(SETUP_NOTES.installRegistryScope.parts)).toEqual(['Must get right'])
 })
 
 test('no note names Kentik', () => {

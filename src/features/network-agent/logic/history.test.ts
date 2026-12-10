@@ -8,7 +8,6 @@ import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
 import { failMachine } from './failover'
 import { recordVersions, seedVersions, setupHistory } from './history'
-import { connectAgentNow } from './install'
 import { joinMachine } from './joining'
 import {
   addCredential, removeCredential, setFlow, setSyslog, setTargetsText,
@@ -20,8 +19,9 @@ import { restoredText, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import {
-  ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, SAMPLE_RULE_VERSIONS, customizedOf, discovered, fullJourney,
-  readyToStart, recorded, sampleReady, settle, settleRecorded, withFailoverMachine, withMachines,
+  ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, SAMPLE_RULE_VERSIONS, connectInRegion, customizedOf, discovered,
+  fullJourney, readyToStart, recorded, sampleReady, settle, settleRecorded, withFailoverMachine,
+  withMachines,
 } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
@@ -114,7 +114,7 @@ test('the sample journey has twelve versions, in the order it happened', () => {
 
 test('a demo with nothing installed has no versions, and one that has only installed has one', () => {
   expect(setupHistory(initialState())).toEqual([])
-  expect(setupHistory(connectAgentNow(startSetup(initialState())))).toEqual([
+  expect(setupHistory(connectInRegion(startSetup(initialState())))).toEqual([
     { version: 1, what: 'Installed the agent on nyc-netagent-01', when: '2 days ago' },
   ])
 })
@@ -170,7 +170,7 @@ test.each([
   [2, ['2 machines joined'], ['3 days ago', '2 days ago']],
   [5, ['5 machines joined'], ['3 days ago', '2 days ago']],
 ])('with %i machines joined after the first, they are one version', (more, joinedVersion, days) => {
-  const history = setupHistory(withMachines(connectAgentNow(startSetup(initialState())), more))
+  const history = setupHistory(withMachines(connectInRegion(startSetup(initialState())), more))
 
   expect(history.map(({ what }) => what).slice(1)).toEqual(joinedVersion)
   expect(history.map(({ when }) => when)).toEqual(days)

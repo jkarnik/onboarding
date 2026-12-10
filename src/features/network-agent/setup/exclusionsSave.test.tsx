@@ -5,9 +5,8 @@ import { NETWORK_AGENT_KEY, getAccount, getState } from '../data/networkAgentSto
 import { initialState } from '../data/initialState'
 import { SAMPLE_EXCLUSION_RULES } from '../data/sampleData'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { startSetup } from '../logic/setup'
-import { filledSample } from '../logic/testStates'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { StepExclude } from './StepExclude'
 import { StepMonitor } from './StepMonitor'
 
@@ -23,7 +22,7 @@ const ALSO_EXCLUDED = 'Also excluded: 64 devices in 10.10.30.0/24, set in step 2
 // edit or an older version would write it (the way loadSaved in networkAgentStore.test.ts does), so
 // the store has to read it, not the code that built it.
 function savedBefore1130(): string {
-  const found = skipDiscovery(startDiscovery(filledSample(connectAgentNow(startSetup(initialState())))))
+  const found = skipDiscovery(startDiscovery(filledSample(connectInRegion(startSetup(initialState())))))
   return JSON.stringify({ ...found, currentStep: 'exclude' })
 }
 

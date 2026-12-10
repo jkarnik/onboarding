@@ -3,14 +3,14 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS } from '../logic/credentials'
-import { connectAgentNow } from '../logic/install'
+import { connectInRegion } from '../logic/testStates'
 import { startSetup } from '../logic/setup'
 import { CredentialsSection } from './CredentialsSection'
 
 beforeEach(() => {
   localStorage.clear()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 })
 
 type User = ReturnType<typeof userEvent.setup>

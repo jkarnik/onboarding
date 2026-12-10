@@ -4,18 +4,17 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { getState, updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { connectAgentNow } from '../logic/install'
 import { setTargetsText, startDiscoveryProblem } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
-import { filledSample } from '../logic/testStates'
+import { connectInRegion, filledSample } from '../logic/testStates'
 import { StepMonitor } from './StepMonitor'
 import { TargetsSection } from './TargetsSection'
 
 beforeEach(() => {
   localStorage.clear()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 })
 
 type User = ReturnType<typeof userEvent.setup>

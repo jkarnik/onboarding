@@ -8,17 +8,16 @@ import { getState, updateState } from '../data/networkAgentStore'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
-import { connectAgentNow } from '../logic/install'
 import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { filledSample, liveOver } from '../logic/testStates'
+import { connectInRegion, filledSample, liveOver } from '../logic/testStates'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
 beforeEach(() => {
   localStorage.clear()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
 })
 
 type User = ReturnType<typeof userEvent.setup>

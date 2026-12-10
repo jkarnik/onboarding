@@ -5,7 +5,6 @@ import type { NetworkAgentState } from '../types'
 import { devicesInRange } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices } from './exclusions'
-import { connectAgentNow } from './install'
 import { COLLECTOR_LIMIT, monitoredLoads, totalLoad } from './load'
 import type { LoadedDevice } from './load'
 import { setTargetsText } from './monitor'
@@ -15,11 +14,11 @@ import { setDefault, setOverride } from './polling'
 import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
 import { ipToNumber } from './targets'
-import { filledSample, pollEvery } from './testStates'
+import { connectInRegion, filledSample, pollEvery } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  filledSample(connectAgentNow(startSetup(initialState())))
+  filledSample(connectInRegion(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 9,870 of them monitored.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))

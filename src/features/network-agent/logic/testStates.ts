@@ -130,6 +130,13 @@ export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''):
 // decided about any of them yet.
 export const eventFound = (): NetworkAgentState => triggerScheduledDiscovery(liveOver())
 
+// The Demo's "Connect the agent now" for a setup that may have no region yet: the region is picked first
+// (US, when none is), since no machine joins before one is. Tests that only need the agent connected use
+// this; the ones about the region itself use connectAgentNow.
+export function connectInRegion(s: NetworkAgentState): NetworkAgentState {
+  return connectAgentNow(s.install.region === null ? setInstallRegion(s, 'US') : s)
+}
+
 // A cluster with the id, name and ranges it is given and every other field at its default: no number
 // (0, which withCluster gives it), no Never scan or exclusion lines, the setup's credentials and none
 // of its own, and no flow or syslog of its own. `more` lays other fields over it.

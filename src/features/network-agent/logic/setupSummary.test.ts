@@ -12,7 +12,6 @@ import {
 } from './exclusions'
 import { failMachine } from './failover'
 import { flowDevices, setDeviceKept, setInterfaceKept } from './flowSources'
-import { connectAgentNow } from './install'
 import {
   removeCredential, setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate,
   setTargetsText,
@@ -28,8 +27,8 @@ import { renameSetup } from './setups'
 import { advance } from './simulation'
 import { provisionHeader } from './sizing'
 import {
-  customizedOf, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf, pollEvery, running,
-  savedAs, settle, withoutRules,
+  connectInRegion, customizedOf, discovered, filledSample, fleetOf, idsOf, liveOver, nameOf, pollEvery,
+  running, savedAs, settle, withoutRules,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -168,7 +167,7 @@ test('a role that is turned off has no line, and its machines wait as failover m
 
 // A machine is given its role once discovery is done, so before that none is in a role.
 test('a machine that holds no role has no line', () => {
-  const connected = connectAgentNow(startSetup(initialState()))
+  const connected = connectInRegion(startSetup(initialState()))
   expect(connected.machines).toHaveLength(1)
   expect(section(connected, 'machines').lines).toEqual([])
 })

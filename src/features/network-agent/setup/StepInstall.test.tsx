@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -8,18 +8,21 @@ import { initialAccount } from '../data/initialState'
 import {
   NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateAccount, updateState,
 } from '../data/networkAgentStore'
-import { ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
+import {
+  ACCOUNTS, JOIN_TOKEN, MASKED_JOIN_TOKEN, PROXY_EXAMPLE, installCommand,
+} from '../data/sampleData'
 import { failMachine } from '../logic/failover'
 import { setupHistory } from '../logic/history'
 import {
-  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, connectAgentNow, markCopied,
+  CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, REGISTRY_ADDRESS_FIRST, connectAgentNow, markCopied,
+  setInstallProxy, setInstallRegion, setRegistrySource,
 } from '../logic/install'
 import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { SETUP_SUMMARY_PATH, startSetup } from '../logic/setup'
+import { SETUP_SUMMARY_PATH, setSetupMode, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
-import { running } from '../logic/testStates'
-import { StepInstall } from './StepInstall'
+import { connectInRegion, running } from '../logic/testStates'
+import { REGION_LOCKED, REGION_NEEDED, REGISTRY_NEEDED, StepInstall } from './StepInstall'
 
 beforeEach(() => localStorage.clear())
 
@@ -46,11 +49,20 @@ const SUMMARY = 'nyc-netagent-01 · 1 vCPU / 1 GB · Docker 26.1 · Connected'
 const ALL_PASSED = 'All checks passed.'
 const ONE_WARNING = '1 warning. You can continue, but fix it before you rely on flow data.'
 
-// Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check.
-const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.length * 2
+// Ticks for the whole checklist: one tick to show "Checking…", one for the result, per check. A setup with
+// New Relic's registry runs every check but the registry one, which is the company's.
+const ALL_CHECKS_TICKS = PREFLIGHT_CHECKS.filter(({ id }) => id !== 'registry').length * 2
+
+// The region is picked first (US, when none is yet): the command, Copy and the wait for the agent all
+// need one, and most of this file is about them. The tests about the region itself, in their own block
+// at the end, render the step with none.
+function pickRegion() {
+  updateState((s) => (s.install.region === null ? setInstallRegion(s, 'US') : s))
+}
 
 // In a router, which the name's link to the setup summary needs once the setup is live.
 function renderStep(onContinue: () => void = () => {}, onBack: () => void = () => {}) {
+  pickRegion()
   return render(
     <MemoryRouter>
       <StepInstall onBack={onBack} onContinue={onContinue} />
@@ -61,6 +73,7 @@ function renderStep(onContinue: () => void = () => {}, onBack: () => void = () =
 // Step 1 as the setup page shows it, inside the notes layout that numbers its pins. jsdom does no layout
 // and the layout counts a width it cannot measure as wide, so the notes are listed in its rail.
 function renderNoted() {
+  pickRegion()
   return render(
     <MemoryRouter>
       <NotesLayout>
@@ -76,6 +89,13 @@ const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 // The cards, found by their labels ("Note 1: Copy") and not by a role, which is not what these tests are about.
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+// The same cards by their titles alone, and a note's pin and box found by its card's title: step 1 has up to
+// nine notes, whose numbers move with the setup's mode, so the tests that are about one of them name it.
+const cardTitles = () => cardNames().map((name) => name!.replace(/^Note \d+: /, ''))
+const numberOf = (title: string) =>
+  Number(cardNames().find((name) => name!.endsWith(`: ${title}`))!.match(/^Note (\d+)/)![1])
+const pinOf = (title: string) => pin(numberOf(title))
+const boxOf = (title: string) => boxOfPin(numberOf(title))
 
 // Applies `n` ticks of the real simulation, the way the runtime's ticker does.
 function tick(n: number) {
@@ -104,7 +124,7 @@ const checksHeading = () => screen.queryByRole('heading', { name: 'Preflight che
 const isBefore = (a: Element, b: Element) =>
   Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('shows prerequisites, the preselected account, no region picked, and the masked command', () => {
+test('shows prerequisites, the preselected account and the masked command', () => {
   const { container } = renderStep()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Install the agent' })).toBeInTheDocument()
@@ -113,17 +133,16 @@ test('shows prerequisites, the preselected account, no region picked, and the ma
   // are on and the Copy note's card is shown on the page too, so the query stays inside the panel and
   // does not take every list on the page.
   const panel = screen.getByText('Before you start').parentElement!
+  // The two general network lines give way to the firewall rules for the chosen region: US, which
+  // renderStep picks. With no region the list asks for one, in the firewall block at the end.
   expect(within(panel).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
     'A machine that runs Docker',
-    'Outbound HTTPS to New Relic',
-    'Network reach to the devices you want to monitor',
+    'Outbound TCP 443 to metric-api.newrelic.com, insights-collector.newrelic.com, log-api.newrelic.com',
+    'Outbound TCP 443 to network-agent.service.newrelic.com',
+    'Outbound TCP 443 to Docker Hub and Quay.io',
+    'Outbound UDP 161 and ICMP echo (ping) to the devices',
   ])
   expect(screen.getByLabelText('Account')).toHaveValue(ACCOUNTS[0])
-  // No region is picked: the list shows its placeholder, and the four regions follow it.
-  expect(screen.getByLabelText('Data region')).toHaveValue('')
-  expect(within(screen.getByLabelText('Data region')).getAllByRole('option').map((o) => o.textContent)).toEqual([
-    'Choose a region', 'US', 'US FedRAMP', 'EU', 'JP',
-  ])
 
   expect(screen.getByText('Run this command on the machine')).toBeInTheDocument()
   // Exactly the masked command, line breaks and indentation included.
@@ -209,7 +228,8 @@ test('once the setup is live the name is read-only, and the change goes to the s
   const versions = setupHistory(getState()).length
 
   expect(screen.queryByLabelText('Setup name')).not.toBeInTheDocument()
-  expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  // The step's proxy is a field too, so what is checked is that no field is the name.
+  expect(screen.queryByRole('textbox', { name: /setup name/i })).not.toBeInTheDocument()
   // The name stands under its label, in the place of the field.
   const name = within(screen.getByText('Setup name').parentElement as HTMLElement)
   expect(name.getByText('Acme Retail – Production')).toBeInTheDocument()
@@ -329,7 +349,7 @@ test('Copy is remembered', async () => {
 // panel follows the machine.
 test('a connected machine shows the panel without Copy', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   renderStep()
 
   expect(getState().install.copied).toBe(false)
@@ -384,7 +404,7 @@ test('lists the preflight checks under the machine card once the agent has conne
   renderStep()
   expect(checksHeading()).not.toBeInTheDocument()
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
 
   // Document order: machine card, then the checklist, then the Continue button.
   const heading = screen.getByRole('heading', { level: 3, name: 'Preflight checks' })
@@ -400,7 +420,7 @@ test('continue unlocks once every check has run', async () => {
 
   // Locked while the agent connects, and through the checks, even with the last one running.
   expect(continueButton()).toBeDisabled()
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
   expect(continueButton()).toBeDisabled()
   tick(ALL_CHECKS_TICKS - 1)
   expect(continueButton()).toBeDisabled()
@@ -426,7 +446,7 @@ test('Continue waits for the connection, then for the checks', () => {
   expect(screen.getByText(NOT_CONNECTED)).toBeInTheDocument()
   expect(continueButton()).toHaveAccessibleDescription(NOT_CONNECTED)
 
-  act(() => updateState(connectAgentNow))
+  act(() => updateState(connectInRegion))
 
   expect(continueButton()).toBeDisabled()
   expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
@@ -455,7 +475,7 @@ test('Back is there from the start and goes back', async () => {
 
 test('continue stays locked without a connected agent, whatever the saved checks say', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   tick(ALL_CHECKS_TICKS)
   // Copy was pressed, so the panel is there to say the agent is being waited for.
   updateState((s) => markCopied({ ...s, machines: [] }))
@@ -469,7 +489,7 @@ test('continue stays locked without a connected agent, whatever the saved checks
 test('says how the checks ended once they have all run', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   renderStep()
 
   tick(ALL_CHECKS_TICKS - 1)
@@ -492,10 +512,21 @@ test('says how the checks ended once they have all run', async () => {
   expect(continueButton()).toBeEnabled()
 })
 
-// The first note is on the Copy button, which is there from the start, and the second is on the connection
-// panel, which comes with the press. Copy's pin is the button's next sibling, and the panel's is on the box
-// that holds the waiting line.
-test('step 1 pins its two notes', async () => {
+// A simple setup's notes, in the order they stand on the page: the choice, the firewall rules, the region,
+// the proxy, the command's box (the control plane's), and the Copy button. The connection panel's note joins
+// them once it is there. An advanced setup adds the two registry notes, between the proxy and the command.
+const SIMPLE_NOTES = [
+  'Simple or advanced', 'Firewall rules', 'Data region', 'Proxy', 'Config from the control plane', 'Copy',
+]
+const ADVANCED_NOTES = [
+  'Simple or advanced', 'Firewall rules', 'Data region', 'Proxy', 'Company image registry',
+  'The company registry', 'Config from the control plane', 'Copy',
+]
+
+// The Copy note is on the Copy button, which is there from the start, and the connection note is on the
+// connection panel, which comes with the press. Copy's pin is the button's next sibling, and the panel's is
+// on the box that holds the waiting line.
+test('step 1 pins its notes, the Copy button and the connection panel among them', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
   renderNoted()
@@ -503,21 +534,20 @@ test('step 1 pins its two notes', async () => {
 
   await user.click(copy)
 
-  expect(copy.nextElementSibling).toBe(pin(1))
-  expect(boxOfPin(2)).toContainElement(screen.getByRole('status'))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(copy.nextElementSibling).toBe(pinOf('Copy'))
+  expect(boxOf('Waiting to connect')).toContainElement(screen.getByRole('status'))
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
 // There is no connection panel before the press, so there is nothing for its note to be pinned to: it is
-// not mounted, and Copy's note is number 1 and alone.
-test('before Copy only the Copy note shows', () => {
+// not mounted, and the notes above the Copy button, the Copy note too, are all there are.
+test('before Copy the connection note is not there', () => {
   updateState(startSetup)
   renderNoted()
 
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(pin(1)).toBeInTheDocument()
-  expect(pin(2)).not.toBeInTheDocument()
-  expect(cardNames()).toEqual(['Note 1: Copy'])
+  expect(pinOf('Copy')).toBeInTheDocument()
+  expect(cardTitles()).toEqual(SIMPLE_NOTES)
 })
 
 // The panel is one box from the waiting line to the checks, so its note stays on it while the waiting line
@@ -527,52 +557,421 @@ test('the connection note stays on the panel from the waiting line to the last c
   updateState(startSetup)
   renderNoted()
   await user.click(copyButton())
-  const panel = boxOfPin(2)
+  const panel = boxOf('Waiting to connect')
   expect(panel).toContainElement(screen.getByRole('status'))
 
   tick(CONNECT_AFTER_TICKS)
 
-  // The same box holds Note 2, with the machine card where the waiting line was and the checks under it.
+  // The same box holds the note, with the machine card where the waiting line was and the checks under it.
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(boxOfPin(2)).toBe(panel)
+  expect(boxOf('Waiting to connect')).toBe(panel)
   expect(panel).toContainElement(screen.getByText(SUMMARY))
   expect(panel).toContainElement(screen.getByRole('heading', { level: 3, name: 'Preflight checks' }))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 
   tick(ALL_CHECKS_TICKS)
 
-  expect(boxOfPin(2)).toBe(panel)
+  expect(boxOf('Waiting to connect')).toBe(panel)
   expect(panel).toContainElement(screen.getByText(ONE_WARNING))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
 // A machine that connected with nobody pressing Copy (the Demo can do that) brings the panel, and so its note.
 test('a connected machine brings the connection note without Copy', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   renderNoted()
 
   expect(getState().install.copied).toBe(false)
-  expect(boxOfPin(2)).toContainElement(screen.getByText(SUMMARY))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(boxOf('Waiting to connect')).toContainElement(screen.getByText(SUMMARY))
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
-// Notes off takes both pins and both cards off the page and leaves the step as it was: the panel is still
+// Notes off takes every pin and every card off the page and leaves the step as it was: the panel is still
 // there, still waiting for the agent, and the Copy button is the one that was there, not a new one.
-test('notes off hides both', async () => {
+test('notes off hides every pin and card', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
   renderNoted()
   const copy = copyButton()
   await user.click(copy)
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 
   act(() => setNotesOn(false))
 
-  expect(pin(1)).not.toBeInTheDocument()
-  expect(pin(2)).not.toBeInTheDocument()
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(0)
   expect(cardNames()).toEqual([])
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(WAITING)
   expect(copy).toBeInTheDocument()
+})
+
+// The notes of phase 02's additions (task 6). Every one of them is on the page for an advanced setup with a
+// region picked, in the order they stand, with the control plane's on the command's box.
+describe("step 1's notes for the additions", () => {
+  beforeEach(() => setNotesOn(true))
+
+  const advancedWithRegion = () =>
+    updateState((s) => setInstallRegion(setSetupMode(startSetup(s), 'advanced'), 'US'))
+
+  test('each of the seven is shown, in the order they stand on the page', () => {
+    advancedWithRegion()
+    renderNoted()
+
+    expect(cardTitles()).toEqual(ADVANCED_NOTES)
+  })
+
+  test('a simple setup shows the notes of what it has, and neither registry note', () => {
+    updateState((s) => setInstallRegion(startSetup(s), 'US'))
+    renderNoted()
+
+    expect(cardTitles()).toEqual(SIMPLE_NOTES)
+  })
+
+  test("the control plane's pin is on the command's box, which holds the command and not Copy", () => {
+    advancedWithRegion()
+    renderNoted()
+
+    const box = boxOf('Config from the control plane')
+    expect(box).toHaveTextContent(/NR_JOIN_TOKEN=/)
+    expect(box.querySelector('pre')).not.toBeNull()
+    expect(box).not.toContainElement(copyButton())
+    // The Copy button's own note is the next one on the page.
+    expect(numberOf('Copy')).toBe(numberOf('Config from the control plane') + 1)
+  })
+
+  test('before a region is picked the same box holds the words that ask for one', () => {
+    updateState((s) => setSetupMode(startSetup(s), 'advanced'))
+    render(<NotesLayout><StepInstall onBack={() => {}} onContinue={() => {}} /></NotesLayout>)
+
+    const box = boxOf('Config from the control plane')
+    expect(box).toHaveTextContent(REGION_NEEDED)
+    expect(box).not.toHaveTextContent(/NR_JOIN_TOKEN=/)
+    expect(cardTitles()).not.toContain('Copy') // there is no button to pin the Copy note on
+  })
+
+  test("the company's registry with no address keeps the pin, on the words that ask for it", () => {
+    advancedWithRegion()
+    updateState((s) => setRegistrySource(s, 'company'))
+    renderNoted()
+
+    expect(boxOf('Config from the control plane')).toHaveTextContent(REGISTRY_NEEDED)
+    expect(cardTitles()).toEqual(ADVANCED_NOTES.filter((title) => title !== 'Copy'))
+  })
+
+  test('each of the others is on its own element', () => {
+    advancedWithRegion()
+    renderNoted()
+
+    expect(boxOf('Simple or advanced')).toContainElement(screen.getByRole('radiogroup', { name: /set this up/ }))
+    expect(boxOf('Firewall rules')).toContainElement(screen.getByRole('button', { name: 'Copy rules' }))
+    expect(boxOf('Data region')).toContainElement(screen.getByLabelText('Data region'))
+    expect(boxOf('Proxy')).toContainElement(screen.getByLabelText('Send data through a proxy (optional)'))
+    expect(boxOf('Company image registry')).toContainElement(
+      screen.getByRole('heading', { name: "Where machines get the agent's images" }),
+    )
+    expect(boxOf('The company registry')).toContainElement(
+      screen.getByRole('radiogroup', { name: "Where machines get the agent's images" }),
+    )
+  })
+})
+
+// The data region (phase 02 task 1). A setup starts with none picked, and the command, Copy and the wait
+// for the agent all wait for one: a machine that joined first would lock the region empty. These render
+// the step as it is, not through renderStep, which picks a region.
+describe('the data region', () => {
+  const stepWithNoRegion = () => render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+
+  test('no region is picked, and the command waits for one', () => {
+    stepWithNoRegion()
+    expect(screen.getByLabelText('Data region')).toHaveValue('')
+    expect(screen.getByText(REGION_NEEDED)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
+  })
+
+  test('the four regions are offered in order', () => {
+    stepWithNoRegion()
+    const options = within(screen.getByLabelText('Data region')).getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Choose a region', 'US', 'US FedRAMP', 'EU', 'JP'])
+  })
+
+  test('picking a region shows the command', async () => {
+    stepWithNoRegion()
+    await userEvent.selectOptions(screen.getByLabelText('Data region'), 'EU')
+    expect(getState().install.region).toBe('EU')
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.queryByText(REGION_NEEDED)).not.toBeInTheDocument()
+  })
+
+  test('once a machine has connected the region is locked, and says why', () => {
+    // The Demo's button only connects a demo that is in setup.
+    updateState(startSetup)
+    updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))
+    stepWithNoRegion()
+    expect(screen.getByLabelText('Data region')).toBeDisabled()
+    expect(screen.getByText(REGION_LOCKED)).toBeInTheDocument()
+  })
+
+  test('the region can be changed until a machine connects, and the placeholder is not a choice', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    stepWithNoRegion()
+    expect(screen.getByLabelText('Data region')).toBeEnabled()
+    expect(screen.queryByText(REGION_LOCKED)).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'EU')
+    await user.selectOptions(screen.getByLabelText('Data region'), 'JP')
+    expect(getState().install.region).toBe('JP')
+    // Going back to "Choose a region" saves nothing: a region stays picked once it is.
+    await user.selectOptions(screen.getByLabelText('Data region'), '')
+    expect(getState().install.region).toBe('JP')
+    expect(screen.getByLabelText('Data region')).toHaveValue('JP')
+  })
+
+  // Continue says to choose a region before anything else, in words that do not repeat the command's
+  // place, and the page shows no panel for an agent that nothing is waiting for.
+  test('Continue says to choose a region first, ahead of a name that will not do', async () => {
+    const user = userEvent.setup()
+    stepWithNoRegion()
+    expect(continueButton()).toBeDisabled()
+    expect(continueButton()).toHaveAccessibleDescription(REGION_FIRST)
+    expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
+
+    await user.clear(screen.getByLabelText('Setup name'))
+    expect(screen.getByText(NAME_MISSING)).toBeInTheDocument()
+    expect(continueButton()).toHaveAccessibleDescription(REGION_FIRST)
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'US')
+    expect(continueButton()).toHaveAccessibleDescription(NAME_MISSING)
+    expect(screen.queryByText(REGION_FIRST)).not.toBeInTheDocument()
+  })
+
+  test('no machine joins while no region is picked, whatever waits for it', () => {
+    updateState(startSetup)
+    updateState(markCopied) // a Copy remembered from a save that had no region
+    stepWithNoRegion()
+
+    expect(screen.queryByText(WAITING)).not.toBeInTheDocument()
+    tick(CONNECT_AFTER_TICKS * 2)
+    act(() => updateState(connectAgentNow)) // the Demo's button
+    expect(getState().machines).toEqual([])
+    expect(getState().install.waitTicks).toBe(0)
+
+    // Picking a region starts the wait, from the first tick.
+    act(() => updateState((s) => setInstallRegion(s, 'US')))
+    expect(screen.getByText(WAITING)).toBeInTheDocument()
+    tick(CONNECT_AFTER_TICKS)
+    expect(screen.getByText(SUMMARY)).toBeInTheDocument()
+  })
+})
+
+// The proxy (phase 02 task 3): one optional address, after the region, that goes into the command as
+// HTTPS_PROXY and that the outbound check reaches New Relic through.
+describe('the proxy', () => {
+  const PROXY = 'http://proxy.acme.com:3128'
+  const proxyField = () => screen.getByLabelText('Send data through a proxy (optional)')
+
+  test('a typed proxy goes into the command', async () => {
+    updateState((s) => setInstallRegion(s, 'US'))
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    await userEvent.type(proxyField(), PROXY)
+    expect(screen.getByText(/-e HTTPS_PROXY=http:\/\/proxy\.acme\.com:3128/)).toBeInTheDocument()
+    expect(getState().install.proxy).toBe(PROXY)
+  })
+
+  test('the field is after the region, shows an example, and is empty to begin with', () => {
+    const { container } = renderStep()
+    expect(proxyField()).toHaveValue('')
+    expect(proxyField()).toHaveAttribute('placeholder', PROXY_EXAMPLE)
+    expect(isBefore(screen.getByLabelText('Data region'), proxyField())).toBe(true)
+    expect(container.querySelector('pre')?.textContent).not.toContain('HTTPS_PROXY')
+  })
+
+  test('Copy puts the proxy in the real command, and the box masks only the token', async () => {
+    const user = userEvent.setup()
+    updateState((s) => setInstallProxy(s, PROXY))
+    const { container } = renderStep()
+    expect(container.querySelector('pre')?.textContent)
+      .toBe(installCommand(MASKED_JOIN_TOKEN, { proxy: PROXY }))
+    await user.click(copyButton())
+    expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN, { proxy: PROXY }))
+  })
+
+  test('the proxy is kept, and can still change once a machine has connected', async () => {
+    updateState(startSetup) // the Demo's button only connects a demo that is in setup
+    updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    expect(getState().machines).toHaveLength(1)
+    expect(proxyField()).toBeEnabled()
+    await userEvent.type(proxyField(), PROXY)
+    // The reload resets the store, and the step on the page hears of it: inside act, so that its six
+    // screens that read the store re-render in it and not outside it.
+    let saved = ''
+    act(() => { saved = reload().install.proxy })
+    expect(saved).toBe(PROXY)
+  })
+
+  test('the outbound check says it went through the proxy once there is one', () => {
+    updateState(startSetup)
+    updateState((s) => connectAgentNow(setInstallRegion(markCopied(s), 'US')))
+    const { unmount } = render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    tick(ALL_CHECKS_TICKS)
+    expect(screen.getByText('Reached New Relic over HTTPS')).toBeInTheDocument()
+    unmount()
+
+    updateState((s) => setInstallProxy(s, PROXY))
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    expect(screen.getByText('Reached New Relic over HTTPS through the proxy')).toBeInTheDocument()
+    expect(screen.queryByText('Reached New Relic over HTTPS')).not.toBeInTheDocument()
+  })
+})
+
+// "Before you start": the firewall rules for the chosen region, in place of the two general network
+// lines (setup/FirewallRules.tsx). Queries stay inside the panel, the heading's parent.
+describe('the firewall rules in "Before you start"', () => {
+  const NEEDS_REGION = 'Choose a data region to see the exact firewall rules.'
+  const panel = () => screen.getByText('Before you start').parentElement!
+  const rulesCopy = () => within(panel()).queryByRole('button', { name: 'Copy rules' })
+  // The step as it is, with no region picked (renderStep picks one): the rules start by asking for it.
+  const stepWithNoRegion = () => render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+
+  test('picking JP shows its first rule, and the line that asked for a region is gone', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    stepWithNoRegion()
+    expect(within(panel()).getByText(NEEDS_REGION)).toBeInTheDocument()
+    expect(rulesCopy()).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'JP')
+
+    expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'A machine that runs Docker',
+      'Outbound TCP 443 to metric-api.jp.nr-data.net, insights-collector.jp.nr-data.net, log-api.jp.nr-data.net',
+      'Outbound TCP 443 to network-agent.service.jp.nr-data.net',
+      'Outbound TCP 443 to Docker Hub and Quay.io',
+      'Outbound UDP 161 and ICMP echo (ping) to the devices',
+    ])
+    expect(within(panel()).queryByText(NEEDS_REGION)).not.toBeInTheDocument()
+  })
+
+  test('one Copy puts every rule on the clipboard, a line each, apart from the command\'s own Copy', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    stepWithNoRegion()
+    await user.selectOptions(screen.getByLabelText('Data region'), 'EU')
+
+    await user.click(rulesCopy()!)
+
+    expect((await navigator.clipboard.readText()).split('\n')).toEqual([
+      'Outbound TCP 443 to metric-api.eu.newrelic.com, insights-collector.eu01.nr-data.net, log-api.eu.newrelic.com',
+      'Outbound TCP 443 to network-agent.service.eu.newrelic.com',
+      'Outbound TCP 443 to Docker Hub and Quay.io',
+      'Outbound UDP 161 and ICMP echo (ping) to the devices',
+    ])
+    // The command's Copy is its own button and has not been pressed.
+    expect(getState().install.copied).toBe(false)
+    expect(copyButton()).toBeInTheDocument()
+  })
+
+  test('the rules follow the region when it changes', async () => {
+    const user = userEvent.setup()
+    updateState(startSetup)
+    stepWithNoRegion()
+    await user.selectOptions(screen.getByLabelText('Data region'), 'US')
+    expect(within(panel()).getByText(/^Outbound TCP 443 to metric-api\.newrelic\.com/)).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Data region'), 'US FedRAMP')
+
+    expect(
+      within(panel()).getByText('Outbound TCP 443 to gov-metric-api.newrelic.com, gov-log-api.newrelic.com'),
+    ).toBeInTheDocument()
+    expect(within(panel()).queryByText(/^Outbound TCP 443 to metric-api\.newrelic\.com/)).not.toBeInTheDocument()
+  })
+})
+
+// Step 1 stays open from the setup summary once monitoring has started. A registry picked there has its
+// check to run like any other, or Continue would wait on a check that never runs.
+test("a company registry picked after go live is checked, and Continue stays on", async () => {
+  const user = userEvent.setup()
+  // A setup whose checks all ran during setup, and that has since gone live.
+  updateState(startSetup)
+  updateState(connectInRegion)
+  tick(ALL_CHECKS_TICKS)
+  updateState((s) => ({ ...s, status: 'live' as const, mode: 'advanced' as const }))
+  render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+  expect(continueButton()).toBeEnabled()
+
+  await user.click(screen.getByLabelText("Your company's registry"))
+  await user.type(screen.getByLabelText('Registry address'), 'artifactory.acme.com/netops-mirror')
+
+  expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
+  expect(screen.getByText('Waiting')).toBeInTheDocument()
+  expect(continueButton()).toBeDisabled()
+
+  tick(2)
+
+  expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+  expect(continueButton()).toBeEnabled()
+})
+
+// The company's registry with no address typed: the command has nothing to show (REGISTRY_NEEDED) and the
+// registry check has nowhere to look, so Continue says to enter the address, ahead of the connection and
+// the checks, and stays off through them until it is typed.
+describe("the company registry's address", () => {
+  const ADDRESS = 'artifactory.acme.com/netops-mirror'
+  const blankAddress = () => {
+    updateState(startSetup)
+    updateState((s) => setSetupMode(s, 'advanced'))
+    updateState((s) => setRegistrySource(s, 'company'))
+  }
+
+  test('Continue says to enter it before the wait for the agent, and again once the agent has connected', () => {
+    blankAddress()
+    renderStep()
+    expect(REGISTRY_ADDRESS_FIRST).toBe("Enter your registry's address first.")
+    expect(continueButton()).toBeDisabled()
+    expect(continueButton()).toHaveAccessibleDescription(REGISTRY_ADDRESS_FIRST)
+    expect(screen.queryByText(NOT_CONNECTED)).not.toBeInTheDocument()
+
+    act(() => updateState(connectInRegion))
+    expect(continueButton()).toHaveAccessibleDescription(REGISTRY_ADDRESS_FIRST)
+    expect(screen.queryByText(CHECKS_RUNNING)).not.toBeInTheDocument()
+  })
+
+  test('the registry check stays waiting, and Continue stays off, however long the other checks have run', () => {
+    blankAddress()
+    renderStep()
+    act(() => updateState(connectInRegion))
+    tick(ALL_CHECKS_TICKS + 10)
+
+    expect(screen.getByText('Images found in your registry')).toBeInTheDocument()
+    expect(screen.getByText('Waiting')).toBeInTheDocument()
+    expect(screen.queryByText(/Network Agent 2\.4\.0 and kTranslate 2\.4\.0 found/)).not.toBeInTheDocument()
+    expect(screen.queryByText(ALL_PASSED)).not.toBeInTheDocument()
+    expect(screen.queryByText(ONE_WARNING)).not.toBeInTheDocument()
+    expect(continueButton()).toBeDisabled()
+    expect(continueButton()).toHaveAccessibleDescription(REGISTRY_ADDRESS_FIRST)
+  })
+
+  test('typing the address runs the registry check, and Continue unlocks when it passes', async () => {
+    const user = userEvent.setup()
+    blankAddress()
+    renderStep()
+    act(() => updateState(connectInRegion))
+    tick(ALL_CHECKS_TICKS + 4)
+
+    await user.type(screen.getByLabelText('Registry address'), ADDRESS)
+    // The address is there, so the reason is the checks'.
+    expect(continueButton()).toHaveAccessibleDescription(CHECKS_RUNNING)
+    tick(2)
+
+    expect(screen.getByText('Network Agent 2.4.0 and kTranslate 2.4.0 found')).toBeInTheDocument()
+    expect(continueButton()).toBeEnabled()
+  })
+
+  test("the region still comes first: with none picked the reason is the region's", () => {
+    blankAddress()
+    render(<StepInstall onBack={() => {}} onContinue={() => {}} />)
+    expect(continueButton()).toHaveAccessibleDescription(REGION_FIRST)
+  })
 })

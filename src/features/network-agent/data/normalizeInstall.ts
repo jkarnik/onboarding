@@ -65,7 +65,9 @@ export function normalizeMachines(saved: unknown, initial: Machine[]): Machine[]
 }
 
 // Starts from the defaults and takes each check's saved status if it is one of the four. The ids
-// come from PREFLIGHT_CHECKS, so a check added later is repaired without a change here.
+// come from PREFLIGHT_CHECKS, so a check added later is repaired without a change here. That includes
+// the registry check, whether or not the setup runs it (preflightChecks): a save from before it existed
+// loads it pending.
 function normalizePreflight(
   saved: unknown,
   initial: InstallState['preflight'],

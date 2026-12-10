@@ -6,11 +6,10 @@ import {
 } from '../data/networkAgentStore'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { addExclusionRule, excludeDevices, rulePreviews } from '../logic/exclusions'
-import { connectAgentNow } from '../logic/install'
 import { setFlow, setSyslog, setTargetsText } from '../logic/monitor'
 import { addresses } from '../logic/routing'
 import { startSetup } from '../logic/setup'
-import { filledSample, fleetOf, liveOver, startedFleet } from '../logic/testStates'
+import { connectInRegion, filledSample, fleetOf, liveOver, startedFleet } from '../logic/testStates'
 import { FlowTab } from './FlowTab'
 
 beforeEach(() => localStorage.clear())
@@ -26,7 +25,7 @@ const SAVES = 'Dropping these at the edge saves about'
 // flow senders are found.
 function discovered() {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
@@ -227,7 +226,7 @@ test('keeps the choices after a reload', async () => {
 
 test('says so when no device sends flow yet', () => {
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   render(<FlowTab />)
 
@@ -239,7 +238,7 @@ test('says so when no device sends flow yet', () => {
 test('counts one flow sender as one device', () => {
   // Only the HQ's first router is in the range scanned.
   updateState(startSetup)
-  updateState(connectAgentNow)
+  updateState(connectInRegion)
   updateState(filledSample)
   updateState((s) => setTargetsText(s, '10.10.24.1'))
   updateState(startDiscovery)
