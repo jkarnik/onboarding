@@ -75,3 +75,13 @@ test('no note names Kentik', () => {
     .join('\n')
   expect(everything).not.toMatch(/kentik/i)
 })
+
+test('no note says the address forwards devices', () => {
+  const everything = entries.flatMap(([, note]) => note.parts.map((p) => p.text)).join('\n')
+  expect(everything).not.toMatch(/forward|one address per kind/i)
+})
+
+test('the capacity note says flow and syslog alerts name machines', () => {
+  const what = LIVE_NOTES.overviewCapacity.parts.find((p) => p.label === 'What happens')!
+  expect(what.text).toContain('names the machines near what one machine takes')
+})

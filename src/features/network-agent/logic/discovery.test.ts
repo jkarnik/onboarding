@@ -88,7 +88,6 @@ test('starting takes a snapshot of step 2 and starts the clock at 0', () => {
       flow: true,
       syslog: true,
       credentialsFingerprint: expect.stringMatching(/^[0-9a-f]{1,8}$/),
-      extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
       clusters: [],

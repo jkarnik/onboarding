@@ -130,9 +130,15 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'Backend',
         text:
-          'The volumes are used only for sizing. The flow address takes every flow type, ' +
-          'including Cisco ASA, NBAR and Palo Alto flow, and sends each to a processor that ' +
-          'handles it.',
+          'The volumes are used only for sizing. Every flow machine takes every flow type, ' +
+          'Cisco ASA, NBAR and Palo Alto flow included.',
+      },
+      {
+        label: 'Open question',
+        text:
+          'Can one flow container take every flow type? Today Cisco ASA, NBAR and Palo Alto ' +
+          "flow each need a kTranslate container of their own. If one can't take them all, a " +
+          'flow machine needs a container per type, or this step asks which types you send.',
       },
     ],
   },
@@ -400,7 +406,7 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   },
   goLiveEndpoints: {
     id: 'goLiveEndpoints',
-    title: 'One address per kind of data',
+    title: 'An address per flow and syslog machine',
     kind: 'engineering',
     parts: [
       {
@@ -413,33 +419,37 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'New',
         text:
-          'Every device points at one address per kind of data. The control plane decides which ' +
-          "machine handles each device's data; the address forwards it there and reroutes when " +
-          'a machine fails, fills up or joins.',
+          'The plan says how many flow and syslog machines to provision, and each shows its own ' +
+          "address as it connects; each device points at one of its kind's machines. When a " +
+          'machine fails, the failover machine takes over its address, so no device is ' +
+          're-pointed. A machine added for growth gets its own address, and some devices are ' +
+          'pointed at it.',
       },
       {
         label: 'Must get right',
         text:
-          "Each device stays on one machine (flow templates are per device, and a device's " +
-          "syslog stays in order). The device's own source address is kept when forwarding. " +
-          "Balancing goes by each device's measured volume, not device count. Syslog over TCP " +
-          "keeps a device's connection on one machine.",
+          'The address moves to the failover machine within the short gap the Overview shows. ' +
+          "Each machine's measured load shows on the Overview, so the customer can see which " +
+          'machine is filling up.',
       },
       {
         label: 'Needs validation',
         text:
-          'This is a direction, not a proven design. How far containers scale, and what UDP, ' +
-          'flow templates, source addresses and syslog over TCP allow, decide whether one ' +
-          'address works at large scale. It may not be feasible there; the fallback is more ' +
-          'than one address, for example one per region.',
+          'This is a direction, not a proven design. How far containers scale and what the ' +
+          'protocols allow on one machine decide how many flow and syslog machines a large ' +
+          'customer needs, and massive scale may not be feasible.',
       },
       {
         label: 'Open questions',
         text:
-          'How does an address survive the failure of its machine: a virtual IP moved to the ' +
-          'failover machine, or a DNS name re-pointed? Does the forwarder need a machine of its ' +
-          "own, or can it run beside a processor, as shown? What happens to a device's flow " +
-          "while it's rerouted, before the new machine has its NetFlow v9 or IPFIX template?",
+          'How does an address survive the failure of its machine: a virtual IP the control ' +
+          'plane moves to the failover machine, or a DNS name it re-points? What happens to a ' +
+          "device's flow when it moves to another machine, after a failover or when it's " +
+          'pointed at a new one, before that machine has its NetFlow v9 or IPFIX template, and ' +
+          'how long a gap is acceptable? How far does one container scale? What do UDP, flow ' +
+          'templates and syslog over UDP allow on one machine? A device that sends more than ' +
+          "one machine takes can't be split across machines. Can one flow container take every " +
+          'flow type?',
       },
     ],
   },
@@ -458,8 +468,8 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
         label: 'Backend',
         text:
           "Each machine's container starts with its share as soon as the machine has its role. " +
-          'Flow and syslog start when the machine holding their address connects; the address ' +
-          'then shows here with Copy.',
+          'Each flow and syslog machine starts receiving when it connects; its address then ' +
+          'shows on its card, and in the diagram with Copy.',
       },
     ],
   },

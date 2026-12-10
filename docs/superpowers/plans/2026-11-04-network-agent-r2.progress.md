@@ -114,6 +114,8 @@ yet committed (main tree): 05, 06a, 06b, 08b; the index now splits 06 into 06a/0
 only the summary and Integrations. Next lane to open: 07a (orchestration) in a worktree branched
 from `network-agent-r2-steps23` once 04 T1 is reviewed. Implementers read `/tmp/na-r2/implementer.md` (standing instructions).
 
+**2026-12-10** — run from the additions' kickoff (`2026-11-13-network-agent-r2-gaps-prompt.md`; its progress file tracks the lanes). Landed in `network-agent-deployment`: 06b (62ba21a); 08a with the additions' phase 12 (6b8a0ac: Tasks 1–13, phase review and its fix wave, the deployment branch merged in first at 10b45cd, suite 172 / 4,084); 08b Task 2 (7b3f2f4), with one test after it (5c48fac: with no machine rows the Discovery note is the Overview's second card). Next: 08c merges the deployment branch in (its ledger's merge-main-brief.md) and lands; then 09 with the additions' phase 15 (15 Tasks 7–8, 09 Task 12, phase end).
+
 ## Carry-forwards (from phase reviews; put each into the named plan when it is written)
 
 - **03 Task 5:** `NetworkAgentRuntime.test.tsx` "ticks every setup, not only the picked one"

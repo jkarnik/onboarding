@@ -81,9 +81,8 @@ export interface Cluster {
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
-// "yes" starts a listener. The extra flow listener was for Cisco ASA, NBAR and Palo Alto flow. Step 2
-// no longer asks about it, so it is always off. A "yes" also asks how much to expect: `flowRate` is
-// the flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
+// "yes" asks for machines that take that data. A "yes" also asks how much to expect: `flowRate` is the
+// flow records a second and `syslogRate` the syslog messages a second, each the text as typed (a
 // whole number above 0, commas allowed, so "12,000"), and '' until something is typed. The text is
 // kept when its answer goes back to "no", and only a "yes" reads it (parseVolume, logic/targets.ts).
 // `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
@@ -97,7 +96,6 @@ export interface MonitorState {
   nextCredentialSeq: number
   flow: boolean
   syslog: boolean
-  extraFlowListener: boolean
   flowRate: string
   syslogRate: string
   clusters: Cluster[]
@@ -105,10 +103,10 @@ export interface MonitorState {
   traps: boolean
 }
 
-// The three answers of step 2 about the listeners. Once the first discovery is done, live or not, the
+// The answers of step 2 about the listeners. Once the first discovery is done, live or not, the
 // rest of the app reads the ones in force (listenersInForce, logic/discovery.ts) and not step 2's own,
 // which may hold an edit that is not saved yet.
-export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog' | 'extraFlowListener'>
+export type ListenerAnswers = Pick<MonitorState, 'flow' | 'syslog'>
 
 // A cluster as a snapshot keeps it: its id, its number (`seq`, which its addresses are built from, so
 // a cluster removed and added again before step 2 is saved keeps the one it was saved with), its
@@ -138,8 +136,7 @@ export interface SnapshotCluster {
 // The next four tell apart what the ids and answers above cannot, for the step 2 that is edited once
 // the first discovery is done (logic/discovery.ts, "Live editing of step 2"). `credentialsFingerprint`
 // is a short text that changes when any complete credential is edited in place (its community string,
-// say) or the list is reordered, so the secrets are not kept twice. `extraFlowListener` is whether the
-// extra flow listener was on, which it can only be with flow. `flowRate` and `syslogRate` are the
+// say) or the list is reordered, so the secrets are not kept twice. `flowRate` and `syslogRate` are the
 // expected volumes as typed, which the plan is sized by once the first discovery is done
 // (expectedVolumes, logic/discovery.ts). A save made before they were kept has none of them, and a
 // snapshot without one compares as unchanged in that respect.
@@ -161,7 +158,6 @@ export interface DiscoverySnapshot {
   flow: boolean
   syslog: boolean
   credentialsFingerprint?: string
-  extraFlowListener?: boolean
   flowRate?: string
   syslogRate?: string
   clusters?: SnapshotCluster[]
@@ -374,14 +370,11 @@ export interface ScheduledState {
   running: number | null
 }
 
-// What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan of
-// collectors is worked out each time, so only the choices are kept. `started` is whether they
-// pressed "Start monitoring". `collectors` has an entry for each collector that has started, keyed
-// by its ranges and the machine it runs on, `<range>[,<range>…]@<machine name>` as in
-// `10.10.0.0/21@nyc-netagent-01`, and holds the ticks since it started, from 0 up to STARTING_TICKS
-// (logic/golive.ts), where it stays. A collector that moves to another machine or changes its ranges
-// has another key, so it starts again, and the entry of a key that no collector has is dropped.
-// Nothing has started before the start, so `collectors` is empty until `started` is true.
+// What the customer has done in step 6, "Go live", and nothing else about it is saved: the plan is
+// worked out each time, so only the choices are kept. `started` is whether they pressed "Start
+// monitoring". Nothing has started before the start; the containers of the roles
+// (`fleet.containers`) are what start. Round 1 also kept how far each collector had come, and a save
+// that still has it loads without it (normalizeGoLive.ts).
 //
 // `baseline` is the discovery's snapshot as it was when monitoring started: the step 2 answers the
 // setup went live with. What the customer changes in step 2 afterwards moves the snapshot on, and the
@@ -389,7 +382,6 @@ export interface ScheduledState {
 // start, and in a save made before it was kept.
 export interface GoLiveState {
   started: boolean
-  collectors: Record<string, number>
   baseline: DiscoverySnapshot | null
 }
 
@@ -434,12 +426,24 @@ export interface UpgradeState {
 // because the message about it lasts until then. `replaced` holds the machines replaced so far, oldest
 // first, a name for each time its machine was replaced, so a machine replaced twice is listed twice.
 // A name that is not a joined machine is not removed from the save, and the logic ignores it.
+// `takeovers` holds, oldest first, each failed machine whose work a failover machine took over: the
+// machine that `failed`, the failover machine that took the work (`by`), and the `role` and `slot` it
+// took, which are the failed machine's (logic/failover.ts). `version` and `when` are the saved version
+// of the setup the work was restored from and when it was saved, as the history gave them when the
+// takeover happened, so a version saved later never changes what the banner cites. They are both
+// null for a takeover saved without them, whose banner cites the latest saved version. A failed
+// machine is in the list once, and its entry goes when its replacement joins. A failed machine
+// without one keeps its own role and slot while it is down, and the work of that slot waits.
 export interface RecoveryState {
   failed: string[]
   replacing: { name: string; token: string; ticks: number } | null
   shareWithSupport: boolean
   restored: { version: number; machine: string } | null
   replaced: string[]
+  takeovers: ReadonlyArray<{
+    failed: string; by: string; role: MachineRole; slot: number
+    version: number | null; when: string | null
+  }>
 }
 
 // One version of the saved setup, as the history keeps it. `step` is the step of the journey that

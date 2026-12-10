@@ -1,26 +1,27 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { DraftProgress, NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import * as discovery from './discovery'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule, rulePreviews } from './exclusions'
-import { startMonitoring } from './golive'
+import { failMachine } from './failover'
 import { recordVersions, seedVersions, setupHistory } from './history'
 import { connectAgentNow } from './install'
-import { addMachine } from './machines'
+import { joinMachine } from './joining'
 import {
   addCredential, removeCredential, setFlow, setSyslog, setTargetsText,
 } from './monitor'
 import { setOverride } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { resetProfile } from './profiles'
-import { failMachine, restoredText, startReplacement } from './recovery'
+import { restoredText, startReplacement } from './recovery'
 import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import {
   ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, SAMPLE_RULE_VERSIONS, customizedOf, discovered, fullJourney,
-  readyToStart, recorded, sampleReady, settle, settleRecorded, withMachines,
+  readyToStart, recorded, sampleReady, settle, settleRecorded, withFailoverMachine, withMachines,
 } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
@@ -56,18 +57,19 @@ const afterStart = (s: NetworkAgentState): string[] => after(s, 'Started monitor
 
 // The sample journey: readyToStart (in testStates: installed, step 2, discovery, the sample's three
 // rules, a Polycom rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request merged,
-// still a draft), then the start, two more machines and the 14 devices of a scheduled discovery added.
-// Nothing here is recorded either.
+// still a draft), then the start, two more machines, which the history tells of together, and the 14
+// devices of a scheduled discovery added. Nothing here is recorded either.
 function sampleJourney(): NetworkAgentState {
-  const grown = withMachines(startMonitoring(readyToStart()), 2)
+  const grown = withMachines(startRoles(readyToStart()), 2)
   return addScheduled(triggerScheduledDiscovery(grown), ALL_DEVICES)
 }
 
 // The same journey as the app saves it: recorded from the press of Start monitoring on, so it has a
-// log, which holds the thirteen versions.
+// log, which holds the thirteen versions. The store records after each press of Add a machine, so each
+// of the two machines is a version of its own, which the draft above cannot tell from one queue.
 const recordedJourney = (): NetworkAgentState =>
   recorded(
-    readyToStart(), startMonitoring, (s) => withMachines(s, 2), triggerScheduledDiscovery,
+    readyToStart(), startRoles, joinMachine, joinMachine, triggerScheduledDiscovery,
     (s) => addScheduled(s, ALL_DEVICES),
   )
 
@@ -80,33 +82,33 @@ function newest(s: NetworkAgentState) {
   return history[history.length - 1]
 }
 
-test('the sample journey has thirteen versions, in the order it happened', () => {
+test('the sample journey has twelve versions, in the order it happened', () => {
   const journey = sampleJourney()
 
   expect(setupHistory(journey)).toEqual([
-    { version: 1, what: 'Installed the agent on nyc-netagent-01', when: '14 days ago' },
+    { version: 1, what: 'Installed the agent on nyc-netagent-01', when: '13 days ago' },
     {
-      version: 2, when: '13 days ago',
+      version: 2, when: '12 days ago',
       what: 'Chose what to monitor: 3 ranges, 2 credentials, flow and syslog',
     },
-    { version: 3, what: 'Discovered 10,214 devices', when: '12 days ago' },
+    { version: 3, what: 'Discovered 10,214 devices', when: '11 days ago' },
     // The sample's three rules, in the order of the list: a version each, named for the devices it
     // removes (the printers, the cameras, and the lab's devices of several kinds).
-    { version: 4, what: SAMPLE_RULE_VERSIONS[0], when: '11 days ago' },
-    { version: 5, what: SAMPLE_RULE_VERSIONS[1], when: '10 days ago' },
-    { version: 6, what: SAMPLE_RULE_VERSIONS[2], when: '9 days ago' },
-    { version: 7, what: 'Excluded phones by MAC vendor Polycom', when: '8 days ago' },
-    { version: 8, what: 'Customized the Ruckus ICX profile', when: '7 days ago' },
+    { version: 4, what: SAMPLE_RULE_VERSIONS[0], when: '10 days ago' },
+    { version: 5, what: SAMPLE_RULE_VERSIONS[1], when: '9 days ago' },
+    { version: 6, what: SAMPLE_RULE_VERSIONS[2], when: '8 days ago' },
+    { version: 7, what: 'Excluded phones by MAC vendor Polycom', when: '7 days ago' },
+    { version: 8, what: 'Customized the Ruckus ICX profile', when: '6 days ago' },
     {
-      version: 9, when: '6 days ago',
+      version: 9, when: '5 days ago',
       what: 'PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile',
     },
     // The start has no count: how many devices started then is not kept, and how many can start
-    // today would mislead, with two more machines joined since.
-    { version: 10, what: 'Started monitoring', when: '5 days ago' },
-    { version: 11, what: 'nyc-netagent-02 joined', when: '4 days ago' },
-    { version: 12, what: 'nyc-netagent-03 joined', when: '3 days ago' },
-    { version: 13, what: 'Added 14 devices', when: '2 days ago' },
+    // today would mislead, with two more machines joined since. The two machines joined with the
+    // same command, so they are one version.
+    { version: 10, what: 'Started monitoring', when: '4 days ago' },
+    { version: 11, what: '2 machines joined', when: '3 days ago' },
+    { version: 12, what: 'Added 14 devices', when: '2 days ago' },
   ])
 })
 
@@ -160,14 +162,17 @@ test('a discovery that found no device saves no version', () => {
   ])
 })
 
+// The machines that join after the first, with the same command, are one version, so the days run
+// back from 2 days ago over the install and that one.
 test.each([
-  [0, ['2 days ago']],
-  [1, ['3 days ago', '2 days ago']],
-  [2, ['4 days ago', '3 days ago', '2 days ago']],
-  [5, ['7 days ago', '6 days ago', '5 days ago', '4 days ago', '3 days ago', '2 days ago']],
-])('with %i machines joined after the first, the days run back from 2 days ago', (more, days) => {
+  [0, [], ['2 days ago']],
+  [1, ['nyc-netagent-02 joined'], ['3 days ago', '2 days ago']],
+  [2, ['2 machines joined'], ['3 days ago', '2 days ago']],
+  [5, ['5 machines joined'], ['3 days ago', '2 days ago']],
+])('with %i machines joined after the first, they are one version', (more, joinedVersion, days) => {
   const history = setupHistory(withMachines(connectAgentNow(startSetup(initialState())), more))
 
+  expect(history.map(({ what }) => what).slice(1)).toEqual(joinedVersion)
   expect(history.map(({ when }) => when)).toEqual(days)
   expect(history.map(({ version }) => version)).toEqual(days.map((_, i) => i + 1))
 })
@@ -183,12 +188,12 @@ test('a replacement is the newest version and says today, and the others keep th
   const before = setupHistory(journey)
   const after = setupHistory(replacedIn(journey, 'nyc-netagent-02'))
 
-  expect(after).toHaveLength(14)
-  expect(after.slice(0, 13)).toEqual(before)
-  expect(after[13]).toEqual({ version: 14, what: 'Replaced nyc-netagent-02', when: 'today' })
+  expect(after).toHaveLength(13)
+  expect(after.slice(0, 12)).toEqual(before)
+  expect(after[12]).toEqual({ version: 13, what: 'Replaced nyc-netagent-02', when: 'today' })
   // The version it was restored from is the one just before it, saved 2 days ago.
-  expect(after.find(({ version }) => version === 13)).toEqual({
-    version: 13, what: 'Added 14 devices', when: '2 days ago',
+  expect(after.find(({ version }) => version === 12)).toEqual({
+    version: 12, what: 'Added 14 devices', when: '2 days ago',
   })
 })
 
@@ -204,7 +209,7 @@ test.each(['nyc-netagent-01', 'nyc-netagent-03', 'nyc-netagent-09'])('a replacem
 test('the message about the last replacement is not a version: the saved list of machines is', () => {
   const journey = sampleJourney()
   const message = {
-    ...journey, recovery: { ...journey.recovery, restored: { version: 13, machine: 'nyc-netagent-02' } },
+    ...journey, recovery: { ...journey.recovery, restored: { version: 12, machine: 'nyc-netagent-02' } },
   }
 
   expect(setupHistory(message)).toEqual(setupHistory(journey))
@@ -216,11 +221,11 @@ test('two replacements are two versions, both today, the second even for the sam
   const twice = replacedIn(sampleJourney(), 'nyc-netagent-02', 'nyc-netagent-02')
   const history = setupHistory(twice)
 
-  expect(history.slice(13)).toEqual([
+  expect(history.slice(12)).toEqual([
+    { version: 13, what: 'Replaced nyc-netagent-02', when: 'today' },
     { version: 14, what: 'Replaced nyc-netagent-02', when: 'today' },
-    { version: 15, what: 'Replaced nyc-netagent-02', when: 'today' },
   ])
-  expect(history.slice(0, 13)).toEqual(setupHistory(sampleJourney()))
+  expect(history.slice(0, 12)).toEqual(setupHistory(sampleJourney()))
 })
 
 test('the history of a state is worked out once, and reading it changes nothing', () => {
@@ -359,7 +364,7 @@ test('a rule keeps its noun while the discovery runs again, before it has found 
 test('a rule is named for what it removed from the first discovery, so added devices do not rename it', () => {
   // The two Linkwave routers a scheduled discovery finds are in a range the first discovery has no
   // device in, so a rule for that range removes none of its devices.
-  const found = triggerScheduledDiscovery(startMonitoring(discovered()))
+  const found = triggerScheduledDiscovery(startRoles(discovered()))
   const ruled = addExclusionRule(found, 'range', '10.10.40.0/24')
   // The event is a version once every one of its devices is decided, so the other 12 are ignored.
   const added = ignoreScheduled(addScheduled(ruled, LINKWAVE_IDS), [...DC_IDS, ...HQ_IDS])
@@ -447,10 +452,11 @@ test('each merged pull request is a version, in the order of the models, merged 
 // The start has no count. How many devices started then is not kept, and how many can start today
 // would mislead: it grows with every machine that joins after the start.
 test('starting monitoring is a version with no count, whatever machines have joined since', () => {
-  const started = startMonitoring(discovered())
+  const started = startRoles(discovered())
 
   expect(afterDiscovery(started)).toEqual(['Started monitoring'])
-  expect(afterDiscovery(withMachines(started, 2))).toEqual([
+  expect(afterDiscovery(withMachines(started, 2))).toEqual(['Started monitoring', '2 machines joined'])
+  expect(afterDiscovery(recorded(started, joinMachine, joinMachine))).toEqual([
     'Started monitoring', 'nyc-netagent-02 joined', 'nyc-netagent-03 joined',
   ])
   expect(afterDiscovery(discovered())).toEqual([])
@@ -472,7 +478,7 @@ test('one device found reads in the singular', () => {
 })
 
 test('the devices a scheduled discovery adds are one version, and the discovery still counts 10,214', () => {
-  const found = triggerScheduledDiscovery(startMonitoring(discovered()))
+  const found = triggerScheduledDiscovery(startRoles(discovered()))
 
   const ignoredExcept = (s: NetworkAgentState, ids: readonly string[]) =>
     ignoreScheduled(addScheduled(s, ids), ALL_DEVICES.filter((id) => !ids.includes(id)))
@@ -490,7 +496,7 @@ test('the devices a scheduled discovery adds are one version, and the discovery 
 })
 
 test('the upgrade is a version once every machine that has joined runs the new version', () => {
-  const three = withMachines(startMonitoring(discovered()), 2)
+  const three = withMachines(startRoles(discovered()), 2)
   const names = three.machines.map(({ name }) => name)
   const upgraded = (done: string[]): NetworkAgentState => ({
     ...three, upgrade: { ...three.upgrade, offered: true, done },
@@ -514,18 +520,17 @@ test('every kind of version has its place in the journey, and a replacement come
   }
 
   expect(setupHistory(full).map(({ what, when }) => [what, when])).toEqual([
-    ['Installed the agent on nyc-netagent-01', '15 days ago'],
-    ['Chose what to monitor: 3 ranges, 2 credentials, flow and syslog', '14 days ago'],
-    ['Discovered 10,214 devices', '13 days ago'],
-    [SAMPLE_RULE_VERSIONS[0], '12 days ago'],
-    [SAMPLE_RULE_VERSIONS[1], '11 days ago'],
-    [SAMPLE_RULE_VERSIONS[2], '10 days ago'],
-    ['Excluded phones by MAC vendor Polycom', '9 days ago'],
-    ['Customized the Ruckus ICX profile', '8 days ago'],
-    ['PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile', '7 days ago'],
-    ['Started monitoring', '6 days ago'],
-    ['nyc-netagent-02 joined', '5 days ago'],
-    ['nyc-netagent-03 joined', '4 days ago'],
+    ['Installed the agent on nyc-netagent-01', '14 days ago'],
+    ['Chose what to monitor: 3 ranges, 2 credentials, flow and syslog', '13 days ago'],
+    ['Discovered 10,214 devices', '12 days ago'],
+    [SAMPLE_RULE_VERSIONS[0], '11 days ago'],
+    [SAMPLE_RULE_VERSIONS[1], '10 days ago'],
+    [SAMPLE_RULE_VERSIONS[2], '9 days ago'],
+    ['Excluded phones by MAC vendor Polycom', '8 days ago'],
+    ['Customized the Ruckus ICX profile', '7 days ago'],
+    ['PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile', '6 days ago'],
+    ['Started monitoring', '5 days ago'],
+    ['2 machines joined', '4 days ago'],
     ['Added 14 devices', '3 days ago'],
     ['Upgraded to 2.4.1', '2 days ago'],
     ['Replaced nyc-netagent-03', 'today'],
@@ -548,11 +553,11 @@ test('before go live nothing is recorded: the setup is a draft', () => {
 
 test('the log starts at go live and holds the versions worked out then, read as they were before', () => {
   const draft = readyToStart()
-  const live = recorded(draft, startMonitoring)
+  const live = recorded(draft, startRoles)
 
   expect(live.history.versions).toEqual(seedVersions(live))
   expect(live.history.versions).toHaveLength(10)
-  expect(setupHistory(live)).toEqual(setupHistory(startMonitoring(draft)))
+  expect(setupHistory(live)).toEqual(setupHistory(startRoles(draft)))
   expect(setupHistory(live)).toEqual([
     { version: 1, what: 'Installed the agent on nyc-netagent-01', when: '11 days ago' },
     {
@@ -574,7 +579,7 @@ test('the log starts at go live and holds the versions worked out then, read as 
 })
 
 test('each version in the log is saved under its step and its key', () => {
-  const live = recorded(readyToStart(), startMonitoring)
+  const live = recorded(readyToStart(), startRoles)
 
   expect(live.history.versions).toEqual([
     { step: 'installed', key: 'installed', what: 'Installed the agent on nyc-netagent-01', today: false },
@@ -596,12 +601,11 @@ test('each version in the log is saved under its step and its key', () => {
   ])
 })
 
-test('the seed names each machine and each replacement, and only a replacement is saved today', () => {
+test('the seed names the machines that joined together and each replacement, and only a replacement is saved today', () => {
   const seed = seedVersions(replacedIn(sampleJourney(), 'nyc-netagent-02', 'nyc-netagent-02'))
 
   expect(seed.slice(10)).toEqual([
-    { step: 'joined', key: 'nyc-netagent-02', what: 'nyc-netagent-02 joined', today: false },
-    { step: 'joined', key: 'nyc-netagent-03', what: 'nyc-netagent-03 joined', today: false },
+    { step: 'joined', key: 'nyc-netagent-03', what: '2 machines joined', today: false },
     { step: 'addedLater', key: 'addedLater', what: 'Added 14 devices', today: false },
     { step: 'replaced', key: '0', what: 'Replaced nyc-netagent-02', today: true },
     { step: 'replaced', key: '1', what: 'Replaced nyc-netagent-02', today: true },
@@ -673,7 +677,7 @@ test('a version keeps the text it was saved with when its draft profile becomes 
 
 test('a machine that joins after the upgrade is appended after it, and the upgrade stays', () => {
   const upgraded = recorded(recordedJourney(), (s) => settle(upgradeAll(offerUpgrade(s))))
-  const grown = recorded(upgraded, addMachine)
+  const grown = recorded(upgraded, joinMachine)
 
   expect(newest(upgraded).what).toBe('Upgraded to 2.4.1')
   expect(whats(grown).slice(-2)).toEqual(['Upgraded to 2.4.1', 'nyc-netagent-04 joined'])
@@ -683,7 +687,7 @@ test('a machine that joins after the upgrade is appended after it, and the upgra
 })
 
 test('a PR that merges while live is appended after "Started monitoring"', () => {
-  const live = recorded(discovered(), startMonitoring)
+  const live = recorded(discovered(), startRoles)
   const merged = recorded(live, (s) => mergeDraftPr(s, 'ruckus-icx-8200-48pf'))
   const prText = 'PR #482 merged: RUCKUS ICX 8200-48PF is a standard profile'
 
@@ -744,7 +748,7 @@ test('a profile customized before go live and saved again while live adds its ve
 // The devices of a scheduled discovery are decided one at a time. The event is one version, saved when
 // the last device is decided, so it is not a version for each press of Add.
 test('the scheduled discovery is one version, saved when its last device is decided', () => {
-  let now = recorded(discovered(), startMonitoring, triggerScheduledDiscovery)
+  let now = recorded(discovered(), startRoles, triggerScheduledDiscovery)
 
   for (const id of ALL_DEVICES.slice(0, -1)) {
     now = recorded(now, (s) => addScheduled(s, [id]))
@@ -757,7 +761,7 @@ test('the scheduled discovery is one version, saved when its last device is deci
 })
 
 test('the scheduled discovery counts the devices added, and saves nothing if none was', () => {
-  const found = recorded(discovered(), startMonitoring, triggerScheduledDiscovery)
+  const found = recorded(discovered(), startRoles, triggerScheduledDiscovery)
   const [first, ...rest] = ALL_DEVICES
   const mostly = recorded(found, (s) => ignoreScheduled(s, [first]), (s) => addScheduled(s, rest))
   const none = recorded(found, (s) => ignoreScheduled(s, ALL_DEVICES))
@@ -780,7 +784,7 @@ test('a dated version never follows a today one', () => {
   expect(newest(upgraded)).toEqual({ version: 15, what: 'Upgraded to 2.4.1', when: 'today' })
   expect(whens(upgraded)).toEqual([...whens(live), 'today', 'today'])
   // A machine that joins after a rule is today too, and one change that makes both keeps the journey order.
-  const both = recorded(live, (s) => addMachine(addExclusionRule(s, 'mac-vendor', 'Zebra Technologies')))
+  const both = recorded(live, (s) => joinMachine(addExclusionRule(s, 'mac-vendor', 'Zebra Technologies')))
   expect(whats(both).slice(-2)).toEqual([
     'Excluded printers by MAC vendor Zebra Technologies', 'nyc-netagent-04 joined',
   ])
@@ -791,7 +795,7 @@ test('replacements recorded while live are versions of their own, both today, at
   const live = recordedJourney()
   const first = recorded(live, (s) => replacedIn(s, 'nyc-netagent-02'))
   const second = recorded(first, (s) => replacedIn(s, ...s.recovery.replaced, 'nyc-netagent-02'))
-  const grown = recorded(second, addMachine)
+  const grown = recorded(second, joinMachine)
 
   expect(second.history.versions.slice(-2)).toEqual([
     { step: 'replaced', key: '0', what: 'Replaced nyc-netagent-02', today: true },
@@ -898,11 +902,15 @@ test('recording every tick of a rolling upgrade saves its one version, as record
 
 // A machine that stops responding during the roll is passed over, so it is not on the new version.
 // The upgrade is over, and saved, when its replacement joins, which is on the new version. That is
-// before "Replaced nyc-netagent-01": the journey puts the upgrade first.
+// before "Replaced nyc-netagent-01": the journey puts the upgrade first. The third machine stands by
+// as the failover machine here, so it goes first in the roll and then takes the work of the one that
+// failed, which covers the failure and lets the roll go on: with no failover machine it would wait.
 test('a machine that fails in the roll: the upgrade is saved when its replacement joins', () => {
-  const rolling = recorded(recordedJourney(), settle, (s) => upgradeAll(offerUpgrade(s)))
+  const rolling = recorded(
+    recordedJourney(), settle, withFailoverMachine, (s) => upgradeAll(offerUpgrade(s)),
+  )
   const rolled = settleRecorded(recorded(rolling, (s) => failMachine(s, 'nyc-netagent-01')))
-  expect(rolled.upgrade.done).toEqual(['nyc-netagent-02', 'nyc-netagent-03'])
+  expect(rolled.upgrade.done).toEqual(['nyc-netagent-03', 'nyc-netagent-02'])
   expect(whats(rolled)).not.toContain('Upgraded to 2.4.1')
 
   const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))
@@ -915,7 +923,9 @@ test('a machine that fails in the roll: the upgrade is saved when its replacemen
 // them, which keeps its day: the upgrade is not a dated version that comes after it and pushes it a
 // day further back, to "3 days ago".
 test('the join that ends a roll saves the upgrade and the replacement both today', () => {
-  const rolling = recorded(recordedJourney(), settle, (s) => upgradeAll(offerUpgrade(s)))
+  const rolling = recorded(
+    recordedJourney(), settle, withFailoverMachine, (s) => upgradeAll(offerUpgrade(s)),
+  )
   const rolled = settleRecorded(recorded(rolling, (s) => failMachine(s, 'nyc-netagent-01')))
   expect(setupHistory(rolled)).toHaveLength(13)
   const mended = settleRecorded(recorded(rolled, (s) => startReplacement(s, 'nyc-netagent-01')))

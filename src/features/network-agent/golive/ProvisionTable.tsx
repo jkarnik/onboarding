@@ -25,11 +25,9 @@ const WAITING = 'The machines to provision appear here after discovery.'
 const RESIZE_LABEL = 'Change polling or profiles'
 
 // The widths are fixed and add up to 100%, so the columns stay where they are whatever a cell says.
-// With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px. There Role,
-// Load and One machine takes keep "SNMP polling", "3,000 messages a second", their heading and
-// "nothing until needed" on one line, and only the Machines of flow and syslog, "8 (one holds the
-// address)", go onto a second. A narrower table wraps more cells, each onto two lines in an 800 px
-// window, and none is ever cut off.
+// With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px. No cell wraps
+// at either now that Machines is the count alone, so the widths stay as they were. A narrower table
+// wraps more cells, each onto two lines in an 800 px window, and none is ever cut off.
 const COLUMNS = [
   { name: 'Role', width: '18%' },
   { name: 'Load', width: '32%' },

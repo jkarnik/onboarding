@@ -480,7 +480,7 @@ test('a cluster\'s name owns its ranges', () => {
 
 **Interfaces:**
 - Consumes: Task 4's cluster fields; `credentialProblem` (`logic/credentials.ts`).
-- Produces: `export interface SnapshotCluster { id: string; targetsText: string; neverScanText: string; excludeText: string; credentialIds: string[] | null; flow: boolean; flowRate: string; syslog: boolean; syslogRate: string }`
+- Produces: `export interface SnapshotCluster { id: string; seq: number; targetsText: string; neverScanText: string; excludeText: string; credentialIds: string[] | null; flow: boolean; flowRate: string; syslog: boolean; syslogRate: string }`
   (`credentialIds` is `null` for the setup's credentials, else the ids of the cluster's complete own
   credentials in the order they're tried; no secret is kept, as for the setup's list);
   `DiscoverySnapshot.clusters?: SnapshotCluster[]`, which `snapshotOfStep2` always sets (`[]` with
@@ -535,6 +535,9 @@ test('a snapshot saved before clusters has none to compare', () => {
 **Controller's ruling (2026-12-09):** this task also adds `credentialsInForce(s)` beside
 `clustersInForce` (the setup's credentials as last saved once the first discovery is done, else step
 2's), and `allowedCredentials` reads it, so a credential edit after discovery moves nothing before Save.
+A removal is the exception: it acts at once, since the snapshot keeps no secrets to hold a removed
+credential in force or bring it back with Discard, as revision 2's `savedMonitor` does (phase end
+ruling, 2026-12-10).
 If `snapshotDevices(snapshot)` (04 T1) can't tell which credential a device accepts from ids alone,
 it takes the state too.
 
@@ -556,7 +559,8 @@ it takes the state too.
   removed since isn't brought back, as `savedMonitor` treats credentials. It reads `s.discovery` with
   `savedMonitor`'s rule (status `done` with a snapshot), so `clusters.ts` needn't import
   `discovery.ts`. `savedMonitor(s).clusters` holds `clustersInForce(s)` (a copy of the list, since
-  `MonitorState.clusters` isn't read-only), so Discard changes in step 2 puts the clusters back too.
+  `MonitorState.clusters` isn't read-only), so Discard changes in step 2 puts the clusters back too, except one removed: a removal acts at once
+(phase end ruling, 2026-12-10).
   `deviceCluster(device, s)` looks the device up in `clustersInForce(s)`, each cluster's ranges read
   once per state, since it's asked for every device: step 4, step 6 and the Overview see the
   clusters as saved, and step 2's own screens read `s.monitor.clusters`.
@@ -607,6 +611,11 @@ test('the setup keeps what its clusters don\'t, never below 0, and none of a kin
 - [ ] **Step 5: Commit** — `git commit -m "feat(network-agent): the clusters in force, and the flow and syslog clusters leave the setup"`
 
 ### Task 9: Each device's credential (amended 2026-12-09)
+
+**Controller's ruling (2026-12-10, from Task 8c):** `allowedCredentials` reads the credentials in
+force, `credentialsInForce(s)` (Task 8c, `logic/clusters.ts`), not `s.monitor.credentials`, so an
+edit after the first discovery moves nothing before Save, except a removal, which acts at once
+(phase end ruling, 2026-12-10).
 
 **Files:**
 - Create: `logic/deviceCredentials.ts`

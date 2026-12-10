@@ -13,7 +13,7 @@ import { acceptsMatch, answersInForce, credentialMatch, matchKey } from './devic
 import { buildInventory, ipFromNumber } from './inventory'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { extraFlowListenerOn, parseVolume, startDiscoveryProblem } from './monitor'
+import { parseVolume, startDiscoveryProblem } from './monitor'
 import {
   clustersOf, inRuns, intersectRuns, minusRuns, runsOf, scannedRuns, scopeRuns, sizeOfRuns,
 } from './scanRuns'
@@ -348,15 +348,15 @@ function credentialMatchesOf(
 
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
-// of those credentials, which changes when one is edited in place, whether the extra flow listener is
-// on, the two expected volumes as typed, and each cluster's answers (snapshotCluster, which keeps only
-// the ids of a cluster's own complete credentials, whose own complete credentials the fingerprint
-// covers as well as the setup's). The secrets are kept nowhere: what the credentials found is kept
-// as the match each one is (credentialMatches, types.ts), which is what the devices found and each
-// device's answer come from. It is what a discovery runs over (startDiscovery), and what saving step 2
-// after the first discovery takes as the one in force (applyLiveMonitor). From then on, the difference
-// between it and the snapshot in force is what step 2's button would save (liveSaveLine in history.ts
-// words it once live).
+// of those credentials, which changes when one is edited in place, the two expected volumes as typed,
+// and each cluster's answers (snapshotCluster, which keeps only the ids of a cluster's own complete
+// credentials, whose own complete credentials the fingerprint covers as well as the setup's). The
+// secrets are kept nowhere: what the credentials found is kept as the match each one is
+// (credentialMatches, types.ts), which is what the devices found and each device's answer come from.
+// It is what a discovery runs over (startDiscovery), and what saving step 2 after the first discovery
+// takes as the one in force (applyLiveMonitor). From then on, the difference between it and the
+// snapshot in force is what step 2's button would save (liveSaveLine in history.ts words it once
+// live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
   const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate, clusters } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
@@ -367,7 +367,6 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     flow,
     syslog,
     credentialsFingerprint: credentialsFingerprintOf(complete, clusters),
-    extraFlowListener: extraFlowListenerOn(s.monitor),
     flowRate,
     syslogRate,
     clusters: clusters.map(snapshotCluster),
@@ -381,13 +380,13 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
 // the order they are tried in. Step 2 offers it until the first discovery is done, so pressing it
 // again is the customer coming back to the step while it runs. If step 2 is as it was (the same lines
 // in another order, or with blank lines or spaces, are as it was), a discovery that is under way or
-// done is left alone. If only the flow or syslog answer changed, or the extra flow listener, or an
-// expected volume, or a credential was edited in place, or a cluster's IP exclusions or flow and syslog
-// answers, the discovery goes on as it was and the snapshot takes the new answers, because they scan
-// nothing and the same credentials are tried. If the ranges, the never-scan list (a cluster's included)
-// or the credentials listed changed, a new discovery starts from the new snapshot, and a setup that had
-// moved past Discover goes back to it, so that what follows reviews this discovery's results. The
-// drafts are not touched: profiles already built stay built.
+// done is left alone. If only the flow or syslog answer changed, or an expected volume, or a
+// credential was edited in place, or a cluster's IP exclusions or flow and syslog answers, the
+// discovery goes on as it was and the snapshot takes the new answers, because they scan nothing and
+// the same credentials are tried. If the ranges, the never-scan list (a cluster's included) or the
+// credentials listed changed, a new discovery starts from the new snapshot, and a setup that had moved
+// past Discover goes back to it, so that what follows reviews this discovery's results. The drafts are
+// not touched: profiles already built stay built.
 // Once the first discovery is done, before go live as after, step 2's button saves it with
 // applyLiveMonitor instead, which never starts a new discovery, so what was found stays found.
 export function startDiscovery(s: NetworkAgentState): NetworkAgentState {
@@ -424,53 +423,34 @@ function takeClusterAnswers(
 }
 
 // The state with the answers that scan nothing taken from `snapshot`, step 2 as it is now, into
-// `current`, the snapshot in force: the flow and syslog answers, the extra flow listener, the
-// fingerprint of the credentials, with the matches they have (they change together, so a credential
-// edited in place is taken whole) and the expected volumes as typed, and each cluster's IP exclusions,
-// flow and syslog answers and volumes (takeClusterAnswers). What `snapshot` scans is not read:
-// Start discovery and takeUnscannedAnswers call this only when it scans what `current` does (sameScan),
-// and takeAnswersInForce whatever it scans. If `current` has them already, the same state comes back.
+// `current`, the snapshot in force: the flow and syslog answers, the fingerprint of the credentials,
+// with the matches they have (they change together, so a credential edited in place is taken whole)
+// and the expected volumes as typed, and each cluster's IP exclusions, flow and syslog answers and
+// volumes (takeClusterAnswers). What `snapshot` scans is not read: Start discovery calls this only when
+// it scans what `current` does (sameScan), and takeAnswersInForce whatever it scans. If `current` has
+// them already, the same state comes back.
 function takeUnscanned(
   s: NetworkAgentState,
   current: DiscoverySnapshot,
   snapshot: DiscoverySnapshot,
 ): NetworkAgentState {
-  const {
-    flow, syslog, credentialsFingerprint, credentialMatches, extraFlowListener, flowRate, syslogRate,
-  } = snapshot
+  const { flow, syslog, credentialsFingerprint, credentialMatches, flowRate, syslogRate } = snapshot
   const clusters = takeClusterAnswers(current.clusters, snapshot.clusters)
   const same =
     current.flow === flow &&
     current.syslog === syslog &&
     current.credentialsFingerprint === credentialsFingerprint &&
-    current.extraFlowListener === extraFlowListener &&
     current.flowRate === flowRate &&
     current.syslogRate === syslogRate &&
     clusters === current.clusters
   if (same) return s
   const edited = current.credentialsFingerprint !== credentialsFingerprint
   const taken = {
-    ...current, flow, syslog, credentialsFingerprint, extraFlowListener, flowRate, syslogRate,
+    ...current, flow, syslog, credentialsFingerprint, flowRate, syslogRate,
     ...(clusters === current.clusters ? {} : { clusters }),
     ...(edited ? { credentialMatches } : {}),
   }
   return { ...s, discovery: { ...s.discovery, snapshot: taken } }
-}
-
-// What pressing Start discovery again would do for a step 2 that scans what the snapshot does, and
-// nothing else: the snapshot takes step 2's flow and syslog answers, extra flow listener, expected
-// volumes, credentials fingerprint and each cluster's IP exclusions and flow and syslog answers
-// (takeUnscanned). Start monitoring does it first (golive.ts). The setup's stepper reaches step 6 from
-// a step 2 that was edited without a press of its button, so without this the collectors would start on
-// the answers the customer had changed since, with the new ones waiting to be saved. The same state
-// comes back with no snapshot, for a step 2 that can't start a discovery, and for one that scans
-// something else (a cluster's Never scan included). Step 6's start does not use it (takeAnswersInForce
-// below).
-export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
-  const current = s.discovery.snapshot
-  if (current === null || startDiscoveryProblem(s) !== null) return s
-  const snapshot = snapshotOfStep2(s)
-  return sameScan(current, snapshot) ? takeUnscanned(s, current, snapshot) : s
 }
 
 // What Start monitoring in step 6 takes into the snapshot (startRoles): the answers in force, the ones
@@ -480,7 +460,7 @@ export function takeUnscannedAnswers(s: NetworkAgentState): NetworkAgentState {
 // edited in place included (savedMonitor lays it over the snapshot's), and the same state comes back:
 // an edit waiting in step 2 is neither started by the press nor used up by it. Before that
 // (savedMonitor is null: while the first discovery runs) the answers in force are step 2's own, so a
-// listener, the extra flow listener, a volume or a credential edited in place since Start discovery is
+// listener, a volume or a credential edited in place since Start discovery is
 // taken whatever else step 2 holds, a range added since or a step 2 that can't start a discovery
 // included, because the plan never counted the ranges and does count these. What is scanned stays as
 // the snapshot has it, so a range added waits for step 2's own button. The credentials fingerprint goes
@@ -816,10 +796,10 @@ const sameClusterAnswers = (x: SnapshotCluster, y: SnapshotCluster): boolean =>
   sameVolume(x.syslog, x.syslogRate, y.syslogRate)
 
 // Whether two snapshots answer step 2 the same way. Unlike sameScan, flow and syslog count, because
-// turning a listener off is a change to save, and so do the extra flow listener, a credential edited
-// in place, an expected volume, and a cluster added or removed, or one with other ranges, another
-// never-scan list, another list of credentials, other IP exclusions or other flow and syslog answers
-// (the clusters are matched by id).
+// turning a listener off is a change to save, and so do a credential edited in place, an expected
+// volume, and a cluster added or removed, or one with other ranges, another never-scan list, another
+// list of credentials, other IP exclusions or other flow and syslog answers (the clusters are matched
+// by id).
 function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   return (
     sameLines(a.targetsText, b.targetsText) &&
@@ -829,7 +809,6 @@ function sameAnswers(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
     a.flow === b.flow &&
     a.syslog === b.syslog &&
     sameOrUnknown(a.credentialsFingerprint, b.credentialsFingerprint) &&
-    sameOrUnknown(a.extraFlowListener, b.extraFlowListener) &&
     sameVolume(a.flow, a.flowRate, b.flowRate) &&
     sameVolume(a.syslog, a.syslogRate, b.syslogRate)
   )
@@ -898,20 +877,20 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 }
 
 // Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
-// never-scan list as typed, flow, syslog and the extra flow listener (which is only on with flow), the
-// two expected volumes as typed, the credentials the snapshot lists, in its order, and its clusters. A
-// snapshot keeps a credential as an id and a fingerprint, so a credential added since is not among
-// them, but one edited in place stays as edited and one removed is not brought back. The clusters
-// follow the same rule (clustersInForce, logic/clusters.ts, which also reads the credentials in force
-// for the setup, credentialsInForce): a cluster added since is not among them and one removed is not
-// brought back, and a list that is a copy, so Discard changes puts step 2's clusters back as they
-// were saved. The id counters are not moved back, and a snapshot made before the extra flow listener,
-// the volumes or the clusters were kept leaves those answers as step 2 has them. Null before the first
-// discovery is done, when step 2's own answers are the ones in force, or with no snapshot.
+// never-scan list as typed, flow and syslog, the two expected volumes as typed, the credentials the
+// snapshot lists, in its order, and its clusters. A snapshot keeps a credential as an id and a
+// fingerprint, so a credential added since is not among them, but one edited in place stays as edited
+// and one removed is not brought back. The clusters follow the same rule (clustersInForce,
+// logic/clusters.ts, which also reads the credentials in force for the setup, credentialsInForce): a
+// cluster added since is not among them and one removed is not brought back, and a list that is a
+// copy, so Discard changes puts step 2's clusters back as they were saved. The id counters are not
+// moved back, and a snapshot made before the volumes or the clusters were kept leaves those answers as
+// step 2 has them. Null before the first discovery is done, when step 2's own answers are the ones in
+// force, or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
   if (s.discovery.status !== 'done' || saved === null) return null
-  const { extraFlowListener, flowRate, syslogRate } = s.monitor
+  const { flowRate, syslogRate } = s.monitor
   return {
     ...s.monitor,
     targetsText: saved.targetsText,
@@ -920,7 +899,6 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
     clusters: [...clustersInForce(s)],
     flow: saved.flow,
     syslog: saved.syslog,
-    extraFlowListener: saved.flow && (saved.extraFlowListener ?? extraFlowListener),
     flowRate: saved.flowRate ?? flowRate,
     syslogRate: saved.syslogRate ?? syslogRate,
   }
@@ -930,16 +908,16 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
 // discovery is done that is the saved ones (the snapshot's, by savedMonitor), before go live too,
 // because a toggle of step 2 that is not saved yet starts and stops nothing and sizes nothing; before
 // that, and with no snapshot, it is step 2's own. Outside step 2 everything reads the answers from here
-// and never from `s.monitor`, so the plan, the machines' loads, the fleet's rows, the Integrations row,
-// the listener note and the Flow tab all agree with what is running, or with what will start.
+// and never from `s.monitor`, so the plan, the machines' loads, the fleet's rows, the Integrations row
+// and the Flow tab all agree with what is running, or with what will start.
 // Step 2's own screens read the draft. The ranges and the never-scan list need no such helper: nothing
 // outside step 2 reads them before they are saved, except liveMonitorAction, which compares them with
 // the snapshot on purpose (it is the summary's note that step 2 has changes that are not saved). The
 // credentials and the clusters have theirs, credentialsInForce and clustersInForce (logic/clusters.ts),
 // because what a device answers to and the cluster it sits in are asked outside step 2.
 export function listenersInForce(s: NetworkAgentState): ListenerAnswers {
-  const { flow, syslog, extraFlowListener } = savedMonitor(s) ?? s.monitor
-  return { flow, syslog, extraFlowListener }
+  const { flow, syslog } = savedMonitor(s) ?? s.monitor
+  return { flow, syslog }
 }
 
 // What the customer expects each second, as numbers: `flow` records and `syslog` messages, or null for

@@ -8,7 +8,7 @@ import { ProvisionTable } from '../golive/ProvisionTable'
 import { RoleMachineCards } from '../golive/RoleMachineCards'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
 import { canStartRoles, startRoles, startRolesLabel } from '../logic/containers'
-import { addresses } from '../logic/routing'
+import { routing } from '../logic/routing'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import type { NetworkAgentState } from '../types'
 import { InstallCommand } from './InstallCommand'
@@ -117,8 +117,8 @@ function Command() {
 // nothing, and with neither on there is no row at all, because the note would have no diagram to
 // pin to.
 function Diagrams() {
-  const { flow, syslog } = addresses(useNetworkAgent())
-  if (flow === null && syslog === null) return null
+  const state = useNetworkAgent()
+  if (routing(state, 'flow') === null && routing(state, 'syslog') === null) return null
   return (
     <Noted note={SETUP_NOTES.goLiveEndpoints}>
       <div style={DIAGRAMS}>

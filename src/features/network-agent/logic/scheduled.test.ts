@@ -6,15 +6,14 @@ import { DRAFT_MODELS } from '../data/profiles'
 import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { SCHEDULED_DEVICES, SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
 import { isDeviceId } from './devices'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import {
   addExclusionRule, exclusionOf, includeDevice, removeExclusionRule, rulePreviews,
 } from './exclusions'
-import { startMonitoring } from './golive'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
-import { placement } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { collectorPlan, unitCidrOf } from './plan'
 import {
@@ -26,7 +25,8 @@ import { startSetup } from './setup'
 import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import {
-  DC_IDS, HQ_IDS, LINKWAVE_IDS, MONITORING_STARTED, eventFound, idsOf, liveOver, running, testCluster, withCluster,
+  DC_IDS, HQ_IDS, LINKWAVE_IDS, MONITORING_STARTED, eventFound, idsOf, liveOver, running, settle,
+  testCluster, withCluster,
 } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
@@ -217,7 +217,7 @@ test('the models only a scheduled discovery finds have the devices and the walk 
 // The go-live part of a demo in which the customer has not pressed Start monitoring. `liveOver` builds
 // one in which they have: the go-live flag (`golive.started`) says so, which Start monitoring sets
 // with the status.
-const NOT_STARTED = { started: false, collectors: {}, baseline: null }
+const NOT_STARTED = { started: false, baseline: null }
 
 // The trigger: the Demo menu's "Trigger a scheduled discovery". It works once monitoring has started,
 // and only once.
@@ -257,7 +257,8 @@ test('the trigger works after the customer presses Start monitoring', () => {
   const discovered = skipDiscovery(startDiscovery(sample))
   expect(triggerScheduledDiscovery(discovered)).toBe(discovered) // discovery is done, but not started
 
-  const started = startMonitoring(discovered)
+  // The ticks give the first machine the role the start needs.
+  const started = startRoles(settle(discovered))
   expect(started.golive.started).toBe(true)
   expect(triggerScheduledDiscovery(started).scheduled.found).toBe(true)
 })
@@ -554,9 +555,9 @@ test('an ignored device included in step 4 is monitored and stays out of the rev
 
 // An added device is monitored with the defaults, and the plan keeps it with the others of its subnet:
 // the nine switches of data center 2 join the collector that polls 10.10.16.0/21, which stays on the
-// machine it runs on.
+// SNMP machine whose slot takes it.
 test('added devices are monitored and go to the SNMP machine for their subnet', () => {
-  const before = triggerScheduledDiscovery(running())
+  const before = triggerScheduledDiscovery(running(12))
   const s = addScheduled(before, DC_IDS)
   const pollingDc = (state: NetworkAgentState) =>
     collectorPlan(state).collectors.find(({ ranges }) => ranges.some(({ cidr }) => cidr === DC_RANGE))
@@ -566,9 +567,12 @@ test('added devices are monitored and go to the SNMP machine for their subnet', 
   for (const device of DC_SWITCHES) expect(exclusionOf(s, device)).toEqual({ kind: 'monitored' })
   expect(collectorPlan(s).devices).toBe(collectorPlan(before).devices + 9)
   expect(now.devices).toBe(was.devices + 9)
-  const machine = placement(before).machineOf[was.id]
+  // Slot k of SNMP polling takes collector k of the plan, so the machine is the one at its place.
+  const machineOf = (state: NetworkAgentState, collector: typeof was): string | undefined =>
+    state.fleet.roles.snmp[collectorPlan(state).collectors.findIndex(({ id }) => id === collector.id)]
+  const machine = machineOf(before, was)
   expect(typeof machine).toBe('string') // it runs on a machine that has joined
-  expect(placement(s).machineOf[now.id]).toBe(machine)
+  expect(machineOf(s, now)).toBe(machine)
 })
 
 test('a decision changes only the decisions of the devices it names', () => {
