@@ -92,9 +92,10 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **landed** (landing merge 8451210, 3f31caf; suite 199 / 4,574 at the lane) |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **landed** (3d0adc1; landing merge 2eb379f, suite 203 / 4,670 at the lane) |
-| 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **done**; took 01's lane with 13's (b6b353c..65da0fb, review clean); lands after 01 (its landing looks at the Overview) |
+| 05 ping sizing | gaps `a05` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **landed** (3767b58; landing merges 140de6b, 1aee4e6, suite 208 / 4,829 at the lane) |
 | 03 step 2 | gaps `a03` (removed; branch merged) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | **landed** (landing merges 89015f9, 844c5c4 and their commits; suite 208 / 4,768 at the lane) |
-| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2 done; 13's lane merged (c0494ff, 309343e, review clean; pre-flight rulings 1–9 in the ledger); T3 running (a04-t3); then T3b, T4, T4b, T5 |
+| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2, T3 done; 13's lane merged; T3b and T4 in review (T3b fix round 1 eefea22, T4 d0d5b54); T4b next, then T5 and the phase end |
+| 08 registry, summary, history | gaps `a08` (network-agent-r2-gaps-08, at 3767b58) and side `a08-B` (…-08-B) | main `.superpowers/sdd/2026-11-13-…-08-registry-summary-history/` | drift check and pre-flight done (6 rulings); chains T1→T2 (a08) and T3→T4 (a08-B) at once; T1 and T3 running |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
@@ -103,6 +104,7 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 - Ruling: later phases start before earlier ones merge, on branches that merge the earlier work in when it lands — 01 now, in three lanes by state slice (worktrees `a01-A` T1, T2, T3, T7; `a01-B` T4, T8, T8b, T8c, T9; `a01-C` T5, T6, T10; ledger main `.superpowers/sdd/2026-11-13-network-agent-r2-gaps-01-groundwork/`); 02 and 05 follow 01's lanes A and C early; 08a T7 ∥ T9 beside 12 T4; 08b T2 and 15 T8 start once 08a T8 lays out the Overview — why: the remaining chain was ~39 hours; this takes ~8–10 off — cost if wrong: larger merge tasks (additive state, resolved by keeping both).
 - 14: all 11 tasks done; phase review running (opus). 12: T1–T3, T5–T7 done, T4 in review, T8 next.
 - 2026-12-10 ~01:00: the machine's load reached 93 (13 test processes at once; a suite took 35 minutes). Ruling: one full suite per task or fix round, in the foreground, never two at once (implementer.md), and about six agents at a time — cost if wrong: none. ~01:30: HTTP 418 (VPN off) stopped four agents; all resumed by name once the API answered.
+- 2026-12-10 ~20:05 — 05 landed (3767b58). 08 started beside 04 (its two chains share no file, so they run at once); 06 waits for 04's Task 4b.
 
 **2026-12-10 ~16:10 — two more tasks beside others.**
 - Ruling: 09 T12 runs now in a side worktree beside 15 T8 — why: their files don't overlap and T12's inputs are in f3b07f4 — cost if wrong: one conflict at the side merge. 
