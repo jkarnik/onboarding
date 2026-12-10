@@ -387,69 +387,86 @@ function renderNoted() {
 const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
 // The box a `Noted` puts round a block: the pin is in a corner span, inside the box.
 const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
-// The box a `Noted` puts round an inline element (a button, or a heading it stands after): the pin is
-// directly in it.
+// The box a `Noted` puts round an inline element (a button): the pin is directly in it.
 const inlineBoxOfPin = (n: number) => pin(n)!.parentElement!
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
-// The notes of the table and what is over it, numbered from `first`: the heading over the table has
-// two, the credential a device answered to and the engineering note behind it, then Show and the
-// button that moves devices to ping only.
+// The engineering note on the count line, which comes first on the page and so is always Note 1.
+const CREDENTIAL_CARD = "Note 1: Each device's credential"
+// The notes of the table and what is over it, numbered from `first`: the credential a device answered to on
+// the heading, then Show and the button that moves devices to ping only.
 const tableCards = (first: number) => [
   `Note ${first}: Answered to`,
-  `Note ${first + 1}: Each device's credential`,
-  `Note ${first + 2}: Devices that answer only ping`,
-  `Note ${first + 3}: Ping only`,
+  `Note ${first + 1}: Devices that answer only ping`,
+  `Note ${first + 2}: Ping only`,
 ]
 
 // The rules card's note is on the card, which is its own block, and not on the table: a card shown under
 // the table's element would land between its rows. Production alone shares its 2 devices polled from
-// outside, so the line under the count line has its note first, and this one is the second.
+// outside, so the count line has the engineering note first, the line under it its note, and this is the third.
 test("pins the step's note on the rules card", () => {
   discovered()
   renderNoted()
 
   expect(cardNames()).toEqual([
-    'Note 1: Monitored by more than one agent',
-    'Note 2: Exclusion rules and excluded devices',
-    ...tableCards(3),
+    CREDENTIAL_CARD,
+    'Note 2: Monitored by more than one agent',
+    'Note 3: Exclusion rules and excluded devices',
+    ...tableCards(4),
   ])
   const heading = screen.getByRole('heading', { level: 3, name: 'Devices found' })
   const table = screen.getByRole('table', { name: 'Devices found' })
-  expect(boxOfPin(2)).toContainElement(rulesCard())
-  expect(boxOfPin(2)).not.toContainElement(heading)
-  expect(boxOfPin(2)).not.toContainElement(table)
-  expect(follows(boxOfPin(2), table)).toBe(true)
+  expect(boxOfPin(3)).toContainElement(rulesCard())
+  expect(boxOfPin(3)).not.toContainElement(heading)
+  expect(boxOfPin(3)).not.toContainElement(table)
+  expect(follows(boxOfPin(3), table)).toBe(true)
   expect(within(table).queryByRole('img')).not.toBeInTheDocument()
 })
 
 // The notes of the table go on what is over it and never in it: the credential a device answered to on the
-// heading, with the engineering note behind it, the devices that answer only ping on Show, and ping only on
-// the button that moves devices there. A pin in a cell would stand inside a row, and its card, shown under
-// its element where there is no rail, would land between two rows.
+// heading, the devices that answer only ping on Show, and ping only on the button that moves devices there.
+// A pin in a cell would stand inside a row, and its card, shown under its element where there is no rail,
+// would land between two rows. Each place has one note, so the numbers follow the page from top to bottom.
 test('pins the notes of the table on its heading, Show and the Ping only button, never in it', () => {
   discovered()
   renderNoted()
 
-  expect(cardNames().slice(2)).toEqual(tableCards(3))
+  expect(cardNames().slice(3)).toEqual(tableCards(4))
   const heading = screen.getByRole('heading', { level: 3, name: 'Devices found' })
   const table = screen.getByRole('table', { name: 'Devices found' })
-  expect(boxOfPin(3)).toContainElement(heading)
-  expect(inlineBoxOfPin(4)).toContainElement(heading)
+  expect(boxOfPin(4)).toContainElement(heading)
   expect(boxOfPin(5)).toContainElement(screen.getByLabelText('Show'))
   expect(inlineBoxOfPin(6)).toContainElement(press('Ping only selected'))
   expect(inlineBoxOfPin(6)).not.toContainElement(press('Exclude selected'))
-  for (const box of [boxOfPin(3), inlineBoxOfPin(4), boxOfPin(5), inlineBoxOfPin(6)]) {
+  for (const box of [boxOfPin(4), boxOfPin(5), inlineBoxOfPin(6)]) {
     expect(box).not.toContainElement(table)
   }
   expect(within(table).queryByRole('img')).not.toBeInTheDocument()
   // The heading keeps its words, so the table keeps its name, and the notes follow the page's order: the
   // rules card, the heading, Show, then the button.
   expect(heading).toHaveTextContent(/^Devices found$/)
-  expect(follows(boxOfPin(2), boxOfPin(3))).toBe(true)
-  expect(follows(boxOfPin(3), boxOfPin(5))).toBe(true)
+  expect(follows(boxOfPin(3), boxOfPin(4))).toBe(true)
+  expect(follows(boxOfPin(4), boxOfPin(5))).toBe(true)
   expect(follows(boxOfPin(5), inlineBoxOfPin(6))).toBe(true)
   expect(follows(inlineBoxOfPin(6), table)).toBe(true)
+})
+
+// The engineering note is on the count line, the line that says what discovery found, and not on the
+// heading with the behaviour note on the credential a device answered to. The count line is the one live
+// region of the step, so its box holds it whole and nothing else: the line under it and the rules after it
+// are outside.
+test('pins the engineering note on the count line', () => {
+  discovered()
+  renderNoted()
+
+  expect(cardNames()[0]).toBe(CREDENTIAL_CARD)
+  const countLine = countRegion()
+  expect(boxOfPin(1)).toContainElement(countLine)
+  expect(boxOfPin(1)).not.toContainElement(screen.getByText(PRODUCTION_SHARED))
+  expect(boxOfPin(1)).not.toContainElement(rulesCard())
+  expect(follows(boxOfPin(1), boxOfPin(2))).toBe(true)
+  expect(follows(boxOfPin(1), screen.getByRole('heading', { level: 3, name: 'Devices found' }))).toBe(true)
+  expect(countLine).toHaveAttribute('aria-live', 'polite')
 })
 
 // The cards are the texts the vision words, the engineering note with its two parts and the ping-only note
@@ -458,7 +475,8 @@ test("the table's cards carry their parts", () => {
   discovered()
   renderNoted()
 
-  const [answered, credential, responders, pingOnly] = tableCards(3).map((name) => screen.getByLabelText(name))
+  const credential = screen.getByLabelText(CREDENTIAL_CARD)
+  const [answered, responders, pingOnly] = tableCards(4).map((name) => screen.getByLabelText(name))
   expect(answered).toHaveTextContent('a community string is never shown. From now on the device is polled')
   expect(credential).toHaveTextContent('Today')
   expect(credential).toHaveTextContent('Must get right')
@@ -467,15 +485,17 @@ test("the table's cards carry their parts", () => {
 })
 
 // The rules card stands before discovery is done, since a rule can be written before the devices are found,
-// so the note does too. The line under the count line waits for discovery, so this is the step's only note,
-// and Note 1.
-test('the note shows before discovery is done', () => {
+// so the note does too. So does the count line, which is the one element whose words change from the devices
+// not yet found to the counts, so its note is on it from the start. The line under the count line waits for
+// discovery, and so does the table, which is where the notes of the heading, Show and the button are.
+test('the notes of the count line and the rules card show before discovery is done', () => {
   sampled()
   renderNoted()
 
   expect(screen.getByText(NOT_FOUND)).toBeInTheDocument()
-  expect(cardNames()).toEqual(['Note 1: Exclusion rules and excluded devices'])
-  expect(boxOfPin(1)).toContainElement(rulesCard())
+  expect(cardNames()).toEqual([CREDENTIAL_CARD, 'Note 2: Exclusion rules and excluded devices'])
+  expect(boxOfPin(1)).toContainElement(screen.getByText(NOT_FOUND))
+  expect(boxOfPin(2)).toContainElement(rulesCard())
   expect(screen.queryByRole('table', { name: 'Devices found' })).not.toBeInTheDocument()
 })
 
@@ -548,11 +568,11 @@ test('the line under the count line says how many another agent monitors too', (
   discovered()
   renderStep()
 
-  // Directly under the count line (in the box its note makes) and over the rules, in amber, as a
+  // Directly under the count line (each in the box its note makes) and over the rules, in amber, as a
   // polite live region read whole like the count line, so a new number is read out.
   const countLine = countRegion()
   const line = screen.getByText(PRODUCTION_SHARED)
-  expect(countLine.nextElementSibling).toContainElement(line)
+  expect(countLine.parentElement?.nextElementSibling).toContainElement(line)
   expect(follows(line, rulesCard())).toBe(true)
   expect(line).toHaveStyle({ color: 'var(--amber)', margin: '0 0 12px' })
   expect(line).toHaveAttribute('aria-live', 'polite')
@@ -649,32 +669,35 @@ test('no line while discovery is still under way, though the setup shares device
 })
 
 // The line is a line of text of its own, so its note is pinned on the line and its box holds
-// nothing else: the count line before it and the rules after it are outside. Its note comes before
-// the rules card's, as the line stands above the card.
-test("the line carries its note before the rules card's", () => {
+// nothing else: the count line before it and the rules after it are outside. Its note comes after the
+// count line's and before the rules card's, as the line stands between them.
+test("the line carries its note between the count line's and the rules card's", () => {
   discovered()
   renderNoted()
 
   expect(cardNames()).toEqual([
-    'Note 1: Monitored by more than one agent',
-    'Note 2: Exclusion rules and excluded devices',
-    ...tableCards(3),
+    CREDENTIAL_CARD,
+    'Note 2: Monitored by more than one agent',
+    'Note 3: Exclusion rules and excluded devices',
+    ...tableCards(4),
   ])
   const line = screen.getByText(PRODUCTION_SHARED)
-  expect(boxOfPin(1)).toContainElement(line)
-  expect(boxOfPin(1)).not.toContainElement(screen.getByText(COUNT_LINE))
-  expect(boxOfPin(1)).not.toContainElement(rulesCard())
-  expect(follows(screen.getByText(COUNT_LINE), boxOfPin(1))).toBe(true)
-  expect(follows(boxOfPin(1), rulesCard())).toBe(true)
-  expect(follows(boxOfPin(1), boxOfPin(2))).toBe(true)
+  expect(boxOfPin(2)).toContainElement(line)
+  expect(boxOfPin(2)).not.toContainElement(screen.getByText(COUNT_LINE))
+  expect(boxOfPin(2)).not.toContainElement(rulesCard())
+  expect(follows(screen.getByText(COUNT_LINE), boxOfPin(2))).toBe(true)
+  expect(follows(boxOfPin(2), rulesCard())).toBe(true)
+  expect(follows(boxOfPin(2), boxOfPin(3))).toBe(true)
 })
 
-test("a setup that shares nothing has no line and only the rules card's note", () => {
+test("a setup that shares nothing has no line, and its notes are the count line's, the rules card's and the table's", () => {
   updateState(() => liveOver('10.64.0.0/16'))
   renderNoted()
 
   expect(sharedLine()).not.toBeInTheDocument()
-  expect(cardNames()).toEqual(['Note 1: Exclusion rules and excluded devices', ...tableCards(2)])
+  expect(cardNames()).toEqual([
+    CREDENTIAL_CARD, 'Note 2: Exclusion rules and excluded devices', ...tableCards(3),
+  ])
 })
 
 // Notes off takes the pin and the card and leaves the line, with the same words, where it was.

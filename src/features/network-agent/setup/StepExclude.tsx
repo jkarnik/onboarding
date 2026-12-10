@@ -71,7 +71,8 @@ function countLines(s: NetworkAgentState, alsoBy: AlsoBy): [found: string, monit
 // moves to ping only put the focus on to another control, which says nothing of what was done, so the
 // new numbers are what confirm it to a screen reader. It is one element throughout, even when its words
 // change from the devices not yet found to the counts, because a change is only announced in a region
-// that was on the page before it.
+// that was on the page before it. The same holds for the box its note makes round it, so the note is on
+// it from the start, and not only once the counts are there.
 // Until discovery is done the line says so in place of the counts, and the table and its heading are
 // left off: the devices found so far are only some of them, and a list that grows under the customer's
 // hand is no list to choose from. The rules stay, since a rule can be written before the devices are
@@ -80,15 +81,16 @@ function countLines(s: NetworkAgentState, alsoBy: AlsoBy): [found: string, monit
 // many another agent monitors too (alsoMonitoredLine), in amber, with its note. It is a live region as
 // well, so a new number is read out; it is on the page only while there is something to say, and its
 // number is the table's Show count (excludeShowCounts), so the two agree.
-// The rules card's note is pinned on the card, a block of its own, and not on the table, because a card
-// shown under the table's element would land between the table's rows. The rules card stands before
-// discovery is done, so the note shows then too, and is the step's only note until the line under the count
-// line comes: that line waits for discovery. The notes of the table's columns and choices are pinned on what
-// is over it and never in it, since a pin in a cell would stand inside a row: the heading carries the one on
-// the credential a device answered to and the engineering note behind it (the heading's box for the first,
-// the heading's own words for the second, whose pin stands after them), and the table's toolbar carries
-// Show's and the Ping only button's (ExcludeTable). Nothing here is required, so Continue is always on, with
-// no reason beside it.
+// Each note has an element of its own. The engineering note on the credential each device is polled with
+// is pinned on the count line, the line that says what discovery found, so it is Note 1. The rules card's
+// note is pinned on the card, a block of its own, and not on the table, because a card shown under the
+// table's element would land between the table's rows. The rules card stands before discovery is done, so
+// its note shows then too, after the count line's, and is the step's only other note until the line under
+// the count line comes: that line waits for discovery. The notes of the table's columns and choices are
+// pinned on what is over it and never in it, since a pin in a cell would stand inside a row: the heading
+// carries the one on the credential a device answered to, and the table's toolbar carries Show's and the
+// Ping only button's (ExcludeTable). Nothing here is required, so Continue is always on, with no reason
+// beside it.
 // The heading also names the table: the table is labelled by it and not by words of its own, so a
 // screen reader does not come across two landmarks called "Devices found".
 export function StepExclude({ onBack, onContinue }: StepProps) {
@@ -103,14 +105,16 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
     <section style={{ maxWidth: 1040 }}>
       <h2 style={{ margin: '0 0 8px' }}>Exclude devices</h2>
       <p style={LEAD_STYLE}>{LEAD}</p>
-      <p aria-live="polite" aria-atomic="true" style={COUNT_STYLE}>
-        {done ? (
-          <>
-            <span style={COUNT_LINE}>{found}</span>
-            <span style={MONITORED_LINE}>{monitored}</span>
-          </>
-        ) : NOT_FOUND}
-      </p>
+      <Noted note={SETUP_NOTES.excludeCredentialScope}>
+        <p aria-live="polite" aria-atomic="true" style={COUNT_STYLE}>
+          {done ? (
+            <>
+              <span style={COUNT_LINE}>{found}</span>
+              <span style={MONITORED_LINE}>{monitored}</span>
+            </>
+          ) : NOT_FOUND}
+        </p>
+      </Noted>
       {shared > 0 && (
         <Noted note={SETUP_NOTES.excludeShared}>
           <p aria-live="polite" aria-atomic="true" style={SHARED_STYLE}>{alsoMonitoredLine(shared)}</p>
@@ -122,9 +126,7 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
       {done && (
         <>
           <Noted note={SETUP_NOTES.excludeAnsweredTo}>
-            <Noted note={SETUP_NOTES.excludeCredentialScope} inline>
-              <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
-            </Noted>
+            <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
           </Noted>
           <ExcludeTable labelledBy={headingId} />
         </>
