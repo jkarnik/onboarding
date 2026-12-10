@@ -23,7 +23,7 @@ import {
 } from './testStates'
 import { buildInventory } from './inventory'
 import { monitoredLoads } from './load'
-import { fillSampleMonitor } from './monitor'
+import { FIX_LINES, fillSampleMonitor, startDiscoveryProblem } from './monitor'
 import { collectorPlan } from './plan'
 import { profileRows } from './profiles'
 import { startSetup } from './setup'
@@ -1120,7 +1120,11 @@ test("a setup whose only exclusion is a cluster's has the line, with every clust
   expect(alsoExcludedLine(base)).toBe(
     "Also excluded: devices in Data center's 10.10.19.0/27, West stores' 10.64.60.0/24 and West stores' 10.64.61.5, set in step 2.",
   )
-  const s = skipDiscovery(startDiscovery(fillSampleMonitor(base)))
+  // Start discovery is held back while a line is unreadable (03's "Fix the lines marked in red"), so the
+  // discovery runs once West's line is fixed; the line is skipped above and in the count below.
+  expect(startDiscoveryProblem(fillSampleMonitor(base))).toBe(FIX_LINES)
+  const fixed = changeCluster(base, 'west', { excludeText: '10.64.60.0/24\n10.64.61.5' })
+  const s = skipDiscovery(startDiscovery(fillSampleMonitor(fixed)))
   const inWest = devicesInRange(s, '10.64.60.0/24') ?? []
   const removed = 32 + 64 + inWest.length + (devicesInRange(s, '10.64.61.5') ?? []).length
   expect(excludeCounts(s).excluded).toBe(removed)
