@@ -10,13 +10,16 @@ import { FlowTab } from './FlowTab'
 const EMPTY_MESSAGE = 'Flow appears here once flow is arriving.'
 
 // The title row: the heading at the start and, at the far end, the setup picker (while the account has
-// several setups) and the Notes switch, side by side, as on the Overview. The row wraps, so where there
-// is no room beside the heading the controls go under it and not off the page.
+// several setups) and the Notes switch, in one group that never wraps, as on the Overview. The row
+// wraps, so where there is no room beside the heading the group goes under it as one line and not off
+// the page, and the name in the picker's list is what gives way (SetupPicker).
 const TITLE_ROW: CSSProperties = {
   display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
   margin: '0 0 16px',
 }
-const CONTROLS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }
+const CONTROLS: CSSProperties = {
+  display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0,
+}
 
 // The Flow page, from the Network Agent's left nav once flow is live: what the Flow tab of the old
 // Devices page held, on a page of its own. The customer keeps or drops flow per device and per

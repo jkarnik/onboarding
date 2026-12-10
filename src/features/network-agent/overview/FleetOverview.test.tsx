@@ -584,11 +584,14 @@ test('the title row keeps the heading at the start and the picker, Edit setup an
   const heading = screen.getByRole('heading', { level: 1, name: 'Network Agent' })
   const row = heading.parentElement as HTMLElement
   const controls = row.lastElementChild as HTMLElement
-  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' })
   expect(row.firstElementChild).toBe(heading)
   expect(row.children).toHaveLength(2)
+  // The group never wraps inside itself, and Edit setup keeps its words on one line.
+  expect(controls).toHaveStyle({ display: 'flex', flexWrap: 'nowrap' })
   expect(controls).toContainElement(setupList())
   expect(controls).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
+  expect(screen.getByRole('link', { name: 'Edit setup' })).toHaveStyle({ whiteSpace: 'nowrap', flexShrink: '0' })
   expect(controls).toContainElement(screen.getByRole('button', { name: /^Notes: / }))
 })
 

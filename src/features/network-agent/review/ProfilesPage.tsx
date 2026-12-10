@@ -13,11 +13,16 @@ const EMPTY_MESSAGE = 'Profiles appear here after discovery matches your devices
 // The page's own address, where the profile editor leads back to.
 const PROFILES_PATH = '/network-agent/profiles'
 
-// The title row: the heading at the start, and at the far end (the heading's auto margin takes up the
-// room between) the setup picker, while the account has several setups, and the Notes switch. Like the
-// setup's title row it wraps, so on a narrow window they go under the heading and not off the page.
+// The title row: the heading at the start, and at the far end the setup picker, while the account has
+// several setups, and the Notes switch, in one group that never wraps, as on the Overview. The row
+// wraps, so on a narrow window or with the notes beside the page the group goes under the heading as
+// one line and not off the page, and the name in the picker's list is what gives way (SetupPicker).
 const TITLE_ROW: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 0 16px',
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  margin: '0 0 16px',
+}
+const CONTROLS: CSSProperties = {
+  display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0,
 }
 
 // The Profiles page, from the Network Agent's left nav: setup step 5's screen on a page of its own. It
@@ -41,9 +46,11 @@ export function ProfilesPage() {
   return (
     <NotesLayout>
       <div style={TITLE_ROW}>
-        <h1 style={{ margin: '0 auto 0 0' }}>Profiles</h1>
-        <SetupPicker />
-        <NotesSwitch />
+        <h1 style={{ margin: 0 }}>Profiles</h1>
+        <div style={CONTROLS}>
+          <SetupPicker />
+          <NotesSwitch />
+        </div>
       </div>
       <BackToSetupLink />
       <PollingDefaults level={2} />

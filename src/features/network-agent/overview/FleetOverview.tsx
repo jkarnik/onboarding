@@ -38,18 +38,21 @@ const SUMMARY: CSSProperties = { margin: '0 0 20px', color: 'var(--muted)' }
 const SECTION_HEADING: CSSProperties = { margin: '32px 0 12px' }
 
 // Edit setup, beside the heading, is a ghost button: the quiet look, for a link that takes the
-// customer on.
-const EDIT_LINK: CSSProperties = buttonLinkStyle('ghost')
+// customer on. It keeps its size and its words on one line, so the picker's list is what narrows.
+const EDIT_LINK: CSSProperties = { ...buttonLinkStyle('ghost'), flex: '0 0 auto', whiteSpace: 'nowrap' }
 
 // The title row: the heading, and at the far end of the row the setup picker (while the account has
-// several setups), Edit setup and the Notes switch, side by side. They drop under the heading where
-// there is no room beside them. The gap under the row is the heading's own, as it was before the link
-// was there.
+// several setups), Edit setup and the Notes switch, side by side in one group that never wraps: where
+// there is no room for it beside the heading it drops under the heading as one line, and the name in
+// the picker's list is what gives way (SetupPicker). The gap under the row is the heading's own, as it
+// was before the link was there.
 const HEADING_ROW: CSSProperties = {
   display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
   margin: '0 0 8px',
 }
-const HEADING_ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }
+const HEADING_ACTIONS: CSSProperties = {
+  display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0,
+}
 
 // The two diagrams of Flow and syslog, as step 6 lays them out: a grid of columns counted by what fits
 // (auto-fit), each at least 442 px, so they stand side by side where there is room and one under the

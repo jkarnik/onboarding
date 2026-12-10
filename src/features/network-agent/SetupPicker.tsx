@@ -7,10 +7,18 @@ import { pickSetup } from './logic/setups'
 import { LIVE_NOTES } from './notes/liveNotes'
 import { useAddSetup } from './useAddSetup'
 
-// The list and the button stand in a row, 8px apart, and the button drops under the list where there
-// is no room beside it. The row is as wide as the two of them and no wider, so the title row it stands
-// in decides where it goes.
-const CONTROLS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }
+// The list and the button stand in a row, 8px apart, that never wraps: the title row it stands in
+// decides where the whole row goes, and the setup's name, in the list, is what gives way.
+const CONTROLS: CSSProperties = { display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 8, minWidth: 0 }
+
+// The list is 220px wide, as wide as the name of the sample's setups needs ("Acme Retail – Production"),
+// and no wider whatever the name of a setup is, so a long name can't make the row wider than a title
+// row has room for. Where the row is short of room the list narrows with it. The name it can't show
+// whole is cut with an ellipsis, and the list's title says it whole.
+const LIST: CSSProperties = { flex: '0 1 220px', minWidth: 0 }
+
+// Add a setup keeps its size and its words on one line, so the list is what narrows.
+const ADD: CSSProperties = { flex: '0 0 auto', whiteSpace: 'nowrap' }
 
 // The setup picker for the title row of the Network Agent's pages. Overview, Profiles and Flow show
 // the picked setup, so choosing one in the list is all it takes to switch, and the page stays where it
@@ -31,14 +39,17 @@ export function SetupPicker() {
   return (
     <Noted note={LIVE_NOTES.headerPicker} inline>
       <div style={CONTROLS}>
-        <Select
-          label="Setup"
-          hideLabel
-          value={account.pickedId}
-          onChange={(id) => updateAccount((a) => pickSetup(a, id))}
-          options={account.setups.map(({ id, name }) => ({ value: id, label: name }))}
-        />
-        <Button variant="ghost" onClick={add}>Add a setup</Button>
+        <div style={LIST}>
+          <Select
+            label="Setup"
+            hideLabel
+            value={account.pickedId}
+            onChange={(id) => updateAccount((a) => pickSetup(a, id))}
+            options={account.setups.map(({ id, name }) => ({ value: id, label: name }))}
+            title={account.setups.find(({ id }) => id === account.pickedId)?.name}
+          />
+        </div>
+        <span style={ADD}><Button variant="ghost" onClick={add}>Add a setup</Button></span>
       </div>
     </Noted>
   )

@@ -193,9 +193,11 @@ test('with several setups the title row holds the picker, Add a setup and the No
 
   const row = titleRow()
   const controls = row.lastElementChild as HTMLElement
-  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between' })
   expect(row.firstElementChild).toBe(screen.getByRole('heading', { level: 1, name: 'Flow' }))
   expect(row.children).toHaveLength(2)
+  // The group never wraps inside itself: the row decides where it goes, the picker's name gives way.
+  expect(controls).toHaveStyle({ display: 'flex', flexWrap: 'nowrap' })
   expect(controls).toContainElement(setupList())
   expect(controls).toContainElement(screen.getByRole('button', { name: 'Add a setup' }))
   expect(controls).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
@@ -204,15 +206,23 @@ test('with several setups the title row holds the picker, Add a setup and the No
     .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
 })
 
-test('the picker is in the title row of the empty state too', () => {
+// The empty state's title row is the heading and, after it, the picker, which the heading's auto margin
+// pushes to the far end of the row.
+test('the picker is in the title row of the empty state too, after the heading', () => {
   // Production is live and the Lab is picked while it is still in setup, so its Flow page is empty.
   const second = { ...startSetup(initialState()), id: 'setup-2', name: LAB }
   updateAccount(() => ({ ...accountOf(liveOver(), second), pickedId: 'setup-2' }))
   renderPage()
 
+  const row = titleRow()
   expect(screen.getByText(EMPTY_MESSAGE)).toBeInTheDocument()
-  expect(titleRow()).toContainElement(setupList())
+  expect(row).toContainElement(setupList())
   expect(setupList()).toHaveDisplayValue(LAB)
+  expect(row).toHaveStyle({ display: 'flex', flexWrap: 'wrap' })
+  expect(row.firstElementChild).toBe(screen.getByRole('heading', { level: 1, name: 'Flow' }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toHaveStyle({ marginRight: 'auto' })
+  expect(row.lastElementChild).toContainElement(setupList())
+  expect(row.children).toHaveLength(2)
 })
 
 test('with one setup the title row has the Notes switch and neither the list nor Add a setup', () => {
