@@ -4,14 +4,13 @@ import { initialState } from '../data/networkAgentStore'
 import { FIRST_MACHINE } from '../data/sampleData'
 import type { Machine, NetworkAgentState } from '../types'
 import { startDiscovery } from './discovery'
-import { connectAgentNow } from './install'
 import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { startSetup } from './setup'
 import { pickedSetup, startNewSetup } from './setups'
 import { MACHINE_SIZE, roleNeeds, totalNeeded } from './sizing'
 import {
-  ACME_ROLES, MONITORING_STARTED, discovered, nameOf, named, pollEvery, raised, sampleReady,
+  ACME_ROLES, MONITORING_STARTED, connectInRegion, discovered, nameOf, named, pollEvery, raised, sampleReady,
 } from './testStates'
 import {
   AGENT_VERSION, UPGRADE_VERSION, machineUpgradeStatus, machineVersion, offerUpgrade, upgradeAll,
@@ -64,7 +63,7 @@ test('the next machine is named by join order', () => {
 // machines that join after it carry on from there, so the whole run reads lab-netagent-01, -02, -03.
 test("the Lab's first machine is lab-netagent-01, and the machines that join after it follow", () => {
   const lab = pickedSetup(startNewSetup(startNewSetup(initialAccount())))
-  const connected = connectAgentNow(lab)
+  const connected = connectInRegion(lab) // the Lab's own step 1 picks its region first
 
   expect(connected.id).toBe('setup-2')
   expect(namesOf(connected)).toEqual(['lab-netagent-01'])

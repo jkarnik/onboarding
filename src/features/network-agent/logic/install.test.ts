@@ -208,9 +208,10 @@ test('connectAgentNow connects a setup whose Copy was never pressed', () => {
 })
 
 // Each setup names its own machines, and the machine card in step 1 shows the first one. The first
-// setup is the account's own; the Lab is the second, which Add a setup or the catalog's tile starts.
-const production = pickedSetup(startNewSetup(initialAccount()))
-const lab = pickedSetup(startNewSetup(startNewSetup(initialAccount())))
+// setup is the account's own; the Lab is the second, which Add a setup or the catalog's tile starts. Each
+// has its own step 1, so each picks its region before its machine joins.
+const production = setInstallRegion(pickedSetup(startNewSetup(initialAccount())), 'US')
+const lab = setInstallRegion(pickedSetup(startNewSetup(startNewSetup(initialAccount()))), 'US')
 
 test('the first setup keeps nyc-netagent-01', () => {
   expect(production.id).toBe('setup-1')

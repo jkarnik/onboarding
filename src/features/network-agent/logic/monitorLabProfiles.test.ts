@@ -4,12 +4,11 @@ import type { DraftModelId } from '../data/profiles'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr, nextMergeable } from './drafts'
-import { connectAgentNow } from './install'
 import { fillSampleMonitor } from './monitor'
 import { draftTurnedStandard, resetToStandard, saveCustomizedProfile } from './profileEditor'
 import { profileRows } from './profiles'
 import { pickedSetup, setupView, startNewSetup, withSetup } from './setups'
-import { accountOf, customizedOf, settle, startedFleet } from './testStates'
+import { accountOf, connectInRegion, customizedOf, settle, startedFleet } from './testStates'
 
 // What the Lab shares with Production beside it: the account keeps one copy of each Local profile,
 // but each setup has its own drafts, and so its own record of whether a draft was changed at its
@@ -31,7 +30,7 @@ const customizedProduction = (): NetworkAgentState =>
 function accountWithCopy(): NetworkAgentAccount {
   const added = startNewSetup(accountOf(production()))
   const lab = setupView(added, pickedSetup(added))
-  const discovered = settle(skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(lab)))))
+  const discovered = settle(skipDiscovery(startDiscovery(fillSampleMonitor(connectInRegion(lab)))))
   const both = { ...added, setups: [added.setups[0], discovered] }
   return withSetup(both, customizedProduction())
 }
