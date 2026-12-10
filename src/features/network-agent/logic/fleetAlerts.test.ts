@@ -4,11 +4,12 @@ import { CONTAINER_START_TICKS, advanceContainers, startRoles } from './containe
 import { skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { problems } from './fleetAlerts'
-import { addEveryMachine, joinMachine } from './joining'
+import { addEveryMachine } from './joining'
 import { setTargetsText } from './monitor'
 import { advance } from './simulation'
 import {
-  discovered, named, nameOf, running, sampleReady, settle, startedFleet, upgrading,
+  discovered, named, nameOf, running, sampleReady, settle, startedFleet, startedWithoutFailover,
+  upgrading,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -43,18 +44,6 @@ let built: NetworkAgentState | undefined
 function up(): NetworkAgentState {
   if (built === undefined) built = startedFleet()
   return built
-}
-
-// The plan's 22 machines and no failover machine, joined one by one and started. Shared in the
-// same way.
-let bare: NetworkAgentState | undefined
-function withoutFailover(): NetworkAgentState {
-  if (bare === undefined) {
-    let fleet = discovered()
-    for (let n = 1; n < 22; n++) fleet = joinMachine(fleet)
-    bare = settle(startRoles(fleet))
-  }
-  return bare
 }
 
 // `count` ticks of the upgrade alone (advanceUpgrade), so the containers stay as they are.
@@ -117,7 +106,7 @@ test('the store has as many devices as its machine shows timing out', () => {
 // until it is back: one agent or machine issue for that machine, in the words of its work.
 test('an upgrade without a failover machine is an agent issue per paused machine', () => {
   // -01 is the first to upgrade. -10 goes on polling the store, so the store is still listed.
-  const all = upgradeAll(offerUpgrade(withoutFailover()))
+  const all = upgradeAll(offerUpgrade(startedWithoutFailover()))
   expect(problems(all)).toEqual([STORE, agent(pausesText(ONE, 'SNMP polling'))])
 
   // The words are those of the machine's work: -13 takes flow and -21 syslog. A machine upgrades
@@ -136,7 +125,7 @@ test('an upgrade without a failover machine is an agent issue per paused machine
 // Through the whole roll each machine has its one line for the whole of its turn, and the
 // machines that wait for theirs have none: they upgrade one at a time.
 test('each paused machine has its own line through the roll', () => {
-  const shown = shownWhileUpgradingAll(withoutFailover())
+  const shown = shownWhileUpgradingAll(startedWithoutFailover())
   expect([...shown.keys()]).toEqual(named(1, 22))
   const work = (n: number) =>
     n <= 12 ? 'SNMP polling' : n <= 20 ? 'flow processing' : 'syslog processing'
@@ -179,9 +168,9 @@ test('no collector wording', () => {
     ['the second of three offline', failMachine(running(), TWO), []],
     ['the third of three upgrading', upgrading(running(), THREE),
       [pausesText(THREE, 'SNMP polling')]],
-    ['the first upgrading', upgrading(withoutFailover(), ONE),
+    ['the first upgrading', upgrading(startedWithoutFailover(), ONE),
       [STORE_TEXT, pausesText(ONE, 'SNMP polling')]],
-    ['the first offline', failMachine(withoutFailover(), ONE), [STORE_TEXT]],
+    ['the first offline', failMachine(startedWithoutFailover(), ONE), [STORE_TEXT]],
     ['the first offline, with a failover machine', failMachine(up(), ONE), [STORE_TEXT]],
   ]
   const wording = /collector|listener|flow and syslog/i
@@ -198,7 +187,7 @@ test("a failed machine is the recovery banner's, not a problem line", () => {
   // -02 fails and -23 takes over its SNMP polling. -10 goes on polling the store.
   expect(problems(failMachine(up(), nameOf(2)))).toEqual([STORE])
   // -05 fails with no failover machine, so its work waits for a replacement.
-  expect(problems(failMachine(withoutFailover(), nameOf(5)))).toEqual([STORE])
+  expect(problems(failMachine(startedWithoutFailover(), nameOf(5)))).toEqual([STORE])
 
   // -10, which polls the store, fails. -23 takes over its slot and polls once its container runs,
   // which is when the store is known again.
@@ -206,13 +195,13 @@ test("a failed machine is the recovery banner's, not a problem line", () => {
   expect(problems(taken)).toEqual([])
   expect(problems(settle(taken))).toEqual([STORE])
   // With no failover machine nobody polls the store, and its work waits.
-  expect(problems(settle(failMachine(withoutFailover(), TEN)))).toEqual([])
+  expect(problems(settle(failMachine(startedWithoutFailover(), TEN)))).toEqual([])
 })
 
 // A machine that fails while it upgrades is offline and not paused: the banner tells of it, and the
 // roll goes by it.
 test('a machine that fails while it upgrades has no line', () => {
-  const failed = failMachine(upgradeAll(offerUpgrade(withoutFailover())), ONE)
+  const failed = failMachine(upgradeAll(offerUpgrade(startedWithoutFailover())), ONE)
   expect(problems(failed)).toEqual([STORE])
   expect(problems(settle(failed))).toEqual([STORE])
 })
@@ -220,7 +209,7 @@ test('a machine that fails while it upgrades has no line', () => {
 test('there are no problems before monitoring has started, whatever the save says', () => {
   const s = notStarted(up())
   expect(problems({ ...s, recovery: { ...s.recovery, failed: [TWO] } })).toEqual([])
-  expect(problems(upgrading(notStarted(withoutFailover()), ONE))).toEqual([])
+  expect(problems(upgrading(notStarted(startedWithoutFailover()), ONE))).toEqual([])
 })
 
 // The problems of a state are worked out once and kept, as the rows of the machines are, so a screen

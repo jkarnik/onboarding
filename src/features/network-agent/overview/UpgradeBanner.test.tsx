@@ -2,13 +2,12 @@ import { beforeEach, expect, test } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
-import { startRoles } from '../logic/containers'
 import { failMachine } from '../logic/failover'
 import { joinMachine } from '../logic/joining'
 import { REPLACE_WAIT_TICKS, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import {
-  fleetOf, liveOver, nameOf, running, settle, startedFleet, withFailoverMachine,
+  liveOver, nameOf, running, startedFleet, startedWithoutFailover, withFailoverMachine,
 } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
@@ -97,9 +96,6 @@ function up(): NetworkAgentState {
   return built
 }
 
-// The plan's 22 machines and no failover machine, started: nobody stands in for a machine that upgrades.
-const withoutFailover = (): NetworkAgentState => settle(startRoles(fleetOf(22)))
-
 test('the upgrade banner says who stands in, the failover machine by name', () => {
   updateState(() => offerUpgrade(up()))
   render(<UpgradeBanner />)
@@ -122,7 +118,7 @@ test('the line about who stands in is the same through the roll', () => {
 })
 
 test('with no failover machine the banner says each machine\'s work pauses', () => {
-  updateState(() => offerUpgrade(withoutFailover()))
+  updateState(() => offerUpgrade(startedWithoutFailover()))
   render(<UpgradeBanner />)
 
   expect(screen.getByText(BANNER)).toBeInTheDocument()

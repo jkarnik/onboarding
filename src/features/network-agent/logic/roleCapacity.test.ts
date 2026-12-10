@@ -91,6 +91,17 @@ test('a machine that is down is not named', () => {
   )
 })
 
+test('the machines are named in slot order, with the failover machine that took slot 0 first', () => {
+  // -13 holds flow's first slot, fails, and -23 takes the slot over: the near line goes by slot, so
+  // it reads -23 before -14, and the failed -13 (which waits in the failover list) is not named.
+  const taken = failMachine(raiseFlowVolume(startedFleet()), nameOf(13))
+  expect(taken.fleet.roles.flow[0]).toBe(nameOf(23))
+  const flow = roleCapacityAlerts(taken).find(({ role }) => role === 'flow')
+  expect(flow?.nearText).toBe(
+    `${nameOf(23)}, ${SEVEN_FLOW} are each at 94% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
+  )
+})
+
 test('one machine near what it takes is named alone, in the singular', () => {
   // Syslog grows to 3,600 messages a second over its two machines, 1,800 each, which is 90% of the
   // 2,000 one takes, and the plan asks for a third. With -22 not responding, only -21 is connected
@@ -326,6 +337,22 @@ test('with flow and syslog short, flow takes the next machine', () => {
   expect(fillOrderLine(thirteen)).toBe(FILL_ORDER)
   expect(takesNextMachine(thirteen, 'flow')).toBe(true)
   expect(takesNextMachine(thirteen, 'syslog')).toBe(false)
+})
+
+test('the machine that joins lands in the role takesNextMachine names', () => {
+  // The role the next machine takes is the first short, or none: with no role short the machine
+  // joins as another failover machine.
+  const ROLES = ['snmp', 'flow', 'syslog'] as const
+  const states = [
+    startedWith(10), startedWith(12), startedWith(13), raiseFlowVolume(startedFleet()), startedFleet(),
+  ]
+  for (const before of states) {
+    const named = ROLES.filter((role) => takesNextMachine(before, role))
+    const after = joinMachine(before)
+    const joiner = after.machines[after.machines.length - 1].name
+    expect(roleOf(after, joiner)?.role).toBe(named[0] ?? 'failover')
+    expect(named.length).toBeLessThanOrEqual(1)
+  }
 })
 
 test('with no role short, the next machine takes no role, and there is no line', () => {

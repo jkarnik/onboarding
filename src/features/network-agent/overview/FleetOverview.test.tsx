@@ -17,7 +17,7 @@ import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import {
-  joined, liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withoutRules,
+  discovered, joined, liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withoutRules,
 } from '../logic/testStates'
 import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
@@ -533,6 +533,18 @@ const cardNames = () =>
 
 const MACHINES_NOTE = 'Note 1: Machines'
 const FAILOVER_NOTE = 'Note 2: Failover and replacement'
+
+test('notes on with no machine rows: the one line has Note 1 on the heading and no failover note', () => {
+  // Monitoring has not started, so no machine has a row and the table is one line saying so. The
+  // failover note has no table to pin to.
+  updateState(() => discovered())
+  renderOverview({ notes: true })
+
+  expect(screen.getByText('No machines yet: monitoring has not started.')).toBeInTheDocument()
+  expect(cardNames()).toEqual([MACHINES_NOTE])
+  const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
+  expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
+})
 
 test('the title row is inside the notes layout: Note 1 is on the Machines heading', () => {
   updateState(() => wholeFleet())

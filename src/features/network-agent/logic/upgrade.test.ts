@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeUpgrade } from '../data/normalizeUpgrade'
 import type { NetworkAgentState, UpgradeState } from '../types'
-import { CONTAINER_START_TICKS, startRoles } from './containers'
+import { CONTAINER_START_TICKS } from './containers'
 import { failMachine } from './failover'
 import { connectAgentNow } from './install'
 import { joinMachine } from './joining'
@@ -11,7 +11,7 @@ import { roleOf } from './roles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import {
-  MONITORING_STARTED, discovered, nameOf, running, settle, startedFleet, withMachines,
+  MONITORING_STARTED, nameOf, running, settle, startedFleet, startedWithoutFailover, withMachines,
 } from './testStates'
 import {
   UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, standsInFor,
@@ -78,18 +78,6 @@ let built: NetworkAgentState | undefined
 function whole(): NetworkAgentState {
   if (built === undefined) built = startedFleet()
   return built
-}
-
-// The whole plan's 22 machines and no spare: the sample with every machine it needs and no failover
-// machine, joined one by one and started. Shared in the same way.
-let bare: NetworkAgentState | undefined
-function withoutFailover(): NetworkAgentState {
-  if (bare === undefined) {
-    let joined = discovered()
-    for (let n = 1; n < 22; n++) joined = joinMachine(joined)
-    bare = settle(startRoles(joined))
-  }
-  return bare
 }
 
 test('offering the upgrade needs monitoring to have started, and works once', () => {
@@ -211,10 +199,10 @@ test('nothing is queued or upgraded twice', () => {
 // is on offer joins on it. It is up to date, and has no turn in the roll that goes on without it.
 test('a machine that joins mid-upgrade is on the new version and takes no turn', () => {
   // The first machine is done, the second upgrading and the third waiting when a fourth joins.
-  const rolling = tickUpgrade(upgradeAll(offered()), UPGRADE_TICKS + 1)
-  const grown = joinMachine(rolling)
+  const midRoll = tickUpgrade(upgradeAll(offered()), UPGRADE_TICKS + 1)
+  const grown = joinMachine(midRoll)
   const names = [...THREE_MACHINES, FOUR]
-  expect(grown.upgrade).toEqual({ ...rolling.upgrade, done: [ONE, FOUR] })
+  expect(grown.upgrade).toEqual({ ...midRoll.upgrade, done: [ONE, FOUR] })
   expect(statuses(grown, names)).toEqual(['current', 'upgrading', 'queued', 'current'])
   expect(versions(grown, names)).toEqual(['2.4.1', '2.4.0', '2.4.0', '2.4.1'])
 
@@ -624,7 +612,7 @@ test('while a machine upgrades the failover machine stands in for it', () => {
 })
 
 test("without a failover machine the upgrading machine's work pauses", () => {
-  const fleet = withoutFailover()
+  const fleet = startedWithoutFailover()
   expect(fleet.fleet.roles.failover).toEqual([])
 
   // The roll is in join order. -01 upgrades and holds SNMP polling, and nobody stands in for it.
@@ -672,7 +660,7 @@ test('the banner says who stands in', () => {
 
   // With no failover machine it says the work pauses.
   const pause = "Each machine's work pauses while it upgrades."
-  expect(upgradeBanner(offerUpgrade(withoutFailover()))?.standIn).toBe(pause)
+  expect(upgradeBanner(offerUpgrade(startedWithoutFailover()))?.standIn).toBe(pause)
   expect(upgradeBanner(failMachine(offer, FAILOVER))?.standIn).toBe(pause)
 
   // No banner before the offer, nor once every machine is on the new version.
@@ -703,8 +691,8 @@ test('an offline machine is skipped', () => {
   expect(upgradeBanner(end)).toBeNull()
 
   // A machine that stops responding while it waits in the queue leaves it at the next tick.
-  const rolling = upgradeAll(offerUpgrade(whole()))
-  const next = advanceUpgrade(failMachine(rolling, nameOf(5)))
+  const rollStarted = upgradeAll(offerUpgrade(whole()))
+  const next = advanceUpgrade(failMachine(rollStarted, nameOf(5)))
   expect(next.upgrade).toEqual({
     offered: true, queue: BEHIND.filter((name) => name !== nameOf(5)), current: FAILOVER, ticks: 1,
     done: [],

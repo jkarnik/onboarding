@@ -1,9 +1,8 @@
 import { beforeEach, expect, test } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { updateState } from '../data/networkAgentStore'
-import { startRoles } from '../logic/containers'
 import { failMachine } from '../logic/failover'
-import { fleetOf, named, nameOf, settle, startedFleet } from '../logic/testStates'
+import { named, nameOf, startedFleet, startedWithoutFailover } from '../logic/testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
 import { FleetMachinesTable } from './FleetMachinesTable'
@@ -26,14 +25,6 @@ let built: NetworkAgentState | undefined
 function up(): NetworkAgentState {
   if (built === undefined) built = startedFleet()
   return built
-}
-
-// The plan's 22 machines and no failover machine, started, built on first use and shared. Nobody
-// takes over a machine that fails, and nobody stands in for one that upgrades.
-let bare: NetworkAgentState | undefined
-function withoutFailover(): NetworkAgentState {
-  if (bare === undefined) bare = settle(startRoles(fleetOf(22)))
-  return bare
 }
 
 // `count` ticks of the upgrade alone (advanceUpgrade), so the containers stay as they are.
@@ -158,7 +149,7 @@ test('an offline machine shows dashes', () => {
 test('a machine whose work waits keeps its role and shows dashes', () => {
   // With no failover machine to take it over, -05's work waits in its slot: the row still says what
   // the work is, and the figures are dashes.
-  updateState(() => failMachine(withoutFailover(), FIVE))
+  updateState(() => failMachine(startedWithoutFailover(), FIVE))
   render(<FleetMachinesTable />)
 
   expect(rowOf(FIVE)).toEqual({
@@ -219,7 +210,7 @@ test('the polls are on the rows of the machines that poll, and a dash on the oth
 })
 
 test('a machine that upgrades with no failover machine to stand in says its work is paused', () => {
-  updateState(() => upgradeAll(offerUpgrade(withoutFailover())))
+  updateState(() => upgradeAll(offerUpgrade(startedWithoutFailover())))
   render(<FleetMachinesTable />)
 
   // -01 is up, so its host is an idle machine and not a dash, but its container is paused.

@@ -280,7 +280,7 @@ test('a failure changes no credentials, history or Support access', () => {
   const s = recorded(shared, (x) => failMachine(x, TWO))
 
   expect(s.recovery.failed).toEqual([TWO])
-  expect(shared.history.versions).not.toHaveLength(0)
+  expect(shared.history.versions).toHaveLength(setupHistory(shared).length)
   expect(s.history).toBe(shared.history)
   expect(s.monitor).toBe(shared.monitor)
   expect(s.discovery).toBe(shared.discovery)

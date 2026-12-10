@@ -9,7 +9,7 @@ import type { FleetMachineRow } from './machineRows'
 import { setNeverScanText } from './monitor'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import {
-  discovered, named, nameOf, sampleReady, savedAs, settle, startedFleet, withStatus,
+  named, nameOf, sampleReady, savedAs, settle, startedFleet, startedWithoutFailover, withStatus,
 } from './testStates'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, upgradeAll } from './upgrade'
 
@@ -29,18 +29,6 @@ let built: NetworkAgentState | undefined
 function up(): NetworkAgentState {
   if (built === undefined) built = startedFleet()
   return built
-}
-
-// The whole plan's 22 machines and no spare: every machine the plan needs and no failover machine,
-// joined one by one and started. Shared in the same way.
-let bare: NetworkAgentState | undefined
-function withoutFailover(): NetworkAgentState {
-  if (bare === undefined) {
-    let joined = discovered()
-    for (let n = 1; n < 22; n++) joined = joinMachine(joined)
-    bare = settle(startRoles(joined))
-  }
-  return bare
 }
 
 // The rows of a state by the machine's name, for the tests that look at some machines.
@@ -218,7 +206,7 @@ test('the failover machine itself, failed, stands in for nothing', () => {
 test('a failed machine with no failover machine keeps its role, and its work waits', () => {
   // There is none to take over -05's SNMP polling, so it waits in its slot: the row still says
   // what the work is, and nothing is reported.
-  const waiting = byName(failMachine(withoutFailover(), nameOf(5)))
+  const waiting = byName(failMachine(startedWithoutFailover(), nameOf(5)))
   expect(waiting[nameOf(5)]).toEqual({
     name: nameOf(5), role: 'SNMP polling', status: 'Offline', version: '2.4.0',
     share: '868 devices · 10.64.0.0/22', paused: false, ...NO_FIGURES,
@@ -298,7 +286,7 @@ test("without a failover machine the upgrading machine's work pauses", () => {
   // -01 upgrades first and nobody stands in for it: its container pauses, so it takes nothing of
   // its core and polls nothing. The row says why where its share would be. It is up, so its host
   // reports an idle machine, and not a dash.
-  const all = upgradeAll(offerUpgrade(withoutFailover()))
+  const all = upgradeAll(offerUpgrade(startedWithoutFailover()))
   expect(all.upgrade.current).toBe(ONE)
   expect(byName(all)[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',

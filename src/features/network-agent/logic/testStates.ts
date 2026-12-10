@@ -186,6 +186,15 @@ export function withFailoverMachine(s: NetworkAgentState): NetworkAgentState {
 export const startedFleet = (): NetworkAgentState =>
   settle(startRoles(settle(addEveryMachine(discovered()))))
 
+// The plan's 22 machines and no failover machine, joined one by one and started: every machine the plan
+// needs and no spare, so nobody takes over a machine that fails and nobody stands in for one that
+// upgrades. Built on first use and shared, as no test changes a state in place.
+let bare: NetworkAgentState | undefined
+export function startedWithoutFailover(): NetworkAgentState {
+  if (bare === undefined) bare = settle(startRoles(fleetOf(22)))
+  return bare
+}
+
 // A profile as the editor's save gives it. The counts are worked out when it is saved.
 export const customizedOf = (metrics: number, customMetrics: number): CustomizedProfile => ({
   selection: {

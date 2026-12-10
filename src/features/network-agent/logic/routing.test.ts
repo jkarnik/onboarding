@@ -8,6 +8,7 @@ import {
   ADDRESS_PORTS, addressIp, addressOfMachine, addressSpan, addresses, routing,
 } from './routing'
 import type { AddressInfo } from './routing'
+import { roleNeeds } from './sizing'
 import type { DataKind } from './sizing'
 import {
   discovered, fleetOf, named, nameOf, raised, sampleReady, savedAs, withStatus,
@@ -57,6 +58,24 @@ test('each flow machine receives at its own address, by slot', () => {
     eight.map((info) => (info.slot === 2 ? { ...info, live: false } : info)),
   )
   expect(addresses(withStatus(down, 15, 'connected')).flow).toEqual(eight)
+})
+
+test('an 11th flow machine holds the first address of the overflow block', () => {
+  // 18,000 records a second is more than ten machines take, so the plan asks for an 11th. The
+  // machines that join take the slots in order, and the 11th, -23, takes slot 10.
+  let s = applyLiveMonitor(setFlowRate(discovered(), '18,000'))
+  expect(roleNeeds(s).flow).toBe(11)
+  for (let n = 1; n < 26; n++) s = joinMachine(s)
+
+  const { flow } = addresses(s)
+  expect(flow).toHaveLength(11)
+  expect(flow[9]).toEqual(slotAddress('flow', 9, nameOf(22)))
+  expect(flow[10]).toEqual({
+    kind: 'flow', slot: 10, address: '10.22.0.1 UDP 9995', ip: '10.22.0.1', port: 9995,
+    holder: nameOf(23), live: true,
+  })
+  expect(addressOfMachine(s, nameOf(23))).toEqual(flow[10])
+  expect(addressSpan(flow)).toBe('10.20.0.31 to 10.20.0.40, 10.22.0.1 UDP 9995')
 })
 
 test('each syslog machine receives at its own address', () => {
