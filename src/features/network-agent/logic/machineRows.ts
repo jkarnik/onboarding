@@ -185,9 +185,9 @@ function shareText(share: MachineShare | null): string {
     : `${share.text} · ${ranges.join(', ')}`
 }
 
-// What a machine's container works on, in the unit of its role: devices for SNMP polling, records
-// or messages a second for flow and syslog. `amount` is null where the volume can't be read, a Yes
-// with no number. The failover machine and a machine with no role have no work.
+// What a machine's container works on, in the unit of its role: devices for SNMP polling and ping
+// only, records or messages a second for flow and syslog. `amount` is null where the volume can't
+// be read, a Yes with no number. The failover machine and a machine with no role have no work.
 interface Work {
   role: WorkRole
   amount: number | null
@@ -195,13 +195,13 @@ interface Work {
 
 function workOf(share: MachineShare | null): Work | null {
   if (share === null || share.role === 'failover') return null
-  const amount = share.role === 'snmp' ? share.devices : share.perSecond
+  const amount = share.role === 'snmp' || share.role === 'ping' ? share.devices : share.perSecond
   return { role: share.role, amount: amount ?? null }
 }
 
 // How much network a unit of each role's work brings in, in kB/s.
 const KB_PER_UNIT: Record<WorkRole, number> = {
-  snmp: KB_PER_DEVICE, flow: KB_PER_FLOW, syslog: KB_PER_MESSAGE,
+  snmp: KB_PER_DEVICE, ping: KB_PER_DEVICE, flow: KB_PER_FLOW, syslog: KB_PER_MESSAGE,
 }
 
 // The polls of a machine, or null when it has none. Only an SNMP machine whose container is running

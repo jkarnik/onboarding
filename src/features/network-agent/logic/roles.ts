@@ -32,7 +32,7 @@ export const isWorkRole = (role: MachineRole): role is WorkRole => role !== 'fai
 // What the work of each role is called in a sentence about a machine ("its SNMP polling pauses", "takes
 // on the flow processing"), in the words of the banners about a machine that has stopped responding.
 export const WORK_WORDS: Record<WorkRole, string> = {
-  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
+  snmp: 'SNMP polling', ping: 'ping polling', flow: 'flow processing', syslog: 'syslog processing',
 }
 
 // Where a machine stands: the role it holds and its slot in it, counting from 0 in the order the

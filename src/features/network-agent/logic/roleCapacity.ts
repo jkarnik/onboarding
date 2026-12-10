@@ -29,6 +29,7 @@ const WORK_ROLES = MACHINE_ROLES.filter(isWorkRole)
 // What each role is called at the start of a sentence.
 const ROLE_NAMES: Record<WorkRole, string> = {
   snmp: 'SNMP polling',
+  ping: 'Ping only',
   flow: 'Flow',
   syslog: 'Syslog',
 }
@@ -61,8 +62,17 @@ export interface RoleCapacityAlert {
 // polling settings (1,030 at the defaults), and records or messages a second for flow and syslog
 // (2,000). The rows of the machines divide a machine's share by it too (machineRows.ts), so a row's
 // load and the alert of its role are the same figure.
+// Ping only takes what SNMP polling does until it has a figure of its own (no machine holds the role
+// before then).
 export function takesOne(s: NetworkAgentState, role: WorkRole): number {
-  return role === 'snmp' ? capacityAtSettings(s) : PER_CORE[role]
+  return role === 'snmp' || role === 'ping' ? capacityAtSettings(s) : PER_CORE[role]
+}
+
+// What a role carries: the devices monitored for SNMP polling, and for ping only too until it has a
+// load of its own, and the volume expected a second for flow and syslog (null when it can't be read).
+function loadOf(s: NetworkAgentState, role: WorkRole): number | null {
+  const loads = roleLoads(s)
+  return role === 'ping' ? loads.snmp : loads[role]
 }
 
 // What polling every device half as often would do about SNMP polling: the machines the plan would
@@ -109,6 +119,8 @@ function alertWith(
       role, text, percent, actions: ['add-machine', 'poll-less'], pollLessText: pollLessText(s),
     }
   }
+  // Ping only has no address of its own and nothing to poll less, so it offers a machine only.
+  if (role === 'ping') return { role, text, percent, actions: ['add-machine'] }
   const nearText = nearTextOf(s, role)
   return nearText === undefined
     ? { role, text, percent, actions: ['add-machine'] }
@@ -127,7 +139,7 @@ function alertOf(s: NetworkAgentState, role: WorkRole): RoleCapacityAlert | null
     const none = `${ROLE_NAMES[role]} has no machines yet`
     return need === 0 ? null : alertWith(s, role, 100, none)
   }
-  const load = roleLoads(s)[role] ?? 0
+  const load = loadOf(s, role) ?? 0
   const percent = usePercent(load, machines * takesOne(s, role))
   const short = need > machines
   if (percent < ALERT_AT && !short) return null

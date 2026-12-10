@@ -30,7 +30,8 @@ import { namesKept } from './namesKept'
 // more than one role can be alerting and the buttons would otherwise all have the same name.
 const ADD_LABEL = 'Add a machine'
 const ADD_FOR: Record<WorkRole, string> = {
-  snmp: `${ADD_LABEL} for SNMP polling`, flow: `${ADD_LABEL} for flow`, syslog: `${ADD_LABEL} for syslog`,
+  snmp: `${ADD_LABEL} for SNMP polling`, ping: `${ADD_LABEL} for ping only`,
+  flow: `${ADD_LABEL} for flow`, syslog: `${ADD_LABEL} for syslog`,
 }
 const POLL_LABEL = 'Poll every 2 min'
 

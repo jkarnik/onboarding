@@ -212,8 +212,11 @@ export const withoutRoles = (s: NetworkAgentState): NetworkAgentState => ({
 export function withFailoverMachine(s: NetworkAgentState): NetworkAgentState {
   const last = s.machines[s.machines.length - 1].name
   const without = (names: string[]): string[] => names.filter((name) => name !== last)
-  const { snmp, flow, syslog } = s.fleet.roles
-  const roles = { snmp: without(snmp), flow: without(flow), syslog: without(syslog), failover: [last] }
+  const { snmp, ping, flow, syslog } = s.fleet.roles
+  const roles = {
+    snmp: without(snmp), ping: without(ping), flow: without(flow), syslog: without(syslog),
+    failover: [last],
+  }
   return { ...s, fleet: { ...s.fleet, roles } }
 }
 

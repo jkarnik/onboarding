@@ -35,7 +35,9 @@ test('a machine has stopped responding while it is in the failed list', () => {
   expect(isMachineFailed(failedAt('nyc-netagent-09'), 'nyc-netagent-09')).toBe(true)
 })
 
-const NOT_OFFERED: UpgradeState = { offered: false, queue: [], current: null, ticks: 0, done: [] }
+const NOT_OFFERED: UpgradeState = {
+  offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, pullFailed: null,
+}
 const OFFERED: UpgradeState = { ...NOT_OFFERED, offered: true }
 
 // The install command pulls the latest Network Agent, so once a new version is on offer a machine
