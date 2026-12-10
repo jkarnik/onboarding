@@ -1,17 +1,21 @@
 import type { Cluster, NetworkAgentState } from '../types'
-import { clusterIdFor } from './clusters'
-import { newCredential, type SnmpCredential } from './credentials'
+import { clusterIdFor, clusterOverlaps, type ClusterOverlap } from './clusters'
+import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
+import { foundDevices } from './discovery'
+import { ruleMatches } from './exclusions'
+import {
+  FIX_LINES, movedById, NEED_CREDENTIAL, NEED_FLOW_VOLUME, NEED_SYSLOG_VOLUME, NEED_TARGET, patched,
+  replacedById, sameJson, withoutId,
+} from './monitor'
+import { inTargets, ipToNumber, parseTargets, parseVolume } from './targets'
 
 // Editing step 2's clusters. Every function here is pure. The first group works on one cluster, the
 // draft the cluster screen edits, and gives back that cluster itself when nothing would change; the
 // second group takes the whole Network Agent state and gives back the next one, or the very state it
 // was handed when it can't apply, so the store can skip the save. The state's credential reducers are
-// the cluster-level ones applied to the cluster with that id.
-
-// Whether two values hold the same data. State is JSON-safe, so its JSON can be compared.
-function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
+// the cluster-level ones applied to the cluster with that id. The cluster screen's draft and Save
+// cluster come last. The edits of a credential list and the patching of an object are monitor.ts's, so
+// the setup and a cluster are edited by the same code.
 
 // A cluster's own credentials, as the setup's are edited (logic/monitor.ts): a new one is added at the
 // end with the id `${cluster.id}-cred-${n}` from the cluster's counter, which moves on, so an id is not
@@ -29,26 +33,20 @@ export function addOwnCredential(c: Cluster, version: SnmpCredential['version'])
 // Puts the credential in the place of the one with the same id, at the same position. An id that is
 // not in the list, or a credential that is no different, changes nothing.
 export function replaceOwnCredential(c: Cluster, credential: SnmpCredential): Cluster {
-  const i = c.ownCredentials.findIndex((o) => o.id === credential.id)
-  if (i < 0 || sameJson(c.ownCredentials[i], credential)) return c
-  return { ...c, ownCredentials: c.ownCredentials.map((o, j) => (j === i ? credential : o)) }
+  const ownCredentials = replacedById(c.ownCredentials, credential)
+  return ownCredentials === null ? c : { ...c, ownCredentials }
 }
 
 // Moves a credential one place up (-1) or down (1), because credentials are tried in list order. One
 // already at that end of the list, or an id that is not in it, changes nothing.
 export function moveOwnCredential(c: Cluster, credentialId: string, by: -1 | 1): Cluster {
-  const from = c.ownCredentials.findIndex((o) => o.id === credentialId)
-  const to = from + by
-  if (from < 0 || to < 0 || to >= c.ownCredentials.length) return c
-  const moved = [...c.ownCredentials]
-  moved[from] = c.ownCredentials[to]
-  moved[to] = c.ownCredentials[from]
-  return { ...c, ownCredentials: moved }
+  const ownCredentials = movedById(c.ownCredentials, credentialId, by)
+  return ownCredentials === null ? c : { ...c, ownCredentials }
 }
 
 export function removeOwnCredential(c: Cluster, credentialId: string): Cluster {
-  if (!c.ownCredentials.some((o) => o.id === credentialId)) return c
-  return { ...c, ownCredentials: c.ownCredentials.filter((o) => o.id !== credentialId) }
+  const ownCredentials = withoutId(c.ownCredentials, credentialId)
+  return ownCredentials === null ? c : { ...c, ownCredentials }
 }
 
 // The state with step 2's cluster `id` edited by `edit`, or `s` itself when there is no such cluster
@@ -64,12 +62,6 @@ function editCluster(
   const edited = edit(clusters[i])
   if (edited === clusters[i]) return s
   return { ...s, monitor: { ...s.monitor, clusters: clusters.map((c, j) => (j === i ? edited : c)) } }
-}
-
-// The cluster with `change` laid over it, or the cluster itself when it already holds every value.
-function patched(c: Cluster, change: Partial<Cluster>): Cluster {
-  const keys = Object.keys(change) as Array<keyof Cluster>
-  return keys.every((key) => c[key] === change[key]) ? c : { ...c, ...change }
 }
 
 const patchCluster = (s: NetworkAgentState, id: string, change: Partial<Cluster>) =>
@@ -94,17 +86,15 @@ export function clusterNameProblem(
   return taken ? NAME_TAKEN : null
 }
 
-// Adds a cluster at the end of the list: its id comes from its name, its number from the counter,
-// which moves on and never back, even once the cluster is removed. It starts with no ranges, the
-// setup's credentials, empty Never scan and exclusion lists and no flow or syslog of its own. A name
-// that has a problem adds nothing.
-export function addCluster(s: NetworkAgentState, name: string): NetworkAgentState {
-  if (clusterNameProblem(s, name) !== null) return s
-  const { clusters, nextClusterSeq } = s.monitor
-  const cluster: Cluster = {
-    id: clusterIdFor(name, clusters.map((c) => c.id)),
-    name: name.trim(),
-    seq: nextClusterSeq,
+// What a cluster is before it has a name or a number: no ranges, the setup's credentials, empty Never
+// scan and exclusion lists and no flow or syslog of its own. It has no id either, `''`, which no saved
+// cluster has: the cluster screen edits it as the draft of a new cluster, and Save cluster gives it its
+// id and number (saveCluster).
+export function newClusterDraft(): Cluster {
+  return {
+    id: '',
+    name: '',
+    seq: 0,
     targetsText: '',
     neverScanText: '',
     excludeText: '',
@@ -115,6 +105,20 @@ export function addCluster(s: NetworkAgentState, name: string): NetworkAgentStat
     flowRate: '',
     syslog: false,
     syslogRate: '',
+  }
+}
+
+// Adds a cluster at the end of the list: its id comes from its name, its number from the counter,
+// which moves on and never back, even once the cluster is removed. A name that has a problem adds
+// nothing.
+export function addCluster(s: NetworkAgentState, name: string): NetworkAgentState {
+  if (clusterNameProblem(s, name) !== null) return s
+  const { clusters, nextClusterSeq } = s.monitor
+  const cluster: Cluster = {
+    ...newClusterDraft(),
+    id: clusterIdFor(name, clusters.map((c) => c.id)),
+    name: name.trim(),
+    seq: nextClusterSeq,
   }
   return {
     ...s,
@@ -211,4 +215,133 @@ export function removeClusterCredential(
   credentialId: string,
 ): NetworkAgentState {
   return editCluster(s, id, (c) => removeOwnCredential(c, credentialId))
+}
+
+// The cluster screen's draft: a copy of one of the setup's clusters, or newClusterDraft's, that the
+// screen edits and that nothing else sees until Save cluster.
+
+// The id Save cluster would give the draft's cluster, shown on the screen: the cluster's own for one of
+// the setup's clusters, which keeps its id for good, and else the one its name gives (clusterIdFor)
+// beside the other clusters' ids, which changes as the name does.
+export function clusterIdShown(s: NetworkAgentState, draft: Cluster): string {
+  const { clusters } = s.monitor
+  if (clusters.some((c) => c.id === draft.id)) return draft.id
+  return clusterIdFor(draft.name, clusters.map((c) => c.id))
+}
+
+// What Save cluster is held back for, worded for the customer, or null when it can be pressed. These
+// are the cluster's own problems, in the order the customer meets them, and the first is returned: its
+// name (its own may stay), something to scan, a line to correct in its ranges, its Never scan list or its
+// IP exclusions, its own list with no complete credential, and a Yes with no volume to go with it (flow
+// first), asked only of a kind step 2 collects. The words are step 2's (logic/monitor.ts).
+//
+// An overlap with another cluster, and clusters keeping more than the setup expects, are not here. Step
+// 2 holds Start discovery back on them (the setup's own figure can cause the second), and the screen
+// shows them as typed (draftOverlap, withClusterDraft).
+export function clusterProblem(s: NetworkAgentState, draft: Cluster): string | null {
+  const name = clusterNameProblem(s, draft.name, draft.id)
+  if (name !== null) return name
+  const ranges = parseTargets(draft.targetsText)
+  // A line that can't be read isn't a range, so a box with only such lines is short of a range first;
+  // beside one good line, the lines to correct come next.
+  if (ranges.entries.length === 0) return NEED_TARGET
+  const lists = [ranges, parseTargets(draft.neverScanText), parseTargets(draft.excludeText)]
+  if (lists.some((list) => list.problems.length > 0)) return FIX_LINES
+  if (draft.credentials === 'own' && !draft.ownCredentials.some((c) => credentialProblem(c) === null)) {
+    return NEED_CREDENTIAL
+  }
+  const { monitor } = s
+  if (monitor.flow && draft.flow && parseVolume(draft.flowRate) === null) return NEED_FLOW_VOLUME
+  if (monitor.syslog && draft.syslog && parseVolume(draft.syslogRate) === null) return NEED_SYSLOG_VOLUME
+  return null
+}
+
+// The clusters with this one in the place of the one with its id, or at the end when none has it.
+function placed(clusters: readonly Cluster[], cluster: Cluster): Cluster[] {
+  return clusters.some((c) => c.id === cluster.id)
+    ? clusters.map((c) => (c.id === cluster.id ? cluster : c))
+    : [...clusters, cluster]
+}
+
+// The credentials with their ids made again from the cluster's id, each keeping its number, so that
+// "-cred-2" becomes "data-center-cred-2". An own credential's id embeds its cluster's id, which a
+// saved cluster keeps for good (renameCluster), but a new cluster's draft has none while its own
+// credentials are added, and its final id depends on a name that is still being typed. Save cluster is
+// the one time the ids are tied to it, and the credentials come out as the setup's own would.
+function reidCredentials(id: string, credentials: readonly SnmpCredential[]): SnmpCredential[] {
+  return credentials.map((c) => {
+    const n = /-cred-(\d+)$/.exec(c.id)?.[1]
+    return n === undefined ? c : { ...c, id: `${id}-cred-${n}` }
+  })
+}
+
+// Save cluster. While clusterProblem says something the state comes back as it was. A draft of one of
+// the setup's clusters goes in its place, with the name trimmed and its id and number kept, and the
+// very state comes back when nothing differs. Any other draft is a new cluster at the end: its id comes
+// from its trimmed name, its number from the counter, which moves on and never back, and its own
+// credentials' ids are made again from the new id (reidCredentials).
+export function saveCluster(s: NetworkAgentState, draft: Cluster): NetworkAgentState {
+  if (clusterProblem(s, draft) !== null) return s
+  const { clusters, nextClusterSeq } = s.monitor
+  const name = draft.name.trim()
+  const kept = clusters.find((c) => c.id === draft.id)
+  if (kept !== undefined) {
+    const edited: Cluster = { ...draft, name, seq: kept.seq }
+    if (sameJson(edited, kept)) return s
+    return { ...s, monitor: { ...s.monitor, clusters: placed(clusters, edited) } }
+  }
+  const id = clusterIdFor(name, clusters.map((c) => c.id))
+  const added: Cluster = {
+    ...draft, id, name, seq: nextClusterSeq, ownCredentials: reidCredentials(id, draft.ownCredentials),
+  }
+  return {
+    ...s,
+    monitor: { ...s.monitor, clusters: placed(clusters, added), nextClusterSeq: nextClusterSeq + 1 },
+  }
+}
+
+// The state with the draft in the place of the cluster with its id, or at the end, as typed and unchecked
+// (not trimmed, not renamed, no number). It is only for the screen to ask what the clusters would
+// keep with the draft in them (keptVolumeProblem, logic/clusters.ts); nothing saves it.
+export function withClusterDraft(s: NetworkAgentState, draft: Cluster): NetworkAgentState {
+  return { ...s, monitor: { ...s.monitor, clusters: placed(s.monitor.clusters, draft) } }
+}
+
+// The overlap of the draft's ranges with another cluster's, for the screen to show under them, or null
+// when none does. The setup's other clusters come first and the draft last, so it is the draft that
+// overlaps, and it names the first cluster, in the setup's order, that shares an address with it. A
+// draft of a saved cluster is not held against its saved self.
+export function draftOverlap(s: NetworkAgentState, draft: Cluster): ClusterOverlap | null {
+  const others = s.monitor.clusters.filter((c) => c.id !== draft.id)
+  return clusterOverlaps([...others, draft]).find((o) => o.clusterId === draft.id) ?? null
+}
+
+// How many devices each line of the draft's Exclude IP ranges takes out, as step 2's IP exclusions say
+// it once devices are found, or null until the first discovery is done. There is one entry for each
+// line that can be read, in order, with the line as typed. A line takes the devices found inside the
+// draft's own ranges that it is the first of the draft's lines to hold, less those that come before an
+// exclusion, as in step 4: the exceptions, the devices the customer excluded, and the devices a rule
+// of step 4's list matches. A line outside the draft's ranges takes none, because it covers only this
+// cluster. The lines of the draft's Never scan list are not counted: they are never scanned, so no
+// device of theirs is found.
+export function draftExcludeCounts(
+  s: NetworkAgentState,
+  draft: Cluster,
+): Array<{ entry: string; removes: number }> | null {
+  if (s.discovery.status !== 'done') return null
+  const lines = parseTargets(draft.excludeText).entries
+  const ranges = parseTargets(draft.targetsText).entries
+  const { included, excluded, rules } = s.review
+  const exceptions = new Set(included)
+  const byCustomer = new Set(excluded)
+  const removes = lines.map(() => 0)
+  for (const device of foundDevices(s)) {
+    const address = ipToNumber(device.ip)
+    if (address === null || !inTargets(ranges, address)) continue
+    if (exceptions.has(device.id) || byCustomer.has(device.id)) continue
+    if (rules.some((rule) => ruleMatches(rule, device))) continue
+    const first = lines.findIndex((line) => inTargets([line], address))
+    if (first >= 0) removes[first]++
+  }
+  return lines.map((line, i) => ({ entry: line.text, removes: removes[i] }))
 }

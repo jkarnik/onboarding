@@ -20,17 +20,25 @@ export { parseVolume } from './targets'
 
 // Whether two values hold the same data. State is JSON-safe, so its JSON can be compared. Equal
 // objects with their keys in another order compare as different, which at worst means a new state
-// is returned where the old one could have been.
-function sameJson(a: unknown, b: unknown): boolean {
+// is returned where the old one could have been. Exported for the cluster edits (clusterEdits.ts),
+// which edit a cluster as these reducers edit the setup.
+export function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+// `base` with `change` laid over it, or `base` itself when it already holds every value in `change`.
+// Lists compare by identity, so a new list always counts as a change. The monitor slice and a cluster
+// (clusterEdits.ts) are both patched with it.
+export function patched<T extends object>(base: T, change: Partial<T>): T {
+  const keys = Object.keys(change) as Array<keyof T>
+  return keys.every((key) => base[key] === change[key]) ? base : { ...base, ...change }
+}
+
 // The state with `change` laid over its monitor slice, or `s` itself when the slice already holds
-// every value in `change`. Lists compare by identity, so a new list always counts as a change.
+// every value in `change`.
 function patchMonitor(s: NetworkAgentState, change: Partial<MonitorState>): NetworkAgentState {
-  const keys = Object.keys(change) as Array<keyof MonitorState>
-  if (keys.every((key) => s.monitor[key] === change[key])) return s
-  return { ...s, monitor: { ...s.monitor, ...change } }
+  const monitor = patched(s.monitor, change)
+  return monitor === s.monitor ? s : { ...s, monitor }
 }
 
 // The first value of the credential counter that is past every id of the form "cred-3" in the
@@ -60,39 +68,62 @@ export function addCredential(
   })
 }
 
-// Puts the credential in the place of the one with the same id, at the same position in the
-// list. An id that is not in the list, or a credential that is no different, changes nothing.
+// The three edits of a list of credentials that go by id, on the list alone: the setup's here, and a
+// cluster's own list in clusterEdits.ts. Each gives back the new list, or null when nothing would
+// change, so the caller hands back what it was given.
+//
+// The list with `item` in the place of the one with the same id, at the same position. An id that is
+// not in the list, or an item that is no different, changes nothing.
+export function replacedById<T extends { id: string }>(list: readonly T[], item: T): T[] | null {
+  const i = list.findIndex((o) => o.id === item.id)
+  if (i < 0 || sameJson(list[i], item)) return null
+  return list.map((o, j) => (j === i ? item : o))
+}
+
+// The list with the item moved one place up (-1) or down (1), because credentials are tried in list
+// order. One already at that end of the list, or an id that is not in it, changes nothing.
+export function movedById<T extends { id: string }>(
+  list: readonly T[],
+  id: string,
+  direction: -1 | 1,
+): T[] | null {
+  const from = list.findIndex((o) => o.id === id)
+  const to = from + direction
+  if (from < 0 || to < 0 || to >= list.length) return null
+  const moved = [...list]
+  moved[from] = list[to]
+  moved[to] = list[from]
+  return moved
+}
+
+// The list without the item. An id that is not in it changes nothing.
+export function withoutId<T extends { id: string }>(list: readonly T[], id: string): T[] | null {
+  return list.some((o) => o.id === id) ? list.filter((o) => o.id !== id) : null
+}
+
+// Puts the credential in the place of the one with the same id, at the same position in the list.
 export function replaceCredential(
   s: NetworkAgentState,
   credential: SnmpCredential,
 ): NetworkAgentState {
-  const { credentials } = s.monitor
-  const i = credentials.findIndex((c) => c.id === credential.id)
-  if (i < 0 || sameJson(credentials[i], credential)) return s
-  return patchMonitor(s, { credentials: credentials.map((c, j) => (j === i ? credential : c)) })
+  const credentials = replacedById(s.monitor.credentials, credential)
+  return credentials === null ? s : patchMonitor(s, { credentials })
 }
 
-// Moves a credential one place up (-1) or down (1), because credentials are tried in list order.
-// One already at that end of the list, or an id that is not in it, changes nothing.
+// Moves a credential one place up (-1) or down (1).
 export function moveCredential(
   s: NetworkAgentState,
   id: string,
   direction: -1 | 1,
 ): NetworkAgentState {
-  const { credentials } = s.monitor
-  const from = credentials.findIndex((c) => c.id === id)
-  const to = from + direction
-  if (from < 0 || to < 0 || to >= credentials.length) return s
-  const moved = [...credentials]
-  moved[from] = credentials[to]
-  moved[to] = credentials[from]
-  return patchMonitor(s, { credentials: moved })
+  const credentials = movedById(s.monitor.credentials, id, direction)
+  return credentials === null ? s : patchMonitor(s, { credentials })
 }
 
+// Takes a credential out of the list.
 export function removeCredential(s: NetworkAgentState, id: string): NetworkAgentState {
-  const { credentials } = s.monitor
-  if (!credentials.some((c) => c.id === id)) return s
-  return patchMonitor(s, { credentials: credentials.filter((c) => c.id !== id) })
+  const credentials = withoutId(s.monitor.credentials, id)
+  return credentials === null ? s : patchMonitor(s, { credentials })
 }
 
 // "Collect flow from your devices?" Yes starts the flow listener. No stops it, and the extra listener
@@ -199,12 +230,14 @@ export function volumeProblem(text: string): string | null {
   return parseVolume(text) === null ? 'Enter a whole number above 0.' : null
 }
 
-const NEED_TARGET = 'Add at least one IP range or address.'
+// The sentences startDiscoveryProblem gives. All but the second are exported, so the cluster screen
+// says what step 2 says (clusterEdits.ts).
+export const NEED_TARGET = 'Add at least one IP range or address.'
 const ALL_NEVER_SCAN = 'Every address you listed is on the never-scan list.'
-const FIX_LINES = 'Fix the lines marked in red.'
-const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
-const NEED_FLOW_VOLUME = 'Enter the flow records you expect each second.'
-const NEED_SYSLOG_VOLUME = 'Enter the syslog messages you expect each second.'
+export const FIX_LINES = 'Fix the lines marked in red.'
+export const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
+export const NEED_FLOW_VOLUME = 'Enter the flow records you expect each second.'
+export const NEED_SYSLOG_VOLUME = 'Enter the syslog messages you expect each second.'
 
 // Why Start discovery can't be pressed yet, worded for the customer, or null when it can. Only the
 // first problem is returned, in the order the customer meets them: something to scan, then lines

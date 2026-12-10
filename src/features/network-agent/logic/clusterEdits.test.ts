@@ -1,12 +1,19 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
+import type { Cluster } from '../types'
+import { keptVolumeProblem, overlapMessage } from './clusters'
 import {
-  addCluster, addClusterCredential, addOwnCredential, clusterNameProblem, moveClusterCredential,
-  moveOwnCredential, removeCluster, removeClusterCredential, removeOwnCredential, renameCluster,
-  replaceClusterCredential, replaceOwnCredential, setClusterCredentials, setClusterExclude,
-  setClusterFlow, setClusterFlowRate, setClusterNeverScan, setClusterSyslog, setClusterSyslogRate,
-  setClusterTargets,
+  addCluster, addClusterCredential, addOwnCredential, clusterIdShown, clusterNameProblem,
+  clusterProblem, draftExcludeCounts, draftOverlap, moveClusterCredential, moveOwnCredential,
+  newClusterDraft, removeCluster, removeClusterCredential, removeOwnCredential, renameCluster,
+  replaceClusterCredential, replaceOwnCredential, saveCluster, setClusterCredentials,
+  setClusterExclude, setClusterFlow, setClusterFlowRate, setClusterNeverScan, setClusterSyslog,
+  setClusterSyslogRate, setClusterTargets, withClusterDraft,
 } from './clusterEdits'
+import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { addExclusionRule, excludeDevices, includeDevice, removeExclusionRule } from './exclusions'
+import { fillSampleMonitor, setFlow } from './monitor'
+import { startSetup } from './setup'
 import { testCluster } from './testStates'
 
 test('a cluster gets its id from its name, and keeps it when renamed', () => {
@@ -89,4 +96,113 @@ test('the state\'s credential reducers apply to the cluster with that id and not
   expect(moveClusterCredential(s, 'lab', 'lab-cred-1', 1)).toBe(s)
   expect(removeClusterCredential(s, 'dc', 'lab-cred-1')).toBe(s)
   expect(addClusterCredential(s, 'nowhere', 'v3')).toBe(s)
+})
+
+// The cluster screen's draft and Save cluster.
+const filled = () => fillSampleMonitor(startSetup(initialState()))
+const dc = (more: Partial<Cluster> = {}): Cluster =>
+  ({ ...newClusterDraft(), name: 'Data center', targetsText: '10.10.0.0/20\n10.10.16.0/21', ...more })
+test('Save cluster adds a new cluster with its id, its number and its own credentials renamed', () => {
+  let draft = addOwnCredential(dc({ credentials: 'own' }), 'v2c')
+  draft = replaceOwnCredential(draft, { id: draft.ownCredentials[0].id, version: 'v2c', community: 'dc-ro' })
+  expect(clusterIdShown(filled(), draft)).toBe('data-center')
+  const s = saveCluster(filled(), draft)
+  expect(s.monitor.clusters[0]).toMatchObject({ id: 'data-center', seq: 1, ownCredentials: [{ id: 'data-center-cred-1', community: 'dc-ro' }] })
+  expect(s.monitor.nextClusterSeq).toBe(2)
+})
+test('Save cluster on an edit keeps the id and the number', () => {
+  const s = saveCluster(filled(), dc())
+  const edited = saveCluster(s, { ...s.monitor.clusters[0], name: 'Data centres ', neverScanText: '10.10.9.0/24' })
+  expect(edited.monitor.clusters).toHaveLength(1)
+  expect(edited.monitor.clusters[0]).toMatchObject({ id: 'data-center', seq: 1, name: 'Data centres', neverScanText: '10.10.9.0/24' })
+  expect(clusterIdShown(edited, { ...edited.monitor.clusters[0], name: 'Other' })).toBe('data-center')
+})
+test.each([
+  [{ name: ' ' }, 'Enter a name.'],
+  [{ targetsText: '' }, 'Add at least one IP range or address.'],
+  [{ excludeText: '10.10.12' }, 'Fix the lines marked in red.'],
+  [{ credentials: 'own' as const }, 'Add at least one complete SNMP credential.'],
+  [{ flow: true, flowRate: '' }, 'Enter the flow records you expect each second.'],
+  [{ syslog: true, syslogRate: 'lots' }, 'Enter the syslog messages you expect each second.'],
+])('Save cluster stays off for %j', (more, problem) => {
+  const s = filled()
+  expect(clusterProblem(s, dc(more))).toBe(problem)
+  expect(saveCluster(s, dc(more))).toBe(s)
+})
+test('a kind the setup doesn\'t collect asks for no volume', () => {
+  expect(clusterProblem(setFlow(filled(), false), dc({ flow: true, flowRate: '' }))).toBeNull()
+})
+test('the screen previews an overlap and clusters\' volumes, which don\'t stop Save cluster', () => {
+  const s = saveCluster(filled(), dc({ flow: true, flowRate: '4,000' }))
+  const north = { ...newClusterDraft(), name: 'North', targetsText: '10.10.4.0/22', flow: true, flowRate: '9,000' }
+  expect(overlapMessage(draftOverlap(s, north)!)).toBe("Overlaps Data center (10.10.0.0/20). Clusters can't overlap.")
+  expect(keptVolumeProblem(withClusterDraft(s, north)))
+    .toBe('Clusters keep 13,000 flow records a second, more than the 12,000 expected in all.')
+  expect(clusterProblem(s, north)).toBeNull()
+  expect(saveCluster(s, north).monitor.clusters).toHaveLength(2)
+})
+test('once discovery is done, each of the draft\'s IP exclusions counts the devices it takes', () => {
+  const draft = dc({ excludeText: '10.10.19.0/27\n10.10.30.0/24' })
+  expect(draftExcludeCounts(filled(), draft)).toBeNull()
+  expect(draftExcludeCounts(skipDiscovery(startDiscovery(filled())), draft))
+    .toEqual([{ entry: '10.10.19.0/27', removes: 32 }, { entry: '10.10.30.0/24', removes: 0 }])
+})
+test('a new cluster\'s own credentials take their ids from the final id and keep their numbers', () => {
+  let draft = addOwnCredential(addOwnCredential(dc({ credentials: 'own' }), 'v2c'), 'v3')
+  expect(draft.ownCredentials.map((c) => c.id)).toEqual(['-cred-1', '-cred-2'])
+  draft = removeOwnCredential(draft, '-cred-1')
+  draft = replaceOwnCredential(draft, { id: '-cred-2', version: 'v3', user: 'dc-poller', authProtocol: 'SHA',
+    authPassphrase: 'auth-pass-1', privProtocol: 'AES', privPassphrase: 'priv-pass-1' })
+  const s = saveCluster(filled(), draft)
+  expect(s.monitor.clusters[0]).toMatchObject({ id: 'data-center', nextCredentialSeq: 3, ownCredentials: [{ id: 'data-center-cred-2' }] })
+  // The next own credential carries on from the counter, in the same form.
+  expect(addClusterCredential(s, 'data-center', 'v2c').monitor.clusters[0].ownCredentials.map((c) => c.id))
+    .toEqual(['data-center-cred-2', 'data-center-cred-3'])
+})
+test('a new cluster takes the next free id, and a saved one is not held against its own name', () => {
+  const s = saveCluster(filled(), dc())
+  const again = { ...newClusterDraft(), name: 'Data-center', targetsText: '10.99.0.0/24' }
+  expect(clusterIdShown(s, again)).toBe('data-center-2')
+  expect(saveCluster(s, again).monitor.clusters.map((c) => [c.id, c.seq])).toEqual([['data-center', 1], ['data-center-2', 2]])
+  expect(clusterProblem(s, { ...s.monitor.clusters[0], neverScanText: '10.10.9.0/24' })).toBeNull()
+  expect(clusterProblem(s, { ...again, name: 'data CENTER' })).toBe('Another cluster has this name.')
+  expect(clusterIdShown(filled(), newClusterDraft())).toBe('cluster')
+})
+test('saving a cluster as it is gives the state back', () => {
+  const s = saveCluster(filled(), dc())
+  expect(saveCluster(s, s.monitor.clusters[0])).toBe(s)
+  expect(saveCluster(s, { ...s.monitor.clusters[0], name: ' Data center ' })).toBe(s)
+})
+test('the preview puts the draft in place, and a saved cluster is not an overlap with itself', () => {
+  const s = saveCluster(saveCluster(filled(), dc()), { ...newClusterDraft(), name: 'Stores', targetsText: '10.64.0.0/19' })
+  const edited = { ...s.monitor.clusters[0], targetsText: '10.10.0.0/20' }
+  expect(draftOverlap(s, edited)).toBeNull()
+  expect(draftOverlap(s, { ...edited, targetsText: '10.64.1.0/24' })).toMatchObject({ clusterId: 'data-center', otherName: 'Stores', otherEntry: '10.64.0.0/19' })
+  expect(withClusterDraft(s, edited).monitor.clusters.map((c) => c.id)).toEqual(['data-center', 'stores'])
+  expect(withClusterDraft(s, newClusterDraft()).monitor.clusters.map((c) => c.id)).toEqual(['data-center', 'stores', ''])
+  expect(s.monitor.clusters).toHaveLength(2)
+})
+test('the draft\'s IP exclusions leave out what comes first in step 4', () => {
+  const found = () => skipDiscovery(startDiscovery(filled()))
+  const draft = dc({ excludeText: '10.10.19.0/27\n10.10.19.0/28\n10.10.19.16/28' })
+  expect(draftExcludeCounts(found(), draft)).toEqual([
+    { entry: '10.10.19.0/27', removes: 32 }, { entry: '10.10.19.0/28', removes: 0 }, { entry: '10.10.19.16/28', removes: 0 },
+  ])
+  const inside = foundDevices(found()).filter((d) => d.ip.startsWith('10.10.19.') && Number(d.ip.split('.')[3]) < 32)
+  const counts = (s: ReturnType<typeof found>) => draftExcludeCounts(s, dc({ excludeText: '10.10.19.0/27' }))![0].removes
+  // A device the customer excluded, and one a rule takes, are left out; an exception is too.
+  const byYou = excludeDevices(found(), [inside[0].id])
+  expect(counts(byYou)).toBe(31)
+  const byRule = addExclusionRule(byYou, 'range', '10.10.19.0/28')
+  expect(counts(byRule)).toBe(16)
+  // An exception stays one when its rule goes, and the line leaves it out too.
+  const excepted = includeDevice(byRule, inside[1].id)
+  const ruleGone = removeExclusionRule(excepted, byRule.review.rules[byRule.review.rules.length - 1].id)
+  expect(excepted.review.included).toEqual([inside[1].id])
+  expect(counts(ruleGone)).toBe(30)
+})
+test('a line outside the draft\'s ranges takes none, and a line that can\'t be read is no entry', () => {
+  const done = skipDiscovery(startDiscovery(filled()))
+  const draft = dc({ targetsText: '10.10.16.0/21', excludeText: '10.10.2.0/24\nnot an address\n10.10.17.0/24' })
+  expect(draftExcludeCounts(done, draft)).toEqual([{ entry: '10.10.2.0/24', removes: 0 }, { entry: '10.10.17.0/24', removes: 256 }])
 })
