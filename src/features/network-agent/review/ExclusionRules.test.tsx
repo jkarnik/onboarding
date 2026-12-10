@@ -148,7 +148,7 @@ test('adds and removes rules', async () => {
   expect(rules.getByText('Removes 4,862 devices')).toBeInTheDocument()
   await user.click(addButton())
   expect(ruleLines(ipCard())).toEqual(['Range 10.64.60.0/24 · removes 240 devices'])
-  expect(ruleLines(rulesCard())).toContain('MAC vendor Polycom · removes 4,862 devices')
+  expect(ruleLines(rulesCard())).toEqual(['MAC vendor Polycom · removes 4,862 devices'])
 
   // The kind stays and the vendor goes, and a rule in the list cannot be added twice.
   expect(kindPicker()).toHaveValue('mac-vendor')
@@ -165,8 +165,24 @@ test('adds and removes rules', async () => {
   expect(getState().review.rules).toEqual([{ id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' }])
 })
 
-test('offers the MAC vendors found', async () => {
+test("step 4's card offers only MAC vendor and hostname rules, MAC vendor first", async () => {
   const user = userEvent.setup()
+  discovered()
+  render(<ExclusionRules />)
+
+  // No range: a customer makes those in step 2. The card starts on the first kind, with its vendors.
+  expect(optionsOf(kindPicker())).toEqual(['MAC vendor', 'Hostname contains'])
+  expect(kindPicker()).toHaveValue('mac-vendor')
+  expect(screen.getByLabelText('MAC vendor')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Range')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add range' })).not.toBeInTheDocument()
+
+  await user.selectOptions(kindPicker(), 'Hostname contains')
+  expect(screen.getByLabelText('Hostname contains')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Range')).not.toBeInTheDocument()
+})
+
+test('offers the MAC vendors found', async () => {
   discovered()
   render(<ExclusionRules />)
 
@@ -174,14 +190,10 @@ test('offers the MAC vendors found', async () => {
   expect(screen.getByRole('heading', { level: 3, name: 'Exclusion rules' })).toBeInTheDocument()
   expect(screen.getByText('Rules also apply to future discoveries.')).toBeInTheDocument()
 
-  // The kinds, in the order a customer is offered them.
-  expect(optionsOf(kindPicker())).toEqual(['Range', 'MAC vendor', 'Hostname contains'])
-
-  // A vendor is chosen from a list, so the box for a range gives way to it. Nothing is chosen yet,
-  // and no complaint is made: the one "Choose a vendor" on the screen is the option that asks.
-  await user.selectOptions(kindPicker(), 'MAC vendor')
+  // A vendor is chosen from a list, which the card shows at once, as MAC vendor is its first kind.
+  // Nothing is chosen yet, and no complaint is made: the one "Choose a vendor" on the screen is the
+  // option that asks.
   const vendors = screen.getByLabelText('MAC vendor')
-  expect(screen.queryByLabelText('Range')).not.toBeInTheDocument()
   expect(vendors).toHaveValue('')
   expect(screen.getAllByText('Choose a vendor')).toHaveLength(1)
   expect(addButton()).toBeDisabled()
@@ -199,10 +211,12 @@ test('matches hostnames', async () => {
   render(<ExclusionRules />)
 
   // A value typed for one kind is not carried over to another.
-  await enter(user, screen.getByLabelText('Range'), 'banana')
-  expect(screen.getByText('Enter a range like 10.64.60.0/24')).toBeInTheDocument()
   await user.selectOptions(kindPicker(), 'Hostname contains')
-  expect(screen.queryByLabelText('Range')).not.toBeInTheDocument()
+  await enter(user, screen.getByLabelText('Hostname contains'), 'banana')
+  await user.selectOptions(kindPicker(), 'MAC vendor')
+  expect(screen.queryByLabelText('Hostname contains')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('MAC vendor')).toHaveValue('')
+  await user.selectOptions(kindPicker(), 'Hostname contains')
   expect(screen.getByLabelText('Hostname contains')).toHaveValue('')
   expect(screen.queryByText(/^Enter /)).not.toBeInTheDocument()
 
@@ -391,9 +405,9 @@ test("lists the sample's three rules, each with what it removes", () => {
   discovered(true)
   render(<><IpExclusions /><ExclusionRules /></>)
 
-  // The range is listed in step 2's card, and the printers and the Axis cameras first in step 4's.
+  // The range is listed in step 2's card, and the printers and the Axis cameras in step 4's.
   expect(ruleLines(ipCard())).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
-  expect(ruleLines(rulesCard()).slice(0, 2)).toEqual([
+  expect(ruleLines(rulesCard())).toEqual([
     'Hostname contains printer · removes 38 devices',
     'MAC vendor Axis Communications · removes 242 devices',
   ])
@@ -414,7 +428,7 @@ test('until discovery is done a rule applies as devices are found, and then it c
   render(<><IpExclusions /><ExclusionRules /></>)
 
   expect(ruleLines(ipCard())).toEqual([`Range 10.10.30.0/24 · ${APPLIES}`])
-  expect(ruleLines(rulesCard()).slice(0, 2)).toEqual([
+  expect(ruleLines(rulesCard())).toEqual([
     `Hostname contains printer · ${APPLIES}`,
     `MAC vendor Axis Communications · ${APPLIES}`,
   ])
@@ -441,7 +455,7 @@ test('until discovery is done a rule applies as devices are found, and then it c
     'Range 10.10.30.0/24 · removes 64 devices',
     'Range 10.64.60.0/24 · removes 232 devices',
   ])
-  expect(ruleLines(rulesCard()).slice(0, 2)).toEqual([
+  expect(ruleLines(rulesCard())).toEqual([
     'Hostname contains printer · removes 38 devices',
     'MAC vendor Axis Communications · removes 242 devices',
   ])
@@ -509,11 +523,9 @@ test('the vendors have no counts until discovery is done, and then they have', a
 // rule, and Save and Cancel. The button and the form are named for the rule they are about, "Edit
 // Range 10.10.30.0/24", like the Remove beside it.
 const SAMPLE_RANGE_LINE = 'Range 10.10.30.0/24 · removes 64 devices'
-const SAMPLE_LINES = [
-  'Hostname contains printer · removes 38 devices',
-  'MAC vendor Axis Communications · removes 242 devices',
-  SAMPLE_RANGE_LINE,
-]
+const PRINTERS = 'Hostname contains printer'
+const AXIS = 'MAC vendor Axis Communications'
+const PRINTERS_LINE = `${PRINTERS} · removes 38 devices`
 const SAMPLE_RANGE = 'Range 10.10.30.0/24'
 const editButton = (rule: string, scope: Scope = screen) =>
   scope.getByRole('button', { name: `Edit ${rule}` })
@@ -578,21 +590,22 @@ test("Save is off for another rule's value and an empty box, and on for a good v
   discovered(true)
   render(<ExclusionRules />)
 
-  // The sample's hostname rule is "printer": that is another rule's value, in any case.
-  await user.click(editButton(SAMPLE_RANGE))
-  const form = editForm(SAMPLE_RANGE)
+  // The sample's hostname rule is "printer": that is another rule's value, in any case. The Axis rule
+  // is turned into a hostname rule with it.
+  await user.click(editButton(AXIS))
+  const form = editForm(AXIS)
   await user.selectOptions(within(form).getByLabelText('Rule type'), 'Hostname contains')
   await enter(user, within(form).getByLabelText('Hostname contains'), ' PRINTER')
   expect(within(form).getByText('This rule is already in the list')).toBeInTheDocument()
-  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+  expect(saveButton(AXIS)).toBeDisabled()
 
   // An empty box is not wrong yet, as in the add row: no complaint, and Save is off all the same.
   await user.clear(within(form).getByLabelText('Hostname contains'))
   expect(within(form).queryByText(/^This rule |^Enter /)).not.toBeInTheDocument()
-  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+  expect(saveButton(AXIS)).toBeDisabled()
 
   await enter(user, within(form).getByLabelText('Hostname contains'), 'plotter')
-  expect(saveButton(SAMPLE_RANGE)).toBeEnabled()
+  expect(saveButton(AXIS)).toBeEnabled()
 })
 
 test('Cancel leaves the rule as it was', async () => {
@@ -702,18 +715,19 @@ test('a vendor rule is edited with the vendors found, and its own vendor is amon
   // not got it, and a rule on it has still to show it when it is edited.
   updateState((s) => addExclusionRule(s, 'mac-vendor', 'Linkwave Technologies'))
   render(<ExclusionRules />)
-  const axis = 'MAC vendor Axis Communications'
   const linkwave = 'MAC vendor Linkwave Technologies'
 
-  await user.click(editButton(axis))
-  const vendors = within(editForm(axis)).getByLabelText('MAC vendor')
+  await user.click(editButton(AXIS))
+  const vendors = within(editForm(AXIS)).getByLabelText('MAC vendor')
   expect(vendors).toHaveValue('Axis Communications')
   expect(optionsOf(vendors)).toContain('Polycom (5,030)')
   expect(optionsOf(vendors)).not.toContain('Linkwave Technologies')
   await user.selectOptions(vendors, 'Polycom (5,030)')
-  await user.click(saveButton(axis))
-  expect(ruleLines().slice(0, 3)).toEqual([
-    SAMPLE_LINES[0], 'MAC vendor Polycom · removes 5,030 devices', SAMPLE_LINES[2],
+  await user.click(saveButton(AXIS))
+  expect(ruleLines()).toEqual([
+    PRINTERS_LINE,
+    'MAC vendor Polycom · removes 5,030 devices',
+    'MAC vendor Linkwave Technologies · removes 0 devices',
   ])
   expect(getState().review.rules[1]).toEqual({ id: 'rule-2', kind: 'mac-vendor', value: 'Polycom' })
 
@@ -727,20 +741,20 @@ test('a new kind starts with no value in the form, as in the add row', async () 
   discovered(true)
   render(<ExclusionRules />)
 
-  await user.click(editButton(SAMPLE_RANGE))
-  const form = editForm(SAMPLE_RANGE)
+  await user.click(editButton(PRINTERS))
+  const form = editForm(PRINTERS)
   await user.selectOptions(within(form).getByLabelText('Rule type'), 'MAC vendor')
-  expect(within(form).queryByLabelText('Range')).not.toBeInTheDocument()
+  expect(within(form).queryByLabelText('Hostname contains')).not.toBeInTheDocument()
   expect(within(form).getByLabelText('MAC vendor')).toHaveValue('')
-  expect(saveButton(SAMPLE_RANGE)).toBeDisabled()
+  expect(saveButton(PRINTERS)).toBeDisabled()
 
   // The kind of the rule changes with its value, and the rule keeps its id and its place.
   await user.selectOptions(within(form).getByLabelText('MAC vendor'), 'Cisco Systems (686)')
-  await user.click(saveButton(SAMPLE_RANGE))
-  expect(getState().review.rules[2]).toEqual({
-    id: 'rule-3', kind: 'mac-vendor', value: 'Cisco Systems',
+  await user.click(saveButton(PRINTERS))
+  expect(getState().review.rules[0]).toEqual({
+    id: 'rule-1', kind: 'mac-vendor', value: 'Cisco Systems',
   })
-  expect(ruleLines()[2]).toBe('MAC vendor Cisco Systems · removes 686 devices')
+  expect(ruleLines()[0]).toBe('MAC vendor Cisco Systems · removes 686 devices')
 })
 
 test('before discovery an edited rule applies as devices are found, vendors by name', async () => {
@@ -763,59 +777,62 @@ test('before discovery an edited rule applies as devices are found, vendors by n
 test('one rule is edited at a time, and taking another away leaves the form as it is', async () => {
   const user = userEvent.setup()
   discovered(true)
+  updateState((s) => addExclusionRule(s, 'hostname', '_prt'))
   render(<ExclusionRules />)
-  const printer = 'Hostname contains printer'
+  const lab = 'Hostname contains _prt'
 
   // Editing a second rule puts the first line back as it was, and what was typed in it is not saved.
-  await user.click(editButton(printer))
-  await enter(user, within(editForm(printer)).getByLabelText('Hostname contains'), 'plotter')
-  await user.click(editButton(SAMPLE_RANGE))
+  await user.click(editButton(PRINTERS))
+  await enter(user, within(editForm(PRINTERS)).getByLabelText('Hostname contains'), 'plotter')
+  await user.click(editButton(lab))
   expect(screen.getAllByRole('form', { name: /^Edit / })).toHaveLength(1)
-  expect(editButton(printer)).toBeInTheDocument()
+  expect(editButton(PRINTERS)).toBeInTheDocument()
   expect(getState().review.rules[0].value).toBe('printer')
 
-  // Taking the first rule away leaves the form of the range, with what was typed in it, and the
+  // Taking the first rule away leaves the form of the last, with what was typed in it, and the
   // focus goes to the Remove beside the rule that went, as it does without a form.
-  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('Range'), '10.10.31.0/24')
-  await user.click(removeButton(printer))
-  expect(removeButton('MAC vendor Axis Communications')).toHaveFocus()
-  expect(within(editForm(SAMPLE_RANGE)).getByLabelText('Range')).toHaveValue('10.10.31.0/24')
+  await enter(user, within(editForm(lab)).getByLabelText('Hostname contains'), '_cam')
+  await user.click(removeButton(PRINTERS))
+  expect(removeButton(AXIS)).toHaveFocus()
+  expect(within(editForm(lab)).getByLabelText('Hostname contains')).toHaveValue('_cam')
 
-  // Saved, the rule is changed where it is now, the second of two.
-  await user.click(saveButton(SAMPLE_RANGE))
+  // Saved, the rule is changed where it is, after step 2's range.
+  await user.click(saveButton(lab))
   expect(getState().review.rules).toEqual([
     { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
-    { id: 'rule-3', kind: 'range', value: '10.10.31.0/24' },
+    { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
+    { id: 'rule-4', kind: 'hostname', value: '_cam' },
   ])
 })
 
 // A rule being edited is a form, which has no Remove. When a rule is taken away the focus walks
 // past the form to the nearest line that has one, below the rule first and then above it, and only
-// when no line has one does it go to the rule type of the add row. The sample's rules are the
-// printers, the Axis cameras and the lab's range.
-const PRINTERS = 'Hostname contains printer'
-const AXIS = 'MAC vendor Axis Communications'
+// when no line has one does it go to the rule type of the add row. Step 4's rules in these tests are
+// the printers and the Axis cameras of the sample, and the hostname part `_prt` added after them.
+const PRT = 'Hostname contains _prt'
 
 test('removing a rule moves the focus past a form to the Remove below it', async () => {
   const user = userEvent.setup()
   discovered(true)
+  updateState((s) => addExclusionRule(s, 'hostname', '_prt'))
   render(<ExclusionRules />)
 
-  // The line below the printers is the form of the Axis rule: the focus goes on to the range.
+  // The line below the printers is the form of the Axis rule: the focus goes on to the last rule.
   await user.click(editButton(AXIS))
   await user.click(removeButton(PRINTERS))
-  expect(removeButton(SAMPLE_RANGE)).toHaveFocus()
+  expect(removeButton(PRT)).toHaveFocus()
   expect(editForm(AXIS)).toBeInTheDocument()
 })
 
 test('with nothing below the form, the focus goes to the Remove above the rule', async () => {
   const user = userEvent.setup()
   discovered(true)
+  updateState((s) => addExclusionRule(s, 'hostname', '_prt'))
   render(<ExclusionRules />)
 
-  // The range is edited, so below the Axis rule is a form and nothing after it. The printers are
+  // The last rule is edited, so below the Axis rule is a form and nothing after it. The printers are
   // above.
-  await user.click(editButton(SAMPLE_RANGE))
+  await user.click(editButton(PRT))
   await user.click(removeButton(AXIS))
   expect(removeButton(PRINTERS)).toHaveFocus()
 })
@@ -823,12 +840,11 @@ test('with nothing below the form, the focus goes to the Remove above the rule',
 test('with no other Remove, the focus goes to the rule type of the add row', async () => {
   const user = userEvent.setup()
   discovered(true)
-  render(<><IpExclusions /><ExclusionRules /></>)
+  render(<ExclusionRules />)
 
-  // The range goes from step 2's card. Two rules are left in step 4's, the printers and the Axis one
-  // that is edited. The printers go, and no line is left with a Remove. The card has two rule types
-  // now, the form's and the add row's, last.
-  await user.click(removeButton(SAMPLE_RANGE, within(ipCard())))
+  // Two rules are in step 4's card, the printers and the Axis one that is edited. The printers go,
+  // and no line is left with a Remove. The card has two rule types now, the form's and the add row's,
+  // last.
   await user.click(editButton(AXIS))
   await user.click(removeButton(PRINTERS))
   const [, addRowKind] = screen.getAllByLabelText('Rule type')
@@ -919,4 +935,76 @@ test('with no other Remove, the focus goes to the Range box of the add row', asy
   await user.click(removeButton(SAMPLE_RANGE))
   const [, addRowRange] = screen.getAllByLabelText('Range')
   expect(addRowRange).toHaveFocus()
+})
+
+// Step 4's card, which lists, adds, edits and removes only the rules by MAC vendor and hostname. The
+// IP exclusions of step 2 are in the same list, so a line under the rules, above the add row, counts
+// the devices they remove, as step 2's rows do, with no count until discovery is done.
+const SAMPLE_ALSO = 'Also excluded: 64 devices in 10.10.30.0/24, set in step 2.'
+
+test("step 4 lists its two rules and one line for step 2's", () => {
+  discovered(true)
+  render(<ExclusionRules />)
+
+  // The two rules and not the range, then the line, then the add row, which holds the rule type.
+  expect(ruleLines()).toEqual([
+    'Hostname contains printer · removes 38 devices',
+    'MAC vendor Axis Communications · removes 242 devices',
+  ])
+  expect(screen.queryByText(/^Range /)).not.toBeInTheDocument()
+  const line = screen.getByText(SAMPLE_ALSO)
+  expect(line.previousElementSibling).toBe(screen.getByRole('list'))
+  expect(line.nextElementSibling).toContainElement(kindPicker())
+})
+
+test("an IP exclusion added in step 2 shows in step 4's line at once", async () => {
+  const user = userEvent.setup()
+  discovered(true)
+  render(<><IpExclusions /><ExclusionRules /></>)
+  expect(within(rulesCard()).getByText(SAMPLE_ALSO)).toBeInTheDocument()
+
+  // 10.64.60.0/24 removes 232 devices after the sample's rules, which with the 64 are 296.
+  await enter(user, within(ipCard()).getByLabelText('Range'), RANGE)
+  await user.click(addRangeButton())
+  expect(within(rulesCard()).queryByText(SAMPLE_ALSO)).not.toBeInTheDocument()
+  expect(
+    within(rulesCard()).getByText(
+      'Also excluded: 296 devices in 10.10.30.0/24 and 10.64.60.0/24, set in step 2.',
+    ),
+  ).toBeInTheDocument()
+
+  // The card's own list is as it was, and taking the exclusions away takes the line away.
+  expect(ruleLines(rulesCard())).toHaveLength(2)
+  await user.click(removeButton('Range 10.10.30.0/24', within(ipCard())))
+  await user.click(removeButton(RANGE_RULE, within(ipCard())))
+  expect(within(rulesCard()).queryByText(/^Also excluded/)).not.toBeInTheDocument()
+})
+
+test('with no IP exclusion there is no line', () => {
+  discovered()
+  updateState((s) => addExclusionRule(s, 'hostname', '_prt'))
+  render(<ExclusionRules />)
+
+  expect(ruleLines()).toEqual(['Hostname contains _prt · removes 3 devices'])
+  expect(screen.queryByText(/^Also excluded/)).not.toBeInTheDocument()
+})
+
+test('before discovery ends the line names the range with no count', () => {
+  filled(true)
+  render(<ExclusionRules />)
+
+  expect(screen.getByText('Also excluded: devices in 10.10.30.0/24, set in step 2.')).toBeInTheDocument()
+  expect(ruleLines()).toEqual([
+    `Hostname contains printer · ${APPLIES}`,
+    `MAC vendor Axis Communications · ${APPLIES}`,
+  ])
+})
+
+test('with no rule in step 4 the line still shows, with no list above it', () => {
+  discovered()
+  updateState((s) => addExclusionRule(s, 'range', '10.10.30.0/24'))
+  render(<ExclusionRules />)
+
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+  expect(screen.getByText(SAMPLE_ALSO)).toBeInTheDocument()
 })

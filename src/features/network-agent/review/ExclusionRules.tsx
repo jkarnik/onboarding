@@ -3,8 +3,8 @@ import type { CSSProperties, FormEvent, RefObject } from 'react'
 import { Button } from '../../../components/ui/Button'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import {
-  EXCLUSION_RULE_KINDS, addExclusionRule, exclusionRuleProblem, kindsMadeIn, previewNewRule,
-  removeExclusionRule, ruleLabel, rulePreviews, rulePreviewsIn,
+  addExclusionRule, alsoExcludedLine, exclusionRuleProblem, kindsMadeIn, previewNewRule,
+  removeExclusionRule, ruleLabel, rulePreviewsIn,
 } from '../logic/exclusions'
 import { countOf } from '../logic/targets'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
@@ -15,16 +15,17 @@ import {
 // The exclusion cards: the rules that take devices out of monitoring, each with the number of devices
 // it removes, and a row to add another. There are two cards over the one saved list of rules, each
 // showing and making only the kinds of its own step (kindsMadeIn): step 2's IP exclusions, the rules by
-// range, and the rules of step 4. Until step 4's card is split off, ExclusionRules still shows every
-// kind. Before a rule is added, the row says how many devices it would remove, or what is wrong with
-// it. Each rule has an Edit that turns its line into the fields of the add row, filled in with the
-// rule, and Save and Cancel. Which devices a rule removes is worked out by the logic; these cards only
-// show it. The rules are saved with the demo. What is picked and typed in the add row or in a form
-// being edited is not, and is gone when the card leaves the screen or the form closes. The cards work
-// from the keyboard: Enter in the box adds the rule or saves the edit, Escape in the form leaves the
-// edit unsaved, and after a rule is added, removed, saved or left unsaved the focus goes to where the
-// next step is, instead of being left on a button that is off or gone. The fields and the form are in
-// RuleForm.tsx.
+// range, and step 4's rules by MAC vendor or hostname. Step 2's IP exclusions are in the same list and
+// counted with the rest, in the order added, so step 4's card says so in a line under its rules: how
+// many devices they remove (alsoExcludedLine). Before a rule is added, the row says how many devices it
+// would remove, or what is wrong with it. Each rule has an Edit that turns its line into the fields of
+// the add row, filled in with the rule, and Save and Cancel. Which devices a rule removes is worked out
+// by the logic; these cards only show it. The rules are saved with the demo. What is picked and typed in
+// the add row or in a form being edited is not, and is gone when the card leaves the screen or the form
+// closes. The cards work from the keyboard: Enter in the box adds the rule or saves the edit, Escape in
+// the form leaves the edit unsaved, and after a rule is added, removed, saved or left unsaved the focus
+// goes to where the next step is, instead of being left on a button that is off or gone. The fields and
+// the form are in RuleForm.tsx.
 
 const PANEL: CSSProperties = {
   margin: '0 0 20px', padding: '12px 16px',
@@ -274,18 +275,27 @@ export function IpExclusions() {
   )
 }
 
+// What step 4's card offers and lists: the kinds made in step 4 and the rules of those kinds.
+const RULE_KINDS = kindsMadeIn('exclude')
+const RULE_PREVIEWS: PreviewsOf = (s) => rulePreviewsIn(s, 'exclude')
+
 // The card above step 4's table of devices: the rules so far, each with the devices it removes, and the
-// row to add one. The rules are read from the saved demo and changed there, so a rule added here is the
-// one the table of devices goes by. The card holds nothing of its own beyond that: what is open on it is
-// held below, as on step 2's card. It offers every kind of rule for now.
+// row to add one, which offers a MAC vendor or part of a hostname. The rules are read from the saved
+// demo and changed there, so a rule added here is the one the table of devices goes by. The card holds
+// nothing of its own beyond that: what is open on it is held below, as on step 2's card. Step 2's IP
+// exclusions are not rules of this card: they are in the same list and counted in it, so a line under
+// the rules, above the add row, says how many devices they remove and where they were set. With none
+// there is no line.
 export function ExclusionRules() {
   const addRow = useRef<HTMLFormElement>(null)
+  const also = alsoExcludedLine(useNetworkAgent())
   return (
     <section style={PANEL}>
       <h3 style={SUBHEADING}>Exclusion rules</h3>
       <p style={NOTE}>Rules also apply to future discoveries.</p>
-      <RuleList kinds={EXCLUSION_RULE_KINDS} previewsOf={rulePreviews} addRow={addRow} />
-      <AddRule kinds={EXCLUSION_RULE_KINDS} addLabel="Add rule" addRow={addRow} />
+      <RuleList kinds={RULE_KINDS} previewsOf={RULE_PREVIEWS} addRow={addRow} />
+      {also !== null && <p style={NOTE}>{also}</p>}
+      <AddRule kinds={RULE_KINDS} addLabel="Add rule" addRow={addRow} />
     </section>
   )
 }
