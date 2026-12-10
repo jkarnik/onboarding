@@ -11,11 +11,10 @@ import {
   addExclusionRule, excludeDevices, previewNewRule, removeExclusionRule, rulePreviews,
 } from '../logic/exclusions'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import { pickSetup } from '../logic/setups'
 import type { AlsoBy } from '../logic/sharedDevices'
-import { labLive } from '../logic/testStates'
+import { filledSample, labLive } from '../logic/testStates'
 import { useAlsoMonitoredBy } from '../useAlsoMonitoredBy'
 import { ExcludeTable } from './ExcludeTable'
 
@@ -32,7 +31,7 @@ const PRINTER = 'printer-hq-01'
 function discovered() {
   updateState(startSetup)
   updateState(connectAgentNow)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
 }
@@ -713,10 +712,10 @@ test("Production's step 4 shows the core switches as Also monitored by Acme Reta
     'All (10,214)', 'Monitored (9,870)', 'Excluded (344)', 'Monitored by more than one agent (6)',
   ])
 
-  // The lab's own devices are Production's excluded: its rule takes them, so only the Lab monitors
-  // them and neither row warns.
+  // The lab's own devices are Production's excluded: its IP exclusion from step 2 takes them, so
+  // only the Lab monitors them and neither row warns.
   await enter(user, search(), 'NY-NYC-LAB')
-  expect(statusOf(LAB_1)).toBe('Excluded by rule: IP range 10.10.30.0/24')
+  expect(statusOf(LAB_1)).toBe('Excluded in step 2: 10.10.30.0/24')
   expect(statusWords(LAB_1)).not.toHaveStyle({ color: 'var(--amber)' })
 })
 

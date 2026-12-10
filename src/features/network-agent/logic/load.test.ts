@@ -11,16 +11,15 @@ import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
   filledDevices, monitoredLoads, totalLoad,
 } from './load'
-import { fillSampleMonitor } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
 import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
-import { pollEvery } from './testStates'
+import { filledSample, pollEvery } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found. The sample's rules
 // exclude the last 344 of them, so 9,870 are monitored.

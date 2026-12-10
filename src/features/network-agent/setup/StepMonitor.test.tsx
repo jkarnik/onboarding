@@ -9,9 +9,9 @@ import { SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import { advanceDiscovery, applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { recordVersions } from '../logic/history'
 import { connectAgentNow } from '../logic/install'
-import { addCredential, fillSampleMonitor, replaceCredential } from '../logic/monitor'
+import { addCredential, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { liveOver } from '../logic/testStates'
+import { filledSample, liveOver } from '../logic/testStates'
 import type { DiscoveryState } from '../types'
 import { StepMonitor } from './StepMonitor'
 
@@ -71,7 +71,8 @@ test('opens with its heading, an intro line and all its sections', () => {
   ).toBeInTheDocument()
   // Each section puts its own heading over its card.
   const headings = [
-    'IP ranges and individual IPs', 'Exclusion rules', 'SNMP credentials to try, in order', 'Flow and syslog',
+    'IP ranges and individual IPs', 'Exclude IP ranges (optional)', 'SNMP credentials to try, in order',
+    'Flow and syslog',
   ]
   for (const heading of headings) {
     expect(screen.getByRole('heading', { level: 3, name: heading })).toBeInTheDocument()
@@ -117,7 +118,7 @@ test("Start discovery is the footer's Continue: off with the problem beside it, 
 
   // With the ranges and a credential in, the same button is on with nothing beside it. Pressing it starts
   // the discovery and opens the next step.
-  act(() => updateState(fillSampleMonitor))
+  act(() => updateState(filledSample))
   expect(startButton()).toBeEnabled()
   expect(startButton().nextElementSibling).toBeNull()
   await user.click(startButton())
@@ -295,7 +296,7 @@ test('step 2 asks for volumes and shows no listener card, address or flow-type q
   // Notes are off: the card of a note can use these words too (the volumes note names the flow types),
   // and it is the step that must not show them.
   setNotesOn(false)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
 
   expect(flowBox()).toHaveValue('12,000')
@@ -317,7 +318,7 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
   // What the discovery says at the moment the step is told to continue: the page saves the next
   // step then, so the snapshot has to be saved already for a reload on step 3 to find it.
   const atContinue: DiscoveryState[] = []
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep(() => atContinue.push(getState().discovery))
   expect(getState().discovery.status).toBe('idle')
 
@@ -780,7 +781,7 @@ test('an off button is pressed with no effect, from the mouse or the keyboard', 
 
 test('before the first discovery there is no Discard changes and no line about what pressing does', async () => {
   const user = userEvent.setup()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
   await user.clear(targetsBox())
   await enter(user, targetsBox(), '10.99.0.0/16')
@@ -847,7 +848,7 @@ test('after go live the labels are Discover the new ranges and Save changes, and
 // step 3, which shows the scan of what was added, and it never starts that discovery again. It is mounted in
 // a router as the live step is, so a test can tell it stays off the setup summary.
 function renderDiscovered(onContinue: () => void = () => {}) {
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
   return render(
@@ -935,7 +936,7 @@ test('before go live, Discard changes puts back the answers discovery ran on, an
 test('while the first discovery runs the footer is still Start discovery, and a changed scan starts it again', async () => {
   const user = userEvent.setup()
   const onContinue = vi.fn()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < 10; i++) updateState(advanceDiscovery)
   renderStep(onContinue)
@@ -949,12 +950,12 @@ test('while the first discovery runs the footer is still Start discovery, and a 
   expect(onContinue).toHaveBeenCalledTimes(1)
 })
 
-// The exclusion rules are in step 2, in a card of their own under the one with Never scan. It is the card of
-// step 4, and the rules are the same list step 4 shows and edits. Each line says that the rule
-// applies as devices are found until discovery is done, and then how many devices it excludes.
+// The IP exclusions are in step 2, in a card of their own under the one with Never scan. They are the
+// rules by range of the one list that step 4 reads. Each line says that the exclusion applies as devices
+// are found until discovery is done, and then how many devices it excludes.
 const APPLIES_AS_FOUND = 'Applies as devices are found'
 const rulesCard = () =>
-  screen.getByRole('heading', { level: 3, name: 'Exclusion rules' }).closest('section') as HTMLElement
+  screen.getByRole('heading', { level: 3, name: 'Exclude IP ranges (optional)' }).closest('section') as HTMLElement
 const ruleLines = () =>
   within(rulesCard()).getAllByRole('listitem').map((item) => item.querySelector('span')?.textContent)
 const credentialsHeading = () =>
@@ -963,38 +964,31 @@ const credentialsHeading = () =>
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('step 2 lists the exclusion rules', () => {
-  updateState(fillSampleMonitor)
+test('step 2 lists the IP exclusions', () => {
+  updateState(filledSample)
   renderStep()
 
-  // The sample's three rules, none counted yet: nothing has been discovered.
-  expect(ruleLines()).toEqual([
-    `Hostname contains printer · ${APPLIES_AS_FOUND}`,
-    `MAC vendor Axis Communications · ${APPLIES_AS_FOUND}`,
-    `Range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`,
-  ])
+  // Only the sample's range, not counted yet: nothing has been discovered. The other two rules of
+  // the one list are step 4's.
+  expect(ruleLines()).toEqual([`Range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`])
   // Under the box for Never scan, and ahead of the credentials.
   expect(follows(neverScanBox(), rulesCard())).toBe(true)
   expect(follows(rulesCard(), credentialsHeading())).toBe(true)
 })
 
-test('after discovery each rule says how many it excludes', () => {
+test('after discovery each IP exclusion says how many it excludes', () => {
   renderDiscovered()
 
-  expect(ruleLines()).toEqual([
-    'Hostname contains printer · removes 38 devices',
-    'MAC vendor Axis Communications · removes 242 devices',
-    'Range 10.10.30.0/24 · removes 64 devices',
-  ])
+  expect(ruleLines()).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
 })
 
-test('a rule added in step 2 is in the same list step 4 shows', async () => {
+test('an IP exclusion added in step 2 is in the one saved list', async () => {
   const user = userEvent.setup()
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   renderStep()
 
   await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Add rule' }))
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Add range' }))
 
   // It is in the saved list, after the sample's three: the list step 4 reads and edits.
   expect(getState().review.rules).toEqual([
@@ -1003,30 +997,34 @@ test('a rule added in step 2 is in the same list step 4 shows', async () => {
     { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
     { id: 'rule-4', kind: 'range', value: '10.64.60.0/24' },
   ])
-  expect(ruleLines()[3]).toBe(`Range 10.64.60.0/24 · ${APPLIES_AS_FOUND}`)
+  // The card shows the two ranges, and not the sample's other two rules.
+  expect(ruleLines()).toEqual([
+    `Range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`,
+    `Range 10.64.60.0/24 · ${APPLIES_AS_FOUND}`,
+  ])
 
   // Taking it away here takes it out of that list too.
   await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Range 10.64.60.0/24' }))
   expect(getState().review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
 })
 
-// A rule applies at once, in step 2 as in step 4. Once discovery is done, one added or taken away here is
-// counted there and then, and it leaves the footer nothing to apply or drop, before go live and after.
+// An IP exclusion applies at once, in step 2 as in step 4. Once discovery is done, one added or taken away
+// here is counted there and then, and it leaves the footer nothing to apply or drop, before go live and after.
 test.each([
   ['before go live', () => renderDiscovered()],
   ['after go live', () => renderLive()],
-])('%s, a rule changed in step 2 is counted at once and the footer stays at Continue', async (_when, renderIt) => {
+])('%s, an IP exclusion changed in step 2 is counted at once and the footer stays at Continue', async (_when, renderIt) => {
   const user = userEvent.setup()
   renderIt()
   await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Add rule' }))
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Add range' }))
 
-  expect(ruleLines()[3]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
+  expect(ruleLines()[1]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
   expect(continueButton()).toBeEnabled()
   noDiscard()
 
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Hostname contains printer' }))
-  expect(ruleLines()).toHaveLength(3)
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Range 10.10.30.0/24' }))
+  expect(ruleLines()).toHaveLength(1)
   expect(continueButton()).toBeEnabled()
   noDiscard()
 })
@@ -1054,7 +1052,7 @@ test('step 2 pins the credentials and never-scan notes', () => {
   renderNoted()
 
   expect(cardNames()).toEqual([
-    'Note 1: Never scan and exclusion rules',
+    'Note 1: Never scan and IP exclusions',
     'Note 2: SNMP credentials',
     'Note 3: Expected flow and syslog volumes',
   ])

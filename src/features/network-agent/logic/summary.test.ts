@@ -10,7 +10,7 @@ import { failMachine } from './failover'
 import { connectAgentNow } from './install'
 import { joinMachine } from './joining'
 import { buildInventory } from './inventory'
-import { fillSampleMonitor, setFlow, setSyslog, setTargetsText } from './monitor'
+import { setFlow, setSyslog, setTargetsText } from './monitor'
 import { setOverride } from './polling'
 import { REPLACEMENT_TOKEN, joinReplacement, startReplacement } from './recovery'
 import { SETUP_STEPS, completeStep, startSetup } from './setup'
@@ -18,7 +18,7 @@ import {
   agentIntegration, listenerNames, listenersPart, needsAttention,
 } from './summary'
 import { formatCount } from './targets'
-import { fleetOf, running, savedAs, startedFleet } from './testStates'
+import { filledSample, fleetOf, running, savedAs, startedFleet } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -27,7 +27,7 @@ const NAME = 'Acme Retail – Production'
 // A demo in setup with the agent connected (one machine) and the presenter's sample in step 2: flow
 // and syslog on. It still stands at step 1.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with the first `n` steps finished, so it stands at step n + 1.
 const finished = (s: NetworkAgentState, n: number): NetworkAgentState =>
@@ -152,7 +152,7 @@ test("step 2's own switches change nothing until they are saved, as the plan's d
 // the agent connects, the data once step 2 is answered, the devices as discovery finds them.
 test('a setup in progress shows what it has so far', () => {
   const connected = connectAgentNow(startSetup(initialState()))
-  const sample = fillSampleMonitor(connected)
+  const sample = filledSample(connected)
   const midway = advanceDiscovery(advanceDiscovery(startDiscovery(sample)))
   const found = formatCount(foundDevices(midway).length)
 

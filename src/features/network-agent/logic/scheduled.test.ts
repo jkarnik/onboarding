@@ -14,7 +14,7 @@ import {
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
-import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
+import { setNeverScanText, setTargetsText } from './monitor'
 import { collectorPlan, unitCidrOf } from './plan'
 import {
   DISCOVERY_RUN_TICKS, UNEXPECTED_TEXT, addScheduled, advanceDiscoveryRun, canRunDiscoveryNow,
@@ -25,8 +25,8 @@ import { startSetup } from './setup'
 import { TICK_MS } from './simulation'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 import {
-  DC_IDS, HQ_IDS, LINKWAVE_IDS, MONITORING_STARTED, eventFound, idsOf, liveOver, running, settle,
-  testCluster, withCluster,
+  DC_IDS, HQ_IDS, LINKWAVE_IDS, MONITORING_STARTED, eventFound, filledSample, idsOf, liveOver, running,
+  settle, testCluster, withCluster,
 } from './testStates'
 
 // The ids of the 14 devices the one simulated scheduled discovery finds. They are the saved state's
@@ -253,7 +253,7 @@ test('the trigger changes nothing while there is no discovery snapshot, and keep
 })
 
 test('the trigger works after the customer presses Start monitoring', () => {
-  const sample = fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  const sample = filledSample(connectAgentNow(startSetup(initialState())))
   const discovered = skipDiscovery(startDiscovery(sample))
   expect(triggerScheduledDiscovery(discovered)).toBe(discovered) // discovery is done, but not started
 

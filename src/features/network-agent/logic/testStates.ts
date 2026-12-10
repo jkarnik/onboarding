@@ -12,6 +12,7 @@ import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { addExclusionRule, removeExclusionRule } from './exclusions'
 import { recordVersions } from './history'
+import { seqPastIds } from './ids'
 import { connectAgentNow, setInstallRegion } from './install'
 import { addEveryMachine, joinMachine } from './joining'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
@@ -19,6 +20,7 @@ import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
+import { setupIdNumber } from './setupNames'
 import { advance } from './simulation'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
@@ -90,11 +92,34 @@ export const MONITORING_STARTED = {
   golive: { started: true, baseline: null },
 }
 
+// The presenter's whole sample: the fill of step 2 (fillSampleMonitor), then the review slice set to
+// the three rules of the sample (SAMPLE_EXCLUSION_RULES), rule-1 to rule-3, with the rule counter past
+// them. The fill alone sets only step 2's IP exclusion and the Demo's button adds step 4's two rules,
+// but a save from before 2026-11-30 holds all three (Decision 7), and this builds that save. Tests that
+// need the whole sample build it with this and not with the fill, so what they expect (344 devices
+// excluded, 9,870 monitored, rule-4 as the next id) holds whatever the fill sets. Outside setup, and
+// for a second setup, whose Lab sample has none of the three rules, it is exactly what the fill gives.
+// The tests of the fill itself call fillSampleMonitor.
+export function filledSample(s: NetworkAgentState): NetworkAgentState {
+  const filled = fillSampleMonitor(s)
+  if (filled.status !== 'setup') return filled
+  // The fill gives Production's sample to the first setup (and to an id that is no `setup-N`), and
+  // the Lab's to any other, as monitor.ts has it.
+  const seq = setupIdNumber(filled.id)
+  if (seq !== null && seq !== 1) return filled
+  // Copies, so no state shares an object with the sample data. The counter never moves back.
+  const rules = SAMPLE_EXCLUSION_RULES.map((rule) => ({ ...rule }))
+  const past = seqPastIds(rules.map(({ id }) => id), 'rule')
+  const nextRuleSeq = Math.max(filled.review.nextRuleSeq, past)
+  const review = { ...filled.review, rules, nextRuleSeq }
+  return JSON.stringify(review) === JSON.stringify(filled.review) ? filled : { ...filled, review }
+}
+
 // A demo whose monitoring has started and whose first discovery has run to its end over the given
 // ranges, less the never-scan list: the sample's three /16 ranges unless others are given. Its
 // baseline is the snapshot of that discovery, as the real start keeps it.
 export function liveOver(targetsText = SAMPLE_TARGETS_TEXT, neverScanText = ''): NetworkAgentState {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   const configured = setNeverScanText(setTargetsText(ready, targetsText), neverScanText)
   const discovered = skipDiscovery(startDiscovery(configured))
   const golive = { ...MONITORING_STARTED.golive, baseline: discovered.discovery.snapshot }
@@ -194,7 +219,7 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
 // A demo in setup with the agent installed and the presenter's sample in step 2. The region is picked
 // first, as a machine cannot join before it is.
 export const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
+  filledSample(connectAgentNow(setInstallRegion(startSetup(initialState()), 'US')))
 
 // The sample with discovery run to the end and the drafts built, so a pull request can merge. The
 // ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).
@@ -248,19 +273,19 @@ export const customizedOf = (metrics: number, customMetrics: number): Customized
   customMetrics,
 })
 
-// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the sample's
-// three rules, a Polycom rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request
-// merged.
+// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the three
+// rules that filledSample builds, a Polycom rule, the Ruckus ICX switches customized and the Ruckus
+// 8200's pull request merged.
 export function readyToStart(): NetworkAgentState {
   const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
   const customized = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(113, 3))
   return mergeDraftPr(customized, 'ruckus-icx-8200-48pf')
 }
 
-// The state with the three exclusion rules the sample's fill sets taken away, as a customer would take
-// them away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests
-// that need a customer who has made no rule, and every device found monitored, such as the ones that
-// word "1 exclusion rule".
+// The state with the three rules that filledSample builds taken away, as a customer would take them
+// away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests that
+// need a customer who has made no rule, and every device found monitored, such as the ones that word
+// "1 exclusion rule".
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
 }
@@ -295,9 +320,9 @@ export const DATA_CENTER_ONLY = [
 ]
 export const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 
-// What the history says of the sample's three exclusion rules once the discovery has run, in the order
-// of the list: a version each, named for the devices it removes (the printers, the cameras, and the
-// lab's devices of several kinds).
+// What the history says of the three exclusion rules that filledSample builds once the discovery has
+// run, in the order of the list: a version each, named for the devices it removes (the printers, the
+// cameras, and the lab's devices of several kinds).
 export const SAMPLE_RULE_VERSIONS = [
   'Excluded printers with hostnames containing printer',
   'Excluded cameras by MAC vendor Axis Communications',
@@ -308,10 +333,10 @@ export const SAMPLE_RULE_VERSIONS = [
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
-// pull requests of the three models the discovery finds, the start, two more machines (each press of
-// Add a machine is recorded, so each is a version), the 14 devices of a scheduled discovery added and
-// the upgrade done. That is 16 versions, all dated: the newest is
+// install, step 2, the discovery, the three rules that filledSample builds, a Polycom rule, a
+// customized profile, the pull requests of the three models the discovery finds, the start, two more
+// machines (each press of Add a machine is recorded, so each is a version), the 14 devices of a
+// scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
 // "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
   const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')

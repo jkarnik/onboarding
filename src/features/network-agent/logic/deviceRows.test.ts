@@ -11,14 +11,14 @@ import {
 } from './exclusions'
 import { connectAgentNow } from './install'
 import type { Device } from './inventory'
-import { fillSampleMonitor } from './monitor'
 import { setDefault, setOverride } from './polling'
 import { profileIdOf } from './profiles'
 import { startSetup } from './setup'
+import { filledSample } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found, 344 of them excluded
 // by the sample's three rules. The drafts of the three new device types are still waiting.

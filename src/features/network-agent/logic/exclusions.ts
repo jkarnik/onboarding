@@ -1,18 +1,26 @@
-import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
+import { SAMPLE_RULES } from '../data/sampleData'
+import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState, SetupStepKey } from '../types'
 import { macVendorOf } from './devices'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { ipToNumber, parseTargets, type TargetEntry } from './targets'
+import { rangeOf, ruleKey } from './ruleKey'
+import { isStepReachable } from './setup'
+import { countOf, ipToNumber } from './targets'
 
-// Step 4's exclusion rules: a customer takes devices out of monitoring by range, by MAC vendor or
-// by a part of the hostname, and each rule shows how many devices it removes. The rules are
+// The exclusion rules, of steps 2 and 4: a customer takes devices out of monitoring by range, by MAC
+// vendor or by a part of the hostname, and each rule shows how many devices it removes. The rules are
 // checked in the order they were added, and the first one that matches a device is the one that
 // removes it. So a rule counts only the devices no rule before it removes, and the counts of all
 // the rules add up to the devices removed. Taking an earlier rule away gives its devices to the
 // rules after it. The rules apply to every device found, those found already and those found
 // later. Every function here is pure. A reducer takes the whole Network Agent state and gives
 // back the next one, or the very state it was handed when nothing would change.
+//
+// One list holds all the rules, and two steps make them. An IP exclusion, a `range` rule, is made
+// in step 2, before discovery. The rules by MAC vendor or by hostname are made in step 4, once the
+// devices are found. Each step shows and makes only its own kinds (kindsMadeIn), and the counting
+// does not care which step made a rule: it goes by the order of the list.
 //
 // The customer also decides about single devices, and what they decide comes before the rules. They
 // exclude a device themselves ("Excluded by you"), and they include a device a rule excludes, which
@@ -46,14 +54,6 @@ const CHOOSE_A_KIND = 'Choose a rule type'
 
 const ALREADY_IN_LIST = 'This rule is already in the list'
 
-// The first and last address of a range, or null for text that is not exactly one CIDR range or one
-// IP address. A start–end range is not a range for a rule, and neither is a list of several.
-function rangeOf(text: string): Pick<TargetEntry, 'start' | 'end'> | null {
-  const { entries, problems } = parseTargets(text)
-  if (entries.length !== 1 || problems.length > 0 || entries[0].kind === 'range') return null
-  return entries[0]
-}
-
 // What is wrong with a value, whatever else is in the list: a range has to be one CIDR or one IP
 // address, and the other kinds have to have something in them. The spaces around it do not count.
 // The normalizer of saved rules asks the same, so a rule that is added can be loaded again.
@@ -63,15 +63,10 @@ export function ruleShapeProblem(kind: ExclusionRuleKind, value: string): string
   return whole ? null : SHAPE_PROBLEMS[kind]
 }
 
-// What makes two rules the same rule: the same kind and the same value, in any case and with any
-// spaces around it. A range goes by the addresses it covers and not by how it is written, so
-// 10.64.60.0/24 and 10.64.60.9/24, the same 256 addresses, are one rule. A range that is not whole
-// covers no addresses, and goes by its text like the other kinds.
-export function ruleKey(kind: ExclusionRuleKind, value: string): string {
-  const text = value.trim()
-  const range = kind === 'range' ? rangeOf(text) : null
-  return range === null ? `${kind} ${text.toLowerCase()}` : `${kind} ${range.start}-${range.end}`
-}
+// What makes two rules the same rule is ruleKey's (logic/ruleKey.ts): the same kind and the same
+// value, a range going by the addresses it covers. It stays exported from here, where its callers
+// have always read it.
+export { ruleKey }
 
 // What is wrong with a rule about to be added, or null when it can be added. The kind is checked
 // first: the type says what it should be, but a picker can hand over anything, and a value cannot
@@ -136,6 +131,16 @@ export function replaceExclusionRule(
   return { ...s, review: { ...s.review, rules: next } }
 }
 
+// "Add Acme Retail's exclusion rules", the presenter's control in step 4: the sample's two rules of
+// step 4 (SAMPLE_RULES) go to the end of the list, one after the other as Add rule would add them,
+// so a rule already in the list is not added again, and the rest take the next ids. It is offered
+// during setup once step 4 can be opened, and until then, and live, the very state comes back, as it
+// does when both rules are in the list already.
+export function addSampleExclusionRules(s: NetworkAgentState): NetworkAgentState {
+  if (s.status !== 'setup' || !isStepReachable(s, 'exclude')) return s
+  return SAMPLE_RULES.reduce((now, { kind, value }) => addExclusionRule(now, kind, value), s)
+}
+
 // What each kind of rule is called, which is also the words a rule's label starts with. The screen
 // shows the kinds by these names and does not type them again.
 export const RULE_KIND_LABELS: Readonly<Record<ExclusionRuleKind, string>> = {
@@ -157,9 +162,9 @@ const RULE_TEXT_STARTS: Record<ExclusionRuleKind, string> = {
   hostname: 'hostname contains',
 }
 
-// How a rule reads after "Excluded by rule: ", like "hostname contains printer", "MAC vendor is
-// Axis Communications" or "IP range 10.10.30.0/24": its kind in words, then its value as it was
-// added. The list of rules says the same with a capital first letter.
+// How a rule reads after "Excluded by rule: ", like "hostname contains printer" or "MAC vendor is
+// Axis Communications": its kind in words, then its value as it was added. The list of rules says
+// the same with a capital first letter.
 export function ruleText(rule: ExclusionRule): string {
   return `${RULE_TEXT_STARTS[rule.kind]} ${rule.value}`
 }
@@ -316,6 +321,50 @@ export function rulePreviews(
   if (rules.length === 0) return []
   const { removes } = matchingOf(s)
   return rules.map((rule, i) => ({ rule, removes: removes[i] }))
+}
+
+// The step that makes each kind of rule: an IP exclusion in step 2, the other two in step 4. A
+// record keyed by the type, like the members of the kinds, so a kind added to the type and left out
+// of it fails to compile.
+export type RuleStep = Extract<SetupStepKey, 'monitor' | 'exclude'>
+
+const STEP_OF_KIND: Record<ExclusionRuleKind, RuleStep> = {
+  range: 'monitor',
+  'mac-vendor': 'exclude',
+  hostname: 'exclude',
+}
+
+// The kinds of rule a step makes, in the order a customer is offered them.
+export function kindsMadeIn(step: RuleStep): readonly ExclusionRuleKind[] {
+  return EXCLUSION_RULE_KINDS.filter((kind) => STEP_OF_KIND[kind] === step)
+}
+
+// The previews of the rules a step makes, in the order of the list and with the counts of the one
+// list: a rule counts the devices no rule before it removes, whichever step made that rule.
+export function rulePreviewsIn(
+  s: NetworkAgentState,
+  step: RuleStep,
+): Array<{ rule: ExclusionRule; removes: number }> {
+  return rulePreviews(s).filter(({ rule }) => STEP_OF_KIND[rule.kind] === step)
+}
+
+// Names in a sentence: "A", "A and B", "A, B and C", as planText's listOf says them. It is said
+// again here since importing planText would make a cycle through the plan.
+function namesIn(names: readonly string[]): string {
+  if (names.length < 2) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+// The line of step 4 for the exclusions made in step 2: "Also excluded: 64 devices in 10.10.30.0/24,
+// set in step 2." It names the values of step 2's rows as typed and counts the devices they remove,
+// as the rows do. Until discovery is done there is nothing to count and it says "devices". With no
+// IP exclusion in step 2 there is no line, so null.
+export function alsoExcludedLine(s: NetworkAgentState): string | null {
+  const rows = rulePreviewsIn(s, 'monitor')
+  if (rows.length === 0) return null
+  const removed = rows.reduce((sum, { removes }) => sum + removes, 0)
+  const devices = s.discovery.status === 'done' ? countOf(removed, 'device') : 'devices'
+  return `Also excluded: ${devices} in ${namesIn(rows.map(({ rule }) => rule.value))}, set in step 2.`
 }
 
 // How many devices a rule would remove if it were added now, which is the devices it matches that

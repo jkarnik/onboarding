@@ -42,11 +42,12 @@ function countLine(s: NetworkAgentState, alsoBy: AlsoBy) {
   )
 }
 
-// Step 4: taking out of monitoring what step 2's rules missed. It lays out the pieces and works nothing
-// out itself: the line of counts comes from excludeShowCounts, the rules are the card step 2 shows (one
-// saved list), and the table keeps its own search, selection and page. What is excluded or included is
-// saved with the setup, so the profiles and the plan follow it at once. Who else monitors a device
-// is asked of the account, as the table asks (useAlsoMonitoredBy), so the count line is the table's.
+// Step 4: taking devices out of monitoring, by rule and one at a time. It lays out the pieces and works nothing
+// out itself: the line of counts comes from excludeShowCounts, the rules are the card of MAC vendor and
+// hostname rules, with its line for step 2's IP exclusions (one saved list), and the table keeps its own
+// search, selection and page. What is excluded or included is saved with the setup, so the profiles and
+// the plan follow it at once. Who else monitors a device is asked of the account, as the table asks
+// (useAlsoMonitoredBy), so the count line is the table's.
 // The count line is a polite live region, read whole. Exclude and Include move the focus on to another
 // control, which says nothing of what was done, so the new numbers are what confirm it to a screen
 // reader. It is one element throughout, even when its words change from the devices not yet found to
@@ -59,9 +60,11 @@ function countLine(s: NetworkAgentState, alsoBy: AlsoBy) {
 // many another agent monitors too (alsoMonitoredLine), in amber, with its note. It is a live region as
 // well, so a new number is read out; it is on the page only while there is something to say, and its
 // number is the table's Show count (excludeShowCounts), so the two agree.
-// The step's note is pinned on the heading over the table and not on the table, because a card shown
-// under its element would land between the table's rows. With no table there is no heading, and so no
-// note yet. Nothing here is required, so Continue is always on, with no reason beside it.
+// The step's note is pinned on the rules card, a block of its own, and not on the table or the heading
+// over it, because a card shown under the table's element would land between the table's rows. The rules
+// card stands before discovery is done, so the note shows then too, and is the step's only note until the
+// line under the count line comes: that line waits for discovery. Nothing here is required, so Continue is
+// always on, with no reason beside it.
 // The heading also names the table: the table is labelled by it and not by words of its own, so a
 // screen reader does not come across two landmarks called "Devices found".
 export function StepExclude({ onBack, onContinue }: StepProps) {
@@ -83,12 +86,12 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
           <p aria-live="polite" aria-atomic="true" style={SHARED_STYLE}>{alsoMonitoredLine(shared)}</p>
         </Noted>
       )}
-      <ExclusionRules />
+      <Noted note={SETUP_NOTES.excludeDevices}>
+        <ExclusionRules />
+      </Noted>
       {done && (
         <>
-          <Noted note={SETUP_NOTES.excludeDevices}>
-            <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
-          </Noted>
+          <h3 id={headingId} style={SUBHEADING}>Devices found</h3>
           <ExcludeTable labelledBy={headingId} />
         </>
       )}

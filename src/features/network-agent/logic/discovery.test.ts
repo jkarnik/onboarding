@@ -18,14 +18,14 @@ import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied } from './install'
 import { buildInventory } from './inventory'
 import {
-  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential, setFlow,
-  setNeverScanText, setSyslog, setTargetsText,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setNeverScanText,
+  setSyslog, setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import * as targets from './targets'
 import {
-  changeCluster, decided, eventFound, idsOf, liveOver, testCluster, withCluster,
+  changeCluster, decided, eventFound, filledSample, idsOf, liveOver, testCluster, withCluster,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -33,7 +33,7 @@ afterEach(() => vi.restoreAllMocks())
 
 // A demo in setup with the presenter's sample in step 2: three /16 ranges (196,608 addresses), two
 // complete credentials, and flow and syslog on.
-const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const sampleReady = (): NetworkAgentState => filledSample(startSetup(initialState()))
 const started = (): NetworkAgentState => startDiscovery(sampleReady())
 
 // The state after `n` ticks of discovery.
@@ -873,7 +873,7 @@ function reload(): NetworkAgentState {
 
 test('a reload part of the way through keeps the tick, and discovery carries on from it', () => {
   updateState(startSetup)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < 30; i++) updateState(advance) // 30 ticks of the ticker
   const before = getState()
@@ -891,7 +891,7 @@ test('a reload part of the way through keeps the tick, and discovery carries on 
 
 test('a reload after discovery is done keeps it done', () => {
   updateState(startSetup)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   updateState(skipDiscovery)
 

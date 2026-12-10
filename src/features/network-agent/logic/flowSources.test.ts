@@ -8,14 +8,14 @@ import {
 } from './flowSources'
 import type { FlowDevice } from './flowSources'
 import { connectAgentNow } from './install'
-import { fillSampleMonitor, setFlow } from './monitor'
+import { setFlow } from './monitor'
 import { buildSenders } from './senders'
 import { startSetup } from './setup'
-import { liveOver } from './testStates'
+import { filledSample, liveOver } from './testStates'
 
 // A demo in setup with the agent connected and the presenter's sample in step 2.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with discovery run to the end, so all 10,214 devices are found.
 const discovered = (): NetworkAgentState => skipDiscovery(startDiscovery(sampleReady()))

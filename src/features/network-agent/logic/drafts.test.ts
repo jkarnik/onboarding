@@ -10,12 +10,12 @@ import {
   advanceDrafts, draftStages, isMerged, mergeDraftPr, newDeviceTypes, nextMergeable,
 } from './drafts'
 import { advanceInstall } from './install'
-import { fillSampleMonitor, setTargetsText } from './monitor'
+import { setTargetsText } from './monitor'
 import { saveCustomizedProfile } from './profileEditor'
 import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { advance } from './simulation'
-import { MONITORING_STARTED, customizedOf, decided } from './testStates'
+import { MONITORING_STARTED, customizedOf, decided, filledSample } from './testStates'
 
 beforeEach(() => localStorage.clear())
 
@@ -34,7 +34,7 @@ const FIRST_DONE: DraftStage[] = ['monitoring', 'monitoring', 'monitoring', 'wai
 
 // A demo in setup with the presenter's sample in step 2: three /16 ranges and two complete
 // credentials, so discovery can start.
-const sampleReady = (): NetworkAgentState => fillSampleMonitor(startSetup(initialState()))
+const sampleReady = (): NetworkAgentState => filledSample(startSetup(initialState()))
 const startedSample = (): NetworkAgentState => startDiscovery(sampleReady())
 
 // A scan of one address finds its one device on the 4th tick, so it starts one model alone.
@@ -324,7 +324,7 @@ function reload(): NetworkAgentState {
 
 test('a reload keeps the stage each model is at, and the pipeline carries on from there', () => {
   updateState(startSetup)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < 20; i++) updateState(advance) // 20 ticks of the ticker
   const before = getState()
@@ -340,7 +340,7 @@ test('a reload keeps the stage each model is at, and the pipeline carries on fro
 
 test('only the progress of each model is saved', () => {
   updateState(startSetup)
-  updateState(fillSampleMonitor)
+  updateState(filledSample)
   updateState(startDiscovery)
   for (let i = 0; i < 20; i++) updateState(advance)
 
