@@ -107,6 +107,6 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 ### Carries to phases not started yet (each phase's pre-flight reads this list)
 - 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
 - 02 or 03, whichever lands second, at its merge of network-agent-deployment: 02's `logic/firewall.ts` reads `trapsInForce` from `logic/traps` (03 T1 moved it there), drops the `'traps' in` guard and the widened `withRegion` test helper.
-- 02, at its merge of network-agent-deployment: if `overview/CapacityAlerts.tsx` survives 08a, its add-a-machine command gets the `REGISTRY_NEEDED` guard `setup/InstallCommand.tsx` has.
+- 10 T1: the company registry is among what to remove before switching back to simple (02 T4's review), or a simple setup shows `REGISTRY_NEEDED` with no section to type the address in.
 - 01, at its merge of network-agent-deployment (once 08a is in): `'ping'` entries in failover.ts, roleCapacity.ts and machineRows.ts; tests that connect without a region use `connectInRegion`.
 - 05, at its merge of network-agent-deployment: planHeader goes with 08a T11; fleetAlerts.ts ~191's stale ping comment, if it survives; deviceRows.ts:85's dead `?? defaults.ping.seconds`.
