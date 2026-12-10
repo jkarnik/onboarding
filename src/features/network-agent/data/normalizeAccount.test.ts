@@ -63,7 +63,7 @@ test('a round-1 save loads its profile interval as an override of the setup', ()
 
   expect(setup.profiles).toEqual({ customized: {} })
   expect(setup.polling).toEqual({
-    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } },
+    defaults: initialState().polling.defaults, overrides: { 'ruckus-icx': { snmp: 120 } }, offlineAfter: 3,
   })
 })
 

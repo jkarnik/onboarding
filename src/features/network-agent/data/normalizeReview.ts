@@ -1,7 +1,7 @@
-import { isDeviceId } from '../logic/devices'
 import { EXCLUSION_RULE_KINDS, ruleKey, ruleShapeProblem } from '../logic/exclusions'
 import { isInterfaceId } from '../logic/flowSources'
 import type { ExclusionRule, ReviewState } from '../types'
+import { deviceIdsOr } from './normalizeDeviceIds'
 import { isOneOf, isRecord, nextSeqOr } from './normalizeHelpers'
 
 // The review part of the saved state: what the customer chose about the devices found. An older save
@@ -53,10 +53,7 @@ function normalizeRuleSeq(saved: unknown, initial: number, rules: ExclusionRule[
 // out, one entry at a time. Whether the device is found is not looked at, so an id for a device
 // that is not found yet, or not found any more, is kept for when it is.
 function normalizeDeviceIds(saved: unknown, initial: string[]): string[] {
-  if (!Array.isArray(saved)) return initial
-  const ids = new Set<string>()
-  for (const item of saved) if (typeof item === 'string' && isDeviceId(item)) ids.add(item)
-  return [...ids].sort()
+  return Array.isArray(saved) ? deviceIdsOr(saved, initial).sort() : initial
 }
 
 // The dropped flow interfaces that are kept: the ids shaped `dev-<n>:<1 to 6>`, each once, sorted
@@ -88,5 +85,7 @@ export function normalizeReview(saved: unknown, initial: ReviewState): ReviewSta
       saved.droppedInterfaces,
       initial.droppedInterfaces,
     ),
+    // Unlike the two lists above, this one keeps the order the devices were chosen in.
+    pingOnly: deviceIdsOr(saved.pingOnly, initial.pingOnly),
   }
 }

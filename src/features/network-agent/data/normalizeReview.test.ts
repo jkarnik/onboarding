@@ -6,6 +6,7 @@ import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
 import type { ReviewState } from '../types'
 import { initialState } from './initialState'
+import { normalizeNetworkAgent } from './normalize'
 import { normalizeReview } from './normalizeReview'
 
 // The repairs of the review slice that belong to exclusions by the customer: the two lists of
@@ -55,6 +56,7 @@ test('a save with device choices loads without them', () => {
     excluded: ['dev-2'],
     included: ['dev-8'],
     droppedInterfaces: ['dev-1:3'],
+    pingOnly: [],
   })
   expect(initial()).not.toHaveProperty('settings')
   expect(initial()).not.toHaveProperty('deferred')
@@ -118,7 +120,7 @@ test('repairs the lists without touching the rest of the review', () => {
   }
 
   expect(normalizeReview(review, initial())).toEqual({
-    ...review, excluded: ['dev-1', 'dev-2'], included: ['dev-8'],
+    ...review, excluded: ['dev-1', 'dev-2'], included: ['dev-8'], pingOnly: [],
   })
 })
 
@@ -138,4 +140,11 @@ test('keeps the lists that are made on the screen as they are', () => {
 
   const saved: unknown = JSON.parse(JSON.stringify(s.review))
   expect(normalizeReview(saved, initial())).toEqual(s.review)
+})
+
+test('ping-only device ids are kept once each', () => {
+  expect(
+    normalizeNetworkAgent({ review: { pingOnly: ['dev-9', 'dev-9', 'dev-10229'] } }, initialState())
+      .review.pingOnly,
+  ).toEqual(['dev-9', 'dev-10229'])
 })

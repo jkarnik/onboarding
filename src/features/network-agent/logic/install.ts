@@ -154,8 +154,9 @@ export const REGION_FIRST = 'Choose a data region first'
 function addFirstMachine(s: NetworkAgentState): NetworkAgentState {
   return {
     ...s,
-    // A copy, so the saved state never shares an object with the sample data.
-    machines: [{ ...FIRST_MACHINE }],
+    // A copy, with its own list of clusters, so the saved state never shares an object with the
+    // sample data.
+    machines: [{ ...FIRST_MACHINE, clusters: [] }],
     install: { ...s.install, waitTicks: CONNECT_AFTER_TICKS },
   }
 }

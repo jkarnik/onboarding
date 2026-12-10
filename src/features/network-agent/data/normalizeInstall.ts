@@ -1,6 +1,6 @@
 import { PREFLIGHT_CHECKS } from '../logic/install'
 import type { DataRegion, ImageRegistry, InstallState, Machine, PreflightStatus } from '../types'
-import { isFiniteNumber, isOneOf, isRecord, stringOr } from './normalizeHelpers'
+import { isFiniteNumber, isOneOf, isRecord, namesOr, stringOr } from './normalizeHelpers'
 import { ACCOUNTS, DATA_REGIONS } from './sampleData'
 
 // The install part of the saved state: the machines that have connected, and the install step's own
@@ -27,8 +27,9 @@ export const REGISTRY_SOURCES: readonly ImageRegistry['source'][] =
   Object.keys(REGISTRY_SOURCE_MEMBERS) as Array<ImageRegistry['source']>
 
 // A machine needs all five fields. One that is missing any, or has one of the wrong kind, would
-// show as "undefined" or crash a screen, so it is left out.
-function isMachine(v: unknown): v is Machine {
+// show as "undefined" or crash a screen, so it is left out. Its clusters are not one of them: a save
+// from before machines had any has none, and `clusters` is read apart (normalizeMachines).
+function isMachine(v: unknown): v is Omit<Machine, 'clusters'> & { clusters?: unknown } {
   return (
     isRecord(v) &&
     typeof v.name === 'string' &&
@@ -39,9 +40,11 @@ function isMachine(v: unknown): v is Machine {
   )
 }
 
-// Machines that are not whole are dropped; the rest are kept in their order.
+// Machines that are not whole are dropped; the rest are kept in their order. A machine's clusters are
+// the ids in its list that are text, as `NR_CLUSTERS` has them, and none when the save has no list.
 export function normalizeMachines(saved: unknown, initial: Machine[]): Machine[] {
-  return Array.isArray(saved) ? saved.filter(isMachine) : initial
+  if (!Array.isArray(saved)) return initial
+  return saved.filter(isMachine).map((m) => ({ ...m, clusters: namesOr(m.clusters, []) }))
 }
 
 // Starts from the defaults and takes each check's saved status if it is one of the four. The ids
@@ -63,9 +66,9 @@ function normalizePreflight(
 }
 
 // The region is kept when it is one of the four, and otherwise loads as none picked. A save that has
-// machines is the exception: before there were four regions every setup was in US, and the region is
-// locked once a machine has connected, so such a save is in US, as it was, and not left with none
-// picked, which the customer could never change.
+// machines is the exception: US was the default before there were four regions (the list was US and
+// EU), and the region is locked once a machine has connected, so such a save with no valid region is
+// in US and not left with none picked, which the customer could never change.
 function normalizeRegion(saved: unknown, machines: readonly Machine[]): DataRegion | null {
   if (isOneOf(DATA_REGIONS, saved)) return saved
   return machines.length > 0 ? 'US' : null

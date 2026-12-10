@@ -3,8 +3,10 @@ import type { DraftModelId } from '../data/profiles'
 import { FIRST_MACHINE } from '../data/sampleData'
 import { eventDevices } from '../data/scheduled'
 import type {
-  DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState, NetworkAgentState,
+  Cluster, DiscoverySnapshot, DraftProgress, ExtraScan, ListenerAnswers, MonitorState,
+  NetworkAgentState, SnapshotCluster,
 } from '../types'
+import { clustersInForce, credentialsInForce } from './clusters'
 import { credentialProblem } from './credentials'
 import type { SnmpCredential } from './credentials'
 import { buildInventory, ipFromNumber } from './inventory'
@@ -189,15 +191,28 @@ function credentialParts(c: SnmpCredential): string[] {
   return [c.version, c.id, c.user, c.authProtocol, c.authPassphrase, c.privProtocol, c.privPassphrase]
 }
 
+// A cluster as the snapshot keeps it: its number and answers as typed, and for its credentials null
+// while it tries the setup's, else only the ids of its own complete ones in the order they are tried.
+function snapshotCluster(c: Cluster): SnapshotCluster {
+  const { id, seq, targetsText, neverScanText, excludeText, flow, flowRate, syslog, syslogRate } = c
+  const complete = c.ownCredentials.filter((own) => credentialProblem(own) === null)
+  return {
+    id, seq, targetsText, neverScanText, excludeText,
+    credentialIds: c.credentials === 'own' ? complete.map((own) => own.id) : null,
+    flow, flowRate, syslog, syslogRate,
+  }
+}
+
 // Step 2 as a snapshot: the ranges and the never-scan list as typed, the ids of the complete
 // credentials in the order they are tried, and the flow and syslog answers. It also keeps a fingerprint
 // of those credentials, which changes when one is edited in place, whether the extra flow listener is
-// on, and the two expected volumes as typed. It is what a discovery runs over (startDiscovery), and
-// what saving step 2 after the first discovery takes as the one in force (applyLiveMonitor). From then
-// on, the difference between it and the snapshot in force is what step 2's button would save
+// on, the two expected volumes as typed, and each cluster's answers (snapshotCluster, which keeps only
+// the ids of a cluster's own complete credentials). It is what a discovery runs over (startDiscovery),
+// and what saving step 2 after the first discovery takes as the one in force (applyLiveMonitor). From
+// then on, the difference between it and the snapshot in force is what step 2's button would save
 // (liveSaveLine in history.ts words it once live).
 export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
-  const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate } = s.monitor
+  const { targetsText, neverScanText, credentials, flow, syslog, flowRate, syslogRate, clusters } = s.monitor
   const complete = credentials.filter((c) => credentialProblem(c) === null)
   return {
     targetsText,
@@ -209,6 +224,7 @@ export function snapshotOfStep2(s: NetworkAgentState): DiscoverySnapshot {
     extraFlowListener: extraFlowListenerOn(s.monitor),
     flowRate,
     syslogRate,
+    clusters: clusters.map(snapshotCluster),
   }
 }
 
@@ -803,21 +819,25 @@ export function applyLiveMonitor(s: NetworkAgentState): NetworkAgentState {
 
 // Step 2's answers as the snapshot in force keeps them, laid over step 2 as it is: the ranges and the
 // never-scan list as typed, flow, syslog and the extra flow listener (which is only on with flow), the
-// two expected volumes as typed, and the credentials the snapshot lists, in its order. A snapshot keeps
-// a credential as an id and a fingerprint, so a credential added since is not among them, but one
-// edited in place stays as edited and one removed is not brought back. The id counter is not moved
-// back, and a snapshot made before the extra flow listener or the volumes were kept leaves those
-// answers as step 2 has them. Null before the first discovery is done, when step 2's own answers are
-// the ones in force, or with no snapshot.
+// two expected volumes as typed, the credentials the snapshot lists, in its order, and its clusters. A
+// snapshot keeps a credential as an id and a fingerprint, so a credential added since is not among
+// them, but one edited in place stays as edited and one removed is not brought back. The clusters
+// follow the same rule (clustersInForce, logic/clusters.ts, which also reads the credentials in force
+// for the setup, credentialsInForce): a cluster added since is not among them and one removed is not
+// brought back, and a list that is a copy, so Discard changes puts step 2's clusters back as they
+// were saved. The id counters are not moved back, and a snapshot made before the extra flow listener,
+// the volumes or the clusters were kept leaves those answers as step 2 has them. Null before the first
+// discovery is done, when step 2's own answers are the ones in force, or with no snapshot.
 export function savedMonitor(s: NetworkAgentState): MonitorState | null {
   const saved = s.discovery.snapshot
   if (s.discovery.status !== 'done' || saved === null) return null
-  const { credentials, extraFlowListener, flowRate, syslogRate } = s.monitor
+  const { extraFlowListener, flowRate, syslogRate } = s.monitor
   return {
     ...s.monitor,
     targetsText: saved.targetsText,
     neverScanText: saved.neverScanText,
-    credentials: saved.credentialIds.flatMap((id) => credentials.filter((c) => c.id === id)),
+    credentials: [...credentialsInForce(s)],
+    clusters: [...clustersInForce(s)],
     flow: saved.flow,
     syslog: saved.syslog,
     extraFlowListener: saved.flow && (saved.extraFlowListener ?? extraFlowListener),
@@ -832,10 +852,11 @@ export function savedMonitor(s: NetworkAgentState): MonitorState | null {
 // that, and with no snapshot, it is step 2's own. Outside step 2 everything reads the answers from here
 // and never from `s.monitor`, so the plan, the machines' loads, the fleet's rows, the Integrations row,
 // the listener note and the Flow tab all agree with what is running, or with what will start.
-// Step 2's own screens read the draft. The ranges, the never-scan list and the credentials need no
-// such helper: nothing outside step 2 reads them before they are saved, except liveMonitorAction,
-// which compares them with the snapshot on purpose (it is the summary's note that step 2 has changes
-// that are not saved).
+// Step 2's own screens read the draft. The ranges and the never-scan list need no such helper: nothing
+// outside step 2 reads them before they are saved, except liveMonitorAction, which compares them with
+// the snapshot on purpose (it is the summary's note that step 2 has changes that are not saved). The
+// credentials and the clusters have theirs, credentialsInForce and clustersInForce (logic/clusters.ts),
+// because what a device answers to and the cluster it sits in are asked outside step 2.
 export function listenersInForce(s: NetworkAgentState): ListenerAnswers {
   const { flow, syslog, extraFlowListener } = savedMonitor(s) ?? s.monitor
   return { flow, syslog, extraFlowListener }

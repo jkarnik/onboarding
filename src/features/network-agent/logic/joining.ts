@@ -58,6 +58,7 @@ export function joinMachine(s: NetworkAgentState): NetworkAgentState {
     ...MACHINE_SIZE,
     dockerVersion: FIRST_MACHINE.dockerVersion,
     status: 'connected',
+    clusters: [],
   }
   const upgrade = upgradeOnJoin(s.upgrade, machine.name)
   return settleRoles({ ...s, machines: [...s.machines, machine], upgrade })

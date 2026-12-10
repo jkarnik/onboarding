@@ -50,11 +50,18 @@ export function initialState(): NetworkAgentState {
       extraFlowListener: false,
       flowRate: '',
       syslogRate: '',
+      // No cluster yet, and the first one will be number 1.
+      clusters: [],
+      nextClusterSeq: 1,
+      // The devices have not been said to send traps.
+      traps: false,
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     // No rule takes any device out. The first rule is `rule-1`. The customer has excluded no device
     // and made no exception to a rule, and no flow interface is dropped yet.
-    review: { rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [] },
+    review: {
+      rules: [], nextRuleSeq: 1, excluded: [], included: [], droppedInterfaces: [], pingOnly: [],
+    },
     // Every model with no profile waits for discovery to find it: the first three for the first
     // discovery, and the Linkwave for a scheduled one. Listing the models here, as a record keyed by
     // the type, means a model added to DraftModelId must be added here too.
@@ -67,10 +74,12 @@ export function initialState(): NetworkAgentState {
     // Every profile is as it ships until the customer saves a change to it in the profile editor.
     profiles: { customized: {} },
     // Ping and SNMP are both on, every 60 seconds, which keeps the sizing base of "about 1,000 devices
-    // at 60-second polling". No profile does otherwise until the customer sets an override for it.
+    // at 60-second polling". No profile does otherwise until the customer sets an override for it. A
+    // device is offline after 3 missed pings in a row.
     polling: {
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
+      offlineAfter: 3,
     },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
     golive: { started: false, collectors: {}, baseline: null },
@@ -94,13 +103,24 @@ export function initialState(): NetworkAgentState {
     recovery: { failed: [], replacing: null, shareWithSupport: false, restored: null, replaced: [] },
     // No change has been saved yet, so the setup history has no versions.
     history: { versions: [] },
-    // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, and with
-    // monitoring not started no container has either.
+    // No machine holds a role yet, none is joining, the Demo's flow volume is not raised, no cluster
+    // has been grown, and with monitoring not started no container has either.
     fleet: {
-      roles: { snmp: [], flow: [], syslog: [], failover: [] },
+      roles: { snmp: [], ping: [], flow: [], syslog: [], failover: [] },
       joining: 0,
       flowRaised: false,
       containers: {},
+      grownClusters: [],
+    },
+    // The Demo has not made anything happen to a device: none is offline, none has stopped answering
+    // SNMP or ping, no credential was changed, none refuses the failover, and no trap has come in.
+    devices: {
+      offline: [],
+      snmpStopped: [],
+      pingBlocked: [],
+      credentialChanged: {},
+      refuseFailover: [],
+      traps: { today: 0, unknownSenders: [] },
     },
   }
 }

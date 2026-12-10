@@ -25,6 +25,7 @@ import {
   volumeProblem,
 } from './monitor'
 import { startSetup } from './setup'
+import { testCluster, withCluster } from './testStates'
 
 const empty = initialState()
 const started = startSetup(empty)
@@ -166,6 +167,9 @@ test('fills the sample values during setup, and only then', () => {
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    clusters: [],
+    nextClusterSeq: 1,
+    traps: false,
   })
   expect(filled.status).toBe('setup')
   expect(started.monitor).toEqual(initialState().monitor) // the state that went in is not changed
@@ -195,11 +199,21 @@ test('filling replaces what was typed, and the next credential still gets a new 
     extraFlowListener: false,
     flowRate: '12,000',
     syslogRate: '3,000',
+    clusters: [],
+    nextClusterSeq: 1,
+    traps: false,
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
 
   // From a fresh start the counter is moved past the sample's two ids.
   expect(idsOf(addCredential(fillSampleMonitor(started), 'v2c'))).toEqual(['cred-1', 'cred-2', 'cred-3'])
+})
+
+test('filling leaves the setup\'s clusters and their counter as they are', () => {
+  const clustered = withCluster(withCluster(started, testCluster('a', 'A', '10.1.0.0/24')), testCluster('b', 'B', '10.2.0.0/24'))
+  const { monitor } = fillSampleMonitor(clustered)
+  expect(monitor.clusters).toEqual(clustered.monitor.clusters)
+  expect(monitor.nextClusterSeq).toBe(3)
 })
 
 test('the fill sets 12,000 and 3,000', () => {

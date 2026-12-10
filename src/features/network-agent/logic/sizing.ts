@@ -1,4 +1,5 @@
 import type { MachineRole, NetworkAgentState } from '../types'
+import { clustersInForce, keptVolume } from './clusters'
 import { expectedVolumes, listenersInForce } from './discovery'
 import { FILL, capacityAtSettings, filledDevices } from './load'
 import { collectorPlan } from './plan'
@@ -52,6 +53,17 @@ export type DataKind = 'flow' | 'syslog'
 // can't say, because a Yes whose number can't be read has none either (see roleLoads).
 const isOn = (s: NetworkAgentState, kind: DataKind): boolean => listenersInForce(s)[kind]
 
+// What the setup's own machines carry of a kind of data each second: the volume in force
+// (expectedVolumes) less what the clusters in force keep on machines of their own (keptVolume), never
+// below 0. It is 0 for a kind the setup doesn't collect, and for a Yes whose volume can't be read,
+// which has none (expectedVolumes). It lives here and not in clusters.ts, which can't import the
+// discovery this reads the volumes from (an import cycle). A cluster's own machines are sized by its
+// kept volume.
+export function volumeLeft(s: NetworkAgentState, kind: DataKind): number {
+  const kept = clustersInForce(s).reduce((sum, c) => sum + keptVolume(c, kind), 0)
+  return Math.max(0, (expectedVolumes(s)[kind] ?? 0) - kept)
+}
+
 // What each kind of work has to carry. SNMP polling carries the devices monitored: the ones found
 // that no rule and no exclusion of the customer's removes. Flow and syslog carry the volume expected
 // each second as it was entered in step 2 (expectedVolumes), and not what the Flow page drops:
@@ -79,8 +91,9 @@ function dataMachines(on: boolean, load: number | null, perMachine: number): num
 }
 
 // How many machines each role needs. SNMP polling needs one for each collector of the plan, which
-// packs the devices by capacity and keeps subnets together. Flow and syslog need their load over
-// 1,700. Failover is one more machine, wanted whenever any other role needs one. The numbers mean
+// packs the devices by capacity and keeps subnets together. Ping only needs none until the devices
+// that are monitored with ping only are counted. Flow and syslog need their load over 1,700.
+// Failover is one more machine, wanted whenever any other role needs one. The numbers mean
 // something only once discovery is done: before that the devices are not all found, so a caller
 // asks first (settleRoles, provisionRows and addEveryMachine do).
 export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
@@ -88,7 +101,7 @@ export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
   const snmp = collectorPlan(s).collectors.length
   const flow = dataMachines(isOn(s, 'flow'), loads.flow, FLOW_PER_MACHINE)
   const syslog = dataMachines(isOn(s, 'syslog'), loads.syslog, SYSLOG_PER_MACHINE)
-  return { snmp, flow, syslog, failover: snmp + flow + syslog > 0 ? 1 : 0 }
+  return { snmp, ping: 0, flow, syslog, failover: snmp + flow + syslog > 0 ? 1 : 0 }
 }
 
 // How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample.
@@ -101,6 +114,7 @@ export function totalNeeded(s: NetworkAgentState): number {
 // other screens that name a role, so that none keeps a copy of its own.
 export const ROLE_LABELS: Readonly<Record<MachineRole, string>> = {
   snmp: 'SNMP polling',
+  ping: 'Ping only',
   flow: 'Flow',
   syslog: 'Syslog',
   failover: 'Failover',

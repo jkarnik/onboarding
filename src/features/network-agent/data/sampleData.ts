@@ -18,6 +18,7 @@ export const FIRST_MACHINE: Machine = {
   memoryGb: 8,
   dockerVersion: '26.1',
   status: 'connected',
+  clusters: [],
 }
 
 export const JOIN_TOKEN = 'nrjt-acme-7f3a91c2e8d4'

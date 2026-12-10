@@ -472,6 +472,7 @@ test('at the defaults the plan needs 12 SNMP machines', () => {
   expect(s.polling).toEqual({
     defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
     overrides: {},
+    offlineAfter: 3,
   })
   // Ping adds nothing to an SNMP device's load, so the 9,870 devices load 1 each, which takes 12
   // collectors of 875 and no fewer.

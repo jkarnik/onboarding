@@ -34,10 +34,9 @@ const NEW_RELIC_REGISTRIES = 'Docker Hub and Quay.io'
 // The trap port, as the agent receives them. (Flow and syslog have theirs in sampleData.ts.)
 const TRAPS_PORT = 162
 
-// Whether step 2 has the agent listen for traps. MonitorState.traps comes from phase 01's lane C, so
-// until the lanes are merged a state without it is read as off.
+// Whether step 2 has the agent listen for traps, as step 2 has it now (not as last saved).
 function trapsOn(s: NetworkAgentState): boolean {
-  return 'traps' in s.monitor && s.monitor.traps === true
+  return s.monitor.traps
 }
 
 // The rules the customer's firewall needs for this setup: out to the chosen region's endpoints, the

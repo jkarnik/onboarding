@@ -116,12 +116,16 @@ function dataShare(s: NetworkAgentState, role: DataKind, slot: number): MachineS
   return perSecond === null ? { role, slot, text } : { role, slot, perSecond, text }
 }
 
-// The share of the work a machine takes, or null for a machine that holds no role.
+// The share of the work a machine takes, or null for a machine that holds no role. A ping only
+// machine takes devices as an SNMP one does, but the role needs no machine yet (roleNeeds), so
+// none holds a slot and its share is no devices; the ping only devices are shared out where the
+// role is sized.
 export function machineShare(s: NetworkAgentState, name: string): MachineShare | null {
   const held = roleOf(s, name)
   if (held === null) return null
   const { role, slot } = held
   if (role === 'snmp') return snmpShare(s, slot)
+  if (role === 'ping') return { role, slot, devices: 0, ranges: [], text: countOf(0, 'device') }
   if (role === 'failover') return { role, slot, text: 'none; stands in for any machine' }
   return dataShare(s, role, slot)
 }

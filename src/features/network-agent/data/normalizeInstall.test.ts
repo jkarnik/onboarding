@@ -1,10 +1,19 @@
-import { expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { initialState } from './initialState'
 import { normalizeNetworkAgent, REGISTRY_SOURCES } from './normalize'
-import { PROXY_EXAMPLE, REGISTRY_EXAMPLE } from './sampleData'
+import { FIRST_MACHINE, PROXY_EXAMPLE, REGISTRY_EXAMPLE } from './sampleData'
 
-// The repair of the install step's own fields: the data region, which no setup has picked until the
-// customer chooses one, the proxy and the image registry.
+beforeEach(() => localStorage.clear())
+
+// The repair of the install part of a save, loaded with the defaults as the store does: a machine's
+// clusters, then the install step's own fields: the data region, which no setup has picked until the
+// customer chooses one, the proxy and the image registry. The rest of what a save does to a machine
+// is in networkAgentStore.test.ts.
+
+test('a saved machine without clusters loads with none, and only strings are kept', () => {
+  const machines = [{ ...FIRST_MACHINE, clusters: undefined }, { ...FIRST_MACHINE, name: 'b', clusters: ['dc', 3] }]
+  expect(normalizeNetworkAgent({ machines }, initialState()).machines.map((m) => m.clusters)).toEqual([[], ['dc']])
+})
 
 test('no region is picked in a new setup', () => {
   expect(initialState().install.region).toBeNull()
@@ -18,13 +27,13 @@ test('any other saved region loads as none picked', () => {
   expect(normalizeNetworkAgent({ install: { region: 'Mars' } }, initialState()).install.region).toBeNull()
 })
 
-// A save from before there were four regions had one, US, and no way to change it. Once a machine
-// has connected the region is locked, so a save with machines and no valid region is that US.
+// Before there were four regions the list was US and EU, and US was the default. Once a machine has
+// connected the region is locked, so a save with machines and no valid region is in that default, US.
 const SAVED_MACHINE = {
   name: 'nyc-netagent-01', vcpu: 4, memoryGb: 8, dockerVersion: '26.1', status: 'connected',
 }
 
-test('a save with machines and no valid region loads its region as US, the one every save had', () => {
+test('a save with machines and no valid region loads its region as US, the default it had', () => {
   const machines = [SAVED_MACHINE]
   expect(normalizeNetworkAgent({ machines }, initialState()).install.region).toBe('US')
   expect(normalizeNetworkAgent({ machines, install: {} }, initialState()).install.region).toBe('US')

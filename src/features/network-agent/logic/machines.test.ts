@@ -1096,10 +1096,14 @@ test('addMachine joins the next machine of the demo', () => {
   const second = addMachine(first)
   expect(second.machines).toEqual([
     first.machines[0],
-    { name: 'nyc-netagent-02', vcpu: 4, memoryGb: 8, dockerVersion: '26.1', status: 'connected' },
+    {
+      name: 'nyc-netagent-02', vcpu: 4, memoryGb: 8, dockerVersion: '26.1', status: 'connected',
+      clusters: [],
+    },
   ])
   expect(addMachine(second).machines[2]).toEqual({
     name: 'nyc-netagent-03', vcpu: 4, memoryGb: 8, dockerVersion: '26.1', status: 'connected',
+    clusters: [],
   })
   // The state it was given keeps its one machine.
   expect(first.machines).toHaveLength(1)

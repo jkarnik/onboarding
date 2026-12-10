@@ -335,6 +335,7 @@ test('Start discovery starts discovery over what step 2 holds, before it moves o
       extraFlowListener: false,
       flowRate: '12,000',
       syslogRate: '3,000',
+      clusters: [],
     },
     extraScan: null,
   }

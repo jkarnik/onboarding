@@ -3,10 +3,8 @@ import { initialState } from '../data/networkAgentStore'
 import type { DataRegion, MonitorState } from '../types'
 import { CONTROL_PLANE, REGION_ENDPOINTS, RULES_NEED_REGION, firewallRules } from './firewall'
 
-// `traps` is on MonitorState once phase 01's lane C is merged; until then the helper takes it beside
-// the fields that are here, and firewallRules reads it defensively.
 const withRegion = (
-  region: DataRegion, monitor: Partial<MonitorState> & { traps?: boolean } = {}, proxy = '',
+  region: DataRegion, monitor: Partial<MonitorState> = {}, proxy = '',
 ) => {
   const s = initialState()
   return { ...s, install: { ...s.install, region, proxy }, monitor: { ...s.monitor, ...monitor } }
@@ -35,7 +33,7 @@ test('inbound rules come only for what step 2 turns on', () => {
     .toEqual(['Inbound UDP 162 from the devices (traps)', 'Inbound UDP 9995 from the devices (flow)'])
 })
 
-test('syslog turns on its own inbound rule, and a missing traps value counts as off', () => {
+test('syslog turns on its own inbound rule, and traps stay off unless step 2 turns them on', () => {
   const rules = firewallRules(withRegion('US', { flow: false, syslog: true }))
   expect(rules.filter((r) => r.direction === 'in').map((r) => r.text))
     .toEqual(['Inbound UDP 514 from the devices (syslog)'])
