@@ -1,10 +1,12 @@
-import type { MachineRole, NetworkAgentState, PollSetting } from '../types'
+import type { Cluster, MachineRole, NetworkAgentState, PollSetting } from '../types'
+import { clustersInForce, keptVolume } from './clusters'
 import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
 import { excludeCounts, ruleMatches, rulePreviewsIn } from './exclusions'
 import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
+import { installVersion, regionLocked } from './install'
 import { isMachineFailed } from './machines'
-import { intervalWords, overrideOf } from './polling'
+import { intervalWords, missedPingsWords, overrideOf } from './polling'
 import { profileRows } from './profiles'
 import { MACHINE_ROLES, roleOf } from './roles'
 import { addressSpan, addresses } from './routing'
@@ -14,28 +16,30 @@ import { NO_VOLUME, ROLE_LABELS, VOLUME_NOUN, provisionHeader, volumeText } from
 import type { DataKind } from './sizing'
 import { countOf, countTargetLines, formatCount, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
+import { trapsInForce } from './traps'
 
 // The setup summary: what the page behind Edit says once the agent is live. It has a section for each
-// part of the setup (its name, the machines by role, what to monitor, the devices excluded, the profiles
-// and how they poll, flow while it is live, and the deployment plan), a few lines of plain words and the
-// links to the step or page that changes that part. Nothing here is saved. Every line is worked out from
-// the state each time, and a number is the one the screen of that step shows for the same state, taken
-// from a function that screen calls and not counted again here. What to monitor says the answers of
-// step 2 that are saved (answersOf), which are the ones in effect, as the plan is. Every function here
-// is pure.
+// part of the setup (its name, how it was installed, the machines by role, what to monitor, the devices
+// excluded, the profiles and how they poll, flow while it is live, and the deployment plan), a few lines
+// of plain words and the links to the step or page that changes that part. Nothing here is saved. Every
+// line is worked out from the state each time, and a number is the one the screen of that step shows for
+// the same state, taken from a function that screen calls and not counted again here. What to monitor says
+// the answers of step 2 that are saved (answersOf), which are the ones in effect, as the plan is. Every
+// function here is pure.
 
 // One section of the page. `links` are the ways to the steps and pages that change it, each with the
 // words it is shown with and the address it opens. `name` is what a screen reader calls the link when
-// its words alone would not say what it edits ("Edit"). Name and Machines have no links: the page edits
-// the name in a field of its own, and the command that adds a machine and the banner of a machine that
-// stopped responding, with its Replace machine, are the page's own.
+// its words alone would not say what it edits ("Edit"). Name, Install and Machines have no links: the
+// page edits the name in a field of its own, Edit address on the Images line of Install is the page's
+// own, and so are the commands that add a machine (one for each cluster in force too) and the banner of
+// a machine that stopped responding, with its Replace machine.
 // `notes` are the lines that change while the page is open, or tell of something not saved yet, which
 // the page keeps in one live region of its own so that a screen reader says them when their words
 // change. Only What to monitor has them (the scan of added ranges, and the note about changes in step 2
 // that are not saved). It has the field even when it holds nothing, so that the region is on the page
 // before a note comes to it; the other sections have none.
 export interface SummarySection {
-  id: 'name' | 'machines' | 'monitor' | 'excluded' | 'profiles' | 'flow' | 'plan'
+  id: 'name' | 'install' | 'machines' | 'monitor' | 'excluded' | 'profiles' | 'flow' | 'plan'
   title: string
   lines: string[]
   notes?: string[]
@@ -44,6 +48,30 @@ export interface SummarySection {
 
 // A line of the summary's lists, a range or an address, as step 2 holds it.
 const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text }) => text).join(', ')
+
+// What the install settings of step 1 say now, one line each: the setup's type, the data region (with
+// the note that it is locked once a machine has connected, as step 1 says it), the proxy, and, in an
+// advanced setup only, where the machines get the images. A simple setup shows no registry at all, as
+// step 1 doesn't. The company's registry is its address, as the command names it (trimmed, no closing
+// slash), with the version the machines run now (installVersion); a company registry with no address
+// yet says so. The page puts Edit address under the lines, for the company's registry.
+const REGION_LOCK = 'Locked: machines send their data there'
+
+function installLines(s: NetworkAgentState): string[] {
+  const { region, proxy, registry } = s.install
+  const where = region ?? 'not chosen'
+  const images = registry.source === 'new-relic'
+    ? "New Relic's registry"
+    : registry.address.trim() === ''
+      ? "your company's registry · no address yet"
+      : `${registry.address.trim().replace(/\/+$/, '')} (version ${installVersion(s)})`
+  return [
+    `Setup type: ${s.mode === 'advanced' ? 'Advanced' : 'Simple'}`,
+    regionLocked(s) ? `Data region: ${where} · ${REGION_LOCK}` : `Data region: ${where}`,
+    `Proxy: ${proxy.trim() === '' ? 'none' : proxy.trim()}`,
+    ...(s.mode === 'advanced' ? [`Images: ${images}`] : []),
+  ]
+}
 
 // The machines by role, a line to each role that has machines in it, in the order roles are given out:
 // "SNMP polling · 12 machines". A machine is in the role the control plane gave it (roleOf), and keeps it
@@ -153,6 +181,39 @@ function dataLine(s: NetworkAgentState, answers: Answers, kind: DataKind): strin
   return `${label}: on · ${volumeText(volume, VOLUME_NOUN[kind])} expected`
 }
 
+// "Traps: on" or "Traps: off", beside the flow and syslog lines: whether the setup receives SNMP traps
+// (trapsInForce), which the answer alone doesn't say while no device is polled with SNMP.
+const trapsLine = (s: NetworkAgentState): string => `Traps: ${trapsInForce(s) ? 'on' : 'off'}`
+
+// What a cluster keeps of one kind on machines of its own: "Flow on its own machines: 4,000 records a
+// second", or NO_VOLUME where its volume can't be read (keptVolume is 0 then). A kind the setup doesn't
+// collect says nothing, whatever the cluster has saved, as it is not collected and so not kept.
+function keptPart(c: Cluster, answers: Answers, kind: DataKind): string[] {
+  if (!answers[kind] || !(kind === 'flow' ? c.flow : c.syslog)) return []
+  const volume = keptVolume(c, kind)
+  const words = volume === 0 ? NO_VOLUME : volumeText(volume, VOLUME_NOUN[kind])
+  return [`${ROLE_LABELS[kind]} on its own machines: ${words}`]
+}
+
+// A cluster's line in What to monitor, its parts joined with " · " and each left out when the cluster has
+// none of it: its name and its ranges as typed (as step 2 reads them), whose credentials it tries, its own
+// Never scan lines and IP exclusions (joined as the setup's are), then the flow and syslog it keeps on
+// its own machines. The setup's own Flow and Syslog lines are the totals, the clusters' shares included,
+// so they don't change.
+export function clusterLine(c: Cluster, answers: Answers): string {
+  const ranges = parseTargets(c.targetsText).entries
+  const never = parseTargets(c.neverScanText).entries
+  const excluded = parseTargets(c.excludeText).entries
+  return [
+    ranges.length === 0 ? `Cluster ${c.name}` : `Cluster ${c.name}: ${textsOf(ranges)}`,
+    c.credentials === 'own' ? 'its own credentials' : "the setup's credentials",
+    ...(never.length === 0 ? [] : [`Never scan: ${textsOf(never)}`]),
+    ...(excluded.length === 0 ? [] : [`IP exclusions: ${textsOf(excluded)}`]),
+    ...keptPart(c, answers, 'flow'),
+    ...keptPart(c, answers, 'syslog'),
+  ].join(' · ')
+}
+
 // What the scan of added ranges says, which goes after the answers: that it is under way while it
 // runs, then what it found. The devices in its ranges are not found, and not in the counts of Excluded
 // devices, until it ends. Null when no scan was made. Step 3 says the same under its banner, where
@@ -169,7 +230,9 @@ export function scanLine(s: NetworkAgentState): string | null {
 const UNSAVED = "Step 2 has changes that aren't saved."
 
 // The lines of What to monitor: the saved answers, with what step 2's IP exclusions remove after Never
-// scan, then flow and syslog with their volumes, and last the Overview's line about the last discovery.
+// scan, then flow and syslog with their volumes and whether traps are on, a line for each cluster in force
+// (clustersInForce, the clusters as saved), in list order, and last the Overview's line about the last
+// discovery. A simple setup has no cluster, so no such line.
 function monitorLines(s: NetworkAgentState): string[] {
   const answers = answersOf(s)
   return [
@@ -179,6 +242,8 @@ function monitorLines(s: NetworkAgentState): string[] {
     credentialsLine(answers),
     dataLine(s, answers, 'flow'),
     dataLine(s, answers, 'syslog'),
+    trapsLine(s),
+    ...clustersInForce(s).map((c) => clusterLine(c, answers)),
     discoveryLine(s),
   ]
 }
@@ -236,18 +301,30 @@ function excludedLine(s: NetworkAgentState): string {
 const defaultWords = (name: string, { on, seconds }: PollSetting): string =>
   on ? `${name} every ${intervalWords(seconds)}` : `${name} off`
 
-// How the setup polls and what it keeps of its own: the defaults, then how many profiles poll on their
-// own and how many are Local, each line left out at 0. The profiles are counted among the rows of the
+// The line that says how the setup polls, in one line: "Polling: Ping every 1 min · offline after 3
+// missed pings in a row · SNMP every 1 min". The setup's one count of missed pings goes between the two
+// defaults, worded as step 5 words it (missedPingsWords), and the same line serves a simple setup and an
+// advanced one.
+const pollingLine = (s: NetworkAgentState): string => {
+  const { defaults, offlineAfter } = s.polling
+  return [
+    `Polling: ${defaultWords('Ping', defaults.ping)}`,
+    `offline after ${missedPingsWords(offlineAfter)} in a row`,
+    defaultWords('SNMP', defaults.snmp),
+  ].join(' · ')
+}
+
+// How the setup polls and what it keeps of its own: the polling line, then how many profiles poll on
+// their own and how many are Local, each line left out at 0. The profiles are counted among the rows of the
 // Profiles table (profileRows), which are the profiles in use, so the numbers are the ones step 5 shows.
 // A profile polls on its own when it has an override, which a Local profile can have as well as a
 // standard one. The greyed row of a standard profile the customer customized is a Standard row with an
 // id of its own, which no override is kept under, so it is counted in neither.
 function profileLines(s: NetworkAgentState): string[] {
-  const { ping, snmp } = s.polling.defaults
   const rows = profileRows(s)
   const own = rows.filter(({ id }) => overrideOf(s, id) !== undefined).length
   const local = rows.filter(({ type }) => type === 'local').length
-  const lines = [`${defaultWords('Ping', ping)} · ${defaultWords('SNMP', snmp)} by default`]
+  const lines = [pollingLine(s)]
   if (own > 0) lines.push(`${countOf(own, 'profile')} with ${own === 1 ? 'its' : 'their'} own polling`)
   if (local > 0) lines.push(countOf(local, 'Local profile'))
   return lines
@@ -290,6 +367,7 @@ export function setupSummary(s: NetworkAgentState): SummarySection[] {
   }] : []
   return [
     { id: 'name', title: 'Name', lines: [s.name], links: [] },
+    { id: 'install', title: 'Install', lines: installLines(s), links: [] },
     { id: 'machines', title: 'Machines', lines: machineLines(s), links: [] },
     {
       id: 'monitor',
