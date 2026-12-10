@@ -8,12 +8,11 @@ import {
 import { newCredential } from './credentials'
 import { savedMonitor, skipDiscovery, startDiscovery } from './discovery'
 import { buildInventory } from './inventory'
-import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
 import { VOLUME_NOUN } from './sizing'
 import * as targets from './targets'
 import { inTargets, ipToNumber, parseTargets } from './targets'
-import { changeCluster, testCluster, withCluster } from './testStates'
+import { changeCluster, filledSample, testCluster, withCluster } from './testStates'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -94,7 +93,7 @@ test('a cluster\'s name owns its ranges', () => {
 
 // The clusters in force: step 2's own until the first discovery is done, then the ones last saved.
 const firstIn = (cidr: string) => buildInventory().find((d) => inTargets(parseTargets(cidr).entries, ipToNumber(d.ip)!))!
-const filled = () => fillSampleMonitor(startSetup(initialState()))
+const filled = () => filledSample(startSetup(initialState()))
 const discoveredWith = (...clusters: Cluster[]) =>
   skipDiscovery(startDiscovery(clusters.reduce((s, cluster) => withCluster(s, cluster), filled())))
 const dataCenter = c('data-center', 'Data center', '10.10.0.0/20\n10.10.16.0/21',
