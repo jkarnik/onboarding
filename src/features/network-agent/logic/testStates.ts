@@ -92,13 +92,14 @@ export const MONITORING_STARTED = {
   golive: { started: true, baseline: null },
 }
 
-// The presenter's sample as a save from before 2026-11-30 holds it (Decision 7): the fill of step 2
-// (fillSampleMonitor), and step 4 holding the sample's three exclusion rules, rule-1 to rule-3, with
-// the rule counter past them. Tests that need only the sample build it with this and not with
-// the fill, so what they expect (344 devices excluded, 9,870 monitored, rule-4 as the next
-// id) holds whatever the fill sets of step 4. Outside setup, and for a second setup, whose Lab
-// sample has none of the three rules, it is exactly what the fill gives. The tests of the fill
-// itself call fillSampleMonitor.
+// The presenter's whole sample: the fill of step 2 (fillSampleMonitor), then the review slice set to
+// the three rules of the sample (SAMPLE_EXCLUSION_RULES), rule-1 to rule-3, with the rule counter past
+// them. The fill alone sets only step 2's IP exclusion and the Demo's button adds step 4's two rules,
+// but a save from before 2026-11-30 holds all three (Decision 7), and this builds that save. Tests that
+// need the whole sample build it with this and not with the fill, so what they expect (344 devices
+// excluded, 9,870 monitored, rule-4 as the next id) holds whatever the fill sets. Outside setup, and
+// for a second setup, whose Lab sample has none of the three rules, it is exactly what the fill gives.
+// The tests of the fill itself call fillSampleMonitor.
 export function filledSample(s: NetworkAgentState): NetworkAgentState {
   const filled = fillSampleMonitor(s)
   if (filled.status !== 'setup') return filled
@@ -232,19 +233,19 @@ export const customizedOf = (metrics: number, customMetrics: number): Customized
   customMetrics,
 })
 
-// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the sample's
-// three rules, a Polycom rule, the Ruckus ICX switches customized and the Ruckus 8200's pull request
-// merged.
+// The sample journey up to the press of Start monitoring: installed, step 2, discovery, the three
+// rules that filledSample builds, a Polycom rule, the Ruckus ICX switches customized and the Ruckus
+// 8200's pull request merged.
 export function readyToStart(): NetworkAgentState {
   const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
   const customized = saveCustomizedProfile(ruled, 'ruckus-icx', customizedOf(113, 3))
   return mergeDraftPr(customized, 'ruckus-icx-8200-48pf')
 }
 
-// The state with the three exclusion rules the sample's fill sets taken away, as a customer would take
-// them away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests
-// that need a customer who has made no rule, and every device found monitored, such as the ones that
-// word "1 exclusion rule".
+// The state with the three rules that filledSample builds taken away, as a customer would take them
+// away. The rule counter stays past them, so a rule added next is rule-4. It is for the tests that
+// need a customer who has made no rule, and every device found monitored, such as the ones that word
+// "1 exclusion rule".
 export function withoutRules(s: NetworkAgentState): NetworkAgentState {
   return SAMPLE_EXCLUSION_RULES.reduce((now, { id }) => removeExclusionRule(now, id), s)
 }
@@ -279,9 +280,9 @@ export const DATA_CENTER_ONLY = [
 ]
 export const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 
-// What the history says of the sample's three exclusion rules once the discovery has run, in the order
-// of the list: a version each, named for the devices it removes (the printers, the cameras, and the
-// lab's devices of several kinds).
+// What the history says of the three exclusion rules that filledSample builds once the discovery has
+// run, in the order of the list: a version each, named for the devices it removes (the printers, the
+// cameras, and the lab's devices of several kinds).
 export const SAMPLE_RULE_VERSIONS = [
   'Excluded printers with hostnames containing printer',
   'Excluded cameras by MAC vendor Axis Communications',
@@ -292,10 +293,10 @@ export const SAMPLE_RULE_VERSIONS = [
 export const ALL_DEVICES = [...DC_IDS, ...HQ_IDS, ...LINKWAVE_IDS]
 
 // The sample journey with every kind of version in it, as the store records it from go live: the
-// install, step 2, the discovery, the sample's three rules, a Polycom rule, a customized profile, the
-// pull requests of the three models the discovery finds, the start, two more machines (each press of
-// Add a machine is recorded, so each is a version), the 14 devices of a scheduled discovery added and
-// the upgrade done. That is 16 versions, all dated: the newest is
+// install, step 2, the discovery, the three rules that filledSample builds, a Polycom rule, a
+// customized profile, the pull requests of the three models the discovery finds, the start, two more
+// machines (each press of Add a machine is recorded, so each is a version), the 14 devices of a
+// scheduled discovery added and the upgrade done. That is 16 versions, all dated: the newest is
 // "Upgraded to 2.4.1", saved 2 days ago, and the oldest 17 days ago.
 export function fullJourney(): NetworkAgentState {
   const merged = mergeDraftPr(mergeDraftPr(readyToStart(), 'northlink-lte-200'), 'voltrix-pdu-24')
