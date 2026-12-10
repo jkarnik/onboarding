@@ -2,6 +2,8 @@ import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { normalizeFleet } from '../data/normalizeFleet'
 import type { FleetState, NetworkAgentState } from '../types'
+import { setClusterFlow } from './clusterEdits'
+import { clusterPlans } from './clusterPlan'
 import {
   CONTAINER_START_TICKS, addressHolders, advanceContainers, canStartRoles, containerKey,
   containerStatus, fitsNow, liveShare, machineShare, startRoles, startRolesLabel,
@@ -14,13 +16,16 @@ import {
   addCredential, removeCredential, replaceCredential, setFlow, setFlowRate, setSyslog,
   setTargetsText,
 } from './monitor'
-import { roleOf, settleRoles } from './roles'
-import { addresses } from './routing'
+import { clusterMachines, placesOf } from './places'
+import { collectorPlan } from './plan'
+import { roleFill, roleOf, settleRoles } from './roles'
+import { addresses, clusterAddresses, routing } from './routing'
 import { advance } from './simulation'
 import { provisionHeader, provisionRows, roleNeeds } from './sizing'
 import {
-  discovered, fleetOf, named, nameOf, pollEvery, raised, sampleReady, savedAs,
-  startedPingingFleet, withPingOnly, withStatus, withoutRoles,
+  dcJoined, discovered, fleetOf, lastMachine, named, nameOf, pollEvery, raised, sampleReady,
+  savedAs, startedPingingFleet, withClustersLive, withDataCenter, withPingOnly, withStatus,
+  withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -686,4 +691,108 @@ test('a Ping only machine with devices is enough to start, with every device pin
   expect(startRoles(first).status).toBe('live')
   // It has to be in: with that machine down nothing fits.
   expect(canStartRoles(withStatus(first, 1, 'offline'))).toBe(false)
+})
+
+// With a cluster that keeps flow and syslog on machines of its own, Data center (dcJoined: its 3
+// SNMP polling, 3 flow and 1 syslog machines, -02 to -08, joined right after -01), the roles' lists
+// hold its machines and the setup's together. Each counts its slots over its own places: the
+// setup's slot k is the k-th of its own places in a list, and a cluster's machines take its own
+// volume.
+
+test("a cluster's flow machine takes its cluster's share", () => {
+  const s = dcJoined(), k = clusterPlans(s)[0].machines
+  expect(machineShare(s, clusterMachines(s, 'data-center')[k])?.text).toBe('1,333 records a second')
+  expect(routing(s, 'flow', 'data-center')?.total).toBe('4,000 records a second')
+  expect(routing(withClustersLive(), 'flow', 'west')).toBeNull()
+})
+
+test("the setup's SNMP polling slots take its plan's blocks in order, behind Data center's", () => {
+  // Data center's 3 SNMP polling machines joined after -01, so the setup's second, -09, is fifth in
+  // the list: it holds the setup's slot 1 and takes its plan's second block, 10.64.0.0/22.
+  let s = dcJoined()
+  for (let i = 0; i < 20; i++) s = joinMachine(s)
+  const { collectors } = collectorPlan(s)
+  expect(s.fleet.roles.snmp.indexOf(nameOf(9))).toBe(4)
+  expect(machineShare(s, nameOf(9))).toMatchObject({
+    role: 'snmp', devices: 868, ranges: ['10.64.0.0/22'], text: '868 devices',
+  })
+  expect(collectors[1]).toMatchObject({ devices: 868 })
+  // The setup's 9 SNMP polling machines take every device of its plan between them.
+  const own = placesOf(s, 'snmp', null).map((place) => s.fleet.roles.snmp[place])
+  expect(own).toHaveLength(9)
+  const polled = own.map((name) => machineShare(s, name)?.devices ?? 0)
+  expect(polled.reduce((sum, n) => sum + n, 0)).toBe(7590)
+  expect(collectorPlan(s).devices).toBe(7590)
+  // With -09 down, what fits now loses the block of its slot.
+  expect(fitsNow(s) - fitsNow(withStatus(s, 9, 'offline'))).toBe(868)
+})
+
+test("every machine is in only once each cluster's are in too", () => {
+  // The setup's 17 machines are in, and none of Data center's 7: the label says what fits now.
+  let s = withDataCenter()
+  for (let i = 1; i < 17; i++) s = joinMachine(s)
+  expect(Object.values(roleFill(s)).map(({ need, connected }) => need - connected)).toEqual([
+    0, 0, 0, 0, 0,
+  ])
+  expect(startRolesLabel(s)).toMatch(/^Start monitoring what fits now \(/)
+  // Once Data center's are in too, every machine is; with its first flow machine (-21) down, the
+  // label says what fits now again.
+  const [dc] = clusterPlans(s)
+  for (let i = 0; i < dc.machines + dc.flowMachines + dc.syslogMachines; i++) {
+    s = joinMachine(s, { clusters: ['data-center'] })
+  }
+  expect(startRolesLabel(s)).toMatch(/^Start monitoring \(/)
+  expect(clusterAddresses(s, 'data-center').flow[0].holder).toBe(nameOf(21))
+  const down = withStatus(s, 21, 'offline')
+  expect(startRolesLabel(down)).toMatch(/^Start monitoring what fits now \(/)
+})
+
+test("a cluster's flow or syslog machine that is in is enough to start, as the setup's is", () => {
+  // Every SNMP polling machine is down, the setup's -01 and Data center's -02 to -04, so no device
+  // fits; Data center's flow machines are in.
+  const snmpDown = [1, 2, 3, 4].reduce((t, n) => withStatus(t, n, 'offline'), dcJoined())
+  expect(fitsNow(snmpDown)).toBe(0)
+  expect(canStartRoles(snmpDown)).toBe(true)
+  // Its syslog machine alone is enough too; with it down as well, nothing is in.
+  const syslogOnly = [5, 6, 7].reduce((t, n) => withStatus(t, n, 'offline'), snmpDown)
+  expect(canStartRoles(syslogOnly)).toBe(true)
+  expect(canStartRoles(withStatus(syslogOnly, 8, 'offline'))).toBe(false)
+})
+
+test("a cluster's live share is its kept volume over its machines that hold its slots", () => {
+  const s = dcJoined(), k = clusterPlans(s)[0].machines, dc = clusterMachines(s, 'data-center')
+  expect(liveShare(s, 'flow', 'data-center')).toEqual({
+    perSecond: 1333, text: '1,333 records a second',
+  })
+  expect(liveShare(s, 'syslog', 'data-center')).toEqual({
+    perSecond: 800, text: '800 messages a second',
+  })
+  expect(machineShare(s, dc[k + 3])).toMatchObject({ role: 'syslog', perSecond: 800 })
+  // Its second flow machine, -06, is down and keeps its slot, so the others don't take its share.
+  expect(dc[k + 1]).toBe(nameOf(6))
+  const down = withStatus(s, 6, 'offline')
+  expect(liveShare(down, 'flow', 'data-center')).toMatchObject({ perSecond: 1333 })
+  // The setup's own 8,000 has no machine of the setup's to go to yet.
+  const none = { perSecond: null, text: 'volume not entered' }
+  expect(liveShare(s, 'flow')).toEqual(none)
+  // A kind a cluster doesn't keep, and an id that is no cluster in force, have no share.
+  expect(liveShare(withClustersLive(), 'flow', 'west')).toEqual(none)
+  expect(liveShare(s, 'flow', 'south')).toEqual(none)
+})
+
+test("a cluster's Yes whose volume can't be read has no share, and still has its address", () => {
+  // West keeps its flow, with no number: it needs one flow machine, for the address. Its first
+  // machine takes its SNMP polling and the second its flow.
+  const own = { clusters: ['west'] }
+  const live = withClustersLive((t) => setClusterFlow(t, 'west', true))
+  const s = joinMachine(joinMachine(live, own), own)
+  const west = lastMachine(s).name
+  expect(s.fleet.roles.flow).toEqual([west])
+  expect(machineShare(s, west)).toEqual({ role: 'flow', slot: 0, text: 'volume not entered' })
+  expect(routing(s, 'flow', 'west')).toMatchObject({
+    total: 'volume not entered',
+    machines: [{ name: west, share: 'volume not entered' }],
+    missing: 0,
+  })
+  expect(clusterAddresses(s, 'west').flow.map(({ ip }) => ip)).toEqual(['10.30.1.31'])
 })

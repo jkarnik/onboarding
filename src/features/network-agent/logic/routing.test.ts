@@ -1,17 +1,20 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
+import { clusterPlans } from './clusterPlan'
 import { canStartRoles, machineShare, startRoles } from './containers'
 import { applyLiveMonitor } from './discovery'
 import { joinMachine } from './joining'
 import { setFlow, setFlowRate, setSyslog } from './monitor'
+import { clusterMachines } from './places'
 import {
-  ADDRESS_PORTS, addressIp, addressOfMachine, addressSpan, addresses, routing,
+  ADDRESS_PORTS, addressIp, addressOfMachine, addressSpan, addresses, clusterAddresses, routing,
 } from './routing'
 import type { AddressInfo } from './routing'
 import { roleNeeds } from './sizing'
 import type { DataKind } from './sizing'
 import {
-  discovered, fleetOf, named, nameOf, raised, sampleReady, savedAs, withStatus,
+  dcJoined, discovered, fleetOf, lastMachine, named, nameOf, raised, sampleReady, savedAs,
+  withClustersLive, withDataCenter, withStatus,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -336,9 +339,47 @@ test("another setup's range, and a cluster's", () => {
   // The second setup's blocks past the tenth slot are its own: 10.22.1.x and 10.23.1.x.
   expect(addressIp(two, 'flow', 10)).toBe('10.22.1.1')
   expect(addressIp(two, 'syslog', 10)).toBe('10.23.1.1')
-  // A cluster keeps its own last numbers past the tenth slot, in its own range.
-  expect(addressIp(one, 'flow', 10, cluster)).toBe('10.30.1.111')
-  expect(addressIp(one, 'syslog', 10, cluster)).toBe('10.30.1.161')
+  // A cluster's slots past the tenth go on in a block per kind of its own: flow in
+  // 10.<30 + r>.<100 + seq>.x, syslog in 10.<30 + r>.<200 + seq>.x.
+  expect(addressIp(one, 'flow', 10, cluster)).toBe('10.30.101.1')
+  expect(addressIp(one, 'syslog', 10, cluster)).toBe('10.30.201.1')
+  expect(addressIp(two, 'flow', 10, { seq: 3 })).toBe('10.31.103.1')
+})
+
+test("a cluster's address rule, by kind and slot", () => {
+  // The first ten slots of the first cluster are 10.30.1.31 to .40 for flow and .41 to .50 for
+  // syslog; from slot 10 each kind counts up from .1 in a block of its own.
+  const s = discovered()
+  const cluster = { seq: 1 }
+  expect([9, 10, 60].map((slot) => addressIp(s, 'flow', slot, cluster))).toEqual([
+    '10.30.1.40', '10.30.101.1', '10.30.101.51',
+  ])
+  expect([9, 10, 60].map((slot) => addressIp(s, 'syslog', slot, cluster))).toEqual([
+    '10.30.1.50', '10.30.201.1', '10.30.201.51',
+  ])
+})
+
+test("no two of the setup's and its clusters' addresses match", () => {
+  // The setup's addresses, its first two clusters' and the second setup's first cluster's, up to
+  // slot 200 of each kind, with each one's trap address: a slot past a cluster's tenth used to take
+  // the same address as one of the other kind's.
+  const one = discovered()
+  const two = { ...one, id: 'setup-2' }
+  const owners: Array<[NetworkAgentState, { seq: number } | null]> = [
+    [one, null], [one, { seq: 1 }], [one, { seq: 2 }], [two, { seq: 1 }],
+  ]
+  const ips = new Set<string>()
+  for (const [s, cluster] of owners) {
+    ips.add(addressIp(s, 'traps', 0, cluster))
+    for (let slot = 0; slot <= 200; slot += 1) {
+      ips.add(addressIp(s, 'flow', slot, cluster))
+      ips.add(addressIp(s, 'syslog', slot, cluster))
+    }
+  }
+  expect(ips.size).toBe(owners.length * (1 + 2 * 201))
+  for (const ip of ips) {
+    expect(ip.split('.').every((n) => Number(n) >= 0 && Number(n) <= 255), ip).toBe(true)
+  }
 })
 
 test("no two of a setup's addresses match", () => {
@@ -494,4 +535,87 @@ test('missing is the slots the plan needs that no machine holds, and never below
   expect(routing(applyLiveMonitor(setFlowRate(fleetOf(20), '5,100')), 'flow')?.missing).toBe(0)
   // A machine that is down still holds its slot, so it is not missing.
   expect(routing(withStatus(fleetOf(20), 15, 'offline'), 'flow')?.missing).toBe(0)
+})
+
+// A cluster that keeps flow or syslog on machines of its own: Data center (seq 1) keeps 4,000 flow
+// records and 800 syslog messages a second, on 3 flow machines and 1 syslog machine of its own. The
+// roles' lists hold its machines and the setup's together; each counts its slots over its own
+// places, so its machines receive at 10.30.1.x and the setup's at 10.20.0.x. In dcJoined, Data
+// center's machines joined right after the first, so they come first in the flow and syslog lists.
+
+// The state with the machine called `name` offline.
+const offline = (s: NetworkAgentState, name: string): NetworkAgentState => ({
+  ...s,
+  machines: s.machines.map((m) => (m.name === name ? { ...m, status: 'offline' as const } : m)),
+})
+
+test("Data center's flow and syslog machines receive at its own addresses, slot by slot", () => {
+  const s = dcJoined(), k = clusterPlans(s)[0].machines, dc = clusterMachines(s, 'data-center')
+  const { flow, syslog } = clusterAddresses(s, 'data-center')
+  expect(flow.map((a) => [a.address, a.holder])).toEqual([
+    ['10.30.1.31 UDP 9995', dc[k]], ['10.30.1.32 UDP 9995', dc[k + 1]], ['10.30.1.33 UDP 9995', dc[k + 2]],
+  ])
+  expect(syslog.map((a) => a.address)).toEqual(['10.30.1.41 UDP 514'])
+  expect(addressOfMachine(s, dc[k])?.ip).toBe('10.30.1.31')
+})
+
+test("the setup's addresses count the setup's machines only", () => {
+  let s = dcJoined()
+  for (let i = 0; i < 20; i++) s = joinMachine(s)
+  const ips = addresses(s).flow.map((a) => a.ip)
+  expect(ips[0]).toBe('10.20.0.31')
+  expect(addresses(s).flow.some((a) => clusterMachines(s, 'data-center').includes(a.holder!))).toBe(false)
+})
+
+test("a cluster's addresses are built as the setup's, and kept while a machine is down", () => {
+  const s = dcJoined(), k = clusterPlans(s)[0].machines, dc = clusterMachines(s, 'data-center')
+  expect(clusterAddresses(s, 'data-center').flow[0]).toEqual({
+    kind: 'flow', slot: 0, address: '10.30.1.31 UDP 9995', ip: '10.30.1.31', port: 9995,
+    holder: dc[k], live: true,
+  })
+  // Its syslog machine's address is found too; its SNMP polling machines hold none.
+  expect(addressOfMachine(s, dc[k + 3])).toMatchObject({
+    kind: 'syslog', slot: 0, ip: '10.30.1.41', holder: dc[k + 3],
+  })
+  expect(addressOfMachine(s, dc[0])).toBeNull()
+  // A flow machine that is down keeps its slot and its address, which is not live while it is down.
+  const down = clusterAddresses(offline(s, dc[k + 1]), 'data-center').flow
+  expect(down.map(({ holder, live }) => [holder, live])).toEqual([
+    [dc[k], true], [dc[k + 1], false], [dc[k + 2], true],
+  ])
+})
+
+test("a cluster has no address before its machines join, nor for a kind it doesn't keep", () => {
+  // Data center keeps both, but none of its machines has joined yet.
+  expect(clusterAddresses(withDataCenter(), 'data-center')).toEqual({ flow: [], syslog: [] })
+  // West keeps neither, and no cluster in force is called South.
+  expect(clusterAddresses(withClustersLive(), 'west')).toEqual({ flow: [], syslog: [] })
+  expect(clusterAddresses(dcJoined(), 'south')).toEqual({ flow: [], syslog: [] })
+})
+
+test("Data center's diagram draws its own machines, its missing ones and the next", () => {
+  // Its SNMP polling machines and its first flow machine have joined: that one takes all 4,000
+  // records a second at 10.30.1.31, two more are missing, and the next would join past 5,100.
+  let s = withDataCenter()
+  const own = { clusters: ['data-center'] }
+  for (let i = 0; i <= clusterPlans(s)[0].machines; i++) s = joinMachine(s, own)
+  const [address] = clusterAddresses(s, 'data-center').flow
+  expect(routing(s, 'flow', 'data-center')).toEqual({
+    total: '4,000 records a second',
+    machines: [{ name: lastMachine(s).name, share: '4,000 records a second', address }],
+    span: '10.30.1.31 UDP 9995',
+    group: null,
+    missing: 2,
+    next: 'joins when volume passes ~5,100 records a second',
+  })
+  expect(routing(s, 'syslog', 'data-center')).toMatchObject({
+    total: '800 messages a second', machines: [], span: null, missing: 1,
+    next: 'joins when volume passes ~1,700 messages a second',
+  })
+  // The setup's diagram is of its own load: 8,000 records a second for 5 machines, none in yet.
+  expect(routing(s, 'flow')).toMatchObject({
+    total: '8,000 records a second', machines: [], missing: 5,
+  })
+  // An id that is no cluster in force draws nothing.
+  expect(routing(s, 'flow', 'south')).toBeNull()
 })

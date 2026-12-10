@@ -4,7 +4,7 @@ import { setupHistory } from './history'
 import { isMachineFailed } from './machines'
 import { WORK_WORDS, isWorkRole, roleOf, waitingWork } from './roles'
 import type { WorkRole } from './roles'
-import { addresses } from './routing'
+import { addressOfMachine } from './routing'
 import { standsInFor } from './upgrade'
 
 // A machine that stops responding (step 8), on the roles. While a failover machine is free it takes
@@ -66,8 +66,8 @@ function latestSaved(s: NetworkAgentState): CitedVersion | null {
 // are connected, to wait offline for its replacement. The takeover is recorded, in place of any the
 // failed machine had, with the saved version the work is restored from (`saved`), which it keeps. The
 // container is keyed by the slot, so the failover machine's starts as the slot's (containers.ts), and
-// a slot of flow or syslog has an address of its own (addresses, routing.ts), which goes with it
-// while every other slot keeps its own.
+// a slot of flow or syslog has an address of its own (addresses and clusterAddresses, routing.ts),
+// which goes with it while every other slot keeps its own.
 function takeOver(
   s: NetworkAgentState, failed: string, by: string, saved: CitedVersion | null,
 ): NetworkAgentState {
@@ -133,12 +133,16 @@ function workText(s: NetworkAgentState, role: WorkRole, slot: number): string {
 }
 
 // The IP of a slot's address, for a slot of flow or syslog, each of which has an address of its own
-// while the kind is on (addresses, routing.ts), and null for SNMP polling, ping only (it polls and
-// takes no data in) or a slot with no address. It looks the IP up in those addresses; the rule that
-// makes it is routing.ts's addressIp. The banners give the address without its port.
+// while the kind is on, and null for SNMP polling, ping only (it polls and takes no data in) or a
+// slot with no address. `slot` is the place in the role's list, as roleOf and a takeover give it,
+// and the address is the one the machine at that place holds (addressOfMachine, routing.ts): the
+// setup and each cluster count their slots over their own places, so a place is not its slot once
+// a cluster has machines. The rule that makes the address is routing.ts's addressIp. The banners
+// give the address without its port.
 function slotAddressIp(s: NetworkAgentState, role: WorkRole, slot: number): string | null {
   if (role === 'snmp' || role === 'ping') return null
-  return addresses(s)[role].find((info) => info.slot === slot)?.ip ?? null
+  const holder = s.fleet.roles[role][slot]
+  return holder === undefined ? null : addressOfMachine(s, holder)?.ip ?? null
 }
 
 // " and its flow address 10.20.0.31" for a slot that has an address, and nothing for one that has none.
