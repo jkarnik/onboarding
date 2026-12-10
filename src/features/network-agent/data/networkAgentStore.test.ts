@@ -340,8 +340,8 @@ test('drops a machine whose size is not a finite number', () => {
   expect(loadSaved(`{"machines":[${infiniteMemory}]}`).machines).toEqual([])
 })
 
-// Every machine is 1 vCPU / 1 GB now. Round 1 made its first machine, the agent's own, 4 vCPU / 8 GB, so
-// a save from then loads it at the size every machine has.
+// Every machine is 1 vCPU / 1 GB now. Round 1 made its machines 4 vCPU / 8 GB, so a save from then
+// loads them at the size every machine has.
 test('a first machine saved at round 1\'s size, 4 vCPU / 8 GB, loads as 1 vCPU / 1 GB', () => {
   const first = { ...FIRST_MACHINE, vcpu: 4, memoryGb: 8 }
   const state = loadSaved(JSON.stringify({ machines: [first, SECOND_MACHINE] }))
@@ -349,14 +349,15 @@ test('a first machine saved at round 1\'s size, 4 vCPU / 8 GB, loads as 1 vCPU /
   expect(state.machines).toEqual([FIRST_MACHINE, SECOND_MACHINE])
 })
 
-// The machines after it are kept as saved: round 1's "Add a machine" made them 4 vCPU / 8 GB, and only
-// the first machine is converted. The setup history does not word a machine by its size.
-test('a machine after the first that was saved at 4 vCPU / 8 GB loads as it was saved', () => {
-  const big = { ...SECOND_MACHINE, vcpu: 4, memoryGb: 8 }
+// Round 1's "Add a machine" made every machine 4 vCPU / 8 GB, so each one loads at the size every
+// machine has now. The damaged record before them is dropped, which must not move which machines are
+// converted.
+test('every machine saved at 4 vCPU / 8 GB loads as 1 vCPU / 1 GB, with a damaged record before them', () => {
+  const big = (machine: typeof FIRST_MACHINE) => ({ ...machine, vcpu: 4, memoryGb: 8 })
+  const damaged = { name: 'broken', vcpu: 4 }
+  const saved = { machines: [damaged, big(FIRST_MACHINE), big(SECOND_MACHINE)] }
 
-  expect(loadSaved(JSON.stringify({ machines: [FIRST_MACHINE, big] })).machines).toEqual([
-    FIRST_MACHINE, big,
-  ])
+  expect(loadSaved(JSON.stringify(saved)).machines).toEqual([FIRST_MACHINE, SECOND_MACHINE])
 })
 
 // Only round 1's size is changed. A first machine of another size is not round 1's, and loads as saved.
@@ -2273,8 +2274,7 @@ test('Reset empties it: monitoring is not started', () => {
 
 // A save from round 1, which kept the collectors that had started under their ranges and machines, made
 // its machines 4 vCPU / 8 GB, and had no roles or containers (no `fleet`). It loads: the collectors are
-// left out, its first machine is the size every machine is, the others keep the size they were saved
-// with (the setup history words a machine by its size), and the ticks give each machine its role and
+// left out, each machine is the size every machine is, and the ticks give each machine its role and
 // start its container.
 test('a round-1 save with collectors loads, and its machines settle into roles', () => {
   const found = withMachines(discovered(), 2)
@@ -2293,9 +2293,9 @@ test('a round-1 save with collectors loads, and its machines settle into roles',
   const loaded = loadSaved(JSON.stringify(save))
 
   expect(loaded.golive).toEqual({ started: true, baseline: found.discovery.snapshot })
-  // The first machine is 1 vCPU / 1 GB. The two others are as they were saved.
+  // Every machine is 1 vCPU / 1 GB.
   expect(loaded.machines.map(({ vcpu, memoryGb }) => `${vcpu} vCPU / ${memoryGb} GB`)).toEqual([
-    '1 vCPU / 1 GB', '4 vCPU / 8 GB', '4 vCPU / 8 GB',
+    '1 vCPU / 1 GB', '1 vCPU / 1 GB', '1 vCPU / 1 GB',
   ])
   expect(loaded.fleet).toEqual(initialState().fleet)
 
