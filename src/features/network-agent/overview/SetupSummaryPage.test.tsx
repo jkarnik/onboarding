@@ -92,13 +92,13 @@ test('lists the seven sections, each with its lines', () => {
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
     'Never scan: none',
+    'IP exclusions: 10.10.30.0/24 · 64 devices',
     '2 credentials',
-    'Exclusion rules: 3 · 344 devices',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
-  expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 3 rules · 0 by you · 0 exceptions'])
+  expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 2 rules · 0 by you · 0 exceptions'])
   expect(linesOf('Profiles and polling')).toEqual([
     'Ping every 1 min · SNMP every 1 min by default', '3 Local profiles',
   ])
@@ -326,8 +326,8 @@ test('the scan of an added range shows while it runs, and says nothing was found
   expect(linesOf('What to monitor')).toEqual([
     '4 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16, 10.20.0.0/16',
     'Never scan: none',
+    'IP exclusions: 10.10.30.0/24 · 64 devices',
     '2 credentials',
-    'Exclusion rules: 3 · 344 devices',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
     'Last discovery: during setup · Next: tomorrow at 02:14',
