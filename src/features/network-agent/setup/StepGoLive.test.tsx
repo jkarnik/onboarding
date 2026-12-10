@@ -6,6 +6,7 @@ import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { CONTAINER_START_TICKS, startRoles, startRolesLabel } from '../logic/containers'
+import { clusterPlans } from '../logic/clusterPlan'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { addEveryMachine } from '../logic/joining'
@@ -14,7 +15,10 @@ import { REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { SETUP_SUMMARY_PATH, completeStep, startSetup } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import { provisionHeader, sizingText, totalNeeded } from '../logic/sizing'
-import { connectInRegion, filledSample, pollEvery, running } from '../logic/testStates'
+import {
+  connectInRegion, filledSample, pollEvery, running, withClusters, withDataCenter,
+} from '../logic/testStates'
+import type { NetworkAgentState } from '../types'
 import { SetupPage } from './SetupPage'
 
 // The notes are on unless someone turns them off, and they add a pin and a card to the blocks they
@@ -554,4 +558,58 @@ test('with flow and syslog both off there is no diagram row and no note for it',
   expect(cardNames()).toEqual([
     'Note 1: What to provision', 'Note 2: One command for every machine', 'Note 3: Start monitoring',
   ])
+})
+
+// Step 6 for a setup with clusters: `state` is a demo in setup, discovered, taken through the five steps
+// before this one as their Continue buttons would.
+function atGoLiveWith(state: NetworkAgentState) {
+  updateState(() => state)
+  reachStep6()
+  settle()
+}
+
+const NO_CLUSTER_HEADING = 'Run this on each machine for devices in no cluster'
+
+test('with clusters the command is for devices in no cluster, and each cluster has its own under it', () => {
+  atGoLiveWith(withClusters())
+  renderStep6()
+
+  // The heading has no period, the line under it stays, and the command is the setup's, with no cluster.
+  const command = screen.getByRole('region', { name: NO_CLUSTER_HEADING })
+  expect(screen.getByRole('heading', { level: 3, name: NO_CLUSTER_HEADING })).toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Run this on each machine' })).not.toBeInTheDocument()
+  expect(within(command).getByText(SAME_COMMAND)).toBeInTheDocument()
+  expect((command.querySelector('pre') as HTMLElement).textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+  // Each cluster's command is under it, before the machines.
+  const clusters = screen.getByRole('region', { name: 'Machines for clusters' })
+  expect(within(clusters).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+    'West', 'North',
+  ])
+  expect((within(clusters).getAllByRole('listitem')[0].querySelector('pre') as HTMLElement).textContent)
+    .toBe(installCommand(MASKED_JOIN_TOKEN, { clusters: ['west'] }))
+  const machines = screen.getByRole('heading', { level: 3, name: /^Machines · / })
+  expect(command.compareDocumentPosition(clusters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(clusters.compareDocumentPosition(machines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+test("Data center's row counts its flow and syslog machines and says what each machine takes", () => {
+  const s = withDataCenter()
+  atGoLiveWith(s)
+  renderStep6()
+
+  const clusters = screen.getByRole('region', { name: 'Machines for clusters' })
+  expect(within(clusters).getByText(`${clusterPlans(s)[0].machines + 4} machines`)).toBeInTheDocument()
+  expect(within(clusters).getByText(
+    "Run it on each of Data center's machines. Each takes its role as it connects: SNMP polling, then flow, then syslog.",
+  )).toBeInTheDocument()
+  expect(within(clusters).queryByText(/Small enough to share/)).not.toBeInTheDocument()
+})
+
+test('with no clusters step 6 has no commands for clusters and its heading as before', () => {
+  atGoLive()
+  renderStep6()
+
+  expect(screen.getByRole('heading', { level: 3, name: 'Run this on each machine' })).toBeInTheDocument()
+  expect(screen.queryByRole('region', { name: 'Machines for clusters' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: NO_CLUSTER_HEADING })).not.toBeInTheDocument()
 })
