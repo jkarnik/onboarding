@@ -43,9 +43,10 @@ export const KB_PER_FLOW = 0.1
 export const KB_PER_MESSAGE = 0.3
 export const OUT_PER_IN = 0.15
 
-// A rate of kB/s written in MB/s, as in "2.3 MB/s".
-export const megabytesPerSecond = (kilobytes: number): string =>
-  `${oneDecimal(kilobytes / 1000)} MB/s`
+// A rate of kB/s written in MB/s, as in "2.3 MB/s", or in kB/s, as in "25 kB/s", while it is under 0.1
+// MB/s: a machine that sends flow on would otherwise read as sending none.
+export const rateText = (kilobytes: number): string =>
+  kilobytes < 100 ? `${Math.round(kilobytes)} kB/s` : `${oneDecimal(kilobytes / 1000)} MB/s`
 
 // A whole percent for a machine that has `has` of something and is asked for `takes` of it, where
 // all of it reads as `whenFull`. The share is the one the machine's planned load is worked out
@@ -114,10 +115,11 @@ export type FleetMachineStatus =
 // PAUSED_FOR_UPGRADE. `load` is the share as a whole percent of what one core takes (takesOne,
 // roleCapacity.ts), null where there is none to measure: the failover machine when it stands in for
 // none, and a volume that can't be read. `cpu`, `memory` and `disk` are whole percents of what the
-// machine has, and `networkIn` and `networkOut` are written as "2.3 MB/s". A machine that has
-// stopped responding reports nothing, so all its figures are null: no figure, which a table shows
-// as a dash, since a 0 would read as an idle machine that is up. `successRate` ("99.3%"),
-// `timeouts` and `responseMs` are the polls of a running SNMP container, and null on any other row.
+// machine has, and `networkIn` and `networkOut` are written as "2.3 MB/s", or "25 kB/s" under 0.1
+// MB/s. A machine that has stopped responding reports nothing, so all its figures are null: no
+// figure, which a table shows as a dash, since a 0 would read as an idle machine that is up.
+// `successRate` ("99.3%"), `timeouts` and `responseMs` are the polls of a running SNMP container,
+// and null on any other row.
 //
 // The figures follow the work, as they did in round 1. A machine that is upgrading hands its
 // container to the failover machine that stands in for it, or pauses it: its row reads load 0, an
@@ -231,8 +233,8 @@ function figuresOf(
     cpu: percentOf(taken, core, CPU_WHEN_FULL),
     memory: percentOf(taken, core, MEMORY_WHEN_FULL),
     disk: DISK_BASE + (work === null || away ? 0 : DISK_PER_CONTAINER),
-    networkIn: megabytesPerSecond(kilobytesIn),
-    networkOut: megabytesPerSecond(OUT_PER_IN * kilobytesIn),
+    networkIn: rateText(kilobytesIn),
+    networkOut: rateText(OUT_PER_IN * kilobytesIn),
     successRate: polls?.successRate ?? null,
     timeouts: polls?.timeouts ?? null,
     responseMs: polls?.responseMs ?? null,
@@ -285,12 +287,15 @@ function buildRows(s: NetworkAgentState): ReadonlyArray<Readonly<FleetMachineRow
     const standingFor = standIn !== null && standIn.by === name ? standIn.for : null
     const runningOn = standIn !== null && standIn.for === name ? standIn.by : null
     const carried = standingFor === null ? own : machineShare(s, standingFor)
+    // A failover machine that is down can't stand in for anything, so its share is none. A machine
+    // that holds a slot of work keeps its share: it is the work that waits.
+    const idleDown = offline && workOf(own) === null
     return {
       name,
       role: roleText(roleOf(s, name)?.role ?? null, held, name),
       status: statusOf(s, name, offline, standIn),
       version: machineVersion(s, name),
-      share: shareWords(carried, paused, standingFor, runningOn),
+      share: shareWords(idleDown ? null : carried, paused, standingFor, runningOn),
       paused,
       ...(offline ? NO_FIGURES : figuresOf(s, standingFor ?? name, carried, upgrading)),
     }

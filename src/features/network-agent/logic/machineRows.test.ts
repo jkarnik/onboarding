@@ -4,7 +4,7 @@ import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
-import { PAUSED_FOR_UPGRADE, fleetMachineRows, pollFigures } from './machineRows'
+import { PAUSED_FOR_UPGRADE, fleetMachineRows, pollFigures, rateText } from './machineRows'
 import type { FleetMachineRow } from './machineRows'
 import { setNeverScanText } from './monitor'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
@@ -93,11 +93,12 @@ test('each flow and syslog machine holds its own address', () => {
   const rows = byName(up())
   // -13 holds flow slot 0's address and takes 1,500 of the 2,000 records a second one core takes. A
   // machine at 100% would read 80% CPU and 90% memory, so this one reads three quarters of those;
-  // its network in is 0.1 kB/s for each record a second, and out is 15% of in.
+  // its network in is 0.1 kB/s for each record a second, and out is 15% of in, 23 kB/s: a rate under
+  // 0.1 MB/s is written in kB/s, so a machine that sends flow on does not read as sending none.
   expect(rows[THIRTEEN]).toEqual({
     name: THIRTEEN, role: 'Flow · holds 10.20.0.31 UDP 9995', status: 'Online', version: '2.4.0',
     share: '1,500 records a second', paused: false, load: 75,
-    cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', networkOut: '0.0 MB/s',
+    cpu: 60, memory: 68, disk: 20, networkIn: '0.2 MB/s', networkOut: '23 kB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
   // The next flow machine takes the same share and holds the next address.
@@ -107,11 +108,19 @@ test('each flow and syslog machine holds its own address', () => {
   // The syslog machines hold syslog's addresses, and each takes 1,500 messages a second.
   expect(rows[TWENTY_ONE]).toMatchObject({
     role: 'Syslog · holds 10.20.0.41 UDP 514', share: '1,500 messages a second', load: 75,
-    cpu: 60, memory: 68, networkIn: '0.5 MB/s', networkOut: '0.1 MB/s',
+    cpu: 60, memory: 68, networkIn: '0.5 MB/s', networkOut: '68 kB/s',
   })
   expect(rows[nameOf(22)]).toMatchObject({
     role: 'Syslog · holds 10.20.0.42 UDP 514', share: '1,500 messages a second', load: 75,
   })
+})
+
+test('a rate under 0.1 MB/s is written in kB/s, and 0.1 MB/s and up in MB/s', () => {
+  expect(rateText(0)).toBe('0 kB/s')
+  expect(rateText(25.005)).toBe('25 kB/s')
+  expect(rateText(99.4)).toBe('99 kB/s')
+  expect(rateText(100)).toBe('0.1 MB/s')
+  expect(rateText(2300)).toBe('2.3 MB/s')
 })
 
 test('the failover row', () => {
@@ -120,7 +129,7 @@ test('the failover row', () => {
   expect(byName(up())[FAILOVER]).toEqual({
     name: FAILOVER, role: 'Failover', status: 'Online', version: '2.4.0',
     share: 'none; stands in for any machine', paused: false, load: null,
-    cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
+    cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
 })
@@ -132,7 +141,7 @@ test('an SNMP row has poll figures, a data row has none', () => {
   expect(rows[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Online', version: '2.4.0',
     share: '710 devices · 10.10.0.0/21', paused: false, load: 69,
-    cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '0.1 MB/s',
+    cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '85 kB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
   // Only the machines that poll have them: the flow, syslog and failover machines have none.
@@ -171,12 +180,13 @@ test('the poll figures go with the store and not with the range the machine has'
 
 test("a failed machine reads Offline with no figures, and the failover machine's row takes its work", () => {
   // -02 stops responding. -23 takes over its SNMP polling at once, and -02 waits in the failover
-  // list: it reads Offline with nothing to report.
+  // list: it reads Offline with nothing to report, and as it can't stand in for anything while it is
+  // down, its share is none.
   const taken = failMachine(up(), nameOf(2))
   const rows = byName(taken)
   expect(rows[TWO]).toEqual({
     name: TWO, role: 'Failover', status: 'Offline', version: '2.4.0',
-    share: 'none; stands in for any machine', paused: false, ...NO_FIGURES,
+    share: 'none', paused: false, ...NO_FIGURES,
   })
   // -23 holds the slot now, with its share. Its container starts as the slot's, so it has no poll
   // figures until it is running.
@@ -193,7 +203,16 @@ test("a failed machine reads Offline with no figures, and the failover machine's
   expect(flow[FAILOVER]).toMatchObject({
     role: 'Flow · holds 10.20.0.31 UDP 9995', share: '1,500 records a second', load: 75,
   })
-  expect(flow[THIRTEEN]).toMatchObject({ role: 'Failover', status: 'Offline', ...NO_FIGURES })
+  expect(flow[THIRTEEN]).toMatchObject({
+    role: 'Failover', status: 'Offline', share: 'none', ...NO_FIGURES,
+  })
+})
+
+test('the failover machine itself, failed, stands in for nothing', () => {
+  expect(byName(failMachine(up(), FAILOVER))[FAILOVER]).toEqual({
+    name: FAILOVER, role: 'Failover', status: 'Offline', version: '2.4.0',
+    share: 'none', paused: false, ...NO_FIGURES,
+  })
 })
 
 test('a failed machine with no failover machine keeps its role, and its work waits', () => {
@@ -223,7 +242,7 @@ test('upgrading and standing in', () => {
   expect(turn[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
     share: `710 devices · 10.10.0.0/21; running on ${FAILOVER}`, paused: false, load: 0,
-    cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
+    cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
   // -23's row carries -01's share, load, host figures and polls, as -01's row did, and its share
@@ -231,7 +250,7 @@ test('upgrading and standing in', () => {
   expect(turn[FAILOVER]).toEqual({
     name: FAILOVER, role: 'Failover', status: `Standing in for ${ONE}`, version: '2.4.1',
     share: `710 devices · 10.10.0.0/21; stands in for ${ONE}`, paused: false, load: 69,
-    cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '0.1 MB/s',
+    cpu: 55, memory: 62, disk: 20, networkIn: '0.6 MB/s', networkOut: '85 kB/s',
     successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
   // Only the machine being upgraded names where its work runs: the others' shares are their own.
@@ -284,7 +303,7 @@ test("without a failover machine the upgrading machine's work pauses", () => {
   expect(byName(all)[ONE]).toEqual({
     name: ONE, role: 'SNMP polling', status: 'Upgrading to 2.4.1', version: '2.4.0',
     share: PAUSED_FOR_UPGRADE, paused: true, load: 0,
-    cpu: 0, memory: 0, disk: 18, networkIn: '0.0 MB/s', networkOut: '0.0 MB/s',
+    cpu: 0, memory: 0, disk: 18, networkIn: '0 kB/s', networkOut: '0 kB/s',
     successRate: null, timeouts: null, responseMs: null,
   })
   expect(byName(all)[TWO]).toMatchObject({
@@ -383,6 +402,6 @@ test('a flow volume that cannot be read leaves the load out', () => {
   const unread = savedAs(up(), { flowRate: 'lots' })
   expect(byName(unread)[THIRTEEN]).toMatchObject({
     role: 'Flow · holds 10.20.0.31 UDP 9995', share: 'volume not entered', load: null,
-    cpu: 0, memory: 0, disk: 20, networkIn: '0.0 MB/s',
+    cpu: 0, memory: 0, disk: 20, networkIn: '0 kB/s',
   })
 })

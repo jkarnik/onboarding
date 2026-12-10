@@ -109,7 +109,7 @@ test('one row per machine with its role and share', () => {
   expect(rowOf(ONE)).toEqual({
     Machine: [ONE], Role: ['SNMP polling'], Status: ['Online'], Version: ['2.4.0'],
     Share: ['710 devices · 10.10.0.0/21'], Load: ['69%'],
-    Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 / 0.1 MB/s'],
+    Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 MB/s / 85 kB/s'],
     Polls: ['100.0% answered', '0 timeouts · 18 ms'],
   })
   // A subnet too big for one range takes two, and a machine that takes flow has no polls: a dash.
@@ -119,7 +119,7 @@ test('one row per machine with its role and share', () => {
   expect(rowOf(THIRTEEN)).toEqual({
     Machine: [THIRTEEN], Role: ['Flow · holds 10.20.0.31 UDP 9995'], Status: ['Online'],
     Version: ['2.4.0'], Share: ['1,500 records a second'], Load: ['75%'],
-    Host: ['CPU 60% · Memory 68%', 'Disk 20% · 0.2 / 0.0 MB/s'], Polls: [DASH],
+    Host: ['CPU 60% · Memory 68%', 'Disk 20% · 0.2 MB/s / 23 kB/s'], Polls: [DASH],
   })
 })
 
@@ -132,7 +132,7 @@ test('the failover row', () => {
   expect(rowOf(FAILOVER)).toEqual({
     Machine: [FAILOVER], Role: ['Failover'], Status: ['Online'], Version: ['2.4.0'],
     Share: ['none; stands in for any machine'], Load: [DASH],
-    Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0.0 / 0.0 MB/s'], Polls: [DASH],
+    Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0 / 0 kB/s'], Polls: [DASH],
   })
 })
 
@@ -145,13 +145,13 @@ test('an offline machine shows dashes', () => {
 
   expect(rowOf(TWO)).toEqual({
     Machine: [TWO], Role: ['Failover'], Status: ['Offline'], Version: ['2.4.0'],
-    Share: ['none; stands in for any machine'], Load: [DASH], Host: [DASH], Polls: [DASH],
+    Share: ['none'], Load: [DASH], Host: [DASH], Polls: [DASH],
   })
   // -23 holds the slot now, with its share and load. Its container is starting, and a container
   // that has not run has no polls yet: a dash there too.
   expect(rowOf(FAILOVER)).toMatchObject({
     Role: ['SNMP polling'], Status: ['Online'], Share: ['710 devices · 10.10.8.0/21'],
-    Load: ['69%'], Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 / 0.1 MB/s'], Polls: [DASH],
+    Load: ['69%'], Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 MB/s / 85 kB/s'], Polls: [DASH],
   })
 })
 
@@ -177,7 +177,7 @@ test('a standing-in row', () => {
   expect(rowOf(FAILOVER)).toEqual({
     Machine: [FAILOVER], Role: ['Failover'], Status: [`Standing in for ${ONE}`], Version: ['2.4.1'],
     Share: [`710 devices · 10.10.0.0/21; stands in for ${ONE}`], Load: ['69%'],
-    Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 / 0.1 MB/s'],
+    Host: ['CPU 55% · Memory 62%', 'Disk 20% · 0.6 MB/s / 85 kB/s'],
     Polls: ['100.0% answered', '0 timeouts · 18 ms'],
   })
   // -01 is upgrading with nothing on its core, and its share says where its work runs, so the
@@ -185,7 +185,7 @@ test('a standing-in row', () => {
   expect(rowOf(ONE)).toEqual({
     Machine: [ONE], Role: ['SNMP polling'], Status: ['Upgrading to 2.4.1'], Version: ['2.4.0'],
     Share: [`710 devices · 10.10.0.0/21; running on ${FAILOVER}`], Load: ['0%'],
-    Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0.0 / 0.0 MB/s'], Polls: [DASH],
+    Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0 / 0 kB/s'], Polls: [DASH],
   })
   expect(rowOf(TWO).Status).toEqual(['Online'])
 })
@@ -226,7 +226,7 @@ test('a machine that upgrades with no failover machine to stand in says its work
   expect(rowOf(ONE)).toEqual({
     Machine: [ONE], Role: ['SNMP polling'], Status: ['Upgrading to 2.4.1'], Version: ['2.4.0'],
     Share: ['paused for its upgrade'], Load: ['0%'],
-    Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0.0 / 0.0 MB/s'], Polls: [DASH],
+    Host: ['CPU 0% · Memory 0%', 'Disk 18% · 0 / 0 kB/s'], Polls: [DASH],
   })
 })
 

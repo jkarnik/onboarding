@@ -67,8 +67,12 @@ function pillOf(status: FleetMachineStatus): 'connected' | 'error' | 'syncing' {
 // A percent as the cell writes it, or null for a machine that has none.
 const percentText = (value: number | null): string | null => (value === null ? null : `${value}%`)
 
-// A rate without its unit: "2.3 MB/s" is "2.3", for the first of two rates that share the unit.
-const withoutUnit = (rate: string): string => rate.split(' ')[0]
+// The two rates of the network, in and then out, sharing their unit when they have the same one:
+// "2.3 / 1.1 MB/s", and "0.2 MB/s / 25 kB/s" when out is under 0.1 MB/s and in is not.
+function ratesText(networkIn: string, networkOut: string): string {
+  const [value, unit] = networkIn.split(' ')
+  return unit === networkOut.split(' ')[1] ? `${value} / ${networkOut}` : `${networkIn} / ${networkOut}`
+}
 
 // The host's figures in two lines, "CPU 42% · Memory 61%" over "Disk 30% · 2.3 / 1.1 MB/s", the network
 // that comes in and then the network that goes out. A machine that has stopped responding reports
@@ -81,7 +85,7 @@ function HostCell({ row }: { row: Readonly<FleetMachineRow> }) {
   return (
     <>
       <div>{`CPU ${cpu}% · Memory ${memory}%`}</div>
-      <div>{`Disk ${disk}% · ${withoutUnit(networkIn)} / ${networkOut}`}</div>
+      <div>{`Disk ${disk}% · ${ratesText(networkIn, networkOut)}`}</div>
     </>
   )
 }
