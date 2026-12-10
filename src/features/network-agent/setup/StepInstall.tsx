@@ -95,12 +95,13 @@ function MachineCard({ machine }: { machine: Machine }) {
 // chosen. Once the setup is live the name is text and no field, with a link to the setup summary, where
 // it is changed: a name saved at each key would make a version of the history for each letter. The proxy
 // and the registry's address stay fields once live, and for the same reason they save when the field is
-// left or Enter is pressed and not at each key (InstallField). The step's notes are pinned in page order: the choice, the firewall rules, the region, the proxy, the
-// registry choice (two notes, advanced only), the command's box, the Copy button and the connection
-// panel. The command's box keeps its note, which is about where every machine's config comes from, before a
-// region is picked too. The panel is one box, from the waiting line through the machine card to the checks,
-// so its note stays on it as the waiting line gives way to the card. Before there is a panel the box is not
-// rendered, and its note is not on the page, and the Copy note waits for the button.
+// left or Enter is pressed and not at each key (InstallField). The step's notes are pinned in page order:
+// the choice, the firewall rules, the region, the proxy, the registry choice (two notes, advanced only),
+// the command's box, the Copy button and the connection panel. The command's box keeps its note, which is
+// about where every machine's config comes from, before a region is picked too. The panel is one box, from
+// the waiting line through the machine card to the checks, so its note stays on it as the waiting line
+// gives way to the card. Before there is a panel the box is not rendered, and its note is not on the page,
+// and the Copy note waits for the button.
 export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const agentAccount = useNetworkAgentAccount()

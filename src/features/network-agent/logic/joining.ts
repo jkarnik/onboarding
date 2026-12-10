@@ -31,12 +31,12 @@ function nextName(s: NetworkAgentState): string {
 
 // The next machine joins: 1 vCPU / 1 GB, with the first machine's Docker, connected, and given its
 // role in the same update (settleRoles). Once a new version of the Network Agent is on offer it
-// joins on that version, unless the company's registry pins the old one (upgradeOnJoin). Roles are not given before discovery is done, so a machine
-// that joins earlier waits for its role. One that is given failover while a failed machine's work
-// waits is a free failover machine, so it takes the work in the same update (takeWaitingWork,
-// failover.ts), restored from the newest version saved before it joined. The queue (`joining`) is
-// not touched here: advanceJoining counts it down. Nothing happens before the first machine has
-// connected, and the same state comes back.
+// joins on that version, unless the company's registry pins the old one (upgradeOnJoin). Roles are not
+// given before discovery is done, so a machine that joins earlier waits for its role. One that is given
+// failover while a failed machine's work waits is a free failover machine, so it takes the work in the
+// same update (takeWaitingWork, failover.ts), restored from the newest version saved before it joined.
+// The queue (`joining`) is not touched here: advanceJoining counts it down. Nothing happens before the
+// first machine has connected, and the same state comes back.
 export function joinMachine(s: NetworkAgentState): NetworkAgentState {
   if (!isAgentConnected(s)) return s
   const machine: Machine = {
