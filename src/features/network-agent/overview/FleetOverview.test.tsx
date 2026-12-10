@@ -571,6 +571,23 @@ test('with one setup the title row has neither the list nor Add a setup', () => 
   expect(screen.queryByRole('button', { name: 'Add a setup' })).not.toBeInTheDocument()
 })
 
+// The heading stands at the start of the title row and its controls, in one group, at the far end: the
+// row spreads them apart, and with no room beside the heading the group drops under it.
+test('the title row keeps the heading at the start and the picker, Edit setup and Notes at the far end', () => {
+  twoLiveSetups()
+  renderOverview()
+
+  const heading = screen.getByRole('heading', { level: 1, name: 'Network Agent' })
+  const row = heading.parentElement as HTMLElement
+  const controls = row.lastElementChild as HTMLElement
+  expect(row).toHaveStyle({ display: 'flex', justifyContent: 'space-between' })
+  expect(row.firstElementChild).toBe(heading)
+  expect(row.children).toHaveLength(2)
+  expect(controls).toContainElement(setupList())
+  expect(controls).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
+  expect(controls).toContainElement(screen.getByRole('button', { name: /^Notes: / }))
+})
+
 // The note is on the picker: the Overview's layout numbers it 1, the first pin down the page, and lists
 // its card in the rail.
 test("the picker's note is Note 1 on the Overview", () => {

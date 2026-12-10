@@ -43,7 +43,8 @@ const EDIT_LINK: CSSProperties = buttonLinkStyle('ghost')
 // there is no room beside them. The gap under the row is the heading's own, as it was before the link
 // was there.
 const HEADING_ROW: CSSProperties = {
-  display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 0 8px',
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+  margin: '0 0 8px',
 }
 const HEADING_ACTIONS: CSSProperties = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }
 
