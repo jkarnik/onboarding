@@ -117,10 +117,11 @@ export function standsInFor(s: NetworkAgentState): { by: string; for: string } |
 }
 
 // Whether a failure is not covered: a machine that has stopped responding still holds the slot of
-// SNMP polling, flow or syslog, so its work waits. A failure is covered once a failover machine
-// holds the work, when the failed machine sits in the failover list (takeWaitingWork, failover.ts),
-// or once its replacement has joined. One that held no slot, the failover machine itself or a
-// machine whose slot the plan dropped, has no work to wait. This does not depend on the upgrade.
+// SNMP polling, ping only, flow or syslog, so its work waits. A failure is covered once a failover
+// machine holds the work, when the failed machine sits in the failover list (takeWaitingWork,
+// failover.ts), or once its replacement has joined. One that held no slot, the failover machine
+// itself or a machine whose slot the plan dropped, has no work to wait. This does not depend on the
+// upgrade.
 function failureIsUncovered(s: NetworkAgentState): boolean {
   return waitingWork(s).length > 0
 }

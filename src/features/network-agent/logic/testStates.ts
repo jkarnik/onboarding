@@ -15,6 +15,7 @@ import { recordVersions } from './history'
 import { seqPastIds } from './ids'
 import { connectAgentNow, setInstallRegion } from './install'
 import { addEveryMachine, joinMachine } from './joining'
+import { monitoredLoads } from './load'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
@@ -260,6 +261,27 @@ export function withFailoverMachine(s: NetworkAgentState): NetworkAgentState {
 // -01 to -12 poll SNMP, -13 to -20 take flow, -21 and -22 syslog, and -23 is the failover machine.
 export const startedFleet = (): NetworkAgentState =>
   settle(startRoles(settle(addEveryMachine(discovered()))))
+
+// The same state with `count` of its monitored devices moved to ping only, so the plan asks for Ping
+// only machines after the SNMP ones. The 58 PDUs go first and the other devices after them.
+export function withPingOnly(s: NetworkAgentState, count: number): NetworkAgentState {
+  const loads = monitoredLoads(s)
+  const pdus = loads.filter(({ device }) => device.category === 'pdu')
+  const rest = loads.filter(({ device }) => device.category !== 'pdu')
+  const pingOnly = [...pdus, ...rest].slice(0, count).map(({ device }) => device.id)
+  return { ...s, review: { ...s.review, pingOnly } }
+}
+
+// The whole fleet with 58 devices ping only, started: 24 machines, -01 to -12 poll SNMP, -13 pings,
+// -14 to -21 take flow, -22 and -23 syslog and -24 is the failover machine. Built on first use and
+// shared, as no test changes a state in place.
+let pinging: NetworkAgentState | undefined
+export function startedPingingFleet(): NetworkAgentState {
+  if (pinging === undefined) {
+    pinging = settle(startRoles(settle(addEveryMachine(withPingOnly(discovered(), 58)))))
+  }
+  return pinging
+}
 
 // The plan's 22 machines and no failover machine, joined one by one and started: every machine the plan
 // needs and no spare, so nobody takes over a machine that fails and nobody stands in for one that

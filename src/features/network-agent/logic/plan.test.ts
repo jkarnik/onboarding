@@ -198,28 +198,28 @@ test('the units follow the polling interval of the profiles', () => {
   })
 })
 
-test("a unit's load is what its devices load, so Ping only devices weigh little", () => {
+test("a unit holds the devices polled with SNMP, so devices that are only pinged are in none", () => {
+  // Ping-only devices are on the Ping only machines, not the SNMP ones, so the units leave them out.
+  // They used to sit in a unit at 0.1 each, which counted them on an SNMP collector.
   const base = discovered()
-  // The profiles of DC01's devices with SNMP off: its 1,420 devices load 0.1 each, about 142, so DC01 is
-  // not halved. A few of those profiles have devices elsewhere too, and those are only pinged as well.
+  // The profiles of DC01's devices with SNMP off: all 1,420 of its devices are only pinged, so DC01 is
+  // not a unit at all. A few of those profiles have devices elsewhere too, and those are only pinged as well.
   const inDc01 = new Set(devicesInRange(base, DC01) ?? [])
   const profiles = new Set(foundDevices(base).filter(({ id }) => inDc01.has(id)).map(profileIdOf))
   const pinged = [...profiles].reduce((s, profile) => setOverride(s, profile, 'snmp', 'off'), base)
-  const whole = planUnits(pinged).filter(({ cidr }) => cidr === DC01)
-  expect(whole).toHaveLength(1)
-  expect(whole[0]).toMatchObject({ devices: 1420, split: null })
-  expect(whole[0].load).toBeCloseTo(142, 6)
+  expect(planUnits(pinged).filter(({ cidr }) => cidr === DC01)).toHaveLength(0)
+  const snmpDevices = monitoredLoads(pinged).filter(({ mode }) => mode === 'snmp').length
+  expect(planUnits(pinged).reduce((n, { devices }) => n + devices, 0)).toBe(snmpDevices)
 
-  // A unit with devices of both kinds weighs each by its own load. Of the 868 devices of the first
-  // block of stores, 628 are Poly phones, which load 0.1 each with SNMP off for them, and the other
+  // A unit with devices of both kinds holds only the ones on SNMP. Of the 868 devices of the first
+  // block of stores, 628 are Poly phones, which are only pinged with SNMP off for them, and the other
   // 240 load 1 each.
   const phones = setOverride(base, 'poly-vvx', 'snmp', 'off')
   const block = planUnits(phones).find(({ cidr }) => cidr === '10.64.0.0/22')
   const loads = monitoredLoads(phones).filter(({ device }) => unitCidrOf(device.ip) === '10.64.0.0/22')
   expect(loads.filter(({ mode }) => mode === 'ping')).toHaveLength(628)
-  expect(block).toMatchObject({ devices: 868, split: null })
-  expect(block?.load).toBeCloseTo(240 + 628 * 0.1, 6)
-  expect(block?.load).toBeCloseTo(totalLoad(loads), 6)
+  expect(block).toMatchObject({ devices: 240, load: 240, split: null })
+  expect(block?.load).toBeCloseTo(totalLoad(loads.filter(({ mode }) => mode === 'snmp')), 6)
 })
 
 test('a unit is labelled by the stores that have monitored devices in it', () => {
@@ -481,7 +481,8 @@ test('at the defaults the plan needs 12 SNMP machines', () => {
   expect(plan.collectors).toHaveLength(12)
   expect(Math.ceil(9870 / COLLECTOR_LIMIT)).toBe(12)
 
-  // So the plan is the same with Ping turned off, or every 10 s.
+  // So the plan is the same with Ping every 10 s, and so it is when Ping is asked to be off: that is
+  // passed over, since Ping is always on.
   expect(collectorPlan(setDefault(s, 'ping', { on: false, seconds: 60 }))).toEqual(plan)
   expect(collectorPlan(setDefault(s, 'ping', { on: true, seconds: 10 }))).toEqual(plan)
 })
@@ -665,26 +666,28 @@ function whatIfAndTwiceTheInterval(s: NetworkAgentState) {
   }
 }
 
-test('the what-if halves what SNMP devices load, and a Ping only device gains nothing', () => {
+test('the what-if halves what SNMP devices load, and devices that are only pinged are not in it', () => {
   const base = discovered()
   // Every device on SNMP: the what-if is the plan with every interval doubled.
   expect(whatIfAndTwiceTheInterval(base)).toEqual({
     whatIf: { capacity: 2060, collectors: 6 }, twice: { capacity: 2060, collectors: 6 },
   })
 
-  // The Poly phones with SNMP off load 0.1 each, however often they are pinged. Halving their load too
-  // would promise 3,810 devices to a collector. Doubling every SNMP interval really gives 3,480 and 4.
+  // The Poly phones with SNMP off are on no collector, so the what-if is about the other 4,840 devices
+  // alone, and it is still the plan with every interval doubled: 2,060 to a collector, and 3 of them.
+  // (Before the Ping only machines, the phones sat on the collectors at 0.1 each: 3,480 and 4.)
   const phones = setOverride(base, 'poly-vvx', 'snmp', 'off')
   expect(whatIfAndTwiceTheInterval(phones)).toEqual({
-    whatIf: { capacity: 3480, collectors: 4 }, twice: { capacity: 3480, collectors: 4 },
+    whatIf: { capacity: 2060, collectors: 3 }, twice: { capacity: 2060, collectors: 3 },
   })
 
-  // Everything with SNMP off, by the default: a longer interval saves nothing, so the what-if is the
-  // plan as it is. Halving every load would have promised 20,600 devices and 1 collector.
+  // Everything with SNMP off, by the default: no collector is needed, so a longer interval saves
+  // nothing and the what-if has no collector either. The capacity is the plain 1,030, and twice that
+  // with nothing to average, as in every state without a load.
   const pinged = collectorPlan(setDefault(base, 'snmp', { on: false, seconds: 60 }))
-  expect(pinged.capacity).toBe(10300)
-  expect(pinged.collectors).toHaveLength(2)
-  expect(pinged.whatIf).toEqual({ capacity: 10300, collectors: 2 })
+  expect(pinged.capacity).toBe(1030)
+  expect(pinged.collectors).toHaveLength(0)
+  expect(pinged.whatIf).toEqual({ capacity: 2060, collectors: 0 })
 })
 
 test('a range that loads the limit plus rounding noise is kept whole, as packing keeps it', () => {
@@ -770,4 +773,34 @@ test('a part finer than a store\'s /26 keeps the range the cut made', () => {
   })
   expect(holders.every((count) => count === 1)).toBe(true)
   expect(parts.reduce((sum, { devices }) => sum + devices, 0)).toBe(store.length)
+})
+
+test('devices that are only pinged leave the units and the collectors', () => {
+  const base = discovered()
+  const total = (units: ReadonlyArray<{ devices: number }>) => units.reduce((n, { devices }) => n + devices, 0)
+
+  // Fifty-eight devices moved to ping only: the plan packs the 9,812 that are left, which still take
+  // 12 collectors at 875, and each says it holds only the SNMP devices in it.
+  const ids = monitoredLoads(base).filter((l) => l.device.category === 'pdu').slice(0, 58).map((l) => l.device.id)
+  const moved = { ...base, review: { ...base.review, pingOnly: ids } }
+  const plan = collectorPlan(moved)
+  expect(plan).toMatchObject({ devices: 9812, load: 9812, capacity: 1030 })
+  expect(plan.collectors).toHaveLength(12)
+  expect(total(planUnits(moved))).toBe(9812)
+  expect(total(plan.collectors)).toBe(9812)
+  expect(plan.whatIf).toEqual({ capacity: 2060, collectors: 6 })
+
+  // The phones with SNMP off: only the 4,840 other devices are packed, and their capacity is the plain
+  // 1,030 because they load 1 each. The phones' 0.1 loads add nothing. Whole ranges go together, so
+  // it takes 7 collectors and not the 6 that 4,840 over 875 comes to.
+  const phones = collectorPlan(setOverride(base, 'poly-vvx', 'snmp', 'off'))
+  expect(phones).toMatchObject({ devices: 4840, load: 4840, capacity: 1030 })
+  expect(phones.collectors).toHaveLength(7)
+  expect(total(phones.collectors)).toBe(4840)
+
+  // Every device only pinged: nothing is on an SNMP machine, so there is no plan to make, and nothing
+  // for polling half as often to save.
+  const pinged = collectorPlan(setDefault(base, 'snmp', { on: false, seconds: 60 }))
+  expect(pinged).toMatchObject({ devices: 0, load: 0, capacity: 1030, collectors: [], splits: [] })
+  expect(pinged.whatIf).toEqual({ capacity: 2060, collectors: 0 })
 })

@@ -76,13 +76,13 @@ function everyText(seconds: number): string {
 }
 
 // The Ping and SNMP cells of a profile's row. They read the profile's overrides and not what it ends
-// up doing, because a profile with none follows the defaults and says so until one is set. SNMP off
-// says that its devices are only pinged.
+// up doing, because a profile with none follows the defaults and says so until one is set. Ping has no
+// Off, since it is always on. SNMP off says that its devices are only pinged.
 function pollingCells(s: NetworkAgentState, profileId: string): Pick<ProfileRow, 'ping' | 'snmp'> {
   const ping = overrideOf(s, profileId)?.ping
   const snmp = overrideOf(s, profileId)?.snmp
   return {
-    ping: ping === undefined ? 'Default' : ping === 'off' ? 'Off' : everyText(ping),
+    ping: ping === undefined ? 'Default' : everyText(ping),
     snmp: snmp === undefined ? 'Default' : snmp === 'off' ? 'Off · Ping only' : everyText(snmp),
   }
 }

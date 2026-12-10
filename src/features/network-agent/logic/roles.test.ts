@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../types'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
+import { monitoredLoads } from './load'
 import { setFlow } from './monitor'
 import { MACHINE_ROLES, isMachineRole, roleFill, roleOf, settleRoles } from './roles'
 import { roleNeeds } from './sizing'
@@ -356,4 +357,56 @@ test('roleFill counts only the slots the plan needs, and never a negative number
   const slow = pollEvery(acme(), 120)
   expect(slow.fleet.roles.snmp).toHaveLength(12)
   expect(roleFill(slow).snmp).toEqual({ need: 6, held: 6, connected: 6, missing: 0 })
+})
+
+// The Ping only role: 58 of the sample's PDUs moved to ping only, so the plan asks for a Ping only
+// machine after the 12 SNMP ones: 12 + 1 + 8 + 2 + 1, which is 24 machines.
+const pinging = (s: NetworkAgentState, devices = 58): NetworkAgentState => {
+  const pdus = monitoredLoads(s).filter((l) => l.device.category === 'pdu').slice(0, devices)
+  return { ...s, review: { ...s.review, pingOnly: pdus.map((l) => l.device.id) } }
+}
+
+test('the machine after the SNMP ones takes the ping role, and flow, syslog and failover follow', () => {
+  let s = pinging(withoutRoles(discovered()))
+  expect(roleNeeds(s)).toMatchObject({ snmp: 12, ping: 1, flow: 8, syslog: 2, failover: 1 })
+  for (let n = 1; n <= 24; n++) s = settleRoles({ ...s, machines: [...s.machines, machine(n)] })
+  expect(s.fleet.roles).toEqual({
+    snmp: named(1, 12), ping: named(13), flow: named(14, 21), syslog: named(22, 23), failover: named(24),
+  })
+  expect(roleOf(s, nameOf(13))).toEqual({ role: 'ping', slot: 0 })
+})
+
+test('the Ping only gap waits for a machine to join, as the first failover machine is not taken', () => {
+  // The 23 machines of the plan with no ping-only devices are all in, then 58 devices go ping only:
+  // -23 stands in for any machine, so nobody moves and the Ping only slot is missing until -24 joins.
+  const short = pinging(acme())
+  expect(roleFill(short).ping).toEqual({ need: 1, held: 0, connected: 0, missing: 1 })
+  expect(settleRoles(short)).toBe(short)
+  const joined = settleRoles(joinOne(short))
+  expect(roleFill(joined).ping).toEqual({ need: 1, held: 1, connected: 1, missing: 0 })
+  expect(joined.fleet.roles).toEqual({ ...ACME_ROLES, ping: named(24) })
+})
+
+test('Ping only is given before flow when one machine joins to fill both gaps', () => {
+  const both = pinging(raised(acme()))
+  expect(roleNeeds(both)).toMatchObject({ ping: 1, flow: 9 })
+  const joined = settleRoles(joinOne(both))
+  expect(joined.fleet.roles.ping).toEqual(named(24))
+  expect(joined.fleet.roles.flow).toEqual(named(13, 20))
+})
+
+test('a Ping only machine whose devices are pinged no more waits as failover', () => {
+  let s = pinging(withoutRoles(discovered()))
+  for (let n = 1; n <= 24; n++) s = settleRoles({ ...s, machines: [...s.machines, machine(n)] })
+  const back = settleRoles(pinging(s, 0))
+  expect(back.fleet.roles.ping).toEqual([])
+  expect(back.fleet.roles.failover).toEqual(named(24).concat(nameOf(13)))
+})
+
+test('roleFill counts an offline Ping only machine as held and not connected', () => {
+  let s = pinging(withoutRoles(discovered()))
+  for (let n = 1; n <= 24; n++) s = settleRoles({ ...s, machines: [...s.machines, machine(n)] })
+  expect(roleFill(withStatus(s, 13, 'offline')).ping).toEqual({
+    need: 1, held: 1, connected: 0, missing: 0,
+  })
 })

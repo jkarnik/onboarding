@@ -24,15 +24,15 @@ const STUCK_BAR: CSSProperties = {
 
 // Step 5: how every device is monitored, and the profiles in use, on one screen with no tabs. The
 // devices are step 4's, and flow is kept or dropped on the Flow page once it arrives. First the
-// defaults, Ping and SNMP on or off and how often, then the table of the profiles in use, where a
-// profile can have its own Ping and SNMP, and Customize or Edit open it in the profile editor, which
-// leads back here. The Profiles page is the same screen, with the same panel and table. They save
-// every change as it is made and the plan in step 6 re-sizes from it, so this view only lays them out
-// and leaves the step. A tab named in the address, which old links still carry, opens this screen all
-// the same. The notes of the panel and the table are numbered by the notes layout round the step, the
-// panel's first. The footer, Back and Continue, stays in view at the bottom. Nothing here blocks going
-// live, so Continue is always on and gives no reason, and Back only opens the step before and saves
-// nothing.
+// defaults, Ping, which is always on, SNMP on or off, how often each runs, and the offline count,
+// then the table of the profiles in use, where a profile can have its own Ping and SNMP, and
+// Customize or Edit open it in the profile editor, which leads back here. The Profiles page is the
+// same screen, with the same panel and table. They save every change as it is made and the plan in
+// step 6 re-sizes from it, so this view only lays them out and leaves the step. A tab named in the
+// address, which old links still carry, opens this screen all the same. The notes of the panel and
+// the table are numbered by the notes layout round the step, the panel's first. The footer, Back and
+// Continue, stays in view at the bottom. Nothing here blocks going live, so Continue is always on and
+// gives no reason, and Back only opens the step before and saves nothing.
 export function StepReview({ onBack, onContinue }: StepProps) {
   return (
     <section>

@@ -332,8 +332,9 @@ test('the Ping and SNMP cells read an interval in seconds up to 30 and in minute
   expect([30, 60, 120, 300].map((seconds) => cell('snmp', seconds))).toEqual([
     'Every 30 s', 'Every 1 min', 'Every 2 min', 'Every 5 min',
   ])
-  expect(cell('ping', 'off')).toBe('Off')
   expect(cell('snmp', 'off')).toBe('Off · Ping only')
+  // Ping has no Off, since it is always on: asking for it leaves the cell as it was.
+  expect(cell('ping', 'off')).toBe('Default')
   // Given back to the default, a profile says Default again.
   const slower = setOverride(base, RUCKUS, 'snmp', 120)
   expect(rowOf(setOverride(slower, RUCKUS, 'snmp', 'default'), RUCKUS).snmp).toBe('Default')

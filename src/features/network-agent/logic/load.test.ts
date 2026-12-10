@@ -8,7 +8,7 @@ import { addExclusionRule, excludeDevices, includeDevice } from './exclusions'
 import type { Device } from './inventory'
 import {
   COLLECTOR_CAPACITY, COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtLoads, capacityAtSettings,
-  filledDevices, monitoredLoads, totalLoad,
+  filledDevices, monitoredLoads, snmpLoads, totalLoad,
 } from './load'
 import { setDefault, setOverride } from './polling'
 import { resetToStandard, saveCustomizedProfile } from './profileEditor'
@@ -224,8 +224,9 @@ test("Ping's interval doesn't change the load of an SNMP device", () => {
   const profile = profileIdOf(deviceOf(base, 'dev-1'))
   const mine = usesProfile(profile)
 
-  // Ping is on beside SNMP at the defaults, every 60 s. Pinging every 10 s or every 300 s, or not at
-  // all, by the default or for the profile, leaves every device on SNMP at the load it had.
+  // Ping is on beside SNMP at the defaults, every 60 s. Pinging every 10 s or every 300 s, by the default
+  // or for the profile, leaves every device on SNMP at the load it had, and so does asking for Ping off,
+  // which is passed over since Ping is always on.
   const asBefore = [
     setDefault(base, 'ping', { on: true, seconds: 10 }),
     setDefault(base, 'ping', { on: true, seconds: 300 }),
@@ -359,12 +360,15 @@ test('capacity at the settings', () => {
   // It is the average that counts: one profile of a few devices polled more often changes it only a
   // little.
   expect(capacityAtSettings(setOverride(base, 'northlink-lte-200', 'snmp', 30))).toBe(1030)
-  // The Poly phones on Ping only: 5,030 devices at 0.1 and 4,840 at 1 average 0.5413, and 1,030 ÷ 0.5413
-  // is 1,902.7, which is 1,900 to the nearest 10.
-  expect(capacityAtSettings(setOverride(base, POLY, 'snmp', 'off'))).toBe(1900)
-  // Every device on Ping only, by SNMP off by default: each loads 0.1, so a collector takes ten times
-  // the devices.
-  expect(capacityAtSettings(setDefault(base, 'snmp', { on: false, seconds: 60 }))).toBe(10300)
+  // Devices that are only pinged are on the Ping only machines, so they are not averaged in. The Poly
+  // phones on Ping only leave 4,840 devices at 1 each, so a collector takes the 1,030 it did. (It was
+  // 1,900 while the phones' 0.1 loads were on the collectors.)
+  expect(capacityAtSettings(setOverride(base, POLY, 'snmp', 'off'))).toBe(1030)
+  // The phones on Ping only with the others polled every 30 s: the 4,840 devices load 2 each.
+  expect(capacityAtSettings(pollEvery(setOverride(base, POLY, 'snmp', 'off'), 30))).toBe(520)
+  // Every device on Ping only, by SNMP off by default: no device is on a collector, so there is no
+  // load to average and the capacity is the plain 1,030.
+  expect(capacityAtSettings(setDefault(base, 'snmp', { on: false, seconds: 60 }))).toBe(1030)
 
   // Only the devices that are monitored are averaged, not every device found. With half of them
   // excluded, the other half still load 1 each, so 1,030 stays; polled every 30 s they load 2 each,
@@ -429,4 +433,50 @@ test('the loads of a state are worked out once, and each state has its own', () 
   expect(monitoredLoads(next)).not.toBe(monitoredLoads(s))
   expect(loadsById(next).get('dev-1')).toBe(2)
   expect(loadsById(s).get('dev-1')).toBe(1)
+})
+
+test('a device moved to ping only loads PING_LOAD, whatever its profile polls', () => {
+  const base = discovered()
+  const ids = foundDevices(base).filter(usesProfile(POLY)).slice(0, 3).map(({ id }) => id)
+  const moved = { ...base, review: { ...base.review, pingOnly: ids } }
+  const loads = monitoredLoads(moved)
+
+  // Only the three change, to Ping only at a flat PING_LOAD, and every device is still counted in
+  // the order it was found.
+  expect(loads).toHaveLength(9870)
+  expect(loads.map(({ device }) => device.id)).toEqual(monitoredLoads(base).map(({ device }) => device.id))
+  expect(loads.filter(({ mode }) => mode === 'ping').map(({ device }) => device.id)).toEqual(ids)
+  for (const id of ids) expect(loadsById(moved).get(id)).toBe(PING_LOAD)
+  expect(totalLoad(loads)).toBeCloseTo(9870 - 3 * (1 - PING_LOAD), 6)
+
+  // The profile's own interval makes no difference to what the device loads, as for any Ping only one.
+  const polled = setOverride(moved, POLY, 'snmp', 300)
+  for (const id of ids) expect(loadsById(polled).get(id)).toBe(PING_LOAD)
+
+  // A device the customer excluded is not monitored, moved or not.
+  const excluded = excludeDevices(moved, [ids[0]])
+  expect(monitoredLoads(excluded)).toHaveLength(9869)
+  expect(loadsById(excluded).has(ids[0])).toBe(false)
+})
+
+test('the SNMP loads leave out the devices that are only pinged, and so does the capacity', () => {
+  const base = discovered()
+  expect(snmpLoads(base)).toHaveLength(9870)
+  expect(snmpLoads(base)).toBe(snmpLoads(base))
+
+  // The phones with SNMP off, and three devices moved: none of them is on an SNMP machine now. The
+  // devices that are left load 1 each, so a collector takes what it did, and not the 1,900 it took
+  // while the 0.1 loads of the phones brought the average down.
+  const phones = setOverride(base, POLY, 'snmp', 'off')
+  expect(snmpLoads(phones)).toHaveLength(4840)
+  expect(snmpLoads(phones).every(({ mode }) => mode === 'snmp')).toBe(true)
+  expect(capacityAtSettings(phones)).toBe(1030)
+  const moved = { ...base, review: { ...base.review, pingOnly: ['dev-1', 'dev-2', 'dev-3'] } }
+  expect(snmpLoads(moved)).toHaveLength(9867)
+  expect(capacityAtSettings(moved)).toBe(1030)
+
+  // With every device only pinged no SNMP machine has a load to average, so it is the plain 1,030.
+  const pinged = setDefault(base, 'snmp', { on: false, seconds: 60 })
+  expect(snmpLoads(pinged)).toHaveLength(0)
+  expect(capacityAtSettings(pinged)).toBe(1030)
 })

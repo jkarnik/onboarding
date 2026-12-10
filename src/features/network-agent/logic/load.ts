@@ -25,10 +25,11 @@ export const FILL = 0.85
 // The most load the plan gives one collector: 85% of its capacity, to a whole unit. That is 875.
 export const COLLECTOR_LIMIT = Math.floor(COLLECTOR_CAPACITY * FILL)
 
-// What a device monitored with Ping only loads, which is one whose profile has SNMP off. A ping is far
-// lighter than an SNMP poll. The load is flat: it does not follow the seconds between its pings, and
-// it does not follow the metrics of its profile. Ping beside SNMP is no load of its own: it adds
-// nothing to an SNMP device.
+// What a device monitored with Ping only loads, which is one whose profile has SNMP off or one the
+// customer moved to ping only. A ping is far lighter than an SNMP poll. The load is flat: it does not
+// follow the seconds between its pings, and it does not follow the metrics of its profile. Ping beside
+// SNMP is no load of its own: it adds nothing to an SNMP device. The load is for the Ping only
+// machines: a device that is only pinged is on none of the SNMP ones (snmpLoads).
 export const PING_LOAD = 0.1
 
 // A monitored device, how it is monitored, and what it loads. The mode is carried because the two
@@ -71,11 +72,13 @@ function metricsFactors(s: NetworkAgentState): ReadonlyMap<string, number> {
 // The monitored devices among those found, each with how it is monitored and its load, in the order
 // they were found. A device a rule removes or the customer excluded is not monitored, so it is left
 // out (that is `effectiveMonitoring`'s `none`). A Ping only device loads PING_LOAD, whatever the
-// seconds between its pings. An SNMP device loads the metrics of its profile against what the profile
-// ships with, times how often its profile polls it against once a minute, so twice the metrics, or
-// polling twice as often, is twice the load, and the sample devices at their defaults load 1 each.
-// Ping beside SNMP adds nothing to that. Every device is taken to answer as fast as the sample's
-// 18 ms average, and no device is slower.
+// seconds between its pings. Whether a device is Ping only is for `effectiveMonitoring` to say, which
+// takes in the devices the customer moved to ping only as well as the profiles with SNMP off. An SNMP
+// device loads the metrics of its profile against what the profile ships with, times how often its
+// profile polls it against once a minute, so twice the metrics, or polling twice as often, is twice
+// the load, and the sample devices at their defaults load 1 each. Ping beside SNMP adds nothing to
+// that. Every device is taken to answer as fast as the sample's 18 ms average, and no device is
+// slower.
 function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>> {
   const factors = metricsFactors(s)
   const loads: LoadedDevice[] = []
@@ -97,6 +100,15 @@ function buildLoads(s: NetworkAgentState): ReadonlyArray<Readonly<LoadedDevice>>
 // screen that asks on every render does not pass over the devices found again. The array and its
 // entries are shared by everyone who asks about the state, so they are read-only.
 export const monitoredLoads = oncePerState(buildLoads)
+
+// The loads of the devices that are polled with SNMP: the monitored ones that are not only pinged.
+// These are what the SNMP machines carry, so the plan packs them and the capacity of a collector is
+// worked out from them. A device that is only pinged is on a Ping only machine instead, and its
+// small load does not lower the average that an SNMP machine's capacity divides by. They are worked
+// out once for each state and shared, so they are read-only.
+export const snmpLoads = oncePerState(
+  (s): ReadonlyArray<Readonly<LoadedDevice>> => monitoredLoads(s).filter(({ mode }) => mode === 'snmp'),
+)
 
 // What these load together: the loads added up one after another, from the first. Anything with a
 // load counts, so the plan adds up its devices, its ranges and its collectors with this too. Every
@@ -120,10 +132,11 @@ export function capacityAtLoads(loads: ReadonlyArray<Readonly<LoadedDevice>>): n
   return Math.round((COLLECTOR_CAPACITY * loads.length) / total / 10) * 10
 }
 
-// How many devices one collector can take at the settings now: capacityAtLoads of the monitored
-// devices of the state.
+// How many devices one collector can take at the settings now: capacityAtLoads of the devices polled
+// with SNMP in the state. The devices that are only pinged are not on a collector, so they are not
+// averaged in.
 function buildCapacity(s: NetworkAgentState): number {
-  return capacityAtLoads(monitoredLoads(s))
+  return capacityAtLoads(snmpLoads(s))
 }
 
 // Worked out once for each state, like the loads it comes from.

@@ -65,7 +65,6 @@ test('repairs intervals not in the choices', () => {
       'ruckus-icx': { snmp: 30 },
       'cisco-asa': { ping: 10 },
       'poly-vvx': { snmp: 'off' },
-      'northlink-lte-200': { ping: 'off' },
     },
     offlineAfter: 3,
   })
@@ -140,10 +139,25 @@ test('keeps Ping on when a save has both defaults off', () => {
   })
 })
 
+test('a save with Ping off loads with Ping on, keeping everything else', () => {
+  const polling = { defaults: { ping: { on: false, seconds: 10 }, snmp: { on: true, seconds: 120 } },
+    overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } } }
+  const s = normalizeNetworkAgent({ polling }, initialState())
+  expect(s.polling.defaults.ping).toEqual({ on: true, seconds: 10 })
+  expect(s.polling.defaults.snmp).toEqual({ on: true, seconds: 120 })
+  expect(s.polling.overrides).toEqual({ 'ruckus-icx': { snmp: 30 }, 'poly-vvx': { snmp: 'off' } })
+})
+
+test('a profile that only had Ping off loads with no override', () => {
+  const saved = { overrides: { 'ruckus-icx': { ping: 'off' }, 'poly-vvx': { ping: 'off', snmp: 'off' } } }
+
+  expect(normalizePolling(saved, initial(), undefined).overrides).toEqual({ 'poly-vvx': { snmp: 'off' } })
+})
+
 test('a polling that is valid already comes back as it is', () => {
   const valid: PollingState = {
     defaults: { ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } },
-    overrides: { 'ruckus-icx': { ping: 'off', snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
+    overrides: { 'ruckus-icx': { ping: 30, snmp: 30 }, 'poly-vvx': { snmp: 'off' } },
     offlineAfter: 6,
   }
   const once = normalizePolling(valid, initial(), undefined)

@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/initialState'
 import {
-  BOTH_OFF, MISSED_PINGS_CHOICES, PING_CHOICES, SNMP_CHOICES, intervalWords, isMissedPings, missedPingsWords,
-  overrideOf, pollingProblem, profilePolling, setDefault, setOverride,
+  MISSED_PINGS_CHOICES, PING_ALWAYS_ON, PING_CHOICES, SNMP_CHOICES, intervalWords, isMissedPings,
+  missedPingsWords, offlineAfterHint, overrideOf, profilePolling, setDefault, setOfflineAfter, setOverride,
 } from './polling'
 
 // The polling slice: the Ping and SNMP defaults of a setup and the overrides of single profiles. What
@@ -37,6 +37,20 @@ test('only a whole number from 1 to 10 is an offline count', () => {
   for (const bad of [0, 11, -1, 2.5, '4', null, undefined, NaN, [3]]) expect(isMissedPings(bad)).toBe(false)
 })
 
+test('the offline count changes to one of its choices, and to nothing else', () => {
+  const s = initialState()
+  expect(setOfflineAfter(s, 5).polling.offlineAfter).toBe(5)
+  for (const n of [3, 0, 11, 2.5]) expect(setOfflineAfter(s, n)).toBe(s)
+})
+
+test('the hint gives the time the count adds up to at the Ping default', () => {
+  expect(offlineAfterHint(initialState())).toBe('About 3 min with Ping every 1 min. One answered ping brings it back online.')
+  const fast = setOfflineAfter(setDefault(initialState(), 'ping', { on: true, seconds: 10 }), 5)
+  expect(offlineAfterHint(fast)).toBe('About 50 s with Ping every 10 s. One answered ping brings it back online.')
+  const odd = setOfflineAfter(setDefault(initialState(), 'ping', { on: true, seconds: 10 }), 7)
+  expect(offlineAfterHint(odd)).toBe('About 1 min 10 s with Ping every 10 s. One answered ping brings it back online.')
+})
+
 test('a default sets how every profile polls, and leaves the other kind alone', () => {
   const slower = setDefault(initialState(), 'snmp', { on: true, seconds: 120 })
   const both = setDefault(slower, 'ping', { on: true, seconds: 10 })
@@ -47,18 +61,20 @@ test('a default sets how every profile polls, and leaves the other kind alone', 
   expect(both.polling.defaults).toEqual({ ping: { on: true, seconds: 10 }, snmp: { on: true, seconds: 120 } })
 })
 
-test("the last one on can't be turned off", () => {
+test("Ping can't be turned off, but its interval changes", () => {
+  const s = setDefault(initialState(), 'ping', { on: false, seconds: 30 })
+  expect(s.polling.defaults.ping).toEqual({ on: true, seconds: 30 })
+  expect(setOverride(initialState(), RUCKUS, 'ping', 'off').polling.overrides[RUCKUS]?.ping).toBeUndefined()
+})
+
+test('SNMP can be off by default, which leaves every profile pinging only', () => {
   const pingOnly = setDefault(initialState(), 'snmp', { on: false, seconds: 60 })
 
   expect(profilePolling(pingOnly, RUCKUS)).toEqual({ ping: 60, snmp: null })
+  expect(profilePolling(pingOnly, POLY)).toEqual({ ping: 60, snmp: null })
+  // Ping stays on whatever is asked of it, and turning SNMP back on brings back the interval it had.
   expect(setDefault(pingOnly, 'ping', { on: false, seconds: 60 })).toBe(pingOnly)
-
-  // With SNMP back on, Ping can go, and then SNMP is the last one.
-  const snmpOnly = setDefault(setDefault(pingOnly, 'snmp', { on: true, seconds: 60 }), 'ping', {
-    on: false, seconds: 60,
-  })
-  expect(profilePolling(snmpOnly, RUCKUS)).toEqual({ ping: null, snmp: 60 })
-  expect(setDefault(snmpOnly, 'snmp', { on: false, seconds: 60 })).toBe(snmpOnly)
+  expect(setDefault(pingOnly, 'snmp', { on: true, seconds: 60 })).toEqual(initialState())
 })
 
 test("an override sets one profile's interval or turns one off", () => {
@@ -89,36 +105,18 @@ test('setting an override back to Default removes it', () => {
   expect(setOverride(one, RUCKUS, 'ping', 'default').polling.overrides).toEqual({})
 })
 
-test('a profile left with both off by the defaults still pings', () => {
-  // Poly's SNMP is off by its own override. Then the default Ping goes off, which the defaults allow
-  // because the default SNMP is on. Poly is not left unmonitored: it pings, at the default Ping
-  // interval, which the default keeps while it is off.
-  const s = setDefault(setOverride(initialState(), POLY, 'snmp', 'off'), 'ping', { on: false, seconds: 30 })
-
-  expect(profilePolling(s, POLY)).toEqual({ ping: 30, snmp: null })
-  expect(profilePolling(s, RUCKUS)).toEqual({ ping: null, snmp: 60 })
-})
-
-test("an override can't leave a profile with both off", () => {
+test("an override can't turn Ping off, and a profile with SNMP off still pings", () => {
   const s = setOverride(initialState(), POLY, 'snmp', 'off')
 
   expect(setOverride(s, POLY, 'ping', 'off')).toBe(s)
-  expect(pollingProblem(s, POLY, 'ping', 'off')).toBe('Keep Ping or SNMP on.')
-  expect(pollingProblem(s, POLY, 'ping', 30)).toBeNull()
-  expect(pollingProblem(s, RUCKUS, 'ping', 'off')).toBeNull()
-  expect(setOverride(s, RUCKUS, 'ping', 'off').polling.overrides).toEqual({
-    [POLY]: { snmp: 'off' }, [RUCKUS]: { ping: 'off' },
-  })
-})
+  expect(setOverride(s, RUCKUS, 'ping', 'off')).toBe(s)
+  expect(profilePolling(s, POLY)).toEqual({ ping: 60, snmp: null })
 
-test('going back to a default that is off counts too', () => {
-  // Poly pings by its own override and has SNMP off, and then the default Ping goes off.
-  const poly = setOverride(setOverride(initialState(), POLY, 'ping', 30), POLY, 'snmp', 'off')
-  const defaultOff = setDefault(poly, 'ping', { on: false, seconds: 60 })
-
-  expect(setOverride(defaultOff, POLY, 'ping', 'default')).toBe(defaultOff)
-  expect(pollingProblem(defaultOff, POLY, 'ping', 'default')).toBe('Keep Ping or SNMP on.')
-  expect(pollingProblem(defaultOff, POLY, 'snmp', 'default')).toBeNull()
+  // The interval of Ping still changes for a profile that has SNMP off, and it goes with the default
+  // again when the override is taken out.
+  const faster = setOverride(s, POLY, 'ping', 10)
+  expect(profilePolling(faster, POLY)).toEqual({ ping: 10, snmp: null })
+  expect(setOverride(faster, POLY, 'ping', 'default').polling.overrides).toEqual({ [POLY]: { snmp: 'off' } })
 })
 
 test('gives back the same state when nothing changes or the change cannot be kept', () => {
@@ -163,34 +161,10 @@ test('an interval is worded in seconds up to 30 and in minutes from 60', () => {
   expect(SNMP_CHOICES.map(intervalWords)).toEqual(['30 s', '1 min', '2 min', '5 min'])
 })
 
-test('the reason a profile would be left with both off is one sentence', () => {
-  const s = setOverride(initialState(), POLY, 'snmp', 'off')
-
-  expect(BOTH_OFF).toBe('Keep Ping or SNMP on.')
-  expect(pollingProblem(s, POLY, 'ping', 'off')).toBe(BOTH_OFF)
+test('an interval that is not a whole number of minutes keeps its seconds', () => {
+  expect([30, 60, 70, 90, 180].map(intervalWords)).toEqual(['30 s', '1 min', '1 min 10 s', '1 min 30 s', '3 min'])
 })
 
-test('there is no reason to give for an id that is no profile, or a value that is no choice', () => {
-  // Poly has SNMP off, so turning its Ping off would leave it with both off: that is the one reason.
-  const s = setOverride(initialState(), POLY, 'snmp', 'off')
-  expect(pollingProblem(s, POLY, 'ping', 'off')).toBe(BOTH_OFF)
-
-  // The same asked of something that is no profile's id has no reason, whatever the name. It is asked
-  // with the other kind's default off, so that Off for the kind asked would leave a profile with both
-  // off: Poly gets the sentence, and an id that is no profile's gets null only because it is none. With
-  // both defaults on, null comes back for any id at all, and the guard would go untested.
-  const noSnmp = setDefault(initialState(), 'snmp', { on: false, seconds: 60 })
-  const noPing = setDefault(initialState(), 'ping', { on: false, seconds: 60 })
-  expect(pollingProblem(noSnmp, POLY, 'ping', 'off')).toBe(BOTH_OFF)
-  expect(pollingProblem(noPing, POLY, 'snmp', 'off')).toBe(BOTH_OFF)
-  for (const id of ['', 'no-such-profile', 'constructor', '__proto__', 'toString']) {
-    expect(pollingProblem(noSnmp, id, 'ping', 'off')).toBeNull()
-    expect(pollingProblem(noPing, id, 'snmp', 'off')).toBeNull()
-  }
-
-  // And so is a value that setOverride would pass over for a reason of its own: a number that is no
-  // interval of the kind (10 seconds is for Ping only), or none at all.
-  expect(pollingProblem(s, POLY, 'ping', 45)).toBeNull()
-  expect(pollingProblem(s, POLY, 'snmp', 10)).toBeNull()
-  expect(pollingProblem(s, POLY, 'ping', Number.NaN)).toBeNull()
+test('the reason Ping stays on is one sentence', () => {
+  expect(PING_ALWAYS_ON).toBe('Ping is always on, since it decides whether a device is online or offline.')
 })

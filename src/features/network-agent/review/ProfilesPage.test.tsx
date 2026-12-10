@@ -6,7 +6,7 @@ import type { Location } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { updateAccount, updateSetup, updateState } from '../data/networkAgentStore'
 import { advanceDiscovery, skipDiscovery, startDiscovery } from '../logic/discovery'
-import { setOverride } from '../logic/polling'
+import { PING_ALWAYS_ON, setOverride } from '../logic/polling'
 import { backPathFrom } from '../logic/profileEditor'
 import { completeStep, setupPath, startSetup } from '../logic/setup'
 import { pickSetup, startNewSetup } from '../logic/setups'
@@ -152,7 +152,8 @@ test('shows the same defaults and table', () => {
   expect(title.parentElement).toContainElement(notes)
   // Under the h1 the defaults' title is an h2, so the page goes down one level at a time.
   const defaults = screen.getByRole('heading', { level: 2, name: DEFAULTS })
-  expect(screen.getByRole('checkbox', { name: 'Ping' })).toBeChecked()
+  expect(screen.getByText(PING_ALWAYS_ON)).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'SNMP' })).toBeChecked()
   // The table of the 31 profiles in use, the drafts first, which are Local profiles.
   expect(bodyRows()).toHaveLength(31)
   expect(bodyRows().slice(0, 3).map(nameOf)).toEqual(MODELS)
@@ -164,8 +165,15 @@ test('shows the same defaults and table', () => {
   expect(screen.queryByRole('heading', { name: 'Unrecognized devices' })).not.toBeInTheDocument()
   expect(screen.queryAllByRole('region')).toEqual([])
 
-  // The four names of the defaults' controls are theirs alone beside the lists of the rows.
-  expect(screen.getByLabelText('Ping')).toBe(screen.getByRole('checkbox', { name: 'Ping' }))
+  // The offline count is on the page's panel too, with the line that says what it comes to.
+  expect(screen.getByRole('combobox', { name: 'Missed pings before offline' })).toHaveDisplayValue('3 missed pings')
+  expect(
+    screen.getByText('About 3 min with Ping every 1 min. One answered ping brings it back online.'),
+  ).toBeInTheDocument()
+
+  // The names of the defaults' controls are theirs alone beside the lists of the rows. Ping has the
+  // word and no box.
+  expect(screen.queryByLabelText('Ping')).not.toBeInTheDocument()
   expect(screen.getByLabelText('SNMP')).toBe(screen.getByRole('checkbox', { name: 'SNMP' }))
   expect(screen.getByLabelText('Ping interval')).toBe(screen.getByRole('combobox', { name: 'Ping interval' }))
   expect(screen.getByLabelText('SNMP interval')).toBe(screen.getByRole('combobox', { name: 'SNMP interval' }))
@@ -175,7 +183,7 @@ test('shows the same defaults and table', () => {
 // The page's notes are in one layout with the title row, so that a note in the title row (the setup
 // picker's) is numbered with the rest. jsdom does no layout and the layout counts a width it cannot
 // measure as wide, so the cards are in its rail, numbered down the page from the defaults: theirs are 1
-// and 2, and the table's follow.
+// to 4, and the table's follow.
 test('numbers its notes from the defaults down, and its switch hides them', async () => {
   const user = userEvent.setup()
   draftsBuilt()
@@ -184,8 +192,10 @@ test('numbers its notes from the defaults down, and its switch hides them', asyn
   expect(cardNames()).toEqual([
     'Note 1: Ping and SNMP: one entity',
     'Note 2: Defaults and overrides',
-    'Note 3: Drafted profiles',
-    'Note 4: Customize and Local profiles',
+    'Note 3: Ping always on',
+    'Note 4: Offline after missed pings',
+    'Note 5: Drafted profiles',
+    'Note 6: Customize and Local profiles',
   ])
   // The layout's column, beside the rail, holds the title row, the defaults and the table.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
@@ -411,8 +421,10 @@ test("the picker's note is Note 1 on Profiles", () => {
     'Note 1: Setups',
     'Note 2: Ping and SNMP: one entity',
     'Note 3: Defaults and overrides',
-    'Note 4: Drafted profiles',
-    'Note 5: Customize and Local profiles',
+    'Note 4: Ping always on',
+    'Note 5: Offline after missed pings',
+    'Note 6: Drafted profiles',
+    'Note 7: Customize and Local profiles',
   ])
   const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
   expect(title.parentElement).toContainElement(screen.getByRole('img', { name: 'Note 1' }))

@@ -300,24 +300,25 @@ export interface ProfilesState {
 }
 
 // One of the two defaults, Ping or SNMP: whether it is on, and how often it runs. `seconds` is kept
-// while `on` is false, so turning it on again brings back the interval it had. It is a plain number
-// here, and PING_CHOICES and SNMP_CHOICES (logic/polling.ts) say which numbers a kind accepts.
+// while `on` is false, so turning it on again brings back the interval it had. Ping's `on` is always
+// true. It is a plain number here, and PING_CHOICES and SNMP_CHOICES (logic/polling.ts) say which
+// numbers a kind accepts.
 export interface PollSetting {
   on: boolean
   seconds: number
 }
 
-// What one profile does differently from the defaults. `ping` and `snmp` are each `off` or the seconds
-// that profile uses, and a kind that is missing follows the default. An override with neither is not
-// kept.
+// What one profile does differently from the defaults. `ping` is the seconds that profile uses, since
+// Ping is always on, and `snmp` is `off` or its seconds. A kind that is missing follows the default. An
+// override with neither is not kept.
 export interface ProfileOverride {
-  ping?: 'off' | PingSeconds
+  ping?: PingSeconds
   snmp?: 'off' | SnmpSeconds
 }
 
 // How a setup polls (spec §6, step 5), and all of it that is saved. `defaults` say how every device is
-// monitored: Ping beside SNMP, each on or off and every so many seconds, and at least one of the two
-// is on. `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
+// monitored: Ping, which is always on, beside SNMP, which can be off, each every so many seconds.
+// `overrides` are the profiles that do otherwise, by profile id, and a profile with no entry
 // follows the defaults. An override is a setting on a profile's row and not a change to the profile,
 // so it does not make the profile Local. `offlineAfter` is how many pings in a row a device has to
 // miss to show as offline: one number for the whole setup, whatever the profile's own interval.

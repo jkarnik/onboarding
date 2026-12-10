@@ -9,7 +9,8 @@ const KEYS = [
   'monitorClusterCredentials', 'monitorClusterLists', 'monitorClusterData',
   'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared',
-  'reviewDefaults', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
+  'reviewDefaults', 'reviewPingAlways', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
+  'reviewOfflineAfter',
   'goLiveSizing', 'goLiveCommand', 'goLiveEndpoints', 'goLiveStart',
 ]
 

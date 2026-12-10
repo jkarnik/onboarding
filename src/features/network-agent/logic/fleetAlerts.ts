@@ -52,7 +52,7 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
 function agentProblems(s: NetworkAgentState): Problem[] {
   return fleetMachineRows(s).flatMap(({ name, paused }) => {
     const held = paused ? roleOf(s, name) : null
-    // A paused machine holds work, so its role is one of the three that do some.
+    // A paused machine holds work, so its role is one of the four that do some.
     if (held === null || held.role === 'failover') return []
     const text = `${name} is upgrading; its ${WORK_WORDS[held.role]} pauses until it's back.`
     return [agentProblem(text)]

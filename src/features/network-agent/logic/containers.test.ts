@@ -19,8 +19,8 @@ import { addresses } from './routing'
 import { advance } from './simulation'
 import { provisionHeader, provisionRows, roleNeeds } from './sizing'
 import {
-  discovered, fleetOf, named, nameOf, pollEvery, raised, sampleReady, savedAs, withStatus,
-  withoutRoles,
+  discovered, fleetOf, named, nameOf, pollEvery, raised, sampleReady, savedAs,
+  startedPingingFleet, withPingOnly, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -592,4 +592,98 @@ test('an SNMP machine the plan has no block for has nothing to poll', () => {
 test('a machine with no role has no share', () => {
   expect(machineShare(withoutRoles(discovered()), nameOf(1))).toBeNull()
   expect(machineShare(fleetOf(3), 'nyc-netagent-99')).toBeNull()
+})
+
+// The Ping only role's machines run like any role's. A Ping only machine takes devices as an SNMP one
+// does, but they are the ones that are only pinged, with no ranges of their own; the 58 PDUs moved to
+// ping only (withPingOnly) are on -13 in the fleet of 24 (startedPingingFleet).
+
+// The sample with `devices` of its devices ping only and `count` machines joined.
+function joinedPinging(devices: number, count: number): NetworkAgentState {
+  let s = withPingOnly(discovered(), devices)
+  for (let i = 1; i < count; i++) s = joinMachine(s)
+  return s
+}
+
+// The same with machines joined until `holders` of them hold the Ping only role: the SNMP machines
+// the rest need come first.
+function pingingWith(devices: number, holders: number): NetworkAgentState {
+  let s = withPingOnly(discovered(), devices)
+  while (s.fleet.roles.ping.length < holders) s = joinMachine(s)
+  return s
+}
+
+test('a Ping only machine takes the devices that are only pinged', () => {
+  const s = startedPingingFleet()
+
+  expect(roleOf(s, nameOf(13))).toEqual({ role: 'ping', slot: 0 })
+  expect(machineShare(s, nameOf(13))).toEqual({
+    role: 'ping', slot: 0, devices: 58, ranges: [], text: '58 devices',
+  })
+  // The SNMP machines poll the rest: 9,870 devices, and these 58 are not polled with SNMP.
+  const polled = named(1, 12).map((name) => machineShare(s, name)?.devices ?? 0)
+  expect(polled.reduce((sum, devices) => sum + devices, 0)).toBe(9870 - 58)
+})
+
+test('Ping only machines share the devices out, and the one that is in takes them all', () => {
+  // 8,751 devices need two Ping only machines. Until the second joins the first takes them all, as
+  // the other roles' machines that are in take their role's load.
+  const one = pingingWith(8751, 1)
+  const [first] = one.fleet.roles.ping
+  expect(machineShare(one, first)).toMatchObject({ role: 'ping', slot: 0, devices: 8751 })
+
+  // With both in, they split the devices, the first taking the odd one, so none is lost.
+  const two = pingingWith(8751, 2)
+  expect(two.fleet.roles.ping[0]).toBe(first)
+  expect(machineShare(two, first)?.devices).toBe(4376)
+  expect(machineShare(two, two.fleet.roles.ping[1])).toMatchObject({
+    slot: 1, devices: 4375, text: '4,375 devices',
+  })
+  // One device is "1 device".
+  const single = pingingWith(1, 1)
+  expect(machineShare(single, single.fleet.roles.ping[0])?.text).toBe('1 device')
+  // A Ping only machine the plan has no slot for any more, as no device is only pinged until the
+  // roles are settled, has none.
+  const dropped = withPingOnly(one, 0)
+  expect(roleOf(dropped, first)?.role).toBe('ping')
+  expect(machineShare(dropped, first)?.devices).toBe(0)
+})
+
+test('the containers key a Ping only machine as ping-0@ its name', () => {
+  const s = startedPingingFleet()
+
+  expect(containerKey('ping', 0, nameOf(13))).toBe('ping-0@nyc-netagent-13')
+  expect(Object.keys(s.fleet.containers)).toContain('ping-0@nyc-netagent-13')
+  expect(containerStatus(s, nameOf(13))).toBe('running')
+  expect(Object.keys(s.fleet.containers)).toHaveLength(23)
+})
+
+test('the start label counts the devices that are only pinged with the polled ones', () => {
+  // 12 SNMP machines poll 9,812 devices, and the 58 that are only pinged wait for -13.
+  const polling = joinedPinging(58, 12)
+  expect(startRolesLabel(polling)).toBe('Start monitoring what fits now (9,812 devices)')
+  // -13 joins the Ping only role: its 58 fit now, though flow and syslog still have no machine.
+  const pinging = joinMachine(polling)
+  expect(fitsNow(pinging)).toBe(9870)
+  expect(startRolesLabel(pinging)).toBe('Start monitoring what fits now (9,870 devices)')
+  // With every machine that does work in (12, 1, 8 and 2) it says all 9,870, as without them.
+  expect(startRolesLabel(joinedPinging(58, 23))).toBe('Start monitoring (9,870 devices)')
+  // A Ping only machine that is down fits nothing.
+  expect(fitsNow(withStatus(pinging, 13, 'offline'))).toBe(9812)
+})
+
+test('a Ping only machine with devices is enough to start, with every device pinged and no data', () => {
+  // SNMP is off for every profile and flow and syslog are answered No: no SNMP machine has anything
+  // to poll, and the only work is the 9,870 devices on the Ping only machines.
+  const bare = applyLiveMonitor(setSyslog(setFlow(withPingOnly(discovered(), 9870), false), false))
+  expect(roleNeeds(bare)).toMatchObject({ snmp: 0, ping: 2, flow: 0, syslog: 0 })
+  const first = settleRoles(bare)
+  expect(roleOf(first, nameOf(1))).toEqual({ role: 'ping', slot: 0 })
+
+  expect(fitsNow(first)).toBe(9870)
+  expect(canStartRoles(first)).toBe(true)
+  expect(startRolesLabel(first)).toBe('Start monitoring what fits now (9,870 devices)')
+  expect(startRoles(first).status).toBe('live')
+  // It has to be in: with that machine down nothing fits.
+  expect(canStartRoles(withStatus(first, 1, 'offline'))).toBe(false)
 })

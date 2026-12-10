@@ -2,6 +2,7 @@ import type { MachineRole, NetworkAgentState } from '../types'
 import { containerStatus, machineShare } from './containers'
 import type { MachineShare } from './containers'
 import { isMachineFailed, shareOf } from './machines'
+import { PING_LOAD } from './load'
 import { oncePerState } from './memo'
 import { takesOne } from './roleCapacity'
 import { roleOf } from './roles'
@@ -31,9 +32,9 @@ const oneDecimal = (n: number): string => (Math.round(n * 10) / 10).toFixed(1)
 // How the demo makes up a host's numbers. Its CPU and memory are the share of what it has that its
 // work takes, where a full machine reads 80% of CPU and 90% of memory: the system and the agent
 // keep the rest. Its disk is 18% for the system and the agent, and 2% more for the data of each
-// container that runs on it. Network in is 0.8 kB/s for each device it polls, 0.1 kB/s for each
-// flow record a second it takes and 0.3 kB/s for each syslog message a second. Network out is 15%
-// of network in.
+// container that runs on it. Network in is 0.8 kB/s for each device it polls, a tenth of that
+// (PING_LOAD) for each device it only pings, 0.1 kB/s for each flow record a second it takes and 0.3
+// kB/s for each syslog message a second. Network out is 15% of network in.
 export const CPU_WHEN_FULL = 80
 export const MEMORY_WHEN_FULL = 90
 export const DISK_BASE = 18
@@ -109,8 +110,9 @@ export type FleetMachineStatus =
 
 // One machine of the fleet. `role` is the role it holds in words, with the address it holds if any
 // ("Flow · holds 10.20.0.31 UDP 9995"). `share` is what its one container takes: an SNMP machine's
-// devices and the ranges they sit in ("710 devices · 10.10.0.0/21"), a flow or syslog machine's
-// records or messages a second, and "none; stands in for any machine" for the failover machine.
+// devices and the ranges they sit in ("710 devices · 10.10.0.0/21"), a Ping only machine's devices
+// ("58 devices"), a flow or syslog machine's records or messages a second, and "none; stands in
+// for any machine" for the failover machine.
 // `paused` is whether the machine's work is paused for its own upgrade, which is when it holds
 // work, is upgrading and no failover machine stands in for it; its `share` then says
 // PAUSED_FOR_UPGRADE. `load` is the share as a whole percent of what one core takes (takesOne,
@@ -201,7 +203,7 @@ function workOf(share: MachineShare | null): Work | null {
 
 // How much network a unit of each role's work brings in, in kB/s.
 const KB_PER_UNIT: Record<WorkRole, number> = {
-  snmp: KB_PER_DEVICE, ping: KB_PER_DEVICE, flow: KB_PER_FLOW, syslog: KB_PER_MESSAGE,
+  snmp: KB_PER_DEVICE, ping: KB_PER_DEVICE * PING_LOAD, flow: KB_PER_FLOW, syslog: KB_PER_MESSAGE,
 }
 
 // The polls of a machine, or null when it has none. Only an SNMP machine whose container is running

@@ -66,9 +66,10 @@ export function containerStatus(s: NetworkAgentState, name: string): ContainerSt
 }
 
 // What a machine takes of the work, for the screen to say and the diagrams to draw. An SNMP machine
-// has `devices` and the `ranges` they sit in, as the plan gives them. A flow or syslog machine has
-// `perSecond`, the records or messages a second it takes. `text` says it in words. The failover
-// machine takes none.
+// has `devices` and the `ranges` they sit in, as the plan gives them. A Ping only machine has
+// `devices` and no ranges, as the devices that are only pinged are shared out whole. A flow or
+// syslog machine has `perSecond`, the records or messages a second it takes. `text` says it in
+// words. The failover machine takes none.
 export interface MachineShare {
   role: MachineRole
   slot: number
@@ -94,6 +95,19 @@ function snmpShare(s: NetworkAgentState, slot: number): MachineShare {
   return { role: 'snmp', slot, devices, ranges, text: countOf(devices, 'device') }
 }
 
+// The share of a Ping only machine: the devices that are only pinged (roleLoads), shared out over
+// the machines that hold the role's slots (roleFill) as the load of flow is (liveShare), so the one
+// that is in takes them all until the next joins, and a machine that is down keeps its slot and its
+// share. The devices go whole, the first slots taking the odd ones, so none is lost. A slot the
+// plan has no place for takes none. A device has no range of its own on the card: they come from
+// every subnet, so `ranges` is empty.
+function pingShare(s: NetworkAgentState, slot: number): MachineShare {
+  const { held } = roleFill(s).ping
+  const load = roleLoads(s).ping
+  const devices = slot < held ? Math.floor(load / held) + (slot < load % held ? 1 : 0) : 0
+  return { role: 'ping', slot, devices, ranges: [], text: countOf(devices, 'device') }
+}
+
 // What each machine of flow or of syslog takes now: the load over the machines that hold the
 // role's slots (roleFill), whatever their status. A machine that is down keeps its slot until
 // another takes over or replaces it, and its share waits for it, so the others do not take it up.
@@ -116,27 +130,31 @@ function dataShare(s: NetworkAgentState, role: DataKind, slot: number): MachineS
   return perSecond === null ? { role, slot, text } : { role, slot, perSecond, text }
 }
 
-// The share of the work a machine takes, or null for a machine that holds no role. A ping only
-// machine takes devices as an SNMP one does, but the role needs no machine yet (roleNeeds), so
-// none holds a slot and its share is no devices; the ping only devices are shared out where the
-// role is sized.
+// The share of the work a machine takes, or null for a machine that holds no role. A Ping only
+// machine takes the devices that are only pinged (pingShare), as an SNMP one takes its block.
 export function machineShare(s: NetworkAgentState, name: string): MachineShare | null {
   const held = roleOf(s, name)
   if (held === null) return null
   const { role, slot } = held
   if (role === 'snmp') return snmpShare(s, slot)
-  if (role === 'ping') return { role, slot, devices: 0, ranges: [], text: countOf(0, 'device') }
+  if (role === 'ping') return pingShare(s, slot)
   if (role === 'failover') return { role, slot, text: 'none; stands in for any machine' }
   return dataShare(s, role, slot)
 }
 
 // How many devices the machines that are in can take now: the blocks of the plan held by the SNMP
-// machines that are connected, 710 with only the first. A block with no machine yet waits for one.
+// machines that are connected, 710 with only the first, and the devices the connected Ping only
+// machines share. A block with no machine yet waits for one, and so do the devices that are only
+// pinged until a Ping only machine joins.
 export function fitsNow(s: NetworkAgentState): number {
-  return s.fleet.roles.snmp.reduce((total, name, slot) => {
+  const polled = s.fleet.roles.snmp.reduce((total, name, slot) => {
     const block = isConnected(s, name) ? blockAt(s, slot) : null
     return block === null ? total : total + block.devices
   }, 0)
+  return s.fleet.roles.ping.reduce((total, name, slot) => {
+    const share = isConnected(s, name) ? pingShare(s, slot) : null
+    return share === null ? total : total + (share.devices ?? 0)
+  }, polled)
 }
 
 // Whether every machine that does work is in: each slot the plan needs of SNMP polling, flow and
@@ -151,11 +169,13 @@ function everyMachineIn(s: NetworkAgentState): boolean {
 
 // The label of the main button of step 6. While a machine that does work is still to join it says
 // that monitoring starts with what fits now, the devices of the machines that are in (710 with only
-// the first). Once every one is in it counts all the devices the plan monitors (9,870). The screen
-// asks canStartRoles first: until discovery is done the plan isn't known, so there is nothing true
-// for this to say.
+// the first). Once every one is in it counts all the devices the plan monitors (9,870): the ones
+// polled with SNMP (the plan's) and the ones that are only pinged. The screen asks canStartRoles
+// first: until discovery is done the plan isn't known, so there is nothing true for this to say.
 export function startRolesLabel(s: NetworkAgentState): string {
-  if (everyMachineIn(s)) return `Start monitoring (${countOf(collectorPlan(s).devices, 'device')})`
+  if (everyMachineIn(s)) {
+    return `Start monitoring (${countOf(collectorPlan(s).devices + roleLoads(s).ping, 'device')})`
+  }
   return `Start monitoring what fits now (${countOf(fitsNow(s), 'device')})`
 }
 
@@ -186,7 +206,8 @@ function dataMachineIn(s: NetworkAgentState): boolean {
 }
 
 // Whether the customer can start monitoring now: it has not started, discovery is done, and
-// something fits, which is a device on a machine that is in or a flow or syslog machine that is.
+// something fits, which is a device, polled or only pinged, on a machine that is in or a flow or
+// syslog machine that is.
 // Starting is once: after it, the containers that are up are not started again, and the machines
 // that join later start on their own.
 export function canStartRoles(s: NetworkAgentState): boolean {

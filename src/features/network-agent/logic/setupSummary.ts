@@ -230,8 +230,9 @@ function excludedLine(s: NetworkAgentState): string {
   ].join(' · ')
 }
 
-// A default as the line says it: "Ping every 1 min", or "Ping off" while it is off. The interval is worded
-// as step 5 words it (intervalWords), so the summary says "every 2 min" where the defaults panel does.
+// A default as the line says it: "Ping every 1 min", or "SNMP off" while it is off (Ping is always on).
+// The interval is worded as step 5 words it (intervalWords), so the summary says "every 2 min" where the
+// defaults panel does.
 const defaultWords = (name: string, { on, seconds }: PollSetting): string =>
   on ? `${name} every ${intervalWords(seconds)}` : `${name} off`
 

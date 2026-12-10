@@ -6,7 +6,7 @@ import { applyLiveMonitor, startDiscovery } from '../logic/discovery'
 import { joinMachine } from '../logic/joining'
 import { setFlowRate, setSyslog } from '../logic/monitor'
 import { settleRoles } from '../logic/roles'
-import { discovered, sampleReady } from '../logic/testStates'
+import { discovered, sampleReady, startedPingingFleet, withPingOnly } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { RoleMachineCards } from './RoleMachineCards'
 
@@ -321,4 +321,70 @@ test('is one block, so the page can wrap it', () => {
   waiting.unmount()
 
   expect(renderWith(joined(1)).container.children).toHaveLength(1)
+})
+
+// The Ping only role's group. With 58 devices only pinged the plan asks for 24 machines: 12 SNMP
+// polling (9,812 devices), 1 Ping only, 8 flow, 2 syslog and 1 failover, so the group comes after
+// SNMP polling's and before flow's.
+
+// The sample with 58 devices ping only and its first `count` machines joined.
+function pingingJoined(count: number): NetworkAgentState {
+  let s = settleRoles(withPingOnly(discovered(), 58))
+  for (let i = 1; i < count; i++) s = joinMachine(s)
+  return s
+}
+
+test('a Ping only group follows SNMP polling, with a card waiting for its machine', () => {
+  renderWith(pingingJoined(12))
+
+  expect(groupHeadings()).toEqual([
+    'SNMP polling · 12 of 12', 'Ping only · 0 of 1', 'Flow · 0 of 8', 'Syslog · 0 of 2',
+    'Failover · 0 of 1',
+  ])
+  expect(screen.getByRole('heading', { level: 3, name: 'Machines · 12 of 24 connected' }))
+    .toBeInTheDocument()
+  const [waiting] = cards('Ping only · 0 of 1')
+  expect(waiting).toHaveStyle({ borderStyle: 'dashed' })
+  expect(textOf(waiting)).toBe('Ping only machine · Waiting · needs 1 vCPU / 1 GB')
+})
+
+test('the machine after the SNMP ones takes the Ping only role and the devices only pinged', () => {
+  renderWith(pingingJoined(13))
+
+  expect(groupHeadings()[1]).toBe('Ping only · 1 of 1')
+  const [card] = cards('Ping only · 1 of 1')
+  expect(card).toHaveStyle({ borderStyle: 'solid' })
+  expect(within(card).getByText(nameOf(13))).toBeInTheDocument()
+  expect(within(card).getByText('Connected')).toBeInTheDocument()
+  expect(within(card).getByText('58 devices')).toBeInTheDocument()
+  // It holds no address, and monitoring has not started.
+  expect(within(card).queryByText(/holds|Starting|Running/)).not.toBeInTheDocument()
+  // The SNMP machines poll the rest between them.
+  const polled = within(group('SNMP polling · 12 of 12')).getAllByText(/ devices$/)
+  expect(polled.reduce((sum, el) => sum + Number(el.textContent?.replace(/\D/g, '')), 0)).toBe(9812)
+})
+
+test('once monitoring has started the Ping only card shows its container', () => {
+  renderWith(pingingJoined(13))
+  act(() => updateState(startRoles))
+  expect(within(cards('Ping only · 1 of 1')[0]).getByText('Starting…')).toBeInTheDocument()
+
+  act(() => {
+    for (let i = 0; i < CONTAINER_START_TICKS; i++) updateState(advanceContainers)
+  })
+  expect(within(cards('Ping only · 1 of 1')[0]).getByText('Running · first data received'))
+    .toBeInTheDocument()
+})
+
+test('the whole fleet of 24 has every group full, the Ping only machine -13 among them', () => {
+  renderWith(startedPingingFleet())
+
+  expect(groupHeadings()).toEqual([
+    'SNMP polling · 12 of 12', 'Ping only · 1 of 1', 'Flow · 8 of 8', 'Syslog · 2 of 2',
+    'Failover · 1 of 1',
+  ])
+  expect(screen.getByRole('heading', { level: 3, name: 'Machines · 24 of 24 connected' }))
+    .toBeInTheDocument()
+  expect(textOf(cards('Ping only · 1 of 1')[0])).toContain('58 devices')
+  expect(textOf(cards('Ping only · 1 of 1')[0])).toContain('Running · first data received')
 })

@@ -8,11 +8,11 @@ import { startRoles } from '../logic/containers'
 import { failMachine } from '../logic/failover'
 import { setInstallProxy, setRegistryAddress, setRegistrySource } from '../logic/install'
 import { joinMachine } from '../logic/joining'
-import { setDefault } from '../logic/polling'
+import { setDefault, setOverride } from '../logic/polling'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
 import { advance } from '../logic/simulation'
-import { discovered, nameOf, settle, startedFleet } from '../logic/testStates'
+import { HQ_ONLY, discovered, nameOf, settle, startedFleet } from '../logic/testStates'
 import { REGISTRY_NEEDED } from '../setup/InstallCommand'
 import type { NetworkAgentState } from '../types'
 import { CapacityAlerts } from './CapacityAlerts'
@@ -233,12 +233,19 @@ test('SNMP near capacity offers Poll every 2 min with its effect', async () => {
 })
 
 test('when polling less often would save nothing, the effect says it in its own words', () => {
-  // The one machine at 96% of what it takes, with every device on Ping only: polling every 2 min
-  // would still need 2, as many as it needs now.
-  updateState(() => setDefault(startedWith(1), 'snmp', { on: false, seconds: 60 }))
+  // SNMP polling needs one machine for the HQ's own profiles and none holds the role: polling every
+  // 2 min would still need 1, as many as it needs now. (Devices that are only pinged are on no SNMP
+  // machine, so a role with one machine is never full with one collector: it takes the empty role.)
+  updateState(() => {
+    const hq = HQ_ONLY.reduce(
+      (now, id) => setOverride(now, id, 'snmp', 60),
+      setDefault(startedWith(1), 'snmp', { on: false, seconds: 60 }),
+    )
+    return { ...hq, fleet: { ...hq.fleet, roles: { ...hq.fleet.roles, snmp: [] } } }
+  })
   renderAlerts()
 
-  expect(screen.getByText('Polling every 2 min would still need 2 machines')).toBeInTheDocument()
+  expect(screen.getByText('Polling every 2 min would still need 1 machine')).toBeInTheDocument()
   expect(screen.queryByText(/^Polling every 2 min Polling/)).not.toBeInTheDocument()
 })
 
