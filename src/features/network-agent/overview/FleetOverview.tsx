@@ -5,12 +5,15 @@ import type { Note } from '../../../components/notes/types'
 import { Noted } from '../../../components/notes/Noted'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { NotesSwitch } from '../../../components/notes/NotesSwitch'
-import { buttonLinkStyle } from '../../../components/ui/Button'
-import { useNetworkAgent } from '../data/networkAgentStore'
+import { Button, buttonLinkStyle } from '../../../components/ui/Button'
+import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { RoutingDiagram } from '../golive/RoutingDiagram'
 import { fleetMachineRows } from '../logic/machineRows'
 import { roleCapacityAlerts } from '../logic/roleCapacity'
 import { routing } from '../logic/routing'
+import {
+  canRunDiscoveryNow, discoveryLine, discoveryRunFraction, runDiscoveryNow,
+} from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { agentIntegration } from '../logic/summary'
 import { upgradeBanner } from '../logic/upgrade'
@@ -53,8 +56,20 @@ const DIAGRAMS: CSSProperties = {
   gap: '24px 16px',
 }
 
-// What scheduled discovery does, under the section's heading, in the grey of a hint.
-const HINT: CSSProperties = { margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }
+// The discovery section's row: the line that says when discovery last ran, and Run discovery now after
+// it. They share a text baseline, so the button's words stand on the line's. The row wraps, which puts
+// the button under the line where there is no room beside it.
+const DISCOVERY_ROW: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '8px 16px', margin: '8px 0 0',
+}
+
+// The line in the grey of a hint, and under it, while a run is in progress, the bar.
+const LINE: CSSProperties = { margin: 0, color: 'var(--muted)', fontSize: 13 }
+const BAR_TRACK: CSSProperties = {
+  width: 240, maxWidth: '100%', height: 8, marginTop: 8, overflow: 'hidden',
+  background: 'var(--panel-2)', border: '1px solid var(--border)', borderRadius: 999,
+}
+const BAR_FILL: CSSProperties = { height: '100%', background: 'var(--blue)', transition: 'width 0.4s' }
 
 // A part of the Overview: its heading, then what it shows. The headings are h2, under the page's h1. A
 // section given `headingRef` has a heading that can take the focus by script and is no stop on the Tab
@@ -134,15 +149,57 @@ function FlowAndSyslog() {
   )
 }
 
+// When discovery last ran, what it found and when the next one is (the logic's line), with Run discovery
+// now after it. While a run the customer started is in progress the line is its progress, "Discovering…
+// 40%", with a bar under it, and the button is off: one discovery runs at a time. The button is marked
+// aria-disabled and not disabled, so that the focus the press gave it stays on it through the run (a
+// disabled button gives the focus up), and a press while it is off changes nothing, because the
+// reducer hands the same state back. The discovery note is pinned to the line.
+function DiscoveryRow() {
+  const state = useNetworkAgent()
+  const fraction = discoveryRunFraction(state)
+  const percent = fraction === null ? null : Math.round(fraction * 100)
+  const off = !canRunDiscoveryNow(state)
+  return (
+    <div style={DISCOVERY_ROW}>
+      <Noted note={LIVE_NOTES.overviewDiscovery}>
+        <div>
+          <p style={LINE}>{discoveryLine(state)}</p>
+          {percent !== null && (
+            <div
+              role="progressbar"
+              aria-label="Discovery run progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+              style={BAR_TRACK}
+            >
+              <div style={{ ...BAR_FILL, width: `${percent}%` }} />
+            </div>
+          )}
+        </div>
+      </Noted>
+      <Button
+        variant="ghost"
+        aria-disabled={off ? true : undefined}
+        onClick={() => updateState(runDiscoveryNow)}
+      >
+        Run discovery now
+      </Button>
+    </div>
+  )
+}
+
 // The Network Agent's day-to-day page, once monitoring has started. Top to bottom, in a notes layout
 // that holds the whole page, the title row too: the heading, with Edit setup (the link to the setup
 // summary, which the Integrations row's Edit opens too) and the Notes switch beside it, and under it
 // a line saying what the agent is monitoring (the Integrations page's line for it, left out while
 // there is nothing to say), the alerts, then the sections: the machines, in one table by role; flow
 // and syslog, the two diagrams from step 6; the discovery (it runs every 24 hours on its own, so
-// there is no schedule to choose) and, last, the saved setup. The notes are numbered down the page:
-// the machines' heading, the failover note on their table, and the capacity and upgrade notes on
-// their alerts, above the machines, while those show. The heading of the machines takes the focus
+// there is no schedule to choose: the line that says when it last ran, and Run discovery now) and, last,
+// the saved setup. The notes are numbered down the page: the machines' heading, the failover note on
+// their table and the discovery note on its line, and the capacity and upgrade notes on their alerts,
+// above the machines, while those show. The heading of the machines takes the focus
 // when the upgrade banner goes with the focus on it, which is when the roll that the banner followed
 // ends.
 export function FleetOverview() {
@@ -164,7 +221,7 @@ export function FleetOverview() {
       </Section>
       <FlowAndSyslog />
       <Section title="Discovery">
-        <p style={HINT}>Scheduled discovery checks your ranges for new devices.</p>
+        <DiscoveryRow />
       </Section>
       <Section title="Saved setup">
         <SavedSetup />

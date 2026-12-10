@@ -13,7 +13,7 @@ import { setFlow, setSyslog } from '../logic/monitor'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
 import { addresses } from '../logic/routing'
-import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
+import { DISCOVERY_RUN_TICKS, scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import {
@@ -98,14 +98,14 @@ test('Edit setup, in the title row, opens the setup summary', async () => {
   expect(screen.queryByRole('heading', { name: 'Network Agent' })).not.toBeInTheDocument()
 })
 
-// Discovery runs every 24 hours on its own, so there is no schedule to choose. The section keeps
-// today's line until the discovery rows come (08b).
+// Discovery runs every 24 hours on its own, so there is no schedule to choose, and the line that says
+// when it last ran stands where the hint about the schedule was.
 test('there is no discovery schedule to choose', () => {
   updateState(threeMachines)
   renderOverview()
 
   expect(screen.getByRole('heading', { level: 2, name: 'Discovery' })).toBeInTheDocument()
-  expect(screen.getByText('Scheduled discovery checks your ranges for new devices.')).toBeInTheDocument()
+  expect(screen.queryByText('Scheduled discovery checks your ranges for new devices.')).not.toBeInTheDocument()
   expect(screen.queryByRole('combobox', { name: 'Discovery schedule' })).not.toBeInTheDocument()
   expect(screen.queryByRole('option', { name: 'Every hour' })).not.toBeInTheDocument()
 })
@@ -533,6 +533,7 @@ const cardNames = () =>
 
 const MACHINES_NOTE = 'Note 1: Machines'
 const FAILOVER_NOTE = 'Note 2: Failover and replacement'
+const DISCOVERY_NOTE = 'Note 3: Discovery'
 
 test('notes on with no machine rows: the one line has Note 1 on the heading and no failover note', () => {
   // Monitoring has not started, so no machine has a row and the table is one line saying so. The
@@ -550,14 +551,14 @@ test('the title row is inside the notes layout: Note 1 is on the Machines headin
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
 
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
   // The layout's column, beside the rail, holds the title row and the sections.
   const column = screen.getByLabelText('Notes').previousElementSibling as HTMLElement
   expect(column).toContainElement(screen.getByRole('heading', { level: 1, name: 'Network Agent' }))
   expect(column).toContainElement(screen.getByRole('link', { name: 'Edit setup' }))
   expect(column).toContainElement(screen.getByRole('button', { name: 'Notes: On' }))
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Saved setup' }))
-  // Note 1 is pinned to the heading and Note 2 to the table.
+  // Note 1 is pinned to the heading and Note 2 to the table; Note 3 is the discovery line's.
   const heading = screen.getByRole('heading', { level: 2, name: 'Machines' })
   expect(within(heading.parentElement as HTMLElement).getByRole('img', { name: 'Note 1' })).toBeInTheDocument()
   // The note's box holds the scroll box (the region and the fades over its edges).
@@ -568,34 +569,35 @@ test('the title row is inside the notes layout: Note 1 is on the Machines headin
 test('the capacity and upgrade notes show only with their alerts', () => {
   updateState(() => wholeFleet())
   renderOverview({ notes: true })
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
 
   act(() => updateState(raiseFlowVolume))
   expect(cardNames()).toEqual([
     'Note 1: Capacity alerts', 'Note 2: Machines', 'Note 3: Failover and replacement',
+    'Note 4: Discovery',
   ])
 
   act(() => updateState(offerUpgrade))
   expect(cardNames()).toEqual([
     'Note 1: Capacity alerts', 'Note 2: Upgrades', 'Note 3: Machines',
-    'Note 4: Failover and replacement',
+    'Note 4: Failover and replacement', 'Note 5: Discovery',
   ])
 
   // The machine the alert asks for joins, and the alert and its note go.
   act(() => updateState((s) => settle(joinMachine(s))))
   expect(cardNames()).toEqual([
-    'Note 1: Upgrades', 'Note 2: Machines', 'Note 3: Failover and replacement',
+    'Note 1: Upgrades', 'Note 2: Machines', 'Note 3: Failover and replacement', 'Note 4: Discovery',
   ])
 
   act(() => updateState(() => wholeFleet()))
-  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE])
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
 })
 
 test('notes off: no pins or cards, and the page is whole', async () => {
   const user = userEvent.setup()
   updateState(() => offerUpgrade(raiseFlowVolume(wholeFleet())))
   renderOverview({ notes: true })
-  expect(cardNames()).toHaveLength(4)
+  expect(cardNames()).toHaveLength(5)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -735,4 +737,93 @@ test('Raise flow volume, then a machine: the ninth flow machine is at its own ad
   expect(addressList('Flow')[8]).toBe('10.20.0.39 UDP 9995on nyc-netagent-24Copy 10.20.0.39')
   expect(rowOfMachine(nameOf(24))[ROLE]).toBe('Flow · holds 10.20.0.39 UDP 9995')
   expect(rowOfMachine(nameOf(23))[ROLE]).toBe('Failover')
+})
+
+// The discovery line and Run discovery now, under the Discovery heading. The line says when discovery
+// last ran, what it found and when the next one is; the button follows it.
+const BEFORE_ANY_RUN = 'Last discovery: during setup · Next: tomorrow at 02:14'
+const SCHEDULED_RUN =
+  'Last discovery: today at 02:14 (scheduled) · 14 new devices · Next: tomorrow at 02:14'
+const RUN_BY_YOU = 'Last discovery: today at 10:42 (run by you) · 14 new devices · Next: tomorrow at 10:42'
+const runNow = () => screen.getByRole('button', { name: 'Run discovery now' })
+const discoverySection = () =>
+  screen.getByRole('heading', { level: 2, name: 'Discovery' }).closest('section') as HTMLElement
+
+test('the Overview shows the last-discovery line and Run discovery now', () => {
+  updateState(() => running())
+  renderOverview()
+
+  expect(within(discoverySection()).getByText(BEFORE_ANY_RUN)).toBeInTheDocument()
+  expect(within(discoverySection()).getByRole('button', { name: 'Run discovery now' })).toBe(runNow())
+  expect(runNow()).not.toHaveAttribute('aria-disabled')
+  expect(follows(screen.getByText(BEFORE_ANY_RUN), runNow())).toBe(true)
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+
+  // A discovery that ran on its own moves the line on.
+  act(() => updateState(triggerScheduledDiscovery))
+
+  expect(screen.getByText(SCHEDULED_RUN)).toBeInTheDocument()
+  expect(screen.queryByText(BEFORE_ANY_RUN)).not.toBeInTheDocument()
+})
+
+test('pressing it shows the progress, then the new line', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(runNow())
+
+  // The progress takes the line's place, and the bar follows the same whole percent.
+  expect(screen.getByText('Discovering… 0%')).toBeInTheDocument()
+  expect(screen.queryByText(BEFORE_ANY_RUN)).not.toBeInTheDocument()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0')
+  tick(5)
+  expect(screen.getByText('Discovering… 50%')).toBeInTheDocument()
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50')
+
+  tick(DISCOVERY_RUN_TICKS - 5)
+
+  expect(screen.getByText(RUN_BY_YOU)).toBeInTheDocument()
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Discovering/)).not.toBeInTheDocument()
+  expect(runNow()).not.toHaveAttribute('aria-disabled')
+  expect(screen.getByText(SCHEDULED_14)).toBeInTheDocument()
+})
+
+// The button is off for as long as a run is in progress: one discovery runs at a time. It is marked
+// aria-disabled and not disabled, so the focus the press gave it stays on it through the run.
+test('the button is off while a run is in progress', async () => {
+  const user = userEvent.setup()
+  updateState(() => running())
+  renderOverview()
+
+  await user.click(runNow())
+  tick(3)
+
+  expect(runNow()).toHaveAttribute('aria-disabled', 'true')
+  expect(runNow()).toHaveFocus()
+  expect(screen.getByText('Discovering… 30%')).toBeInTheDocument()
+
+  // A second press changes nothing: the run carries on from its tick and no second one starts.
+  await user.click(runNow())
+
+  expect(screen.getByText('Discovering… 30%')).toBeInTheDocument()
+  expect(getState().scheduled.running).toBe(3)
+
+  tick(DISCOVERY_RUN_TICKS - 3)
+
+  expect(runNow()).not.toHaveAttribute('aria-disabled')
+})
+
+test('pins the discovery note on the line', () => {
+  updateState(() => wholeFleet())
+  renderOverview({ notes: true })
+
+  expect(cardNames()).toEqual([MACHINES_NOTE, FAILOVER_NOTE, DISCOVERY_NOTE])
+  // The pin is on the block that holds the line, and not on the heading or the button.
+  const box = screen.getByText(BEFORE_ANY_RUN).parentElement?.parentElement as HTMLElement
+  expect(within(box).getByRole('img', { name: 'Note 3' })).toBeInTheDocument()
+  expect(box).not.toContainElement(runNow())
+  // It is the only pin in the section: the heading has none.
+  expect(within(discoverySection()).getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
 })
