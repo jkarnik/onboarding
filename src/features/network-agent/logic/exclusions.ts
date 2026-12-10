@@ -162,9 +162,9 @@ const RULE_TEXT_STARTS: Record<ExclusionRuleKind, string> = {
   hostname: 'hostname contains',
 }
 
-// How a rule reads after "Excluded by rule: ", like "hostname contains printer", "MAC vendor is
-// Axis Communications" or "IP range 10.10.30.0/24": its kind in words, then its value as it was
-// added. The list of rules says the same with a capital first letter.
+// How a rule reads after "Excluded by rule: ", like "hostname contains printer" or "MAC vendor is
+// Axis Communications": its kind in words, then its value as it was added. The list of rules says
+// the same with a capital first letter.
 export function ruleText(rule: ExclusionRule): string {
   return `${RULE_TEXT_STARTS[rule.kind]} ${rule.value}`
 }

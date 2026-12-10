@@ -22,9 +22,9 @@ export type ExcludeShow = 'all' | 'monitored' | 'excluded' | 'shared'
 // One row of the table. `status` is who excludes the device: nobody, the first rule that matches
 // it, or the customer. `alsoBy` is who else monitors a device that is monitored here, "Acme Retail –
 // Lab" or "an agent outside your setups", and null for any other row. `statusText` is what the
-// Status column says, "Monitored", "Excluded by rule: hostname contains printer", "Excluded by you"
-// or "Also monitored by Acme Retail – Lab". `vendorModel` is the vendor and the model in one
-// column, like "Cisco ISR4451-X".
+// Status column says, "Monitored", "Excluded by rule: hostname contains printer", "Excluded in step
+// 2: 10.10.30.0/24", "Excluded by you" or "Also monitored by Acme Retail – Lab". `vendorModel` is
+// the vendor and the model in one column, like "Cisco ISR4451-X".
 export interface ExcludeRow {
   id: string
   hostname: string
@@ -38,14 +38,17 @@ export interface ExcludeRow {
 // Asked with no map, nothing is shared.
 const NOT_SHARED: AlsoBy = new Map()
 
-// What the Status column says for a device, by who excludes it. A rule is named the way a rule
-// reads after "Excluded by rule: ".
+// What the Status column says for a device, by who excludes it. A rule of step 4 is named the way
+// a rule reads after "Excluded by rule: ". An IP exclusion is step 2's, so its row says where it
+// was set, with its value as typed. The status of both stays 'rule'.
 function statusTextOf(exclusion: DeviceExclusion): string {
   switch (exclusion.kind) {
     case 'monitored':
       return 'Monitored'
     case 'rule':
-      return `Excluded by rule: ${ruleText(exclusion.rule)}`
+      return exclusion.rule.kind === 'range'
+        ? `Excluded in step 2: ${exclusion.rule.value}`
+        : `Excluded by rule: ${ruleText(exclusion.rule)}`
     case 'you':
       return 'Excluded by you'
   }
