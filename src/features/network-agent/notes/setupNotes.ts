@@ -15,7 +15,9 @@ export type SetupNoteKey =
   | 'monitorExclusions'
   | 'monitorVolumes'
   | 'discoverProgress'
+  | 'discoverModels'
   | 'discoverSeparate'
+  | 'discoverDraftedProfile'
   | 'excludeDevices'
   | 'excludeShared'
   | 'reviewDefaults'
@@ -153,15 +155,45 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'What happens',
         text:
-          'Large ranges finish in one to two hours, a /16 included. Device models that no ' +
-          'profile matches get a profile drafted while discovery runs.',
+          'Discovery splits the ranges among several containers, so that even a /16 finishes ' +
+          'in one to two hours. While it runs, each connected machine runs several discovery ' +
+          'containers, the one exception to one container per machine, and they stop when it ' +
+          'ends.',
       },
       {
         label: 'Backend',
         text:
-          "The control plane splits large ranges across workers so they're scanned in parallel. " +
-          'For a model with no profile, it pulls an SNMP walk from one of its devices and ' +
-          'drafts a profile from it.',
+          'The control plane splits the addresses among the containers and gathers what each ' +
+          "finds. Setup's discovery doesn't wait for more machines: it often runs on step 1's " +
+          'machine alone, before the plan sizes the rest.',
+      },
+      {
+        label: 'Open question',
+        text:
+          'Does the split meet one to two hours per /16, when one container takes about ' +
+          "13.65 hours for a /16 today? And where do discovery's containers run after go " +
+          'live, when every machine already runs its one container?',
+      },
+    ],
+  },
+  discoverModels: {
+    id: 'discoverModels',
+    title: 'Devices by model',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Devices are grouped by the model they report, filled in as discovery identifies ' +
+          'them. A model that no profile matches is marked, and gets a profile drafted from an ' +
+          'SNMP walk of one of its devices, used at once.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "Each device's sysObjectID gives its model and the profile that matches it. For a " +
+          "model with none, the control plane pulls one device's SNMP walk, drafts a profile " +
+          'from it and raises a pull request to the public profile library.',
       },
     ],
   },
@@ -185,8 +217,29 @@ export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
       {
         label: 'Open question',
         text:
-          'Does a separate network need its own flow and syslog machines, and its own ' +
-          'failover machine?',
+          'Does a separate network need its own failover machine, and in a simple setup, ' +
+          'which has no clusters, its own flow and syslog machines?',
+      },
+    ],
+  },
+  discoverDraftedProfile: {
+    id: 'discoverDraftedProfile',
+    title: 'Drafted profile',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'The draft is used at once, and its pull request to the public profile library is ' +
+          'raised automatically. When it merges, an unchanged draft turns Standard; one the ' +
+          'customer changed stays Local.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'The account keeps the draft until the library accepts it, then drops an unchanged ' +
+          "draft's local copy. The pull request holds only the profile, never the walk data or " +
+          'anything that identifies the customer.',
       },
     ],
   },

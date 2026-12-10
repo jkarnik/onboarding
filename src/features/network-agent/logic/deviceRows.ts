@@ -93,8 +93,7 @@ function pollingText(seconds: number | null): string {
 }
 
 // The status of a device, the first of these that applies. A device is building its profile for as
-// long as its profile reads "Building a profile automatically", which is how the list of devices
-// just found tells it too.
+// long as its profile reads "Building a profile automatically" (BUILDING_PROFILE).
 function statusOf(exclusion: DeviceExclusion, profileName: string): DeviceStatus {
   if (exclusion.kind !== 'monitored') return 'Excluded'
   return profileName === BUILDING_PROFILE ? 'Building profile' : 'Ready'

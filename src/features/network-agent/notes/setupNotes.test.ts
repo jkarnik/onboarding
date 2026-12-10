@@ -5,7 +5,7 @@ import { SETUP_NOTES } from './setupNotes'
 const KEYS = [
   'installCopy', 'installConnect',
   'monitorCredentials', 'monitorExclusions', 'monitorVolumes',
-  'discoverProgress', 'discoverSeparate',
+  'discoverProgress', 'discoverModels', 'discoverSeparate', 'discoverDraftedProfile',
   'excludeDevices', 'excludeShared',
   'reviewDefaults', 'reviewPingAlways', 'reviewEntity', 'reviewCustomize', 'reviewDrafts',
   'reviewOfflineAfter',

@@ -6,7 +6,9 @@ import { Button } from '../../../components/ui/Button'
 import { Modal } from '../../../components/ui/Modal'
 import { Select } from '../../../components/ui/Select'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
+import { draftedModelOf, draftedProfilePath } from '../logic/draftedProfile'
 import { PING_CHOICES, SNMP_CHOICES, intervalWords, overrideOf, setOverride } from '../logic/polling'
+import { editorPath } from '../logic/profileEditor'
 import { profileRows, resetProfile } from '../logic/profiles'
 import type { ProfileRow } from '../logic/profiles'
 import { countOf } from '../logic/targets'
@@ -24,10 +26,12 @@ import { useRoutedNotice } from './useRoutedNotice'
 // What a list sets is an override of the setup's defaults, and every device of the profile follows it.
 // It is a setting of the row and does not make a profile Local. Changing one re-sizes the plan in step 6.
 // Customize (Edit for a Local profile) opens the profile in the editor, a page of its own that leads
-// back to `backTo`. A draft still being drafted has nothing to open yet. A standard profile the customer
-// customized stays in the table, greyed, below the Local profile that has its devices now, with nothing
-// to set or press. Reset to standard gives that Local profile back to the standard one, after they
-// confirm it in a dialog.
+// back to `backTo`. A draft still being drafted has nothing to edit yet. A profile drafted for a device
+// model that had none has View drafted profile too, first of its buttons, which opens the draft's screen
+// (also leading back to `backTo`) whatever its stage, even after its pull request has merged. A standard
+// profile the customer customized stays in the table, greyed, below the Local profile that has its
+// devices now, with nothing to set or press. Reset to standard gives that Local profile back to the
+// standard one, after they confirm it in a dialog.
 // Which rows there are and what each says is worked out by the logic from the saved demo, and the
 // overrides and the reset are saved there too. Only the profile being asked about in the dialog
 // belongs to the screen. A row is known by its own id: a Local profile made by customizing has the id
@@ -122,6 +126,9 @@ const ACTION_LABELS: Record<NonNullable<ProfileRow['action']>, string> = {
   edit: 'Edit',
 }
 
+// The words on the button that opens a drafted profile's screen.
+const VIEW_DRAFT_LABEL = 'View drafted profile'
+
 // The words on the button that gives a Local profile made by customizing back to the standard one.
 const RESET_LABEL = 'Reset to standard'
 
@@ -176,10 +183,6 @@ const isDraft = (row: ProfileRow) => row.type === 'local' && !row.resettable
 // description. Every row has the same words on its buttons, so this says whose they are.
 const nameId = (row: ProfileRow) => `profile-name-${row.id}`
 
-// The editor's address for a profile, and the page it leads back to: the one the table is on.
-const editorPath = (profileId: string, backTo: string) =>
-  `/network-agent/profiles/${encodeURIComponent(profileId)}/edit?back=${encodeURIComponent(backTo)}`
-
 // One line of text in a cell, with the whole of it in the title. `id` is for the line that names a
 // profile.
 function Line({ text, id }: { text: string; id?: string }) {
@@ -215,15 +218,20 @@ function PollField({ state, row, kind, onPick }: {
 }
 
 // One profile, as a row group of two lines: the first has a cell for each column, and the second its
-// lists and, when it has them, Customize or Edit and the reset button, which point to the profile's name
-// as their description. A greyed profile has nothing to set or press, so it is its first line alone.
-function ProfileRows({ state, row, onOpen, onReset, onPick }: {
+// lists and, when it has them, View drafted profile, Customize or Edit and the reset button, which point
+// to the profile's name as their description. A greyed profile has nothing to set or press, so it is its
+// first line alone.
+function ProfileRows({ state, row, onOpen, onView, onReset, onPick }: {
   state: NetworkAgentState
   row: ProfileRow
   onOpen: (profileId: string) => void
+  onView: (profileId: string) => void
   onReset: (row: ProfileRow) => void
   onPick: (profileId: string, kind: PollKind, value: string) => void
 }) {
+  // Every row whose id is a draft model's has the draft's screen to view, at any stage; a greyed row has
+  // no buttons at all.
+  const viewable = !row.greyed && draftedModelOf(row.id) !== null
   return (
     <tbody style={row.greyed ? GREYED_ROW : undefined}>
       <tr>
@@ -245,8 +253,13 @@ function ProfileRows({ state, row, onOpen, onReset, onPick }: {
               {(['ping', 'snmp'] as const).map((kind) => (
                 <PollField key={kind} state={state} row={row} kind={kind} onPick={onPick} />
               ))}
-              {(row.action !== null || row.resettable) && (
+              {(viewable || row.action !== null || row.resettable) && (
                 <div style={BUTTONS}>
+                  {viewable && (
+                    <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onView(row.id)}>
+                      {VIEW_DRAFT_LABEL}
+                    </Button>
+                  )}
                   {row.action !== null && (
                     <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onOpen(row.id)}>
                       {ACTION_LABELS[row.action]}
@@ -359,6 +372,7 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
                     state={state}
                     row={row}
                     onOpen={(profileId) => navigate(editorPath(profileId, backTo))}
+                    onView={(profileId) => navigate(draftedProfilePath(profileId, backTo))}
                     onReset={setAsked}
                     onPick={pick}
                   />
