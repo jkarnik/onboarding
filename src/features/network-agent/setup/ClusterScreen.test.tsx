@@ -4,9 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { NotesLayout } from '../../../components/notes/NotesLayout'
 import { getState, updateState } from '../data/networkAgentStore'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { fillSampleMonitor, setFlow, setSyslog } from '../logic/monitor'
+import { setFlow, setSyslog } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { testCluster, withCluster } from '../logic/testStates'
+import { filledSample, testCluster, withCluster } from '../logic/testStates'
 import { CLUSTER_LIST_LINE, CLUSTER_VOLUME_LINE, ClusterScreen } from './ClusterScreen'
 
 beforeEach(() => {
@@ -14,7 +14,7 @@ beforeEach(() => {
   updateState(startSetup)
 })
 
-const advanced = () => updateState((s) => ({ ...fillSampleMonitor(startSetup(s)), mode: 'advanced' as const }))
+const advanced = () => updateState((s) => ({ ...filledSample(startSetup(s)), mode: 'advanced' as const }))
 const open = (clusterId: string | null = null, onClose = vi.fn()) => {
   render(<ClusterScreen clusterId={clusterId} onClose={onClose} />)
   return onClose
@@ -85,7 +85,7 @@ test('an edit starts from the cluster as saved, and shows an overlap and cluster
 })
 
 test('once discovery is done, each IP exclusion says how many devices it takes', async () => {
-  updateState((s) => ({ ...skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(s)))), mode: 'advanced' as const }))
+  updateState((s) => ({ ...skipDiscovery(startDiscovery(filledSample(startSetup(s)))), mode: 'advanced' as const }))
   open()
   await userEvent.type(box('IP ranges and single IPs'), '10.10.16.0/21')
   await userEvent.type(box('Exclude IP ranges'), '10.10.19.0/27')

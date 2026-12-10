@@ -5,9 +5,8 @@ import { MemoryRouter } from 'react-router-dom'
 import { getState, updateState } from '../data/networkAgentStore'
 import { clustersInForce } from '../logic/clusters'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
-import { fillSampleMonitor } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { testCluster, withCluster } from '../logic/testStates'
+import { filledSample, testCluster, withCluster } from '../logic/testStates'
 import { StepMonitor } from './StepMonitor'
 
 beforeEach(() => {
@@ -15,7 +14,7 @@ beforeEach(() => {
   updateState(startSetup)
 })
 
-const advanced = () => updateState((s) => ({ ...fillSampleMonitor(startSetup(s)), mode: 'advanced' as const }))
+const advanced = () => updateState((s) => ({ ...filledSample(startSetup(s)), mode: 'advanced' as const }))
 const step2 = () => render(<StepMonitor onBack={() => {}} onContinue={() => {}} />)
 // Once the first discovery is done, step 2's footer saves and needs a router.
 const ROUTER_FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true }
@@ -24,7 +23,7 @@ const step2Done = () => render(
 )
 
 test('a simple setup has no clusters section', () => {
-  updateState((s) => fillSampleMonitor(startSetup(s))); step2()
+  updateState((s) => filledSample(startSetup(s))); step2()
   expect(screen.queryByText('Clusters (optional)')).not.toBeInTheDocument()
 })
 

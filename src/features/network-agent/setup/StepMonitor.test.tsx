@@ -1076,7 +1076,7 @@ test('step 2 pins the credentials, never-scan, volumes and traps notes', () => {
 // follows the questions about flow, syslog and traps.
 test('an advanced step 2 pins the clusters note on the Clusters section', () => {
   updateState((s) => withCluster(
-    { ...fillSampleMonitor(s), mode: 'advanced' as const },
+    { ...filledSample(s), mode: 'advanced' as const },
     testCluster('dc', 'Data center', '10.10.0.0/20'),
   ))
   renderNoted()

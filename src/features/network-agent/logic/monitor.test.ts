@@ -29,7 +29,7 @@ import {
   volumeProblem,
 } from './monitor'
 import { startSetup } from './setup'
-import { testCluster, withCluster } from './testStates'
+import { filledSample, testCluster, withCluster } from './testStates'
 
 const empty = initialState()
 const started = startSetup(empty)
@@ -537,12 +537,12 @@ test('a cluster\'s Never scan takes off only inside its own ranges, and the setu
 })
 
 test('a line that can\'t be read in a cluster\'s lists is a line to correct', () => {
-  const s = withCluster(fillSampleMonitor(startSetup(initialState())), testCluster('west', 'West', '10.30.0.0/24', { excludeText: '10.30.0' }))
+  const s = withCluster(filledSample(startSetup(initialState())), testCluster('west', 'West', '10.30.0.0/24', { excludeText: '10.30.0' }))
   expect(startDiscoveryProblem(s)).toBe('Fix the lines marked in red.')
 })
 
 test('clusters keeping more than the setup expects hold Start discovery back, after its own volumes', () => {
-  const s = withCluster(fillSampleMonitor(startSetup(initialState())),
+  const s = withCluster(filledSample(startSetup(initialState())),
     testCluster('dc', 'Data center', '10.10.0.0/20', { flow: true, flowRate: '13,000' }))
   expect(startDiscoveryProblem(s)).toBe('Clusters keep 13,000 flow records a second, more than the 12,000 expected in all.')
   expect(startDiscoveryProblem(setFlowRate(s, ''))).toBe('Enter the flow records you expect each second.')
@@ -550,7 +550,7 @@ test('clusters keeping more than the setup expects hold Start discovery back, af
 })
 
 test('a cluster whose ranges are all on a never-scan list holds Start discovery back, naming it', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   const west = (more = {}) => testCluster('west', 'West', '10.30.0.0/24', more)
   const held = 'Every address you listed for West is on the never-scan list.'
   // Its own Never scan, in one line or in several, with more than its ranges beside it.
@@ -578,7 +578,7 @@ test('a cluster whose ranges are all on a never-scan list holds Start discovery 
 })
 
 test('with nothing else to scan, the sentences about the setup\'s own lists still hold', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   // The main list is all never-scan and no cluster scans: the setup's own sentence.
   const noRanges = withCluster(setTargetsText(setNeverScanText(ready, '10.10.0.0/16'), '10.10.5.0/24'), testCluster('west', 'West', ''))
   expect(startDiscoveryProblem(noRanges)).toBe(ALL_NEVER_SCAN)

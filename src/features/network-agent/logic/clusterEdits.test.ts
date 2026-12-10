@@ -12,9 +12,9 @@ import {
 } from './clusterEdits'
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices, includeDevice, removeExclusionRule } from './exclusions'
-import { fillSampleMonitor, setFlow } from './monitor'
+import { setFlow } from './monitor'
 import { startSetup } from './setup'
-import { testCluster, withCluster } from './testStates'
+import { filledSample, testCluster, withCluster } from './testStates'
 
 test('a cluster gets its id from its name, and keeps it when renamed', () => {
   const s = addCluster(initialState(), 'West stores')
@@ -99,7 +99,7 @@ test('the state\'s credential reducers apply to the cluster with that id and not
 })
 
 // The cluster screen's draft and Save cluster.
-const filled = () => fillSampleMonitor(startSetup(initialState()))
+const filled = () => filledSample(startSetup(initialState()))
 const dc = (more: Partial<Cluster> = {}): Cluster =>
   ({ ...newClusterDraft(), name: 'Data center', targetsText: '10.10.0.0/20\n10.10.16.0/21', ...more })
 test('Save cluster adds a new cluster with its id, its number and its own credentials renamed', () => {
