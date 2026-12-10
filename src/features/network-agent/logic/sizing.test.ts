@@ -65,12 +65,12 @@ test('a machine takes 875 SNMP devices, 1,700 flow records or 1,700 syslog messa
 })
 
 test('the loads are the devices monitored and the volumes as entered', () => {
-  expect(roleLoads(discovered())).toEqual({ snmp: 9870, flow: 12000, syslog: 3000 })
+  expect(roleLoads(discovered())).toEqual({ snmp: 9870, ping: 0, flow: 12000, syslog: 3000 })
   // A kind answered No has no load, whatever its box still holds.
   const noFlow = roleLoads(applyLiveMonitor(setFlow(discovered(), false)))
-  expect(noFlow).toEqual({ snmp: 9870, flow: null, syslog: 3000 })
+  expect(noFlow).toEqual({ snmp: 9870, ping: 0, flow: null, syslog: 3000 })
   const noSyslog = roleLoads(applyLiveMonitor(setSyslog(discovered(), false)))
-  expect(noSyslog).toEqual({ snmp: 9870, flow: 12000, syslog: null })
+  expect(noSyslog).toEqual({ snmp: 9870, ping: 0, flow: 12000, syslog: null })
 })
 
 test("the provision table reads as the spec's", () => {
@@ -382,4 +382,76 @@ test('a device that is moved and also in a profile with SNMP off counts once, an
   const both = { ...off, review: { ...off.review, pingOnly: [pdu.id] } }
   expect(pingOnlyCount(both)).toBe(pingOnlyCount(off))
   expect(pingOnlyCount(excludeDevices(both, [pdu.id]))).toBe(pingOnlyCount(off) - 1)
+})
+
+// The Ping only role: the devices moved to ping only (the first `n` of the PDUs, or of every
+// monitored device when `n` is more than they are) are on machines of their own, after the SNMP ones.
+const withPingOnly = (n: number, s: NetworkAgentState = discovered()): NetworkAgentState => {
+  const pdus = monitoredLoads(s).filter((l) => l.device.category === 'pdu')
+  const devices = n > pdus.length ? monitoredLoads(s) : pdus
+  return { ...s, review: { ...s.review, pingOnly: devices.slice(0, n).map((l) => l.device.id) } }
+}
+
+test('ping-only devices need a Ping only machine, after SNMP polling', () => {
+  const s = withPingOnly(58)
+  expect(roleNeeds(s)).toMatchObject({ snmp: 12, ping: 1 })
+  const rows = provisionRows(s)
+  expect(rows.map((r) => r.label).slice(0, 2)).toEqual(['SNMP polling', 'Ping only'])
+  expect(rows[1]).toMatchObject({ role: 'ping', load: '58 devices', takes: '~8,750', machines: '1' })
+  // The SNMP row counts the devices it still polls, and Flow, Syslog and Failover follow.
+  expect(rows[0]).toMatchObject({ load: '9,812 devices' })
+  expect(rows.map((r) => r.role)).toEqual(['snmp', 'ping', 'flow', 'syslog', 'failover'])
+})
+
+test('no ping-only devices, no Ping only row', () => {
+  const s = withPingOnly(0)
+  expect(roleNeeds(s).ping).toBe(0)
+  expect(provisionRows(s).some((r) => r.role === 'ping')).toBe(false)
+  expect(roleLoads(s).ping).toBe(0)
+})
+
+test('the Ping only load is the devices only pinged, and it follows a profile with SNMP off', () => {
+  expect(roleLoads(withPingOnly(58)).ping).toBe(58)
+  const s = discovered()
+  const pdu = monitoredLoads(s).find((l) => l.device.category === 'pdu')!.device
+  const off = setOverride(s, profileIdOf(pdu), 'snmp', 'off')
+  expect(roleLoads(off).ping).toBe(pingOnlyCount(off))
+  expect(roleLoads(off).ping).toBeGreaterThan(0)
+  expect(roleNeeds(off).ping).toBe(1)
+})
+
+test.each([[1, 1], [8750, 1], [8751, 2]])(
+  'pinging %i devices takes %i Ping only machines, 8,750 to a machine',
+  (devices, machines) => expect(roleNeeds(withPingOnly(devices)).ping).toBe(machines),
+)
+
+test('the plan counts the Ping only machines in the total and in the header', () => {
+  expect(totalNeeded(withPingOnly(58))).toBe(24)
+  expect(provisionHeader(withPingOnly(58))).toBe('Provision 24 machines · 1 vCPU / 1 GB each')
+  expect(totalNeeded(withPingOnly(0))).toBe(23)
+})
+
+test('failover is wanted when only the Ping only role needs a machine', () => {
+  // Every device only pinged, and flow and syslog off: SNMP polling has none to poll, Ping only needs
+  // two machines (9,870 over 8,750) and the machine that stands in is needed for them.
+  const idle = applyLiveMonitor(setSyslog(setFlow(discovered(), false), false))
+  const s = withPingOnly(9870, idle)
+  expect(roleNeeds(s)).toEqual({ snmp: 0, ping: 2, flow: 0, syslog: 0, failover: 1 })
+  expect(totalNeeded(s)).toBe(3)
+  expect(provisionRows(s).map(({ role }) => role)).toEqual(['snmp', 'ping', 'failover'])
+})
+
+const PING_SENTENCE =
+  'A ping-only device is about a tenth of an SNMP one, so one machine pings about 8,750.'
+
+test('the sizing text says what a Ping only machine takes when any device is only pinged', () => {
+  const text = sizingText(withPingOnly(58))
+  expect(text).toContain(PING_SENTENCE)
+  // It follows the figures and the fill, ahead of the container, the subnets and the splits.
+  expect(text.indexOf(PING_SENTENCE)).toBe(2)
+  expect(text.filter((line) => line !== PING_SENTENCE)).toEqual(sizingText(discovered()))
+})
+
+test('the sizing text leaves the Ping only sentence out with no device only pinged', () => {
+  expect(sizingText(discovered()).some((line) => line.includes('ping-only'))).toBe(false)
 })

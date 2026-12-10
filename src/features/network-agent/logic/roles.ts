@@ -50,9 +50,9 @@ export function roleOf(
 }
 
 // The failed machines whose work waits, oldest first: the ones that still hold a slot of SNMP
-// polling, flow or syslog. One that holds no slot, the failover machine itself or one whose slot the
-// plan dropped, has no work waiting. A failover machine that takes the work (takeWaitingWork,
-// failover.ts) or a replacement that joins ends the wait.
+// polling, ping only, flow or syslog. One that holds no slot, the failover machine itself or one
+// whose slot the plan dropped, has no work waiting. A failover machine that takes the work
+// (takeWaitingWork, failover.ts) or a replacement that joins ends the wait.
 export function waitingWork(s: NetworkAgentState): string[] {
   return s.recovery.failed.filter((name) => {
     const held = roleOf(s, name)
@@ -107,11 +107,11 @@ const sameNames = (a: readonly string[], b: readonly string[]): boolean =>
 // how many machines each role needs is not known. From the roles as they stand, a name that is not
 // a machine is dropped and the slots close up behind it. SNMP polling, ping only, flow and syslog,
 // in that order, keep the first machines they need and give up the rest, so a role that is off, or
-// needs fewer, lets its machines go (ping only needs none until the devices monitored with ping only
-// are counted). Each then fills the slots it is short of, the lowest first, from the machines given
-// up, then the failover machines beyond the first connected one, then the connected machines with no
-// role, each group in the order its machines joined. What is left over joins the failover list after
-// the machines already in it.
+// needs fewer, lets its machines go (ping only needs none once no device is only pinged). Each then
+// fills the slots it is short of, the lowest first, from the machines given up, then the failover
+// machines beyond the first connected one, then the connected machines with no role, each group in
+// the order its machines joined. What is left over joins the failover list after the machines
+// already in it.
 //
 // A role once given sticks: a machine moves only when its role has more machines than it needs,
 // and then it fills a gap elsewhere or waits as a failover machine for the next one. The first

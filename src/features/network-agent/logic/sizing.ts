@@ -9,12 +9,12 @@ import { countOf, formatCount } from './targets'
 
 // Step 6, "Go live": what the plan asks the customer to provision, by role. Every machine is the
 // same small host and runs one worker container, so each kind of work needs machines of its own:
-// SNMP polling, flow and syslog, and one more machine that stands in for any of them. How many each
-// needs comes from New Relic's figures per CPU core, filled to about 85% (FILL), and from the load
-// the kind of work has to carry. The SNMP role is round 1's collector plan (collectorPlan), one
-// block of ranges for each machine. Nothing here is saved: the numbers and the words come from the
-// state each time, so changing a polling interval, a volume or what is monitored changes the plan.
-// Every function here is pure.
+// SNMP polling, ping only, flow and syslog, and one more machine that stands in for any of them. How
+// many each needs comes from New Relic's figures per CPU core, filled to about 85% (FILL), and from
+// the load the kind of work has to carry. The SNMP role is round 1's collector plan (collectorPlan),
+// one block of ranges for each machine. Nothing here is saved: the numbers and the words come from
+// the state each time, so changing a polling interval, a volume or what is monitored changes the
+// plan. Every function here is pure.
 
 // What every machine is: 1 vCPU / 1 GB, the small host New Relic's docs cite. With every machine
 // the same size, the failover machine can stand in for any other.
@@ -78,19 +78,21 @@ export function volumeLeft(s: NetworkAgentState, kind: DataKind): number {
   return Math.max(0, (expectedVolumes(s)[kind] ?? 0) - kept)
 }
 
-// What each kind of work has to carry. SNMP polling carries the devices monitored: the ones found
-// that no rule and no exclusion of the customer's removes. Flow and syslog carry the volume expected
-// each second as it was entered in step 2 (expectedVolumes), and not what the Flow page drops:
-// dropping flow cuts ingest, not machines. A volume is null for a kind answered No, and also for a
-// Yes whose number can't be read. The Demo's "Raise flow volume" takes flow up to RAISED_FLOW when
-// that is more than the volume or the volume can't be read, but it does not turn flow on.
+// What each kind of work has to carry. SNMP polling carries the devices monitored that are polled
+// with SNMP: the ones found that no rule and no exclusion of the customer's removes, less the ones
+// that are only pinged. Ping only carries those (pingOnlyCount). Flow and syslog carry the volume
+// expected each second as it was entered in step 2 (expectedVolumes), and not what the Flow page
+// drops: dropping flow cuts ingest, not machines. A volume is null for a kind answered No, and also
+// for a Yes whose number can't be read. The Demo's "Raise flow volume" takes flow up to RAISED_FLOW
+// when that is more than the volume or the volume can't be read, but it does not turn flow on.
 export function roleLoads(
   s: NetworkAgentState,
-): { snmp: number; flow: number | null; syslog: number | null } {
+): { snmp: number; ping: number; flow: number | null; syslog: number | null } {
   const { flow, syslog } = expectedVolumes(s)
   const raised = s.fleet.flowRaised && isOn(s, 'flow')
   return {
     snmp: collectorPlan(s).devices,
+    ping: pingOnlyCount(s),
     flow: raised ? Math.max(flow ?? 0, RAISED_FLOW) : flow,
     syslog,
   }
@@ -105,23 +107,24 @@ function dataMachines(on: boolean, load: number | null, perMachine: number): num
 }
 
 // How many machines each role needs. SNMP polling needs one for each collector of the plan, which
-// packs the devices by capacity and keeps subnets together. Ping only needs none until the devices
-// that are monitored with ping only are counted. Flow and syslog need their load over 1,700.
-// Failover is one more machine, wanted whenever any other role needs one. The numbers mean
-// something only once discovery is done: before that the devices are not all found, so a caller
-// asks first (settleRoles, provisionRows and addEveryMachine do).
+// packs the devices by capacity and keeps subnets together. Ping only needs its devices over 8,750,
+// and none with no device only pinged. Flow and syslog need their load over 1,700. Failover is one
+// more machine, wanted whenever any other role needs one. The numbers mean something only once
+// discovery is done: before that the devices are not all found, so a caller asks first (settleRoles,
+// provisionRows and addEveryMachine do).
 export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
   const loads = roleLoads(s)
   const snmp = collectorPlan(s).collectors.length
+  const ping = Math.ceil(loads.ping / PING_PER_MACHINE)
   const flow = dataMachines(isOn(s, 'flow'), loads.flow, FLOW_PER_MACHINE)
   const syslog = dataMachines(isOn(s, 'syslog'), loads.syslog, SYSLOG_PER_MACHINE)
-  return { snmp, ping: 0, flow, syslog, failover: snmp + flow + syslog > 0 ? 1 : 0 }
+  return { snmp, ping, flow, syslog, failover: snmp + ping + flow + syslog > 0 ? 1 : 0 }
 }
 
 // How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample.
 export function totalNeeded(s: NetworkAgentState): number {
-  const { snmp, flow, syslog, failover } = roleNeeds(s)
-  return snmp + flow + syslog + failover
+  const { snmp, ping, flow, syslog, failover } = roleNeeds(s)
+  return snmp + ping + flow + syslog + failover
 }
 
 // What each role is called on the screen. The provision table reads it, and it is exported for the
@@ -174,9 +177,10 @@ function dataRow(role: DataKind, load: string, perMachine: number, machines: num
   }
 }
 
-// The table by role, in the order roles are given out: SNMP polling, then flow, then syslog when
-// they are on, then failover. There is no table until discovery is done, because the devices are
-// not all found before that and so the machines the plan needs are not known.
+// The table by role, in the order roles are given out: SNMP polling, then ping only when a device is
+// only pinged, then flow, then syslog when they are on, then failover. There is no table until
+// discovery is done, because the devices are not all found before that and so the machines the plan
+// needs are not known.
 export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
   if (s.discovery.status !== 'done') return []
   const loads = roleLoads(s)
@@ -188,6 +192,15 @@ export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
     takes: `~${formatCount(snmpPerMachine(s))}`,
     machines: formatCount(needs.snmp),
   }]
+  if (loads.ping > 0) {
+    rows.push({
+      role: 'ping',
+      label: ROLE_LABELS.ping,
+      load: countOf(loads.ping, 'device'),
+      takes: `~${formatCount(PING_PER_MACHINE)}`,
+      machines: formatCount(needs.ping),
+    })
+  }
   if (isOn(s, 'flow')) {
     const load = volumeText(loads.flow, VOLUME_NOUN.flow)
     rows.push(dataRow('flow', load, FLOW_PER_MACHINE, needs.flow))
@@ -230,18 +243,22 @@ function figuresText(snmp: number, flow: number, syslog: number): string {
 }
 
 // "How this was sized", in plain words under the table, one sentence to a line: New Relic's
-// figures per core; the fill and what one machine takes; one container to a machine; subnets kept
-// together; a sentence for each range that is split, in address order (none when no range is too
-// big for one machine); and what polling half as often would save in SNMP machines, which is left
-// out when it saves none, as it does with nothing monitored.
+// figures per core; the fill and what one machine takes; what a Ping only machine takes, when any
+// device is only pinged; one container to a machine; subnets kept together; a sentence for each
+// range that is split, in address order (none when no range is too big for one machine); and what
+// polling half as often would save in SNMP machines, which is left out when it saves none, as it
+// does with nothing monitored.
 export function sizingText(s: NetworkAgentState): string[] {
   const { collectors, splits, whatIf } = collectorPlan(s)
   const perCore = figuresText(PER_CORE.snmp, PER_CORE.flow, PER_CORE.syslog)
   const perMachine = figuresText(snmpPerMachine(s), FLOW_PER_MACHINE, SYSLOG_PER_MACHINE)
   const filled = `Machines are filled to about ${FILL_PERCENT}%`
+  const ping = `A ping-only device is about a tenth of an SNMP one, so one machine pings about ${
+    formatCount(PING_PER_MACHINE)}.`
   const lines = [
     `New Relic's figures per CPU core: ${perCore}.`,
     `${filled}, so one ${MACHINE_SIZE_TEXT} machine takes ${perMachine}.`,
+    ...(pingOnlyCount(s) > 0 ? [ping] : []),
     "Each machine runs one container, which does about one core's work.",
     'Devices on the same subnet stay on one machine.',
     ...splits.map(

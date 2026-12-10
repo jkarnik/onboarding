@@ -4,16 +4,17 @@ import { startRoles } from './containers'
 import { applyLiveMonitor } from './discovery'
 import { failMachine } from './failover'
 import { addEveryMachine, joinMachine } from './joining'
+import { monitoredLoads } from './load'
 import { setSyslog, setSyslogRate } from './monitor'
 import { collectorPlan } from './plan'
 import { setDefault, setOverride } from './polling'
 import {
-  fillOrderLine, raiseFlowVolume, roleCapacityAlerts, takesNextMachine,
+  fillOrderLine, raiseFlowVolume, roleCapacityAlerts, takesNextMachine, takesOne,
 } from './roleCapacity'
 import { roleOf } from './roles'
-import { roleNeeds } from './sizing'
+import { PING_PER_MACHINE, roleNeeds } from './sizing'
 import {
-  DATA_CENTER_ONLY, HQ_ONLY, discovered, nameOf, savedAs, settle, startedFleet,
+  DATA_CENTER_ONLY, HQ_ONLY, discovered, nameOf, pollEvery, savedAs, settle, startedFleet,
 } from './testStates'
 
 // The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
@@ -372,4 +373,110 @@ test('with no role short, the next machine takes no role, and there is no line',
   for (const role of ['snmp', 'flow', 'syslog'] as const) {
     expect(takesNextMachine(fleet, role)).toBe(false)
   }
+})
+
+// The Ping only role. A machine takes 8,750 devices that are only pinged (the plan's own figure, which
+// does not follow the polling settings), and its alert is the one a role with no address and nothing
+// to poll less often has: add a machine.
+const pingOnly = (s: NetworkAgentState, devices: number): NetworkAgentState => ({
+  ...s,
+  review: { ...s.review, pingOnly: monitoredLoads(s).slice(0, devices).map((l) => l.device.id) },
+})
+
+// The whole fleet with 58 devices moved to ping only after monitoring started: the plan asks for a
+// Ping only machine and none is in.
+const pingingFleet = (devices = 58): NetworkAgentState => pingOnly(startedFleet(), devices)
+
+// A fleet of 24 machines, the 24th the Ping only machine, started, with `devices` only pinged.
+const withPingMachine = (devices: number): NetworkAgentState => {
+  const joined = joinMachine(pingOnly(startedFleet(), 58))
+  expect(roleOf(joined, nameOf(24))).toEqual({ role: 'ping', slot: 0 })
+  return pingOnly(joined, devices)
+}
+
+test('one Ping only machine takes 8,750 devices, whatever the polling settings', () => {
+  const base = startedFleet()
+  expect(takesOne(base, 'ping')).toBe(PING_PER_MACHINE)
+  expect(takesOne(base, 'ping')).toBe(8750)
+  // SNMP polling's figure follows the settings and Ping only's does not.
+  const slow = pollEvery(base, 120)
+  expect(takesOne(slow, 'snmp')).toBeGreaterThan(takesOne(base, 'snmp'))
+  expect(takesOne(slow, 'ping')).toBe(8750)
+  const others = [takesOne(base, 'snmp'), takesOne(base, 'flow'), takesOne(base, 'syslog')]
+  expect(others).toEqual([1030, 2000, 2000])
+})
+
+test('a Ping only role no machine holds alerts, and offers a machine and nothing else', () => {
+  const s = pingingFleet()
+  expect(roleNeeds(s).ping).toBe(1)
+  expect(roleCapacityAlerts(s)).toEqual([{
+    role: 'ping',
+    text: 'Ping only has no machines yet',
+    percent: 100,
+    actions: ['add-machine'],
+  }])
+  expect(takesNextMachine(s, 'ping')).toBe(true)
+  expect(takesNextMachine(s, 'snmp')).toBe(false)
+})
+
+test("a Ping only machine's use is its devices over the 8,750 it takes", () => {
+  // 58 devices are 1% of it, and no alert. 8,050 are 92%.
+  expect(roleCapacityAlerts(withPingMachine(58))).toEqual([])
+  expect(roleCapacityAlerts(withPingMachine(8050))).toEqual([{
+    role: 'ping',
+    text: 'Ping only is at 92% of what its 1 machine takes',
+    percent: 92,
+    actions: ['add-machine'],
+  }])
+})
+
+test('a Ping only machine alerts when the plan needs a second, even at 100%', () => {
+  // 8,751 devices need two machines and one holds the role: it is short, and that machine is at 100%.
+  const s = withPingMachine(8751)
+  expect(roleNeeds(s).ping).toBe(2)
+  expect(roleCapacityAlerts(s).map(({ role, text }) => [role, text])).toEqual([
+    ['ping', 'Ping only is at 100% of what its 1 machine takes'],
+  ])
+})
+
+test('polling less often counts SNMP machines only, and Ping only never offers it', () => {
+  // SNMP off by default and the HQ's three profiles polled by SNMP (466 devices): SNMP polling needs
+  // one machine, with half the polling still needing one, and the other 9,404 devices are pinged, which
+  // takes two Ping only machines. With neither role held by a machine, both alert (as flow and syslog
+  // do, which are left out). The effect line of SNMP polling counts its own machines (1), not the
+  // plan's, and Ping only has none.
+  const first = startedWith(1)
+  const off = setDefault(first, 'snmp', { on: false, seconds: 60 })
+  const hq = HQ_ONLY.reduce((now, id) => setOverride(now, id, 'snmp', 60), off)
+  const bare = { ...hq, fleet: { ...hq.fleet, roles: { ...hq.fleet.roles, snmp: [], ping: [] } } }
+  expect(roleNeeds(bare)).toMatchObject({ snmp: 1, ping: 2 })
+  const polling = roleCapacityAlerts(bare).filter(({ role }) => role === 'snmp' || role === 'ping')
+  expect(polling).toEqual([
+    {
+      role: 'snmp',
+      text: 'SNMP polling has no machines yet',
+      percent: 100,
+      actions: ['add-machine', 'poll-less'],
+      pollLessText: 'Polling every 2 min would still need 1 machine',
+    },
+    { role: 'ping', text: 'Ping only has no machines yet', percent: 100, actions: ['add-machine'] },
+  ])
+})
+
+test('the order line names Ping only when the plan has the role, and takes the machine that joins', () => {
+  // Ping only is given before flow: with flow raised past what its eight take and 58 devices moved to
+  // ping only, both are short, the line says the order with Ping only second, and the next machine
+  // joins Ping only.
+  const both = raiseFlowVolume(pingingFleet())
+  expect(roleCapacityAlerts(both).map(({ role }) => role)).toEqual(['ping', 'flow'])
+  expect(fillOrderLine(both)).toBe(
+    'Machines that join fill SNMP polling first, then ping only, then flow, then syslog.',
+  )
+  expect(takesNextMachine(both, 'ping')).toBe(true)
+  expect(takesNextMachine(both, 'flow')).toBe(false)
+  const after = joinMachine(both)
+  expect(roleOf(after, after.machines[after.machines.length - 1].name)?.role).toBe('ping')
+  // One alert alone needs no line, and a plan with no Ping only role keeps the line it had.
+  expect(fillOrderLine(pingingFleet())).toBeNull()
+  expect(fillOrderLine(startedWith(10))).toBe(FILL_ORDER)
 })
