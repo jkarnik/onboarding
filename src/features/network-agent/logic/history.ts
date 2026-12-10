@@ -13,6 +13,7 @@ import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
 import { commandAddress } from './install'
 import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
+import { PING_RESPONDERS } from './pingResponders'
 import { intervalWords, missedPingsWords } from './polling'
 import { sameValue } from './profileEditor'
 import { countOf, countTargetLines, formatCount, parseTargets } from './targets'
@@ -388,19 +389,45 @@ function byHandBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[]
   return byHandVersions(next, idsAdded(was.excluded, now.excluded).length, [...monitored])
 }
 
-// "Moved 58 devices to ping only" and "Moved 1 device back to SNMP": the devices a change put on the list
-// of those that are only pinged (`review.pingOnly`) are one version, the ones it took off it another, each
-// counted as it is moved, whichever way they got there. A draft shows none, as for `byHand`: a state holds
-// only the ids, and a version counts what one change moved.
+// The ids of the devices that answer only ping, which the list of those that are only pinged
+// (`review.pingOnly`) holds beside the devices that answer SNMP and were moved to ping only. Read once.
+let responderIds: ReadonlySet<string> | null = null
+function isResponder(id: string): boolean {
+  if (responderIds === null) responderIds = new Set(PING_RESPONDERS.map((responder) => responder.id))
+  return responderIds.has(id)
+}
+
+// "Moved 58 devices to ping only" and "Moved 1 device back to SNMP": the devices that answer SNMP, which a
+// change put on the list of those that are only pinged (`review.pingOnly`), are one version, the ones it
+// took off it another, each counted as it is moved, whichever way they got there. A device that answers
+// only ping was never polled over SNMP, so step 4's two actions for it are told as they are named: "Started
+// monitoring 3 devices with ping only" (Monitor with ping only) and "Stopped monitoring 10.10.2.199"
+// (Don't monitor), each its own version, the one device by its address. In the order the four are told
+// here. A draft shows none, as for `byHand`: a state holds only the ids, and a version counts what one
+// change moved.
 function pingOnlyBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
   const [was, now] = [prev.review.pingOnly, next.review.pingOnly]
   // Most ticks leave the list as it is, the very array, and there is nothing to compare.
   if (was === now) return []
-  const [onto, back] = [idsAdded(was, now).length, idsAdded(now, was).length]
-  return [
-    ...(onto === 0 ? [] : [{ key: 'ping-only', what: `Moved ${countOf(onto, 'device')} to ping only` }]),
-    ...(back === 0 ? [] : [{ key: 'snmp', what: `Moved ${countOf(back, 'device')} back to SNMP` }]),
-  ]
+  const [added, removed] = [idsAdded(was, now), idsAdded(now, was)]
+  const [onto, started] = [added.filter((id) => !isResponder(id)), added.filter(isResponder)]
+  const [back, stopped] = [removed.filter((id) => !isResponder(id)), removed.filter(isResponder)]
+  const versions: Item[] = []
+  if (onto.length > 0) {
+    versions.push({ key: 'ping-only', what: `Moved ${countOf(onto.length, 'device')} to ping only` })
+  }
+  if (started.length > 0) {
+    versions.push({
+      key: 'ping-monitored', what: `Started monitoring ${devicesNamed(next, started)} with ping only`,
+    })
+  }
+  if (back.length > 0) {
+    versions.push({ key: 'snmp', what: `Moved ${countOf(back.length, 'device')} back to SNMP` })
+  }
+  if (stopped.length > 0) {
+    versions.push({ key: 'ping-stopped', what: `Stopped monitoring ${devicesNamed(next, stopped)}` })
+  }
+  return versions
 }
 
 // How the setup polls, in step 5, as the history tells it: "Set the Ping default to every 2 min" for a

@@ -3,7 +3,8 @@ import type { NetworkAgentState } from '../types'
 import { startRoles } from './containers'
 import { foundDevices, pingRespondersFound } from './discovery'
 import {
-  addExclusionRule, excludeDevices, exclusionOf, includeDevice, moveToPingOnly, removeExclusionRule,
+  addExclusionRule, dontMonitor, excludeDevices, exclusionOf, includeDevice, moveToPingOnly,
+  removeExclusionRule, snmpAgain,
 } from './exclusions'
 import { recordVersions, setupHistory } from './history'
 import { ignoreScheduled, triggerScheduledDiscovery } from './scheduled'
@@ -227,11 +228,11 @@ test('including a device that answers only ping and is chosen is monitored again
   expect(newest(included).what).toBe(`Monitored ${RESPONDER_ADDRESS} again`)
 })
 
-test('choosing the device after the include changes nothing in the history', () => {
+test('choosing the device after the include leaves the include as it was told, and adds the choice', () => {
   const included = recorded(live, (s) => ruledResponder(s), (s) => includeDevice(s, RESPONDER))
   const chosen = recorded(included, (s) => moveToPingOnly(s, [RESPONDER]))
 
-  expect(whats(chosen)).toEqual(whats(included))
+  expect(whats(chosen)).toEqual([...whats(included), `Started monitoring ${RESPONDER_ADDRESS} with ping only`])
 })
 
 test('a draft names it the same way: its address, and stopped when it is not chosen', () => {
@@ -251,7 +252,47 @@ test('one change that includes a chosen device and one that is not chosen is two
   const both = recorded(chosen, (s) => ({ ...s, review: { ...s.review, included: [RESPONDER, 'dev-10230'] } }))
 
   expect(other).toBeDefined()
-  expect(whats(both).slice(before.length)).toEqual([
+  // The version after `before` is the choice of the device ("Started monitoring ... with ping only").
+  expect(whats(both).slice(before.length + 1)).toEqual([
     `Monitored ${RESPONDER_ADDRESS} again`, `Stopped excluding ${other?.ip}`,
   ])
+})
+
+// Step 4's two actions for a device that answers only ping are told as they are named, and not as a move
+// of an SNMP device: "Monitor with ping only" is "Started monitoring 10.10.2.199 with ping only" and "Don't
+// monitor" is "Stopped monitoring 10.10.2.199", the one device by its address, several by their count.
+test("Monitor with ping only and Don't monitor on a device that answers only ping are told as they are", () => {
+  const chosen = recorded(live, (s) => moveToPingOnly(s, [RESPONDER]))
+  const taken = recorded(chosen, (s) => dontMonitor(s, RESPONDER))
+
+  expect(whats(chosen).slice(before.length)).toEqual([`Started monitoring ${RESPONDER_ADDRESS} with ping only`])
+  expect(newest(chosen)).toEqual({
+    version: before.length + 1, what: `Started monitoring ${RESPONDER_ADDRESS} with ping only`, when: 'today',
+  })
+  expect(whats(taken).slice(before.length)).toEqual([
+    `Started monitoring ${RESPONDER_ADDRESS} with ping only`, `Stopped monitoring ${RESPONDER_ADDRESS}`,
+  ])
+  expect(whats(taken).join('|')).not.toContain('SNMP')
+})
+
+test('devices that answer only ping and devices that answer SNMP, moved in one change, are two versions', () => {
+  const [a, b] = idsOf(monitoredIn(live))
+  const responders = ['dev-10229', 'dev-10230', 'dev-10231']
+  const chosen = recorded(live, (s) => moveToPingOnly(s, [a, ...responders, b]))
+  const taken = recorded(chosen, (s) => ({ ...s, review: { ...s.review, pingOnly: [] } }))
+
+  expect(whats(chosen).slice(before.length)).toEqual([
+    'Moved 2 devices to ping only', 'Started monitoring 3 devices with ping only',
+  ])
+  expect(whats(taken).slice(before.length + 2)).toEqual([
+    'Moved 2 devices back to SNMP', 'Stopped monitoring 3 devices',
+  ])
+})
+
+test('SNMP again on a device moved to ping only is still "Moved 1 device back to SNMP"', () => {
+  const [a] = idsOf(monitoredIn(live))
+  const moved = recorded(live, (s) => moveToPingOnly(s, [a]))
+  const back = recorded(moved, (s) => snmpAgain(s, a))
+
+  expect(whats(back).slice(before.length)).toEqual(['Moved 1 device to ping only', 'Moved 1 device back to SNMP'])
 })
