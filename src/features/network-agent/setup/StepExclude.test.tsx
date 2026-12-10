@@ -26,6 +26,10 @@ const LEAD =
 // line of what is monitored and what is excluded, which says so of ping only when any device is.
 const FOUND_LINE = 'Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only'
 const COUNT_LINE = '9,870 to monitor · 344 excluded'
+// The count line is made of spans, one for each count, so a count is never parted from what it counts. It is
+// found by its whole text.
+const foundLine = (text = FOUND_LINE) =>
+  screen.getByText((_, element) => element?.textContent === text)
 const NOT_FOUND = "Discovery hasn't found any devices yet."
 const APPLIES = 'Applies as devices are found'
 // What step 4's card says of step 2's IP exclusion in the sample, once discovery is done and before.
@@ -101,7 +105,7 @@ test('shows the count line, the rules and the devices', () => {
 
   // The rules are the card's two, each with the devices it excludes, and under them one line for the
   // range of step 2, as the card of step 2 shows it: 38 + 242 + 64 are the 344.
-  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(foundLine()).toBeInTheDocument()
   expect(screen.getByText(COUNT_LINE)).toBeInTheDocument()
   expect(ruleLines()).toEqual([
     'Hostname contains printer · removes 38 devices',
@@ -133,7 +137,7 @@ test('puts the count line over the rules, the table under them and the footer la
   const order = [
     screen.getByRole('heading', { level: 2, name: 'Exclude devices' }),
     screen.getByText(LEAD),
-    screen.getByText(FOUND_LINE),
+    foundLine(),
     screen.getByText(COUNT_LINE),
     rulesCard(),
     screen.getByRole('heading', { level: 3, name: 'Devices found' }),
@@ -158,7 +162,7 @@ test('names the table by the heading over it, not by a label of its own', () => 
 })
 
 // The two lines of counts, in the element that holds them.
-const countRegion = () => screen.getByText(FOUND_LINE).closest('[aria-live]') as HTMLElement
+const countRegion = () => foundLine().closest('[aria-live]') as HTMLElement
 
 // The first line names the devices that answer SNMP and those that answer only ping, which add up to the
 // devices found. The second says what is monitored and what is excluded, and names the monitored
@@ -166,9 +170,19 @@ const countRegion = () => screen.getByText(FOUND_LINE).closest('[aria-live]') as
 test('the count line names the devices that answer only ping', () => {
   discovered()
   renderStep()
-  expect(screen.getByText('Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only'))
+  expect(foundLine('Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only'))
     .toBeInTheDocument()
   expect(screen.queryByText(/to monitor · \d[\d,]* excluded · /)).not.toBeInTheDocument()
+})
+
+// A count keeps its words together, so the line breaks only at a " · " and a number is never parted from
+// what it counts, as the notes on make the line too long for one row at 1280px.
+test('each count of the count line keeps its words together', () => {
+  discovered()
+  renderStep()
+  for (const count of ['Discovery found 10,756 devices', '10,214 answer SNMP', '542 answer ping only']) {
+    expect(screen.getByText(count)).toHaveStyle({ whiteSpace: 'nowrap' })
+  }
 })
 
 test('the count lines follow devices moved to ping only, and chosen from those that answer only ping', async () => {
@@ -180,14 +194,14 @@ test('the count lines follow devices moved to ping only, and chosen from those t
   await user.click(box(ROUTER_1))
   await user.click(box(ROUTER_2))
   await user.click(press('Ping only 2 selected'))
-  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(foundLine()).toBeInTheDocument()
   expect(screen.getByText('9,870 to monitor · 344 excluded · 2 ping only')).toBeInTheDocument()
 
   // One of those that answer only ping is chosen: it is one more to monitor, and one more ping only,
   // and the devices found and those that answer only ping do not move.
   await user.selectOptions(screen.getByLabelText('Show'), 'Answer only ping (542)')
   await user.click(screen.getAllByRole('button', { name: 'Monitor with ping only' })[0])
-  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(foundLine()).toBeInTheDocument()
   expect(screen.getByText('9,871 to monitor · 344 excluded · 3 ping only')).toBeInTheDocument()
 
   // Moved back, the router leaves the count.
@@ -199,7 +213,7 @@ test('the count lines follow devices moved to ping only, and chosen from those t
   // with the router still moved.
   await user.selectOptions(screen.getByLabelText('Show'), 'Answer only ping (542)')
   await user.click(screen.getByRole('button', { name: "Don't monitor" }))
-  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(foundLine()).toBeInTheDocument()
   expect(screen.getByText('9,870 to monitor · 344 excluded · 1 ping only')).toBeInTheDocument()
 })
 
@@ -212,7 +226,7 @@ test('a device that answers only ping and is excluded by a rule is counted once,
   await user.selectOptions(screen.getByLabelText('Rule type'), 'Hostname contains')
   await enter(user, screen.getByLabelText('Hostname contains'), '10.10.2.199')
   await user.click(press('Add rule'))
-  expect(screen.getByText(FOUND_LINE)).toBeInTheDocument()
+  expect(foundLine()).toBeInTheDocument()
   expect(screen.getByText('9,870 to monitor · 345 excluded')).toBeInTheDocument()
 })
 
@@ -225,7 +239,7 @@ test('the count lines are one polite live region, read whole', () => {
   const region = countRegion()
   expect(region).toHaveAttribute('aria-live', 'polite')
   expect(region).toHaveAttribute('aria-atomic', 'true')
-  expect(region).toContainElement(screen.getByText(FOUND_LINE))
+  expect(region).toContainElement(foundLine())
   expect(region).toContainElement(screen.getByText(COUNT_LINE))
 })
 
@@ -296,7 +310,7 @@ test('says "1 device" when discovery found one', () => {
   updateState(skipDiscovery)
   renderStep()
 
-  expect(screen.getByText('Discovery found 1 device · 1 answers SNMP · 0 answer ping only'))
+  expect(foundLine('Discovery found 1 device · 1 answers SNMP · 0 answer ping only'))
     .toBeInTheDocument()
   expect(screen.getByText('1 to monitor · 0 excluded')).toBeInTheDocument()
   expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument()
@@ -544,7 +558,7 @@ test('the count line counts a shared device as monitored', () => {
 
   // The Lab monitors its 64 devices and the 4 switches, whatever Production does about them.
   const labLine = '68 to monitor · 0 excluded'
-  expect(screen.getByText('Discovery found 68 devices · 68 answer SNMP · 0 answer ping only'))
+  expect(foundLine('Discovery found 68 devices · 68 answer SNMP · 0 answer ping only'))
     .toBeInTheDocument()
   expect(screen.getByText(labLine)).toBeInTheDocument()
   expect(screen.getByRole('option', { name: 'Monitored by more than one agent (4)' }))

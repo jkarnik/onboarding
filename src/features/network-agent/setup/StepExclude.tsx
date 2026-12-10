@@ -1,11 +1,11 @@
 import { useId } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { excludeLineCounts, excludeShowCounts } from '../logic/excludeRows'
 import { alsoMonitoredLine } from '../logic/sharedDevices'
 import type { AlsoBy } from '../logic/sharedDevices'
-import { countOf, formatCount } from '../logic/targets'
+import { answerCounts, countOf, formatCount } from '../logic/targets'
 import { SETUP_NOTES } from '../notes/setupNotes'
 import { ExclusionRules } from '../review/ExclusionRules'
 import type { NetworkAgentState } from '../types'
@@ -26,8 +26,12 @@ const LEAD_STYLE: CSSProperties = { margin: '0 0 16px', color: 'var(--muted)', m
 const COUNT_STYLE: CSSProperties = { margin: '0 0 12px', fontWeight: 600 }
 
 // The count line is about 600px long in type this heavy, a little over the step's column with the notes
-// on, so it goes on to a second line, which is balanced against the first and not left with a word.
+// on, so it goes on to a second line, which is balanced against the first and not left with a word. Each
+// of its three counts keeps its words together, so the line breaks only at a " · ": no number is parted
+// from what it counts.
 const COUNT_LINE: CSSProperties = { display: 'block', textWrap: 'balance' }
+
+const COUNT: CSSProperties = { whiteSpace: 'nowrap' }
 
 const MONITORED_LINE: CSSProperties = { display: 'block', fontWeight: 400 }
 
@@ -37,11 +41,9 @@ const SHARED_STYLE: CSSProperties = { margin: '0 0 12px', color: 'var(--amber)' 
 // The heading over the table, at the size of the rules card's heading above it.
 const SUBHEADING: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
-// "answer" with the number it follows, as a verb does: "1 answers SNMP", "542 answer ping only".
-const answer = (count: number) => (count === 1 ? 'answers' : 'answer')
-
 // The count line: "Discovery found 10,756 devices · 10,214 answer SNMP · 542 answer ping only", the devices
-// found, those that answer SNMP and those that answer only ping, which add up to the first. Under it,
+// found, those that answer SNMP and those that answer only ping, which add up to the first. The last two
+// are worded as step 3's banner words them (answerCounts). Under it,
 // "9,870 to monitor · 344 excluded", what stays monitored and what a rule or the customer takes out, with
 // "· 3 ping only" after them when any monitored device is monitored with ping only (one of the
 // 9,870, so it adds nothing). They are the numbers beside the choices of Show, which count the devices
@@ -49,12 +51,18 @@ const answer = (count: number) => (count === 1 ? 'answers' : 'answer')
 // agent monitors too is monitored here, so it is one of those to monitor. A device that answers only
 // ping is monitored only once the customer chooses it, so it is none of the two until then, and when a
 // rule excludes one it is one of the excluded.
-function countLines(s: NetworkAgentState, alsoBy: AlsoBy): [found: string, monitored: string] {
+function countLines(s: NetworkAgentState, alsoBy: AlsoBy): [found: ReactNode, monitored: string] {
   const counts = excludeLineCounts(s, alsoBy)
-  const found =
-    `Discovery found ${countOf(counts.found, 'device')} · ` +
-    `${formatCount(counts.answerSnmp)} ${answer(counts.answerSnmp)} SNMP · ` +
-    `${formatCount(counts.answerPingOnly)} ${answer(counts.answerPingOnly)} ping only`
+  const [snmp, pingOnlyFound] = answerCounts(counts.answerSnmp, counts.answerPingOnly)
+  const found = (
+    <>
+      <span style={COUNT}>{`Discovery found ${countOf(counts.found, 'device')}`}</span>
+      {' · '}
+      <span style={COUNT}>{snmp}</span>
+      {' · '}
+      <span style={COUNT}>{pingOnlyFound}</span>
+    </>
+  )
   const pingOnly = counts.pingOnly === 0 ? '' : ` · ${formatCount(counts.pingOnly)} ping only`
   const monitored =
     `${formatCount(counts.monitored)} to monitor · ${formatCount(counts.excluded)} excluded${pingOnly}`
@@ -98,7 +106,7 @@ export function StepExclude({ onBack, onContinue }: StepProps) {
   const alsoBy = useAlsoMonitoredBy()
   const done = state.discovery.status === 'done'
   const shared = done ? excludeShowCounts(state, alsoBy).shared : 0
-  const [found, monitored] = done ? countLines(state, alsoBy) : ['', '']
+  const [found, monitored] = done ? countLines(state, alsoBy) : [null, '']
   const headingId = useId()
 
   return (

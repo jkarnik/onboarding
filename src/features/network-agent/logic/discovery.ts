@@ -21,7 +21,7 @@ import {
 import type { ClusterRanges, Run } from './scanRuns'
 import { stepIndex } from './setup'
 import { machineName } from './setupNames'
-import { formatCount, inTargets, ipToNumber, parseTargets } from './targets'
+import { answerCounts, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // Step 3, "Discover": a simulated discovery of the Acme Retail network, about an hour and a half of
@@ -583,15 +583,22 @@ const draftsMonitoring = (
 ): boolean => models.every((id) => drafts[id].stage === 'monitoring')
 
 // The banner line for a discovery that is done: how many devices were found, and how many device models
-// with no profile got one drafted for them. A scan that met none leaves that part out. The profiles are
-// still being drafted when the scan ends, so the line says the models are getting them until the draft
-// of every model in the scan is monitoring. A model outside the scan is not waited for.
+// with no profile got one drafted for them. The devices are those that answer SNMP and those that answer only
+// ping, and when some answer only ping the line counts both as step 4's count line does (answerCounts). A
+// scan that met none of the second kind says only how many were found, and one that met no model without a
+// profile leaves that part out. The profiles are still being drafted when the scan ends, so the line says
+// the models are getting them until the draft of every model in the scan is monitoring. A model outside the
+// scan is not waited for.
 function summaryLine(
   found: number,
+  pingFound: number,
   newModels: ReadonlyArray<DraftModelId>,
   drafts: NetworkAgentState['drafts'],
 ): string {
-  const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'} found`
+  const total = found + pingFound
+  const counts = pingFound === 0 ? '' : ` · ${answerCounts(found, pingFound).join(' · ')}`
+  const devices =
+    `Discovery finished: ${formatCount(total)} ${total === 1 ? 'device' : 'devices'} found${counts}`
   const models = newModels.length
   if (models === 0) return devices
   const built = draftsMonitoring(newModels, drafts)
@@ -708,7 +715,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
             text, message: separateNetworkMessage(text, machineName(s, 1)),
           }))
         : [],
-    summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
+    summary: done ? summaryLine(found, pingFound, scope.newModels, s.drafts) : '',
   }
 }
 

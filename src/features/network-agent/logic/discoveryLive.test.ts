@@ -730,7 +730,7 @@ test('the Discover screen counts what is found, so it leaves out the devices of 
     expect(view.found).toBe(3024)
     expect(view.snmpReachable).toBe(3024)
     expect(view.identified).toBe(3024 - 40)
-    expect(view.summary).toContain('Discovery finished: 3,024 devices found. 1 device model')
+    expect(view.summary).toContain('Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model')
     s = advanceExtraScan(s)
   }
 
@@ -738,7 +738,7 @@ test('the Discover screen counts what is found, so it leaves out the devices of 
   expect(view.found).toBe(10214)
   expect(view.found).toBe(foundDevices(s).length)
   expect(view.identified).toBe(10214 - 118) // 40 PDUs, 30 LTE routers and 48 switches have no profile
-  expect(view.summary).toContain('Discovery finished: 10,214 devices found. 3 device models')
+  expect(view.summary).toContain('Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models')
 })
 
 // The ranges the Discover screen calls out as separate networks, as typed, in the order it lists them.
