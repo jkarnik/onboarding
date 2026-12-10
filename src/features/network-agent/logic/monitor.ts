@@ -183,6 +183,11 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     syslog: false,
     flowRate: '',
     syslogRate: '',
+    // Like Production's, the sample puts no cluster in the setup, and leaves the ones it has as they are.
+    clusters: s.monitor.clusters,
+    nextClusterSeq: s.monitor.nextClusterSeq,
+    // Off until phase 11's fill turns it on.
+    traps: false,
   }
   const review = { ...s.review, rules: [] }
   const defaults = {
