@@ -819,7 +819,9 @@ test("Show's field has room for its longest choice with the largest count", () =
   render(<Found />)
 
   const biggest = 10214
-  const longest = showOptions({ all: biggest, monitored: biggest, excluded: biggest, shared: biggest })
+  const longest = showOptions({
+    all: biggest, monitored: biggest, excluded: biggest, shared: biggest, 'ping-only': biggest,
+  })
     .map((option) => option.label)
     .reduce((a, b) => (b.length > a.length ? b : a))
   expect(longest).toBe('Monitored by more than one agent (10,214)')
