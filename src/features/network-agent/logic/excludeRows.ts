@@ -8,6 +8,7 @@ import type { Device } from './inventory'
 import { oncePerState } from './memo'
 import type { PingResponder } from './pingResponders'
 import { profilePolling } from './polling'
+import { profileIdOf } from './profiles'
 import type { AlsoBy } from './sharedDevices'
 
 // Step 4's table of devices: a row for each device discovery has found, in the order it found them,
@@ -89,8 +90,9 @@ const pingOnlyOf = oncePerState((s): ReadonlySet<string> => new Set(s.review.pin
 
 // How a device nobody excludes is monitored. A device that answers SNMP is monitored over SNMP and ping,
 // unless the customer moved it to ping only or its profile has SNMP off, and the customer's move is named
-// before the profile's. A device that answers only ping is monitored with ping only when the customer
-// chose it, and is not monitored otherwise.
+// before the profile's. The profile is the one the rest of the app reads (profileIdOf), which for a
+// device whose model has no standard profile yet is its draft model's. A device that answers only ping is
+// monitored with ping only when the customer chose it, and is not monitored otherwise.
 function monitoring(
   s: NetworkAgentState, device: Readonly<Device> | null, id: string,
 ): Pick<ExcludeRow, 'status' | 'statusText'> {
@@ -101,7 +103,7 @@ function monitoring(
       : { status: 'not-monitored', statusText: 'Not monitored' }
   }
   if (chosen) return { status: 'ping-you', statusText: 'Ping only · moved by you' }
-  if (profilePolling(s, device.profileId ?? '').snmp === null) {
+  if (profilePolling(s, profileIdOf(device)).snmp === null) {
     return { status: 'ping-profile', statusText: 'Ping only · its profile has SNMP off' }
   }
   return { status: 'monitored', statusText: 'SNMP and ping' }

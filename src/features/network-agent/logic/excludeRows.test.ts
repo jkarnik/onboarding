@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { Cluster, NetworkAgentState } from '../types'
-import { PAGE_SIZE, pageOf } from './deviceRows'
+import { PAGE_SIZE, effectiveMonitoring, pageOf } from './deviceRows'
 import { advanceDiscovery, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { excludeRows, excludeShowCounts, monitoredIds } from './excludeRows'
 import type { ExcludeRow, ExcludeShow } from './excludeRows'
@@ -707,6 +707,20 @@ test('moved by the customer, or by its profile', () => {
   })
   // The customer's own move is named before the profile's.
   expect(hostRow(withPingOnly(off, rtr.id), 'NY-NYC-HQ01-RTR1').statusText).toBe('Ping only · moved by you')
+})
+
+test("a device on a draft model's profile with SNMP off is ping only too", () => {
+  const s = fillDone()
+  const pdu = foundDevices(s).find((d) => d.draftModelId === 'voltrix-pdu-24')!
+  // The Voltrix PDU has no standard profile yet: its draft model's id is its profile's.
+  expect(pdu.profileId).toBeNull()
+  expect(hostRow(s, pdu.hostname)).toMatchObject({ status: 'monitored', statusText: 'SNMP and ping' })
+  const off = setOverride(s, 'voltrix-pdu-24', 'snmp', 'off')
+  expect(hostRow(off, pdu.hostname)).toMatchObject({
+    status: 'ping-profile', statusText: 'Ping only · its profile has SNMP off',
+  })
+  // The row and the one place that says how a device is polled agree.
+  expect(effectiveMonitoring(off, pdu).mode).toBe('ping')
 })
 
 test('a device that answers only ping is listed, not monitored until chosen', () => {
