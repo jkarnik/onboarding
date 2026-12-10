@@ -1,12 +1,15 @@
+import { SAMPLE_RULES } from '../data/sampleData'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState, SetupStepKey } from '../types'
 import { macVendorOf } from './devices'
 import { foundDevices } from './discovery'
 import type { Device } from './inventory'
 import { oncePerState } from './memo'
-import { countOf, ipToNumber, parseTargets, type TargetEntry } from './targets'
+import { rangeOf, ruleKey } from './ruleKey'
+import { isStepReachable } from './setup'
+import { countOf, ipToNumber } from './targets'
 
-// Step 4's exclusion rules: a customer takes devices out of monitoring by range, by MAC vendor or
-// by a part of the hostname, and each rule shows how many devices it removes. The rules are
+// The exclusion rules, of steps 2 and 4: a customer takes devices out of monitoring by range, by MAC
+// vendor or by a part of the hostname, and each rule shows how many devices it removes. The rules are
 // checked in the order they were added, and the first one that matches a device is the one that
 // removes it. So a rule counts only the devices no rule before it removes, and the counts of all
 // the rules add up to the devices removed. Taking an earlier rule away gives its devices to the
@@ -51,14 +54,6 @@ const CHOOSE_A_KIND = 'Choose a rule type'
 
 const ALREADY_IN_LIST = 'This rule is already in the list'
 
-// The first and last address of a range, or null for text that is not exactly one CIDR range or one
-// IP address. A start–end range is not a range for a rule, and neither is a list of several.
-function rangeOf(text: string): Pick<TargetEntry, 'start' | 'end'> | null {
-  const { entries, problems } = parseTargets(text)
-  if (entries.length !== 1 || problems.length > 0 || entries[0].kind === 'range') return null
-  return entries[0]
-}
-
 // What is wrong with a value, whatever else is in the list: a range has to be one CIDR or one IP
 // address, and the other kinds have to have something in them. The spaces around it do not count.
 // The normalizer of saved rules asks the same, so a rule that is added can be loaded again.
@@ -68,15 +63,10 @@ export function ruleShapeProblem(kind: ExclusionRuleKind, value: string): string
   return whole ? null : SHAPE_PROBLEMS[kind]
 }
 
-// What makes two rules the same rule: the same kind and the same value, in any case and with any
-// spaces around it. A range goes by the addresses it covers and not by how it is written, so
-// 10.64.60.0/24 and 10.64.60.9/24, the same 256 addresses, are one rule. A range that is not whole
-// covers no addresses, and goes by its text like the other kinds.
-export function ruleKey(kind: ExclusionRuleKind, value: string): string {
-  const text = value.trim()
-  const range = kind === 'range' ? rangeOf(text) : null
-  return range === null ? `${kind} ${text.toLowerCase()}` : `${kind} ${range.start}-${range.end}`
-}
+// What makes two rules the same rule is ruleKey's (logic/ruleKey.ts): the same kind and the same
+// value, a range going by the addresses it covers. It stays exported from here, where its callers
+// have always read it.
+export { ruleKey }
 
 // What is wrong with a rule about to be added, or null when it can be added. The kind is checked
 // first: the type says what it should be, but a picker can hand over anything, and a value cannot
@@ -139,6 +129,16 @@ export function replaceExclusionRule(
   if (rules[index].kind === edited.kind && rules[index].value === edited.value) return s
   const next = rules.map((rule, i) => (i === index ? edited : rule))
   return { ...s, review: { ...s.review, rules: next } }
+}
+
+// "Add Acme Retail's exclusion rules", the presenter's control in step 4: the sample's two rules of
+// step 4 (SAMPLE_RULES) go to the end of the list, one after the other as Add rule would add them,
+// so a rule already in the list is not added again, and the rest take the next ids. It is offered
+// during setup once step 4 can be opened, and until then, and live, the very state comes back, as it
+// does when both rules are in the list already.
+export function addSampleExclusionRules(s: NetworkAgentState): NetworkAgentState {
+  if (s.status !== 'setup' || !isStepReachable(s, 'exclude')) return s
+  return SAMPLE_RULES.reduce((now, { kind, value }) => addExclusionRule(now, kind, value), s)
 }
 
 // What each kind of rule is called, which is also the words a rule's label starts with. The screen

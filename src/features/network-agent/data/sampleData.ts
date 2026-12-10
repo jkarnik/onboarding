@@ -63,19 +63,32 @@ export const SAMPLE_CREDENTIALS: SnmpCredential[] = [
   },
 ]
 
-// The exclusion rules the presenter's sample control sets along with step 2: three rules that take 344
-// of the 10,214 devices discovery finds out of monitoring, and leave the 9,870 the rest of the sample
-// is built on. A hostname containing "printer" is the HQ's 38 printers, the MAC vendor Axis
-// Communications is 242 cameras, and 10.10.30.0/24 is a lab of 64 devices. Their ids, rule-1 to
-// rule-3, are the first three the rule counter hands out.
+// The IP exclusion the presenter's sample sets along with step 2: 10.10.30.0/24, a lab of 64 of
+// the 10,214 devices discovery finds. It is a `range` rule in the review slice, as every IP
+// exclusion is, and the fill gives it rule-1.
+export const SAMPLE_IP_EXCLUSION = '10.10.30.0/24'
+
+// The two rules of step 4 that go with the sample, in the order they are added: a hostname
+// containing "printer" is the HQ's 38 printers, and the MAC vendor Axis Communications is 242
+// cameras. With the IP exclusion they take 344 of the 10,214 devices out of monitoring, and leave
+// the 9,870 the rest of the sample is built on. The Demo control of step 4 adds them
+// (addSampleExclusionRules); the fill of step 2 does not.
+export const SAMPLE_RULES: ReadonlyArray<Pick<ExclusionRule, 'kind' | 'value'>> = [
+  { kind: 'hostname', value: 'printer' },
+  { kind: 'mac-vendor', value: 'Axis Communications' },
+]
+
+// The three rules as a save from before 2026-11-30 holds them, when the fill set all three: the two
+// of step 4, then the IP exclusion, under rule-1 to rule-3, the first three ids the rule counter
+// hands out. Built from the two above and the IP exclusion so they cannot drift apart. Tests that
+// need the presenter's whole sample read it (filledSample).
 export const SAMPLE_EXCLUSION_RULES: readonly ExclusionRule[] = [
-  { id: 'rule-1', kind: 'hostname', value: 'printer' },
-  { id: 'rule-2', kind: 'mac-vendor', value: 'Axis Communications' },
-  { id: 'rule-3', kind: 'range', value: '10.10.30.0/24' },
+  ...SAMPLE_RULES.map((rule, i) => ({ id: `rule-${i + 1}`, ...rule })),
+  { id: `rule-${SAMPLE_RULES.length + 1}`, kind: 'range', value: SAMPLE_IP_EXCLUSION },
 ]
 
 // The sample's second setup, the Lab: two ranges, the lab's own 10.10.30.0/24 (64 devices, which
-// Production's third rule excludes) and 10.10.24.9-10.10.24.12, the HQ's four core switches
+// Production's IP exclusion takes out) and 10.10.24.9-10.10.24.12, the HQ's four core switches
 // NY-NYC-HQ01-SW1 to SW4 (dev-9 to dev-12), which Production monitors too. So the Lab finds 68
 // devices, and the 4 switches are the ones both setups monitor.
 export const LAB_TARGETS_TEXT = '10.10.30.0/24\n10.10.24.9-10.10.24.12'
