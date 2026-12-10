@@ -121,9 +121,11 @@ test('the start sets live and starts each machine with a role', () => {
   })
   expect(started.fleet.roles).toBe(ready.fleet.roles)
   expect(started.machines).toBe(ready.machines)
-  // Round 1's collectors are gone: none starts, and no tick brings any back.
-  expect(started.golive.collectors).toEqual({})
-  expect(advance(started).golive.collectors).toEqual({})
+  // The go-live part keeps the start and its baseline only: round 1's collectors are gone, and no tick
+  // brings any back.
+  const kept = { started: true, baseline: started.discovery.snapshot }
+  expect(started.golive).toEqual(kept)
+  expect(advance(started).golive).toEqual(kept)
 })
 
 test('the start gives the failover machine no container, as it runs nothing until needed', () => {

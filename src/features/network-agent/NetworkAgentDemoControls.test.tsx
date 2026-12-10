@@ -14,7 +14,6 @@ import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { failMachine } from './logic/failover'
 import { connectAgentNow } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
-import { addMachine } from './logic/machines'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { startReplacement } from './logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
@@ -683,7 +682,7 @@ test('the pick stays while its machine is in the list, even as more machines joi
   render(<NetworkAgentDemoControls />)
 
   await user.selectOptions(machineList(), THREE)
-  act(() => updateState(addMachine))
+  act(() => updateState(joinMachine))
 
   expect(listedMachines()).toEqual([ONE, TWO, THREE, FOUR])
   expect(machineList()).toHaveValue(THREE)

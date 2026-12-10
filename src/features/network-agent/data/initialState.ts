@@ -66,7 +66,7 @@ export function initialState(): NetworkAgentState {
       overrides: {},
     },
     // Monitoring has not been started, so no collector has either, and there is no baseline.
-    golive: { started: false, collectors: {}, baseline: null },
+    golive: { started: false, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done.
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     // Discovery runs every 24 hours on its own once monitoring has started. The last one was the

@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { startRoles } from '../logic/containers'
 import { failMachine } from '../logic/failover'
-import { addMachine } from '../logic/machines'
+import { joinMachine } from '../logic/joining'
 import { REPLACE_WAIT_TICKS, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
 import {
   fleetOf, liveOver, nameOf, running, settle, startedFleet, withFailoverMachine,
 } from '../logic/testStates'
-import { UPGRADE_TICKS, offerUpgrade, upgradeAll, upgradeMachine } from '../logic/upgrade'
+import { UPGRADE_TICKS, offerUpgrade, upgradeAll } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
 import { FleetMachinesTable } from './FleetMachinesTable'
 import { RecoveryPanel } from './RecoveryPanel'
@@ -189,38 +189,22 @@ test('a banner that opens while the upgrade rolls does not take the focus', () =
   expect(document.body).toHaveFocus()
 })
 
-// One machine is handed to the roll on its own, as it is when "Upgrade all" is pressed, and the table's
-// row for it says so. The machines that can be upgraded are one fewer and nothing has the focus, so the
-// banner takes it.
-test("a machine upgraded on its own keeps the banner too, and the focus moves to it", () => {
+// "Upgrade all" is the only way to start the roll: it hands every machine to it, the first upgrades and
+// the others wait, and the table's row for the first says so beside the banner. While the roll goes on
+// the banner has nothing to offer, so it says so and has no button.
+test('Upgrade all keeps the banner, and the first machine\'s row says it is upgrading', async () => {
+  const user = userEvent.setup()
   updateState(offered)
   renderWithTable()
 
-  act(() => updateState((s) => upgradeMachine(s, THREE)))
+  await user.click(upgradeAllButton())
 
-  // The third machine is being upgraded on its own. The other two are still on the old version, but
-  // while one machine is upgrading the banner has nothing to offer, so it says so and has no button.
-  expect(getState().upgrade).toMatchObject({ current: THREE, queue: [] })
-  expect(rowOf(THREE, 'Upgrading to 2.4.1')).toBeInTheDocument()
+  expect(getState().upgrade).toMatchObject({ current: ONE, queue: [TWO, THREE] })
+  expect(rowOf(ONE, 'Upgrading to 2.4.1')).toBeInTheDocument()
   expect(bannerWords()).toBe(ROLLING)
   expect(bannerText()).toHaveFocus()
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()
-})
-
-// The banner is on the page already, saying the same words before and after, and one machine fewer
-// can be upgraded with the focus on the page's body, so the focus has to move all the same.
-test('a machine handed to the roll while another is upgrading moves the focus to the banner as well', () => {
-  updateState(() => upgradeMachine(offered(), THREE))
-  render(<UpgradeBanner />)
-  expect(bannerWords()).toBe(ROLLING)
-  expect(bannerText()).not.toHaveFocus()
-
-  act(() => updateState((s) => upgradeMachine(s, ONE)))
-
-  expect(getState().upgrade).toMatchObject({ current: THREE, queue: [ONE] })
-  expect(bannerWords()).toBe(ROLLING)
-  expect(bannerText()).toHaveFocus()
 })
 
 test('stays through the last machine of the roll, and is gone once every machine is done', () => {
@@ -241,43 +225,6 @@ test('stays through the last machine of the roll, and is gone once every machine
   expect(container).toBeEmptyDOMElement()
 })
 
-// The focus moves off the banner only when the banner goes. When the roll ends and a machine is still on
-// the old version, the banner stays, with the offer in place of "Upgrading…", and keeps the focus.
-test('a roll that ends with a machine still on the old version leaves the focus on the banner', () => {
-  updateState(offered)
-  render(<UpgradeBanner />)
-  act(() => updateState((s) => upgradeMachine(s, THREE)))
-  expect(bannerText()).toHaveFocus()
-
-  tick(UPGRADE_TICKS)
-
-  expect(bannerWords()).toBe(BANNER)
-  expect(bannerText()).toHaveFocus()
-})
-
-test('offers Upgrade all again once the roll is over and a machine is still on the old version', async () => {
-  const user = userEvent.setup()
-  updateState(() => upgradeMachine(upgradeMachine(offered(), ONE), TWO))
-  render(<UpgradeBanner />)
-
-  // The first two machines are upgraded on their own, one after the other. The banner is there for the
-  // whole roll, saying so.
-  tick(2 * UPGRADE_TICKS - 1)
-  expect(bannerWords()).toBe(ROLLING)
-  expect(screen.queryByRole('button')).not.toBeInTheDocument()
-
-  // When it is over the third machine is the only one left on 2.4.0, and the banner offers it again.
-  tick(1)
-  expect(getState().upgrade).toMatchObject({ current: null, queue: [], done: [ONE, TWO] })
-  expect(bannerWords()).toBe(BANNER)
-
-  await user.click(upgradeAllButton())
-
-  expect(getState().upgrade).toMatchObject({ current: THREE, queue: [] })
-  expect(bannerWords()).toBe(ROLLING)
-  expect(bannerText()).toHaveFocus()
-})
-
 test('stays away for a machine that joins after the others were upgraded', () => {
   // The install command pulls the latest image, so a machine that joins after the offer is on the
   // new version already, and there is nothing for the banner to offer.
@@ -286,7 +233,7 @@ test('stays away for a machine that joins after the others were upgraded', () =>
   tick(3 * UPGRADE_TICKS)
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
 
-  act(() => updateState(addMachine))
+  act(() => updateState(joinMachine))
 
   expect(screen.queryByText(BANNER)).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Upgrade all' })).not.toBeInTheDocument()

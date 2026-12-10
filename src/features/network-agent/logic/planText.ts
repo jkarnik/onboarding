@@ -1,4 +1,4 @@
-import type { MachinePlan } from './machines'
+import type { Machine } from '../types'
 import { formatCount } from './targets'
 
 // Step 6, "Go live": the words about a plan that are still in use: a list of names in a sentence, and
@@ -14,6 +14,6 @@ export function listOf(names: ReadonlyArray<string>): string {
 }
 
 // How big a machine is: "1 vCPU / 1 GB".
-export function machineSizeText({ vcpu, memoryGb }: Pick<MachinePlan, 'vcpu' | 'memoryGb'>): string {
+export function machineSizeText({ vcpu, memoryGb }: Pick<Machine, 'vcpu' | 'memoryGb'>): string {
   return `${formatCount(vcpu)} vCPU / ${formatCount(memoryGb)} GB`
 }

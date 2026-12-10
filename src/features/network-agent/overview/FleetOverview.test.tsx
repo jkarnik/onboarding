@@ -9,7 +9,6 @@ import { applyLiveMonitor } from '../logic/discovery'
 import { failMachine } from '../logic/failover'
 import { problems } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
-import { addMachine } from '../logic/machines'
 import { setFlow, setSyslog } from '../logic/monitor'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN } from '../logic/recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from '../logic/roleCapacity'
@@ -18,9 +17,9 @@ import { scheduledAlert, triggerScheduledDiscovery } from '../logic/scheduled'
 import { SETUP_SUMMARY_PATH } from '../logic/setup'
 import { advance } from '../logic/simulation'
 import {
-  joined, liveOver, nameOf, running, savedAs, settle, startedFleet, withoutRules,
+  joined, liveOver, nameOf, running, savedAs, settle, startedFleet, upgrading, withoutRules,
 } from '../logic/testStates'
-import { UPGRADE_TICKS, offerUpgrade, upgradeMachine } from '../logic/upgrade'
+import { UPGRADE_TICKS, offerUpgrade } from '../logic/upgrade'
 import type { NetworkAgentState } from '../types'
 import { FleetOverview } from './FleetOverview'
 
@@ -66,7 +65,7 @@ test('the summary follows the demo as it changes', () => {
   updateState(threeMachines)
   renderOverview()
 
-  act(() => updateState(addMachine))
+  act(() => updateState(joinMachine))
 
   expect(screen.getByText('9,870 devices · 4 machines · flow + syslog')).toBeInTheDocument()
   expect(screen.queryByText(SUMMARY)).not.toBeInTheDocument()
@@ -270,7 +269,7 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
 // With no failover machine, a machine that upgrades pauses its work, which is a problem. The banner
 // is in its rolling words while the machine upgrades.
 test('a problem is an alert: above the upgrade banner and the tables', () => {
-  updateState(() => upgradeMachine(offerUpgrade(running()), 'nyc-netagent-02'))
+  updateState(() => upgrading(running(), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
@@ -299,7 +298,7 @@ const SCHEDULED_14 = 'Scheduled discovery found 14 new devices in 3 ranges'
 // The problem comes with the upgrade of the second machine, which pauses its work: the banner is in
 // its rolling words, and SNMP polling is still past what its machines take.
 test('a role at its limit is an alert: below the problem, above the upgrade banner and the rest', () => {
-  updateState(() => upgradeMachine(everyAlert(), 'nyc-netagent-02'))
+  updateState(() => upgrading(everyAlert(), 'nyc-netagent-02'))
   renderOverview()
 
   const [problem] = problems(getState())
@@ -375,7 +374,7 @@ const WAITING = 'Waiting for the new machine…'
 const WAITS =
   'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
 const RESTORED =
-  'Restored from your saved setup (version 9, saved 2 days ago). No re-discovery needed.'
+  'Restored from your saved setup (version 8, saved 2 days ago). No re-discovery needed.'
 
 test('offline: the row reads Offline, and Replace machine opens the box with the command', async () => {
   const user = userEvent.setup()
@@ -443,7 +442,7 @@ const rulelessFleet = (machines: number) =>
 // pauses, which is the problem on the page; the banner is in its rolling words.
 test('the recovery panel is the top of the alerts, above the problems, the upgrade banner and the tables', () => {
   updateState(() => advance(failMachine(
-    upgradeMachine(offerUpgrade(rulelessFleet(5)), 'nyc-netagent-03'), 'nyc-netagent-02',
+    upgrading(rulelessFleet(5), 'nyc-netagent-03'), 'nyc-netagent-02',
   )))
   renderOverview()
 
@@ -481,15 +480,14 @@ test('the saved setup is the last section: what is saved, the versions newest fi
   expect(follows(screen.getByRole('heading', { level: 2, name: 'Discovery' }), heading)).toBe(true)
   expect(within(savedSetup()).getByText(SAVED_INTRO)).toBeInTheDocument()
   expect(savedVersions()).toEqual([
-    'Version 9 · nyc-netagent-03 joined · 2 days ago',
-    'Version 8 · nyc-netagent-02 joined · 3 days ago',
-    'Version 7 · Started monitoring · 4 days ago',
-    'Version 6 · Excluded devices by range 10.10.30.0/24 · 5 days ago',
-    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 6 days ago',
-    'Version 4 · Excluded printers with hostnames containing printer · 7 days ago',
-    'Version 3 · Discovered 10,214 devices · 8 days ago',
-    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 9 days ago',
-    'Version 1 · Installed the agent on nyc-netagent-01 · 10 days ago',
+    'Version 8 · 2 machines joined · 2 days ago',
+    'Version 7 · Started monitoring · 3 days ago',
+    'Version 6 · Excluded devices by range 10.10.30.0/24 · 4 days ago',
+    'Version 5 · Excluded cameras by MAC vendor Axis Communications · 5 days ago',
+    'Version 4 · Excluded printers with hostnames containing printer · 6 days ago',
+    'Version 3 · Discovered 10,214 devices · 7 days ago',
+    'Version 2 · Chose what to monitor: 3 ranges, 2 credentials, flow and syslog · 8 days ago',
+    'Version 1 · Installed the agent on nyc-netagent-01 · 9 days ago',
   ])
   expect(supportSwitch()).not.toBeChecked()
   expect(
@@ -512,15 +510,15 @@ test('after a replacement, the version the page restored from is in the saved se
   const user = userEvent.setup()
   updateState(() => failedTwo(3))
   renderOverview()
-  expect(savedVersions()[0]).toBe('Version 9 · nyc-netagent-03 joined · 2 days ago')
+  expect(savedVersions()[0]).toBe('Version 8 · 2 machines joined · 2 days ago')
 
   await user.click(screen.getByRole('button', { name: 'Replace machine' }))
   tick(REPLACE_WAIT_TICKS)
 
   expect(screen.getByText(RESTORED)).toBeInTheDocument()
   expect(savedVersions().slice(0, 2)).toEqual([
-    'Version 10 · Replaced nyc-netagent-02 · today',
-    'Version 9 · nyc-netagent-03 joined · 2 days ago',
+    'Version 9 · Replaced nyc-netagent-02 · today',
+    'Version 8 · 2 machines joined · 2 days ago',
   ])
 })
 

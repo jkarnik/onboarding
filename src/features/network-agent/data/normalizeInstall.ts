@@ -38,8 +38,8 @@ function isMachine(v: unknown): v is Machine {
 // now, so a save from then loads its first machine at that size, and the roles are settled from the
 // machines as they are. A first machine of any other size was not made by round 1 and is kept as
 // saved. The machines after it are kept as saved too: round 1's "Add a machine" made them 4 vCPU /
-// 8 GB, and the setup history tells of such a host by name, as a version of its own, so a size that
-// changed on load would change what a saved history says (logic/history.ts, joined).
+// 8 GB, and only the first machine is converted (08a Task 11's ruling). The setup history no longer
+// words a machine by its size (logic/history.ts, joined).
 const ROUND_1_FIRST_SIZE: Readonly<{ vcpu: number; memoryGb: number }> = { vcpu: 4, memoryGb: 8 }
 
 function atCurrentSize(machine: Machine): Machine {

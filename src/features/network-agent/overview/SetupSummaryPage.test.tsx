@@ -63,7 +63,7 @@ test('lists the four sections, each with its lines and the links into its step',
   const titles = screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)
   expect(titles).toEqual(['Machines', 'What to monitor', 'Devices, profiles and flow', 'Deployment plan'])
   expect(linesOf('Machines')).toEqual([
-    `${ONE} · 1 vCPU / 1 GB · Online`, `${TWO} · 4 vCPU / 8 GB · Online`, `${THREE} · 4 vCPU / 8 GB · Online`,
+    `${ONE} · 1 vCPU / 1 GB · Online`, `${TWO} · 1 vCPU / 1 GB · Online`, `${THREE} · 1 vCPU / 1 GB · Online`,
   ])
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
@@ -173,10 +173,10 @@ test('a machine that stopped responding reads Offline, and its banner has the on
   updateState(failedTwo)
   renderPage()
 
-  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Offline`)
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · 1 vCPU / 1 GB · Offline`)
   // The machines that respond have a line and no button.
-  for (const [name, size] of [[ONE, '1 vCPU / 1 GB'], [THREE, '4 vCPU / 8 GB']]) {
-    expect(lineOf(name).textContent).toBe(`${name} · ${size} · Online`)
+  for (const name of [ONE, THREE]) {
+    expect(lineOf(name).textContent).toBe(`${name} · 1 vCPU / 1 GB · Online`)
   }
   expect(within(sectionOf('Machines')).queryByRole('button', { name: 'Replace machine' }))
     .not.toBeInTheDocument()
@@ -194,7 +194,7 @@ test('Replace machine, on the banner, asks for a new machine, and the machine co
   // The machine stays down until the new one joins, and its line says so. The button has gone from
   // the banner, which has the box for the new machine below it.
   expect(getState().recovery.replacing).toEqual({ name: TWO, token: REPLACEMENT_TOKEN, ticks: 0 })
-  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Offline`)
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · 1 vCPU / 1 GB · Offline`)
   expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   // The box for the new machine opens at the top of the page, and the focus goes to it, because the
   // button that was pressed has gone.
@@ -208,7 +208,7 @@ test('Replace machine, on the banner, asks for a new machine, and the machine co
 
   // The new machine joined under the old one's name: its line is Online and the box gives way to the
   // line that says where it was restored from, which has the focus.
-  expect(lineOf(TWO).textContent).toBe(`${TWO} · 4 vCPU / 8 GB · Online`)
+  expect(lineOf(TWO).textContent).toBe(`${TWO} · 1 vCPU / 1 GB · Online`)
   expect(screen.queryByRole('button', { name: 'Replace machine' })).not.toBeInTheDocument()
   expect(screen.queryByText('Waiting for the new machine…')).not.toBeInTheDocument()
   expect(screen.getByText(/^Restored from your saved setup \(version \d+, saved .+\)\./)).toHaveFocus()

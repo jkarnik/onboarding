@@ -43,9 +43,9 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 //   with the button, the alerts below moved up under the second click of a double-click, and the
 //   press had no answer.
 // - Otherwise, while some machine can still be upgraded: "Network Agent 2.4.1 is available", with
-//   "Upgrade all" beside it. It comes back after a roll if a machine is still on the old version,
-//   because only some were upgraded, one by one. A machine that has stopped responding can't be
-//   upgraded until it is replaced, so it is not one of them: "Upgrade all" would do nothing for it.
+//   "Upgrade all" beside it, the only way to start the roll. A machine that has stopped responding
+//   can't be upgraded until it is replaced, so it is not one of them: "Upgrade all" would do nothing
+//   for it.
 // - Otherwise nothing: before the version is offered, while no machine has joined, and once every
 //   machine that responds runs the new version.
 // Under the text, in both of the first two, goes the line that says who runs a machine's work while it
@@ -64,11 +64,9 @@ function BannerRow({ text, focusGoesTo, action, children }: {
 // The button that is pressed leaves the page with the focus, "Upgrade all" from the banner, so the
 // focus moves to the banner's text and a keyboard user keeps their place. A press is what hands
 // machines to the roll, so it is what makes fewer machines able to be upgraded, and that count moves
-// the focus, not whether a roll is under way: machines handed to the roll while another machine is
-// upgrading find the banner saying the same before and after. The
-// offer, which makes more machines able to be upgraded, and a page that opens in the middle of a roll
-// leave the focus alone, and so does a machine that stops responding: it is no press, so it stays in
-// that count, though it does not keep the banner up. As in StepGoLive's `Started`, a layout effect moves
+// the focus. The offer, which makes more machines able to be upgraded, and a page that opens in the
+// middle of a roll leave the focus alone, and so does a machine that stops responding: it is no press,
+// so it stays in that count, though it does not keep the banner up. As in StepGoLive's `Started`, a layout effect moves
 // the focus as soon as the button is gone, before the browser can drop it, and a ref holds the count
 // from before. The focus moves only when it has been dropped, that is when it is on the page's body: a
 // button that left the page took it there. A focus anywhere else is left alone. A replacement that joins

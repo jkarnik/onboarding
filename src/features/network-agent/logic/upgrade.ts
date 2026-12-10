@@ -50,7 +50,7 @@ function joinedNames(s: NetworkAgentState): string[] {
 }
 
 // The version a machine runs: the new one once it is done, which is when it has been upgraded, or
-// when it joined after the new version was offered (addMachine, machines.ts), and the one it came
+// when it joined after the new version was offered (joinMachine, joining.ts), and the one it came
 // with until then. It is worked out from the machines that are done, so it says nothing about
 // whether the new version has been offered.
 export function machineVersion(s: NetworkAgentState, name: string): string {
@@ -78,7 +78,7 @@ export function machineUpgradeStatus(s: NetworkAgentState, name: string): Machin
 // machines. It works once monitoring has started, which is when the customer has pressed "Start
 // monitoring" in step 6 (`golive.started`; the status says only that setup is over), and only once,
 // so the state comes back as it is before then and after the offer. No machine is queued by it: the
-// customer chooses between upgrading all of them and upgrading one.
+// customer presses "Upgrade all".
 export function offerUpgrade(s: NetworkAgentState): NetworkAgentState {
   if (!s.golive.started || s.upgrade.offered) return s
   return { ...s, upgrade: { ...s.upgrade, offered: true } }
@@ -175,14 +175,6 @@ export function upgradeAll(s: NetworkAgentState): NetworkAgentState {
   const first = failover.filter((name) => canBeQueued(s, name))
   const rest = joinedNames(s).filter((name) => !failover.includes(name) && canBeQueued(s, name))
   return queueUp(s, [...first, ...rest])
-}
-
-// A machine's own "Upgrade": the same for one machine. It goes to the end of the queue, and starts
-// if nobody is being upgraded and no failure is uncovered. A name that is no machine that has
-// joined, a machine that has stopped responding, and a machine that is done, being upgraded or
-// waiting already, change nothing.
-export function upgradeMachine(s: NetworkAgentState, name: string): NetworkAgentState {
-  return canBeQueued(s, name) ? queueUp(s, [name]) : s
 }
 
 // One tick of the upgrade. The machine being upgraded has one more tick. At UPGRADE_TICKS it is

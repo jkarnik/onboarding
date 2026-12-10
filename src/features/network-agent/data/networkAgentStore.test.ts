@@ -21,7 +21,7 @@ import {
 } from '../logic/exclusions'
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { connectAgentNow } from '../logic/install'
-import { addMachine } from '../logic/machines'
+import { joinMachine } from '../logic/joining'
 import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
@@ -90,7 +90,7 @@ test('initialState is empty, on the install step, with every check pending, the 
       defaults: { ping: { on: true, seconds: 60 }, snmp: { on: true, seconds: 60 } },
       overrides: {},
     },
-    golive: { started: false, collectors: {}, baseline: null },
+    golive: { started: false, baseline: null },
     upgrade: { offered: false, queue: [], current: null, ticks: 0, done: [] },
     scheduled: {
       found: false,
@@ -349,8 +349,8 @@ test('a first machine saved at round 1\'s size, 4 vCPU / 8 GB, loads as 1 vCPU /
   expect(state.machines).toEqual([FIRST_MACHINE, SECOND_MACHINE])
 })
 
-// The machines after it are kept as saved: round 1's "Add a machine" made them 4 vCPU / 8 GB, and the
-// setup history words a host of that size by name, so loading them at another size would re-word it.
+// The machines after it are kept as saved: round 1's "Add a machine" made them 4 vCPU / 8 GB, and only
+// the first machine is converted. The setup history does not word a machine by its size.
 test('a machine after the first that was saved at 4 vCPU / 8 GB loads as it was saved', () => {
   const big = { ...SECOND_MACHINE, vcpu: 4, memoryGb: 8 }
 
@@ -525,8 +525,7 @@ test('keeps valid saved state as it is', () => {
     ...finished,
     status: 'live',
     currentStep: 'go-live',
-    // Round 1 kept the collectors that had started here, and a save has none now.
-    golive: { started: true, collectors: {}, baseline: SNAPSHOT },
+    golive: { started: true, baseline: SNAPSHOT },
   }
   // A live demo that has added a range: the scan of it is under way.
   const scanning: NetworkAgentState = {
@@ -1874,7 +1873,7 @@ const RAN: ScheduledState['lastRun'] = { kind: 'manual', time: '10:42', found: 5
 // a snapshot to look at again. A save without them loads with no run (stopRunWithoutStartOrSnapshot in
 // normalize.ts, tested after the reload test below), so the saves in this part that hold a run are live.
 const LIVE_BASE: Pick<NetworkAgentState, 'golive' | 'discovery'> = {
-  golive: { started: true, collectors: {}, baseline: null },
+  golive: { started: true, baseline: null },
   discovery: { status: 'done', ticks: 60, snapshot: SNAPSHOT, extraScan: null },
 }
 const liveScheduledOf = (scheduled: unknown) =>
@@ -2081,13 +2080,13 @@ test('a run in progress needs monitoring started and a snapshot, or the save loa
 
 // Step 6's choices: whether the customer pressed Start monitoring, and the step 2 answers it started
 // with. Round 1 also saved how far each collector that had started had got, keyed by the collector's
-// ranges and the machine it runs on, and a save from then loads those as none: the containers of the
+// ranges and the machine it runs on, and a save from then loads without them: the containers of the
 // roles (the fleet part, below) are what start now. The fields are repaired on their own. Nothing has
 // started before the start, so the baseline is kept only when it has.
 const goliveOf = (golive: unknown) => loadSaved(JSON.stringify({ golive })).golive
 const ONE_RANGE = '10.10.0.0/21@nyc-netagent-01'
 const TWO_RANGES = '10.10.24.0/22,10.64.60.0/24@nyc-netagent-01'
-const NOT_STARTED = { started: false, collectors: {}, baseline: null }
+const NOT_STARTED = { started: false, baseline: null }
 
 test('a save without golive loads as not started', () => {
   const state = loadSaved('{"status":"setup"}')
@@ -2104,7 +2103,7 @@ test.each(['[]', '{}', '"x"', '5', 'true', 'null'])('loads golive saved as %s as
 })
 
 // A started that is not true or false is not started. Nothing has started then, so the collectors
-// beside it go too (the next test), and the whole of it is the default.
+// of a round 1 save beside it go too, and the whole of it is the default.
 test.each<[string, unknown]>([
   ['text', 'yes'],
   ['a number', 1],
@@ -2115,19 +2114,19 @@ test.each<[string, unknown]>([
   expect(goliveOf({ started, collectors: { [ONE_RANGE]: 1 } })).toEqual(NOT_STARTED)
 })
 
-// Collectors that are not a record are none, or missing, and the start beside them is kept.
+// Collectors that are not a record are left out like any others, and the start beside them is kept.
 test.each<[string, unknown]>([
   ['text', 'x'],
   ['a number', 5],
   ['true', true],
   ['null', null],
   ['a list', [ONE_RANGE]],
-])('golive saved with collectors as %s has none and keeps the start', (_what, collectors) => {
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
+])('golive saved with collectors as %s loads without them and keeps the start', (_what, collectors) => {
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, baseline: null })
 })
 
-test('golive saved without collectors has none and keeps the start', () => {
-  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {}, baseline: null })
+test('golive saved without collectors keeps the start', () => {
+  expect(goliveOf({ started: true })).toEqual({ started: true, baseline: null })
 })
 
 test('nothing has started before the start', () => {
@@ -2135,7 +2134,7 @@ test('nothing has started before the start', () => {
 
   expect(goliveOf({ started: false, collectors })).toEqual(NOT_STARTED)
   expect(goliveOf({ collectors })).toEqual(NOT_STARTED) // the start is missing
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, baseline: null })
 })
 
 // What loads is valid, so loading it again changes nothing. That holds when a save is not started
@@ -2149,11 +2148,11 @@ test.each<[string, unknown]>([
   const first = goliveOf(golive)
 
   // What loads first is a whole go-live state, so the second load has something to be compared with.
-  expect(first).toEqual({ started: expect.any(Boolean), collectors: expect.any(Object), baseline: null })
+  expect(first).toEqual({ started: expect.any(Boolean), baseline: null })
   expect(goliveOf(first)).toEqual(first)
 })
 
-// The collectors round 1 saved load as none, whatever they hold: keys of any shape, ticks of any kind,
+// The collectors round 1 saved are left out, whatever they hold: keys of any shape, ticks of any kind,
 // or none that is valid. The start beside them is kept, and so is the save.
 test.each<[string, unknown]>([
   ['collectors of round 1', {
@@ -2162,8 +2161,8 @@ test.each<[string, unknown]>([
   ['a collector past its last tick', { [ONE_RANGE]: 9 }],
   ['a collector with ticks that are not a count', { [ONE_RANGE]: -1, [TWO_RANGES]: 1.5, bad: '2' }],
   ['a key that is not a collector', { 'nyc-netagent-01': 1 }],
-])('golive saved with %s loads with no collector', (_what, collectors) => {
-  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, collectors: {}, baseline: null })
+])('golive saved with %s loads without collectors', (_what, collectors) => {
+  expect(goliveOf({ started: true, collectors })).toEqual({ started: true, baseline: null })
 })
 
 test('keeps only the fields that are known, and none of the collectors', () => {
@@ -2172,12 +2171,12 @@ test('keeps only the fields that are known, and none of the collectors', () => {
     `{"golive":{"started":true,"extra":1,"collectors":{"__proto__":2,"constructor":1,"${ONE_RANGE}":1}}}`,
   )
 
-  expect(state.golive).toEqual({ started: true, collectors: {}, baseline: null })
-  expect(Object.getPrototypeOf(state.golive.collectors)).toBe(Object.prototype)
+  expect(state.golive).toEqual({ started: true, baseline: null })
+  expect(Object.keys(state.golive).sort()).toEqual(['baseline', 'started'])
 })
 
 test('keeps the go-live state through a reload', () => {
-  const golive = { started: true, collectors: {}, baseline: null }
+  const golive = { started: true, baseline: null }
   updateState((s) => ({ ...s, status: 'live', golive }))
   const saved = getState()
   const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
@@ -2193,7 +2192,7 @@ test('keeps the go-live state through a reload', () => {
 
 // The baseline is the step 2 answers monitoring started with, a snapshot like the discovery's and
 // repaired by the same rules. Nothing has started before the start, so it is kept only once it has.
-const STARTED = { started: true, collectors: {} }
+const STARTED = { started: true }
 
 test('keeps the baseline of a demo whose monitoring has started, across a reload', () => {
   const golive = { ...STARTED, baseline: SNAPSHOT }
@@ -2211,7 +2210,7 @@ test('keeps the baseline of a demo whose monitoring has started, across a reload
 
 test('a save made before the baseline existed loads with none', () => {
   expect(goliveOf(STARTED)).toEqual({ ...STARTED, baseline: null })
-  expect(goliveOf({ started: true })).toEqual({ started: true, collectors: {}, baseline: null })
+  expect(goliveOf({ started: true })).toEqual({ started: true, baseline: null })
   expect(goliveOf({ ...STARTED, baseline: undefined }).baseline).toBeNull()
 })
 
@@ -2255,14 +2254,14 @@ test('keeps only the known fields of a saved baseline', () => {
 })
 
 test('nothing has started before the start, so there is no baseline either', () => {
-  expect(goliveOf({ started: false, collectors: {}, baseline: SNAPSHOT })).toEqual(NOT_STARTED)
+  expect(goliveOf({ started: false, baseline: SNAPSHOT })).toEqual(NOT_STARTED)
   expect(goliveOf({ baseline: SNAPSHOT })).toEqual(NOT_STARTED) // the start is missing
   expect(goliveOf({ started: 'yes', baseline: SNAPSHOT })).toEqual(NOT_STARTED)
 })
 
 test('Reset empties it: monitoring is not started', () => {
   updateState((s) => ({
-    ...s, golive: { started: true, collectors: {}, baseline: SNAPSHOT },
+    ...s, golive: { started: true, baseline: SNAPSHOT },
   }))
   expect(getState().golive.started).toBe(true)
 
@@ -2273,9 +2272,10 @@ test('Reset empties it: monitoring is not started', () => {
 })
 
 // A save from round 1, which kept the collectors that had started under their ranges and machines, made
-// its first machine 4 vCPU / 8 GB, and had no roles or containers (no `fleet`). It loads: the collectors
-// are none, its first machine is the size every machine is, and the ticks give each machine its role
-// and start its container.
+// its machines 4 vCPU / 8 GB, and had no roles or containers (no `fleet`). It loads: the collectors are
+// left out, its first machine is the size every machine is, the others keep the size they were saved
+// with (the setup history words a machine by its size), and the ticks give each machine its role and
+// start its container.
 test('a round-1 save with collectors loads, and its machines settle into roles', () => {
   const found = withMachines(discovered(), 2)
   const { fleet: _fleet, ...withoutFleet } = found
@@ -2283,9 +2283,7 @@ test('a round-1 save with collectors loads, and its machines settle into roles',
     ...withoutFleet,
     status: 'live',
     currentStep: 'go-live',
-    machines: found.machines.map((machine, i) =>
-      i === 0 ? { ...machine, vcpu: 4, memoryGb: 8 } : machine,
-    ),
+    machines: found.machines.map((machine) => ({ ...machine, vcpu: 4, memoryGb: 8 })),
     golive: {
       started: true,
       collectors: { [ONE_RANGE]: 6, [TWO_RANGES]: 3, '10.64.0.0/22@nyc-netagent-02': 0 },
@@ -2294,8 +2292,8 @@ test('a round-1 save with collectors loads, and its machines settle into roles',
   }
   const loaded = loadSaved(JSON.stringify(save))
 
-  expect(loaded.golive).toEqual({ started: true, collectors: {}, baseline: found.discovery.snapshot })
-  // The first machine is 1 vCPU / 1 GB. The two round 1's "Add a machine" made are as they were saved.
+  expect(loaded.golive).toEqual({ started: true, baseline: found.discovery.snapshot })
+  // The first machine is 1 vCPU / 1 GB. The two others are as they were saved.
   expect(loaded.machines.map(({ vcpu, memoryGb }) => `${vcpu} vCPU / ${memoryGb} GB`)).toEqual([
     '1 vCPU / 1 GB', '4 vCPU / 8 GB', '4 vCPU / 8 GB',
   ])
@@ -2305,7 +2303,7 @@ test('a round-1 save with collectors loads, and its machines settle into roles',
   // brings the collectors back.
   const up = settle(loaded)
   expect(up.fleet.roles.snmp).toEqual(['nyc-netagent-01', 'nyc-netagent-02', 'nyc-netagent-03'])
-  expect(up.golive.collectors).toEqual({})
+  expect(up.golive).toEqual({ started: true, baseline: found.discovery.snapshot })
   for (const name of up.fleet.roles.snmp) expect(containerStatus(up, name)).toBe('running')
 })
 
@@ -2314,7 +2312,7 @@ test('a round-1 save with collectors loads, and its machines settle into roles',
 // in the two lists. A name is in one place only (done, being upgraded or waiting), and nothing is
 // under way before the offer, or before monitoring has started (see the end of this section). The
 // saves here say monitoring has started, so that an upgrade under way is kept.
-const LIVE_GOLIVE = { started: true, collectors: {}, baseline: null }
+const LIVE_GOLIVE = { started: true, baseline: null }
 const STARTED_JSON = JSON.stringify(LIVE_GOLIVE)
 const upgradeOf = (upgrade: unknown) =>
   loadSaved(JSON.stringify({ golive: LIVE_GOLIVE, upgrade })).upgrade
@@ -3189,7 +3187,7 @@ test('Reset empties the log the store recorded, and the next go live starts it a
 test('a replacement saved through the store adds "Replaced ..." after the version it cites', () => {
   const second = 'nyc-netagent-02'
   startMonitoringInTheStore()
-  updateState(addMachine)
+  updateState(joinMachine)
   const cited = getState().history.versions.length
   updateState((s) => failMachine(s, second))
   updateState((s) => startReplacement(s, second))

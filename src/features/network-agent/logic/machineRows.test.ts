@@ -335,7 +335,7 @@ test('the same state gives the same figures', () => {
 test('there is nothing to show before monitoring has started', () => {
   // All 23 machines are in and the roles are given, and Start monitoring has not been pressed.
   const waiting: NetworkAgentState = {
-    ...up(), status: 'setup', golive: { started: false, collectors: {}, baseline: null },
+    ...up(), status: 'setup', golive: { started: false, baseline: null },
   }
   expect(fleetMachineRows(waiting)).toEqual([])
 })

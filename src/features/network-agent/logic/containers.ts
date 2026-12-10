@@ -198,14 +198,13 @@ export function canStartRoles(s: NetworkAgentState): boolean {
 // step 2 saved, as discovery is done by the time it can start, and never an edit of step 2 that is not
 // saved, which the screen did not show and which stays waiting for step 2's own button. Round 1's
 // start took step 2's as the customer left it instead. The go-live part is
-// marked started, with the baseline and no collectors, which round 1 saved there. If monitoring
-// cannot be started, the same state comes back.
+// marked started, with the baseline. If monitoring cannot be started, the same state comes back.
 export function startRoles(s: NetworkAgentState): NetworkAgentState {
   if (!canStartRoles(s)) return s
   const taken = takeAnswersInForce(s)
   const containers: Record<string, number> = {}
   for (const key of containerKeys(taken)) containers[key] = 0
-  const golive = { started: true, collectors: {}, baseline: taken.discovery.snapshot }
+  const golive = { started: true, baseline: taken.discovery.snapshot }
   return { ...taken, status: 'live', golive, fleet: { ...taken.fleet, containers } }
 }
 

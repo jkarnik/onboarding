@@ -14,7 +14,6 @@ import {
 } from './exclusions'
 import { connectAgentNow } from './install'
 import { buildInventory } from './inventory'
-import { placement } from './machines'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { collectorPlan, unitCidrOf } from './plan'
 import {
@@ -215,7 +214,7 @@ test('the models only a scheduled discovery finds have the devices and the walk 
 // The go-live part of a demo in which the customer has not pressed Start monitoring. `liveOver` builds
 // one in which they have: the go-live flag (`golive.started`) says so, which Start monitoring sets
 // with the status.
-const NOT_STARTED = { started: false, collectors: {}, baseline: null }
+const NOT_STARTED = { started: false, baseline: null }
 
 // The trigger: the Demo menu's "Trigger a scheduled discovery". It works once monitoring has started,
 // and only once.
@@ -535,9 +534,9 @@ test('an ignored device included in step 4 is monitored and stays out of the rev
 
 // An added device is monitored with the defaults, and the plan keeps it with the others of its subnet:
 // the nine switches of data center 2 join the collector that polls 10.10.16.0/21, which stays on the
-// machine it runs on.
+// SNMP machine whose slot takes it.
 test('added devices are monitored and go to the SNMP machine for their subnet', () => {
-  const before = triggerScheduledDiscovery(running())
+  const before = triggerScheduledDiscovery(running(12))
   const s = addScheduled(before, DC_IDS)
   const pollingDc = (state: NetworkAgentState) =>
     collectorPlan(state).collectors.find(({ ranges }) => ranges.some(({ cidr }) => cidr === DC_RANGE))
@@ -547,9 +546,12 @@ test('added devices are monitored and go to the SNMP machine for their subnet', 
   for (const device of DC_SWITCHES) expect(exclusionOf(s, device)).toEqual({ kind: 'monitored' })
   expect(collectorPlan(s).devices).toBe(collectorPlan(before).devices + 9)
   expect(now.devices).toBe(was.devices + 9)
-  const machine = placement(before).machineOf[was.id]
+  // Slot k of SNMP polling takes collector k of the plan, so the machine is the one at its place.
+  const machineOf = (state: NetworkAgentState, collector: typeof was): string | undefined =>
+    state.fleet.roles.snmp[collectorPlan(state).collectors.findIndex(({ id }) => id === collector.id)]
+  const machine = machineOf(before, was)
   expect(typeof machine).toBe('string') // it runs on a machine that has joined
-  expect(placement(s).machineOf[now.id]).toBe(machine)
+  expect(machineOf(s, now)).toBe(machine)
 })
 
 test('a decision changes only the decisions of the devices it names', () => {
