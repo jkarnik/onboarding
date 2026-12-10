@@ -3,6 +3,7 @@ import { initialState } from '../data/initialState'
 import { LAB_TARGETS_TEXT, POLLED_OUTSIDE_IDS } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
 import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { excludeShowCounts } from './excludeRows'
 import { excludeDevices, moveToPingOnly, removeExclusionRule } from './exclusions'
 import { setTargetsText } from './monitor'
 import { PING_RESPONDERS } from './pingResponders'
@@ -265,4 +266,35 @@ test('a device that answers only ping, monitored with ping only by two setups, s
   const both = accountOf(production, moveToPingOnly(other, [inDc().id]))
   expect(alsoMonitoredBy(both, production.id).get(inDc().id)).toBe('Acme Retail – Lab')
   expect(alsoMonitoredBy(both, 'setup-2').get(inDc().id)).toBe(production.name)
+})
+
+// The Lab as a setup that scans only this device's address, and monitors it with ping only.
+const labOnly = (r: { id: string; ip: string }): NetworkAgentState => ({
+  ...moveToPingOnly(liveOver(`${r.ip}/32`), [r.id]), id: 'setup-2', name: LAB,
+})
+
+test('sharedDeviceRows lists a device that answers only ping that two setups monitor with ping only', () => {
+  const r = inDc()
+  const a = accountOf(moveToPingOnly(production(), [r.id]), labOnly(r))
+  // The Lab scans one address, so the one device it shares is the responder: one row, which reads as
+  // step 4's row reads it, with the address for a hostname.
+  const rows = sharedDeviceRows(a.setups[1], alsoMonitoredBy(a, 'setup-2'))
+  expect(rows).toEqual([{ id: r.id, hostname: r.ip, ip: r.ip, alsoBy: PRODUCTION }])
+  // And the Overview's count is step 4's.
+  expect(excludeShowCounts(a.setups[1], alsoMonitoredBy(a, 'setup-2')).shared).toBe(rows.length)
+})
+
+test('sharedDeviceRows lists the routers shared and then the device that answers only ping', () => {
+  const r = inDc()
+  const a = accountOf(moveToPingOnly(production(), [r.id]), labOnly(r))
+  const map = alsoMonitoredBy(a, 'setup-1')
+  const rows = sharedDeviceRows(a.setups[0], map)
+  expect(rows.map(({ id }) => id)).toEqual([...POLLED_OUTSIDE_IDS, r.id])
+  expect(rows[2]).toEqual({ id: r.id, hostname: r.ip, ip: r.ip, alsoBy: LAB })
+  expect(excludeShowCounts(a.setups[0], map).shared).toBe(rows.length)
+  // A device that answers only ping that one setup monitors with ping only is not listed.
+  const lab = { ...liveOver(`${r.ip}/32`), id: 'setup-2', name: LAB }
+  const one = accountOf(moveToPingOnly(production(), [r.id]), lab)
+  expect(sharedDeviceRows(one.setups[0], alsoMonitoredBy(one, 'setup-1')).map(({ id }) => id))
+    .toEqual([...POLLED_OUTSIDE_IDS])
 })

@@ -141,7 +141,11 @@ const rowsOf = oncePerState((s: NetworkAgentState) => {
   return (alsoBy: AlsoBy): ReadonlyArray<Readonly<SharedDeviceRow>> => {
     let rows = known.get(alsoBy)
     if (rows === undefined) {
-      rows = foundDevices(s).flatMap(({ id, hostname, ip }) => {
+      // The devices that answer only ping come after the devices found, as monitoredBy puts them, and
+      // read as step 4's row reads one: the address is the hostname.
+      const responders = monitoredPingResponders(s).map(({ id, ip }) => ({ id, hostname: ip, ip }))
+      const subjects = [...foundDevices(s), ...responders]
+      rows = subjects.flatMap(({ id, hostname, ip }) => {
         const names = alsoBy.get(id)
         return names === undefined ? [] : [{ id, hostname, ip, alsoBy: names }]
       })
@@ -152,7 +156,8 @@ const rowsOf = oncePerState((s: NetworkAgentState) => {
 })
 
 // The devices of a setup that another agent monitors too, each with who else monitors it, in the
-// order the setup found them. The same state and map give back the very same array, so a screen
+// order the setup found them, and then the devices that answer only ping that it monitors with
+// ping only and another agent does too. The same state and map give back the very same array, so a screen
 // can ask on every render. The array and its rows are shared, so they are read-only.
 export function sharedDeviceRows(
   s: NetworkAgentState,
