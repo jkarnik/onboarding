@@ -372,8 +372,10 @@ test("the picker's note is Note 1 on Profiles", () => {
     'Note 1: Setups',
     'Note 2: Ping and SNMP: one entity',
     'Note 3: Defaults and overrides',
-    'Note 4: Drafted profiles',
-    'Note 5: Customize and Local profiles',
+    'Note 4: Ping always on',
+    'Note 5: Offline after missed pings',
+    'Note 6: Drafted profiles',
+    'Note 7: Customize and Local profiles',
   ])
   const title = screen.getByRole('heading', { level: 1, name: 'Profiles' })
   expect(title.parentElement).toContainElement(screen.getByRole('img', { name: 'Note 1' }))
