@@ -25,14 +25,15 @@ const WAITING = 'The machines to provision appear here after discovery.'
 const RESIZE_LABEL = 'Change polling or profiles'
 
 // The widths are fixed and add up to 100%, so the columns stay where they are whatever a cell says.
-// With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px. No cell wraps
-// at either now that Machines is the count alone, so the widths stay as they were. A narrower table
-// wraps more cells, each onto two lines in an 800 px window, and none is ever cut off.
+// With the notes on, step 6's column is 583 px wide at 1280 px and 635 px at 1366 px. With clusters
+// the role names grow ("SNMP polling · Devices in no cluster"), so Role has the most room and Machines,
+// which is the count alone, the least. A cell that doesn't fit goes onto a second line, and none is
+// ever cut off.
 const COLUMNS = [
-  { name: 'Role', width: '18%' },
-  { name: 'Load', width: '32%' },
-  { name: 'One machine takes', width: '25%' },
-  { name: 'Machines', width: '25%' },
+  { name: 'Role', width: '31%' },
+  { name: 'Load', width: '33%' },
+  { name: 'One machine takes', width: '21%' },
+  { name: 'Machines', width: '15%' },
 ]
 
 // A table narrower than this scrolls sideways, rather than squeezing every cell. It is a little
@@ -91,7 +92,7 @@ export function ProvisionTable() {
             <HeaderRow columns={COLUMNS} />
           </thead>
           <tbody>
-            {rows.map((row) => <BodyRow key={row.role} row={row} />)}
+            {rows.map((row) => <BodyRow key={row.label} row={row} />)}
           </tbody>
         </table>
       </div>

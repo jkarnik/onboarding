@@ -1,10 +1,10 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { act, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { updateState } from '../data/networkAgentStore'
 import { applyLiveMonitor, startDiscovery } from '../logic/discovery'
 import { setSyslog } from '../logic/monitor'
-import { discovered, pollEvery, sampleReady } from '../logic/testStates'
+import { discovered, pollEvery, sampleReady, withDataCenter } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { ProvisionTable } from './ProvisionTable'
 
@@ -136,4 +136,30 @@ test('waits for discovery, and asks for nothing until it is done', () => {
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   expect(screen.queryByRole('heading', { name: 'How this was sized' })).not.toBeInTheDocument()
   expect(screen.queryByRole('link')).not.toBeInTheDocument()
+})
+
+test('a cluster has its rows beside the setup\'s, each row once', () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  renderWith(withDataCenter())
+
+  expect(shown().map(([label, load, , machines]) => [label, load, machines])).toEqual([
+    ['SNMP polling · Data center', '2,280 devices', '3'],
+    ['SNMP polling · Devices in no cluster', '7,590 devices', '9'],
+    ['Flow · Data center', '4,000 records a second', '3'],
+    ['Flow · Other devices', '8,000 records a second', '5'],
+    ['Syslog · Data center', '800 messages a second', '1'],
+    ['Syslog · Other devices', '2,200 messages a second', '2'],
+    ['Failover', 'stands in for any machine', '1'],
+  ])
+  // Several rows share a role, so a row's key is its label: React says so when two keys are alike.
+  expect(errors).not.toHaveBeenCalled()
+  errors.mockRestore()
+})
+
+test("the sizing text says the cluster's split range, and the saving counts its machines", () => {
+  renderWith(withDataCenter())
+
+  const said = sentences()
+  expect(said).toContain("10.10.0.0/20 is split in 2 because it's too big for one machine.")
+  expect(said[said.length - 1]).toBe('Polling half as often would need 7 SNMP machines instead of 12.')
 })

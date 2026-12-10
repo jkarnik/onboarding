@@ -7,6 +7,7 @@ import type {
   Cluster, CustomizedProfile, FleetState, Machine, MonitorState, NetworkAgentAccount, NetworkAgentState,
   SnmpSeconds,
 } from '../types'
+import { newClusterDraft, saveCluster } from './clusterEdits'
 import { startRoles } from './containers'
 import { skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
@@ -233,6 +234,39 @@ export const sampleReady = (): NetworkAgentState =>
 // ticks that got it there gave the first machine its role, SNMP polling slot 0 (settleRoles).
 export const discovered = (): NetworkAgentState =>
   settle(skipDiscovery(startDiscovery(sampleReady())))
+
+// The state with the cluster saved as step 2's Save cluster saves it: named, with its ranges and the
+// setup's credentials unless `more` says otherwise, and the number the counter gives it. A save that is
+// refused fails the test, as a fixture that quietly has no cluster would pass for the wrong reason.
+function savedCluster(
+  s: NetworkAgentState, name: string, targetsText: string, more: Partial<Cluster> = {},
+): NetworkAgentState {
+  const saved = saveCluster(s, { ...newClusterDraft(), name, targetsText, ...more })
+  if (saved === s) throw new Error(`the demo could not save the cluster ${name}`)
+  return saved
+}
+
+// The sample with two clusters, "West" (10.64.0.0/22) and "North" (10.64.4.0/22), both on the setup's
+// credentials, discovered as `discovered` is: the clusters are saved first, then `before` is laid over
+// the state, so what it sets is in force once discovery is done. West holds 868 monitored devices and
+// North 852 once step 4's rules are in.
+export function withClusters(before: Change = (s) => s): NetworkAgentState {
+  const west = savedCluster(sampleReady(), 'West', '10.64.0.0/22')
+  const clusters = savedCluster(west, 'North', '10.64.4.0/22')
+  return settle(skipDiscovery(startDiscovery(before(clusters))))
+}
+
+// The sample with traps on, `monitor` laid over step 2, and one cluster, "Data center" (10.10.0.0/20 and
+// 10.10.16.0/21, number 1, the setup's credentials), that keeps 4,000 flow records and 800 syslog
+// messages a second on machines of its own: 2,280 devices, discovered.
+export function withDataCenter(monitor: Partial<MonitorState> = {}): NetworkAgentState {
+  const ready = sampleReady()
+  const step2 = { ...ready, monitor: { ...ready.monitor, traps: true, ...monitor } }
+  const saved = savedCluster(step2, 'Data center', '10.10.0.0/20\n10.10.16.0/21', {
+    flow: true, flowRate: '4000', syslog: true, syslogRate: '800',
+  })
+  return settle(skipDiscovery(startDiscovery(saved)))
+}
 
 // The same state with no role given, as it is before the control plane settles the roles: for the
 // tests of the logic that gives them, which need a machine that has none. The ticks give the first

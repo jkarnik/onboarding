@@ -1,8 +1,11 @@
 import type { MachineRole, NetworkAgentState } from '../types'
-import { clustersInForce, keptVolume } from './clusters'
+import { clusterPlans, clusterSplits, clusterWhatIf, keepsKind } from './clusterPlan'
+import { clustersInForce, deviceCluster, keptVolume } from './clusters'
 import { expectedVolumes, listenersInForce } from './discovery'
+import { monitoredPingResponders } from './exclusions'
 import {
-  COLLECTOR_LIMIT, FILL, PING_LOAD, capacityAtSettings, filledDevices, monitoredLoads,
+  COLLECTOR_LIMIT, FILL, FLOW_PER_MACHINE, PER_CORE, PING_LOAD, SYSLOG_PER_MACHINE, capacityAtSettings,
+  filledDevices, loadsOutsideClusters,
 } from './load'
 import { collectorPlan } from './plan'
 import { countOf, formatCount } from './targets'
@@ -20,31 +23,26 @@ import { countOf, formatCount } from './targets'
 // the same size, the failover machine can stand in for any other.
 export const MACHINE_SIZE: Readonly<{ vcpu: number; memoryGb: number }> = { vcpu: 1, memoryGb: 1 }
 
-// New Relic's figures for one CPU core: about 1,000 SNMP devices, 2,000 flow records a second or
-// 2,000 syslog messages a second. The SNMP figure is for the default settings; snmpPerMachine is
-// the same figure at the settings now.
-export const PER_CORE: Readonly<Record<'snmp' | 'flow' | 'syslog', number>> = {
-  snmp: 1000,
-  flow: 2000,
-  syslog: 2000,
-}
-
-// What one machine takes of flow and of syslog: a core's figure filled to about 85%, which is 1,700
-// a second of each. The SNMP figure follows the settings, so it is a function (snmpPerMachine) and
-// not a constant.
-export const FLOW_PER_MACHINE = Math.floor(PER_CORE.flow * FILL)
-export const SYSLOG_PER_MACHINE = Math.floor(PER_CORE.syslog * FILL)
+// New Relic's figures per CPU core and what one machine takes of flow and of syslog live in load.ts,
+// beside the fill they are counted at, because a cluster's plan (clusterPlan.ts) sizes by them and may
+// not import this file. They are exported from here as well, so no importer changes.
+export { FLOW_PER_MACHINE, PER_CORE, SYSLOG_PER_MACHINE }
 
 // What one machine takes of devices that are only pinged: what a machine is filled to (875, in load
 // units) over what a ping-only device loads (a tenth of an SNMP one), which is 8,750. It does not
 // follow the settings, because that load is flat (PING_LOAD).
 export const PING_PER_MACHINE = Math.floor(COLLECTOR_LIMIT / PING_LOAD)
 
-// How many monitored devices are only pinged: the ones the customer moved to ping only, and the ones
-// whose profile has SNMP off. They are on the Ping only machines and not on the SNMP ones, which
-// take the rest (collectorPlan). A device a rule or the customer excluded is not counted.
+// How many monitored devices are only pinged and sit in no cluster: the devices found that the customer
+// moved to ping only or whose profile has SNMP off, and the devices that answer only ping that the
+// customer chose to monitor (monitoredPingResponders), each counted by its address. They are on the
+// Ping only machines and not on the SNMP ones, which take the rest (collectorPlan). A device a rule or
+// the customer excluded is not counted. One in a cluster is not either: it counts on the cluster's own
+// machines, at PING_LOAD (clusterPlans).
 export function pingOnlyCount(s: NetworkAgentState): number {
-  return monitoredLoads(s).filter(({ mode }) => mode === 'ping').length
+  const devices = loadsOutsideClusters(s).filter(({ mode }) => mode === 'ping').length
+  const responders = monitoredPingResponders(s).filter((r) => deviceCluster(r, s) === null).length
+  return devices + responders
 }
 
 // The flow records a second that the Demo's "Raise flow volume" takes flow up to: more than the
@@ -110,25 +108,35 @@ function dataMachines(on: boolean, load: number | null, perMachine: number): num
   return load === null ? 1 : Math.ceil(load / perMachine)
 }
 
-// How many machines each role needs. SNMP polling needs one for each collector of the plan, which
-// packs the devices by capacity and keeps subnets together. Ping only needs its devices over 8,750,
-// and none with no device only pinged. Flow and syslog need their load over 1,700. Failover is one
-// more machine, wanted whenever any other role needs one. The numbers mean something only once
-// discovery is done: before that the devices are not all found, so a caller asks first (settleRoles,
-// provisionRows and addEveryMachine do).
+// How many machines the clusters in force need together: for each, its SNMP polling machines and the
+// ones for the flow and the syslog it keeps (clusterPlans). They are machines of the clusters and not
+// of the roles below, which are the setup's own.
+function clusterMachines(s: NetworkAgentState): number {
+  return clusterPlans(s).reduce((sum, p) => sum + p.machines + p.flowMachines + p.syslogMachines, 0)
+}
+
+// How many machines each role of the setup's own needs, for the devices in no cluster and the flow and
+// syslog no cluster keeps. SNMP polling needs one for each collector of the plan, which packs the
+// devices by capacity and keeps subnets together. Ping only needs its devices over 8,750, and none
+// with no device only pinged. Flow and syslog need their load over 1,700. Failover is one more
+// machine, wanted whenever any other role needs one, a cluster's included. The numbers mean something
+// only once discovery is done: before that the devices are not all found, so a caller asks first
+// (settleRoles, provisionRows and addEveryMachine do).
 export function roleNeeds(s: NetworkAgentState): Record<MachineRole, number> {
   const loads = roleLoads(s)
   const snmp = collectorPlan(s).collectors.length
   const ping = Math.ceil(loads.ping / PING_PER_MACHINE)
   const flow = dataMachines(isOn(s, 'flow'), loads.flow, FLOW_PER_MACHINE)
   const syslog = dataMachines(isOn(s, 'syslog'), loads.syslog, SYSLOG_PER_MACHINE)
-  return { snmp, ping, flow, syslog, failover: snmp + ping + flow + syslog > 0 ? 1 : 0 }
+  const wanted = snmp + ping + flow + syslog + clusterMachines(s) > 0
+  return { snmp, ping, flow, syslog, failover: wanted ? 1 : 0 }
 }
 
-// How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample.
+// How many machines the plan needs together, failover included: 12 + 8 + 2 + 1 for the sample. Each
+// cluster's own machines are added to the setup's.
 export function totalNeeded(s: NetworkAgentState): number {
   const { snmp, ping, flow, syslog, failover } = roleNeeds(s)
-  return snmp + ping + flow + syslog + failover
+  return snmp + ping + flow + syslog + failover + clusterMachines(s)
 }
 
 // What each role is called on the screen. The provision table reads it, and it is exported for the
@@ -142,13 +150,15 @@ export const ROLE_LABELS: Readonly<Record<MachineRole, string>> = {
 }
 
 // One row of the "What to provision" table, all text but the role: the role's name, the load it
-// has, what one machine takes of it, and how many machines it needs.
+// has, what one machine takes of it, and how many machines it needs. `clusters` holds the ids of the
+// clusters the row is for, which is one for a row of a cluster's own and none for the setup's own rows.
 export interface ProvisionRow {
   role: MachineRole
   label: string
   load: string
   takes: string
   machines: string
+  clusters: readonly string[]
 }
 
 // What the Load column says of a Yes whose volume can't be read yet, and what the share of a
@@ -171,31 +181,79 @@ export function volumeText(load: number | null, noun: string): string {
 
 // The row of a kind of data. Each of its machines has an address of its own, so the Machines cell
 // is the count alone, as it is for SNMP polling.
-function dataRow(role: DataKind, load: string, perMachine: number, machines: number): ProvisionRow {
+function dataRow(
+  role: DataKind, label: string, load: string, perMachine: number, machines: number,
+  clusters: readonly string[] = [],
+): ProvisionRow {
   return {
     role,
-    label: ROLE_LABELS[role],
+    label,
     load,
     takes: `~${formatCount(perMachine)}`,
     machines: formatCount(machines),
+    clusters,
   }
 }
 
+// The SNMP polling rows: one for the setup's own, or, once clusters are in force, one for each cluster
+// ("SNMP polling · West") and then one for the devices in no cluster, which is the setup's own. A
+// cluster's row is its devices, whatever way they are monitored (clusterPlans), sized by the same
+// figure per machine.
+function snmpRows(s: NetworkAgentState, loads: ReturnType<typeof roleLoads>, snmp: number): ProvisionRow[] {
+  const takes = `~${formatCount(snmpPerMachine(s))}`
+  const rest: ProvisionRow = {
+    role: 'snmp',
+    label: ROLE_LABELS.snmp,
+    load: countOf(loads.snmp, 'device'),
+    takes,
+    machines: formatCount(snmp),
+    clusters: [],
+  }
+  const plans = clusterPlans(s)
+  if (plans.length === 0) return [rest]
+  const own = plans.map(({ cluster, devices, machines }): ProvisionRow => ({
+    role: 'snmp',
+    label: `${ROLE_LABELS.snmp} · ${cluster.name}`,
+    load: countOf(devices, 'device'),
+    takes,
+    machines: formatCount(machines),
+    clusters: [cluster.id],
+  }))
+  return [...own, { ...rest, label: `${ROLE_LABELS.snmp} · Devices in no cluster` }]
+}
+
+// The rows of a kind of data the setup collects: a row for the setup's own, or, when a cluster keeps
+// the kind on machines of its own, a row for each such cluster ("Flow · Data center", with the volume
+// it keeps, or NO_VOLUME for a Yes whose volume can't be read) and then "Flow · Other devices" for
+// what is left. None for a kind the setup doesn't collect.
+function dataRows(
+  s: NetworkAgentState, kind: DataKind, load: number | null, machines: number,
+): ProvisionRow[] {
+  if (!isOn(s, kind)) return []
+  const perMachine = kind === 'flow' ? FLOW_PER_MACHINE : SYSLOG_PER_MACHINE
+  const base = ROLE_LABELS[kind]
+  const keeping = clusterPlans(s).filter(({ cluster }) => keepsKind(s, cluster, kind))
+  const text = (volume: number | null): string => volumeText(volume, VOLUME_NOUN[kind])
+  if (keeping.length === 0) return [dataRow(kind, base, text(load), perMachine, machines)]
+  const own = keeping.map((plan): ProvisionRow => {
+    const { cluster } = plan
+    const volume = keptVolume(cluster, kind) || null
+    const needed = kind === 'flow' ? plan.flowMachines : plan.syslogMachines
+    return dataRow(kind, `${base} · ${cluster.name}`, text(volume), perMachine, needed, [cluster.id])
+  })
+  return [...own, dataRow(kind, `${base} · Other devices`, text(load), perMachine, machines)]
+}
+
 // The table by role, in the order roles are given out: SNMP polling, then ping only when a device is
-// only pinged, then flow, then syslog when they are on, then failover. There is no table until
-// discovery is done, because the devices are not all found before that and so the machines the plan
-// needs are not known.
+// only pinged, then flow, then syslog when they are on, then failover. With clusters, SNMP polling,
+// flow and syslog have a row for each cluster that has work of that kind, ahead of the setup's own.
+// There is no table until discovery is done, because the devices are not all found before that and so
+// the machines the plan needs are not known.
 export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
   if (s.discovery.status !== 'done') return []
   const loads = roleLoads(s)
   const needs = roleNeeds(s)
-  const rows: ProvisionRow[] = [{
-    role: 'snmp',
-    label: ROLE_LABELS.snmp,
-    load: countOf(loads.snmp, 'device'),
-    takes: `~${formatCount(snmpPerMachine(s))}`,
-    machines: formatCount(needs.snmp),
-  }]
+  const rows = snmpRows(s, loads, needs.snmp)
   if (loads.ping > 0) {
     rows.push({
       role: 'ping',
@@ -203,22 +261,18 @@ export function provisionRows(s: NetworkAgentState): ProvisionRow[] {
       load: countOf(loads.ping, 'device'),
       takes: `~${formatCount(PING_PER_MACHINE)}`,
       machines: formatCount(needs.ping),
+      clusters: [],
     })
   }
-  if (isOn(s, 'flow')) {
-    const load = volumeText(loads.flow, VOLUME_NOUN.flow)
-    rows.push(dataRow('flow', load, FLOW_PER_MACHINE, needs.flow))
-  }
-  if (isOn(s, 'syslog')) {
-    const load = volumeText(loads.syslog, VOLUME_NOUN.syslog)
-    rows.push(dataRow('syslog', load, SYSLOG_PER_MACHINE, needs.syslog))
-  }
+  rows.push(...dataRows(s, 'flow', loads.flow, needs.flow))
+  rows.push(...dataRows(s, 'syslog', loads.syslog, needs.syslog))
   rows.push({
     role: 'failover',
     label: ROLE_LABELS.failover,
     load: 'stands in for any machine',
     takes: 'nothing until needed',
     machines: formatCount(needs.failover),
+    clusters: [],
   })
   return rows
 }
@@ -251,9 +305,14 @@ function figuresText(snmp: number, flow: number, syslog: number): string {
 // device is only pinged; one container to a machine; subnets kept together; a sentence for each
 // range that is split, in address order (none when no range is too big for one machine); and what
 // polling half as often would save in SNMP machines, which is left out when it saves none, as it
-// does with nothing monitored.
+// does with nothing monitored. The ranges of the clusters in force that are split come after the
+// setup's own, and the saving counts the clusters' SNMP polling machines too.
 export function sizingText(s: NetworkAgentState): string[] {
-  const { collectors, splits, whatIf } = collectorPlan(s)
+  const plan = collectorPlan(s)
+  const { collectors, whatIf } = plan
+  const splits = [...plan.splits, ...clusterSplits(s)]
+  const machinesNow = collectors.length + clusterPlans(s).reduce((sum, p) => sum + p.machines, 0)
+  const machinesAtHalf = whatIf.collectors + clusterWhatIf(s)
   const perCore = figuresText(PER_CORE.snmp, PER_CORE.flow, PER_CORE.syslog)
   const perMachine = figuresText(snmpPerMachine(s), FLOW_PER_MACHINE, SYSLOG_PER_MACHINE)
   const filled = `Machines are filled to about ${FILL_PERCENT}%`
@@ -265,15 +324,15 @@ export function sizingText(s: NetworkAgentState): string[] {
     ...(pingOnlyCount(s) > 0 ? [ping] : []),
     "Each machine runs one container, which does about one core's work.",
     'Devices on the same subnet stay on one machine.',
-    ...splits.map(
+    // A range cut for the setup and for a cluster the same way is said once.
+    ...new Set(splits.map(
       ({ cidr, parts }) =>
         `${cidr} is split in ${formatCount(parts.length)} because it's too big for one machine.`,
-    ),
+    )),
   ]
-  if (whatIf.collectors < collectors.length) {
-    const needed = countOf(whatIf.collectors, 'SNMP machine')
-    const now = formatCount(collectors.length)
-    lines.push(`Polling half as often would need ${needed} instead of ${now}.`)
+  if (machinesAtHalf < machinesNow) {
+    const needed = countOf(machinesAtHalf, 'SNMP machine')
+    lines.push(`Polling half as often would need ${needed} instead of ${formatCount(machinesNow)}.`)
   }
   return lines
 }
