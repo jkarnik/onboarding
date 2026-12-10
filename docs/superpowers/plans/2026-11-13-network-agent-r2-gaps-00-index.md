@@ -308,7 +308,10 @@ Acme's clusters answer to their own lists.
   `logic/sizing.ts` (not clusters.ts, which would make an import cycle), `volumeLeft(s, kind): number`
   (the setup's volume less the clusters' kept volumes, never below 0). `clustersInForce(s)` and
   `credentialsInForce(s)` read clusters and credentials as last saved once the first discovery is
-  done; `SnapshotCluster` and `DiscoverySnapshot.clusters` keep each cluster in the snapshot (01 T8b);
+  done; `SnapshotCluster` and `DiscoverySnapshot.clusters` keep each cluster in the snapshot, with its
+  `seq` (01 T8b, T9; a snapshot cluster without a valid seq is dropped on load, so fixtures give one);
+  after the first discovery, removing a credential, a cluster or a cluster's own credential acts at
+  once, and Discard doesn't bring it back (01's phase end ruling);
   `DeviceExclusion` gains a cluster kind (04 T3b).
 
 **Roles and addresses:**
