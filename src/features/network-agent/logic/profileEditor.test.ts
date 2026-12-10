@@ -8,13 +8,13 @@ import type { CustomizedProfile, NetworkAgentState, SavedSelection } from '../ty
 import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
 import { connectAgentNow } from './install'
-import { fillSampleMonitor } from './monitor'
 import type { OidData } from './profileEditor'
 import {
   LOCAL_SUFFIX, backLabelFor, backPathFrom, editorTargetFor, isProfileId, loadingLine,
   resetToStandard, saveCustomizedProfile, selectionCounts, startSelectionOf,
 } from './profileEditor'
 import { startSetup } from './setup'
+import { filledSample } from './testStates'
 
 // The repo has no type definitions for Node, so its modules are loaded without types.
 const node = (name: string): Promise<any> => import(/* @vite-ignore */ name)
@@ -30,7 +30,7 @@ const readData = (file: string): OidData =>
 // A demo with the agent connected, the presenter's sample in step 2 and discovery run to the end,
 // so every device is found.
 const discovered = (): NetworkAgentState =>
-  skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(initialState())))))
+  skipDiscovery(startDiscovery(filledSample(connectAgentNow(startSetup(initialState())))))
 
 // A saved selection with only the parts a test cares about filled in.
 const selectionOf = (more: Partial<SavedSelection> = {}): SavedSelection => ({

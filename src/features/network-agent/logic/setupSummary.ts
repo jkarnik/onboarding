@@ -1,7 +1,7 @@
 import type { MachineRole, NetworkAgentState, PollSetting } from '../types'
 import { credentialProblem } from './credentials'
 import { expectedVolumes, extraScanView, foundDevices, liveMonitorAction, savedMonitor } from './discovery'
-import { excludeCounts, rulePreviews } from './exclusions'
+import { excludeCounts, ruleMatches, rulePreviewsIn } from './exclusions'
 import { flowDevices, interfaceKept, isFlowLive } from './flowSources'
 import { isMachineFailed } from './machines'
 import { intervalWords, overrideOf } from './polling'
@@ -126,15 +126,20 @@ function neverScanLine({ neverScanText }: Answers): string {
 // tried, so it is not counted).
 const credentialsLine = ({ credentials }: Answers): string => countOf(credentials, 'credential')
 
-// The exclusion rules and the devices they remove together: "Exclusion rules: 3 · 344 devices", or "none"
-// with no rule. A rule counts the devices it is the first to match, less the ones the customer excluded
-// and the exceptions (rulePreviews), so this is what the rules take out and not what the customer did,
-// which Excluded devices adds.
-function rulesLine(s: NetworkAgentState): string {
-  const rules = rulePreviews(s)
-  if (rules.length === 0) return 'Exclusion rules: none'
-  const removed = rules.reduce((sum, { removes }) => sum + removes, 0)
-  return `Exclusion rules: ${formatCount(rules.length)} · ${countOf(removed, 'device')}`
+// Step 2's IP exclusions and the devices they remove together: "IP exclusions: 10.10.30.0/24 · 64
+// devices", the ranges as typed and joined as Never scan's entries are, or "none" with no IP exclusion.
+// An IP exclusion counts the devices it is the first rule to match, less the ones the customer excluded
+// and the exceptions (rulePreviewsIn), so this is what the ranges take out and not what the customer
+// did, which Excluded devices adds. Until discovery is done no device is found and none is counted, so
+// the line says the ranges only (step 4's line for them does the same). The rules of step 4 are Excluded
+// devices'.
+function ipExclusionsLine(s: NetworkAgentState): string {
+  const rows = rulePreviewsIn(s, 'monitor')
+  if (rows.length === 0) return 'IP exclusions: none'
+  const ranges = rows.map(({ rule }) => rule.value).join(', ')
+  if (s.discovery.status !== 'done') return `IP exclusions: ${ranges}`
+  const removed = rows.reduce((sum, { removes }) => sum + removes, 0)
+  return `IP exclusions: ${ranges} · ${countOf(removed, 'device')}`
 }
 
 // Flow or syslog, on or off, with the volume the customer expects of it when it is on: "Flow: on · 12,000
@@ -164,15 +169,15 @@ export function scanLine(s: NetworkAgentState): string | null {
 
 const UNSAVED = "Step 2 has changes that aren't saved."
 
-// The lines of What to monitor: the saved answers, then what the exclusion rules remove, flow and syslog
-// with their volumes, and last the Overview's line about the last discovery.
+// The lines of What to monitor: the saved answers, with what step 2's IP exclusions remove after Never
+// scan, then flow and syslog with their volumes, and last the Overview's line about the last discovery.
 function monitorLines(s: NetworkAgentState): string[] {
   const answers = answersOf(s)
   return [
     rangesLine(answers),
     neverScanLine(answers),
+    ipExclusionsLine(s),
     credentialsLine(answers),
-    rulesLine(s),
     dataLine(s, answers, 'flow'),
     dataLine(s, answers, 'syslog'),
     discoveryLine(s),
@@ -194,24 +199,33 @@ function monitorNotes(s: NetworkAgentState): string[] {
 
 // How many of the devices found the customer excluded one by one, and how many they made exceptions to
 // the rules. A choice about a device that is not found yet is kept for when it is (it stays excluded in
-// later discoveries), and is not among the devices excluded until then, so it is not counted here.
+// later discoveries), and is not among the devices excluded until then, so it is not counted here. An
+// exception stays on the list when its rule is removed, so that it is one again if the rule returns,
+// but it is an exception to a rule only while one matches the device, so it is counted only then.
 function decisionCounts(s: NetworkAgentState): { byYou: number; exceptions: number } {
-  const { excluded, included } = s.review
+  const { excluded, included, rules } = s.review
   if (excluded.length === 0 && included.length === 0) return { byYou: 0, exceptions: 0 }
-  const found = new Set(foundDevices(s).map(({ id }) => id))
-  const inFound = (ids: readonly string[]): number => ids.filter((id) => found.has(id)).length
-  return { byYou: inFound(excluded), exceptions: inFound(included) }
+  const devices = foundDevices(s)
+  const found = new Set(devices.map(({ id }) => id))
+  const byYou = excluded.filter((id) => found.has(id)).length
+  if (included.length === 0 || rules.length === 0) return { byYou, exceptions: 0 }
+  const decided = new Set(included)
+  const exceptions = devices.filter(
+    (device) => decided.has(device.id) && rules.some((rule) => ruleMatches(rule, device)),
+  ).length
+  return { byYou, exceptions }
 }
 
-// Step 4's count of the devices excluded and where the exclusion comes from: "344 devices excluded · 3
-// rules · 0 by you · 0 exceptions". The first is the count of step 4 (excludeCounts), a rule's or the
-// customer's, and the rest say how many rules there are, how many devices the customer excluded
-// themselves and how many a rule excludes that they included again.
+// Step 4's count of the devices excluded and where the exclusion comes from: "344 devices excluded · 2
+// rules · 0 by you · 0 exceptions". The first is the count of step 4 (excludeCounts), a rule's, an IP
+// exclusion's or the customer's, and the rest say how many rules step 4 made (the IP exclusions are
+// What to monitor's), how many devices the customer excluded themselves and how many a rule excludes
+// that they included again.
 function excludedLine(s: NetworkAgentState): string {
   const { byYou, exceptions } = decisionCounts(s)
   return [
     `${countOf(excludeCounts(s).excluded, 'device')} excluded`,
-    countOf(s.review.rules.length, 'rule'),
+    countOf(rulePreviewsIn(s, 'exclude').length, 'rule'),
     `${formatCount(byYou)} by you`,
     countOf(exceptions, 'exception'),
   ].join(' · ')

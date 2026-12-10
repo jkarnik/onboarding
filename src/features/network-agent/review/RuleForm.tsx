@@ -12,10 +12,11 @@ import {
 import { formatCount } from '../logic/targets'
 import type { ExclusionRule, ExclusionRuleKind, NetworkAgentState } from '../types'
 
-// What the exclusion rules card shares between the row that adds a rule and the form that edits
-// one: what is picked and typed in the fields of a rule (useDraft), the fields themselves
-// (RuleFields), and the way both lay them out, with the line under them. The form that edits a rule
-// (EditRule) is here too. The card, its list of rules and the add row are in ExclusionRules.tsx.
+// What the exclusion cards share between the row that adds a rule and the form that edits one: what
+// is picked and typed in the fields of a rule (useDraft), the fields themselves (RuleFields), and the
+// way both lay them out, with the line under them. The form that edits a rule (EditRule) is here too.
+// Each card says which kinds of rule its fields offer. The cards, their lists of rules and the add
+// rows are in ExclusionRules.tsx.
 
 // The add row: the kind, the value and the button side by side, wrapping on a narrow screen. The
 // fields have a margin under them of their own, so the button has the same one to stand level
@@ -42,10 +43,9 @@ export const LIVE_LINE: CSSProperties = {
 
 export const PROBLEM_LINE: CSSProperties = { ...LIVE_LINE, color: 'var(--red)' }
 
-// The kinds as the picker lists them, by the names the rules go by.
-const KIND_OPTIONS = EXCLUSION_RULE_KINDS.map((kind) => ({
-  value: kind, label: RULE_KIND_LABELS[kind],
-}))
+// The kinds as the picker lists them, by the names the rules go by, in the order the card gives them.
+const kindOptions = (kinds: readonly ExclusionRuleKind[]) =>
+  kinds.map((kind) => ({ value: kind, label: RULE_KIND_LABELS[kind] }))
 
 // A range and a hostname are typed, and show an example until they are. A vendor is chosen.
 const EXAMPLES = { range: 'e.g. 10.64.60.0/24', hostname: 'e.g. _Printer' }
@@ -95,23 +95,27 @@ export function useDraft(start: Pick<ExclusionRule, 'kind' | 'value'>) {
   return { kind, value, setValue, pickKind }
 }
 
-// The two fields of a rule, for the row that adds one and the form that edits one: the kind, then the
+// The fields of a rule, for the row that adds one and the form that edits one: the kind, then the
 // value for that kind, which is chosen from a list of vendors for a MAC vendor and typed for the
-// others. The wrappers are for the refs that the focus is moved by.
-export function RuleFields({ kind, value, onKind, onValue, kindField, valueField }: {
+// others. The picker lists only the kinds the card gives, in its order. A card that gives one kind
+// has no picker, as there is nothing to pick, and the value is for the kind that is in `kind`. The
+// wrapper of the value is for the ref that the focus is moved by.
+export function RuleFields({ kinds, kind, value, onKind, onValue, valueField }: {
+  kinds: readonly ExclusionRuleKind[]
   kind: ExclusionRuleKind
   value: string
   onKind: (name: string) => void
   onValue: (value: string) => void
-  kindField?: RefObject<HTMLDivElement>
   valueField: RefObject<HTMLDivElement>
 }) {
   const state = useNetworkAgent()
   return (
     <>
-      <div ref={kindField} style={KIND_FIELD}>
-        <Select label="Rule type" value={kind} onChange={onKind} options={KIND_OPTIONS} />
-      </div>
+      {kinds.length > 1 && (
+        <div style={KIND_FIELD}>
+          <Select label="Rule type" value={kind} onChange={onKind} options={kindOptions(kinds)} />
+        </div>
+      )}
       <div ref={valueField} style={VALUE_FIELD}>
         {kind === 'mac-vendor' ? (
           <Select
@@ -134,7 +138,8 @@ export function RuleFields({ kind, value, onKind, onValue, kindField, valueField
 }
 
 // The form that takes the place of a rule's line while it is edited: the fields of the add row, filled
-// in with the rule, then Save and Cancel, and under them what is wrong with the rule, if anything.
+// in with the rule and offering the `kinds` of the card, then Save and Cancel, and under them what is
+// wrong with the rule, if anything. With one kind there is no picker and the rule keeps its kind.
 // The focus goes to the value when the form opens, as the Edit that was pressed is gone. Save is off
 // while the rule has a problem. A rule is not the same rule as itself, so it can be saved as it is.
 // As in the add row, the problem waits for something to be typed. What is typed is held here, and is
@@ -142,7 +147,11 @@ export function RuleFields({ kind, value, onKind, onValue, kindField, valueField
 // The form is named for its rule, like "Edit Range 10.64.60.0/24". Enter in the box does what Save
 // does when it is on, and nothing when it is off, and Escape in any field of the form does what
 // Cancel does, as it does for the rename of a site.
-export function EditRule({ rule, onClose }: { rule: ExclusionRule; onClose: () => void }) {
+export function EditRule({ rule, kinds, onClose }: {
+  rule: ExclusionRule
+  kinds: readonly ExclusionRuleKind[]
+  onClose: () => void
+}) {
   const state = useNetworkAgent()
   const { kind, value, setValue, pickKind } = useDraft(rule)
   const valueField = useRef<HTMLDivElement>(null)
@@ -168,6 +177,7 @@ export function EditRule({ rule, onClose }: { rule: ExclusionRule; onClose: () =
     >
       <div style={ADD_ROW}>
         <RuleFields
+          kinds={kinds}
           kind={kind}
           value={value}
           onKind={pickKind}

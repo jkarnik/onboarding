@@ -9,7 +9,6 @@ import { FIRST_MACHINE } from '../../network-agent/data/sampleData'
 import { skipDiscovery, startDiscovery } from '../../network-agent/logic/discovery'
 import { failMachine } from '../../network-agent/logic/failover'
 import { connectAgentNow } from '../../network-agent/logic/install'
-import { fillSampleMonitor } from '../../network-agent/logic/monitor'
 import { REPLACE_WAIT_TICKS, startReplacement } from '../../network-agent/logic/recovery'
 import {
   SETUP_STEPS, SETUP_SUMMARY_PATH, completeStep, startSetup,
@@ -17,7 +16,7 @@ import {
 import { advance } from '../../network-agent/logic/simulation'
 import { startNewSetup } from '../../network-agent/logic/setups'
 import { agentIntegration, agentIntegrations } from '../../network-agent/logic/summary'
-import { running, startedFleet } from '../../network-agent/logic/testStates'
+import { filledSample, running, startedFleet } from '../../network-agent/logic/testStates'
 import type { NetworkAgentState } from '../../network-agent/types'
 import { NetworkAgentDemoControls } from '../../network-agent/NetworkAgentDemoControls'
 import { ProtocolIcon } from '../catalog/ProtocolIcon'
@@ -53,7 +52,7 @@ const resumeButton = () => screen.queryByRole('button', { name: `Resume ${NAME}`
 // A demo in setup with the agent connected (one machine) and step 2 filled in with the sample:
 // flow and syslog on. It still stands at step 1.
 const sampleReady = (): NetworkAgentState =>
-  fillSampleMonitor(connectAgentNow(startSetup(initialState())))
+  filledSample(connectAgentNow(startSetup(initialState())))
 
 // The same demo with the first `n` steps finished, so it stands at step n + 1.
 const finished = (s: NetworkAgentState, n: number): NetworkAgentState =>

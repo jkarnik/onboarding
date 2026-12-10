@@ -6,12 +6,11 @@ import { startRoles } from './containers'
 import { applyLiveMonitor, liveMonitorAction } from './discovery'
 import { liveSaveLine, setupHistory } from './history'
 import {
-  fillSampleMonitor, replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog,
-  setTargetsText,
+  replaceCredential, setFlow, setFlowRate, setNeverScanText, setSyslog, setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
 import type { Change } from './testStates'
-import { liveOver, readyToStart, recorded } from './testStates'
+import { filledSample, liveOver, readyToStart, recorded } from './testStates'
 
 // The line under step 2's button once monitoring has started, which says what pressing it will do
 // (liveSaveLine in history.ts): that it applies at once, and then what changes, worded as the setup
@@ -46,7 +45,7 @@ test('with nothing to save there is no line', () => {
 })
 
 test('before monitoring starts there is no line', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
 
   expect(liveSaveLine(setTargetsText(ready, `${SAMPLE_TARGETS_TEXT}\n10.20.0.0/16`))).toBeNull()
 })

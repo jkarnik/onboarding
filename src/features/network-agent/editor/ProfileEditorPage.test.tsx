@@ -7,16 +7,16 @@ import { DRAFT_MODELS } from '../data/profiles'
 import { skipDiscovery, startDiscovery } from '../logic/discovery'
 import { mergeDraftPr } from '../logic/drafts'
 import { connectAgentNow } from '../logic/install'
-import { fillSampleMonitor } from '../logic/monitor'
 import { editorTargetFor, saveCustomizedProfile } from '../logic/profileEditor'
 import { startSetup } from '../logic/setup'
+import { filledSample } from '../logic/testStates'
 import type { SavedSelection } from '../types'
 import { ProfileEditorPage } from './ProfileEditorPage'
 
 // Discovery has run to the end, so the Ruckus profile has a first device to pull a walk from.
 beforeEach(() => {
   localStorage.clear()
-  updateState((s) => skipDiscovery(startDiscovery(fillSampleMonitor(connectAgentNow(startSetup(s))))))
+  updateState((s) => skipDiscovery(startDiscovery(filledSample(connectAgentNow(startSetup(s))))))
 })
 
 // What a test puts into the document itself, which the render's cleanup does not know of.

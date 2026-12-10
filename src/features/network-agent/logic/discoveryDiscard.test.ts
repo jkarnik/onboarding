@@ -6,11 +6,11 @@ import {
   applyLiveMonitor, discardLiveMonitor, liveMonitorAction, savedMonitor, skipDiscovery, startDiscovery,
 } from './discovery'
 import {
-  addCredential, fillSampleMonitor, moveCredential, removeCredential, replaceCredential,
-  setFlow, setFlowRate, setNeverScanText, setSyslog, setSyslogRate, setTargetsText,
+  addCredential, moveCredential, removeCredential, replaceCredential, setFlow, setFlowRate,
+  setNeverScanText, setSyslog, setSyslogRate, setTargetsText,
 } from './monitor'
 import { startSetup } from './setup'
-import { liveOver, running } from './testStates'
+import { filledSample, liveOver, running } from './testStates'
 
 // Dropping an edit of step 2 once the first discovery is done: step 2's answers go back to the ones the
 // discovery's snapshot keeps, which are the ones saved last (applyLiveMonitor). Only step 2 changes.
@@ -59,7 +59,7 @@ test('the same lines in another order are no change, so Discard changes stays hi
 })
 
 test('before the first discovery is done, and with no snapshot, there is nothing to drop', () => {
-  const ready = fillSampleMonitor(startSetup(initialState()))
+  const ready = filledSample(startSetup(initialState()))
   expect(ready.discovery.snapshot).toBeNull()
   const typed = withRange(ready, '10.20.0.0/16')
   expect(discardLiveMonitor(typed)).toBe(typed)
@@ -77,7 +77,7 @@ test('before the first discovery is done, and with no snapshot, there is nothing
 // Once the first discovery is done, step 2 is applied with its button in setup too, so an edit made
 // before go live can be dropped as one made after.
 test('in setup once discovery is done, an edit is dropped back to the answers it ran on', () => {
-  const discovered = skipDiscovery(startDiscovery(fillSampleMonitor(startSetup(initialState()))))
+  const discovered = skipDiscovery(startDiscovery(filledSample(startSetup(initialState()))))
   expect(discovered.status).toBe('setup')
   const edited = setFlow(withRange(discovered, '10.20.0.0/16'), false)
 
