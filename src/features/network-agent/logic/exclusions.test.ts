@@ -1064,26 +1064,38 @@ test("after the first discovery, a cluster's exclusions apply once step 2 is sav
   expect(exclusionOf(applyLiveMonitor(edited), pdu()).kind).toBe('cluster')
 })
 
-test("a rule that matches a device comes before its cluster's lines, and they name both", () => {
+test("a cluster's lines come before the rules, and the line under the rules names both", () => {
   // The cluster's ranges hold step 2's 10.10.30.0/24, and it excludes the same addresses.
   const wide = testCluster('hq', 'Headquarters', '10.10.0.0/16', { excludeText: '10.10.30.0/24' })
   const s = skipDiscovery(startDiscovery(withCluster(filledMonitor(), wide)))
   const [taken] = devicesInRange(s, '10.10.30.0/24') ?? []
-  expect(exclusionOf(s, device(taken)).kind).toBe('rule')
+  // The 64 devices are the cluster's, not the range rule's, which counts none of them.
+  expect(exclusionOf(s, device(taken)).kind).toBe('cluster')
+  expect(rulePreviews(s).map(({ removes }) => removes)).toEqual([0])
   expect(excludeCounts(s).excluded).toBe(64)
   expect(alsoExcludedLine(s)).toBe(
     "Also excluded: 64 devices in 10.10.30.0/24 and Headquarters' 10.10.30.0/24, set in step 2.",
   )
 })
 
-test("rulePreviews gives a cluster's devices to no rule, and a new rule does not count them", () => {
+test("rulePreviews gives a cluster's devices to no rule, and a new rule's preview is what its row says", () => {
   const s = discoveredWith(dataCenter())
   expect(rulePreviews(s).reduce((sum, { removes }) => sum + removes, 0)).toBe(64)
-  // The hostname rule would take the device its cluster takes already, so it leaves that one out.
+  // The hostname rule would match the device its cluster takes already, so it leaves that one out.
   const open = skipDiscovery(startDiscovery(withCluster(filledMonitor(), dataCenter(''))))
   const before = previewNewRule(open, 'hostname', 'PDU278')
   expect(before).toBeGreaterThan(0)
-  expect(previewNewRule(s, 'hostname', 'PDU278')).toBe(before! - 1)
+  const preview = previewNewRule(s, 'hostname', 'PDU278')
+  expect(preview).toBe(before! - 1)
+
+  // Once it is added its row says what the preview said, since a cluster's lines are asked before the
+  // rules and the rule never takes or counts a device they took. The device keeps its cluster's words, and
+  // nothing the cluster took moves: the devices excluded grow by what the rule removes.
+  const added = addExclusionRule(s, 'hostname', 'PDU278')
+  expect(lastRemoves(added)).toBe(preview)
+  expect(exclusionOf(added, pdu()).kind).toBe('cluster')
+  expect(excludeCounts(added).excluded).toBe(excludeCounts(s).excluded + preview!)
+  expect(alsoExcludedLine(added)).toBe(alsoExcludedLine(s))
 })
 
 test("a device the customer excluded stays the customer's, and Include takes both back", () => {
