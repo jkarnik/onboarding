@@ -54,7 +54,7 @@ import { UPGRADE_VERSION } from './upgrade'
 // Step 2 is frozen once live, and a change made to it then is the step `liveEdits`. Its items are not
 // facts of their own but a difference: what step 2 is saved with now against what monitoring started
 // with. The log only grows, so a change undone does not take its version away. The item goes, and its
-// undo is appended ("Started the syslog listener" after "Stopped the syslog listener"). The same
+// undo is appended ("Started collecting syslog" after "Stopped collecting syslog"). The same
 // difference, taken between step 2 as it stands and what it is saved with, is what the line under step
 // 2's button names before it saves (`liveSaveLine`), so that line and the versions use the same words.
 //
@@ -63,7 +63,7 @@ import { UPGRADE_VERSION } from './upgrade'
 // volume the setup was saved with to the one it is saved with now ("Expected flow: 12,000 → 15,000
 // records a second", and then "15,000 → 20,000"), which is what the line names for that save. Against
 // what monitoring started with, a second change under the same item would go untold, and so would every
-// volume of a listener that monitoring started without. So once live they come from the two states of a
+// volume of flow or syslog that monitoring started without. So once live they come from the two states of a
 // change (`between`).
 
 // One saved version of the setup: its number, counting from 1 with the oldest, what changed, and
@@ -522,12 +522,12 @@ function listEdits(before: string, after: string, kind: string, { put, take }: L
   ]
 }
 
-// A listener that is on now and was off when monitoring started is "Started the flow listener", and one
-// that was on and is off now is "Stopped ...", each the undo of the other. A snapshot made before an
-// answer was kept (it is `undefined`) can't tell, so it is no difference. `key` tells the listener.
-function listenerEdit(key: string, name: string, was?: boolean, now?: boolean): Item[] {
+// Flow or syslog that is on now and was off when monitoring started is "Started collecting flow", and
+// one that was on and is off now is "Stopped ...", each the undo of the other. A snapshot made before an
+// answer was kept (it is `undefined`) can't tell, so it is no difference. `key` tells which kind of data.
+function collectionEdit(key: string, name: string, was?: boolean, now?: boolean): Item[] {
   if (was === undefined || now === undefined || was === now) return []
-  const [start, stop] = [`Started the ${name} listener`, `Stopped the ${name} listener`]
+  const [start, stop] = [`Started collecting ${name}`, `Stopped collecting ${name}`]
   return [{ key, what: now ? start : stop, undo: now ? stop : start }]
 }
 
@@ -544,12 +544,12 @@ function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean 
   return !sameIds || (x !== undefined && y !== undefined && x !== y)
 }
 
-// A volume expected of a listener that is on in both snapshots, and another number in the second, is
+// A volume expected of flow or syslog that is on in both snapshots, and another number in the second, is
 // "Expected flow: 12,000 → 15,000 records a second". It is compared as the number step 2 reads, so
-// "12000" is "12,000". A number in the box of a listener that is off on either side sizes nothing (the
-// listener's own item says it started or stopped), a snapshot made before the volumes were kept can't
+// "12000" is "12,000". A number in the box of a kind that is off on either side sizes nothing (the
+// kind's own item says it started or stopped), a snapshot made before the volumes were kept can't
 // tell, and nor can a volume that isn't a number (only a save edited by hand holds one under a Yes), so
-// none of them is a difference. `kind` tells the listener, and `unit` is what its volume counts. A
+// none of them is a difference. `kind` tells flow or syslog, and `unit` is what its volume counts. A
 // volume put back is a change like any other, so it has no undo: it is the change the other way round.
 function volumeEdit(
   kind: 'flow' | 'syslog',
@@ -566,7 +566,7 @@ function volumeEdit(
   return [{ key: `${kind}-volume`, what }]
 }
 
-// The volumes of both listeners, flow first.
+// The volumes of flow and syslog, flow first.
 function volumeEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
   return [
     ...volumeEdit('flow', 'records', before, after),
@@ -575,7 +575,7 @@ function volumeEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[
 }
 
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
-// the ranges and addresses, the flow listener and the syslog one, the expected
+// the ranges and addresses, flow and syslog started or stopped, the expected
 // flow and syslog volumes, the credentials, and the never-scan list. The credentials are one item,
 // "Changed the SNMP credentials", whatever changed in them. A change that is undone leaves no
 // difference, and the item's undo records that. The credentials' undo says the same words, because
@@ -594,8 +594,8 @@ function snapshotEdits(
     : []
   return [
     ...listEdits(before.targetsText, after.targetsText, 'range', RANGES),
-    ...listenerEdit('flow', 'flow', before.flow, after.flow),
-    ...listenerEdit('syslog', 'syslog', before.syslog, after.syslog),
+    ...collectionEdit('flow', 'flow', before.flow, after.flow),
+    ...collectionEdit('syslog', 'syslog', before.syslog, after.syslog),
     ...(volumes ? volumeEdits(before, after) : []),
     ...credentials,
     ...listEdits(before.neverScanText, after.neverScanText, 'never', NEVER_SCAN),
@@ -624,10 +624,10 @@ function volumes(s: NetworkAgentState): Item[] {
   return baseline === null || snapshot === null ? [] : volumeEdits(baseline, snapshot)
 }
 
-// The versions one save made for the volumes: those of the listeners that are on before it and after it
+// The versions one save made for the volumes: those of flow and syslog, when on before it and after it
 // with another number, flow first. They are told from the answers in force before the save and the ones
 // it puts in force, and not from the baseline, so a volume saved again is a version again, from the
-// volume it was saved with, and a listener that monitoring started without is told its volume once it
+// volume it was saved with, and flow or syslog that monitoring started without is told its volume once it
 // is on. These are the words the line under step 2's button gave for the same pair.
 function volumesBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
   const [was, now] = [prev.discovery.snapshot, next.discovery.snapshot]

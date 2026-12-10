@@ -114,7 +114,7 @@ test('a volume is saved after the ranges and listeners of the same save', () => 
   const together = save(flowRate('15,000'), syslog(false), addRange('10.20.0.0/16'))
 
   expect(addedBy(live, together)).toEqual([
-    "Added 10.20.0.0/16 to what's monitored", 'Stopped the syslog listener', FLOW_UP,
+    "Added 10.20.0.0/16 to what's monitored", 'Stopped collecting syslog', FLOW_UP,
   ])
 })
 
@@ -131,12 +131,12 @@ test('each volume version is saved under the step volumes and the key of its lis
 // save tells of it. Turning one off does not take back the volume it was saved with, and once it is on
 // again the volumes go on from the number it was turned on with.
 test('a listener turned off or on tells its own version and no volume', () => {
-  expect(addedBy(live, save(flow(false), flowRate('15,000')))).toEqual(['Stopped the flow listener'])
+  expect(addedBy(live, save(flow(false), flowRate('15,000')))).toEqual(['Stopped collecting flow'])
   expect(addedBy(live, save(flowRate('15,000')), save(flow(false)))).toEqual([
-    FLOW_UP, 'Stopped the flow listener',
+    FLOW_UP, 'Stopped collecting flow',
   ])
   const off = recorded(live, save(flow(false)))
-  expect(addedBy(off, save(flow(true), flowRate('15,000')))).toEqual(['Started the flow listener'])
+  expect(addedBy(off, save(flow(true), flowRate('15,000')))).toEqual(['Started collecting flow'])
   const on = recorded(off, save(flow(true), flowRate('15,000')))
   expect(addedBy(on, save(flowRate('20,000')))).toEqual([FLOW_MORE])
 })
@@ -148,7 +148,7 @@ test('a setup that started with flow off is told its volume once flow is on', ()
   const on = recorded(quiet, save(flow(true)))
 
   expect(quiet.golive.baseline?.flow).toBe(false)
-  expect(whats(on).slice(whats(quiet).length)).toEqual(['Started the flow listener'])
+  expect(whats(on).slice(whats(quiet).length)).toEqual(['Started collecting flow'])
   expect(addedBy(on, save(flowRate('15,000')))).toEqual([FLOW_UP])
 })
 
@@ -194,10 +194,10 @@ test('the line under the button names no volume where the version tells none', (
   const range = addRange('10.20.0.0/16')
 
   expect(liveSaveLine(edited(quiet, flow(true), flowRate('15,000')))).toBe(
-    `${APPLIES} Starts the flow listener.`,
+    `${APPLIES} Starts collecting flow.`,
   )
   expect(liveSaveLine(edited(live, flow(false), flowRate('15,000')))).toBe(
-    `${APPLIES} Stops the flow listener.`,
+    `${APPLIES} Stops collecting flow.`,
   )
   // An older save has no volume to compare, and a number typed another way is the same number.
   const old = withoutVolumes(live)
