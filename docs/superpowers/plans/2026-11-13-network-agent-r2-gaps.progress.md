@@ -86,15 +86,15 @@ Test runs use `--minWorkers=1 --maxWorkers=2` (vitest 2.1.9 refuses `--maxWorker
 |---|---|---|---|
 | 12 addresses (in 08a's lane) | merged into r2 `nm` (f79b473) | main `.superpowers/sdd/2026-11-13-…-12-addresses/` | **done**; its minors merged into nm (ac0e4b8) |
 | 08a | r2 `nm` (network-agent-r2-fleet) | main `.superpowers/sdd/2026-11-04-…-08a-running-fleet/` | **landed** (6b8a0ac) |
-| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T7, T9–T11, T13 done and merged (5723d91, suite 4,341); T8 and T12 running in p13-t8, p13-t12; then phase end (opus), and a second merge of network-agent-deployment once 09 lands |
-| 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); lands after 13 |
+| 13 rules in step 4 | gaps `p13` (network-agent-r2-gaps-13) | p13 `.superpowers/sdd/2026-11-13-…-13-rules-in-step-4/` | T1–T13 done and merged (3cad77c); phase end (opus, p13-phase) running; then its fix wave, a second merge of network-agent-deployment after 09 lands, and landing |
+| 14 step 3 by model | gaps `p14` (network-agent-r2-gaps-14) | p14 `.superpowers/sdd/2026-11-13-…-14-step-3-by-model/` | **done** (49fab8b..0fec5c1, phase review and its carry round clean); taking 13's lane (3cad77c) early with its two carries and the walk again (p14-m13); lands after 13 |
 | 15 shared devices (in 09's lane) | r2 `notes` (network-agent-r2-setups) | main `.superpowers/sdd/2026-11-13-…-15-shared-devices/` | **done** (T1–T8); 09 T12 merged in (82bd15f); 09 and 15's phase end: fix first (three fit problems, the ruled W1–W3), fix wave running; then re-review, land |
 | 01 groundwork | gaps `a01` (network-agent-r2-gaps-01: lanes A, B, C merged, 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-01-groundwork/` | **done** (phase end and fix wave clean, 7942b5b); lands after 13 and 14 |
 | 08c | r2 `disc` | main `…-r2-08c-…/` | **landed** (513ab73) |
 | 02 step 1 | gaps `a02` (network-agent-r2-gaps-02, from 01's lane A) | main `.superpowers/sdd/2026-11-13-…-02-step-1/` | **done** (phase end and fix wave clean, 0135696); lands after 13, 14 and 01 |
 | 05 ping sizing | gaps `a05` (network-agent-r2-gaps-05, from 01's lane C) | main `.superpowers/sdd/2026-11-13-…-05-ping-sizing/` | **done** (phase end and fix wave clean, 75c3a87); lands after 01 |
 | 03 step 2 | gaps `a03` (network-agent-r2-gaps-03, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-03-step-2/` | T1–T6, 2b, 3b done; phase end and fix wave clean (6e2944b); 5b waits for 09; lands after 01 |
-| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2 done, 01's lane and 09's lane merged in (head f941b33, reviews clean); T3, T3b, T4, T4b, T5 wait for 13 (merged in once 13 is done) |
+| 04 step 4 | gaps `a04` (network-agent-r2-gaps-04, from 01's 8b89fb4) | main `.superpowers/sdd/2026-11-13-…-04-discovery-step-4/` | T1, T1b, T2 done, 01's lane and 09's lane merged in (f941b33, reviews clean); taking 13's lane (3cad77c) early (a04-m13); then T3, T3b, T4, T4b, T5 |
 | 08b T2 | r2 `n08b-t2` (network-agent-r2-08b-t2, from 08a's e80d8dc) | main `.superpowers/sdd/2026-11-04-…-08b-discovery-live/` | **landed** (7b3f2f4) |
 | 06b | — | — | merged (62ba21a) |
 Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-side.sh` merges a reviewed side branch into its lane).
@@ -107,6 +107,8 @@ Tools: `~/.superpowers/scratch/onboarding/network-agent-r2-gaps/tools/` (`merge-
 **2026-12-10 ~16:10 — two more tasks beside others.**
 - Ruling: 09 T12 runs now in a side worktree beside 15 T8 — why: their files don't overlap and T12's inputs are in f3b07f4 — cost if wrong: one conflict at the side merge. 
 - Ruling: 13 T5 merges network-agent-r2-setups once 09 T12 is in it and reviewed, without waiting for 09's phase end and landing; 13 merges network-agent-deployment again after 09 lands — why: 13 is on the longest path and its T6–T8 build on T12's sample fill and Demo; 09's phase end takes about 2–3 hours — cost if wrong: a second merge into 13, with conflicts where 09's phase-end fixes touch the sample fill or the Demo.
+
+**2026-12-10 ~18:15 — lanes take each other's work before landing.** Ruling: the lanes that land in a row take what lands ahead of them now, while 13 and 09 finish their phase ends: 14 takes 13's lane, then 01 takes 14's, then 02, 03 and 05 take 01's; 04 takes 13's lane for its Tasks 3–5 — why: the landing chain (09, 13, 14, 01, 02, 03, 05, each merging network-agent-deployment with conflicts and a review) is longer than 04's remaining work, so it would hold 06 back; done early and in parallel, each landing only brings the phase-end fixes — cost if wrong: a second, small merge per lane and its review.
 
 ### Carries to phases not started yet (each phase's pre-flight reads this list)
 - 08: `UpgradeState.imagesFound` reads as 2 unless the registry source is `'company'` (01 T7's review; 02 T4 had no reader for it).
