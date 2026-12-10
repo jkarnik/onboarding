@@ -1,11 +1,14 @@
 import type { CSSProperties, ReactElement } from 'react'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { useNetworkAgent } from '../data/networkAgentStore'
+import { keepsKind } from '../logic/clusterPlan'
+import { clustersInForce, possessive } from '../logic/clusters'
 import { MOST_DRAWN, routing } from '../logic/routing'
 import type { RoutedMachine } from '../logic/routing'
 import { NO_VOLUME } from '../logic/sizing'
 import type { DataKind } from '../logic/sizing'
 import { countOf } from '../logic/targets'
+import type { Cluster, NetworkAgentState } from '../types'
 
 // Step 6's diagram of one kind of data: each device sends it to one of the kind's machines, at the
 // address of the slot that machine holds, and the machines send it on to New Relic. No machine
@@ -14,6 +17,10 @@ import { countOf } from '../logic/targets'
 // for many machines together, how many machines are still missing and the volume at which one more
 // would join all come from the saved demo through the logic (routing, logic/routing.ts), so the
 // picture follows a machine that joins without being drawn again. A kind that is off draws nothing.
+// With a cluster's id it is the cluster's diagram, of the machines it keeps the kind on, drawn the
+// same way: it is named for the cluster, its devices are the cluster's, and nothing is drawn for a
+// kind the cluster doesn't keep. The setup's own diagram, while a cluster keeps the kind, is for the
+// devices in no cluster, which its first box says.
 
 // What the lists of a kind are named for: "Flow machines", "Flow addresses".
 const KIND_NAME: Record<DataKind, string> = { flow: 'Flow', syslog: 'Syslog' }
@@ -153,6 +160,13 @@ function AddressList({ kind, machines }: { kind: DataKind; machines: RoutedMachi
   )
 }
 
+// What the first box calls the devices that send to the diagram's machines: the cluster's, the
+// setup's own, or, while a cluster keeps the kind, the setup's other devices, the ones in no cluster.
+function devicesText(s: NetworkAgentState, kind: DataKind, cluster: Cluster | undefined): string {
+  if (cluster !== undefined) return `${possessive(cluster.name)} devices`
+  return clustersInForce(s).some((c) => keepsKind(s, c, kind)) ? 'Your other devices' : 'Your devices'
+}
+
 // The diagram of one kind of data, and under it, once a machine holds a slot, the lead and the
 // addresses with Copy, and once any of them is connected the tip. That is when the kind starts to
 // be received, so it is when devices can be pointed at it. The machines that hold the kind's slots
@@ -161,11 +175,13 @@ function AddressList({ kind, machines }: { kind: DataKind; machines: RoutedMachi
 // (neededBoxes): one box that counts them when the plan has many, and otherwise a box each. The
 // last box is the machine that would join only if volume grew. A box keeps its key while the plan
 // fills, so a machine that joins fills its slot's box in place, and a count goes down in its box.
-export function RoutingDiagram({ kind }: { kind: DataKind }) {
+export function RoutingDiagram({ kind, clusterId }: { kind: DataKind; clusterId?: string }) {
   const state = useNetworkAgent()
-  const drawn = routing(state, kind)
+  const drawn = routing(state, kind, clusterId ?? null)
   if (drawn === null) return null
   const { total, machines, span, group, missing, next } = drawn
+  const cluster = clustersInForce(state).find(({ id }) => id === clusterId)
+  const whose = cluster === undefined ? '' : `${possessive(cluster.name)} `
   const held = group === null
     ? machines.map((machine, slot) => <SlotBox key={slot} kind={kind} machine={machine} />)
     : [(
@@ -177,11 +193,11 @@ export function RoutingDiagram({ kind }: { kind: DataKind }) {
   const needed = neededBoxes(kind, machines.length, missing)
 
   return (
-    <section aria-label={`How ${kind} reaches New Relic`} style={ROOT}>
-      <p style={TITLE}>{`How ${kind} reaches New Relic · ${total}`}</p>
+    <section aria-label={`How ${whose}${kind} reaches New Relic`} style={ROOT}>
+      <p style={TITLE}>{`How ${whose}${kind} reaches New Relic · ${total}`}</p>
       <div style={ROW}>
         <div style={BOX}>
-          <div style={BOLD}>Your devices</div>
+          <div style={BOLD}>{devicesText(state, kind, cluster)}</div>
           <div style={QUIET}>{`each device sends to one ${kind} machine's address`}</div>
         </div>
         <Arrow />
