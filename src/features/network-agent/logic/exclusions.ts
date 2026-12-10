@@ -5,10 +5,10 @@ import type {
 } from '../types'
 import { clustersInForce, deviceCluster, possessive } from './clusters'
 import { macVendorOf } from './devices'
-import { foundDevices } from './discovery'
+import { foundDevices, pingRespondersFound } from './discovery'
 import { buildInventory, type Device } from './inventory'
 import { oncePerState } from './memo'
-import { PING_RESPONDERS } from './pingResponders'
+import { PING_RESPONDERS, type PingResponder } from './pingResponders'
 import { rangeOf, ruleKey } from './ruleKey'
 import { isStepReachable } from './setup'
 import { countOf, ipToNumber, parseTargets, type TargetEntry } from './targets'
@@ -541,6 +541,26 @@ export function moveToPingOnly(s: NetworkAgentState, ids: readonly string[]): Ne
 export function snmpAgain(s: NetworkAgentState, id: string): NetworkAgentState {
   if (!s.review.pingOnly.includes(id)) return s
   return { ...s, review: { ...s.review, pingOnly: s.review.pingOnly.filter((other) => other !== id) } }
+}
+
+// The devices that answer only ping that a setup monitors, with ping only: those found so far
+// (pingRespondersFound) that the customer chose (`review.pingOnly`) and that no exclusion takes,
+// asked of exclusionOf as step 4's row asks it (the address is the hostname, and there is no vendor).
+// In the order found. A device of the inventory moved to ping only is not here: it is among the devices
+// found, and counted there. Read once for a state and shared, so it is read-only.
+const monitoredRespondersOf = oncePerState((s): ReadonlyArray<Readonly<PingResponder>> => {
+  const chosen = new Set(s.review.pingOnly)
+  if (chosen.size === 0) return []
+  return pingRespondersFound(s).filter(
+    (responder) =>
+      chosen.has(responder.id) &&
+      exclusionOf(s, { id: responder.id, ip: responder.ip, hostname: responder.ip, vendor: '' }).kind ===
+        'monitored',
+  )
+})
+
+export function monitoredPingResponders(s: NetworkAgentState): ReadonlyArray<Readonly<PingResponder>> {
+  return monitoredRespondersOf(s)
 }
 
 // Counts the devices found for each MAC vendor, and puts the vendors in alphabetical order. The
