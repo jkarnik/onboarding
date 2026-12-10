@@ -1,10 +1,11 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../types'
+import { setClusterFlowRate } from './clusterEdits'
 import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
-import { failMachine } from './failover'
-import { joinMachine } from './joining'
+import { failMachine, failureBanners } from './failover'
+import { addEveryMachine, advanceJoining, joinMachine } from './joining'
 import { monitoredLoads } from './load'
 import { setFlow } from './monitor'
 import { clusterMachines, placeClusters, placesOf } from './places'
@@ -12,7 +13,7 @@ import { MACHINE_ROLES, clusterRoleFill, isMachineRole, roleFill, roleOf, settle
 import { roleNeeds } from './sizing'
 import {
   ACME_ROLES, changeCluster, dcJoined, discovered, nameOf, named, pollEvery, raised, sampleReady,
-  lastMachine, withClustersLive, withDataCenter, withFailoverMachine, withStatus, withoutRoles,
+  lastMachine, savedAs, withClustersLive, withDataCenter, withFailoverMachine, withStatus, withoutRoles,
 } from './testStates'
 
 beforeEach(() => localStorage.clear())
@@ -547,4 +548,114 @@ test("the setup's machines settle over its own places, around a cluster's", () =
   expect(clusterRoleFill(s, 'data-center')).toEqual(clusterRoleFill(dc, 'data-center'))
   expect(s.fleet.roles.failover).toEqual([lastMachine(s).name])
   expect(settleRoles(s)).toBe(s)
+})
+
+// withDataCenter with every machine its plan needs joined by the Demo's queue, the setup's first and
+// then Data center's, and monitoring started: in each role the setup's places come ahead of Data
+// center's. Flow is the setup's five machines, then Data center's three. A start that is refused
+// fails the test, as a fixture that is quietly not live would pass for the wrong reason. The
+// machines join one at a time, which takes seconds on a busy machine, so its tests allow 20 seconds.
+function everyMachineLive(): NetworkAgentState {
+  let s = addEveryMachine(withDataCenter())
+  while (s.fleet.joining > 0) s = advanceJoining(s)
+  const live = startRoles(s)
+  if (!live.golive.started) throw new Error('the demo with Data center could not start monitoring')
+  return live
+}
+
+test("a stand-in's place stays its cluster's when a place ahead of it closes up", () => {
+  // Data center's second flow machine fails and the failover machine takes its place, the seventh.
+  // Step 2 then expects 10,000 flow records a second, of which Data center keeps 4,000, so the
+  // setup's own machines carry 6,000 and need four: its fifth place is given up, and the places behind
+  // it close up. The stand-in moves to the sixth, its takeover with it, so the place is still Data
+  // center's, on the next settling too.
+  const live = everyMachineLive()
+  expect(placesOf(live, 'flow', 'data-center')).toEqual([5, 6, 7])
+  const [standIn] = live.fleet.roles.failover, failed = live.fleet.roles.flow[6]
+  const down = failMachine(live, failed)
+  expect(down.fleet.roles.flow[6]).toBe(standIn)
+  const fewer = savedAs(down, { flowRate: '10000' })
+  expect(roleNeeds(fewer).flow).toBe(4)
+  const once = settleRoles(fewer)
+  expect(once.fleet.roles.flow[5]).toBe(standIn)
+  expect(placeClusters(once, 'flow', 5)).toEqual(['data-center'])
+  expect(once.recovery.takeovers).toMatchObject([{ failed, by: standIn, role: 'flow', slot: 5 }])
+  expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 3, held: 3, connected: 3 })
+  expect(roleFill(once).flow).toMatchObject({ need: 4, held: 4 })
+  expect(settleRoles(once)).toBe(once)
+}, 20_000)
+
+test("a stand-in's takeover moves with its place when a name ahead of it is dropped", () => {
+  // By hand: a machine of no cluster stands in for Data center's third flow machine, which is down,
+  // and a name that is no machine heads the flow list. The name is dropped and the places close up:
+  // the stand-in's place, and its takeover, go from the fourth to the third, still Data center's.
+  const dc = joinMachine(dcJoined())
+  const standIn = lastMachine(dc).name, [f1, f2, f3] = dc.fleet.roles.flow
+  const snmp = dc.fleet.roles.snmp.filter((name) => name !== standIn)
+  const held = holding(dc, { snmp, flow: ['no-such-machine', f1, f2, standIn], failover: [f3] })
+  const s: NetworkAgentState = {
+    ...held,
+    machines: held.machines.map((m) => (m.name === f3 ? { ...m, status: 'offline' as const } : m)),
+    recovery: {
+      ...held.recovery, failed: [f3],
+      takeovers: [{ failed: f3, by: standIn, role: 'flow', slot: 3, version: null, when: null }],
+    },
+  }
+  expect(placeClusters(s, 'flow', 3)).toEqual(['data-center'])
+  const once = settleRoles(s)
+  expect(once.fleet.roles.flow).toEqual([f1, f2, standIn])
+  expect(placeClusters(once, 'flow', 2)).toEqual(['data-center'])
+  expect(once.recovery.takeovers).toMatchObject([{ failed: f3, by: standIn, role: 'flow', slot: 2 }])
+  expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 3, held: 3, connected: 3 })
+  expect(settleRoles(once)).toBe(once)
+})
+
+test("a stand-in whose place is given up stands in no more, and the place it fills is the setup's", () => {
+  // Data center's third flow machine fails and the failover machine takes its place, the eighth.
+  // Data center then keeps 3,000 flow records a second and needs two flow machines, so that place is
+  // given up, and the setup's own machines, which now carry the other 1,000 too, need a sixth. The
+  // failover machine fills it at the end of the list, the eighth place again: its takeover is over,
+  // so the place is the setup's and the failed machine has no work that waits.
+  const live = everyMachineLive()
+  const [standIn] = live.fleet.roles.failover, failed = live.fleet.roles.flow[7]
+  const down = failMachine(live, failed)
+  expect(down.fleet.roles.flow[7]).toBe(standIn)
+  const fewer = applyLiveMonitor(setClusterFlowRate(down, 'data-center', '3000'))
+  expect(clusterPlans(fewer)[0].flowMachines).toBe(2)
+  expect(roleNeeds(fewer).flow).toBe(6)
+  const once = settleRoles(fewer)
+  expect(once.fleet.roles.flow[7]).toBe(standIn)
+  expect(placeClusters(once, 'flow', 7)).toEqual([])
+  expect(once.recovery.takeovers).toEqual([])
+  expect(roleOf(once, failed)).toBeNull()
+  expect(failureBanners(once)).toEqual([`${failed} stopped responding. It had no work to move.`])
+  expect(roleFill(once).flow).toMatchObject({ need: 6, held: 6, connected: 6 })
+  expect(clusterRoleFill(once, 'data-center').flow).toMatchObject({ need: 2, held: 2, connected: 2 })
+  expect(settleRoles(once)).toBe(once)
+}, 20_000)
+
+test("the setup's failover machine whose place the plan drops stands in no more", () => {
+  // By hand, with no cluster and monitoring started: the failover machine stands in for the flow
+  // machine, which is down. While the place stays, nothing changes. Step 2 then turns flow off, so
+  // the plan drops the place: the takeover ends, the failover machine fills the gap in SNMP polling,
+  // and the failed machine's banner says it had no work to move, as it says for a slot the plan drops.
+  const s0 = joinMachine(joinMachine(discovered()))
+  const failed = nameOf(2), standIn = nameOf(3)
+  const held = holding(s0, { snmp: [nameOf(1)], flow: [standIn], failover: [failed] })
+  const s: NetworkAgentState = {
+    ...held,
+    machines: held.machines.map((m) => (m.name === failed ? { ...m, status: 'offline' as const } : m)),
+    golive: { ...held.golive, started: true },
+    recovery: {
+      ...held.recovery, failed: [failed],
+      takeovers: [{ failed, by: standIn, role: 'flow', slot: 0, version: null, when: null }],
+    },
+  }
+  expect(settleRoles(s)).toBe(s)
+  const once = settleRoles(savedAs(s, { flow: false }))
+  expect(once.fleet.roles.flow).toEqual([])
+  expect(once.fleet.roles.snmp).toEqual([nameOf(1), standIn])
+  expect(once.recovery.takeovers).toEqual([])
+  expect(failureBanners(once)).toEqual([`${failed} stopped responding. It had no work to move.`])
+  expect(settleRoles(once)).toBe(once)
 })
