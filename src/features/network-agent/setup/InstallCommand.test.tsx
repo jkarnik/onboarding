@@ -70,6 +70,71 @@ test('with no note given nothing is pinned', () => {
   expect(screen.queryAllByLabelText(/^Note \d+: /)).toHaveLength(0)
 })
 
+// Step 1 also pins a note on the command's box (`commandNote`), a block pin whose box holds the command
+// and not the Copy button. The pin is found by its number, and its box is the one round the pin's corner
+// span, as in StepInstall.test.tsx.
+describe("the note on the command's box", () => {
+  const pin = (n: number) => screen.queryByRole('img', { name: `Note ${n}` })
+  const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
+
+  test('with no commandNote there is no pin at all', () => {
+    render(<NotesLayout><InstallCommand /></NotesLayout>)
+
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /^Note \d+$/ })).not.toBeInTheDocument()
+    expect(screen.queryAllByLabelText(/^Note \d+: /)).toHaveLength(0)
+  })
+
+  test('a commandNote is one pin, whose box holds the command and not the Copy button', () => {
+    const { container } = render(
+      <NotesLayout><InstallCommand commandNote={SETUP_NOTES.installControlPlane} /></NotesLayout>,
+    )
+
+    expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(1)
+    expect(screen.getByLabelText('Note 1: Config from the control plane')).toBeInTheDocument()
+    const box = boxOfPin(1)
+    expect(box).toContainElement(container.querySelector('pre'))
+    expect(box).not.toContainElement(screen.getByRole('button', { name: 'Copy' }))
+  })
+
+  test('it comes before the Copy button\'s own note, which stays on the button', () => {
+    render(
+      <NotesLayout>
+        <InstallCommand commandNote={SETUP_NOTES.installControlPlane} note={SETUP_NOTES.installCopy} />
+      </NotesLayout>,
+    )
+
+    expect(screen.getByLabelText('Note 1: Config from the control plane')).toBeInTheDocument()
+    expect(screen.getByLabelText('Note 2: Copy')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy' }).nextElementSibling).toBe(pin(2))
+  })
+
+  test('the pin is on the box where the region or the registry address is asked for, too', () => {
+    localStorage.clear() // no region is picked
+    const { unmount } = render(
+      <NotesLayout><InstallCommand commandNote={SETUP_NOTES.installControlPlane} /></NotesLayout>,
+    )
+    expect(boxOfPin(1)).toContainElement(screen.getByText(REGION_NEEDED))
+    unmount()
+
+    updateState((s) => setRegistrySource(setInstallRegion(s, 'US'), 'company'))
+    render(<NotesLayout><InstallCommand commandNote={SETUP_NOTES.installControlPlane} /></NotesLayout>)
+    expect(boxOfPin(1)).toContainElement(screen.getByText(REGISTRY_NEEDED))
+  })
+
+  test('the same pin carries on when the region is picked', () => {
+    localStorage.clear()
+    render(<NotesLayout><InstallCommand commandNote={SETUP_NOTES.installControlPlane} /></NotesLayout>)
+    const box = boxOfPin(1)
+    expect(box).toContainElement(screen.getByText(REGION_NEEDED))
+
+    act(() => updateState((s) => setInstallRegion(s, 'US')))
+
+    expect(boxOfPin(1)).toBe(box) // the same box, so the card is not made anew
+    expect(box).toContainElement(document.querySelector('pre'))
+  })
+})
+
 test('sets the command in a box that scrolls sideways on a narrow screen', () => {
   const { container } = render(<InstallCommand />)
 

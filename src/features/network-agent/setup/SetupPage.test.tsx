@@ -394,6 +394,12 @@ test.each(BACK_STEPS)('setup page %s has the Notes switch in the title row', (st
   expect(row).not.toContainElement(screen.getByText(/^Step \d of 6/))
 })
 
+// The notes of step 1 for a simple setup with a region picked and Copy pressed, in the order of their pins.
+const STEP_1_CARDS = [
+  'Note 1: Simple or advanced', 'Note 2: Firewall rules', 'Note 3: Data region', 'Note 4: Proxy',
+  'Note 5: Config from the control plane', 'Note 6: Copy', 'Note 7: Waiting to connect',
+]
+
 // The step view is in the notes layout: its notes are listed in the rail, in the order of their pins, and
 // the step's own content is in the column the rail stands beside. The title and the indicator above it are
 // not in the column, so they keep the whole width.
@@ -406,7 +412,7 @@ test('the step sits in the notes layout, with its notes in the rail beside it', 
 
   const rail = screen.getByLabelText('Notes')
   const cards = within(rail).getAllByLabelText(CARD).map((card) => card.getAttribute('aria-label'))
-  expect(cards).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cards).toEqual(STEP_1_CARDS)
   const column = rail.previousElementSibling
   expect(column).toContainElement(screen.getByRole('heading', { level: 2, name: 'Install the agent' }))
   expect(column).not.toContainElement(screen.getByRole('heading', { level: 1 }))
@@ -421,7 +427,7 @@ test("the Notes switch hides the step's notes and brings them back", async () =>
   updateState((s) => setInstallRegion(s, 'US')) // Copy is there once a region is picked
   renderAt('install')
   await user.click(screen.getByRole('button', { name: 'Copy' }))
-  expect(screen.getAllByLabelText(CARD)).toHaveLength(2)
+  expect(screen.getAllByLabelText(CARD)).toHaveLength(STEP_1_CARDS.length)
 
   await user.click(screen.getByRole('button', { name: 'Notes: On' }))
 
@@ -433,6 +439,6 @@ test("the Notes switch hides the step's notes and brings them back", async () =>
 
   await user.click(screen.getByRole('button', { name: 'Notes: Off' }))
 
-  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(2)
-  expect(screen.getAllByLabelText(CARD)).toHaveLength(2)
+  expect(screen.getAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(STEP_1_CARDS.length)
+  expect(screen.getAllByLabelText(CARD)).toHaveLength(STEP_1_CARDS.length)
 })

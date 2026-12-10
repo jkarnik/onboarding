@@ -51,8 +51,12 @@ test('only Simple says it is recommended, and the switch line sits under the car
   render(<SetupModeChoice />)
   const group = screen.getByRole('radiogroup', { name: HEADING })
   expect(within(group).getAllByText('(recommended)')).toHaveLength(1)
-  expect(within(group).getByRole('radio', { name: /Simple/ })).toHaveAccessibleName(/recommended/)
-  expect(within(group).getByRole('radio', { name: /Advanced/ })).not.toHaveAccessibleName(/recommended/)
+  // The words are read out with a space between them, not run together. jsdom adds one when it builds the
+  // name, a screen reader may not, so the title the name is built from has the space in its own text.
+  const simple = within(group).getByRole('radio', { name: /Simple/ })
+  expect(simple).toHaveAccessibleName('Simple (recommended)')
+  expect(document.getElementById(simple.getAttribute('aria-labelledby')!)!.textContent).toBe('Simple (recommended)')
+  expect(within(group).getByRole('radio', { name: /Advanced/ })).toHaveAccessibleName('Advanced')
   expect(within(group).queryByText(SWITCH_LINE)).not.toBeInTheDocument()
   expect(
     Boolean(group.compareDocumentPosition(screen.getByText(SWITCH_LINE)) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -92,12 +96,18 @@ test('the picked card has the accent border and the other has the plain one', as
   expect(card(/Simple/).style.border).toBe('1px solid var(--border)')
 })
 
+// It starts from advanced and picks Simple. A save with no mode loads as advanced, so a test that picked
+// Advanced would pass even if the pick were never saved: 'simple' after the reload can only be the pick.
 test('the mode is saved as it is picked', async () => {
+  updateState((s) => setSetupMode(s, 'advanced'))
   const { unmount } = renderStep()
-  await userEvent.click(screen.getByRole('radio', { name: /Advanced/ }))
+  expect(screen.getByRole('radio', { name: /Advanced/ })).toBeChecked()
+
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
   // Unmounted first: a reload resets the store, which a screen still on the page would hear about.
   unmount()
-  expect(reload().mode).toBe('advanced')
+
+  expect(reload().mode).toBe('simple')
 })
 
 test('a setup that is already advanced opens with Advanced picked', () => {

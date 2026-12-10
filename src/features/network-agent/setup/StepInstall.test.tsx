@@ -12,14 +12,14 @@ import {
 } from '../data/sampleData'
 import {
   CONNECT_AFTER_TICKS, PREFLIGHT_CHECKS, REGION_FIRST, connectAgentNow, markCopied, setInstallProxy,
-  setInstallRegion,
+  setInstallRegion, setRegistrySource,
 } from '../logic/install'
 import { REPLACEMENT_TOKEN, failMachine, startReplacement } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { startSetup } from '../logic/setup'
+import { setSetupMode, startSetup } from '../logic/setup'
 import { startNewSetup } from '../logic/setups'
 import { connectInRegion, running } from '../logic/testStates'
-import { REGION_LOCKED, REGION_NEEDED, StepInstall } from './StepInstall'
+import { REGION_LOCKED, REGION_NEEDED, REGISTRY_NEEDED, StepInstall } from './StepInstall'
 
 beforeEach(() => localStorage.clear())
 
@@ -79,6 +79,13 @@ const boxOfPin = (n: number) => pin(n)!.parentElement!.parentElement!
 // The cards, found by their labels ("Note 1: Copy") and not by a role, which is not what these tests are about.
 const cardNames = () =>
   screen.queryAllByLabelText(/^Note \d+: /).map((card) => card.getAttribute('aria-label'))
+// The same cards by their titles alone, and a note's pin and box found by its card's title: step 1 has up to
+// nine notes, whose numbers move with the setup's mode, so the tests that are about one of them name it.
+const cardTitles = () => cardNames().map((name) => name!.replace(/^Note \d+: /, ''))
+const numberOf = (title: string) =>
+  Number(cardNames().find((name) => name!.endsWith(`: ${title}`))!.match(/^Note (\d+)/)![1])
+const pinOf = (title: string) => pin(numberOf(title))
+const boxOf = (title: string) => boxOfPin(numberOf(title))
 
 // Applies `n` ticks of the real simulation, the way the runtime's ticker does.
 function tick(n: number) {
@@ -456,10 +463,21 @@ test('says how the checks ended once they have all run', async () => {
   expect(continueButton()).toBeEnabled()
 })
 
-// The first note is on the Copy button, which is there from the start, and the second is on the connection
-// panel, which comes with the press. Copy's pin is the button's next sibling, and the panel's is on the box
-// that holds the waiting line.
-test('step 1 pins its two notes', async () => {
+// A simple setup's notes, in the order they stand on the page: the choice, the firewall rules, the region,
+// the proxy, the command's box (the control plane's), and the Copy button. The connection panel's note joins
+// them once it is there. An advanced setup adds the two registry notes, between the proxy and the command.
+const SIMPLE_NOTES = [
+  'Simple or advanced', 'Firewall rules', 'Data region', 'Proxy', 'Config from the control plane', 'Copy',
+]
+const ADVANCED_NOTES = [
+  'Simple or advanced', 'Firewall rules', 'Data region', 'Proxy', 'Company image registry',
+  'The company registry', 'Config from the control plane', 'Copy',
+]
+
+// The Copy note is on the Copy button, which is there from the start, and the connection note is on the
+// connection panel, which comes with the press. Copy's pin is the button's next sibling, and the panel's is
+// on the box that holds the waiting line.
+test('step 1 pins its notes, the Copy button and the connection panel among them', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
   renderNoted()
@@ -467,21 +485,20 @@ test('step 1 pins its two notes', async () => {
 
   await user.click(copy)
 
-  expect(copy.nextElementSibling).toBe(pin(1))
-  expect(boxOfPin(2)).toContainElement(screen.getByRole('status'))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(copy.nextElementSibling).toBe(pinOf('Copy'))
+  expect(boxOf('Waiting to connect')).toContainElement(screen.getByRole('status'))
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
 // There is no connection panel before the press, so there is nothing for its note to be pinned to: it is
-// not mounted, and Copy's note is number 1 and alone.
-test('before Copy only the Copy note shows', () => {
+// not mounted, and the notes above the Copy button, the Copy note too, are all there are.
+test('before Copy the connection note is not there', () => {
   updateState(startSetup)
   renderNoted()
 
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(pin(1)).toBeInTheDocument()
-  expect(pin(2)).not.toBeInTheDocument()
-  expect(cardNames()).toEqual(['Note 1: Copy'])
+  expect(pinOf('Copy')).toBeInTheDocument()
+  expect(cardTitles()).toEqual(SIMPLE_NOTES)
 })
 
 // The panel is one box from the waiting line to the checks, so its note stays on it while the waiting line
@@ -491,23 +508,23 @@ test('the connection note stays on the panel from the waiting line to the last c
   updateState(startSetup)
   renderNoted()
   await user.click(copyButton())
-  const panel = boxOfPin(2)
+  const panel = boxOf('Waiting to connect')
   expect(panel).toContainElement(screen.getByRole('status'))
 
   tick(CONNECT_AFTER_TICKS)
 
-  // The same box holds Note 2, with the machine card where the waiting line was and the checks under it.
+  // The same box holds the note, with the machine card where the waiting line was and the checks under it.
   expect(screen.queryByRole('status')).not.toBeInTheDocument()
-  expect(boxOfPin(2)).toBe(panel)
+  expect(boxOf('Waiting to connect')).toBe(panel)
   expect(panel).toContainElement(screen.getByText(SUMMARY))
   expect(panel).toContainElement(screen.getByRole('heading', { level: 3, name: 'Preflight checks' }))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 
   tick(ALL_CHECKS_TICKS)
 
-  expect(boxOfPin(2)).toBe(panel)
+  expect(boxOf('Waiting to connect')).toBe(panel)
   expect(panel).toContainElement(screen.getByText(ONE_WARNING))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
 // A machine that connected with nobody pressing Copy (the Demo can do that) brings the panel, and so its note.
@@ -517,28 +534,97 @@ test('a connected machine brings the connection note without Copy', () => {
   renderNoted()
 
   expect(getState().install.copied).toBe(false)
-  expect(boxOfPin(2)).toContainElement(screen.getByText(SUMMARY))
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(boxOf('Waiting to connect')).toContainElement(screen.getByText(SUMMARY))
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 })
 
-// Notes off takes both pins and both cards off the page and leaves the step as it was: the panel is still
+// Notes off takes every pin and every card off the page and leaves the step as it was: the panel is still
 // there, still waiting for the agent, and the Copy button is the one that was there, not a new one.
-test('notes off hides both', async () => {
+test('notes off hides every pin and card', async () => {
   const user = userEvent.setup()
   updateState(startSetup)
   renderNoted()
   const copy = copyButton()
   await user.click(copy)
-  expect(cardNames()).toEqual(['Note 1: Copy', 'Note 2: Waiting to connect'])
+  expect(cardTitles()).toEqual([...SIMPLE_NOTES, 'Waiting to connect'])
 
   act(() => setNotesOn(false))
 
-  expect(pin(1)).not.toBeInTheDocument()
-  expect(pin(2)).not.toBeInTheDocument()
+  expect(screen.queryAllByRole('img', { name: /^Note \d+$/ })).toHaveLength(0)
   expect(cardNames()).toEqual([])
   expect(screen.queryByLabelText('Notes')).not.toBeInTheDocument()
   expect(screen.getByRole('status')).toHaveTextContent(WAITING)
   expect(copy).toBeInTheDocument()
+})
+
+// The notes of phase 02's additions (task 6). Every one of them is on the page for an advanced setup with a
+// region picked, in the order they stand, with the control plane's on the command's box.
+describe("step 1's notes for the additions", () => {
+  beforeEach(() => setNotesOn(true))
+
+  const advancedWithRegion = () =>
+    updateState((s) => setInstallRegion(setSetupMode(startSetup(s), 'advanced'), 'US'))
+
+  test('each of the seven is shown, in the order they stand on the page', () => {
+    advancedWithRegion()
+    renderNoted()
+
+    expect(cardTitles()).toEqual(ADVANCED_NOTES)
+  })
+
+  test('a simple setup shows the notes of what it has, and neither registry note', () => {
+    updateState((s) => setInstallRegion(startSetup(s), 'US'))
+    renderNoted()
+
+    expect(cardTitles()).toEqual(SIMPLE_NOTES)
+  })
+
+  test("the control plane's pin is on the command's box, which holds the command and not Copy", () => {
+    advancedWithRegion()
+    renderNoted()
+
+    const box = boxOf('Config from the control plane')
+    expect(box).toHaveTextContent(/NR_JOIN_TOKEN=/)
+    expect(box.querySelector('pre')).not.toBeNull()
+    expect(box).not.toContainElement(copyButton())
+    // The Copy button's own note is the next one on the page.
+    expect(numberOf('Copy')).toBe(numberOf('Config from the control plane') + 1)
+  })
+
+  test('before a region is picked the same box holds the words that ask for one', () => {
+    updateState((s) => setSetupMode(startSetup(s), 'advanced'))
+    render(<NotesLayout><StepInstall onBack={() => {}} onContinue={() => {}} /></NotesLayout>)
+
+    const box = boxOf('Config from the control plane')
+    expect(box).toHaveTextContent(REGION_NEEDED)
+    expect(box).not.toHaveTextContent(/NR_JOIN_TOKEN=/)
+    expect(cardTitles()).not.toContain('Copy') // there is no button to pin the Copy note on
+  })
+
+  test("the company's registry with no address keeps the pin, on the words that ask for it", () => {
+    advancedWithRegion()
+    updateState((s) => setRegistrySource(s, 'company'))
+    renderNoted()
+
+    expect(boxOf('Config from the control plane')).toHaveTextContent(REGISTRY_NEEDED)
+    expect(cardTitles()).toEqual(ADVANCED_NOTES.filter((title) => title !== 'Copy'))
+  })
+
+  test('each of the others is on its own element', () => {
+    advancedWithRegion()
+    renderNoted()
+
+    expect(boxOf('Simple or advanced')).toContainElement(screen.getByRole('radiogroup', { name: /set this up/ }))
+    expect(boxOf('Firewall rules')).toContainElement(screen.getByRole('button', { name: 'Copy rules' }))
+    expect(boxOf('Data region')).toContainElement(screen.getByLabelText('Data region'))
+    expect(boxOf('Proxy')).toContainElement(screen.getByLabelText('Send data through a proxy (optional)'))
+    expect(boxOf('Company image registry')).toContainElement(
+      screen.getByRole('heading', { name: "Where machines get the agent's images" }),
+    )
+    expect(boxOf('The company registry')).toContainElement(
+      screen.getByRole('radiogroup', { name: "Where machines get the agent's images" }),
+    )
+  })
 })
 
 // The data region (phase 02 task 1). A setup starts with none picked, and the command, Copy and the wait
@@ -669,7 +755,11 @@ describe('the proxy', () => {
     expect(getState().machines).toHaveLength(1)
     expect(proxyField()).toBeEnabled()
     await userEvent.type(proxyField(), PROXY)
-    expect(reload().install.proxy).toBe(PROXY)
+    // The reload resets the store, and the step on the page hears of it: inside act, so that its six
+    // screens that read the store re-render in it and not outside it.
+    let saved = ''
+    act(() => { saved = reload().install.proxy })
+    expect(saved).toBe(PROXY)
   })
 
   test('the outbound check says it went through the proxy once there is one', () => {

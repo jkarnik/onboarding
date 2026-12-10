@@ -1,10 +1,12 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { CopyButton } from '../../../components/ui/CopyButton'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { REGISTRY_EXAMPLE } from '../data/sampleData'
 import { imageList, installVersion, setRegistryAddress, setRegistrySource } from '../logic/install'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { ImageRegistry } from '../types'
 
 const HEADING = "Where machines get the agent's images"
@@ -45,7 +47,9 @@ function ImagesToCopy({ version }: { version: string }) {
 // the company's own. With the company's, the address is typed here and, once it is, the two images to
 // copy into it are listed, and the install command names the address with the version pinned. The
 // choice and the address are saved as they are made, and the address stays when the choice goes back to
-// New Relic's.
+// New Relic's. Two notes are pinned here, both there whichever place is picked: the behaviour note on the
+// heading, which says what the company's registry asks of the setup, and the engineering note on the
+// choice itself, which says what the choice must hold to.
 export function RegistrySection() {
   const state = useNetworkAgent()
   const id = useId()
@@ -53,20 +57,24 @@ export function RegistrySection() {
   const { source, address } = state.install.registry
   return (
     <div style={PANEL}>
-      <h3 id={`${id}-heading`} style={{ margin: '0 0 8px', fontSize: 15 }}>{HEADING}</h3>
-      <div role="radiogroup" aria-labelledby={`${id}-heading`} style={{ margin: '0 0 8px' }}>
-        {SOURCES.map((option) => (
-          <label key={option.source} style={OPTION}>
-            <input
-              type="radio"
-              name={`${id}-source`}
-              checked={source === option.source}
-              onChange={() => updateState((s) => setRegistrySource(s, option.source))}
-            />
-            {option.label}
-          </label>
-        ))}
-      </div>
+      <Noted note={SETUP_NOTES.installRegistry}>
+        <h3 id={`${id}-heading`} style={{ margin: '0 0 8px', fontSize: 15 }}>{HEADING}</h3>
+      </Noted>
+      <Noted note={SETUP_NOTES.installRegistryScope}>
+        <div role="radiogroup" aria-labelledby={`${id}-heading`} style={{ margin: '0 0 8px' }}>
+          {SOURCES.map((option) => (
+            <label key={option.source} style={OPTION}>
+              <input
+                type="radio"
+                name={`${id}-source`}
+                checked={source === option.source}
+                onChange={() => updateState((s) => setRegistrySource(s, option.source))}
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      </Noted>
       {source === 'company' && (
         <>
           <TextField

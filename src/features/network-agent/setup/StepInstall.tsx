@@ -66,23 +66,27 @@ function MachineCard({ machine }: { machine: Machine }) {
   )
 }
 
-// Step 1: the setup's name, what the machine needs, where the data goes, and the one command that
-// installs the agent. The command is tied to the data region, so until one is picked there is no command
-// and no Copy, the footer says to choose one, and no machine joins. The region can be changed until a
-// machine has connected, then it is locked, with the reason under it. The proxy, if the machines need one
-// to reach New Relic, is typed after the region and goes into the command as it is typed; it stays open
-// to change, since only the command and the outbound check use it. An advanced setup also chooses where
-// the machines get the agent's images, after the proxy (RegistrySection); with the company's registry the
-// command waits for its address and the checks gain one for the images. The agent is waited for from the
-// press of Copy, and the connection panel is there from then, or from the moment a machine has connected
-// if that comes first (the Demo can connect one at once). Once the agent connects, the preflight checks
-// run under its machine card, and Continue unlocks when they have all run. Until then it says what it is
-// waiting for: a region first, then a name that will not do, then the connection and then the checks.
-// The name, the account and the region are saved as they are chosen. The step has two notes, one on the
-// Copy button and one on the connection panel. The panel is one box, from the waiting line through the
-// machine card to the checks, so its note stays on it as the waiting line gives way to the card. Before
-// there is a panel the box is not rendered, and its note is not on the page, and the Copy note waits for
-// the button.
+// Step 1: the simple or advanced choice, the setup's name, what the machine needs, where the data goes,
+// and the one command that installs the agent. The choice comes first (SetupModeChoice), since it decides
+// what the rest of the step offers: a simple setup has no choice of image registry. The command is tied
+// to the data region, so until one is picked there is no command and no Copy, the footer says to choose
+// one, and no machine joins. The region can be changed until a machine has connected, then it is locked,
+// with the reason under it. The proxy, if the machines need one to reach New Relic, is typed after the
+// region and goes into the command as it is typed; it stays open to change, since only the command and
+// the outbound check use it. An advanced setup also chooses where the machines get the agent's images,
+// after the proxy (RegistrySection); with the company's registry the command waits for its address and
+// the checks gain one for the images. The agent is waited for from the press of Copy, and the connection
+// panel is there from then, or from the moment a machine has connected if that comes first (the Demo can
+// connect one at once). Once the agent connects, the preflight checks run under its machine card, and
+// Continue unlocks when they have all run. Until then it says what it is waiting for: a region first,
+// then a name that will not do, then the connection and then the checks. The mode, the name, the account
+// and the region are saved as they are chosen. The step's notes are pinned in page order: the choice,
+// the firewall rules, the region, the proxy, the registry choice (two notes, advanced only), the
+// command's box, the Copy button and the connection panel. The command's box keeps its note, which is
+// about where every machine's config comes from, before a region is picked too. The panel is one box,
+// from the waiting line through the machine card to the checks, so its note stays on it as the waiting
+// line gives way to the card. Before there is a panel the box is not rendered, and its note is not on
+// the page, and the Copy note waits for the button.
 export function StepInstall({ onBack, onContinue }: StepProps) {
   const state = useNetworkAgent()
   const agentAccount = useNetworkAgentAccount()
@@ -135,28 +139,36 @@ export function StepInstall({ onBack, onContinue }: StepProps) {
         onChange={(account) => updateState((s) => setInstallAccount(s, account))}
         options={toOptions(ACCOUNTS)}
       />
-      <Select
-        label="Data region"
-        value={state.install.region ?? ''}
-        onChange={(region) => {
-          // The placeholder is not a region: only one of the four is saved.
-          const picked = DATA_REGIONS.find((r) => r === region)
-          if (picked) updateState((s) => setInstallRegion(s, picked))
-        }}
-        options={[{ value: '', label: 'Choose a region' }, ...toOptions(DATA_REGIONS)]}
-        disabled={regionLocked(state)}
-      />
-      {regionLocked(state) && <p style={{ ...NOTE, margin: '-4px 0 12px' }}>{REGION_LOCKED}</p>}
-      <TextField
-        label="Send data through a proxy (optional)"
-        value={state.install.proxy}
-        onChange={(text) => updateState((s) => setInstallProxy(s, text))}
-        placeholder={PROXY_EXAMPLE}
-      />
+      <Noted note={SETUP_NOTES.installRegion}>
+        <Select
+          label="Data region"
+          value={state.install.region ?? ''}
+          onChange={(region) => {
+            // The placeholder is not a region: only one of the four is saved.
+            const picked = DATA_REGIONS.find((r) => r === region)
+            if (picked) updateState((s) => setInstallRegion(s, picked))
+          }}
+          options={[{ value: '', label: 'Choose a region' }, ...toOptions(DATA_REGIONS)]}
+          disabled={regionLocked(state)}
+        />
+        {regionLocked(state) && <p style={{ ...NOTE, margin: '-4px 0 12px' }}>{REGION_LOCKED}</p>}
+      </Noted>
+      <Noted note={SETUP_NOTES.installProxy}>
+        <TextField
+          label="Send data through a proxy (optional)"
+          value={state.install.proxy}
+          onChange={(text) => updateState((s) => setInstallProxy(s, text))}
+          placeholder={PROXY_EXAMPLE}
+        />
+      </Noted>
       {/* An advanced setup's choice of where the machines get the images; a simple one has none. */}
       <RegistrySection />
       <h3 style={{ ...SUBHEADING, margin: '20px 0 8px' }}>Run this command on the machine</h3>
-      <InstallCommand onCopy={() => updateState(markCopied)} note={SETUP_NOTES.installCopy} />
+      <InstallCommand
+        onCopy={() => updateState(markCopied)}
+        note={SETUP_NOTES.installCopy}
+        commandNote={SETUP_NOTES.installControlPlane}
+      />
       <p style={NOTE}>
         {`Registration token expires in ${TOKEN_EXPIRY}. Use the same command for every machine you add.`}
       </p>

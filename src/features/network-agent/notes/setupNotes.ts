@@ -3,12 +3,20 @@ import type { Note } from '../../../components/notes/types'
 // The notes pinned to the six setup steps, with all their text in one place so that a note is
 // quick to add or reword. A key starts with the step its element is on, and a screen hands the
 // note itself to `Noted`. A behaviour note gives what happens, then the backend, then an open
-// question only where the vision sets the goal but not the how. The two engineering notes,
-// reviewEntity and goLiveEndpoints, are for the backend pieces where the design matters most, and
-// they name their own parts. A note may name kTranslate to describe today's setup.
+// question only where the vision sets the goal but not the how. The engineering notes,
+// reviewEntity, goLiveEndpoints, installControlPlane and installRegistryScope, are for the backend
+// pieces where the design matters most, and they name their own parts. A note may name kTranslate
+// to describe today's setup.
 
 // The element a note is pinned to. A note's id is its key.
 export type SetupNoteKey =
+  | 'installMode'
+  | 'installRegion'
+  | 'installFirewall'
+  | 'installProxy'
+  | 'installRegistry'
+  | 'installRegistryScope'
+  | 'installControlPlane'
   | 'installCopy'
   | 'installConnect'
   | 'monitorCredentials'
@@ -28,6 +36,143 @@ export type SetupNoteKey =
 
 export const SETUP_NOTES: Readonly<Record<SetupNoteKey, Note>> = {
   // Step 1: Install
+  installMode: {
+    id: 'installMode',
+    title: 'Simple or advanced',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Simple leaves out clusters, the company registry, customizing profiles and polling ' +
+          'per profile. A simple setup can switch to advanced at any time.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'One setting per setup. Switching to advanced keeps everything; going back is allowed ' +
+          'only while nothing advanced is in use.',
+      },
+    ],
+  },
+  installRegion: {
+    id: 'installRegion',
+    title: 'Data region',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'Nothing is picked until the customer chooses, and the command appears once they do. ' +
+          "Once a machine has connected, the region can't change.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "Machines send their data to the chosen region's endpoints, US, US FedRAMP, EU or JP. " +
+          "A New Relic organization's region is fixed when it's created.",
+      },
+      {
+        label: 'Open question',
+        text: "Should the control plane refuse a setup whose region doesn't match its account's?",
+      },
+    ],
+  },
+  installFirewall: {
+    id: 'installFirewall',
+    title: 'Firewall rules',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'The exact rules for the chosen region, with Copy. Inbound rules appear only for what ' +
+          'step 2 turns on.',
+      },
+      {
+        label: 'Backend',
+        text:
+          "Outbound TCP 443 to the region's endpoints, the control plane and the image registry; " +
+          'UDP 161 and ICMP echo to the devices; inbound UDP 162, 9995 and 514 only for traps, ' +
+          'flow and syslog. With a proxy, the 443 rules go through it.',
+      },
+    ],
+  },
+  installProxy: {
+    id: 'installProxy',
+    title: 'Proxy',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          'The command gains -e HTTPS_PROXY=…, and the checks on the machine reach New Relic ' +
+          'through it.',
+      },
+      {
+        label: 'Backend',
+        text: "The agent's documented proxy setting. The proxy must let the same addresses through.",
+      },
+    ],
+  },
+  installRegistry: {
+    id: 'installRegistry',
+    title: 'Company image registry',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text:
+          "The setup lists the images and version to copy into the company's registry first, and " +
+          'the command pins that version, so every machine runs what the security team approved. ' +
+          'The checks look for the images.',
+      },
+      {
+        label: 'Backend',
+        text:
+          'Machines sign in to the registry with their own login; New Relic keeps no registry ' +
+          'password.',
+      },
+      {
+        label: 'Open question',
+        text:
+          "How does the setup know a version's images are in the registry before an upgrade " +
+          'starts?',
+      },
+    ],
+  },
+  installRegistryScope: {
+    id: 'installRegistryScope',
+    title: 'The company registry',
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Must get right',
+        text: "Once it's chosen, no machine gets an image from anywhere else.",
+      },
+    ],
+  },
+  installControlPlane: {
+    id: 'installControlPlane',
+    title: 'Config from the control plane',
+    kind: 'engineering',
+    parts: [
+      {
+        label: 'Today',
+        text:
+          'The agent already has a hook for the control plane. Started with ' +
+          '-config_provider=new_relic, it checks New Relic for its config on a timer, every 20 ' +
+          "minutes by default, and for now gets nothing back (pkg/config/nr/nr.go in the agent's " +
+          'repo).',
+      },
+      {
+        label: 'Must get right',
+        text:
+          'The control plane is what answers that check, so every machine takes its config from ' +
+          'New Relic and none needs config files of its own.',
+      },
+    ],
+  },
   installCopy: {
     id: 'installCopy',
     title: 'Copy',

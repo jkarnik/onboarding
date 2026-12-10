@@ -1,7 +1,9 @@
 import { useId } from 'react'
 import type { CSSProperties } from 'react'
+import { Noted } from '../../../components/notes/Noted'
 import { updateState, useNetworkAgent } from '../data/networkAgentStore'
 import { setSetupMode } from '../logic/setup'
+import { SETUP_NOTES } from '../notes/setupNotes'
 import type { SetupMode } from '../types'
 
 const HEADING = 'How do you want to set this up?'
@@ -32,43 +34,47 @@ const CARD: CSSProperties = {
 
 // Step 1's first block: simple or advanced. The cards are radios in a group named by the heading, and the
 // choice is saved as it is made. Simple is picked for a new setup, since a wrong choice costs nothing.
+// The step's note on the choice is pinned on the two cards together, under the heading.
 export function SetupModeChoice() {
   const picked = useNetworkAgent().mode
   const id = useId()
   return (
     <div style={{ margin: '0 0 20px' }}>
       <h3 id={`${id}-heading`} style={{ margin: '0 0 8px', fontSize: 15 }}>{HEADING}</h3>
-      <div
-        role="radiogroup"
-        aria-labelledby={`${id}-heading`}
-        style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-      >
-        {MODES.map(({ mode, title, recommended, text }) => (
-          <label
-            key={mode}
-            style={{ ...CARD, border: `1px solid ${picked === mode ? 'var(--blue)' : 'var(--border)'}` }}
-          >
-            <input
-              type="radio"
-              name={`${id}-mode`}
-              checked={picked === mode}
-              onChange={() => updateState((s) => setSetupMode(s, mode))}
-              aria-labelledby={`${id}-${mode}-title`}
-              aria-describedby={`${id}-${mode}-text`}
-              style={{ marginTop: 3 }}
-            />
-            <span>
-              <span id={`${id}-${mode}-title`} style={{ display: 'block' }}>
-                <strong>{title}</strong>
-                {recommended && <span style={{ marginLeft: 6, color: 'var(--muted)' }}>(recommended)</span>}
+      <Noted note={SETUP_NOTES.installMode}>
+        <div
+          role="radiogroup"
+          aria-labelledby={`${id}-heading`}
+          style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          {MODES.map(({ mode, title, recommended, text }) => (
+            <label
+              key={mode}
+              style={{ ...CARD, border: `1px solid ${picked === mode ? 'var(--blue)' : 'var(--border)'}` }}
+            >
+              <input
+                type="radio"
+                name={`${id}-mode`}
+                checked={picked === mode}
+                onChange={() => updateState((s) => setSetupMode(s, mode))}
+                aria-labelledby={`${id}-${mode}-title`}
+                aria-describedby={`${id}-${mode}-text`}
+                style={{ marginTop: 3 }}
+              />
+              <span>
+                <span id={`${id}-${mode}-title`} style={{ display: 'block' }}>
+                  <strong>{title}</strong>
+                  {/* A space, not a margin, between the two: it is read out as one too. */}
+                  {recommended && <>{' '}<span style={{ color: 'var(--muted)' }}>(recommended)</span></>}
+                </span>
+                <span id={`${id}-${mode}-text`} style={{ display: 'block', marginTop: 2, color: 'var(--muted)' }}>
+                  {text}
+                </span>
               </span>
-              <span id={`${id}-${mode}-text`} style={{ display: 'block', marginTop: 2, color: 'var(--muted)' }}>
-                {text}
-              </span>
-            </span>
-          </label>
-        ))}
-      </div>
+            </label>
+          ))}
+        </div>
+      </Noted>
       <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 13 }}>{SWITCH_LINE}</p>
     </div>
   )
