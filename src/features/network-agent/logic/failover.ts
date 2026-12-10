@@ -1,8 +1,9 @@
-import type { MachineRole, NetworkAgentState, RecoveryState } from '../types'
-import { machineShare } from './containers'
+import type { NetworkAgentState, RecoveryState } from '../types'
+import { isConnected, machineShare } from './containers'
 import { setupHistory } from './history'
 import { isMachineFailed } from './machines'
-import { roleOf } from './roles'
+import { WORK_WORDS, isWorkRole, roleOf, waitingWork } from './roles'
+import type { WorkRole } from './roles'
 import { addresses } from './routing'
 import { standsInFor } from './upgrade'
 
@@ -21,15 +22,6 @@ import { standsInFor } from './upgrade'
 // imports it, and the normalizer of the recovery state imports recovery.ts. It reads who stands in
 // from upgrade.ts, which must not import it back. Every function here is pure.
 
-// The roles whose machines do work, which a failover machine can take over.
-type WorkRole = Exclude<MachineRole, 'failover'>
-const isWorkRole = (role: MachineRole): role is WorkRole => role !== 'failover'
-
-// Whether a machine has joined and is connected, which is when it can do work.
-function isConnected(s: NetworkAgentState, name: string): boolean {
-  return s.machines.some((machine) => machine.name === name && machine.status === 'connected')
-}
-
 // Whether the Demo's "Fail a machine" can fail a machine now: monitoring has started, and the
 // machine has joined, is connected and has not failed already.
 export function canFailMachine(s: NetworkAgentState, name: string): boolean {
@@ -47,16 +39,6 @@ function freeFailover(s: NetworkAgentState): string | null {
     (name) => isConnected(s, name) && !isMachineFailed(s, name) && !busy.includes(name),
   )
   return free ?? null
-}
-
-// The failed machines whose work waits, oldest first: the ones that still hold a slot of SNMP
-// polling, flow or syslog. One that holds no slot, the failover machine itself or one whose slot the
-// plan dropped, has no work waiting.
-function waitingWork(s: NetworkAgentState): string[] {
-  return s.recovery.failed.filter((name) => {
-    const held = roleOf(s, name)
-    return held !== null && isWorkRole(held.role)
-  })
 }
 
 // Whether a failed machine's work waits, with no failover machine free to take it: what the row of
@@ -139,11 +121,6 @@ export function failMachine(s: NetworkAgentState, name: string): NetworkAgentSta
   )
   const recovery = { ...s.recovery, failed: [...s.recovery.failed, name], restored: null }
   return takeWaitingWork({ ...s, machines, recovery })
-}
-
-// What the work of each role is called in a banner.
-const WORK_WORDS: Record<WorkRole, string> = {
-  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
 }
 
 // The work of a slot, with its share in the words of the machine cards: "SNMP polling (710

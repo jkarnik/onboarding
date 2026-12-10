@@ -1,8 +1,7 @@
 import type { NetworkAgentState } from '../types'
 import { PROBLEM_RANGE, fleetMachineRows } from './machineRows'
 import { oncePerState } from './memo'
-import type { WorkRole } from './roleCapacity'
-import { roleOf } from './roles'
+import { WORK_WORDS, roleOf } from './roles'
 import { countOf } from './targets'
 
 // Step 7, "Fleet view": what the Overview warns about. The problems the fleet has, each labeled as
@@ -40,12 +39,6 @@ function deviceProblems(s: NetworkAgentState): Problem[] {
   if (timeouts === undefined) return []
   const devices = `${countOf(timeouts, 'device')} in ${PROBLEM_RANGE}`
   return [deviceProblem(`${devices} ${timeouts === 1 ? "isn't" : "aren't"} answering polls.`)]
-}
-
-// What the work of each role is called in a sentence about a machine, in the words the banners
-// about a machine that has stopped responding use (failover.ts).
-const WORK_WORDS: Record<WorkRole, string> = {
-  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
 }
 
 // The problems of the Network Agent and its machines, once monitoring has started: one for each

@@ -1,9 +1,10 @@
-import type { MachineRole, NetworkAgentState } from '../types'
+import type { NetworkAgentState } from '../types'
 import { addressHolders, machineShare } from './containers'
 import { capacityAtSettings } from './load'
 import { collectorPlan } from './plan'
 import { listOf } from './planText'
-import { MACHINE_ROLES, roleFill } from './roles'
+import { MACHINE_ROLES, isWorkRole, roleFill } from './roles'
+import type { WorkRole } from './roles'
 import { PER_CORE, roleLoads, roleNeeds } from './sizing'
 import type { DataKind } from './sizing'
 import { countOf } from './targets'
@@ -21,11 +22,9 @@ import { countOf } from './targets'
 // some of those devices at the machine they add, and only they can say which. SNMP polling names
 // none, since the plan gives its devices out itself. Every function here is pure.
 
-// The roles that carry a load. The failover machine carries none until it stands in for another, so
-// it has no use to be full.
-export type WorkRole = Exclude<MachineRole, 'failover'>
-
-const WORK_ROLES = MACHINE_ROLES.filter((role): role is WorkRole => role !== 'failover')
+// The roles that carry a load (WorkRole, roles.ts). The failover machine carries none until it stands
+// in for another, so it has no use to be full.
+const WORK_ROLES = MACHINE_ROLES.filter(isWorkRole)
 
 // What each role is called at the start of a sentence.
 const ROLE_NAMES: Record<WorkRole, string> = {

@@ -3,7 +3,9 @@ import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { fillOrderLine, roleCapacityAlerts, takesNextMachine } from '../logic/roleCapacity'
-import type { RoleCapacityAlert, WorkRole } from '../logic/roleCapacity'
+import type { RoleCapacityAlert } from '../logic/roleCapacity'
+import { WORK_WORDS } from '../logic/roles'
+import type { WorkRole } from '../logic/roles'
 import { useNetworkAgent } from '../data/networkAgentStore'
 import { InstallCommand } from '../setup/InstallCommand'
 import { AlertRow } from './AlertRow'
@@ -34,11 +36,6 @@ const POLL_LABEL = 'Poll every 2 min'
 
 // The Profiles page, where the customer sets how often devices are polled.
 const PROFILES_PATH = '/network-agent/profiles'
-
-// What each role does, as the lead-in of its command says it.
-const WORK_WORDS: Record<WorkRole, string> = {
-  snmp: 'SNMP polling', flow: 'flow processing', syslog: 'syslog processing',
-}
 
 // The lead-in over the command: the machine that joins takes on part of the role's work when this role
 // is the one it fills (`takesNext`), all of it when the role has no machine at all (`first`), and the

@@ -1,6 +1,7 @@
 import type { NetworkAgentState, UpgradeState } from '../types'
+import { isConnected } from './containers'
 import { isMachineFailed } from './machines'
-import { roleOf } from './roles'
+import { roleOf, waitingWork } from './roles'
 
 // The rolling upgrade (step 7): the Network Agent on the machines moves to a newer version, one
 // machine at a time. Only how far it has come is saved (NetworkAgentState.upgrade in types.ts); the
@@ -93,11 +94,7 @@ function takesATurn(s: NetworkAgentState, name: string): boolean {
 // joined, is connected and has not stopped responding, or null when none can. A failed machine that
 // was taken over waits offline in the list, so it is passed over.
 function standInMachine(s: NetworkAgentState): string | null {
-  const stands = s.fleet.roles.failover.find(
-    (name) =>
-      !isMachineFailed(s, name) &&
-      s.machines.some((machine) => machine.name === name && machine.status === 'connected'),
-  )
+  const stands = s.fleet.roles.failover.find((name) => !isMachineFailed(s, name) && isConnected(s, name))
   return stands ?? null
 }
 
@@ -121,10 +118,7 @@ export function standsInFor(s: NetworkAgentState): { by: string; for: string } |
 // or once its replacement has joined. One that held no slot, the failover machine itself or a
 // machine whose slot the plan dropped, has no work to wait. This does not depend on the upgrade.
 function failureIsUncovered(s: NetworkAgentState): boolean {
-  return s.recovery.failed.some((name) => {
-    const held = roleOf(s, name)
-    return held !== null && held.role !== 'failover'
-  })
+  return waitingWork(s).length > 0
 }
 
 // The upgrade once the next machine of the queue has started, if nobody is being upgraded. The

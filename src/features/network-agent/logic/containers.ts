@@ -38,7 +38,7 @@ export type ContainerStatus = 'waiting' | 'ready' | 'starting' | 'running' | 'st
 
 // Whether a machine has joined and is connected, which is when it can do the work of its role. An
 // offline machine keeps its role and its slot (settleRoles) but runs nothing while it is down.
-function isConnected(s: NetworkAgentState, name: string): boolean {
+export function isConnected(s: NetworkAgentState, name: string): boolean {
   return s.machines.some((machine) => machine.name === name && machine.status === 'connected')
 }
 
