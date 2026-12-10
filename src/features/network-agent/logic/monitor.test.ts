@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import { SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES, SAMPLE_TARGETS_TEXT } from '../data/sampleData'
 import type { ExclusionRule, NetworkAgentState } from '../types'
+import { addCluster, setClusterCredentials, setClusterTargets } from './clusterEdits'
 import { newCredential, type SnmpCredential } from './credentials'
 import {
   addCredential,
@@ -527,4 +528,87 @@ test('setTraps sets the answer and hands back the same state when it already hol
   expect(on.monitor.traps).toBe(true)
   expect(setTraps(on, true)).toBe(on)
   expect(setTraps(on, false).monitor.traps).toBe(false)
+})
+
+// Step 2's clusters: what discovery scans of them, and what holds Start discovery back on them.
+
+test('a cluster\'s ranges are scanned even with an empty main list', () => {
+  const s = setClusterTargets(addCluster(initialState(), 'West'), 'west', '10.20.0.0/24')
+  expect(monitorTargets(s).ipCount).toBe(256)
+  expect(startDiscoveryProblem(s)).not.toBe(NEED_TARGET)
+})
+
+test('clusters\' problems come in order', () => {
+  let s = addCredential(setTargetsText(initialState(), '10.10.0.0/16'), 'v2c')
+  s = replaceCredential(s, { id: 'cred-1', version: 'v2c', community: 'c' })
+  s = addCluster(s, 'West')
+  expect(startDiscoveryProblem(s)).toBe('Give West its ranges, or remove it.')
+  s = addCluster(setClusterTargets(s, 'west', '10.20.0.0/16'), 'North')
+  s = setClusterTargets(s, 'north', '10.20.4.0/22')
+  expect(startDiscoveryProblem(s)).toBe("Clusters can't overlap. Fix the cluster marked in Clusters.")
+  s = setClusterCredentials(setClusterTargets(s, 'north', '10.21.0.0/16'), 'north', 'own')
+  expect(startDiscoveryProblem(s)).toBe("Give North a complete credential, or use the setup's.")
+})
+
+test('a cluster\'s Never scan takes off only inside its own ranges, and the setup\'s everywhere', () => {
+  let s = withCluster(setTargetsText(initialState(), '10.20.0.0/23'),
+    testCluster('west', 'West', '10.30.0.0/24', { neverScanText: '10.30.0.0/25\n10.20.0.0/24' }))
+  expect(monitorTargets(s).ipCount).toBe(512 + 256 - 128)
+  s = setNeverScanText(s, '10.30.0.128/26')
+  expect([monitorTargets(s).ipCount, monitorTargets(s).skipped]).toEqual([512 + 128 - 64, 128 + 64])
+})
+
+test('a line that can\'t be read in a cluster\'s lists is a line to correct', () => {
+  const s = withCluster(fillSampleMonitor(startSetup(initialState())), testCluster('west', 'West', '10.30.0.0/24', { excludeText: '10.30.0' }))
+  expect(startDiscoveryProblem(s)).toBe('Fix the lines marked in red.')
+})
+
+test('clusters keeping more than the setup expects hold Start discovery back, after its own volumes', () => {
+  const s = withCluster(fillSampleMonitor(startSetup(initialState())),
+    testCluster('dc', 'Data center', '10.10.0.0/20', { flow: true, flowRate: '13,000' }))
+  expect(startDiscoveryProblem(s)).toBe('Clusters keep 13,000 flow records a second, more than the 12,000 expected in all.')
+  expect(startDiscoveryProblem(setFlowRate(s, ''))).toBe('Enter the flow records you expect each second.')
+  expect(startDiscoveryProblem(setFlowRate(s, '13,000'))).toBeNull()
+})
+
+test('a cluster whose ranges are all on a never-scan list holds Start discovery back, naming it', () => {
+  const ready = fillSampleMonitor(startSetup(initialState()))
+  const west = (more = {}) => testCluster('west', 'West', '10.30.0.0/24', more)
+  const held = 'Every address you listed for West is on the never-scan list.'
+  // Its own Never scan, in one line or in several, with more than its ranges beside it.
+  expect(startDiscoveryProblem(withCluster(ready, west({ neverScanText: '10.30.0.0/24' })))).toBe(held)
+  expect(startDiscoveryProblem(withCluster(ready, west({ neverScanText: '10.30.0.0/25\n10.30.0.128/25' })))).toBe(held)
+  expect(startDiscoveryProblem(withCluster(ready, west({ neverScanText: '10.30.0.0/16' })))).toBe(held)
+  // The setup's Never scan reaches its ranges too.
+  expect(startDiscoveryProblem(setNeverScanText(withCluster(ready, west()), '10.30.0.0/24'))).toBe(held)
+  // One address left to scan lets it through, and so does a line that is outside its ranges.
+  expect(startDiscoveryProblem(withCluster(ready, west({ neverScanText: '10.30.0.0/25\n10.30.0.129-10.30.0.255' })))).toBeNull()
+  expect(startDiscoveryProblem(withCluster(ready, west({ neverScanText: '10.20.0.0/16' })))).toBeNull()
+  // With the main list empty, or all never-scan too, it is still the cluster that is named: it is the
+  // one to fix. The setup's own sentence is for a main list left with nothing while no cluster is.
+  const alone = setTargetsText(setNeverScanText(ready, ''), '')
+  expect(startDiscoveryProblem(withCluster(alone, west({ neverScanText: '10.30.0.0/24' })))).toBe(held)
+  expect(startDiscoveryProblem(withCluster(setNeverScanText(ready, '10.0.0.0/8'), west({ neverScanText: '10.30.0.0/24' })))).toBe(held)
+  // A cluster with no ranges is not one that has them all never-scanned, and a line to correct in its
+  // ranges comes first.
+  expect(startDiscoveryProblem(withCluster(ready, west({ targetsText: '' })))).toBe('Give West its ranges, or remove it.')
+  expect(startDiscoveryProblem(withCluster(ready, west({ targetsText: '10.30.0', neverScanText: '10.30.0.0/24' })))).toBe(FIX_LINES)
+  // The first cluster in the list that has nothing left is the one named.
+  const two = withCluster(withCluster(ready, west({ neverScanText: '10.30.0.0/24' })),
+    testCluster('north', 'North', '10.31.0.0/24', { neverScanText: '10.31.0.0/24' }))
+  expect(startDiscoveryProblem(two)).toBe(held)
+})
+
+test('with nothing else to scan, the sentences about the setup\'s own lists still hold', () => {
+  const ready = fillSampleMonitor(startSetup(initialState()))
+  // The main list is all never-scan and no cluster scans: the setup's own sentence.
+  const noRanges = withCluster(setTargetsText(setNeverScanText(ready, '10.10.0.0/16'), '10.10.5.0/24'), testCluster('west', 'West', ''))
+  expect(startDiscoveryProblem(noRanges)).toBe(ALL_NEVER_SCAN)
+  // Nothing typed anywhere, a cluster with no ranges among it: still something to add first.
+  expect(startDiscoveryProblem(withCluster(setTargetsText(ready, ''), testCluster('west', 'West', '')))).toBe(NEED_TARGET)
+  // A line to correct in a cluster's ranges is a mistake to fix, not a missing range.
+  expect(startDiscoveryProblem(withCluster(setTargetsText(ready, ''), testCluster('west', 'West', 'banana')))).toBe(FIX_LINES)
+  // The main list swallowed by Never scan is fine while a cluster scans.
+  const clustered = withCluster(setTargetsText(setNeverScanText(ready, '10.10.0.0/16'), '10.10.5.0/24'), testCluster('west', 'West', '10.30.0.0/24'))
+  expect(startDiscoveryProblem(clustered)).toBeNull()
 })

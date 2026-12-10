@@ -2,7 +2,8 @@ import {
   EXTRA_FLOW_PORT, FLOW_PORT, LISTENER_IP, SAMPLE_CREDENTIALS, SAMPLE_EXCLUSION_RULES,
   SAMPLE_TARGETS_TEXT, SYSLOG_PORT,
 } from '../data/sampleData'
-import type { ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
+import type { Cluster, ListenerAnswers, MonitorState, NetworkAgentState } from '../types'
+import { clusterOverlaps, keptVolumeProblem } from './clusters'
 import { credentialProblem, newCredential, type SnmpCredential } from './credentials'
 import { seqPastIds } from './ids'
 import {
@@ -200,11 +201,13 @@ export function fillSampleMonitor(s: NetworkAgentState): NetworkAgentState {
 }
 
 // What step 2 knows about the ranges typed so far. `entries` and `problems` are the lines of the
-// targets box that could and could not be read, and `excluded` is the same for the never-scan box.
-// `ipCount` is how many addresses discovery would visit: every target once, less every never-scan
-// address. `skipped` is how many target addresses the never-scan list takes off, so `ipCount` and
-// `skipped` add up to every target once. `estimate` is how long `ipCount` takes, like
-// "≈1 h 30 min", or '' with nothing to scan.
+// targets box that could and could not be read, and `excluded` is the same for the never-scan box:
+// the setup's own boxes, which the targets section shows. `ipCount` is how many addresses discovery
+// would visit: the setup's targets and every cluster's ranges, each address once, less the setup's
+// never-scan addresses everywhere and each cluster's own never-scan addresses inside its own ranges.
+// `skipped` is how many target addresses those lists take off, so `ipCount` and `skipped` add up to
+// every target address once. `estimate` is how long `ipCount` takes, like "≈1 h 30 min", or '' with
+// nothing to scan.
 export interface MonitorTargets {
   entries: TargetEntry[]
   problems: TargetProblem[]
@@ -214,13 +217,58 @@ export interface MonitorTargets {
   estimate: string
 }
 
-export function monitorTargets(s: NetworkAgentState): MonitorTargets {
+type Lines = ReturnType<typeof parseTargets>
+
+// A cluster of step 2 with its three lists read. The clusters here are step 2's own, as typed, and not
+// the ones in force (clustersInForce): these ask what Start discovery and Save would do.
+interface ClusterRead {
+  cluster: Cluster
+  ranges: Lines
+  neverScan: Lines
+  exclude: Lines
+}
+
+const readClusters = (s: NetworkAgentState): ClusterRead[] =>
+  s.monitor.clusters.map((cluster) => ({
+    cluster,
+    ranges: parseTargets(cluster.targetsText),
+    neverScan: parseTargets(cluster.neverScanText),
+    exclude: parseTargets(cluster.excludeText),
+  }))
+
+// The never-scan lines cut down to the addresses the ranges hold. A cluster's Never scan covers only
+// its own ranges: a line of it outside them changes nothing, and one across them takes off just the
+// part inside.
+function clippedTo(never: readonly TargetEntry[], ranges: readonly TargetEntry[]): TargetEntry[] {
+  return never.flatMap((line) =>
+    ranges.flatMap((range) => {
+      const start = Math.max(line.start, range.start)
+      const end = Math.min(line.end, range.end)
+      return start <= end ? [{ ...line, start, end, count: end - start + 1 }] : []
+    }))
+}
+
+// How many addresses of the cluster's own ranges discovery would visit: the setup's never-scan list
+// and the cluster's own both take addresses off.
+const clusterIpCount = ({ ranges, neverScan }: ClusterRead, setupNever: TargetEntry[]): number =>
+  countTargetIps(ranges.entries, [...setupNever, ...clippedTo(neverScan.entries, ranges.entries)])
+
+function targetsFrom(s: NetworkAgentState, reads: readonly ClusterRead[]): MonitorTargets {
   const { entries, problems } = parseTargets(s.monitor.targetsText)
   const excluded = parseTargets(s.monitor.neverScanText)
-  const ipCount = countTargetIps(entries, excluded.entries)
-  // The targets counted without the never-scan list, less the ones that are left.
-  const skipped = countTargetIps(entries) - ipCount
+  const scanned = [...entries, ...reads.flatMap((read) => read.ranges.entries)]
+  const never = [
+    ...excluded.entries,
+    ...reads.flatMap((read) => clippedTo(read.neverScan.entries, read.ranges.entries)),
+  ]
+  const ipCount = countTargetIps(scanned, never)
+  // Every target address counted without the never-scan lists, less the ones that are left.
+  const skipped = countTargetIps(scanned) - ipCount
   return { entries, problems, excluded, ipCount, skipped, estimate: discoveryEstimate(ipCount) }
+}
+
+export function monitorTargets(s: NetworkAgentState): MonitorTargets {
+  return targetsFrom(s, readClusters(s))
 }
 
 // What to tell the customer under a volume box that holds something wrong, or null when it holds a
@@ -231,33 +279,63 @@ export function volumeProblem(text: string): string | null {
 }
 
 // The sentences startDiscoveryProblem gives. All but the second are exported, so the cluster screen
-// says what step 2 says (clusterEdits.ts).
+// says what step 2 says (clusterEdits.ts), and so are the three about a cluster, which name it.
 export const NEED_TARGET = 'Add at least one IP range or address.'
 const ALL_NEVER_SCAN = 'Every address you listed is on the never-scan list.'
 export const FIX_LINES = 'Fix the lines marked in red.'
 export const NEED_CREDENTIAL = 'Add at least one complete SNMP credential.'
 export const NEED_FLOW_VOLUME = 'Enter the flow records you expect each second.'
 export const NEED_SYSLOG_VOLUME = 'Enter the syslog messages you expect each second.'
+export const clusterNoRanges = (name: string) => `Give ${name} its ranges, or remove it.`
+export const clusterAllNeverScan = (name: string) =>
+  `Every address you listed for ${name} is on the never-scan list.`
+export const CLUSTERS_OVERLAP = "Clusters can't overlap. Fix the cluster marked in Clusters."
+export const clusterNoCredential = (name: string) =>
+  `Give ${name} a complete credential, or use the setup's.`
 
 // Why Start discovery can't be pressed yet, worded for the customer, or null when it can. Only the
 // first problem is returned, in the order the customer meets them: something to scan, then lines
-// to correct in either box, then a credential, then a Yes without its volume (flow first). One
-// complete credential is enough, so an unfinished one beside it does not hold this back. A No needs
-// no volume, whatever its box still holds.
+// to correct in any box of the setup or of a cluster, then the clusters (a cluster with no ranges,
+// clusters that overlap, a cluster with its own list and no complete credential in it), then a
+// credential, then a Yes without its volume (flow first), and last the clusters keeping more than
+// the setup expects. One complete credential is enough, so an unfinished one beside it does not hold
+// this back. A No needs no volume, whatever its box still holds.
 export function startDiscoveryProblem(s: NetworkAgentState): string | null {
-  const { entries, problems, excluded, ipCount } = monitorTargets(s)
-  // Nothing to scan. Either nothing is typed in the targets box, or the never-scan list takes off
-  // every address that is, and the second case says so. A target line that can't be read is a
-  // mistake to fix, not a missing target, so it is not counted here.
-  if (problems.length === 0 && ipCount === 0) {
-    return entries.length === 0 ? NEED_TARGET : ALL_NEVER_SCAN
+  const reads = readClusters(s)
+  const { entries, problems, excluded, ipCount } = targetsFrom(s, reads)
+  // A range that can't be read is a mistake to fix, not a missing range, so it is not counted in
+  // what follows, wherever it is typed.
+  if (problems.length === 0 && reads.every(({ ranges }) => ranges.problems.length === 0)) {
+    // A cluster whose ranges are all never-scanned, by its own list or the setup's, is named: it is
+    // the one to fix, and the other ranges scanning does not make up for it.
+    const bare = reads.find(
+      (read) => read.ranges.entries.length > 0 && clusterIpCount(read, excluded.entries) === 0,
+    )
+    if (bare !== undefined) return clusterAllNeverScan(bare.cluster.name)
+    // Nothing to scan. Either nothing is typed in any box of ranges, or the never-scan list takes off
+    // every address that is, and the second case says so.
+    if (ipCount === 0) {
+      return entries.length === 0 && reads.every(({ ranges }) => ranges.entries.length === 0)
+        ? NEED_TARGET
+        : ALL_NEVER_SCAN
+    }
   }
-  if (problems.length > 0 || excluded.problems.length > 0) return FIX_LINES
+  const lists = reads.flatMap(({ ranges, neverScan, exclude }) => [ranges, neverScan, exclude])
+  if (problems.length > 0 || excluded.problems.length > 0 || lists.some((l) => l.problems.length > 0)) {
+    return FIX_LINES
+  }
+  const empty = reads.find(({ ranges }) => ranges.entries.length === 0)
+  if (empty !== undefined) return clusterNoRanges(empty.cluster.name)
+  if (clusterOverlaps(s.monitor.clusters).length > 0) return CLUSTERS_OVERLAP
+  const uncredentialed = s.monitor.clusters.find(
+    (c) => c.credentials === 'own' && !c.ownCredentials.some((o) => credentialProblem(o) === null),
+  )
+  if (uncredentialed !== undefined) return clusterNoCredential(uncredentialed.name)
   if (!s.monitor.credentials.some((c) => credentialProblem(c) === null)) return NEED_CREDENTIAL
   const { flow, flowRate, syslog, syslogRate } = s.monitor
   if (flow && parseVolume(flowRate) === null) return NEED_FLOW_VOLUME
   if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME
-  return null
+  return keptVolumeProblem(s)
 }
 
 export type ListenerId = 'flow' | 'flow-extra' | 'syslog'
