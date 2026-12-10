@@ -1,0 +1,365 @@
+import { beforeEach, expect, test } from 'vitest'
+import type { NetworkAgentState } from '../types'
+import { startRoles } from './containers'
+import { applyLiveMonitor } from './discovery'
+import { failMachine } from './failover'
+import { addEveryMachine, joinMachine } from './joining'
+import { setSyslog, setSyslogRate } from './monitor'
+import { collectorPlan } from './plan'
+import { setDefault, setOverride } from './polling'
+import {
+  fillOrderLine, raiseFlowVolume, roleCapacityAlerts, takesNextMachine,
+} from './roleCapacity'
+import { roleOf } from './roles'
+import { roleNeeds } from './sizing'
+import {
+  DATA_CENTER_ONLY, discovered, nameOf, savedAs, settle, startedFleet,
+} from './testStates'
+
+// The tests of the capacity alerts per role (step 7) and of the Demo's raised flow, on the
+// presenter's sample with its whole plan joined and started: 23 machines, with 9,870 devices over
+// 12 SNMP machines (80% of the 1,030 each takes), 12,000 flow records a second over 8 (75% of the
+// 2,000 each takes) and 3,000 syslog messages a second over 2 (75%).
+
+beforeEach(() => localStorage.clear())
+
+// The names of the flow machines -13 to -20 as the alert says them, and -14 to -20 with -13 down.
+const EIGHT_FLOW = 'nyc-netagent-13, nyc-netagent-14, nyc-netagent-15, nyc-netagent-16, '
+  + 'nyc-netagent-17, nyc-netagent-18, nyc-netagent-19 and nyc-netagent-20'
+const SEVEN_FLOW = 'nyc-netagent-14, nyc-netagent-15, nyc-netagent-16, nyc-netagent-17, '
+  + 'nyc-netagent-18, nyc-netagent-19 and nyc-netagent-20'
+// What the alert tells the customer to do about them.
+const POINT_SOME_OF_THEIR =
+  'Point some of their devices at the machine you add, once it connects.'
+
+// The same demo with these machines not responding. Their roles stay, as a failed machine's does
+// while no failover machine has taken its work.
+const withOffline = (s: NetworkAgentState, names: string[]): NetworkAgentState => ({
+  ...s,
+  machines: s.machines.map((machine) =>
+    names.includes(machine.name) ? { ...machine, status: 'offline' as const } : machine,
+  ),
+})
+
+// The sample with monitoring started on `count` machines: the first and the ones joined after it,
+// one by one. Monitoring starts with what fits now, and the machines still to join are not in.
+const startedWith = (count: number): NetworkAgentState => {
+  let joined = discovered()
+  for (let n = 1; n < count; n++) joined = joinMachine(joined)
+  return settle(startRoles(joined))
+}
+
+// The demo with the data center polled every 30 s. An interval is set for a profile and not for a
+// range, so it is set for the profiles only the data center uses: 1,310 of its 1,420 devices.
+const dataCenterEvery30 = (s: NetworkAgentState): NetworkAgentState =>
+  DATA_CENTER_ONLY.reduce((now, id) => setOverride(now, id, 'snmp', 30), s)
+
+test('the sample has no capacity alert', () => {
+  expect(roleCapacityAlerts(startedFleet())).toEqual([])
+})
+
+test('nothing alerts before monitoring has started', () => {
+  // All 23 machines are in, flow is raised past what its eight take, and Start was not pressed.
+  const joined = settle(addEveryMachine(discovered()))
+  const raised = raiseFlowVolume(joined)
+  expect(raised.golive.started).toBe(false)
+  expect(roleCapacityAlerts(raised)).toEqual([])
+})
+
+test('raised flow alerts flow', () => {
+  // Flow grows from 12,000 to 15,000 records a second, above the ~13,600 that eight machines take.
+  // The eight take 16,000 at one core each, so flow is at 94% of it and the plan asks for a ninth.
+  const raised = raiseFlowVolume(startedFleet())
+  expect(roleNeeds(raised).flow).toBe(9)
+  expect(roleCapacityAlerts(raised)).toEqual([{
+    role: 'flow',
+    text: 'Flow is at 94% of what its 8 machines take',
+    percent: 94,
+    actions: ['add-machine'],
+    nearText: `${EIGHT_FLOW} are each at 94% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
+  }])
+})
+
+test('a machine that is down is not named', () => {
+  // -13 stops responding and keeps its slot, so the role is still at 94% of its 8 machines, but
+  // only the seven that are connected are near what one takes: they are named and -13 is not.
+  const down = withOffline(raiseFlowVolume(startedFleet()), [nameOf(13)])
+  const flow = roleCapacityAlerts(down).find(({ role }) => role === 'flow')
+  expect(flow?.percent).toBe(94)
+  expect(flow?.nearText).toBe(
+    `${SEVEN_FLOW} are each at 94% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
+  )
+})
+
+test('the machines are named in slot order, with the failover machine that took slot 0 first', () => {
+  // -13 holds flow's first slot, fails, and -23 takes the slot over: the near line goes by slot, so
+  // it reads -23 before -14, and the failed -13 (which waits in the failover list) is not named.
+  const taken = failMachine(raiseFlowVolume(startedFleet()), nameOf(13))
+  expect(taken.fleet.roles.flow[0]).toBe(nameOf(23))
+  const flow = roleCapacityAlerts(taken).find(({ role }) => role === 'flow')
+  expect(flow?.nearText).toBe(
+    `${nameOf(23)}, ${SEVEN_FLOW} are each at 94% of what one machine takes. ${POINT_SOME_OF_THEIR}`,
+  )
+})
+
+test('one machine near what it takes is named alone, in the singular', () => {
+  // Syslog grows to 3,600 messages a second over its two machines, 1,800 each, which is 90% of the
+  // 2,000 one takes, and the plan asks for a third. With -22 not responding, only -21 is connected
+  // and near: it is named, in the singular, with the percent, since the role has another machine.
+  const grown = applyLiveMonitor(setSyslogRate(startedFleet(), '3,600'))
+  expect(roleNeeds(grown).syslog).toBe(3)
+  const syslog = roleCapacityAlerts(withOffline(grown, [nameOf(22)]))
+    .find(({ role }) => role === 'syslog')
+  expect(syslog).toEqual({
+    role: 'syslog',
+    text: 'Syslog is at 90% of what its 2 machines take',
+    percent: 90,
+    actions: ['add-machine'],
+    nearText: `${nameOf(21)} is at 90% of what one machine takes. `
+      + 'Point some of its devices at the machine you add, once it connects.',
+  })
+})
+
+test('a role held by one machine says it is the only one, and not its percent again', () => {
+  // Syslog grows to 1,800 messages a second with its first machine alone in: it takes 2,000 at one
+  // core, so it is at 90%, and the plan asks for a second. The alert's own text gives the 90%, so the
+  // line under it names the machine as the only one and says what to do.
+  const grown = savedAs(startedWith(21), { syslogRate: '1,800' })
+  expect(roleNeeds(grown).syslog).toBe(2)
+  expect(roleCapacityAlerts(grown)).toEqual([{
+    role: 'syslog',
+    text: 'Syslog is at 90% of what its 1 machine takes',
+    percent: 90,
+    actions: ['add-machine'],
+    nearText: `${nameOf(21)} is the only syslog machine. `
+      + 'Point some of its devices at the machine you add, once it connects.',
+  }])
+})
+
+test("SNMP polling's alert names no machine", () => {
+  // Its devices follow the plan's ranges, not an address the customer points them at, so the alert
+  // only offers a machine and a slower poll. It has no nearText at all, not an empty one.
+  const snmp = roleCapacityAlerts(startedWith(10)).find(({ role }) => role === 'snmp')
+  expect(snmp?.percent).toBe(96)
+  expect(snmp).not.toHaveProperty('nearText')
+})
+
+test('a ninth flow machine clears it', () => {
+  // The machine that joins takes the flow slot the plan is short of, and the failover machine stays
+  // where it is. Nine machines take 18,000 at one core each, so flow is at 83%.
+  const joined = settle(joinMachine(raiseFlowVolume(startedFleet())))
+  expect(roleOf(joined, nameOf(24))).toEqual({ role: 'flow', slot: 8 })
+  expect(roleOf(joined, nameOf(23))?.role).toBe('failover')
+  expect(roleCapacityAlerts(joined)).toEqual([])
+})
+
+test('SNMP near capacity offers polling less often', () => {
+  // Monitoring started on 10 machines, all SNMP polling, where the plan asks for 12. The 10 take
+  // 10,300 devices at 1,030 each, so SNMP polling is at 96% and two machines short. Polling every
+  // 2 min would need 6 machines, half of 12. Flow and syslog have no machines yet, so they alert.
+  const alerts = roleCapacityAlerts(startedWith(10))
+  expect(alerts.map(({ role }) => role)).toEqual(['snmp', 'flow', 'syslog'])
+  expect(alerts.filter(({ role }) => role === 'snmp')).toEqual([{
+    role: 'snmp',
+    text: 'SNMP polling is at 96% of what its 10 machines take',
+    percent: 96,
+    actions: ['add-machine', 'poll-less'],
+    pollLessText: 'would need 6 machines',
+  }])
+})
+
+test("SNMP's capacity follows the polling settings", () => {
+  // The data center's 1,310 devices polled every 30 s each load twice what they did, so the 9,870
+  // devices load 11,180. The plan asks for 14 SNMP machines, and the 12 are at 90% of the 12,360
+  // they take. Polling half as often would need 7.
+  const fast = dataCenterEvery30(startedFleet())
+  expect(roleNeeds(fast).snmp).toBe(14)
+  expect(roleCapacityAlerts(fast)).toEqual([{
+    role: 'snmp',
+    text: 'SNMP polling is at 90% of what its 12 machines take',
+    percent: 90,
+    actions: ['add-machine', 'poll-less'],
+    pollLessText: 'would need 7 machines',
+  }])
+})
+
+test('polling less often says when it would save nothing', () => {
+  // Monitoring started on the first machine alone, where the plan asks for 12 SNMP machines:
+  // polling every 2 min would need 6, and the wording says that.
+  const first = startedWith(1)
+  const snmpAlert = (s: NetworkAgentState) =>
+    roleCapacityAlerts(s).find(({ role }) => role === 'snmp')
+  expect(snmpAlert(first)?.pollLessText).toBe('would need 6 machines')
+
+  // A device that is only pinged loads the same whatever its interval, so with SNMP off for every
+  // profile, by the default, the 9,870 devices need 2 SNMP machines either way. The one machine is
+  // at 96% of the 1,030 it takes, and polling every 2 min would still need 2.
+  const ping = setDefault(first, 'snmp', { on: false, seconds: 60 })
+  expect(collectorPlan(ping).whatIf.collectors).toBe(roleNeeds(ping).snmp)
+  expect(snmpAlert(ping)).toEqual({
+    role: 'snmp',
+    text: 'SNMP polling is at 96% of what its 1 machine takes',
+    percent: 96,
+    actions: ['add-machine', 'poll-less'],
+    pollLessText: 'Polling every 2 min would still need 2 machines',
+  })
+})
+
+test('raising twice changes nothing', () => {
+  // Raising sets the flag and nothing else, and a second press comes back with the same state.
+  const fleet = startedFleet()
+  const raised = raiseFlowVolume(fleet)
+  expect(raised).toEqual({ ...fleet, fleet: { ...fleet.fleet, flowRaised: true } })
+  expect(raiseFlowVolume(raised)).toBe(raised)
+})
+
+test('a role short of machines alerts', () => {
+  // Syslog grows to 3,500 messages a second, three machines' work for the two it has. The two take
+  // 4,000 at one core each, so syslog is at 88%: under 90%, but a machine short, so it alerts.
+  const grown = applyLiveMonitor(setSyslogRate(startedFleet(), '3,500'))
+  expect(roleNeeds(grown).syslog).toBe(3)
+  expect(roleCapacityAlerts(grown)).toEqual([{
+    role: 'syslog',
+    text: 'Syslog is at 88% of what its 2 machines take',
+    percent: 88,
+    actions: ['add-machine'],
+  }])
+})
+
+test('the alert starts where the plan asks for another machine', () => {
+  // The two syslog machines are filled to 3,400 messages a second, 1,700 each, which is 85% of the
+  // 2,000 they take: no alert. One message more and the plan asks for a third machine, so syslog
+  // alerts at 85%: under 90%, but a machine short.
+  const fleet = startedFleet()
+  const at = (rate: string): NetworkAgentState => applyLiveMonitor(setSyslogRate(fleet, rate))
+  expect(roleNeeds(at('3,400')).syslog).toBe(2)
+  expect(roleCapacityAlerts(at('3,400'))).toEqual([])
+  expect(roleNeeds(at('3,401')).syslog).toBe(3)
+  expect(roleCapacityAlerts(at('3,401'))).toEqual([{
+    role: 'syslog',
+    text: 'Syslog is at 85% of what its 2 machines take',
+    percent: 85,
+    actions: ['add-machine'],
+  }])
+})
+
+test('a role with one machine, or none, says so', () => {
+  // 13 machines are in: the 12 SNMP machines the plan asks for and the first flow machine. That one
+  // takes 2,000 a second at one core against the 12,000 expected, which is 600%, and syslog has no
+  // machine yet, so it has no use to give and says so. The one flow machine is past what it takes,
+  // so it is named, and the role with none names nobody. The line about the one flow machine does not
+  // repeat the 600% of the alert's own text.
+  expect(roleCapacityAlerts(startedWith(13))).toEqual([
+    {
+      role: 'flow',
+      text: 'Flow is at 600% of what its 1 machine takes',
+      percent: 600,
+      actions: ['add-machine'],
+      nearText: `${nameOf(13)} is the only flow machine. `
+        + 'Point some of its devices at the machine you add, once it connects.',
+    },
+    { role: 'syslog', text: 'Syslog has no machines yet', percent: 100, actions: ['add-machine'] },
+  ])
+})
+
+test('a role that is off and holds no machine never alerts', () => {
+  // The customer turns syslog off once monitoring runs, and the two syslog machines are given up as
+  // failover machines. Syslog needs none and holds none, so it has no use and nothing to say.
+  const off = settle(applyLiveMonitor(setSyslog(startedFleet(), false)))
+  expect(roleNeeds(off).syslog).toBe(0)
+  expect(off.fleet.roles.syslog).toEqual([])
+  expect(roleCapacityAlerts(off)).toEqual([])
+})
+
+test('machines that stopped responding raise no alert', () => {
+  // Two SNMP machines fail with no failover machine left to take their work (it is down too), so
+  // they keep their slots. A failure is the recovery banner's to say: a role counts every machine
+  // that holds it, whatever its status, so SNMP polling stays at 80% of its 12 machines.
+  const fleet = startedFleet()
+  expect(roleCapacityAlerts(withOffline(fleet, [nameOf(11), nameOf(12), nameOf(23)]))).toEqual([])
+  // One of the two syslog machines down does not put syslog at 150% either.
+  expect(roleCapacityAlerts(withOffline(fleet, [nameOf(21)]))).toEqual([])
+})
+
+// The same, with the real failMachine and not a status edited by hand: the roles it leaves behind,
+// the takeover and the failed machine moved to the failover list, still raise no alert.
+test('a real failure raises no alert, taken over or waiting', () => {
+  // -13 holds flow's first slot, and the failover machine -23 takes it over.
+  const taken = failMachine(startedFleet(), nameOf(13))
+  expect(taken.fleet.roles.flow[0]).toBe(nameOf(23))
+  expect(roleCapacityAlerts(taken)).toEqual([])
+
+  // -12 fails next with no failover machine free: it keeps its SNMP slot and its work waits.
+  const waiting = failMachine(taken, nameOf(12))
+  expect(roleOf(waiting, nameOf(12))).toEqual({ role: 'snmp', slot: 11 })
+  expect(roleCapacityAlerts(waiting)).toEqual([])
+})
+
+test('every role that is full alerts, in the order roles are given out', () => {
+  const grown = applyLiveMonitor(setSyslogRate(dataCenterEvery30(startedFleet()), '3,500'))
+  const alerts = roleCapacityAlerts(raiseFlowVolume(grown))
+  expect(alerts.map(({ role, percent }) => [role, percent])).toEqual([
+    ['snmp', 90], ['flow', 94], ['syslog', 88],
+  ])
+})
+
+// The machine that joins next fills the first role that is short of a machine, in the order roles are
+// given out (settleRoles): SNMP polling, then flow, then syslog. So when more than one role alerts, one
+// line says so, and only the first role short can say the next machine takes its work.
+const FILL_ORDER = 'Machines that join fill SNMP polling first, then flow, then syslog.'
+
+test('with one role short the next machine takes its work, and no line is needed', () => {
+  // Raised flow is the only alert: flow is short a ninth machine and the roles before it are full.
+  const raised = raiseFlowVolume(startedFleet())
+  expect(roleCapacityAlerts(raised).map(({ role }) => role)).toEqual(['flow'])
+  expect(fillOrderLine(raised)).toBeNull()
+  expect(takesNextMachine(raised, 'flow')).toBe(true)
+  expect(takesNextMachine(raised, 'snmp')).toBe(false)
+  expect(takesNextMachine(raised, 'syslog')).toBe(false)
+})
+
+test('with SNMP polling and flow both short, the line is given and only SNMP polling takes the next', () => {
+  // 10 machines, all polling SNMP where the plan asks for 12: SNMP is two short, and flow and syslog
+  // have no machine yet. The next machine to join polls SNMP.
+  const ten = startedWith(10)
+  expect(roleCapacityAlerts(ten).map(({ role }) => role)).toEqual(['snmp', 'flow', 'syslog'])
+  expect(fillOrderLine(ten)).toBe(FILL_ORDER)
+  expect(takesNextMachine(ten, 'snmp')).toBe(true)
+  expect(takesNextMachine(ten, 'flow')).toBe(false)
+  expect(takesNextMachine(ten, 'syslog')).toBe(false)
+})
+
+test('with flow and syslog short, flow takes the next machine', () => {
+  // 13 machines: the 12 SNMP machines the plan asks for and the first flow machine. SNMP polling is
+  // full, so the next machine joins flow, which is short, and syslog comes after it.
+  const thirteen = startedWith(13)
+  expect(roleCapacityAlerts(thirteen).map(({ role }) => role)).toEqual(['flow', 'syslog'])
+  expect(fillOrderLine(thirteen)).toBe(FILL_ORDER)
+  expect(takesNextMachine(thirteen, 'flow')).toBe(true)
+  expect(takesNextMachine(thirteen, 'syslog')).toBe(false)
+})
+
+test('the machine that joins lands in the role takesNextMachine names', () => {
+  // The role the next machine takes is the first short, or none: with no role short the machine
+  // joins as another failover machine.
+  const ROLES = ['snmp', 'flow', 'syslog'] as const
+  const states = [
+    startedWith(10), startedWith(12), startedWith(13), raiseFlowVolume(startedFleet()), startedFleet(),
+  ]
+  for (const before of states) {
+    const named = ROLES.filter((role) => takesNextMachine(before, role))
+    const after = joinMachine(before)
+    const joiner = after.machines[after.machines.length - 1].name
+    expect(roleOf(after, joiner)?.role).toBe(named[0] ?? 'failover')
+    expect(named.length).toBeLessThanOrEqual(1)
+  }
+})
+
+test('with no role short, the next machine takes no role, and there is no line', () => {
+  const fleet = startedFleet()
+  expect(roleCapacityAlerts(fleet)).toEqual([])
+  expect(fillOrderLine(fleet)).toBeNull()
+  for (const role of ['snmp', 'flow', 'syslog'] as const) {
+    expect(takesNextMachine(fleet, role)).toBe(false)
+  }
+})

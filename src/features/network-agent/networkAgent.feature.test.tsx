@@ -163,7 +163,9 @@ test('/network-agent/flow shows the Flow page once flow is live', () => {
   renderAt('/network-agent/flow')
 
   expect(screen.getByRole('heading', { level: 1, name: 'Flow' })).toBeInTheDocument()
-  expect(screen.getByText('Flow from 37 devices arrives at 10.20.0.15 UDP 9995')).toBeInTheDocument()
+  // Three machines are in, none of them a flow machine yet: the line gives no address.
+  expect(screen.getByText('Flow from 37 devices')).toBeInTheDocument()
+  expect(screen.queryByText(/arrives at/)).not.toBeInTheDocument()
   expect(screen.getAllByRole('group')).toHaveLength(37)
   expect(screen.queryByText('Flow appears here once flow is arriving.')).not.toBeInTheDocument()
 })

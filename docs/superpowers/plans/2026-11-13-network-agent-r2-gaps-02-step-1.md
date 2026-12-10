@@ -29,6 +29,10 @@ are unchanged.
 
 ### Task 1: The region control and the command waiting for it
 
+**Controller's ruling (2026-12-09, from 01 T2's review):** a machine must not join before a region is
+picked, or the region locks empty: the Demo's "Connect the agent now" and step 1's wait after Copy stay
+off until a region is picked, with the reason ("Choose a data region first"), with tests.
+
 **Files:**
 - Modify: `setup/StepInstall.tsx`, `setup/InstallCommand.tsx`
 - Test: `setup/StepInstall.test.tsx`, `setup/InstallCommand.test.tsx`

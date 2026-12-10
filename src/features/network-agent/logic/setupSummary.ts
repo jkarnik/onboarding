@@ -2,10 +2,11 @@ import type { NetworkAgentState } from '../types'
 import { credentialProblem } from './credentials'
 import { extraScanView, liveMonitorAction } from './discovery'
 import { rulePreviews } from './exclusions'
-import { machineRows } from './fleet'
 import { flowDevices, interfaceKept } from './flowSources'
-import { machineSizeText, planHeader } from './planText'
+import { fleetMachineRows } from './machineRows'
+import { machineSizeText } from './planText'
 import { setupPath } from './setup'
+import { provisionHeader } from './sizing'
 import { listenerNames, monitoredDevices } from './summary'
 import { countOf, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
@@ -37,12 +38,12 @@ export interface SummarySection {
 // A line of the summary's lists, a range or an address, as step 2 holds it.
 const textsOf = (entries: readonly TargetEntry[]): string => entries.map(({ text }) => text).join(', ')
 
-// The machines that have joined, in the order they joined, a line to each: "nyc-netagent-01 · 4 vCPU /
-// 8 GB · Online". The size is the machine's own, worded as its card on the plan words it. The status is
+// The machines that have joined, in the order they joined, a line to each: "nyc-netagent-01 · 1 vCPU /
+// 1 GB · Online". The size is the machine's own, worded as its card on the plan words it. The status is
 // that of its row in the fleet, so a machine that is being upgraded reads as the Overview says it. Until
 // monitoring has started there is no fleet, and so no line.
 function machineLines(s: NetworkAgentState): string[] {
-  const status = new Map(machineRows(s).map((row) => [row.name, row.status]))
+  const status = new Map(fleetMachineRows(s).map((row) => [row.name, row.status]))
   return s.machines.flatMap((machine) => {
     const word = status.get(machine.name)
     return word === undefined ? [] : [[machine.name, machineSizeText(machine), word].join(' · ')]
@@ -211,7 +212,7 @@ export function setupSummary(s: NetworkAgentState): SummarySection[] {
     {
       id: 'plan',
       title: 'Deployment plan',
-      lines: [planHeader(s)],
+      lines: [provisionHeader(s)],
       links: [{ label: 'View plan', to: setupPath('go-live') }],
     },
   ]

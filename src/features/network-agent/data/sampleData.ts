@@ -14,8 +14,8 @@ export const REGISTRY_EXAMPLE = 'artifactory.acme.com/netops-mirror'
 
 export const FIRST_MACHINE: Machine = {
   name: 'nyc-netagent-01',
-  vcpu: 4,
-  memoryGb: 8,
+  vcpu: 1,
+  memoryGb: 1,
   dockerVersion: '26.1',
   status: 'connected',
   clusters: [],
@@ -42,12 +42,11 @@ export function installCommand(token: string): string {
   ].join('\n')
 }
 
-// The listener address on the first machine, and the UDP ports it listens on. Flow has its own
-// port, Cisco ASA, NBAR and Palo Alto flow another, and syslog a third.
-export const LISTENER_IP = '10.20.0.15'
+// The UDP ports devices send to: flow, syslog and traps each have their own. Each flow and syslog
+// machine's address comes from `addressIp` (logic/routing.ts).
 export const FLOW_PORT = 9995
-export const EXTRA_FLOW_PORT = 9996
 export const SYSLOG_PORT = 514
+export const TRAPS_PORT = 162
 
 // What the presenter's sample control puts into step 2: three /16 ranges (196,608 IPs) and two
 // complete credentials. Their ids, cred-1 and cred-2, are the first two the credential counter

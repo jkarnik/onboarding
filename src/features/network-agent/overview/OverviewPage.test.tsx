@@ -177,7 +177,7 @@ test('a live demo shows the overview', () => {
 
   expect(screen.getByRole('heading', { level: 1, name: 'Network Agent' })).toBeInTheDocument()
   expect(screen.getByText('9,870 devices · 3 machines · flow + syslog')).toBeInTheDocument()
-  expect(screen.getByRole('heading', { level: 2, name: 'Discovery schedule' })).toBeInTheDocument()
+  expect(screen.getByRole('heading', { level: 2, name: 'Discovery' })).toBeInTheDocument()
   // Nothing of the empty state is left, not even Resume setup, and the page was not sent on to a step.
   expect(screen.queryByRole('heading', { name: 'Deploy the Network Agent' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Start setup' })).not.toBeInTheDocument()
