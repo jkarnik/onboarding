@@ -36,7 +36,7 @@ const SPACING: CSSProperties = { margin: '0 0 20px' }
 
 const TITLE: CSSProperties = { margin: '0 0 8px', fontSize: 15 }
 
-// The two rows, one under the other, so that the words that come beside the Ping list never push the
+// The rows, one under the other, so that the words that come beside the Ping list never push the
 // other row about.
 const ROWS: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8 }
 

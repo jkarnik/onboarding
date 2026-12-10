@@ -482,7 +482,8 @@ test('at the defaults the plan needs 12 SNMP machines', () => {
   expect(plan.collectors).toHaveLength(12)
   expect(Math.ceil(9870 / COLLECTOR_LIMIT)).toBe(12)
 
-  // So the plan is the same with Ping turned off, or every 10 s.
+  // So the plan is the same with Ping every 10 s, and so it is when Ping is asked to be off: that is
+  // passed over, since Ping is always on.
   expect(collectorPlan(setDefault(s, 'ping', { on: false, seconds: 60 }))).toEqual(plan)
   expect(collectorPlan(setDefault(s, 'ping', { on: true, seconds: 10 }))).toEqual(plan)
 })

@@ -187,8 +187,8 @@ function Line({ text, id }: { text: string; id?: string }) {
 }
 
 // A row's list for Ping or SNMP, after the word for it. The list is named for the profile ("Ping for
-// Ruckus ICX switches") so that it stays apart from the controls of the defaults, whose names are Ping,
-// SNMP, Ping interval and SNMP interval, and its name holds the word shown beside it. It shows the
+// Ruckus ICX switches") so that it stays apart from the controls of the defaults, whose names are SNMP,
+// Ping interval and SNMP interval, and its name holds the word shown beside it. It shows the
 // override from the state the table was drawn from; the change is worked out from the saved state when
 // it is made.
 function PollField({ state, row, kind, onPick }: {
