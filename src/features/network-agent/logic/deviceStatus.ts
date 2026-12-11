@@ -14,8 +14,9 @@ import { inTargets, ipToNumber, parseTargets } from './targets'
 // other device does, until the Demo makes it stop (`offline`: it is down and answers nothing;
 // `pingBlocked`: it still answers SNMP and no longer answers ping). A device that answers only ping is
 // told apart the same way, by its id. Further down, a device's status for the Overview: online,
-// offline, or unknown while the machine that polls it has failed (deviceStatus), and which devices
-// each machine polls (devicesPolledBy). That part reads the roles, the plan and the devices
+// offline, or unknown while the machine that polls it has failed (deviceStatus), which devices
+// each machine polls (devicesPolledBy) and which devices each device problem of the Overview is about
+// (deviceProblemLists). That part reads the roles, the plan and the devices
 // monitored, so this file now imports the logic of the feature and not only types: it may import
 // nothing that imports it back, and its one importer, excludeRows.ts, is read by the setup screens
 // only. Every function here is pure.
@@ -177,4 +178,31 @@ export const deviceStatusCounts = oncePerState((s): Readonly<DeviceStatusCounts>
     counts[statusOf(device, s)] += 1
   }
   return counts
+})
+
+// The hostnames of the devices each of the Overview's three device problems is about, in the order the
+// setup lists its devices (a ping-only device is named by its address, as it has no hostname):
+// `offline` answer neither ping nor SNMP; `snmpStopped` are online by ping and the Demo has stopped
+// their SNMP answers, so their metrics stopped; `noPing` are online by SNMP and don't answer ping,
+// the two firewalls and any the Demo has stopped from answering it. A device that is only pinged has no
+// SNMP answer to stop, and a device whose status is unknown (statusOf) is in none of them: its
+// machine's failure is the banner's to tell. Worked out once for each state, so read-only.
+export interface DeviceProblemLists {
+  offline: string[]
+  snmpStopped: string[]
+  noPing: string[]
+}
+
+export const deviceProblemLists = oncePerState((s): Readonly<DeviceProblemLists> => {
+  const lists: DeviceProblemLists = { offline: [], snmpStopped: [], noPing: [] }
+  const stopped = new Set(s.devices.snmpStopped)
+  for (const device of monitoredDevices(s)) {
+    const status = statusOf(device, s)
+    if (status === 'offline') lists.offline.push(device.hostname)
+    else if (status === 'online' && !answersPing(device, s)) lists.noPing.push(device.hostname)
+    else if (status === 'online' && !device.pingOnly && stopped.has(device.id)) {
+      lists.snmpStopped.push(device.hostname)
+    }
+  }
+  return lists
 })

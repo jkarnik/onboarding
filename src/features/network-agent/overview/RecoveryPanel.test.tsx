@@ -4,11 +4,15 @@ import userEvent from '@testing-library/user-event'
 import { getState, updateState } from '../data/networkAgentStore'
 import { JOIN_TOKEN, MASKED_JOIN_TOKEN, installCommand } from '../data/sampleData'
 import { failMachine, failureBanners } from '../logic/failover'
+import { joinMachine } from '../logic/joining'
+import { clusterMachines } from '../logic/places'
 import {
   REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, joinReplacement, restoredText, startReplacement,
 } from '../logic/recovery'
 import { advance } from '../logic/simulation'
-import { nameOf, running, startedFleet } from '../logic/testStates'
+import {
+  dcFlow, dcLive, nameOf, running, startedFleet, withClustersLive, withFailoverMachine,
+} from '../logic/testStates'
 import { NetworkAgentDemoControls } from '../NetworkAgentDemoControls'
 import type { NetworkAgentState } from '../types'
 import { RecoveryPanel } from './RecoveryPanel'
@@ -45,7 +49,8 @@ const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
 const BANNER =
-  'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.'
+  'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement. ' +
+  'Their online or offline status is unknown until a replacement joins.'
 const WAITING = 'Waiting for the new machine…'
 const CREDENTIALS =
   'Credentials come from your New Relic account, stored encrypted, so the new machine gets them ' +
@@ -460,4 +465,114 @@ test('a second failure and replacement move the focus the same way, to the box a
 
   tick(REPLACE_WAIT_TICKS)
   expect(screen.getByText(/^Restored from/)).toHaveFocus()
+})
+
+// A cluster's machine that fails: its banner is in spec §4's words (failover.ts), with the cluster's
+// command and Copy under it, so the customer can set up another machine for the cluster. The fixtures
+// join West's machine (-02), then one of no cluster, which becomes the failover machine (a cluster's
+// machine never is), and Data center's whole setup (dcLive).
+
+let westBuilt: NetworkAgentState | undefined
+function westUp(): NetworkAgentState {
+  if (westBuilt === undefined) {
+    westBuilt = withFailoverMachine(joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] })))
+  }
+  return westBuilt
+}
+
+let dcBuilt: NetworkAgentState | undefined
+function dc(): NetworkAgentState {
+  if (dcBuilt === undefined) dcBuilt = dcLive()
+  return dcBuilt
+}
+
+test("a failed West machine: its banner, and West's command and Copy under it", async () => {
+  const user = userEvent.setup()
+  const [west] = clusterMachines(westUp(), 'west')
+  updateState(() => failMachine(westUp(), west))
+  const { container } = render(<RecoveryPanel />)
+
+  const banner = screen.getByRole('status')
+  expect(banner.textContent).toBe(
+    `West's machine ${west} is down. The failover machine is standing in. ` +
+      `Bring ${west} back, or set up another machine for West.`,
+  )
+  // The command is the first install's with West named, masked on the screen and whole on the
+  // clipboard, under the banner and in its row.
+  const command = container.querySelector('pre') as HTMLElement
+  expect(command.textContent).toBe(installCommand(MASKED_JOIN_TOKEN, { clusters: ['west'] }))
+  expect(command).toHaveTextContent('-e NR_CLUSTERS=west')
+  expect(follows(banner, command)).toBe(true)
+  expect(rowOf(banner)).toContainElement(command)
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(await navigator.clipboard.readText()).toBe(installCommand(JOIN_TOKEN, { clusters: ['west'] }))
+})
+
+test("a failed Data center flow machine: its own name in the banner, and Data center's command under it", () => {
+  const [flow] = dcFlow(dc())
+  updateState(() => failMachine(dc(), flow))
+  const { container } = render(<RecoveryPanel />)
+
+  expect(screen.getByRole('status').textContent).toBe(
+    `Data center's machine ${flow} is down. The failover machine is standing in and took over its ` +
+      `flow address 10.30.1.31. Bring ${flow} back, or set up another machine for Data center.`,
+  )
+  expect(container.querySelector('pre')).toHaveTextContent('-e NR_CLUSTERS=data-center')
+})
+
+test('a failed machine of no cluster has no command under its banner', () => {
+  updateState(() => failMachine(up(), TWO))
+  const { container } = render(<RecoveryPanel />)
+
+  expect(container.querySelector('pre')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
+})
+
+test("Replace machine on West's machine gives a command that names West, and the box is the only command", async () => {
+  const user = userEvent.setup()
+  const [west] = clusterMachines(westUp(), 'west')
+  updateState(() => failMachine(westUp(), west))
+  const { container } = render(<RecoveryPanel />)
+  expect(container.querySelectorAll('pre')).toHaveLength(1)
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  // The banner's command goes with the box that has its own, so one command is shown, with the new
+  // token, and a machine set up from it joins named for West.
+  const commands = container.querySelectorAll('pre')
+  expect(commands).toHaveLength(1)
+  expect(commands[0].textContent).toBe(installCommand(MASKED_JOIN_TOKEN, { clusters: ['west'] }))
+  await user.click(screen.getByRole('button', { name: 'Copy' }))
+  expect(await navigator.clipboard.readText()).toBe(
+    installCommand(REPLACEMENT_TOKEN, { clusters: ['west'] }),
+  )
+})
+
+test("Replace machine on a machine of no cluster gives no cluster in its command", async () => {
+  const user = userEvent.setup()
+  updateState(() => failMachine(westUp(), westUp().fleet.roles.snmp[0]))
+  const { container } = render(<RecoveryPanel />)
+
+  await user.click(screen.getByRole('button', { name: 'Replace machine' }))
+
+  expect(container.querySelector('pre')?.textContent).toBe(installCommand(MASKED_JOIN_TOKEN))
+})
+
+test('the Demo\'s "Fail a machine" lists the cluster machines, and failing one raises its banner', async () => {
+  const user = userEvent.setup()
+  updateState(() => dc())
+  render(
+    <>
+      <RecoveryPanel />
+      <NetworkAgentDemoControls />
+    </>,
+  )
+  const [flow] = dcFlow(dc())
+  const list = screen.getByRole('combobox', { name: 'Machine to fail' }) as HTMLSelectElement
+  expect([...list.options].map((option) => option.value)).toContain(flow)
+
+  await user.selectOptions(list, flow)
+  await user.click(screen.getByRole('button', { name: 'Fail' }))
+
+  expect(screen.getByRole('status').textContent).toMatch(new RegExp(`^Data center's machine ${flow} is down\\.`))
 })

@@ -90,3 +90,14 @@ test('a machine named for two clusters works for both at its one SNMP place', ()
   expect(clusterMachines(s, 'west')).toEqual([name])
   expect(clusterMachines(s, 'north')).toEqual([name])
 })
+
+test("a cluster's own places come before the ones it shares, each in list order", () => {
+  // West and North share the machine at place 1; a machine named for West alone is then at place 2,
+  // which is West's first slot, and the shared place its second. North has only the shared one.
+  const shared = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  expect(placesOf(shared, 'snmp', 'west')).toEqual([1])
+  const s = joinMachine(shared, { clusters: ['west'] })
+  expect(placesOf(s, 'snmp', 'west')).toEqual([2, 1])
+  expect(placesOf(s, 'snmp', 'north')).toEqual([1])
+  expect(placesOf(s, 'snmp', null)).toEqual([0])
+})

@@ -1,19 +1,26 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { NetworkAgentState } from '../types'
-import { CONTAINER_START_TICKS, containerStatus, startRoles } from './containers'
-import { canFailMachine, failMachine, failureBanners, replacementTakes } from './failover'
+import { removeCluster, setClusterFlow, setClusterSyslog } from './clusterEdits'
+import { CONTAINER_START_TICKS, containerStatus, machineShare, startRoles } from './containers'
+import { applyLiveMonitor } from './discovery'
+import {
+  canFailMachine, canPutInOtherNetwork, failMachine, failureBanners, putInOtherNetwork, replacementTakes,
+  workWaits,
+} from './failover'
 import { setupHistory } from './history'
 import { addEveryMachine, joinMachine } from './joining'
+import { clusterMachines } from './places'
 import { joinReplacement, restoredText, setShareWithSupport, startReplacement } from './recovery'
 import { raiseFlowVolume, roleCapacityAlerts } from './roleCapacity'
 import { roleOf, settleRoles } from './roles'
-import { addresses } from './routing'
+import { addresses, clusterAddresses } from './routing'
 import type { AddressInfo } from './routing'
 import { advance } from './simulation'
 import {
-  dcJoined, discovered, named, nameOf, pollEvery, recorded, settle, startedFleet,
-  startedPingingFleet,
+  dcFlow, dcJoined, dcLive, discovered, live, named, nameOf, pollEvery, recorded, settle,
+  startedFleet, startedPingingFleet, startedWithoutFailover, withClustersLive, withFailoverMachine,
 } from './testStates'
+import { trapAddress } from './trapAddresses'
 import { UPGRADE_TICKS, advanceUpgrade, offerUpgrade, standsInFor, upgradeAll } from './upgrade'
 
 beforeEach(() => localStorage.clear())
@@ -56,6 +63,12 @@ function savedSetup(s: NetworkAgentState): string {
 const statusOf = (s: NetworkAgentState, name: string): string | undefined =>
   s.machines.find((machine) => machine.name === name)?.status
 
+// The sentence a banner ends with when the failed machine polled devices: their online or offline
+// status was unknown until the failover machine took over, or is unknown until a replacement joins.
+const UNKNOWN_UNTIL = (by: string): string =>
+  ` Their online or offline status was unknown until ${by} took over.`
+const UNKNOWN_UNTIL_REPLACEMENT = ' Their online or offline status is unknown until a replacement joins.'
+
 // "Replace machine" for a failed machine, and its replacement joins at once.
 const replaced = (s: NetworkAgentState, name: string): NetworkAgentState =>
   joinReplacement(startReplacement(s, name))
@@ -75,7 +88,7 @@ test('a failure with a failover machine moves the work', () => {
   ])
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
-      `restored from ${savedSetup(s)}. No re-discovery needed.`,
+      `restored from ${savedSetup(s)}. No re-discovery needed.${UNKNOWN_UNTIL(FAILOVER)}`,
   ])
 })
 
@@ -133,7 +146,8 @@ test('without a failover machine the work waits', () => {
   expect(containerStatus(s, ONE)).toBe('waiting')
   expect(failureBanners(s)).toEqual([
     failureBanners(first)[0],
-    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.' +
+      UNKNOWN_UNTIL_REPLACEMENT,
   ])
 })
 
@@ -149,7 +163,8 @@ test("a waiting flow machine's banner names its address", () => {
       'address 10.20.0.31 wait for a replacement.',
   )
   expect(failureBanners(failMachine(failMachine(up(), TWO), ONE))[1]).toBe(
-    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+    'nyc-netagent-01 stopped responding. Its SNMP polling (710 devices) waits for a replacement.' +
+      UNKNOWN_UNTIL_REPLACEMENT,
   )
 })
 
@@ -226,7 +241,7 @@ test('a takeover keeps the version it was restored from', () => {
   expect(latest(later).version).toBeGreaterThan(latest(taken).version)
   expect(failureBanners(later)).toEqual([
     'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
-      `restored from ${savedSetup(taken)}. No re-discovery needed.`,
+      `restored from ${savedSetup(taken)}. No re-discovery needed.${UNKNOWN_UNTIL(FAILOVER)}`,
   ])
 
   // A takeover that has no version, as a damaged one loads, cites the latest saved version.
@@ -254,7 +269,7 @@ test('a failover machine that comes back takes the waiting work', () => {
   expect(restoredText(s)).toBe(`Restored from ${savedSetup(both)}. No re-discovery needed.`)
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-05 stopped responding. nyc-netagent-02 took over its SNMP polling (868 devices), ' +
-      `restored from ${savedSetup(both)}. No re-discovery needed.`,
+      `restored from ${savedSetup(both)}. No re-discovery needed.${UNKNOWN_UNTIL(TWO)}`,
   ])
 })
 
@@ -366,7 +381,8 @@ test('the failover machine itself fails: it had no work to move, and its replace
 
   // It was the only failover machine, so the work of -02 waits when -02 fails.
   expect(failureBanners(failMachine(s, TWO))[1]).toBe(
-    'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.',
+    'nyc-netagent-02 stopped responding. Its SNMP polling (710 devices) waits for a replacement.' +
+      UNKNOWN_UNTIL_REPLACEMENT,
   )
 
   // Replace machine is offered for it as for any failed machine, and the replacement joins where it
@@ -393,7 +409,7 @@ test('a machine that joins while work waits takes it at once', () => {
   })
   expect(failureBanners(s)[1]).toBe(
     'nyc-netagent-05 stopped responding. nyc-netagent-24 took over its SNMP polling (868 devices), ' +
-      `restored from ${savedSetup(both)}. No re-discovery needed.`,
+      `restored from ${savedSetup(both)}. No re-discovery needed.${UNKNOWN_UNTIL(nameOf(24))}`,
   )
 })
 
@@ -432,7 +448,7 @@ test('a failure while the failover machine stands in for an upgrade waits', () =
   expect(s.recovery.takeovers).toEqual([])
   expect(failureBanners(s)).toHaveLength(1)
   expect(failureBanners(s)[0]).toMatch(
-    /^nyc-netagent-08 stopped responding\. Its SNMP polling \(\d+ devices\) waits for a replacement\.$/,
+    /^nyc-netagent-08 stopped responding\. Its SNMP polling \(\d+ devices\) waits for a replacement\. Their online or offline status is unknown until a replacement joins\.$/,
   )
 
   // The work waits for the rest of -05's turn, with -23 standing in for it.
@@ -492,7 +508,7 @@ test('the failover machine takes over a failed Ping only machine, its container 
   ])
   expect(failureBanners(s)).toEqual([
     'nyc-netagent-13 stopped responding. nyc-netagent-24 took over its ping polling (58 devices), ' +
-      `restored from ${savedSetup(s)}. No re-discovery needed.`,
+      `restored from ${savedSetup(s)}. No re-discovery needed.${UNKNOWN_UNTIL(PING_FAILOVER)}`,
   ])
   // The container is keyed by the slot: -24 starts its own as the slot's, and runs after the same
   // ticks as any, while the failed machine's key goes.
@@ -513,7 +529,8 @@ test('a failed Ping only machine with no failover machine free has its devices w
 
   expect(roleOf(s, PING)).toEqual({ role: 'ping', slot: 0 })
   expect(failureBanners(s)[1]).toBe(
-    'nyc-netagent-13 stopped responding. Its ping polling (58 devices) waits for a replacement.',
+    'nyc-netagent-13 stopped responding. Its ping polling (58 devices) waits for a replacement.' +
+      UNKNOWN_UNTIL_REPLACEMENT,
   )
   expect(replacementTakes(s, PING)).toBe('it takes over the ping polling (58 devices) waiting for it.')
   // The replacement joins under its name and takes its slot back, with no address, as the others'.
@@ -549,4 +566,358 @@ test("a setup flow machine behind Data center's names the setup's address", () =
     'it takes over the flow processing (1,600 records a second) waiting for it, with the flow ' +
       'address 10.20.0.31.',
   )
+})
+
+// A failed machine's devices have no online or offline status while nobody polls them (deviceStatus,
+// deviceStatus.ts), so its banner says so, in words that follow the takeover: "was unknown until the
+// failover machine took over" and, with none free, "is unknown until a replacement joins". A machine
+// with no devices to poll, flow and syslog among them, has no such sentence.
+
+test('a failed SNMP machine with a failover machine: its devices were unknown until it took over', () => {
+  const s = failMachine(up(), TWO)
+
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-02 stopped responding. nyc-netagent-23 took over its SNMP polling (710 devices), ' +
+      `restored from ${savedSetup(s)}. No re-discovery needed. ` +
+      'Their online or offline status was unknown until nyc-netagent-23 took over.',
+  ])
+})
+
+test('a failed SNMP machine with no failover machine: its devices are unknown until a replacement joins', () => {
+  // The plan's 22 machines and no spare: -05's work waits for its replacement.
+  const s = failMachine(startedWithoutFailover(), FIVE)
+
+  expect(failureBanners(s)).toEqual([
+    'nyc-netagent-05 stopped responding. Its SNMP polling (868 devices) waits for a replacement. ' +
+      'Their online or offline status is unknown until a replacement joins.',
+  ])
+})
+
+test('a failed Ping only machine says its devices were unknown too, and a flow machine has none to say', () => {
+  const ping = failMachine(startedPingingFleet(), PING)
+  expect(failureBanners(ping)[0]).toMatch(
+    / No re-discovery needed\. Their online or offline status was unknown until nyc-netagent-24 took over\.$/,
+  )
+  const flow = failureBanners(failMachine(up(), THIRTEEN))[0]
+  expect(flow).toMatch(/No re-discovery needed\.$/)
+  expect(flow).not.toContain('status')
+  expect(failureBanners(failMachine(failMachine(up(), TWO), nameOf(22)))[1]).not.toContain('status')
+})
+
+// The setup's trap address (step 6) is held by an SNMP polling machine and goes with its place, so the
+// banner names it after the share, as it does a flow or syslog address (ruled 2026-12-11, Q5).
+
+test("the failed holder of the setup's trap address: the failover machine takes it over", () => {
+  const traps = live({ traps: true })
+  const holder = trapAddress(traps)?.holder
+  if (holder === null || holder === undefined) throw new Error('nobody holds the trap address')
+  const failover = traps.fleet.roles.failover[0]
+  const s = failMachine(traps, holder)
+
+  expect(trapAddress(s)?.holder).toBe(failover)
+  expect(failureBanners(s)).toEqual([
+    `${holder} stopped responding. ${failover} took over its SNMP polling ` +
+      `(${machineShare(s, failover)?.text}) and its trap address 10.20.0.23, ` +
+      `restored from ${savedSetup(s)}. No re-discovery needed. ` +
+      `Their online or offline status was unknown until ${failover} took over.`,
+  ])
+})
+
+test("the failed holder of the setup's trap address, with no failover machine: it waits with its work", () => {
+  const traps = live({ traps: true, failover: false })
+  const holder = trapAddress(traps)?.holder
+  if (holder === null || holder === undefined) throw new Error('nobody holds the trap address')
+  const s = failMachine(traps, holder)
+
+  expect(failureBanners(s)).toEqual([
+    `${holder} stopped responding. Its SNMP polling (${machineShare(s, holder)?.text}) and its ` +
+      'trap address 10.20.0.23 wait for a replacement. ' +
+      'Their online or offline status is unknown until a replacement joins.',
+  ])
+  // Another SNMP machine holds no address, so its banner has none.
+  expect(failureBanners(failMachine(traps, traps.fleet.roles.snmp[1]))[0]).not.toContain('trap address')
+})
+
+// A cluster's machine, as spec §4 words it: "West's machine la-netagent-01 is down. The failover
+// machine is standing in. Bring la-netagent-01 back, or set up another machine for West." It keeps
+// those words, with no sentence about its devices' status, and names the address the failover machine
+// takes over when the place holds one. With no failover machine free it is the waiting banner, with the
+// same ending. The fixtures join West's machine, then one of no cluster, which becomes the failover
+// machine (a cluster's machine never is), as 06's tests do.
+
+// -02 is named for West, and -03, of no cluster, is the failover machine.
+let westBuilt: NetworkAgentState | undefined
+function westUp(): NetworkAgentState {
+  if (westBuilt === undefined) {
+    westBuilt = withFailoverMachine(joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] })))
+  }
+  return westBuilt
+}
+
+test("a failed West machine: the failover machine stands in, and the banner says no more of the devices", () => {
+  const s = westUp()
+  const [west] = clusterMachines(s, 'west')
+  const failover = s.fleet.roles.failover[0]
+  const failed = failMachine(s, west)
+
+  expect(roleOf(failed, failover)?.role).toBe('snmp')
+  expect(failureBanners(failed)).toEqual([
+    `West's machine ${west} is down. The failover machine is standing in. ` +
+      `Bring ${west} back, or set up another machine for West.`,
+  ])
+  expect(failureBanners(failed)[0]).not.toContain('status')
+})
+
+test('clusters named together read "West and North\'s machine"', () => {
+  const both = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  const s = withFailoverMachine(joinMachine(both))
+  const [shared] = clusterMachines(s, 'west')
+
+  expect(failureBanners(failMachine(s, shared))).toEqual([
+    `West and North's machine ${shared} is down. The failover machine is standing in. ` +
+      `Bring ${shared} back, or set up another machine for West and North.`,
+  ])
+})
+
+test("another machine for West and North takes the shared place, and the banner names both", () => {
+  // The failover machine stands in for the machine West and North share. Another machine named for
+  // both joins and takes the place (settleRoles), so the failed machine's banner says their own
+  // machines have its work, with the clusters it is named for, as the banner above names them.
+  const both = joinMachine(withClustersLive(), { clusters: ['west', 'north'] })
+  const s = withFailoverMachine(joinMachine(both))
+  const [shared] = clusterMachines(s, 'west')
+  const taken = joinMachine(failMachine(s, shared), { clusters: ['west', 'north'] })
+
+  expect(taken.recovery.takeovers).toEqual([])
+  expect(failureBanners(taken)).toEqual([
+    `West and North's machine ${shared} is down. Another of West and North's machines took over its work.`,
+  ])
+})
+
+test('a failed West machine with no failover machine: its devices wait, and the banner says so', () => {
+  const s = joinMachine(withClustersLive(), { clusters: ['west'] })
+  const [west] = clusterMachines(s, 'west')
+
+  expect(failureBanners(failMachine(s, west))).toEqual([
+    `${west} stopped responding. Its SNMP polling (868 devices) waits for a replacement. ` +
+      'Their online or offline status is unknown until a replacement joins. ' +
+      `Bring ${west} back, or set up another machine for West.`,
+  ])
+})
+
+test('a machine of no cluster has its own banner, though clusters are in force', () => {
+  const s = westUp()
+  const [setupMachine] = s.fleet.roles.snmp
+  expect(clusterMachines(s, 'west')).not.toContain(setupMachine)
+  expect(failureBanners(failMachine(s, setupMachine))[0]).toMatch(
+    new RegExp(`^${setupMachine} stopped responding\\. ${s.fleet.roles.failover[0]} took over its SNMP polling`),
+  )
+})
+
+// Data center keeps flow and syslog on machines of its own, each at an address of its own, and has a
+// trap address of its own (dcLive: 10.30.1.23, 10.30.1.31 to .33 for flow and 10.30.1.41 for syslog).
+// The failover machine takes the address with the place, and the banner names it. Built once and
+// shared: building it ticks through discovery and 24 joins.
+
+let dcBuilt: NetworkAgentState | undefined
+function dc(): NetworkAgentState {
+  if (dcBuilt === undefined) dcBuilt = dcLive()
+  return dcBuilt
+}
+
+test("a failed Data center flow machine: the failover machine takes over its flow address", () => {
+  const s = dc()
+  const [flow] = dcFlow(s)
+  const failed = failMachine(s, flow)
+
+  expect(failureBanners(failed)).toEqual([
+    `Data center's machine ${flow} is down. The failover machine is standing in and took over its ` +
+      `flow address 10.30.1.31. Bring ${flow} back, or set up another machine for Data center.`,
+  ])
+})
+
+test("a failed Data center syslog machine's banner names its syslog address", () => {
+  const s = dc()
+  const syslog = s.fleet.roles.syslog.find((name) => clusterMachines(s, 'data-center').includes(name))
+  if (syslog === undefined) throw new Error('Data center has no syslog machine')
+
+  expect(failureBanners(failMachine(s, syslog))).toEqual([
+    `Data center's machine ${syslog} is down. The failover machine is standing in and took over its ` +
+      `syslog address 10.30.1.41. Bring ${syslog} back, or set up another machine for Data center.`,
+  ])
+})
+
+test("the holder of Data center's trap address: the failover machine takes that over", () => {
+  const s = dc()
+  const [first] = clusterMachines(s, 'data-center')
+  expect(s.fleet.roles.snmp).toContain(first)
+
+  expect(failureBanners(failMachine(s, first))).toEqual([
+    `Data center's machine ${first} is down. The failover machine is standing in and took over its ` +
+      `trap address 10.30.1.23. Bring ${first} back, or set up another machine for Data center.`,
+  ])
+})
+
+test('with the failover machine failed first, a failed Data center flow machine waits with its address', () => {
+  const s = dc()
+  const [flow] = dcFlow(s)
+  const [failover] = s.fleet.roles.failover
+  const failed = failMachine(failMachine(s, failover), flow)
+
+  expect(failureBanners(failed)[1]).toBe(
+    `${flow} stopped responding. Its flow processing (1,333 records a second) and its flow address ` +
+      `10.30.1.31 wait for a replacement. Bring ${flow} back, or set up another machine for Data center.`,
+  )
+})
+
+// The lead-in of a cluster's replacement (Replace machine): the failover machine only stands in at
+// its place, so the replacement takes back the work and the address the place holds. Once another
+// machine of the cluster has taken the place, the replacement joins as one more of the cluster's,
+// never as the failover machine.
+test("a cluster's replacement takes its place back from the failover machine", () => {
+  const s = dc()
+  const [flow] = dcFlow(s)
+  expect(replacementTakes(failMachine(s, flow), flow)).toBe(
+    'it takes its flow processing (1,333 records a second) and its flow address 10.30.1.31 back from ' +
+      'the failover machine.',
+  )
+  // Data center's first machine polls its first block, 10.10.0.0/21, and holds its trap address.
+  const [first] = clusterMachines(s, 'data-center')
+  expect(replacementTakes(failMachine(s, first), first)).toBe(
+    'it takes its SNMP polling (710 devices) and its trap address 10.30.1.23 back from the failover machine.',
+  )
+  const taken = joinMachine(failMachine(s, flow), { clusters: ['data-center'] })
+  expect(replacementTakes(taken, flow)).toBe('it joins as a machine for Data center.')
+})
+
+// The Demo's "Put a cluster in another network": the cluster's machines are in a network the failover
+// machine can't take addresses of. Only a cluster in force that keeps flow or syslog on machines of its
+// own has addresses to lose, and one that is already in the list is not added twice. Anything else
+// gives the state back as it is, so the store skips the save. Data center keeps flow and syslog;
+// West and North keep neither (withClustersLive).
+test('Data center can be put in another network, once', () => {
+  const s = dc()
+  expect(canPutInOtherNetwork(s, 'data-center')).toBe(true)
+  const put = putInOtherNetwork(s, 'data-center')
+  expect(put.fleet.otherNetwork).toEqual(['data-center'])
+  expect({ ...put, fleet: { ...put.fleet, otherNetwork: [] } }).toEqual(s)
+
+  expect(canPutInOtherNetwork(put, 'data-center')).toBe(false)
+  expect(putInOtherNetwork(put, 'data-center')).toBe(put)
+})
+
+test('a cluster that keeps neither flow nor syslog, or that is not in force, cannot be put there', () => {
+  const s = withClustersLive()
+  expect(canPutInOtherNetwork(s, 'west')).toBe(false)
+  expect(putInOtherNetwork(s, 'west')).toBe(s)
+  expect(canPutInOtherNetwork(s, 'north')).toBe(false)
+  expect(canPutInOtherNetwork(dc(), 'nowhere')).toBe(false)
+  expect(putInOtherNetwork(dc(), 'nowhere')).toBe(dc())
+})
+
+// With Data center in another network than the failover machine's, the failover machine can't take
+// over its addresses. A flow or syslog place there is never taken over: the failed machine keeps it
+// and its address, its work waits until it's back or replaced, and the failover machine stays free for
+// any other machine. Its SNMP polling places are taken over as before, but its trap address stays with
+// the machine that held it (clusterTrapAddress, trapAddresses.test.ts). Each banner ends with the
+// cluster's command, as any cluster's does.
+test("a Data center flow machine in another network keeps its place, and its flow isn't received", () => {
+  const s = putInOtherNetwork(dcLive(), 'data-center'), [f0] = dcFlow(s), standIn = s.fleet.roles.failover[0]
+  const failed = failMachine(s, f0)
+  expect(failed.recovery.takeovers).toEqual([])
+  expect(clusterAddresses(failed, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: f0, live: false })
+  expect(failureBanners(failed)).toEqual([`Data center's machine ${f0} is down, and the failover machine can't take over its flow address 10.30.1.31, which is in another network. Flow sent to 10.30.1.31 isn't received until ${f0} is back or replaced. Bring ${f0} back, or set up another machine for Data center.`])
+  const other = addresses(failed).flow[0].holder!
+  expect(failMachine(failed, other).recovery.takeovers.map((t) => t.by)).toEqual([standIn])
+})
+
+// The shared Data center (dc), put in another network.
+const away = (): NetworkAgentState => putInOtherNetwork(dc(), 'data-center')
+
+test("a Data center syslog machine in another network keeps its place too, and its syslog isn't received", () => {
+  const s = away()
+  const syslog = clusterAddresses(s, 'data-center').syslog[0].holder!
+  const failed = failMachine(s, syslog)
+
+  expect(failed.recovery.takeovers).toEqual([])
+  expect(failureBanners(failed)).toEqual([
+    `Data center's machine ${syslog} is down, and the failover machine can't take over its syslog address ` +
+      `10.30.1.41, which is in another network. Syslog sent to 10.30.1.41 isn't received until ${syslog} ` +
+      `is back or replaced. Bring ${syslog} back, or set up another machine for Data center.`,
+  ])
+})
+
+test("the holder of Data center's trap address in another network: the failover machine stands in without it", () => {
+  const s = away()
+  const [first] = clusterMachines(s, 'data-center')
+  const failed = failMachine(s, first)
+
+  expect(failed.recovery.takeovers).toMatchObject([
+    { failed: first, by: s.fleet.roles.failover[0], role: 'snmp' },
+  ])
+  expect(failureBanners(failed)).toEqual([
+    `Data center's machine ${first} is down. The failover machine is standing in, but can't take over its ` +
+      `trap address 10.30.1.23, which is in another network. Traps sent to 10.30.1.23 aren't received ` +
+      `until ${first} is back or replaced. Bring ${first} back, or set up another machine for Data center.`,
+  ])
+  // Its replacement takes the place back, and the traps sent to the address are received again.
+  expect(replacementTakes(failed, first)).toBe(
+    'it takes its SNMP polling (710 devices) back from the failover machine and receives the traps ' +
+      'sent to 10.30.1.23 again.',
+  )
+})
+
+test('Replace machine works as for any failed machine: the replacement takes its place back', () => {
+  const s = away()
+  const [f0] = dcFlow(s)
+  const failed = failMachine(s, f0)
+  expect(replacementTakes(failed, f0)).toBe(
+    'it takes over the flow processing (1,333 records a second) waiting for it, with the flow address 10.30.1.31.',
+  )
+
+  const back = replaced(failed, f0)
+  expect(roleOf(back, f0)).toEqual(roleOf(s, f0))
+  expect(clusterAddresses(back, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: f0, live: true })
+  expect(failureBanners(back)).toEqual([])
+})
+
+// Nothing takes a cluster's id out of otherNetwork when the cluster is removed, or stops keeping flow
+// and syslog on machines of its own. Such an id counts for nothing: a failure at a place the cluster
+// had, which its machine holds until the roles settle, is taken over as any other, and no banner says
+// "another network".
+test('a cluster removed, or keeping neither flow nor syslog now, is in no other network', () => {
+  const s = away(), [f0] = dcFlow(s), [standIn] = s.fleet.roles.failover
+  const neither = applyLiveMonitor(
+    setClusterSyslog(setClusterFlow(s, 'data-center', false), 'data-center', false),
+  )
+  const removed = removeCluster(s, 'data-center')
+
+  for (const stale of [neither, removed]) {
+    expect(stale.fleet.otherNetwork).toEqual(['data-center'])
+    expect(clusterAddresses(stale, 'data-center')).toEqual({ flow: [], syslog: [] })
+    expect(roleOf(stale, f0)).toEqual(roleOf(s, f0))
+    const failed = failMachine(stale, f0)
+    expect(failed.recovery.takeovers).toMatchObject([{ failed: f0, by: standIn, role: 'flow' }])
+    expect(failureBanners(failed).join(' ')).not.toContain('another network')
+  }
+})
+
+// Ruling Q26: a banner's "set up another machine for Data center" does what it says. A machine that
+// joins for the cluster after a flow machine in another network fails takes its place in the same
+// update; a spare that was there already takes it at the next tick (settleRoles, roles.test.ts).
+test("a spare of Data center takes the waiting place at the tick, and the machine that was down is back with no role", () => {
+  const spared = joinMachine(away(), { clusters: ['data-center'] })
+  const spare = spared.machines[spared.machines.length - 1].name, [f0] = dcFlow(spared)
+  const failed = failMachine(spared, f0)
+  expect(workWaits(failed)).toBe(true)
+  const ticked = settle(failed)
+  expect(workWaits(ticked)).toBe(false)
+  expect(clusterAddresses(ticked, 'data-center').flow[0]).toMatchObject({ ip: '10.30.1.31', holder: spare, live: true })
+  expect(failureBanners(ticked)).toEqual([
+    `Data center's machine ${f0} is down. Another of Data center's machines took over its work.`,
+  ])
+  expect(replacementTakes(ticked, f0)).toBe('it joins as a machine for Data center.')
+  const back = replaced(ticked, f0)
+  expect(roleOf(back, f0)).toBeNull()
+  expect(failureBanners(back)).toEqual([])
 })

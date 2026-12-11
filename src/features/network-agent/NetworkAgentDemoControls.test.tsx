@@ -13,16 +13,20 @@ import type { DraftModelId } from './data/profiles'
 import { LAB_TARGETS_TEXT } from './data/sampleData'
 import { newClusterDraft, saveCluster } from './logic/clusterEdits'
 import { startRoles } from './logic/containers'
+import { credentialAlerts } from './logic/credentialAlerts'
 import { skipDiscovery, startDiscovery } from './logic/discovery'
 import { mergeDraftPr, nextMergeable } from './logic/drafts'
 import { addSampleExclusionRules } from './logic/exclusions'
 import { failMachine } from './logic/failover'
+import { problems, refuseFailoverSample } from './logic/fleetAlerts'
 import { REGION_FIRST, connectAgentNow, setInstallRegion } from './logic/install'
 import { addEveryMachine, joinMachine } from './logic/joining'
 import { fillSampleMonitor, setTargetsText } from './logic/monitor'
 import { placesOf } from './logic/places'
 import { startReplacement } from './logic/recovery'
-import { raiseFlowVolume, roleCapacityAlerts } from './logic/roleCapacity'
+import {
+  clusterCapacityAlerts, growSmallClusters, raiseFlowVolume, roleCapacityAlerts,
+} from './logic/roleCapacity'
 import { roleOf } from './logic/roles'
 import { addressOfMachine } from './logic/routing'
 import { addScheduled, runDiscoveryNow, triggerScheduledDiscovery } from './logic/scheduled'
@@ -31,8 +35,8 @@ import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
   DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcJoined, discovered,
-  filledSample, lastMachine, liveCompany, nameOf, running, sampleReady, savedAs, settle, startedFleet,
-  withClustersLive, withDataCenter, withMachines, withStatus,
+  filledSample, lastMachine, liveCompany, nameOf, running, sampleReady, savedAs, settle, smallClusters,
+  startedFleet, withClustersLive, withDataCenter, withMachines, withStatus,
 } from './logic/testStates'
 import {
   IMAGE_ARRIVES_TICKS, failImagePull, offerUpgrade, releaseMissingVersion, upgradeAll,
@@ -54,6 +58,8 @@ const addRulesButton = () =>
 const mergeButton = () => screen.getByRole('button', { name: "Merge a draft profile's PR" })
 const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
 const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
+const credentialButton = () =>
+  screen.getByRole('button', { name: 'Change a credential on the devices' })
 const offerButton = () => screen.getByRole('button', { name: 'Offer an upgrade' })
 const releaseButton = () =>
   screen.getByRole('button', { name: "Release a version that isn't in the company's registry yet" })
@@ -1223,13 +1229,6 @@ function savedCluster(s: NetworkAgentState, name: string, targetsText: string): 
   return saved
 }
 
-// The presenter's sample with two small clusters, Stores north and Stores south (two stores' ranges
-// each), discovery run to the end.
-const smallClusters = (): NetworkAgentState => {
-  const north = savedCluster(sampleReady(), 'Stores north', '10.64.60.0/25')
-  return settle(skipDiscovery(startDiscovery(savedCluster(north, 'Stores south', '10.64.60.128/25'))))
-}
-
 test('Connect a cluster\'s machine offers West and North, and joins a machine named for the one picked', async () => {
   const user = userEvent.setup()
   updateState(() => withClustersLive())
@@ -1320,4 +1319,121 @@ test("Connect a cluster's machine is off with no cluster, and while discovery is
   render(<NetworkAgentDemoControls />)
   expect(clusterChoices()).toEqual([])
   expect(clusterButton()).toBeDisabled()
+})
+
+// "Grow the small store clusters" (step 7): the clusters small enough to share a machine send four times
+// as much, so the machine two of them share is full. The Demo's two small clusters, Stores north and
+// Stores south, on one machine named for both, monitoring started, are at 23% of it.
+const growButton = () => screen.getByRole('button', { name: 'Grow the small store clusters' })
+const STORES = ['stores-north', 'stores-south']
+const sharingStores = (): NetworkAgentState =>
+  joinMachine(settle(startRoles(smallClusters())), { clusters: STORES })
+
+test('Grow the small store clusters grows the small ones once, and the shared machine alerts', async () => {
+  const user = userEvent.setup()
+  updateState(() => sharingStores())
+  render(<NetworkAgentDemoControls />)
+  expect(growButton()).toBeEnabled()
+  expect(clusterCapacityAlerts(getState())).toEqual([])
+
+  await user.click(growButton())
+
+  // The same state the reducer gives, the button is off for as long as nothing is left to grow, and
+  // the machine the two share is at 90%.
+  expect(getState()).toEqual(growSmallClusters(sharingStores()))
+  expect(getState().fleet.grownClusters).toEqual(STORES)
+  expect(growButton()).toBeDisabled()
+  expect(clusterCapacityAlerts(getState()).map(({ text }) => text)).toEqual([
+    'Stores north and Stores south need more than this machine takes. Set up another machine for one of them.',
+  ])
+})
+
+test('Grow the small store clusters is off with no small cluster, and until monitoring has started', () => {
+  // West and North take most of a machine each, so neither is small, and the Acme sample has no cluster.
+  updateState(() => withClustersLive())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(growButton()).toBeDisabled()
+  unmount()
+
+  // The small clusters are grown by a live fleet's growth: before the start there is nothing to grow.
+  updateState(() => smallClusters())
+  const before = render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(growButton()).toBeDisabled()
+  before.unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(growButton()).toBeDisabled()
+})
+
+// "Make some devices refuse the failover machine" (step 7): the first 12 devices of the first cluster
+// stop accepting the failover machine's address, so the Overview says they go unpolled while it stands
+// in. West and North live with the setup's machines joined up to its failover machine, -21, which polls
+// from 10.21.0.21.
+const refuseButton = () =>
+  screen.getByRole('button', { name: 'Make some devices refuse the failover machine' })
+function withFailoverMachine(): NetworkAgentState {
+  let s = withClustersLive()
+  while (s.fleet.roles.failover.length === 0) s = joinMachine(s)
+  return settle(s)
+}
+
+test('Make some devices refuse the failover machine names the first cluster\'s 12 once, and is then off', async () => {
+  const user = userEvent.setup()
+  updateState(() => withFailoverMachine())
+  render(<NetworkAgentDemoControls />)
+  expect(refuseButton()).toBeEnabled()
+  expect(problems(getState()).map(({ text }) => text)).not.toContainEqual(
+    expect.stringContaining('failover machine ('),
+  )
+
+  await user.click(refuseButton())
+
+  // The same state the reducer gives, the one problem the Overview has for them, and nothing left to do.
+  expect(getState()).toEqual(refuseFailoverSample(withFailoverMachine()))
+  expect(getState().devices.refuseFailover).toHaveLength(12)
+  expect(problems(getState()).map(({ text }) => text)).toContain(
+    "12 devices in West don't accept SNMP from the failover machine (10.21.0.21). " +
+      'Add it to their access lists, or they go unpolled while it stands in.',
+  )
+  expect(refuseButton()).toBeDisabled()
+})
+
+test('Make some devices refuse the failover machine is off until monitoring has started', () => {
+  updateState(() => smallClusters())
+  render(<NetworkAgentDemoControls />)
+  expect(getState().golive.started).toBe(false)
+  expect(refuseButton()).toBeDisabled()
+})
+
+// "Change a credential on the devices" (step 7): on two head office devices the credential they answer to
+// is changed, so the Overview has an alert for each. It waits for monitoring to start, and once both are
+// changed there is nothing left for it to do.
+test('Change a credential on the devices is off until monitoring has started, and off again once pressed', async () => {
+  const user = userEvent.setup()
+  updateState(() => discovered())
+  const { unmount } = render(<NetworkAgentDemoControls />)
+  expect(credentialButton()).toBeDisabled()
+  unmount()
+
+  updateState(() => startedFleet())
+  render(<NetworkAgentDemoControls />)
+  expect(credentialButton()).toBeEnabled()
+  expect(credentialAlerts(getState())).toEqual([])
+
+  await user.click(credentialButton())
+
+  expect(credentialAlerts(getState()).map(({ text, switched }) => ({ text, switched }))).toEqual([
+    {
+      text: 'NY-NYC-HQ01-SW1 stopped answering to SNMPv3 user nr-poller. ' +
+        'It answers to SNMPv2c community 1, which polling now uses.',
+      switched: true,
+    },
+    {
+      text: "NY-NYC-HQ01-UPS1 no longer answers to any of the setup's credentials.",
+      switched: false,
+    },
+  ])
+  expect(credentialButton()).toBeDisabled()
 })

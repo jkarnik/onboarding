@@ -39,12 +39,21 @@ export function placeClusters(
 }
 
 // The places of the role that work for the cluster (its id among their clusters) or, with null, for
-// the setup's own (no clusters), in list order: the owner's slot i is the i-th.
+// the setup's own (no clusters), in list order: the owner's slot i is the i-th. A cluster's own
+// places, those that work for it alone, come before the ones it shares with other clusters, each
+// group in list order: when a machine named for the cluster alone and a machine shared with others
+// both poll for it, which settling allows only while the shared machine is too small for its
+// clusters (roles.ts), the cluster's own takes the slot first, whenever it joined, so the shared
+// machine polls the cluster only while the cluster has fewer machines of its own than it needs (spec
+// §5, "Sharing and splitting"). A kind that is never shared, flow and syslog, has only its own, so
+// its slots are in list order.
 export function placesOf(
   s: NetworkAgentState, role: MachineRole, clusterId: string | null,
 ): number[] {
-  return clustersByPlace(s, role).flatMap((clusters, place) => {
-    const works = clusterId === null ? clusters.length === 0 : clusters.includes(clusterId)
-    return works ? [place] : []
+  const works = clustersByPlace(s, role).flatMap((clusters, place) => {
+    const does = clusterId === null ? clusters.length === 0 : clusters.includes(clusterId)
+    return does ? [{ place, shared: clusters.length > 1 }] : []
   })
+  return [...works.filter(({ shared }) => !shared), ...works.filter(({ shared }) => shared)]
+    .map(({ place }) => place)
 }

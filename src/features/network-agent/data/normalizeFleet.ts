@@ -56,11 +56,12 @@ function normalizeContainers(
   return containers
 }
 
-// The five fields are repaired on their own, so a field that is damaged does not cost the good
+// The six fields are repaired on their own, so a field that is damaged does not cost the good
 // ones beside it, and what comes back is valid and loads again as it is. `joining` is a whole
 // number from 0 up, and -0 comes back as 0 (tickCountOr). `grownClusters` is a list of cluster ids,
 // repaired as a list of names (namesOr), so a save from before the Demo could grow clusters loads
-// with none. A field that is not part of the state is not kept.
+// with none. `otherNetwork` is repaired the same way, so a save from before the Demo could put a
+// cluster in another network loads with none. A field that is not part of the state is not kept.
 export function normalizeFleet(saved: unknown, initial: FleetState): FleetState {
   if (!isRecord(saved)) return initial
   return {
@@ -69,5 +70,6 @@ export function normalizeFleet(saved: unknown, initial: FleetState): FleetState 
     flowRaised: booleanOr(saved.flowRaised, initial.flowRaised),
     containers: normalizeContainers(saved.containers, initial.containers),
     grownClusters: namesOr(saved.grownClusters, initial.grownClusters),
+    otherNetwork: namesOr(saved.otherNetwork, initial.otherNetwork),
   }
 }

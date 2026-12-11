@@ -500,14 +500,17 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // failover machine runs nothing until it is needed, so it has none, and there is none before the
 // start. `grownClusters` are the ids of the clusters the Demo's "Grow the small store clusters" has
 // grown: their devices load four times as much, so the capacity alert of the machine they share
-// shows. Nothing is held, joining, raised, grown or started before the customer or the Demo does
-// it, so a new setup has empty lists, 0, false and no containers.
+// shows. `otherNetwork` are the ids of the clusters the Demo's "Put a cluster in another network" has
+// put in a network other than the failover machine's, each id once, so the failover machine can't
+// take the cluster's addresses. Nothing is held, joining, raised, grown, moved or started before the
+// customer or the Demo does it, so a new setup has empty lists, 0, false and no containers.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
   containers: Record<string, number>
   grownClusters: string[]
+  otherNetwork: string[]
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the
