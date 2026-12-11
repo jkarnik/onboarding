@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
 import { useNetworkAgent } from '../data/networkAgentStore'
-import { problems } from '../logic/fleetAlerts'
+import { AGAIN_LEAD, NEW_MACHINE_LEAD, problems } from '../logic/fleetAlerts'
 import type { Problem } from '../logic/fleetAlerts'
 import { formatCount } from '../logic/targets'
 import { LIVE_NOTES } from '../notes/liveNotes'
@@ -27,8 +27,10 @@ import { AlertRow } from './AlertRow'
 // clusters shows the command that sets up a machine for them under the sentence (InstallCommand, with
 // the clusters' ids as its NR_CLUSTERS), as the Overview's "Add a machine" does for a cluster. A problem
 // that lists no cluster, `clusters: []`, shows the setup's own command, the one with no NR_CLUSTERS, and
-// one with no `clusters` at all shows none. A problem that has a `lead` of its own shows it above the
-// command in place of the usual one.
+// one with no `clusters` at all shows none. What the lead above the command says is for a new machine when
+// clusters are listed and for running it again on each machine, without a cluster, when none is
+// (NEW_MACHINE_LEAD, AGAIN_LEAD, written in logic/fleetAlerts.ts with the leads of the problems that
+// have their own): a problem that has a `lead` shows it in place of the usual one.
 //
 // The access lists' note is pinned to the first problem of devices that don't accept SNMP from the
 // failover machine (a problem for each cluster that has some can follow it), so it is there while one
@@ -61,12 +63,6 @@ const MORE: CSSProperties = { margin: '4px 0 0', color: 'var(--muted)', fontSize
 // The command under the sentence: the lead-in, then the command with its Copy button.
 const COMMAND: CSSProperties = { margin: '12px 0 0' }
 const LEAD: CSSProperties = { margin: '0 0 10px' }
-
-// What the lead says: for a problem about clusters, the command of a new machine set up for them; for
-// a problem that lists none (`clusters: []`), the setup's own command, which machines that were set up
-// for a cluster and have no work run again without one. A problem's own `lead` replaces either.
-const NEW_MACHINE = 'Run this command on a new machine.'
-const AGAIN = 'Run this command again on each machine, without a cluster.'
 
 // The devices of a problem, as a list of their hostnames, and under it, when it is cut short, how many
 // there are in all.
@@ -119,7 +115,7 @@ export function ProblemRow({ problem }: { problem: Readonly<Problem> }) {
       {devices !== undefined && <div id={listId}>{open && <DeviceList devices={devices} />}</div>}
       {clusters !== undefined && (
         <div style={COMMAND}>
-          <p style={LEAD}>{lead ?? (clusters.length > 0 ? NEW_MACHINE : AGAIN)}</p>
+          <p style={LEAD}>{lead ?? (clusters.length > 0 ? NEW_MACHINE_LEAD : AGAIN_LEAD)}</p>
           <InstallCommand clusters={clusters} />
         </div>
       )}

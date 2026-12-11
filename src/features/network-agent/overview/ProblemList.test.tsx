@@ -9,7 +9,8 @@ import type { Problem } from '../logic/fleetAlerts'
 import { joinMachine } from '../logic/joining'
 import { monitoredLoads } from '../logic/load'
 import { setOfflineAfter } from '../logic/polling'
-import { discovered, live, settle, upgrading } from '../logic/testStates'
+import { removeCluster } from '../logic/clusterEdits'
+import { dcLive, discovered, live, settle, upgrading } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { ProblemList, ProblemRow } from './ProblemList'
 
@@ -258,4 +259,18 @@ test('a problem without clusters shows no command', () => {
   render(<ProblemList />)
 
   expect(screen.queryByText(/docker run/)).not.toBeInTheDocument()
+})
+
+// The problems of machines with no work and of a removed cluster end their sentence before the command, and
+// have a lead that says it all: run it again on each machine, without a cluster or with another cluster's.
+test('the problems of machines with no work and of a removed cluster have a lead of their own', () => {
+  updateState(() => settle(removeCluster(dcLive(), 'data-center')))
+  render(<ProblemList />)
+
+  const row = rowOf('nyc-netagent-02')
+  expect(row.textContent).not.toContain('Run their command again')
+  expect(within(row).getByText(
+    "Run this command again on each machine, without a cluster, or run another cluster's command.",
+  )).toBeInTheDocument()
+  expect(within(row).getByText(/docker run/).textContent).not.toContain('NR_CLUSTERS')
 })
