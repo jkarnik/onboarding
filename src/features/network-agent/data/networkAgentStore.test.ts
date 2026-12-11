@@ -85,6 +85,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       clusters: [],
       nextClusterSeq: 1,
       traps: false,
+      secretManager: { kind: 'aws', vaultName: '', projectId: '' },
     },
     discovery: { status: 'idle', ticks: 0, snapshot: null, extraScan: null },
     review: {
@@ -120,6 +121,8 @@ test('initialState is empty, simple, on the install step, with every check pendi
       flowRaised: false,
       containers: {},
       grownClusters: [],
+      commandRerun: {},
+      secretUnreadable: [],
     },
     devices: {
       offline: [],
@@ -426,6 +429,7 @@ const FILLED_MONITOR: MonitorState = {
   clusters: [],
   nextClusterSeq: 1,
   traps: false,
+  secretManager: { kind: 'aws', vaultName: '', projectId: '' },
 }
 
 // Step 2 as FILLED_MONITOR has it, taken when Start discovery was pressed. Its 196,352 addresses
@@ -3279,6 +3283,8 @@ const NO_FLEET: FleetState = {
   flowRaised: false,
   containers: {},
   grownClusters: [],
+  commandRerun: {},
+  secretUnreadable: [],
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3301,7 +3307,8 @@ test('a save from before the fleet loads with an empty fleet', () => {
 // Revision 2's additions put new fields in the state: the setup's mode, the data region, the proxy and
 // the image registry, the upgrade's images found and failed pull, the clusters and their counter, the
 // machines' clusters, the snapshot's clusters, the traps answer, the ping-only list, the Demo's device
-// events, the ping only role, the grown clusters and the offline count. A save from before them has
+// events, the ping only role, the grown clusters, the offline count, the secret manager and the two
+// lists of machines it adds (to run the command again, and cut off from their secret). A save from before them has
 // none, and loads with each at its default while everything it did save is kept. A save with no mode
 // is advanced, and one with machines and no region is in US (the defaults of phase 01's Task 2 and 3).
 test('a save from before the additions loads every new field at its default', () => {
@@ -3337,12 +3344,15 @@ test('a save from before the additions loads every new field at its default', ()
   delete before.monitor.clusters
   delete before.monitor.nextClusterSeq
   delete before.monitor.traps
+  delete before.monitor.secretManager
   for (const machine of before.machines) delete machine.clusters
   delete before.review.pingOnly
   delete before.devices
   delete before.polling.offlineAfter
   delete before.fleet.roles.ping
   delete before.fleet.grownClusters
+  delete before.fleet.commandRerun
+  delete before.fleet.secretUnreadable
   const state = loadSaved(JSON.stringify(before))
 
   expect(state.mode).toBe('advanced')
@@ -3366,6 +3376,8 @@ test('a save from before the additions loads every new field at its default', ()
   expect(state.polling.offlineAfter).toBe(3)
   expect(state.fleet.roles.ping).toEqual([])
   expect(state.fleet.grownClusters).toEqual([])
+  expect(state.monitor.secretManager).toEqual({ kind: 'aws', vaultName: '', projectId: '' })
+  expect([state.fleet.commandRerun, state.fleet.secretUnreadable]).toEqual([{}, []])
   expect(state).toEqual(kept)
 })
 
@@ -3383,6 +3395,8 @@ test('keeps a valid fleet as it is', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`flow-0@${NYC_02}`]: 2, [`failover-0@${NYC_03}`]: 0 },
     grownClusters: ['stores', 'stores-north'],
+    commandRerun: { [NYC_01]: 'none', [NYC_02]: 'azure:acme-netops' },
+    secretUnreadable: [NYC_03],
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
@@ -3434,6 +3448,8 @@ test('repairs a hand-edited fleet', () => {
     flowRaised: false,
     containers: {},
     grownClusters: [],
+    commandRerun: {},
+    secretUnreadable: [],
   })
 })
 
@@ -3636,6 +3652,8 @@ test('keeps the fleet through a reload', () => {
     flowRaised: true,
     containers: { [`snmp-0@${NYC_01}`]: 6, [`snmp-1@${NYC_02}`]: 3, [`flow-0@${NYC_03}`]: 0 },
     grownClusters: ['stores'],
+    commandRerun: { [NYC_02]: 'none' },
+    secretUnreadable: [NYC_01],
   }
   // A region is picked before any machine joins, and a save with machines and none loads as US.
   updateState((s) => ({
@@ -3663,6 +3681,8 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       flowRaised: true,
       containers: { [`snmp-0@${NYC_01}`]: 4 },
       grownClusters: ['stores'],
+      commandRerun: { [NYC_01]: 'none' },
+      secretUnreadable: [NYC_01],
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3857,6 +3877,8 @@ const FLEET_WITH_CONTAINERS = {
   flowRaised: true,
   containers: SOME_CONTAINERS,
   grownClusters: [],
+  commandRerun: {},
+  secretUnreadable: [],
 }
 
 test.each<[string, unknown]>([

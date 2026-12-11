@@ -203,6 +203,8 @@ function fillProductionSample(s: NetworkAgentState): NetworkAgentState {
     nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
+    // The sample leaves the secret manager as the customer has it.
+    secretManager: s.monitor.secretManager,
   }
   const review = withSampleIpExclusion(s.review)
   return sameJson(monitor, s.monitor) && sameJson(review, s.review) ? s : { ...s, monitor, review }
@@ -248,6 +250,8 @@ function fillLabSample(s: NetworkAgentState): NetworkAgentState {
     nextClusterSeq: s.monitor.nextClusterSeq,
     // Off until phase 11's fill turns it on.
     traps: false,
+    // The sample leaves the secret manager as the customer has it.
+    secretManager: s.monitor.secretManager,
   }
   const rules = s.review.rules.filter(({ kind }) => kind !== 'range')
   const review = { ...s.review, rules }

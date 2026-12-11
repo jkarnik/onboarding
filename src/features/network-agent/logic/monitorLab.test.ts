@@ -95,6 +95,7 @@ test('in a second setup Fill in gives the Lab sample', () => {
     clusters: [],
     nextClusterSeq: 1,
     traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(LAB_TARGETS_TEXT).toBe('10.10.30.0/24\n10.10.24.9-10.10.24.12')
   // No IP exclusion and no rule: the Lab monitors everything it finds.
@@ -159,6 +160,7 @@ test("the Lab fill drops step 2's IP exclusions, keeps step 4's rules, and the c
     targetsText: LAB_TARGETS_TEXT, neverScanText: '', credentials: SAMPLE_CREDENTIALS,
     nextCredentialSeq: 6, flow: false, syslog: false, flowRate: '', syslogRate: '',
     clusters: [], nextClusterSeq: 1, traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.review.rules).toEqual([{ id: 'rule-6', kind: 'hostname', value: 'lab' }])
   expect(filled.review.nextRuleSeq).toBe(7)

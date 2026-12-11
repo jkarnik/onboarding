@@ -70,3 +70,27 @@ test('test clusters are numbered as they are added', () => {
 test('a saved traps answer is kept', () => {
   expect(normalizeNetworkAgent({ monitor: { traps: true } }, initialState()).monitor.traps).toBe(true)
 })
+
+// Step 2's secret manager: where an SNMPv3 credential is kept. A new setup keeps it in AWS with no
+// vault name and no project ID, and a save from before it loads the same way.
+const AWS_DEFAULT = { kind: 'aws', vaultName: '', projectId: '' }
+
+test('a new setup, and a save without a secret manager, use AWS with no names', () => {
+  expect(initialState().monitor.secretManager).toEqual(AWS_DEFAULT)
+  expect(normalizeNetworkAgent({ monitor: { traps: true } }, initialState()).monitor.secretManager).toEqual(AWS_DEFAULT)
+  for (const saved of ['gcp', 7, null, ['azure']]) {
+    expect(normalizeNetworkAgent({ monitor: { secretManager: saved } }, initialState()).monitor.secretManager).toEqual(AWS_DEFAULT)
+  }
+})
+
+test('a saved secret manager is kept, each field repaired on its own', () => {
+  const load = (secretManager: unknown) =>
+    normalizeNetworkAgent({ monitor: { secretManager } }, initialState()).monitor.secretManager
+  expect(load({ kind: 'gcp', vaultName: 'kept-as-typed', projectId: 'acme-prod-1' }))
+    .toEqual({ kind: 'gcp', vaultName: 'kept-as-typed', projectId: 'acme-prod-1' })
+  expect(load({ kind: 'azure', vaultName: 'acme-netops', projectId: 7 }))
+    .toEqual({ kind: 'azure', vaultName: 'acme-netops', projectId: '' })
+  expect(load({ kind: 'vault', vaultName: 'acme-netops', projectId: 'p' }))
+    .toEqual({ kind: 'aws', vaultName: 'acme-netops', projectId: 'p' })
+  expect(load({ kind: 'azure' })).toEqual({ kind: 'azure', vaultName: '', projectId: '' })
+})

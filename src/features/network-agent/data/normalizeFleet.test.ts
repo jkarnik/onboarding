@@ -21,6 +21,8 @@ const NO_FLEET: FleetState = {
   flowRaised: false,
   containers: {},
   grownClusters: [],
+  commandRerun: {},
+  secretUnreadable: [],
 }
 
 test('the fleet normalizer reads the roles when it runs, not when its module loads', async () => {
@@ -50,4 +52,34 @@ test('a save without the ping role or grown clusters loads with none', () => {
   }
   const s = normalizeNetworkAgent({ machines: [FIRST_MACHINE], fleet }, initialState())
   expect([s.fleet.roles.ping, s.fleet.grownClusters]).toEqual([[], []])
+})
+
+// The two lists of machines the secret manager adds: the ones that must run the command again, and
+// the ones the Demo cut off from their secret. They are repaired on their own, and a name that is no
+// saved machine is for the logic to skip, as UpgradeState's are.
+test('a new fleet, and a save without the two lists, have none', () => {
+  expect([initialState().fleet.commandRerun, initialState().fleet.secretUnreadable]).toEqual([{}, []])
+  const { fleet } = normalizeNetworkAgent({ fleet: { joining: 2 } }, initialState())
+  expect([fleet.commandRerun, fleet.secretUnreadable]).toEqual([{}, []])
+})
+
+test('commandRerun keeps each machine\'s settings key that is text, and nothing else', () => {
+  const load = (commandRerun: unknown) =>
+    normalizeNetworkAgent({ fleet: { commandRerun } }, initialState()).fleet.commandRerun
+  expect(load({ a: 'k1', b: 3, c: 'k2' })).toEqual({ a: 'k1', c: 'k2' })
+  for (const damaged of [['a', 'b'], 'k1', 7, null, undefined]) expect(load(damaged)).toEqual({})
+})
+
+test('secretUnreadable keeps each machine\'s name once, in order, and drops what is no name', () => {
+  const load = (secretUnreadable: unknown) =>
+    normalizeNetworkAgent({ fleet: { secretUnreadable } }, initialState()).fleet.secretUnreadable
+  expect(load(['a', 'a', 3, 'b'])).toEqual(['a', 'b'])
+  for (const damaged of [{ a: 'k1' }, 'a', 7, null]) expect(load(damaged)).toEqual([])
+})
+
+test('commandRerun leaves out a name every object has, and an empty one', () => {
+  const saved = JSON.parse('{"__proto__": "k1", "": "k2", "a": "k3"}')
+  const { commandRerun } = normalizeNetworkAgent({ fleet: { commandRerun: saved } }, initialState()).fleet
+  expect(commandRerun).toEqual({ a: 'k3' })
+  expect(Object.getPrototypeOf(commandRerun)).toBe(Object.prototype)
 })

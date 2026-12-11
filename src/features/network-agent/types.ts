@@ -80,6 +80,20 @@ export interface Cluster {
   syslogRate: string
 }
 
+// The secret managers an SNMPv3 credential can be kept in: AWS Secrets Manager, Azure Key Vault or GCP
+// Secret Manager (SECRET_MANAGERS, logic/secretManagers.ts).
+export type SecretManagerKind = 'aws' | 'azure' | 'gcp'
+
+// The secret manager the setup uses, and what step 2 asks about it. `kind` is which one. `vaultName` is
+// the name of the Azure key vault and `projectId` the ID of the GCP project, each as typed and '' until
+// something is typed. Only the one that goes with `kind` is read, and the other is kept as a volume is
+// when its answer goes back to "no". AWS needs neither: its access settings come from the machine.
+export interface SecretManagerSettings {
+  kind: SecretManagerKind
+  vaultName: string
+  projectId: string
+}
+
 // What the customer has told us in step 2, "Tell us what to monitor". The two texts are what was
 // typed, one entry per line. Credentials are tried in list order, and each one's id comes from the
 // counter: `cred-${nextCredentialSeq}`. Flow and syslog are the two yes/no questions, and each
@@ -90,7 +104,9 @@ export interface Cluster {
 // `clusters` are the setup's clusters, in the order they were added, and `nextClusterSeq` is the
 // number the next one gets: past every cluster's own and never moved back.
 // `traps` is the third yes/no question: whether the devices send SNMP traps to the setup, false until
-// the customer says so.
+// the customer says so. `secretManager` is where the setup's SNMPv3 credentials are kept when the
+// customer keeps them in a secret manager and not in New Relic: the one for the whole setup, AWS until
+// another is picked.
 export interface MonitorState {
   targetsText: string
   neverScanText: string
@@ -103,6 +119,7 @@ export interface MonitorState {
   clusters: Cluster[]
   nextClusterSeq: number
   traps: boolean
+  secretManager: SecretManagerSettings
 }
 
 // The answers of step 2 about the listeners. Once the first discovery is done, live or not, the
@@ -487,14 +504,21 @@ export type MachineRole = 'snmp' | 'ping' | 'flow' | 'syslog' | 'failover'
 // failover machine runs nothing until it is needed, so it has none, and there is none before the
 // start. `grownClusters` are the ids of the clusters the Demo's "Grow the small store clusters" has
 // grown: their devices load four times as much, so the capacity alert of the machine they share
-// shows. Nothing is held, joining, raised, grown or started before the customer or the Demo does
-// it, so a new setup has empty lists, 0, false and no containers.
+// shows. `commandRerun` records the settings each machine's command was made with, by the machine's
+// name, so that a later change to them knows who must run it again: the value is the key of those
+// settings, and a machine is there only if it joined before a change. `secretUnreadable` are the
+// machines the Demo has cut off from the secret manager, so that they can no longer read their
+// credentials. Nothing is held, joining, raised, grown, started, to run again or cut off before the
+// customer or the Demo does it, so a new setup has empty lists, 0, false, no containers and no
+// settings of any command.
 export interface FleetState {
   roles: Record<MachineRole, string[]>
   joining: number
   flowRaised: boolean
   containers: Record<string, number>
   grownClusters: string[]
+  commandRerun: Record<string, string>
+  secretUnreadable: string[]
 }
 
 // What the Demo has made happen to devices, by device id (`dev-<n>`), each id once. `offline` are the

@@ -1,6 +1,7 @@
 import { AUTH_PROTOCOLS, PRIV_PROTOCOLS, type SnmpCredential } from '../logic/credentials'
+import { isSecretManagerKind } from '../logic/secretManagers'
 import { hasText, nameKey } from '../logic/setupNames'
-import type { Cluster, MonitorState } from '../types'
+import type { Cluster, MonitorState, SecretManagerSettings } from '../types'
 import { booleanOr, isOneOf, isRecord, nextSeqOr, stringOr } from './normalizeHelpers'
 
 // The monitor part of the saved state: what the customer told us on step 2. The rules every
@@ -136,6 +137,19 @@ function normalizeClusters(
   return numberClusters(wholeClusters(list), isClusterSeq(savedNext) ? savedNext : initial.nextClusterSeq)
 }
 
+// The setup's secret manager. Each of its three fields is repaired on its own: a kind that is not one
+// of the managers (isSecretManagerKind) takes `initial`'s, and a vault name or project ID that is not
+// text comes back empty. Both are kept as typed, whichever kind is picked, as the volumes are. A save
+// from before the secret manager, or one that is not a record, takes `initial`'s.
+function normalizeSecretManager(saved: unknown, initial: SecretManagerSettings): SecretManagerSettings {
+  if (!isRecord(saved)) return initial
+  return {
+    kind: isSecretManagerKind(saved.kind) ? saved.kind : initial.kind,
+    vaultName: stringOr(saved.vaultName, ''),
+    projectId: stringOr(saved.projectId, ''),
+  }
+}
+
 export function normalizeMonitor(saved: unknown, initial: MonitorState): MonitorState {
   if (!isRecord(saved)) return initial
   const credentials = normalizeCredentials(saved.credentials, initial.credentials)
@@ -154,5 +168,6 @@ export function normalizeMonitor(saved: unknown, initial: MonitorState): Monitor
     clusters,
     nextClusterSeq,
     traps: booleanOr(saved.traps, initial.traps),
+    secretManager: normalizeSecretManager(saved.secretManager, initial.secretManager),
   }
 }

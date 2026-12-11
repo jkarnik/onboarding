@@ -160,6 +160,7 @@ test('fills the sample values during setup, and only then', () => {
     clusters: [],
     nextClusterSeq: 1,
     traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(filled.status).toBe('setup')
   expect(started.monitor).toEqual(initialState().monitor) // the state that went in is not changed
@@ -191,6 +192,7 @@ test('filling replaces what was typed, and the next credential still gets a new 
     clusters: [],
     nextClusterSeq: 1,
     traps: false,
+    secretManager: { kind: 'aws', vaultName: '', projectId: '' },
   })
   expect(idsOf(addCredential(filled, 'v3'))).toEqual(['cred-1', 'cred-2', 'cred-4'])
 
