@@ -23,14 +23,16 @@ import {
 import { flowDevices, setDeviceKept, setInterfaceKept } from '../logic/flowSources'
 import { connectAgentNow, setInstallRegion } from '../logic/install'
 import { joinMachine } from '../logic/joining'
+import { fillSampleMonitor } from '../logic/monitor'
 import { setDefault, setOverride } from '../logic/polling'
 import { saveCustomizedProfile } from '../logic/profileEditor'
 import { profileRows } from '../logic/profiles'
 import { REPLACE_WAIT_TICKS, REPLACEMENT_TOKEN, startReplacement } from '../logic/recovery'
+import { rerunMachines, settleSecretAccess } from '../logic/secretAccess'
 import { buildSenders } from '../logic/senders'
 import { SETUP_STEPS, startSetup, stepIndex } from '../logic/setup'
 import { TICK_MS, advance } from '../logic/simulation'
-import { filledSample, settle, withMachines } from '../logic/testStates'
+import { connectInRegion, filledSample, settle, withMachines } from '../logic/testStates'
 import { AGENT_VERSION, UPGRADE_TICKS, UPGRADE_VERSION } from '../logic/upgrade'
 import type {
   CustomizedProfile, DiscoverySnapshot, DraftStage, ExclusionRule, FleetState,
@@ -3691,6 +3693,41 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
 
   expect(getState().fleet).toEqual(NO_FLEET)
   expect(localStorage.getItem(NETWORK_AGENT_KEY)).toBeNull()
+})
+
+// The machines that must run their command again are settled after every change the store takes
+// (settleSecretAccess), whatever reducer made it. Each test writes one fixture: an advanced setup
+// whose first machine has joined, with no credential kept in a secret manager.
+const JOINED_FIRST = (): NetworkAgentState =>
+  connectInRegion(startSetup({ ...initialState(), mode: 'advanced' }))
+
+test('a change that keeps a credential in a secret manager lists the machine that joined before it', () => {
+  updateState(JOINED_FIRST)
+  expect(getState().machines.map((m) => m.name)).toEqual([NYC_01])
+  expect(rerunMachines(getState())).toEqual([])
+
+  updateState(fillSampleMonitor)
+
+  expect(getState().fleet.commandRerun).toEqual({ [NYC_01]: 'none' })
+  expect(rerunMachines(getState())).toEqual([NYC_01])
+  // The list is saved with the setup, and comes back with it.
+  const raw = localStorage.getItem(NETWORK_AGENT_KEY) ?? ''
+  resetNetworkAgent()
+  getState()
+  expect(loadSaved(raw).fleet.commandRerun).toEqual({ [NYC_01]: 'none' })
+})
+
+test('a state written whole in one update keeps the list it holds', () => {
+  const before = JOINED_FIRST()
+  const listed = settleSecretAccess(before, fillSampleMonitor(before))
+  expect(rerunMachines(listed)).toEqual([NYC_01])
+
+  // The store holds a new setup with no machine and no secret manager, so the settings differ from
+  // the fixture's and the setup it replaces has no machine to list: the list the fixture holds stays.
+  updateState(() => listed)
+
+  expect(getState().fleet.commandRerun).toEqual({ [NYC_01]: 'none' })
+  expect(rerunMachines(getState())).toEqual([NYC_01])
 })
 
 // An upgrade can't be under way before monitoring has started, because the Demo offers it only
