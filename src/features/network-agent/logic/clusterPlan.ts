@@ -6,14 +6,14 @@ import {
   COLLECTOR_LIMIT, FLOW_PER_MACHINE, PING_LOAD, SYSLOG_PER_MACHINE, loadsInCluster, totalLoad,
 } from './load'
 import { oncePerState } from './memo'
+import { buildUnits, packUnits, splitsOf } from './packing'
+import type { PlacedLoad, PlanSplit } from './packing'
 import { placeClusters, placesOf } from './places'
-import { buildUnits, packUnits, splitsOf } from './plan'
-import type { PlacedLoad, PlanSplit } from './plan'
 import type { DataKind } from './sizing'
 
 // Step 6, "Go live", for clusters: what each cluster in force needs on machines of its own. A cluster's
-// SNMP polling is planned as the setup's is (plan.ts packs its ranges into collectors that take
-// COLLECTOR_LIMIT each), over the devices that sit in it, and the flow and syslog it keeps get
+// SNMP polling is planned as the setup's is (packing.ts packs its ranges into collectors that
+// take COLLECTOR_LIMIT each), over the devices that sit in it, and the flow and syslog it keeps get
 // machines by the same figures per machine as the setup's. Clusters named together on a machine
 // share it for SNMP polling, as one group (clusterGroups), and each of a cluster's SNMP polling
 // machines takes a block of its plan (clusterShares), read from the places of the role (places.ts).
