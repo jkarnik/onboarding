@@ -1395,8 +1395,9 @@ test('the credential, access-list and Traps notes come and go with their element
   act(() => updateState(refuseFailoverSample))
   expect(titles().slice(0, 5)).toEqual([STATUS_TITLE, 'Devices', 'Traps', 'Credential alerts', 'Access lists'])
 
-  // The Demo's traps off, and the line and its note go; the others stay.
-  act(() => updateState((s) => setTraps(s, false)))
+  // Traps turned off after go live are off once saved (trapsAnswerInForce), as a customer's Save changes does:
+  // the line and its note go; the others stay.
+  act(() => updateState((s) => applyLiveMonitor(setTraps(s, false))))
   expect(titles().slice(0, 4)).toEqual([STATUS_TITLE, 'Devices', 'Credential alerts', 'Access lists'])
 })
 

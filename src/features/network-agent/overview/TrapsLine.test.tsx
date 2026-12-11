@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, updateAccount, updateState } from '../data/networkAgentStore'
+import { applyLiveMonitor } from '../logic/discovery'
 import { setTraps } from '../logic/monitor'
 import { accountOf, labLive, liveOver } from '../logic/testStates'
 import { addSender, sendTraps } from '../logic/traps'
@@ -31,8 +32,9 @@ function renderLine() {
   )
 }
 
-// Production live with traps on, in an account with the Lab, which monitors the fourth sender.
-const withTraps = () => accountOf(setTraps(liveOver(), true), labLive())
+// Production live with traps on, in an account with the Lab, which monitors the fourth sender. Traps turned
+// on after go live are in force once saved (trapsAnswerInForce), as a customer's Save changes does.
+const withTraps = () => accountOf(applyLiveMonitor(setTraps(liveOver(), true)), labLive())
 
 const review = () => screen.getByRole('link', { name: 'Review' })
 

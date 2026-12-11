@@ -361,16 +361,17 @@ test('a rule keeps its noun while the discovery runs again, before it has found 
   }
 })
 
-// A credential removed from step 2 after the first discovery stops finding its devices at once
-// (devicesInForce, discovery.ts), so a rule is named for the devices that are left in force. The head
-// office's phones answered only to the community (cred-1), so without it the Polycom rule removes none.
-test('a rule is named for the devices in force, so a credential removed from step 2 renames it at once', () => {
+// A credential removed from step 2 after the first discovery takes none of the devices found out of
+// force (devicesInForce, discovery.ts): a device that answers none is only pinged. The head office's
+// phones answered only to the community (cred-1), and they are still found without it, so the Polycom
+// rule keeps removing them and keeps its noun.
+test('a rule keeps the devices it removes when a credential is removed from step 2, so its noun stays', () => {
   const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
   const without = removeCredential(ruled, 'cred-1')
 
   expect(without.discovery.status).toBe('done')
   expect(afterDiscovery(ruled)).toEqual(['Excluded phones by MAC vendor Polycom'])
-  expect(afterDiscovery(without)).toEqual(['Excluded devices by MAC vendor Polycom'])
+  expect(afterDiscovery(without)).toEqual(['Excluded phones by MAC vendor Polycom'])
 })
 
 test('a rule is named for what it removed from the first discovery, so added devices do not rename it', () => {

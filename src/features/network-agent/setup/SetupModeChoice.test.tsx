@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { NETWORK_AGENT_KEY, getState, resetNetworkAgent, updateState } from '../data/networkAgentStore'
 import { setSetupMode } from '../logic/setup'
+import { testCluster, withCluster } from '../logic/testStates'
 import { SetupModeChoice } from './SetupModeChoice'
 import { StepInstall } from './StepInstall'
 
@@ -115,4 +116,67 @@ test('a setup that is already advanced opens with Advanced picked', () => {
   renderStep()
   expect(screen.getByRole('radio', { name: /Advanced/ })).toBeChecked()
   expect(screen.getByRole('radio', { name: /Simple/ })).not.toBeChecked()
+})
+
+// Picking Simple while something advanced is in use (simpleRefusal): Advanced stays picked and the reason
+// shows under the cards, in the words the setup summary gives beside Switch to simple.
+
+const REFUSAL = 'Remove the cluster first.'
+
+// An advanced setup with one cluster, mode last as a builder that means advanced ends with it.
+const advancedWithCluster = () => {
+  updateState((s) =>
+    setSetupMode(withCluster(s, testCluster('west-stores', 'West stores', '10.20.0.0/16')), 'advanced'))
+}
+
+test('picking Simple while a cluster is in the setup leaves Advanced picked and says why under the cards', async () => {
+  advancedWithCluster()
+  render(<SetupModeChoice />)
+  const group = screen.getByRole('radiogroup', { name: HEADING })
+  expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
+
+  expect(getState().mode).toBe('advanced')
+  expect(screen.getByRole('radio', { name: /Advanced/ })).toBeChecked()
+  expect(screen.getByRole('radio', { name: /Simple/ })).not.toBeChecked()
+  const refusal = screen.getByText(REFUSAL)
+  expect(within(group).queryByText(REFUSAL)).not.toBeInTheDocument()
+  expect(Boolean(group.compareDocumentPosition(refusal) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+  expect(Boolean(refusal.compareDocumentPosition(screen.getByText(SWITCH_LINE)) & Node.DOCUMENT_POSITION_FOLLOWING))
+    .toBe(true)
+  // It is an alert, so that a screen reader's user hears it as it appears.
+  expect(screen.getByRole('alert')).toBe(refusal)
+  // Small text takes the red made for it: --red is below the contrast text needs (theme.css).
+  expect(refusal.style.color).toBe('var(--red-text)')
+})
+
+test('the reason follows the setup, and goes once Simple is allowed or Advanced is picked', async () => {
+  advancedWithCluster()
+  render(<SetupModeChoice />)
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
+  expect(screen.getByText(REFUSAL)).toBeInTheDocument()
+
+  // The cluster is removed: the reason has nothing to name, and Simple can be picked.
+  act(() => updateState((s) => ({ ...s, monitor: { ...s.monitor, clusters: [] } })))
+  expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
+  expect(getState().mode).toBe('simple')
+
+  // Back to advanced with a cluster again: the earlier refusal is not said again until Simple is tried.
+  await userEvent.click(screen.getByRole('radio', { name: /Advanced/ }))
+  act(() => updateState((s) => withCluster(s, testCluster('east-stores', 'East stores', '10.30.0.0/16'))))
+  expect(screen.queryByText(REFUSAL)).not.toBeInTheDocument()
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
+  expect(screen.getByText(REFUSAL)).toBeInTheDocument()
+})
+
+test('Simple is picked as before when nothing advanced is in use, with no reason shown', async () => {
+  updateState((s) => setSetupMode(s, 'advanced'))
+  render(<SetupModeChoice />)
+
+  await userEvent.click(screen.getByRole('radio', { name: /Simple/ }))
+
+  expect(getState().mode).toBe('simple')
+  expect(screen.queryByText(/first\.$/)).not.toBeInTheDocument()
 })

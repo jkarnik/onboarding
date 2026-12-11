@@ -1,6 +1,6 @@
 import { ACME_SITES } from '../../../sample/acmeRetail'
 import type { NetworkAgentState } from '../types'
-import { clusterShareAt } from './clusterPlan'
+import { carriedOver, clusterShareAt } from './clusterPlan'
 import { deviceCluster } from './clusters'
 import { machineShare } from './containers'
 import { answeredTo } from './deviceCredentials'
@@ -8,6 +8,7 @@ import { monitoredPingResponders } from './exclusions'
 import type { Device } from './inventory'
 import { monitoredLoads } from './load'
 import { oncePerState } from './memo'
+import { pingedMeanwhile } from './plan'
 import { roleOf, waitingWork } from './roles'
 import { inTargets, ipToNumber, parseTargets } from './targets'
 
@@ -62,41 +63,67 @@ const monitoredDevices = oncePerState((s): ReadonlyArray<MonitoredDevice> => [
 const monitoredById = oncePerState((s): ReadonlyMap<string, MonitoredDevice> =>
   new Map(monitoredDevices(s).map((device) => [device.id, device])))
 
-// The monitored devices that sit in a cluster in force, both ways of monitoring, and those that sit in
-// none and are polled with SNMP: the two sets that SNMP polling machines share out, the clusters' on
-// their own machines and the setup's on its own (clusterPlan.ts and plan.ts). Shared, so read-only.
-const inClusters = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
-  monitoredDevices(s).filter((device) => deviceCluster(device, s) !== null))
-const snmpOutsideClusters = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
-  monitoredDevices(s).filter((device) => !device.pingOnly && deviceCluster(device, s) === null))
+// The ids of the devices carried over to a cluster added or widened after go live (carriedOver): they
+// sit in a cluster in force and are still polled by the setup's machines, until the cluster's machine
+// for their block connects. Shared, so read-only.
+const carriedIds = oncePerState((s): ReadonlySet<string> => new Set(carriedOver(s)))
 
-// The devices that are only pinged and sit in no cluster, in address order: the ones the Ping only
-// machines share (pingOnlyCount, sizing.ts). Shared, so read-only.
-const pingOnlyOutsideClusters = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
-  monitoredDevices(s)
-    .filter((device) => device.pingOnly && deviceCluster(device, s) === null)
+// The monitored devices that are on a cluster's own machines: those that sit in a cluster in force,
+// both ways of monitoring, but a carried one, which the setup's machines still poll. Shared, so
+// read-only.
+const inClusters = oncePerState((s): ReadonlyArray<MonitoredDevice> => {
+  const carried = carriedIds(s)
+  return monitoredDevices(s).filter((device) => deviceCluster(device, s) !== null && !carried.has(device.id))
+})
+
+// The ids of the devices moved to ping only after go live that the setup's SNMP machines still ping until
+// a Ping only machine connects (pingedMeanwhile, plan.ts). None once a machine holds the ping role.
+// Shared, so read-only.
+const pingedMeanwhileIds = oncePerState((s): ReadonlySet<string> =>
+  new Set(pingedMeanwhile(s).map(({ device }) => device.id)))
+
+// The monitored devices that are on the setup's machines: those in no cluster and the carried ones,
+// split into the ones the SNMP polling machines share out (clusterPlan.ts and plan.ts), which are the
+// ones polled with SNMP and those moved to ping only that they still ping meanwhile, and the ones only
+// pinged, which the Ping only machines share (pingOnlyCount, sizing.ts) in address order. Shared, so
+// read-only.
+const onSetup = oncePerState((s): ReadonlyArray<MonitoredDevice> => {
+  const carried = carriedIds(s)
+  return monitoredDevices(s).filter((device) => deviceCluster(device, s) === null || carried.has(device.id))
+})
+const setupSnmp = oncePerState((s): ReadonlyArray<MonitoredDevice> => {
+  const meanwhile = pingedMeanwhileIds(s)
+  return onSetup(s).filter((device) => !device.pingOnly || meanwhile.has(device.id))
+})
+const setupPingOnly = oncePerState((s): ReadonlyArray<MonitoredDevice> =>
+  onSetup(s)
+    .filter((device) => device.pingOnly)
     .sort((a, b) => (ipToNumber(a.ip) ?? 0) - (ipToNumber(b.ip) ?? 0)))
 
 // The ids of the devices an SNMP polling machine polls: the monitored devices whose address is in a
 // range of its share (machineShare). A machine of the setup's takes the devices in no cluster that
-// are polled with SNMP, and one that works for clusters takes the devices in clusters, since a device
-// in a cluster is on the cluster's machines whatever way it is monitored (clusterPlan.ts).
+// are polled with SNMP, the ones carried over from a cluster whose machine for their block is not
+// in yet and the ones moved to ping only after go live that it pings until a Ping only machine
+// connects (setupSnmp), and one that works for clusters takes the devices in clusters, since a device in
+// a cluster is on the cluster's machines whatever way it is monitored (clusterPlan.ts), except one
+// carried over, which a cluster's machine never takes.
 function snmpPolled(s: NetworkAgentState, name: string, place: number): string[] {
   const ranges = machineShare(s, name)?.ranges ?? []
   const entries = ranges.flatMap((range) => parseTargets(range).entries)
-  const candidates = clusterShareAt(s, place) === null ? snmpOutsideClusters(s) : inClusters(s)
+  const candidates = clusterShareAt(s, place) === null ? setupSnmp(s) : inClusters(s)
   return candidates
     .filter(({ ip }) => inTargets(entries, ipToNumber(ip) ?? -1))
     .map(({ id }) => id)
 }
 
 // The ids of the devices a Ping only machine pings: the devices that are only pinged and sit in no
-// cluster, in address order, cut into the machines' shares as machineShare deals them over the role's
-// slots, so the first slot takes the first of them and the next the ones after.
+// cluster or are carried over (setupPingOnly), in address order, cut into the machines' shares as
+// machineShare deals them over the role's slots, so the first slot takes the first of them and the
+// next the ones after.
 function pingPolled(s: NetworkAgentState, name: string, slot: number): string[] {
   const shareOf = (machine: string): number => machineShare(s, machine)?.devices ?? 0
   const before = s.fleet.roles.ping.slice(0, slot).reduce((sum, machine) => sum + shareOf(machine), 0)
-  return pingOnlyOutsideClusters(s)
+  return setupPingOnly(s)
     .slice(before, before + shareOf(name))
     .map(({ id }) => id)
 }
@@ -105,7 +132,11 @@ function pingPolled(s: NetworkAgentState, name: string, slot: number): string[] 
 // machine's devices in its share's ranges, a Ping only machine's cut of the devices that are only
 // pinged, and none for a flow, syslog or failover machine, or a name that holds no slot. A machine that
 // has failed and whose work waits still holds its slot, so it still has its devices; once a failover
-// machine takes the work over, the slot and the devices are the failover machine's.
+// machine takes the work over, the slot and the devices are the failover machine's. The devices a
+// cluster added or widened after go live has taken (carriedOver) are the setup's machines' until the
+// cluster's machine for their block connects, and then that machine's alone, as the devices moved to ping
+// only after go live (pingedMeanwhile) are the setup's SNMP machines' until a Ping only machine connects:
+// so a failure of a machine that carries either leaves them unknown, and not online.
 export function devicesPolledBy(s: NetworkAgentState, name: string): string[] {
   const held = roleOf(s, name)
   if (held === null) return []

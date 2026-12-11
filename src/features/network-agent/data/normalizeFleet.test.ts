@@ -22,6 +22,8 @@ const NO_FLEET: FleetState = {
   containers: {},
   grownClusters: [],
   otherNetwork: [],
+  removedClusters: {},
+  heldKinds: {},
 }
 
 test('the fleet normalizer reads the roles when it runs, not when its module loads', async () => {
@@ -63,4 +65,48 @@ test('a save without otherNetwork loads with none, and a saved list keeps its na
   expect(load({}).fleet.otherNetwork).toEqual([])
   expect(load({ otherNetwork: [1, 'x', 'x'] }).fleet.otherNetwork).toEqual(['x'])
   expect(load({ otherNetwork: 'x' }).fleet.otherNetwork).toEqual([])
+})
+
+test('a save without removedClusters loads with none, and an entry is kept by its name and its kinds', () => {
+  const fleet = {
+    roles: { snmp: ['nyc-netagent-01'], flow: [], syslog: [], failover: [] },
+    joining: 0, flowRaised: false, containers: {},
+  }
+  const load = (extra: object) =>
+    normalizeNetworkAgent({ machines: [FIRST_MACHINE], fleet: { ...fleet, ...extra } }, initialState())
+  expect(load({}).fleet.removedClusters).toEqual({})
+  expect(load({ removedClusters: 'x' }).fleet.removedClusters).toEqual({})
+  // An entry with a name is kept, its kinds cut to flow and syslog once each; anything else is dropped.
+  const saved = { dc: { name: 'Data center', kept: ['syslog', 'x', 'syslog'] }, bad: 3 }
+  expect(load({ removedClusters: saved }).fleet.removedClusters)
+    .toEqual({ dc: { name: 'Data center', kept: ['syslog'] } })
+  // The kinds come out in the order flow, syslog; a list that isn't one is none; a name that isn't a
+  // string drops the entry.
+  expect(load({
+    removedClusters: {
+      both: { name: 'Both', kept: ['syslog', 'flow'] }, west: { name: 'West', kept: 'flow' },
+      numbered: { name: 4, kept: [] }, nameless: { kept: ['flow'] },
+    },
+  }).fleet.removedClusters).toEqual({
+    both: { name: 'Both', kept: ['flow', 'syslog'] }, west: { name: 'West', kept: [] },
+  })
+  // A key every object has is no cluster id.
+  expect(load({ removedClusters: JSON.parse('{"__proto__":{"name":"Hidden","kept":[]}}') })
+    .fleet.removedClusters).toEqual({})
+})
+
+test('a save without heldKinds loads with none, and a cluster keeps its kinds once each, flow then syslog', () => {
+  const fleet = {
+    roles: { snmp: ['nyc-netagent-01'], flow: [], syslog: [], failover: [] },
+    joining: 0, flowRaised: false, containers: {},
+  }
+  const load = (extra: object) =>
+    normalizeNetworkAgent({ machines: [FIRST_MACHINE], fleet: { ...fleet, ...extra } }, initialState())
+  expect(load({}).fleet.heldKinds).toEqual({})
+  expect(load({ heldKinds: 'x' }).fleet.heldKinds).toEqual({})
+  expect(load({ heldKinds: { dc: ['syslog', 'x', 'flow', 'syslog'], west: ['flow'] } }).fleet.heldKinds)
+    .toEqual({ dc: ['flow', 'syslog'], west: ['flow'] })
+  // An entry that isn't a list, or holds no kind, is dropped, and so is a key every object has.
+  expect(load({ heldKinds: { text: 'flow', none: [], other: ['x'] } }).fleet.heldKinds).toEqual({})
+  expect(load({ heldKinds: JSON.parse('{"__proto__":["flow"]}') }).fleet.heldKinds).toEqual({})
 })

@@ -1,7 +1,7 @@
 import { LAB_TARGETS_TEXT } from '../data/sampleData'
 import type { NetworkAgentAccount, NetworkAgentState } from '../types'
 import { effectiveMonitoring } from './deviceRows'
-import { applyLiveMonitor, foundDevices, liveMonitorAction } from './discovery'
+import { applyLiveMonitor, foundDevices, liveMonitorAction, trapsAnswerInForce } from './discovery'
 import { exclusionOf } from './exclusions'
 import { buildInventory } from './inventory'
 import type { Device } from './inventory'
@@ -31,11 +31,13 @@ export function trapsAvailable(s: NetworkAgentState): boolean {
   return somePolledOverSnmp(s)
 }
 
-// Whether traps are received: the answer is Yes and some device is polled over SNMP. The answer is
+// Whether traps are received: the answer in force is Yes and some device is polled over SNMP. The answer
+// in force is step 2's own before the first discovery is done, and the saved one after it, so turning
+// traps on or off waits for Save changes then, as flow and syslog do (trapsAnswerInForce). The answer is
 // kept while SNMP is off everywhere, and comes back in force when SNMP does, so what step 6, the
 // firewall rules and the Overview show about traps read this and not `monitor.traps`.
 export function trapsInForce(s: NetworkAgentState): boolean {
-  return s.monitor.traps && trapsAvailable(s)
+  return trapsAnswerInForce(s) && trapsAvailable(s)
 }
 
 // Traps on the Overview: the Demo's Send traps, the line, and the senders New devices lists. A sender is

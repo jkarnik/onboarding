@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest'
 import type { FleetState, Machine, MachineRole, NetworkAgentState } from '../types'
-import { setClusterFlowRate } from './clusterEdits'
+import { setClusterFlow, setClusterFlowRate } from './clusterEdits'
 import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
 import { applyLiveMonitor, skipDiscovery, startDiscovery } from './discovery'
@@ -889,4 +889,34 @@ test("a machine named for both clusters that joins after the failure leaves the 
   expect([ownOne, ownOther].map((name) => roleOf(joined, name))).toEqual([null, null])
   expect(waitingWork(joined)).toEqual([])
   expect(settleRoles(joined)).toBe(joined)
+})
+
+// The kinds a cluster's own machines have held since go live (`fleet.heldKinds`): the Overview and a
+// removal say from it where the cluster's devices point once a kind moves back, as the baseline can't
+// say it for a cluster added after go live.
+test("a cluster's own flow and syslog machines are recorded once monitoring has started, and not before", () => {
+  const joined = settle(dcJoined())
+  expect(joined.golive.started).toBe(false)
+  expect(joined.fleet.heldKinds).toEqual({})
+  expect(dcLive().fleet.heldKinds).toEqual({ 'data-center': ['flow', 'syslog'] })
+})
+
+test('a cluster with no flow or syslog of its own, and the setup, have nothing recorded', () => {
+  const s = settle(joinMachine(withClustersLive(), { clusters: ['west'] }))
+  expect(s.fleet.heldKinds).toEqual({})
+})
+
+test('the kinds stay recorded when the cluster gives the places up, even in the settling that does it', () => {
+  // Started and not yet settled, so nothing is recorded; the one settling that gives the flow machines
+  // up still sees them hold their places.
+  const started = startRoles(settle(dcJoined()))
+  expect(started.fleet.heldKinds).toEqual({})
+  const moved = applyLiveMonitor(setClusterFlow(started, 'data-center', false))
+  const after = settleRoles(moved)
+  expect(after.fleet.roles.flow).toEqual([])
+  expect(after.fleet.heldKinds).toEqual({ 'data-center': ['flow', 'syslog'] })
+  // Another settling, and one with its flow back on, change nothing of it.
+  expect(settleRoles(after)).toBe(after)
+  expect(settle(applyLiveMonitor(setClusterFlow(after, 'data-center', true))).fleet.heldKinds)
+    .toEqual({ 'data-center': ['flow', 'syslog'] })
 })

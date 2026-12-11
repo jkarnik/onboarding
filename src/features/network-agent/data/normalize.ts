@@ -1,5 +1,5 @@
 import { MACHINE_ROLES } from '../logic/roles'
-import { isSetupStepKey, stepIndex } from '../logic/setup'
+import { advancedInUse, isSetupStepKey, stepIndex } from '../logic/setup'
 import { hasText, setupIdNumber } from '../logic/setupNames'
 import type { AgentStatus, NetworkAgentState, SetupMode, SetupStepKey } from '../types'
 import { normalizeDevices } from './normalizeDevices'
@@ -173,6 +173,15 @@ function setupStepOr(saved: unknown, fallback: SetupStepKey): SetupStepKey {
   return typeof saved === 'string' && isSetupStepKey(saved) ? saved : fallback
 }
 
+// A save whose mode is simple loads as advanced when the setup uses an advanced part (advancedInUse).
+// Until going back to simple was refused, a setup could be switched to simple with clusters, the company
+// registry or polling overrides still in use, and loading it as simple would hide what the customer set
+// up, as for a save with no mode. A simple save with nothing advanced in use stays simple. This reads the
+// setup once the rest of it is normalized, so a cluster the normalizer drops doesn't count.
+function advancedWhenPartsInUse(s: NetworkAgentState): NetworkAgentState {
+  return s.mode === 'simple' && advancedInUse(s).length > 0 ? { ...s, mode: 'advanced' } : s
+}
+
 // The normalizer for one saved setup. The store runs normalizeAccount (normalizeAccount.ts), which calls
 // this once for each setup in a saved account, and once for the lone setup of a save from round 1.
 // `initial` is initialState(), so a field that is missing or not valid comes out at its default. A
@@ -182,6 +191,7 @@ export function normalizeNetworkAgent(
   initial: NetworkAgentState,
 ): NetworkAgentState {
   const machines = normalizeMachines(saved.machines, initial.machines)
+  const monitor = normalizeMonitor(saved.monitor, initial.monitor)
   const repaired: NetworkAgentState = {
     id: setupIdOr(saved.id, initial.id),
     name: setupNameOr(saved.name, initial.name),
@@ -193,8 +203,8 @@ export function normalizeNetworkAgent(
     currentStep: setupStepOr(saved.currentStep, initial.currentStep),
     machines,
     install: normalizeInstall(saved.install, initial.install, machines),
-    monitor: normalizeMonitor(saved.monitor, initial.monitor),
-    discovery: normalizeDiscovery(saved.discovery, initial.discovery),
+    monitor,
+    discovery: normalizeDiscovery(saved.discovery, initial.discovery, monitor.traps),
     review: normalizeReview(saved.review, initial.review),
     drafts: normalizeDrafts(saved.drafts, initial.drafts),
     profiles: normalizeProfiles(saved.profiles, initial.profiles),
@@ -208,11 +218,12 @@ export function normalizeNetworkAgent(
     fleet: normalizeFleet(saved.fleet, initial.fleet),
     devices: normalizeDevices(saved.devices, initial.devices),
   }
-  return dropFailedPullOfUnsavedMachine(
+  const loaded = dropFailedPullOfUnsavedMachine(
     dropRoleNamesOfUnsavedMachines(
       stopContainersBeforeStart(
         stopRunWithoutStartOrSnapshot(stopUpgradeBeforeStart(stopAtStep2WithoutSnapshot(repaired))),
       ),
     ),
   )
+  return advancedWhenPartsInUse(loaded)
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Noted } from '../../../components/notes/Noted'
 import { Button } from '../../../components/ui/Button'
@@ -32,6 +32,11 @@ import { useRoutedNotice } from './useRoutedNotice'
 // profile the customer customized stays in the table, greyed, below the Local profile that has its
 // devices now, with nothing to set or press. Reset to standard gives that Local profile back to the
 // standard one, after they confirm it in a dialog.
+// A simple setup has no customizing and no polling overrides per profile, not even folded away: its table
+// says which profile each device got, with no lists, no Customize, Edit or Reset to standard and no note
+// on them. A draft keeps its View drafted profile, since the drafted profile's screen is in both kinds of
+// setup, so a draft's row has a second line for it alone; any other row is one line, as a greyed row is.
+// A Local profile made by customizing, from another setup, shows read-only.
 // Which rows there are and what each says is worked out by the logic from the saved demo, and the
 // overrides and the reset are saved there too. Only the profile being asked about in the dialog
 // belongs to the screen. A row is known by its own id: a Local profile made by customizing has the id
@@ -44,7 +49,8 @@ import { useRoutedNotice } from './useRoutedNotice'
 //
 // Two notes are pinned here. A note can't go inside a cell: on a narrow page its card would go under
 // the pin, in the cell. So the one on Customize, Edit and Reset to standard is round the whole table,
-// and the one on drafted profiles is on the line above it, while the table has a draft.
+// in an advanced setup, and the one on drafted profiles is on the line above it, while the table has a
+// draft.
 
 const NOTHING = 'No profiles in use yet.'
 
@@ -220,18 +226,23 @@ function PollField({ state, row, kind, onPick }: {
 // One profile, as a row group of two lines: the first has a cell for each column, and the second its
 // lists and, when it has them, View drafted profile, Customize or Edit and the reset button, which point
 // to the profile's name as their description. A greyed profile has nothing to set or press, so it is its
-// first line alone.
-function ProfileRows({ state, row, onOpen, onView, onReset, onPick }: {
+// first line alone. A simple setup has no lists, no Customize or Edit and no reset button, not even
+// folded away: a row's second line is only View drafted profile, on a draft, and any other row is its
+// first line alone. A Local profile made by customizing in another setup shows so, read-only.
+function ProfileRows({ state, row, advanced, onOpen, onView, onReset, onPick }: {
   state: NetworkAgentState
   row: ProfileRow
+  advanced: boolean
   onOpen: (profileId: string) => void
   onView: (profileId: string) => void
   onReset: (row: ProfileRow) => void
   onPick: (profileId: string, kind: PollKind, value: string) => void
 }) {
-  // Every row whose id is a draft model's has the draft's screen to view, at any stage; a greyed row has
-  // no buttons at all.
+  // Every row whose id is a draft model's has the draft's screen to view, at any stage, in both kinds of
+  // setup; a greyed row has no buttons at all.
   const viewable = !row.greyed && draftedModelOf(row.id) !== null
+  const action = advanced ? row.action : null
+  const resettable = advanced && row.resettable
   return (
     <tbody style={row.greyed ? GREYED_ROW : undefined}>
       <tr>
@@ -246,26 +257,26 @@ function ProfileRows({ state, row, onOpen, onView, onReset, onPick }: {
           {row.customMetrics > 0 && <div style={DETAIL}>{`+${row.customMetrics} added`}</div>}
         </td>
       </tr>
-      {!row.greyed && (
+      {!row.greyed && (advanced || viewable) && (
         <tr>
           <td colSpan={COLUMNS.length} style={CONTROLS_CELL}>
             <div style={CONTROLS}>
-              {(['ping', 'snmp'] as const).map((kind) => (
+              {advanced && (['ping', 'snmp'] as const).map((kind) => (
                 <PollField key={kind} state={state} row={row} kind={kind} onPick={onPick} />
               ))}
-              {(viewable || row.action !== null || row.resettable) && (
+              {(viewable || action !== null || resettable) && (
                 <div style={BUTTONS}>
                   {viewable && (
                     <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onView(row.id)}>
                       {VIEW_DRAFT_LABEL}
                     </Button>
                   )}
-                  {row.action !== null && (
+                  {action !== null && (
                     <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onOpen(row.id)}>
-                      {ACTION_LABELS[row.action]}
+                      {ACTION_LABELS[action]}
                     </Button>
                   )}
-                  {row.resettable && (
+                  {resettable && (
                     <Button type="button" variant="ghost" aria-describedby={nameId(row)} onClick={() => onReset(row)}>
                       {RESET_LABEL}
                     </Button>
@@ -325,6 +336,12 @@ function Caption({ drafts }: { drafts: boolean }) {
   )
 }
 
+// The note on Customize, Edit and Reset to standard, round the whole table in an advanced setup. A simple
+// setup has none of those buttons, so it has no note on them.
+function CustomizeNote({ advanced, children }: { advanced: boolean; children: ReactNode }) {
+  return advanced ? <Noted note={SETUP_NOTES.reviewCustomize}>{children}</Noted> : <>{children}</>
+}
+
 // The table of profiles, with the notice over it when the editor sent one, and the reset dialog while
 // the customer is asked. The dialog is for the one profile whose button was pressed, and stays until
 // the customer answers. With no profile in use, a line says so in place of the table.
@@ -336,6 +353,8 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
   const [notice, clearNotice] = useRoutedNotice()
 
   const rows = profileRows(state)
+  // A simple setup has no customizing and no polling overrides per profile.
+  const advanced = state.mode === 'advanced'
 
   // A choice picked in a row's list, for Ping or for SNMP. A value that stands for no choice is ignored,
   // and so is one setOverride passes over.
@@ -360,7 +379,7 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
       ) : (
         <>
           <Caption drafts={rows.some(isDraft)} />
-          <Noted note={SETUP_NOTES.reviewCustomize}>
+          <CustomizeNote advanced={advanced}>
             <div style={TABLE_BOX}>
               <table aria-label="Profiles" style={TABLE}>
                 <thead>
@@ -371,6 +390,7 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
                     key={row.id}
                     state={state}
                     row={row}
+                    advanced={advanced}
                     onOpen={(profileId) => navigate(editorPath(profileId, backTo))}
                     onView={(profileId) => navigate(draftedProfilePath(profileId, backTo))}
                     onReset={setAsked}
@@ -379,7 +399,7 @@ export function ProfilesTable({ backTo }: { backTo: string }) {
                 ))}
               </table>
             </div>
-          </Noted>
+          </CustomizeNote>
         </>
       )}
       {asked !== null && (
