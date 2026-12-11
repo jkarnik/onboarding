@@ -29,8 +29,8 @@ const MISSING: CSSProperties = { color: 'var(--muted)', fontSize: 13 }
 //
 // The sentence is in a status region, so a screen reader announces it when the list comes, and the
 // machines' names are kept on one line (namesKept), as the Overview's other alerts keep theirs. A cluster
-// is named by its name; one that has been removed since (a machine keeps the ids it was set up for) is
-// named by its id, so the line still says which command it is.
+// is named by its name. A cluster removed since is not named (rerunGroups leaves it out): its machines run
+// the setup's own command, as the Overview's problem for them says.
 export function RerunCommands() {
   const state = useNetworkAgent()
   const groups = rerunGroups(state)

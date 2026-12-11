@@ -1,4 +1,5 @@
 import type { Cluster, NetworkAgentState } from '../types'
+import { clustersInForce } from './clusters'
 import { isConnected } from './containers'
 import { inSecretManager, type SecretCredential } from './credentials'
 import {
@@ -111,20 +112,25 @@ export function rerunMachines(s: NetworkAgentState): string[] {
   })
 }
 
-// One group of the machines that must run a command again: the ids of the clusters it is named for
-// (`-e NR_CLUSTERS=`, none for the setup's own) and the machines, in the order they joined.
+// One group of the machines that must run a command again: the ids of the clusters in force it is named
+// for (`-e NR_CLUSTERS=`, none for the setup's own) and the machines, in the order they joined.
 export interface RerunGroup {
   clusters: readonly string[]
   machines: string[]
 }
 
-// The listed machines by the clusters they are named for, since a cluster's machine runs its cluster's
-// command: the setup's own machines first, then the groups in the order the first machine of each joined.
+// The listed machines by the clusters in force they are named for, since a cluster's machine runs its
+// cluster's command: the setup's own machines first, then the groups in the order the first machine of
+// each joined. A machine keeps the ids of the clusters removed after go live (removeCluster), and the
+// Overview tells it to run the setup's own command, without them (fleetAlerts.ts), so they are left out
+// here: a machine named for no cluster in force is in the setup's group.
 export function rerunGroups(s: NetworkAgentState): RerunGroup[] {
   const listed = new Set(rerunMachines(s))
+  const inForce = new Set(clustersInForce(s).map(({ id }) => id))
   const groups = new Map<string, RerunGroup>()
-  for (const { name, clusters } of s.machines) {
+  for (const { name, clusters: named } of s.machines) {
     if (!listed.has(name)) continue
+    const clusters = named.filter((id) => inForce.has(id))
     const key = clusters.join(',')
     const group = groups.get(key)
     if (group === undefined) groups.set(key, { clusters, machines: [name] })

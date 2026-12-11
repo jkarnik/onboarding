@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
+import { SAMPLE_SECRET } from '../data/sampleData'
 import type { NetworkAgentState } from '../types'
+import { removeCluster } from './clusterEdits'
 import { credentialsInForce } from './clusters'
 import { keepCredential } from './credentials'
 import { answeredTo } from './deviceCredentials'
@@ -23,7 +25,10 @@ import {
 } from './secretManagers'
 import { startSetup } from './setup'
 import { formatCount } from './targets'
-import { connectInRegion, dcLive, live, nameOf, secretLive, startedPingingFleet } from './testStates'
+import {
+  connectInRegion, dcLive, live, nameOf, secretLive, startedPingingFleet, testCluster, withCluster,
+  withClustersLive,
+} from './testStates'
 
 // Machines installed before the commands carried a secret manager's access settings (or carried other
 // ones) must run their command again. The store settles the list after every change
@@ -199,7 +204,12 @@ test('lists nobody while nothing is kept in a secret manager, whatever the recor
 // each cluster's in the order the groups first appear. A machine named for two clusters is a group of
 // its own, as it runs one command for both.
 test('groups the machines by their clusters, the setup\'s own first', () => {
-  const four = settled(settled(settled(joinedFirst(), joinMachine), joinMachine), joinMachine)
+  // The clusters are step 2's, since a group names only the clusters in force.
+  const step2 = withCluster(
+    withCluster(joinedFirst(), testCluster('data-center', 'Data center', '10.30.0.0/16')),
+    testCluster('west', 'West', '10.40.0.0/16'),
+  )
+  const four = settled(settled(settled(step2, joinMachine), joinMachine), joinMachine)
   const clusters: Record<string, string[]> = {
     [ONE]: ['data-center'], [TWO]: ['west', 'data-center'], [THREE]: ['west'],
   }
@@ -539,4 +549,25 @@ test('a machine that has failed, or whose devices answer to nothing kept there, 
   const s = secretLive()
   const idle = s.fleet.roles.snmp.find((name) => secretDevices(s, name).length === 0)!
   expect(secretAlerts({ ...s, fleet: { ...s.fleet, secretUnreadable: [idle] } })).toEqual([])
+})
+
+// A cluster removed after go live leaves its id on the machines set up for it (removeCluster), and the
+// Overview tells them to run the setup's own command without a cluster (the removed-machine problem,
+// fleetAlerts.ts). So a rerun command names only the clusters in force a machine is named for, a machine
+// left with none runs the setup's own command, and its group is the setup's.
+test('a machine named for a cluster removed since runs the command of the clusters in force it has left', () => {
+  // -02 is named for West alone, -03 for West and North, and West is removed after go live, before the
+  // secret manager is kept: the machines ran a command with no access settings.
+  const joined = joinMachine(joinMachine(withClustersLive(), { clusters: ['west'] }), { clusters: ['west', 'north'] })
+  const [one, two, three] = joined.machines.map(({ name }) => name)
+  const gone = removeCluster(joined, 'west')
+  expect(gone.fleet.removedClusters).toHaveProperty('west')
+  expect(gone.machines.map(({ clusters }) => clusters)).toEqual([[], ['west'], ['west', 'north']])
+
+  const kept = settled(gone, (s) => replaceCredential(s, { id: 'cred-2', version: 'v3', secretName: SAMPLE_SECRET.name }))
+  expect(rerunMachines(kept)).toEqual([one, two, three])
+  expect(rerunGroups(kept)).toEqual([
+    { clusters: [], machines: [one, two] },
+    { clusters: ['north'], machines: [three] },
+  ])
 })

@@ -4,12 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { setNotesOn } from '../../../components/notes/notesStore'
 import { getState, initialState, updateState } from '../data/networkAgentStore'
-import { JOIN_TOKEN, installCommand } from '../data/sampleData'
+import { JOIN_TOKEN, SAMPLE_SECRET, installCommand } from '../data/sampleData'
+import { removeCluster } from '../logic/clusterEdits'
 import { commandOptions, setRegistryAddress, setRegistrySource } from '../logic/install'
 import { joinMachine } from '../logic/joining'
-import { fillSampleMonitor } from '../logic/monitor'
+import { fillSampleMonitor, replaceCredential } from '../logic/monitor'
 import { startSetup } from '../logic/setup'
-import { connectInRegion, secretLive, testCluster, withCluster } from '../logic/testStates'
+import { connectInRegion, secretLive, testCluster, withCluster, withClustersLive } from '../logic/testStates'
 import type { NetworkAgentState } from '../types'
 import { FleetOverview } from '../overview/FleetOverview'
 import { REGISTRY_NEEDED } from './InstallCommand'
@@ -162,4 +163,26 @@ test('shows REGISTRY_NEEDED in place of each Copy while the company registry has
 
   expect(screen.queryByText(REGISTRY_NEEDED)).not.toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: COPY })).toHaveLength(2)
+})
+
+// A cluster removed after go live leaves its id on the machines set up for it, and the Overview tells them
+// to run the setup's own command, without a cluster (the removed-machine problem). The list says the same
+// of the secret manager's command: no row "for" a cluster that is gone, and no -e NR_CLUSTERS= with its id.
+test('a machine named only for a cluster removed since is in the setup\'s row, and its command has no cluster', async () => {
+  const live = joinMachine(withClustersLive(), { clusters: ['west'] })
+  updateState(() => removeCluster(live, 'west'))
+  expect(getState().machines.map((m) => m.clusters)).toEqual([[], ['west']])
+
+  act(() => updateState((s) => replaceCredential(s, { id: 'cred-2', version: 'v3', secretName: SAMPLE_SECRET.name })))
+  render(<RerunCommands />)
+
+  expect(lines()).toEqual([
+    "Run the install command again on 2 machines installed before it had your secret manager's access settings: " +
+    'nyc-netagent-01, nyc-netagent-02.',
+  ])
+  const [only, ...others] = copyButtons()
+  expect(others).toEqual([])
+  const command = await copiedBy(only)
+  expect(command).not.toContain('NR_CLUSTERS')
+  expect(command).toBe(installCommand(JOIN_TOKEN, commandOptions(getState(), [])))
 })
