@@ -1,8 +1,10 @@
 import { beforeEach, expect, test } from 'vitest'
 import { initialState } from '../data/networkAgentStore'
 import type { NetworkAgentState } from '../types'
+import { addCluster, setClusterTargets } from './clusterEdits'
+import { carriedOver } from './clusterPlan'
 import { startRoles } from './containers'
-import { pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { failMachine } from './failover'
 import { fillSampleMonitor } from './monitor'
 import { startSetup } from './setup'
@@ -10,11 +12,17 @@ import {
   NO_PING_HOSTNAMES, answersPing, deviceStatus, deviceStatusCounts, devicesPolledBy,
 } from './deviceStatus'
 import { buildInventory } from './inventory'
-import { addEveryMachine } from './joining'
+import { addEveryMachine, joinMachine } from './joining'
 import { monitoredLoads } from './load'
+import { collectorPlan } from './plan'
 import { joinReplacement, startReplacement } from './recovery'
-import { discovered, live, settle, withClustersLive, withPingOnly } from './testStates'
-import { ipToNumber } from './targets'
+import { settleRoles } from './roles'
+import { pingOnlyCount } from './sizing'
+import {
+  discovered, lastMachine, live, settle, startedFleet, startedWithoutFailover, withClustersLive,
+  withPingOnly,
+} from './testStates'
+import { inTargets, ipToNumber, parseTargets } from './targets'
 
 beforeEach(() => localStorage.clear())
 
@@ -182,4 +190,102 @@ test('a cluster\'s machine polls the devices in its ranges, and the setup\'s mac
   const failed = failMachine(s, west.name)
   expect(devicesPolledBy(failed, failed.recovery.takeovers[0].by)).toEqual(inWest)
   expect(inWest.every((id) => deviceStatus(id, failed) === 'online')).toBe(true)
+})
+
+// A cluster added after go live (West, 10.64.0.0/22, saved the way the live save does): its devices that
+// were monitored before are carried over, and the setup's machines keep polling them until the cluster's
+// machine for their block connects (carriedOver). 868 of the fleet's devices sit in West. The fleets are
+// built once and shared, as no test changes a state in place.
+const westAdded = (s: NetworkAgentState): NetworkAgentState =>
+  applyLiveMonitor(setClusterTargets(addCluster(s, 'West'), 'west', '10.64.0.0/22'))
+const withWestMachine = (s: NetworkAgentState): NetworkAgentState =>
+  settleRoles(joinMachine(s, { clusters: ['west'] }))
+
+let started: NetworkAgentState | undefined
+const startedOnce = (): NetworkAgentState => (started ??= startedFleet())
+let bare: NetworkAgentState | undefined
+const bareOnce = (): NetworkAgentState => (bare ??= startedWithoutFailover())
+let pinging: NetworkAgentState | undefined
+const pingingOnce = (): NetworkAgentState => (pinging ??= live())
+
+// The ids the setup's SNMP polling machines poll, the machines of the role before a cluster's machine joins.
+const polledBySetup = (s: NetworkAgentState): string[] =>
+  s.fleet.roles.snmp.flatMap((name) => devicesPolledBy(s, name))
+
+test("the setup's machines poll each device a new cluster carried over, once, until its machine joins", () => {
+  const s = startedOnce(), added = westAdded(s)
+  const carried = carriedOver(added)
+  expect(carried).toHaveLength(868)
+  const polled = polledBySetup(added), polledSet = new Set(polled)
+  expect(polledSet.size).toBe(polled.length)
+  expect(carried.every((id) => polledSet.has(id))).toBe(true)
+  expect(polled).toHaveLength(collectorPlan(added).devices)
+  expect(polled).toHaveLength(polledBySetup(s).length)
+})
+
+// The setup's SNMP polling machine that polls a carried device, the first of them: the one a test fails.
+function carrierOf(s: NetworkAgentState): string {
+  const carried = new Set(carriedOver(s))
+  const holder = s.fleet.roles.snmp.find((name) => devicesPolledBy(s, name).some((id) => carried.has(id)))
+  expect(holder).toBeDefined()
+  return holder!
+}
+
+test("when the machine that polls the carried devices fails, a failover machine stands in for it", () => {
+  const added = westAdded(startedOnce()), carried = new Set(carriedOver(added))
+  const holder = carrierOf(added)
+  const polled = devicesPolledBy(added, holder)
+  const failed = failMachine(added, holder)
+  const [takeover] = failed.recovery.takeovers
+  expect(takeover.failed).toBe(holder)
+  expect(devicesPolledBy(failed, takeover.by)).toEqual(polled)
+  expect(polled.filter((id) => carried.has(id)).every((id) => deviceStatus(id, failed) === 'online')).toBe(true)
+  expect(deviceStatusCounts(failed).unknown).toBe(0)
+})
+
+test("with no failover machine free, the carried devices of a failed machine are unknown, not online", () => {
+  const added = westAdded(bareOnce()), carried = new Set(carriedOver(added))
+  const holder = carrierOf(added)
+  const polled = devicesPolledBy(added, holder)
+  const failed = failMachine(added, holder)
+  expect(failed.recovery.takeovers).toEqual([])
+  const mine = polled.filter((id) => carried.has(id))
+  expect(mine.length).toBeGreaterThan(0)
+  expect(mine.every((id) => deviceStatus(id, added) === 'online')).toBe(true)
+  expect(mine.every((id) => deviceStatus(id, failed) === 'unknown')).toBe(true)
+  expect(devicesPolledBy(failed, holder)).toEqual(polled)
+  expect(deviceStatusCounts(failed).unknown).toBe(polled.length)
+})
+
+test("once the cluster's machine joins, the devices move to it and none of the setup's machines polls them", () => {
+  const added = westAdded(startedOnce()), carried = carriedOver(added)
+  const before = new Set(polledBySetup(added))
+  expect(carried.every((id) => before.has(id))).toBe(true)
+  const joined = withWestMachine(added)
+  const west = lastMachine(joined).name
+  expect(carriedOver(joined)).toEqual([])
+  expect([...devicesPolledBy(joined, west)].sort()).toEqual([...carried].sort())
+  const setups = [...joined.fleet.roles.snmp.filter((name) => name !== west), ...joined.fleet.roles.ping]
+  const left = new Set(setups.flatMap((name) => devicesPolledBy(joined, name)))
+  expect(carried.some((id) => left.has(id))).toBe(false)
+  expect(left.size + carried.length).toBe(deviceStatusCounts(joined).monitored)
+})
+
+test("carried devices that are only pinged are on the setup's Ping only machines", () => {
+  const s = pingingOnce(), added = westAdded(s)
+  const west = parseTargets('10.64.0.0/22').entries
+  const responders = pingRespondersFound(s).filter(({ ip }) => inTargets(west, ipToNumber(ip)!))
+  expect(responders).toHaveLength(32)
+  const pinged = added.fleet.roles.ping.flatMap((name) => devicesPolledBy(added, name))
+  const pingedSet = new Set(pinged)
+  expect(pingedSet.size).toBe(pinged.length)
+  expect(pinged).toHaveLength(pingOnlyCount(added))
+  expect(responders.every(({ id }) => pingedSet.has(id))).toBe(true)
+  // The 868 devices polled with SNMP are on the SNMP machines, and the 32 stop being the setup's once
+  // the cluster's machine joins.
+  const joined = withWestMachine(added)
+  const left = new Set(joined.fleet.roles.ping.flatMap((name) => devicesPolledBy(joined, name)))
+  expect(left.size).toBe(pingOnlyCount(joined))
+  expect(responders.some(({ id }) => left.has(id))).toBe(false)
+  expect(devicesPolledBy(joined, lastMachine(joined).name)).toHaveLength(868 + 32)
 })
