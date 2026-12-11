@@ -10,9 +10,9 @@ import type {
 import { newClusterDraft, saveCluster } from './clusterEdits'
 import { clusterPlans } from './clusterPlan'
 import { startRoles } from './containers'
-import { skipDiscovery, startDiscovery } from './discovery'
+import { pingRespondersFound, skipDiscovery, startDiscovery } from './discovery'
 import { mergeDraftPr } from './drafts'
-import { addExclusionRule, removeExclusionRule } from './exclusions'
+import { addExclusionRule, moveToPingOnly, removeExclusionRule } from './exclusions'
 import { recordVersions } from './history'
 import { seqPastIds } from './ids'
 import { connectAgentNow, setInstallRegion } from './install'
@@ -25,6 +25,7 @@ import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { setupIdNumber } from './setupNames'
 import { advance } from './simulation'
+import { roleNeeds } from './sizing'
 import { offerUpgrade, upgradeAll } from './upgrade'
 
 // States and small helpers that several tests of the logic build the same way, kept here once. Only
@@ -335,6 +336,27 @@ export function withFailoverMachine(s: NetworkAgentState): NetworkAgentState {
 // -01 to -12 poll SNMP, -13 to -20 take flow, -21 and -22 syslog, and -23 is the failover machine.
 export const startedFleet = (): NetworkAgentState =>
   settle(startRoles(settle(addEveryMachine(discovered()))))
+
+// The whole fleet as the Overview of a live setup sees it: the 542 devices that answer only ping are
+// all chosen to be monitored with ping only (spec §12 Ping), so the setup monitors 10,412 devices
+// (startedFleet's 9,870 and the 542), and the plan asks for 24 machines, one of them Ping only: -01
+// to -12 poll SNMP, -13 pings, -14 to -21 take flow, -22 and -23 syslog and -24 is the failover
+// machine, the names one past startedFleet's. `traps` sets step 2's traps answer before discovery, so
+// it stays in force once the saved answer is what says (trapsInForce). `failover: false` joins the 23
+// machines that do work and no spare, as startedWithoutFailover does, so nobody takes over a machine
+// that fails. Built on each call, as a test goes on to change the state it gets.
+export function live(options: { failover?: boolean; traps?: boolean } = {}): NetworkAgentState {
+  const { failover = true, traps = false } = options
+  const ready = sampleReady()
+  const step2 = traps ? { ...ready, monitor: { ...ready.monitor, traps: true } } : ready
+  const found = settle(skipDiscovery(startDiscovery(step2)))
+  const chosen = moveToPingOnly(found, pingRespondersFound(found).map(({ id }) => id))
+  if (failover) return settle(startRoles(settle(addEveryMachine(chosen))))
+  const { snmp, ping, flow, syslog } = roleNeeds(chosen)
+  let joined = chosen
+  for (let i = 1; i < snmp + ping + flow + syslog; i++) joined = joinMachine(joined)
+  return settle(startRoles(settle(joined)))
+}
 
 // The same state with `count` of its monitored devices moved to ping only, so the plan asks for Ping
 // only machines after the SNMP ones. The 58 PDUs go first and the other devices after them.
