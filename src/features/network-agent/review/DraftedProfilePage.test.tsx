@@ -156,6 +156,9 @@ test('in a simple setup there is no Edit in profile builder, and the rest of the
   expect(screen.getByText('In use now · Local · 48 devices polled with it')).toBeInTheDocument()
   expect(screen.getByText(IN_REVIEW)).toBeInTheDocument()
   expect(stages()).toEqual(['Drafted ✓, done', 'In use ✓, done', 'Pull request raised ✓, done', 'Merged ○, not yet'])
+  // What happens at the merge names no edit, which this setup is not offered.
+  expect(screen.getByText('When it merges, this profile becomes Standard.')).toBeInTheDocument()
+  expect(screen.queryByText(/If you edit it/)).not.toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Back to Discover' })).toHaveAttribute('href', DISCOVER_BACK)
 
   await user.click(screen.getByRole('button', { name: 'View pull request' }))
