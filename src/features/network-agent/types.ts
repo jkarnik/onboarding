@@ -165,6 +165,13 @@ export interface SnapshotCluster {
 // `credentialsFingerprint` holds all of them together, and is what the live step 2 compares. A save
 // made before it was kept has none, and then a switch or a cluster that comes or goes hides an edit
 // made beside it.
+//
+// `foundWith` keeps, from go live on, the credentials the snapshots before this one held and this one no
+// longer does, because one was removed or edited in place to another: the owner of its list (a cluster's
+// id, empty for the setup's), a bar, and the sample's credential it matches (the `credentialMatches`
+// value). A device found stays found (spec §5): one that accepts a match kept for the list it is tried
+// with is found as one that accepts a credential the list holds, while its address is scanned, and it
+// goes through the list it has now (answeredTo), only pinged when none works. Left out when none is kept.
 export interface DiscoverySnapshot {
   targetsText: string
   neverScanText: string
@@ -178,6 +185,7 @@ export interface DiscoverySnapshot {
   clusters?: SnapshotCluster[]
   credentialMatches?: Record<string, string>
   credentialFingerprints?: Record<string, string>
+  foundWith?: string[]
 }
 
 // The scan of the ranges and addresses added to step 2 once the first discovery is done, live or not.

@@ -57,6 +57,14 @@ test('the matches a snapshot kept for its credentials are kept, and an entry tha
     .toEqual({ 'cred-1': 'acme-community', 'dc:dc-cred-1': 'dc-poller' })
 })
 
+test('the matches kept for the devices found are entries of an owner and a match, each once, and none is left out', () => {
+  const foundWith = ['|acme-community', 'west|nr-poller', '|acme-community', 'nr-poller', '|', 4, null]
+  expect(normalizeSnapshot({ ...SNAPSHOT, foundWith })?.foundWith).toEqual(['|acme-community', 'west|nr-poller'])
+  for (const none of [[], 'x|y', null, ['bad']]) {
+    expect(normalizeSnapshot({ ...SNAPSHOT, foundWith: none })).toStrictEqual(SNAPSHOT)
+  }
+})
+
 test('a snapshot saved before the matches were kept has none, and so does one whose matches aren\'t a record', () => {
   expect(normalizeSnapshot(SNAPSHOT)).toStrictEqual(SNAPSHOT)
   for (const credentialMatches of ['acme-community', ['acme-community'], null, 3]) {

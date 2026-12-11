@@ -33,7 +33,7 @@ const DC_USER = 'dc-poller'
 // discovery.ts, read it).
 const ACME_MATCH = 'acme-community'
 const STORES_MATCH = 'stores-community'
-const NO_MATCH = 'none'
+export const NO_MATCH = 'none'
 
 export function credentialMatch(c: SnmpCredential): string {
   if (c.version === 'v2c') {

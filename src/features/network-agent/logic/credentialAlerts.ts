@@ -32,9 +32,10 @@ export interface CredentialAlert {
   devices?: readonly string[]
 }
 
-// How a device's answer changed, as the words need it. `before` is what it answered to, and `after` is
-// what it answers to now, or for a device that answers none the owner of its list: "the setup's" or
-// "West stores'".
+// How a device's answer changed, as the words need it. `before` is what it answered to and `after` is
+// what it answers to now. A device that answers none now has no `before`, whatever it answered to: the
+// alert is the same for all of them, and `after` is the owner of the list it is tried with, "the setup's"
+// or "West stores'".
 interface Change {
   switched: boolean
   before: string
@@ -50,16 +51,18 @@ function afterLabel(before: Answer, after: Answer): string {
   return before.version === after.version ? after.kind.slice(after.kind.indexOf(' ') + 1) : after.kind
 }
 
-// The change of a device that answered to `before` and now answers to `after`, or none. A device that
-// answers none now is told with the owner of the list it is tried with, which is the one it no longer
-// answers to any of.
-function changeOf(device: Device, before: Answer, after: Answer | null, s: NetworkAgentState): Change | null {
-  if (after !== null) {
-    return after.identity === before.identity
-      ? null : { switched: true, before: before.label, after: afterLabel(before, after) }
-  }
+// The change of a device that answered to `before` and now answers to another credential `after`, or none
+// when it is the same one (a credential moved in the list is the same).
+function switchOf(before: Answer, after: Answer): Change | null {
+  return after.identity === before.identity
+    ? null : { switched: true, before: before.label, after: afterLabel(before, after) }
+}
+
+// The change of a device that answers none now, told with the owner of the list it is tried with, which
+// is the one it no longer answers to any of.
+function noneOf(device: Device, s: NetworkAgentState): Change {
   const { cluster } = listFor(device, s)
-  return { switched: false, before: before.label, after: cluster === null ? "the setup's" : possessive(cluster.name) }
+  return { switched: false, before: '', after: cluster === null ? "the setup's" : possessive(cluster.name) }
 }
 
 // The sentence of one device, and of several that changed the same way, which says how many.
@@ -88,14 +91,17 @@ function answeredBefore(device: Device, s: NetworkAgentState, unchanged: Network
 
 // The alerts of the devices the setup polls with SNMP whose credential changed, in the order the setup
 // lists its devices, with the devices that changed the same way (the same words) in the alert of the first
-// of them. Nothing is wrong before monitoring has started.
+// of them. A device that answers none is in one, whenever it was found: one found since go live answered
+// when it was found. A device that switched is told only when the baseline found it, or the Demo changed
+// it. Nothing is wrong before monitoring has started.
 function buildAlerts(s: NetworkAgentState): ReadonlyArray<Readonly<CredentialAlert>> {
   if (!s.golive.started) return []
   const unchanged = { ...s, devices: { ...s.devices, credentialChanged: {} } }
   const groups = new Map<string, { change: Change; devices: Device[] }>()
   for (const { device } of snmpLoads(s)) {
-    const before = answeredBefore(device, s, unchanged)
-    const change = before === null ? null : changeOf(device, before, answerNow(device, s), s)
+    const after = answerNow(device, s)
+    const before = after === null ? null : answeredBefore(device, s, unchanged)
+    const change = after === null ? noneOf(device, s) : before === null ? null : switchOf(before, after)
     if (change === null) continue
     const key = JSON.stringify(change)
     const group = groups.get(key)
