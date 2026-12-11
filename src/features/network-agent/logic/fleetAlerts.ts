@@ -1,7 +1,7 @@
 import type { Cluster, NetworkAgentState } from '../types'
 import { failoverNames, machineAddress } from './allowList'
 import { carriedClusters, clusterPlans, clusterWaiting, keepsKind } from './clusterPlan'
-import { clustersInForce, possessive } from './clusters'
+import { clustersInForce, heldKindsOf, possessive } from './clusters'
 import { credentialAlerts } from './credentialAlerts'
 import { deviceProblemLists } from './deviceStatus'
 import { listenersInForce } from './discovery'
@@ -208,16 +208,17 @@ function pingedMeanwhileProblems(s: NetworkAgentState): Problem[] {
   return [{ ...agentProblem(text), clusters: [], lead: NEW_MACHINE_LEAD }]
 }
 
-// The kinds of data the cluster's devices may still send to the machines it had for them: those it kept
-// on machines of its own when monitoring started (`golive.baseline`) and doesn't keep now while the
-// setup still collects them, in the order flow, syslog. Like the carry (carriedClusters) it is worked
-// out from the state alone, so a cluster that never kept a kind, or was added after go live, has none
-// to say, and neither has a save made before the baseline kept its clusters.
+// The kinds of data the cluster's devices may still send to the machines it had for them: those its own
+// machines have held since monitoring started (`fleet.heldKinds`) that it doesn't keep now while the
+// setup still collects them, in the order flow, syslog. The cluster's machines say it, whether it kept the
+// kind when monitoring started or moved it on after (`golive.baseline` can't tell), so a cluster that never
+// had a machine for a kind has none to say, though it answered Yes to it, and neither has a save made
+// before the fleet kept the record.
 function movedBackKinds(s: NetworkAgentState, cluster: Cluster): DataKind[] {
-  const before = s.golive.baseline?.clusters?.find(({ id }) => id === cluster.id)
+  const held = heldKindsOf(s, cluster.id)
   const collected = listenersInForce(s)
   return (['flow', 'syslog'] as const).filter(
-    (kind) => before?.[kind] === true && collected[kind] && !keepsKind(s, cluster, kind),
+    (kind) => held.includes(kind) && collected[kind] && !keepsKind(s, cluster, kind),
   )
 }
 

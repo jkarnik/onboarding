@@ -491,6 +491,15 @@ test('carriedClusters says which kinds wait, and how many of the places are held
   expect(carriedClusters(withDcMachines(flowIn, 1))).toEqual([])
 })
 
+test('a cluster that was in the baseline with the kind No carries it once it turns it on', () => {
+  // West and North were in force when monitoring started, saying No to flow and syslog.
+  const s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(withClustersLive(), 'west', true), 'west', '4000'))
+  expect(carriedClusters(s)).toMatchObject([
+    { kinds: ['flow'], held: 0, need: 3, volume: { flow: 4000, syslog: 0 } },
+  ])
+  expect(carriedClusters(s)[0].cluster.id).toBe('west')
+})
+
 test('nothing is carried before monitoring starts, or for a kind the setup did not collect then', () => {
   expect(carriedClusters(withDataCenter())).toEqual([])
   const s = addDcLive(fleet(), '4000')

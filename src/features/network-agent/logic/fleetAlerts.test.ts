@@ -14,7 +14,7 @@ import { problems, refuseFailoverSample } from './fleetAlerts'
 import { buildInventory } from './inventory'
 import { addEveryMachine, joinMachine } from './joining'
 import { loadsInCluster, loadsOutsideClusters, monitoredLoads } from './load'
-import { setFlow, setTargetsText, setTraps } from './monitor'
+import { setFlow, setFlowRate, setTargetsText, setTraps } from './monitor'
 import { clusterMachines, placeClusters } from './places'
 import { setOfflineAfter } from './polling'
 import { roleOf } from './roles'
@@ -589,6 +589,17 @@ test("a cluster that kept its syslog when monitoring started has its traps at it
   expect(carriedFlow(syslogKept)?.text).not.toContain('traps')
 })
 
+test("a cluster that was in the baseline and kept neither kind has its traps going to the setup's until pointed", () => {
+  // West said No to flow and syslog when monitoring started, so its devices' traps went to the setup's
+  // address then. It turns flow on at 4,000 after go live, and once its first machine is in, its own trap
+  // address is live.
+  let s = withClustersLive((t) => setTraps(t, true))
+  expect(s.golive.baseline?.clusters).toMatchObject([{ id: 'west', flow: false, syslog: false }, { id: 'north' }])
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
+  const west = problems(joinMachine(s, { clusters: ['west'] })).find(({ text }) => text.startsWith("West's flow"))
+  expect(west?.text).toMatch(/ Its devices' SNMP traps keep going to 10\.20\.0\.\d+ until you point them at 10\.30\.\d+\.\d+\.$/)
+})
+
 // A cluster whose flow or syslog moves back to the setup's machines after go live (spec §4, "Editing
 // later", 09 Task 1c): the machines it had for that kind have no work, and the Overview names them. The
 // fixture is Data center's setup, live (dcLive): Data center kept flow and syslog from the start, with 3
@@ -683,6 +694,71 @@ test("a kind the setup stopped collecting is not asked of the cluster's devices"
   const s = settle(applyLiveMonitor(setFlow(dcLive(), false)))
   expect(noWork(s).map(({ text }) => text)).toEqual([
     `${FLOW_ONE}, ${FLOW_TWO} and ${FLOW_THREE} were set up for Data center and have no work now. ${LAST}`,
+  ])
+})
+
+// A cluster that kept a kind on machines of its own only after go live (09's phase-end review, I1): the
+// baseline doesn't say so, so what its machines held since is the fleet's own record (`heldKinds`, kept
+// by settleRoles), and a move back is said from that. Data center is added live keeping 4,000 flow, its 3
+// SNMP polling and 3 flow machines join, and its flow moves back and is saved. Traps are on.
+const DC_TRAPS = "Point Data center's SNMP traps at your setup's trap address, 10.20.0.23 UDP 162. "
+const dcAddedLiveMovedBack = (): NetworkAgentState => {
+  const joined = settle(withDcMachines(addDcLive(live({ traps: true }), '4000'), 6))
+  return settle(applyLiveMonitor(setClusterFlow(joined, 'data-center', false)))
+}
+
+test("a cluster added after go live that moves its flow back is told where to point its devices and traps", () => {
+  const s = dcAddedLiveMovedBack()
+  const [one, two, three] = s.machines.slice(-3).map(({ name }) => name)
+  expect(s.golive.baseline?.clusters).toEqual([])
+  expect(noWork(s)).toEqual([{
+    ...agent(
+      `${one}, ${two} and ${three} were set up for Data center and have no work now. If Data center's ` +
+      `devices still send flow to them, point them at your setup's flow machines. ${DC_TRAPS}${LAST}`),
+    clusters: [],
+  }])
+})
+
+test("and the sentence is kept once the cluster is removed", () => {
+  const s = removed(dcAddedLiveMovedBack(), 'data-center')
+  const names = s.machines.slice(-6).map(({ name }) => name)
+  expect(noWork(s)).toEqual([{
+    ...agent(
+      `${names.slice(0, 5).join(', ')} and ${names[5]} were set up for Data center, which no longer exists. ` +
+      "Point the devices it had at your setup's flow machines, and their SNMP traps at your setup's trap " +
+      `address, 10.20.0.23 UDP 162. ${ONCE_GONE}`),
+    clusters: [],
+  }])
+})
+
+test("a cluster that was in the baseline with flow No and moved it on and back says it too", () => {
+  // West said No to flow when monitoring started, turns it on at 4,000 after go live, its 1 SNMP polling and
+  // 3 flow machines join, and it turns flow off again. Traps are off, so they have nothing to say.
+  let s = withClustersLive()
+  s = applyLiveMonitor(setClusterFlowRate(setClusterFlow(s, 'west', true), 'west', '4000'))
+  for (let i = 0; i < 4; i++) s = joinMachine(s, { clusters: ['west'] })
+  const [one, two, three] = settle(s).machines.slice(-3).map(({ name }) => name)
+  const back = settle(applyLiveMonitor(setClusterFlow(settle(s), 'west', false)))
+  expect(noWork(back).map(({ text }) => text)).toEqual([
+    `${one}, ${two} and ${three} were set up for West and have no work now. If West's devices still send ` +
+    `flow to them, point them at your setup's flow machines. ${LAST}`,
+  ])
+})
+
+test("a kind the cluster's machines never held is not said, though the cluster said Yes to it", () => {
+  // The setup collected no flow when monitoring started, so Data center's Yes to flow gave it no flow
+  // machine. A save that turns the setup's flow on and Data center's off moves nothing of Data center's.
+  let s = withDataCenter({ flow: false })
+  const [dc] = clusterPlans(s)
+  expect(dc.flowMachines).toBe(0)
+  for (let i = 0; i < dc.machines + dc.syslogMachines + 1; i++) s = joinMachine(s, { clusters: ['data-center'] })
+  s = settle(startRoles(settle(s)))
+  const spare = lastMachine(s).name
+  expect(roleOf(s, spare)).toBeNull()
+  s = setClusterFlow(setFlowRate(setFlow(s, true), '8000'), 'data-center', false)
+  expect(noWork(settle(applyLiveMonitor(s))).map(({ text }) => text)).toEqual([
+    `${spare} was set up for Data center and has no work now. Run its command again without a cluster, ` +
+    "or with another cluster's.",
   ])
 })
 
@@ -857,11 +933,12 @@ test("a removed cluster is said once, and the machines it had are not also said 
   expect(problems(s).filter(({ text }) => text.includes('Data center'))).toHaveLength(1)
 })
 
-test("the kinds the cluster kept in force are the ones said, and the traps need traps in force", () => {
-  // Syslog moved back and saved before the removal: Data center kept only flow on machines of its own.
+test("the kinds the cluster kept are the ones said, and the traps need traps in force", () => {
+  // Syslog moved back and saved before the removal: Data center keeps only flow on machines of its own
+  // now, and its devices may still send syslog to the machine it had for it, so both are said.
   const moved = dcMovedBack(dcLive(), ['syslog'])
   expect(noWork(removed(moved, 'data-center'))[0].text).toContain(
-    "Point the devices it had at your setup's flow machines, and their SNMP traps at your setup's trap address, ")
+    "Point the devices it had at your setup's flow and syslog machines, and their SNMP traps at your setup's trap address, ")
   // An edit step 2 hasn't saved yet changes nothing of what the cluster kept.
   const unsaved = setClusterFlow(dcLive(), 'data-center', false)
   expect(noWork(removed(unsaved, 'data-center'))[0].text).toContain("at your setup's flow and syslog machines, and ")

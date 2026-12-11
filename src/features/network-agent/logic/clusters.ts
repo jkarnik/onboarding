@@ -124,6 +124,13 @@ export function deviceCluster(
   return rangesInForce(s).find(({ entries }) => inTargets(entries, address))?.cluster ?? null
 }
 
+// The kinds of data machines of the cluster's own have held since monitoring started, in the order flow,
+// syslog (`fleet.heldKinds`): none for an id with no record. A key that every object has is no cluster id.
+export function heldKindsOf(s: NetworkAgentState, id: string): readonly DataKind[] {
+  const { heldKinds } = s.fleet
+  return Object.prototype.hasOwnProperty.call(heldKinds, id) ? heldKinds[id] : []
+}
+
 // What a cluster's volume of each kind is counted in, as the sentence of keptVolumeProblem says it.
 // (sizing.ts has these words too, but this file may not import it.)
 const KEPT_NOUN: Readonly<Record<DataKind, string>> = {

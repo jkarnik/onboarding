@@ -80,14 +80,32 @@ function normalizeRemovedClusters(
   return removed
 }
 
+// The kinds of data each cluster's machines have held since go live, by cluster id. Each entry is checked
+// on its own: the kinds are cut to flow and syslog, each once and in that order, and an entry that is not
+// a list, holds none of them, or has the key `__proto__`, which every object has, is dropped. `initial` is
+// returned when there is nothing to repair them from.
+function normalizeHeldKinds(
+  saved: unknown,
+  initial: FleetState['heldKinds'],
+): FleetState['heldKinds'] {
+  if (!isRecord(saved)) return initial
+  const held: FleetState['heldKinds'] = {}
+  for (const [id, listed] of Object.entries(saved)) {
+    if (id === '__proto__' || !Array.isArray(listed)) continue
+    const kinds = KEPT_KINDS.filter((kind) => listed.includes(kind))
+    if (kinds.length > 0) held[id] = kinds
+  }
+  return held
+}
+
 // The fields are repaired on their own, so a field that is damaged does not cost the good
 // ones beside it, and what comes back is valid and loads again as it is. `joining` is a whole
 // number from 0 up, and -0 comes back as 0 (tickCountOr). `grownClusters` is a list of cluster ids,
 // repaired as a list of names (namesOr), so a save from before the Demo could grow clusters loads
 // with none. `otherNetwork` is repaired the same way, so a save from before the Demo could put a
 // cluster in another network loads with none. `removedClusters` is repaired entry by entry
-// (normalizeRemovedClusters), and a save from before it loads with none. A field that is not part of
-// the state is not kept.
+// (normalizeRemovedClusters), and so is `heldKinds` (normalizeHeldKinds), and a save from before either
+// loads with none. A field that is not part of the state is not kept.
 export function normalizeFleet(saved: unknown, initial: FleetState): FleetState {
   if (!isRecord(saved)) return initial
   return {
@@ -98,5 +116,6 @@ export function normalizeFleet(saved: unknown, initial: FleetState): FleetState 
     grownClusters: namesOr(saved.grownClusters, initial.grownClusters),
     otherNetwork: namesOr(saved.otherNetwork, initial.otherNetwork),
     removedClusters: normalizeRemovedClusters(saved.removedClusters, initial.removedClusters),
+    heldKinds: normalizeHeldKinds(saved.heldKinds, initial.heldKinds),
   }
 }

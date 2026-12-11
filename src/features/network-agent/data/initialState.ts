@@ -117,6 +117,7 @@ export function initialState(): NetworkAgentState {
       grownClusters: [],
       otherNetwork: [],
       removedClusters: {},
+      heldKinds: {},
     },
     // The Demo has not made anything happen to a device: none is offline, none has stopped answering
     // SNMP or ping, no credential was changed, none refuses the failover, and no trap has come in.

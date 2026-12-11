@@ -122,6 +122,7 @@ test('initialState is empty, simple, on the install step, with every check pendi
       grownClusters: [],
       otherNetwork: [],
       removedClusters: {},
+      heldKinds: {},
     },
     devices: {
       offline: [],
@@ -3284,6 +3285,7 @@ const NO_FLEET: FleetState = {
   grownClusters: [],
   otherNetwork: [],
   removedClusters: {},
+  heldKinds: {},
 }
 // These save the three machines beside the fleet, so that every name in it is a saved machine, and
 // say monitoring has started, so that the containers in it are kept (see the cross-slice tests
@@ -3392,6 +3394,7 @@ test('keeps a valid fleet as it is', () => {
     grownClusters: ['stores', 'stores-north'],
     otherNetwork: [],
     removedClusters: {},
+    heldKinds: {},
   }
 
   expect(fleetOf(fleet)).toEqual(fleet)
@@ -3445,6 +3448,7 @@ test('repairs a hand-edited fleet', () => {
     grownClusters: [],
     otherNetwork: [],
     removedClusters: {},
+    heldKinds: {},
   })
 })
 
@@ -3649,6 +3653,7 @@ test('keeps the fleet through a reload', () => {
     grownClusters: ['stores'],
     otherNetwork: [],
     removedClusters: {},
+    heldKinds: {},
   }
   // A region is picked before any machine joins, and a save with machines and none loads as US.
   updateState((s) => ({
@@ -3678,6 +3683,7 @@ test('Reset empties it: no role held, none joining, flow volume not raised, no c
       grownClusters: ['stores'],
       otherNetwork: ['stores'],
       removedClusters: {},
+      heldKinds: {},
     },
   }))
   expect(getState().fleet.roles.snmp).toEqual([NYC_01])
@@ -3874,6 +3880,7 @@ const FLEET_WITH_CONTAINERS = {
   grownClusters: [],
   otherNetwork: [],
   removedClusters: {},
+  heldKinds: {},
 }
 
 test.each<[string, unknown]>([

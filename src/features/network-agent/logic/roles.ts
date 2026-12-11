@@ -1,6 +1,7 @@
 import type { FleetState, MachineRole, NetworkAgentState, RecoveryState } from '../types'
 import { clusterPlans, tooSmallToShare } from './clusterPlan'
 import type { ClusterPlan } from './clusterPlan'
+import { heldKindsOf } from './clusters'
 import { placeClusters, placesOf } from './places'
 import { roleNeeds } from './sizing'
 
@@ -423,6 +424,27 @@ function handBack(s: NetworkAgentState, joined: Joined): NetworkAgentState {
   return { ...s, fleet: { ...s.fleet, roles }, recovery: { ...s.recovery, takeovers } }
 }
 
+// The kinds of data the machines of each cluster in force have held since monitoring started
+// (`fleet.heldKinds`): those already recorded, with the kinds a place of the cluster's own holds, as the
+// roles stood before settling and as they stand settled, so a kind is recorded by the settling that gives
+// its places up as well. A place is a cluster's own for flow or syslog when it works for that cluster
+// alone (doesFor). Nothing is recorded before monitoring has started, and when nothing is added the same
+// record comes back.
+function heldKindsAfter(
+  s: NetworkAgentState, plans: readonly ClusterPlan[],
+  before: Record<MachineRole, readonly Place[]>, after: Record<MachineRole, readonly Place[]>,
+): FleetState['heldKinds'] {
+  if (!s.golive.started) return s.fleet.heldKinds
+  let held = s.fleet.heldKinds
+  for (const { cluster } of plans) {
+    const had = heldKindsOf(s, cluster.id)
+    const kinds = (['flow', 'syslog'] as const).filter((kind) => had.includes(kind) ||
+      [...before[kind], ...after[kind]].some(({ clusters }) => doesFor(clusters, cluster.id, kind)))
+    if (kinds.length > had.length) held = { ...held, [cluster.id]: kinds }
+  }
+  return held
+}
+
 // One settling of the roles, and whether a waiting place went to a machine named for more clusters
 // than it worked for (fillClusters), after which the places that stay are to be read again.
 function settleOnce(state: NetworkAgentState): { settled: NetworkAgentState; widened: boolean } {
@@ -446,13 +468,17 @@ function settleOnce(state: NetworkAgentState): { settled: NetworkAgentState; wid
   )
   const roles: FleetState['roles'] = byRole((role) => filled[role].map(({ name }) => name))
   const takeovers = takeoversAfter(s.recovery.takeovers, before, filled)
+  const heldKinds = heldKindsAfter(s, plans, places, filled)
   const sameRoles = MACHINE_ROLES.every((role) => sameNames(roles[role], s.fleet.roles[role]))
+  const sameHeld = heldKinds === s.fleet.heldKinds
   const sameTakeovers = takeovers === s.recovery.takeovers
-  if (sameRoles && sameTakeovers) return { settled: s, widened }
+  if (sameRoles && sameHeld && sameTakeovers) return { settled: s, widened }
   return {
     settled: {
       ...s,
-      fleet: sameRoles ? s.fleet : { ...s.fleet, roles },
+      fleet: sameRoles && sameHeld ? s.fleet : {
+        ...s.fleet, roles: sameRoles ? s.fleet.roles : roles, heldKinds,
+      },
       recovery: sameTakeovers ? s.recovery : { ...s.recovery, takeovers },
     },
     widened,

@@ -11,7 +11,7 @@ import {
   setClusterExclude, setClusterFlow, setClusterFlowRate, setClusterNeverScan, setClusterSyslog,
   setClusterSyslogRate, setClusterTargets, withClusterDraft,
 } from './clusterEdits'
-import { foundDevices, skipDiscovery, startDiscovery } from './discovery'
+import { applyLiveMonitor, foundDevices, skipDiscovery, startDiscovery } from './discovery'
 import { addExclusionRule, excludeDevices, includeDevice, removeExclusionRule } from './exclusions'
 import { joinMachine } from './joining'
 import { setFlow } from './monitor'
@@ -19,7 +19,7 @@ import { collectorPlan } from './plan'
 import { roleOf } from './roles'
 import { startSetup } from './setup'
 import {
-  filledSample, lastMachine, settle, testCluster, withCluster, withClustersLive,
+  dcLive, filledSample, lastMachine, settle, testCluster, withCluster, withClustersLive,
 } from './testStates'
 
 test('a cluster gets its id from its name, and keeps it when renamed', () => {
@@ -282,6 +282,25 @@ test("removing West after go live gives its devices back to the setup, and its m
   // The machine is still named for West, and the state records what West was.
   expect(s.machines.find((m) => m.name === west)?.clusters).toEqual(['west'])
   expect(s.fleet.removedClusters).toEqual({ west: { name: 'West', kept: [] } })
+})
+test("a removed cluster keeps the kinds its machines held, though it had moved them back", () => {
+  // Data center's flow and syslog both moved back and were saved, so it keeps neither now, and the
+  // removal still records both: they are where its devices were pointed (`fleet.heldKinds`).
+  const moved = settle(applyLiveMonitor(setClusterSyslog(setClusterFlow(dcLive(), 'data-center', false), 'data-center', false)))
+  expect(moved.fleet.heldKinds).toEqual({ 'data-center': ['flow', 'syslog'] })
+  const s = removeCluster(moved, 'data-center')
+  expect(s.fleet.removedClusters).toEqual({ 'data-center': { name: 'Data center', kept: ['flow', 'syslog'] } })
+  expect(s.fleet.heldKinds).toEqual({})
+  // A kind it keeps now is recorded too, and one the setup stopped collecting is not.
+  expect(removeCluster(dcLive(), 'data-center').fleet.removedClusters['data-center'].kept).toEqual(['flow', 'syslog'])
+  const noFlow = settle(applyLiveMonitor(setFlow(dcLive(), false)))
+  expect(removeCluster(noFlow, 'data-center').fleet.removedClusters['data-center'].kept).toEqual(['syslog'])
+})
+test("a removal clears the kinds recorded for the cluster, whatever machines are named for it", () => {
+  const before = withCluster(filled(), testCluster('west', 'West', '10.20.0.0/16'))
+  const state = { ...before, fleet: { ...before.fleet, heldKinds: { west: ['flow' as const], other: ['syslog' as const] } } }
+  expect(removeCluster(state, 'west').fleet.heldKinds).toEqual({ other: ['syslog'] })
+  expect(removeCluster(state, 'nobody').fleet.heldKinds).toEqual(state.fleet.heldKinds)
 })
 test("a removal before go live records nothing, and so does one no machine is set up for", () => {
   const before = withCluster(filled(), testCluster('west', 'West', '10.20.0.0/16'))
