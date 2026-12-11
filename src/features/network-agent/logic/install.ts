@@ -1,4 +1,5 @@
 import { FIRST_MACHINE } from '../data/sampleData'
+export { commandAddress } from '../data/sampleData'
 import type { InstallCommandOptions } from '../data/sampleData'
 import type {
   DataRegion, ImageRegistry, Machine, NetworkAgentState, PreflightCheckId, PreflightStatus,
@@ -160,6 +161,10 @@ export const REGION_FIRST = 'Choose a data region first'
 // What step 1's Continue says while the company's registry has no address (registryAddressMissing): the
 // command and the registry check both wait for it.
 export const REGISTRY_ADDRESS_FIRST = "Enter your registry's address first."
+
+// What a field of the registry's address says under it while it is blank once the setup is live, and
+// why Save is off in the summary's Edit address: a live setup keeps an address, so a blank is not saved.
+export const REGISTRY_ADDRESS_NEEDED = "Enter your registry's address."
 
 // Adds the first machine. Waiting out the ticks and skipping the wait both end here, so both
 // leave the same state behind, and neither changes whether Copy was pressed. The machine is named

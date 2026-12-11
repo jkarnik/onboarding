@@ -7,6 +7,8 @@ import { NotesSwitch } from '../../../components/notes/NotesSwitch'
 import { Button, buttonLinkStyle } from '../../../components/ui/Button'
 import { TextField } from '../../../components/ui/TextField'
 import { updateState, useNetworkAgent, useNetworkAgentAccount } from '../data/networkAgentStore'
+import { clustersInForce } from '../logic/clusters'
+import { REGISTRY_ADDRESS_NEEDED, commandAddress, setRegistryAddress } from '../logic/install'
 import { joinToken } from '../logic/recovery'
 import { OVERVIEW_PATH } from '../logic/setup'
 import { renameSetup, setupNameProblem } from '../logic/setups'
@@ -22,15 +24,17 @@ import { RecoveryPanel } from './RecoveryPanel'
 // that takes its place (RecoveryPanel), so the failure, its one Replace machine for each machine that
 // stopped responding, the box for the new machine, with the focus moves that go with it, and the line
 // about where it was restored from show here too; and a section for each part of the setup (Name,
-// Machines, What to monitor, Excluded devices, Profiles and polling, Flow while flow is live, Deployment
-// plan), each a list of its lines and the links to the page or step that changes it. The Name section is
-// a field, with Save beside it, in place of a list (NameField), and the page keeps only what is typed in
-// it. The sections, their lines and their links come from the saved demo through the logic
-// (setupSummary), so the page follows an edit, the scan of an added range, a machine that fails and the
-// one that replaces it. Before monitoring has started there is nothing to summarize, so a visit goes to
-// the Overview, which shows the pitch, with a way to start setup or to resume it at the step it is on.
-// The whole page is in a notes layout, which holds one note, on the Edit of What to monitor (the one
-// note for every Edit).
+// Install, Machines, What to monitor, Excluded devices, Profiles and polling, Flow while flow is live,
+// Deployment plan), each a list of its lines and the links to the page or step that changes it. The Name
+// section is a field, with Save beside it, in place of a list (NameField), and the page keeps only what is
+// typed in it. Install says step 1's settings; with the company's registry its Images line has Edit
+// address at its end, which opens a field in the line (EditAddress). Under the machines, the command that
+// adds a machine is followed by one for each cluster in force, which carries the cluster's id. The
+// sections, their lines and their links come from the saved demo through the logic (setupSummary), so the
+// page follows an edit, the scan of an added range, a machine that fails and the one that replaces it.
+// Before monitoring has started there is nothing to summarize, so a visit goes to the Overview, which
+// shows the pitch, with a way to start setup or to resume it at the step it is on. The whole page is in
+// a notes layout, which holds one note, on the Edit of What to monitor (the one note for every Edit).
 //
 // Under the title row a ghost link goes back to the Overview. A save made in step 2 opens this page with
 // the router state { focus: 'monitor' }, and the page then moves the focus, once, to the heading of What
@@ -64,6 +68,11 @@ const LIST: CSSProperties = { margin: 0, padding: 0, listStyle: 'none' }
 const LINE: CSSProperties = { padding: '10px 14px' }
 const DIVIDED: CSSProperties = { ...LINE, borderTop: '1px solid var(--border)' }
 const NOTE: CSSProperties = { margin: 0, padding: '10px 14px', borderTop: '1px solid var(--border)' }
+// A line with a control at its end: the words and the control share the row, and wrap where there is no
+// room, the field a control opens taking a row of its own.
+const WITH_CONTROL: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px',
+}
 
 // The links to the pages that change a section stand in a row under its lines, and wrap where there is
 // no room. They are router links in the quiet look of a ghost button, as the other links of the Overview
@@ -92,6 +101,8 @@ const SAVE: CSSProperties = { margin: '20px 0 0' }
 // over it.
 const INSTALL: CSSProperties = { margin: '12px 0 0' }
 const LEAD_IN: CSSProperties = { margin: '0 0 8px' }
+// A cluster's command stands under the one that adds a machine, with its own lead-in, as clear of it.
+const CLUSTER_COMMAND: CSSProperties = { margin: '16px 0 0' }
 
 // A part of the page: its heading, then what it shows. The section is named by its heading, so a screen
 // reader's user can move between the parts by name. The heading is given a ref when the page may move
@@ -117,19 +128,29 @@ function Section({ title, headingRef, children }: {
   )
 }
 
-// The lines of a section, one list item each, in the order the logic gives them. A section that
+// The lines of a section, one list item each, in the order the logic gives them. A line may have a
+// control of the page's own at its end (`beside` gives it, from the line's words): the Install section
+// has Edit address there. A line is keyed by its place, so a control that is open stays the same one when
+// the words of its line change, as they do once what it edits is saved. A section that
 // has `notes` (What to monitor) shows them under the list, in the same box, in one live region
 // (`role="status"`) that is on the page even when it holds nothing, so that a screen reader says what is
 // written into it. The region belongs to the section, so a note whose words change stays in the same
 // element, and the notes are keyed by their place and not by their words, which would make a new element
 // of each change.
-function Lines({ lines, notes }: { lines: readonly string[]; notes?: readonly string[] }) {
+function Lines({ lines, notes, beside }: {
+  lines: readonly string[]; notes?: readonly string[]; beside?: (line: string) => ReactNode
+}) {
   return (
     <div style={BOX}>
       <ul style={LIST}>
-        {lines.map((line, i) => (
-          <li key={line} style={i === 0 ? LINE : DIVIDED}>{line}</li>
-        ))}
+        {lines.map((line, i) => {
+          const control = beside?.(line)
+          return (
+            <li key={i} style={{ ...(i === 0 ? LINE : DIVIDED), ...(control ? WITH_CONTROL : null) }}>
+              {control ? <><span>{line}</span>{control}</> : line}
+            </li>
+          )
+        })}
       </ul>
       {notes !== undefined && (
         <div role="status">
@@ -186,6 +207,75 @@ function NameField() {
   )
 }
 
+// What the field of Edit address says under it while it holds an address: when the machines use it. While
+// it holds none, it says REGISTRY_ADDRESS_NEEDED, which is also why Save is off.
+const ADDRESS_HINT = 'Machines use the saved address from their next image pull.'
+
+// The field Edit address opens takes a row of its own under the Images line, with Save and Cancel under it.
+const EDITOR: CSSProperties = { flexBasis: '100%' }
+const EDITOR_BUTTONS: CSSProperties = { display: 'flex', gap: 8 }
+
+// Edit address, at the end of the Images line of a company registry: it opens a field with the address
+// the setup has, and Save keeps the one typed (setRegistryAddress, which is as usable once the setup is
+// live as before), so the machines use it from their next image pull and every command after this one
+// names it. Nothing is saved until Save, Save is off while the address is as it was and while it is
+// blank (an address that is no address would leave the setup with no command), and Cancel leaves the
+// address alone. Save is off as well for the address with a closing slash added or dropped, which names
+// the same image (commandAddress). The field is a form, so Enter saves, as the press of Save does, and
+// Escape cancels, as Cancel does. The focus goes into the field when it opens and back to Edit address
+// when it closes, since the button that was pressed has gone.
+function EditAddress() {
+  const address = useNetworkAgent().install.registry.address
+  const [text, setText] = useState<string | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const closed = useRef(false)
+  const open = text !== null
+  useLayoutEffect(() => {
+    if (open) root.current?.querySelector('input')?.focus()
+    else if (closed.current) root.current?.querySelector('button')?.focus()
+  }, [open])
+  const close = () => {
+    closed.current = true
+    setText(null)
+  }
+  const blank = open && text.trim() === ''
+  const unchanged = open && commandAddress(text) === commandAddress(address)
+  const save = () => {
+    if (!open || blank || unchanged) return
+    updateState((s) => setRegistryAddress(s, text))
+    close()
+  }
+  return (
+    <div ref={root} style={open ? EDITOR : undefined}>
+      {open ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            save()
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') close()
+          }}
+        >
+          <TextField
+            label="Registry address"
+            value={text}
+            onChange={setText}
+            error={blank ? REGISTRY_ADDRESS_NEEDED : undefined}
+            hint={ADDRESS_HINT}
+          />
+          <div style={EDITOR_BUTTONS}>
+            <Button type="submit" disabled={blank || unchanged}>Save</Button>
+            <Button type="button" variant="ghost" onClick={close}>Cancel</Button>
+          </div>
+        </form>
+      ) : (
+        <Button variant="ghost" onClick={() => setText(address)}>Edit address</Button>
+      )}
+    </div>
+  )
+}
+
 // The links of a section, under its lines. The Edit of What to monitor carries the page's one note, which
 // says what every Edit does: the pin goes just after the link, as that is a button's place.
 function SectionLinks({ id, links }: { id: SummarySection['id']; links: SummarySection['links'] }) {
@@ -225,6 +315,11 @@ export function SetupSummaryPage() {
 
   if (!state.golive.started) return <Navigate to={OVERVIEW_PATH} replace />
 
+  // The control at the end of a line of Install: Edit address by the Images line of a company registry
+  // (New Relic's has no address to edit, and a simple setup has no Images line).
+  const installControl = (line: string): ReactNode =>
+    line.startsWith('Images: ') && state.install.registry.source === 'company' ? <EditAddress /> : null
+
   return (
     <NotesLayout>
       <div style={PAGE}>
@@ -238,12 +333,26 @@ export function SetupSummaryPage() {
         <RecoveryPanel />
         {setupSummary(state).map(({ id, title, lines, notes, links }) => (
           <Section key={id} title={title} headingRef={id === 'monitor' ? monitorHeading : undefined}>
-            {id === 'name' ? <NameField /> : <Lines lines={lines} notes={notes} />}
+            {id === 'name' ? (
+              <NameField />
+            ) : (
+              <Lines lines={lines} notes={notes} beside={id === 'install' ? installControl : undefined} />
+            )}
             <SectionLinks id={id} links={links} />
             {id === 'machines' && state.recovery.replacing === null && (
               <div style={INSTALL}>
                 <p style={LEAD_IN}>{ADD_MACHINE}</p>
                 <InstallCommand token={joinToken(state)} label={COPY_LABEL} />
+                {clustersInForce(state).map((cluster) => (
+                  <div key={cluster.id} style={CLUSTER_COMMAND}>
+                    <p style={LEAD_IN}>{`To add a machine for ${cluster.name}, run this command on it.`}</p>
+                    <InstallCommand
+                      token={joinToken(state)}
+                      label={`${COPY_LABEL} for ${cluster.name}`}
+                      clusters={[cluster.id]}
+                    />
+                  </div>
+                ))}
               </div>
             )}
           </Section>

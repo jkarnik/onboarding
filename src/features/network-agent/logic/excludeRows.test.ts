@@ -870,7 +870,8 @@ test('the count lines count the devices that are ping only, whatever their words
   const off = setOverride(withPingOnly(s, rtr.id, first.id), profileId, 'snmp', 'off')
   const before = excludeLineCounts(s)
   const after = excludeLineCounts(off)
-  // The two, and each device whose profile has SNMP off (the router's own move is named before the profile's).
+  // The two, and each device whose profile has SNMP off (the router's own move is named before the
+  // profile's).
   const byProfile = excludeRows(off, '', 'all').filter((r) => r.status === 'ping-profile').map((r) => r.id)
   expect(byProfile.length).toBeGreaterThan(0)
   expect(after.pingOnly).toBe(new Set([rtr.id, first.id, ...byProfile]).size)
@@ -882,7 +883,7 @@ test('the count lines count the devices that are ping only, whatever their words
   expect({ ...after, monitored: 0, pingOnly: 0 }).toEqual({ ...before, monitored: 0, pingOnly: 0 })
 })
 
-test('a device that answers only ping and a rule excludes is one of the excluded, and of the devices found', () => {
+test('a device that answers only ping and a rule excludes is one of the excluded and of those found', () => {
   const s = fillDone()
   const [first] = excludeRows(s, '', 'ping-only')
   const ruled = addExclusionRule(s, 'hostname', first.ip)
@@ -917,7 +918,7 @@ test('a selection can hold every device nobody excludes, those that answer only 
   expect(selectable.size).toBe(10756 - 344 - 1)
 })
 
-test('what a selection does: Exclude takes the devices that answer SNMP, Ping only those not ping only yet', () => {
+test('what a selection does: Exclude takes those that answer SNMP, Ping only those not ping only yet', () => {
   const s = withPingOnly(discovered(), 'dev-1')
   const [first, second] = excludeRows(s, '', 'ping-only')
   const chosen = withPingOnly(s, 'dev-1', second.id)

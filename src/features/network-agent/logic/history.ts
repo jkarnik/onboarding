@@ -2,18 +2,21 @@ import { DRAFT_MODELS, STANDARD_PROFILES } from '../data/profiles'
 import type { DeviceCategory } from '../data/profiles'
 import { SCHEDULED_DEVICE_IDS, eventDevices } from '../data/scheduled'
 import type {
-  DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
+  Cluster, DiscoverySnapshot, ExclusionRule, NetworkAgentState, PollKind, PollSetting, SavedVersion,
 } from '../types'
+import { clustersInForce, possessive } from './clusters'
 import {
-  discoveryView, foundDevices, isMerged, liveMonitorAction, scannedBySave, snapshotDevices,
-  snapshotOfStep2, standardNameOf,
+  devicesInForce, discoveryView, foundDevices, isMerged, liveMonitorAction, pingRespondersFound,
+  scannedBySave, snapshotOfStep2, standardNameOf,
 } from './discovery'
-import { excludingRule, ruleLabel } from './exclusions'
+import { excludingRule, monitoredPingResponders, ruleLabel } from './exclusions'
+import { commandAddress } from './install'
 import { oncePerState } from './memo'
 import { parseVolume } from './monitor'
-import { intervalWords } from './polling'
+import { PING_RESPONDERS } from './pingResponders'
+import { intervalWords, missedPingsWords } from './polling'
 import { sameValue } from './profileEditor'
-import { countOf, formatCount, parseTargets } from './targets'
+import { countOf, countTargetLines, formatCount, parseTargets } from './targets'
 import { UPGRADE_VERSION, upgradeFinished } from './upgrade'
 
 // The saved setup's version history (step 8). The setup is saved in the customer's New Relic account,
@@ -95,9 +98,10 @@ interface Item {
 // and the item keeps the text it was saved with. A step with `between` is not compared by its items at
 // all once live: it gives the versions that a change made, from the state before it and the one after
 // (`byHand`, whose versions count what a single press did, which no state holds, and `polling` and
-// `volumes`, whose versions are worded from values and not from the words of their items). Its items
-// are what a draft shows, and what go live saves; `volumes` has neither, and shows its items only for a
-// live setup that has no log.
+// `volumes`, whose versions are worded from values and not from the words of their items; and the
+// settings that only a live setup is told to have changed, which have no items: `installSettings`,
+// `pingOnly`, `traps` and `clusters`). Its items are what a draft shows, and what go live saves;
+// `volumes` has neither, and shows its items only for a live setup that has no log.
 interface Step {
   name: string
   items: (s: NetworkAgentState) => Item[]
@@ -143,25 +147,64 @@ function installed(s: NetworkAgentState): Item[] {
   return [{ key: 'installed', what: `Installed the agent on ${s.machines[0].name}` }]
 }
 
+// Where the machines pull the agent's images from, as an address: the company's registry's, as the
+// install command names it (commandAddress: trimmed, no closing slash, so a slash added or dropped makes
+// no other image), and none for New Relic's, which has no address of its own to set.
+const registryAddress = ({ install }: NetworkAgentState): string =>
+  install.registry.source === 'company' ? commandAddress(install.registry.address) : ''
+
+// What a change of the registry says: "Switched to your company's registry" and "Switched to New Relic's
+// registry" for a switch between the two, which moves every machine's pull, and "Changed the registry
+// address" for a change of the company's address. None when the images come from the same place.
+function registryChange(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  const [was, now] = [prev.install.registry.source, next.install.registry.source]
+  const what = was !== now
+    ? `Switched to ${now === 'company' ? "your company's" : "New Relic's"} registry`
+    : registryAddress(prev) === registryAddress(next) ? null : 'Changed the registry address'
+  return what === null ? [] : [{ key: 'registry', what }]
+}
+
+// The settings of step 1 that a live setup can still change, as the history tells them, each from the two
+// states of a change (`between`): the setup's mode ("Switched to an advanced setup", "Switched to a simple
+// setup"), the proxy ("Set the proxy", "Changed the proxy", "Removed the proxy": the address is compared
+// without the spaces round it, as the install command uses it), and where the images are pulled from
+// (registryChange: "Switched to your company's registry", "Switched to New Relic's registry", "Changed the
+// registry address").
+// A draft shows none: what the install settings were when monitoring started is the setup itself.
+function installSettingsBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  // Most ticks leave the install and the mode as they are, the very objects, and there is nothing to compare.
+  if (prev.install === next.install && prev.mode === next.mode) return []
+  const [was, now] = [prev.install.proxy.trim(), next.install.proxy.trim()]
+  const proxy = now === '' ? 'Removed the proxy' : was === '' ? 'Set the proxy' : 'Changed the proxy'
+  return [
+    ...(prev.mode === next.mode ? [] : [{
+      key: 'mode', what: `Switched to ${next.mode === 'advanced' ? 'an advanced' : 'a simple'} setup`,
+    }]),
+    ...(was === now ? [] : [{ key: 'proxy', what: proxy }]),
+    ...registryChange(prev, next),
+  ]
+}
+
 // "Chose what to monitor: 3 ranges, 1 IP, 2 credentials, flow and syslog": step 2's answers as the
 // snapshot holds them, which is what discovery ran on when Start discovery took it. Step 2 can be
 // changed afterwards, and the version goes on saying what the snapshot holds until Start discovery takes
 // it again or, once the first discovery is done, a saved edit of step 2 does (`applyLiveMonitor`, before
 // go live as after). Before the first press there is no version. A single IP is counted
-// apart from the ranges (a CIDR range or a start-end range, as parseTargets tells them apart), and
+// apart from the ranges (a CIDR range or a start-end range, as countTargetLines tells them apart), and
 // a count of none is left out. The credentials counted are the complete ones, the only ones the
-// snapshot holds. Flow and syslog are named when they are on, and both are left out when neither is.
+// snapshot holds. The clusters follow the credentials, counted when the snapshot has any: it is how a
+// draft tells them (a cluster is told by itself only from go live on, `clusters`). Flow and syslog are
+// named when they are on, and both are left out when neither is.
 function chose(s: NetworkAgentState): Item[] {
   const { snapshot } = s.discovery
   if (snapshot === null) return []
-  const { targetsText, credentialIds, flow, syslog } = snapshot
-  const { entries } = parseTargets(targetsText)
-  const ips = entries.filter(({ kind }) => kind === 'ip').length
-  const ranges = entries.length - ips
+  const { targetsText, credentialIds, flow, syslog, clusters = [] } = snapshot
+  const { ranges, ips } = countTargetLines(targetsText)
   const parts = [
     ranges > 0 ? countOf(ranges, 'range') : '',
     ips > 0 ? countOf(ips, 'IP') : '',
     countOf(credentialIds.length, 'credential'),
+    clusters.length > 0 ? countOf(clusters.length, 'cluster') : '',
   ].filter((part) => part !== '')
   const listening = [flow ? 'flow' : '', syslog ? 'syslog' : ''].filter((word) => word !== '')
   if (listening.length > 0) parts.push(listening.join(' and '))
@@ -182,15 +225,15 @@ function discovered(s: NetworkAgentState): Item[] {
 }
 
 // The kinds of device each rule removes, by the rule's id, among the devices of the latest discovery
-// (those in the scope of its snapshot): the ones the rule is the first to match, as the rules are
-// checked in the order they were added. Those devices are all there from the moment a discovery
-// starts, so the answer does not change while it runs again, and the devices of a scheduled discovery
-// that the customer adds later do not change it. A rule that removes none has no entry.
+// that are in force (devicesInForce: those in the scope of its snapshot, less the ones a credential,
+// cluster or own credential removed from step 2 no longer finds, which goes at once): the ones the rule is
+// the first to match, as the rules are checked in the order they were added. Those devices are all there
+// from the moment a discovery starts, so the answer does not change while it runs again, and the devices
+// of a scheduled discovery that the customer adds later do not change it. A rule that removes none has
+// no entry.
 function kindsRemoved(s: NetworkAgentState): Map<string, Set<DeviceCategory>> {
   const kinds = new Map<string, Set<DeviceCategory>>()
-  const { snapshot } = s.discovery
-  if (snapshot === null) return kinds
-  for (const device of snapshotDevices(snapshot)) {
+  for (const device of devicesInForce(s)) {
     const rule = excludingRule(s, device)
     if (rule === null) continue
     const seen = kinds.get(rule.id) ?? new Set<DeviceCategory>()
@@ -268,30 +311,50 @@ function mergedPullRequests(s: NetworkAgentState): Item[] {
 // What the customer decided about single devices in step 4, as the history tells it: "Excluded 2
 // devices by hand" for the devices they excluded (Exclude N selected, and Ignore on a new device, which
 // excludes it), and "Monitored NY-NYC-HQ01-RTR1 again" for a device they included, one they had excluded
-// or one a rule excludes (an exception to that rule). The step comes after the rules, as step 4 does,
-// but its versions are not items that a state holds. A state holds the ids of the devices
-// (`review.excluded`, `review.included`), and a version counts the devices that one press changed, so
-// once live they come from the two states a change goes between (`byHandBetween`). The items (`byHand`)
-// are what a draft shows and go live saves: each list as it is then, in all.
+// or one a rule excludes (an exception to that rule). A device that answers only ping is not monitored
+// by an include until the customer chooses it, so for that one the version says "Stopped excluding
+// 10.10.2.199". The step comes after the rules, as step 4 does, but its versions are not items that a
+// state holds. A state holds the ids of the devices (`review.excluded`, `review.included`), and a
+// version counts the devices that one press changed, so once live they come from the two states a
+// change goes between (`byHandBetween`). The items (`byHand`) are what a draft shows and go live saves:
+// each list as it is then, in all.
 
-// One device by its hostname, as step 4's table names it, and several by how many they are. An id that
-// is no device found, which a save keeps for a later discovery, is named by the id.
+// One device by its hostname, as step 4's table names it (a device that answers only ping by its address,
+// which is its hostname there), and several by how many they are. An id that is no device found, which a
+// save keeps for a later discovery, is named by the id.
 function devicesNamed(s: NetworkAgentState, ids: readonly string[]): string {
   if (ids.length !== 1) return countOf(ids.length, 'device')
   const device = foundDevices(s).find(({ id }) => id === ids[0])
-  return device === undefined ? ids[0] : device.hostname
+  if (device !== undefined) return device.hostname
+  const responder = pingRespondersFound(s).find(({ id }) => id === ids[0])
+  return responder === undefined ? ids[0] : responder.ip
 }
 
-// The two versions of the step, in this order, each left out when it has no devices: how many devices
-// were excluded by hand (key `excluded`), and which were monitored again (key `again`), as the state
-// `s` names them.
-function byHandVersions(s: NetworkAgentState, excluded: number, monitored: readonly string[]): Item[] {
+// Whether an included device is not monitored for it: one that answers only ping, which an include does
+// not choose, so it is monitored only once the customer chooses it (`monitoredPingResponders`).
+function notMonitoredAfter(s: NetworkAgentState, id: string): boolean {
+  return (
+    pingRespondersFound(s).some((responder) => responder.id === id) &&
+    !monitoredPingResponders(s).some((responder) => responder.id === id)
+  )
+}
+
+// The versions of the step, in this order, each left out when it has no devices: how many devices were
+// excluded by hand (key `excluded`), which were monitored again (key `again`), and which of the devices
+// included are not monitored, because they answer only ping and are not chosen: their exclusion stopped
+// (key `stopped`), as the state `s` names them.
+function byHandVersions(s: NetworkAgentState, excluded: number, included: readonly string[]): Item[] {
   const versions: Item[] = []
+  const stopped = included.filter((id) => notMonitoredAfter(s, id))
+  const monitored = included.filter((id) => !stopped.includes(id))
   if (excluded > 0) {
     versions.push({ key: 'excluded', what: `Excluded ${countOf(excluded, 'device')} by hand` })
   }
   if (monitored.length > 0) {
     versions.push({ key: 'again', what: `Monitored ${devicesNamed(s, monitored)} again` })
+  }
+  if (stopped.length > 0) {
+    versions.push({ key: 'stopped', what: `Stopped excluding ${devicesNamed(s, stopped)}` })
   }
   return versions
 }
@@ -324,6 +387,50 @@ function byHandBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[]
     ...idsAdded(now.excluded, was.excluded), ...idsAdded(was.included, now.included),
   ])
   return byHandVersions(next, idsAdded(was.excluded, now.excluded).length, [...monitored])
+}
+
+// The ids of the devices that answer only ping, which the list of those that are only pinged
+// (`review.pingOnly`) holds beside the devices that answer SNMP and were moved to ping only. Read once.
+let responderIds: ReadonlySet<string> | null = null
+function isResponder(id: string): boolean {
+  if (responderIds === null) responderIds = new Set(PING_RESPONDERS.map((responder) => responder.id))
+  return responderIds.has(id)
+}
+
+// "Moved 58 devices to ping only" and "Moved 1 device back to SNMP": the devices that answer SNMP, which a
+// change put on the list of those that are only pinged (`review.pingOnly`), are one version, the ones it
+// took off it another, each counted as it is moved, whichever way they got there. A device that answers
+// only ping was never polled over SNMP, so step 4's two actions for it are told as they are named: "Started
+// monitoring 3 devices with ping only" (Monitor with ping only) and "Stopped monitoring 10.10.2.199 with
+// ping only" (Don't monitor), each its own version, the one device by its address. Both end with "with
+// ping only", so "Stopped monitoring 10.10.2.199" stays what step 2 says of a line taken off its ranges.
+// In the order the four are told here. A draft shows none, as for `byHand`: a state holds only the ids,
+// and a version counts what one change moved.
+function pingOnlyBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  const [was, now] = [prev.review.pingOnly, next.review.pingOnly]
+  // Most ticks leave the list as it is, the very array, and there is nothing to compare.
+  if (was === now) return []
+  const [added, removed] = [idsAdded(was, now), idsAdded(now, was)]
+  const [onto, started] = [added.filter((id) => !isResponder(id)), added.filter(isResponder)]
+  const [back, stopped] = [removed.filter((id) => !isResponder(id)), removed.filter(isResponder)]
+  const versions: Item[] = []
+  if (onto.length > 0) {
+    versions.push({ key: 'ping-only', what: `Moved ${countOf(onto.length, 'device')} to ping only` })
+  }
+  if (started.length > 0) {
+    versions.push({
+      key: 'ping-monitored', what: `Started monitoring ${devicesNamed(next, started)} with ping only`,
+    })
+  }
+  if (back.length > 0) {
+    versions.push({ key: 'snmp', what: `Moved ${countOf(back.length, 'device')} back to SNMP` })
+  }
+  if (stopped.length > 0) {
+    versions.push({
+      key: 'ping-stopped', what: `Stopped monitoring ${devicesNamed(next, stopped)} with ping only`,
+    })
+  }
+  return versions
 }
 
 // How the setup polls, in step 5, as the history tells it: "Set the Ping default to every 2 min" for a
@@ -388,10 +495,13 @@ function polling(s: NetworkAgentState): Item[] {
   return [...ofDefaults, ...ofOverrides]
 }
 
-// The versions one change made, from the values it changed: a default that runs differently, and an
-// override that is set, given another value or taken away. The defaults come first, Ping before SNMP,
-// then the overrides: those of the profiles that had one before the change, in their order, then those
-// of the profiles that got their first, and each profile's Ping before its SNMP.
+// The versions one change made, from the values it changed: a default that runs differently, the number
+// of missed pings after which a device is offline, and an override that is set, given another value or
+// taken away. The defaults come first, Ping before SNMP, then the offline count ("Offline after: 3 → 5
+// missed pings in a row": the number it was, and the number it is in the words of step 5), then the
+// overrides: those of the profiles that had one before the change, in their order, then those of the
+// profiles that got their first, and each profile's Ping before its SNMP. A count put back is a change
+// like any other, told the same way round.
 function pollingBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
   // Most ticks leave the polling as it is, the very object, and there is nothing to compare.
   if (prev.polling === next.polling) return []
@@ -399,12 +509,16 @@ function pollingBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
     const [was, now] = [intervalOf(prev.polling.defaults[kind]), intervalOf(next.polling.defaults[kind])]
     return was === now ? [] : [defaultItem(kind, now)]
   })
+  const [missedWas, missedNow] = [prev.polling.offlineAfter, next.polling.offlineAfter]
+  const ofOffline: Item[] = missedWas === missedNow ? [] : [{
+    key: 'offline-after', what: `Offline after: ${missedWas} → ${missedPingsWords(missedNow)} in a row`,
+  }]
   const ids = new Set([...Object.keys(prev.polling.overrides), ...Object.keys(next.polling.overrides)])
   const ofOverrides = [...ids].flatMap((id) => POLL_KINDS.flatMap((kind) => {
     const [was, now] = [prev.polling.overrides[id]?.[kind], next.polling.overrides[id]?.[kind]]
     return was === now ? [] : overrideItems(next, id, kind, now)
   }))
-  return [...ofDefaults, ...ofOverrides]
+  return [...ofDefaults, ...ofOffline, ...ofOverrides]
 }
 
 // "Started monitoring": the press of Start monitoring. It has no count. The state does not keep how
@@ -531,45 +645,63 @@ function collectionEdit(key: string, name: string, was?: boolean, now?: boolean)
 
 const CREDENTIALS_CHANGED = 'Changed the SNMP credentials'
 
+// The ids of the clusters that try a list of credentials of their own in a snapshot, in no order (a
+// cluster that tries the setup's list has `credentialIds` null), as one text to compare. A snapshot made
+// before clusters were kept has none, as for the clusters of step 2 (sameClusters, discovery.ts).
+function ownListIds(snapshot: DiscoverySnapshot): string {
+  const own = (snapshot.clusters ?? []).filter(({ credentialIds }) => credentialIds !== null)
+  return own.map(({ id }) => id).sort().join('\n')
+}
+
 // Whether two snapshots try different credentials: other ids, the same ids in another order (they are
 // tried in order), or one edited in place, which only the fingerprint tells. A snapshot made before the
-// fingerprint was kept has none, and then only the ids can tell.
+// fingerprint was kept has none, and then only the ids can tell. The fingerprint holds the lists of the
+// clusters that try their own too (04 Task 1), so it changes when a cluster switches between the setup's
+// list and its own, or comes or goes with one, though no credential was edited: each of those is told as
+// the cluster's own version (clusterChanges), so the fingerprint speaks only when the same clusters have
+// lists of their own on both sides. Then it tells the setup's list edited in place, and a cluster's own
+// list edited in place or given another credential, while it stays on its own: "Changed the SNMP
+// credentials". A save that does a switch and edits a list in place tells the switch alone, as the
+// fingerprint can't tell the two apart.
 function credentialsDiffer(a: DiscoverySnapshot, b: DiscoverySnapshot): boolean {
   const sameIds =
     a.credentialIds.length === b.credentialIds.length &&
     a.credentialIds.every((id, i) => id === b.credentialIds[i])
+  if (!sameIds) return true
   const [x, y] = [a.credentialsFingerprint, b.credentialsFingerprint]
-  return !sameIds || (x !== undefined && y !== undefined && x !== y)
+  return x !== undefined && y !== undefined && x !== y && ownListIds(a) === ownListIds(b)
 }
 
-// A volume expected of flow or syslog that is on in both snapshots, and another number in the second, is
-// "Expected flow: 12,000 → 15,000 records a second". It is compared as the number step 2 reads, so
-// "12000" is "12,000". A number in the box of a kind that is off on either side sizes nothing (the
-// kind's own item says it started or stopped), a snapshot made before the volumes were kept can't
+// What a volume of flow or syslog counts, and the kinds' answers a volume goes with: a snapshot's, or a
+// cluster's own.
+const VOLUME_UNITS = { flow: 'records', syslog: 'messages' } as const
+type Volumes = Pick<DiscoverySnapshot, 'flow' | 'syslog' | 'flowRate' | 'syslogRate'>
+
+// A volume expected of flow or syslog that is on in both answers, and another number in the second, as
+// "12,000 → 15,000 records a second", or null when it is not that. It is compared as the number step 2
+// reads, so "12000" is "12,000". A number in the box of a kind that is off on either side sizes nothing
+// (the kind's own item says it started or stopped), a snapshot made before the volumes were kept can't
 // tell, and nor can a volume that isn't a number (only a save edited by hand holds one under a Yes), so
-// none of them is a difference. `kind` tells flow or syslog, and `unit` is what its volume counts. A
-// volume put back is a change like any other, so it has no undo: it is the change the other way round.
-function volumeEdit(
-  kind: 'flow' | 'syslog',
-  unit: string,
-  before: DiscoverySnapshot,
-  after: DiscoverySnapshot,
-): Item[] {
+// none of them is a difference. `kind` tells flow or syslog. A volume put back is a change like any
+// other, so it has no undo: it is the change the other way round.
+function volumeChange(kind: 'flow' | 'syslog', before: Volumes, after: Volumes): string | null {
   const rate = kind === 'flow' ? 'flowRate' : 'syslogRate'
   const [was, now] = [before[rate], after[rate]]
   const from = was === undefined ? null : parseVolume(was)
   const to = now === undefined ? null : parseVolume(now)
-  if (!before[kind] || !after[kind] || from === null || to === null || from === to) return []
-  const what = `Expected ${kind}: ${formatCount(from)} → ${formatCount(to)} ${unit} a second`
-  return [{ key: `${kind}-volume`, what }]
+  if (!before[kind] || !after[kind] || from === null || to === null || from === to) return null
+  return `${formatCount(from)} → ${formatCount(to)} ${VOLUME_UNITS[kind]} a second`
+}
+
+// The setup's own expected volume as a version: "Expected flow: 12,000 → 15,000 records a second".
+function volumeEdit(kind: 'flow' | 'syslog', before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
+  const change = volumeChange(kind, before, after)
+  return change === null ? [] : [{ key: `${kind}-volume`, what: `Expected ${kind}: ${change}` }]
 }
 
 // The volumes of flow and syslog, flow first.
 function volumeEdits(before: DiscoverySnapshot, after: DiscoverySnapshot): Item[] {
-  return [
-    ...volumeEdit('flow', 'records', before, after),
-    ...volumeEdit('syslog', 'messages', before, after),
-  ]
+  return [...volumeEdit('flow', before, after), ...volumeEdit('syslog', before, after)]
 }
 
 // How one snapshot of step 2's answers differs from another, one item for each change, in this order:
@@ -634,9 +766,120 @@ function volumesBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
   return volumeEdits(was, now)
 }
 
-// The verbs the items of snapshotEdits begin with, in the present tense.
+// "Turned traps on" and "Turned traps off": the answer of step 2 to receiving traps, which is in force at
+// once and not at a save, so a change to it is a version as it is made. A draft shows none.
+function trapsBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  if (prev.monitor.traps === next.monitor.traps) return []
+  return [{ key: 'traps', what: next.monitor.traps ? 'Turned traps on' : 'Turned traps off' }]
+}
+
+// A cluster's own lists and answers, as versions (`clusterEdits`). The words of a version that names a
+// line end with the cluster it is in, so the line under step 2's button and the history both say
+// "Stopped scanning 10.10.8.61-10.10.8.110 in the cluster Data center".
+const inCluster = (name: string): string => ` in the cluster ${name}`
+
+// A cluster's own Never scan list reads as the setup's, with the cluster named after the line.
+const clusterNeverScan = (name: string): ListWording => ({
+  put: (line) => NEVER_SCAN.put(line) + inCluster(name),
+  take: (line) => NEVER_SCAN.take(line) + inCluster(name),
+})
+
+// A cluster's own IP exclusions: a line put in excludes those addresses, and one taken off stops
+// excluding them.
+const clusterExclusions = (name: string): ListWording => ({
+  put: (line) => `Excluded ${line}${inCluster(name)}`,
+  take: (line) => `Stopped excluding ${line}${inCluster(name)}`,
+})
+
+// Whether two lists of lines hold the same lines as step 2 reads them: the order, a blank line and a line
+// typed twice make no difference.
+function sameLines(a: string, b: string): boolean {
+  const [x, y] = [new Set(linesOf(a)), new Set(linesOf(b))]
+  return x.size === y.size && [...x].every((line) => y.has(line))
+}
+
+// Flow or syslog moved onto the cluster's own machines, or back to the setup's, and then its volume
+// while it keeps the kind: "Moved Data center's flow onto its own machines", "Expected flow in the cluster
+// Data center: 4,000 → 5,000 records a second". `name` is the cluster's now.
+function clusterKindEdits(kind: 'flow' | 'syslog', name: string, was: Cluster, now: Cluster): Item[] {
+  const items: Item[] = []
+  if (was[kind] !== now[kind]) {
+    const where = now[kind] ? 'onto its own machines' : "back to the setup's machines"
+    items.push({ key: `cluster:${now.id}:${kind}`, what: `Moved ${possessive(name)} ${kind} ${where}` })
+  }
+  const volume = volumeChange(kind, was, now)
+  if (volume !== null) {
+    items.push({
+      key: `cluster:${now.id}:${kind}-volume`, what: `Expected ${kind}${inCluster(name)}: ${volume}`,
+    })
+  }
+  return items
+}
+
+// What changed in a cluster that is in force before and after, in the order of its line in the setup
+// summary (clusterLine, setupSummary.ts): its name, its ranges, whose credentials it tries, its Never
+// scan lines, its IP exclusions, then the flow and the syslog it keeps on machines of its own. The ranges
+// are "Changed West stores' ranges" whatever lines changed, and the credentials a switch between the
+// setup's and its own; the names in the words are the cluster's name now.
+function clusterChanges(was: Cluster, now: Cluster): Item[] {
+  const [before, name] = [was.name.trim(), now.name.trim()]
+  const key = (what: string): string => `cluster:${now.id}:${what}`
+  const renamed: Item[] = before === name ? [] : [
+    { key: key('name'), what: `Renamed the cluster ${before} to ${name}` },
+  ]
+  const ranges: Item[] = sameLines(was.targetsText, now.targetsText) ? [] : [
+    { key: key('ranges'), what: `Changed ${possessive(name)} ranges` },
+  ]
+  const credentials: Item[] = was.credentials === now.credentials ? [] : [{
+    key: key('credentials'),
+    what: `Switched ${name} to ${now.credentials === 'own' ? 'its own' : "the setup's"} credentials`,
+  }]
+  return [
+    ...renamed,
+    ...ranges,
+    ...credentials,
+    ...listEdits(was.neverScanText, now.neverScanText, key('never'), clusterNeverScan(name)),
+    ...listEdits(was.excludeText, now.excludeText, key('excluded'), clusterExclusions(name)),
+    ...clusterKindEdits('flow', name, was, now),
+    ...clusterKindEdits('syslog', name, was, now),
+  ]
+}
+
+// How two lists of clusters differ, compared by id: a cluster in `after` only is "Added the cluster
+// West stores" and says nothing more, and one in `before` only is "Removed the cluster West stores", and
+// says nothing more; one in both gives its own changes (clusterChanges). The clusters of `after` come in
+// its order, each with its versions, and the removed ones last, in the order they were in.
+function clusterEdits(before: readonly Cluster[], after: readonly Cluster[]): Item[] {
+  const had = new Map(before.map((cluster) => [cluster.id, cluster]))
+  const has = new Set(after.map(({ id }) => id))
+  return [
+    ...after.flatMap((now) => {
+      const was = had.get(now.id)
+      return was === undefined
+        ? [{ key: `cluster:${now.id}:added`, what: `Added the cluster ${now.name.trim()}` }]
+        : clusterChanges(was, now)
+    }),
+    ...before.filter(({ id }) => !has.has(id)).map((was) => (
+      { key: `cluster:${was.id}:removed`, what: `Removed the cluster ${was.name.trim()}` }
+    )),
+  ]
+}
+
+// The versions one change made for the clusters, from the clusters in force before it and after it
+// (clustersInForce): each is told when its change takes effect, a field at the save of step 2, a new
+// cluster at the save that puts it in force, a rename or a removal at once. A draft tells its clusters in
+// "Chose what to monitor", and a save from before the log has none, so the step has no items. Most ticks
+// leave the snapshot and the clusters as they are, the very objects, and there is nothing to compare.
+function clustersBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[] {
+  const same = prev.discovery.snapshot === next.discovery.snapshot
+  if (same && prev.monitor.clusters === next.monitor.clusters) return []
+  return clusterEdits(clustersInForce(prev), clustersInForce(next))
+}
+
+// The verbs the items of snapshotEdits and clusterEdits begin with, in the present tense.
 const PRESENT_TENSE: Readonly<Record<string, string>> = {
-  Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes',
+  Added: 'Adds', Started: 'Starts', Stopped: 'Stops', Changed: 'Changes', Excluded: 'Excludes',
+  Moved: 'Moves', Removed: 'Removes', Renamed: 'Renames', Switched: 'Switches',
 }
 
 const APPLIES_AT_ONCE = 'Applies at once, with no restarts.'
@@ -646,24 +889,31 @@ const NAMED_CHANGES = 3
 
 // What pressing step 2's button would do once monitoring has started (phase 10b), as one quiet line, or
 // null when it would do nothing. It says the change applies at once, and then what changes, joined with
-// "; ": the difference between step 2 and what is saved (snapshotEdits), in the words of the versions
-// that saving adds, with the verbs in the present tense. A range that brings addresses to scan, the
+// "; ": the difference between step 2 and what is saved (snapshotEdits), then the difference between its
+// clusters and the clusters in force (clusterEdits), in the words of the versions that saving adds, with
+// the verbs in the present tense. A range that brings addresses to scan, the
 // ones the button reads "Discover the new ranges" for, is "Scans <range>"; one that brings none, such as
 // an address a range holds already, is "Adds <range> to what's monitored". Three changes at most are
 // named, then "and N more". Every change that is saved has words in the history (the ranges in another
-// order are no change to step 2, so nothing is saved for them), so the line always names at least one.
-// Before go live the button applies an edit too, once the first discovery is done, but nothing is
-// monitored or listening yet for these words to be about, so there is no line.
+// order are no change to step 2, so nothing is saved for them), bar one: a cluster removed. It is in
+// force at once and told when it happens, and the snapshot keeps the cluster until the next save, so a
+// step 2 that differs only by a removal has the button on and nothing to name, and the line is its first
+// sentence alone. A cluster's own credentials edited while it stays on its own are in the credentials
+// fingerprint, and are "Changes the SNMP credentials". Before go live the button applies an edit too,
+// once the first discovery is done, but nothing is monitored or listening yet for these words to be
+// about, so there is no line.
 export function liveSaveLine(s: NetworkAgentState): string | null {
   const saved = s.discovery.snapshot
   if (!s.golive.started || saved === null || liveMonitorAction(s) === 'none') return null
   const draft = snapshotOfStep2(s)
   const scanned = scannedBySave(saved, draft)
-  const changes = snapshotEdits(saved, draft).map(({ key, what }) => {
+  const edits = [...snapshotEdits(saved, draft), ...clusterEdits(clustersInForce(s), s.monitor.clusters)]
+  const changes = edits.map(({ key, what }) => {
     const range = key.startsWith('range:') ? key.slice('range:'.length) : null
     if (range !== null && what === RANGES.put(range) && scanned(range)) return `Scans ${range}`
     return what.replace(/^\w+/, (verb) => PRESENT_TENSE[verb] ?? verb)
   })
+  if (changes.length === 0) return APPLIES_AT_ONCE
   const named = changes.slice(0, NAMED_CHANGES)
   const rest = changes.length - named.length
   const parts = rest > 0 ? [...named, `and ${rest} more`] : named
@@ -693,13 +943,19 @@ function renamedBetween(prev: NetworkAgentState, next: NetworkAgentState): Item[
 // and the change back to it is one too, by the item's undo). The decisions about single devices
 // (`byHand`), how the setup polls (`polling`, after the profiles it is set on) and the expected volumes
 // (`volumes`, after the rest of what step 2 is saved with) are edits too, told from the two states of a
-// change (`between`), and so is a new name for the setup (`renamed`, which has no items at all).
+// change (`between`), and so is a new name for the setup (`renamed`, which has no items at all). The
+// settings that only a live setup can be told to have changed have no items either: the install settings
+// (`installSettings`, in step 1's place), the devices moved to ping only (`pingOnly`, after the decisions
+// about single devices), traps and the clusters (`traps` and `clusters`, after the expected volumes). A
+// draft shows none of them.
 const JOURNEY: ReadonlyArray<Step> = [
   { name: 'installed', items: installed },
+  { name: 'installSettings', items: () => [], between: installSettingsBetween, edit: true },
   { name: 'chose', items: chose, frozen: true },
   { name: 'discovered', items: discovered, frozen: true },
   { name: 'excluded', items: excluded, edit: true },
   { name: 'byHand', items: byHand, between: byHandBetween, edit: true },
+  { name: 'pingOnly', items: () => [], between: pingOnlyBetween, edit: true },
   {
     name: 'customized', items: customized, edit: true,
     revised: (prev, next, { key, what }) =>
@@ -720,6 +976,8 @@ const JOURNEY: ReadonlyArray<Step> = [
     },
   },
   { name: 'volumes', items: volumes, between: volumesBetween, edit: true },
+  { name: 'traps', items: () => [], between: trapsBetween, edit: true },
+  { name: 'clusters', items: () => [], between: clustersBetween, edit: true },
   { name: 'renamed', items: () => [], between: renamedBetween, edit: true },
   { name: 'replaced', items: replaced, today: true },
 ]

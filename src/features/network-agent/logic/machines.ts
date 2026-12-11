@@ -23,14 +23,17 @@ export function isMachineFailed(s: NetworkAgentState, name: string): boolean {
 
 // The upgrade part when the machine `name` joins: one more machine (joinMachine, joining.ts, which
 // the Demo's "Add a machine" runs), or the new machine that takes the place of one that stopped
-// responding (joinReplacement, recovery.ts). The install command pulls the latest Network Agent, so
-// once a new version is on offer a machine joins on it: it is done, and the offer does not come back
-// for it. Before the offer there is no new version, and the same upgrade part comes back. So does a
-// name that the upgrade holds already: the machine that a replacement takes the place of, if it was
-// upgraded before it stopped responding, or in a save that was edited, a name before its machine
-// joins. It keeps the place it has, as a name is in one place only.
-export function upgradeOnJoin(upgrade: UpgradeState, name: string): UpgradeState {
+// responding (joinReplacement, recovery.ts). `onNewVersion` is whether the machine's install command
+// pulls the new version (joinsOnNewVersion, upgrade.ts): the command pulls the latest with New Relic's
+// registry, so once a new version is on offer such a machine joins on it, done, and the offer does not
+// come back for it; the company's registry pins the version the machines run now, so a machine joins
+// on that one and is upgraded like the others, and the same upgrade part comes back. Before the offer
+// there is no new version, and the same upgrade part comes back. So does a name that the upgrade holds
+// already: the machine that a replacement takes the place of, if it was upgraded before it stopped
+// responding, or in a save that was edited, a name before its machine joins. It keeps the place it has,
+// as a name is in one place only.
+export function upgradeOnJoin(upgrade: UpgradeState, name: string, onNewVersion: boolean): UpgradeState {
   const { offered, queue, current, done } = upgrade
   const held = queue.includes(name) || current === name || done.includes(name)
-  return offered && !held ? { ...upgrade, done: [...done, name] } : upgrade
+  return offered && onNewVersion && !held ? { ...upgrade, done: [...done, name] } : upgrade
 }

@@ -9,6 +9,7 @@ import { clusterMachines } from './places'
 import { settleRoles } from './roles'
 import { machineName } from './setupNames'
 import { MACHINE_SIZE, roleNeeds } from './sizing'
+import { joinsOnNewVersion } from './upgrade'
 
 // Step 6, "Go live": machines joining. Every machine after the first runs the same command, the one
 // from step 1, and joins as the plain host the plan asks for (MACHINE_SIZE). A cluster's command adds
@@ -35,12 +36,12 @@ function nextName(s: NetworkAgentState): string {
 
 // The next machine joins: 1 vCPU / 1 GB, with the first machine's Docker, connected, and given its
 // role in the same update (settleRoles). Once a new version of the Network Agent is on offer it
-// joins on that version (upgradeOnJoin). Roles are not given before discovery is done, so a machine
-// that joins earlier waits for its role. One that is given failover while a failed machine's work
-// waits is a free failover machine, so it takes the work in the same update (takeWaitingWork,
-// failover.ts), restored from the newest version saved before it joined. The queue (`joining`) is
-// not touched here: advanceJoining counts it down. Nothing happens before the first machine has
-// connected, and the same state comes back.
+// joins on that version, unless the company's registry pins the old one (upgradeOnJoin). Roles are not
+// given before discovery is done, so a machine that joins earlier waits for its role. One that is given
+// failover while a failed machine's work waits is a free failover machine, so it takes the work in the
+// same update (takeWaitingWork, failover.ts), restored from the newest version saved before it joined.
+// The queue (`joining`) is not touched here: advanceJoining counts it down. Nothing happens before the
+// first machine has connected, and the same state comes back.
 // `options.clusters` are the ids of its command's `-e NR_CLUSTERS=`: it joins named for the ones that
 // are clusters in force, each once and in the order given, and does only their work (settleRoles). An
 // id that is no cluster in force is dropped. Named for none, it is a machine of no cluster, which
@@ -57,7 +58,7 @@ export function joinMachine(
     status: 'connected',
     clusters: [...new Set(options.clusters ?? [])].filter((id) => inForce.has(id)),
   }
-  const upgrade = upgradeOnJoin(s.upgrade, machine.name)
+  const upgrade = upgradeOnJoin(s.upgrade, machine.name, joinsOnNewVersion(s))
   return takeWaitingWork(settleRoles({ ...s, machines: [...s.machines, machine], upgrade }), s)
 }
 

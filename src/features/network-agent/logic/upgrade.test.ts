@@ -10,17 +10,18 @@ import { roleOf } from './roles'
 import { startSetup } from './setup'
 import { advance } from './simulation'
 import {
-  MONITORING_STARTED, connectInRegion, nameOf, running, settle, startedFleet, startedWithoutFailover,
-  withMachines,
+  MONITORING_STARTED, connectInRegion, liveCompany, nameOf, running, settle, startedFleet,
+  startedWithoutFailover, withFailoverMachine, withMachines,
 } from './testStates'
 import {
-  UPGRADE_TICKS, advanceUpgrade, machineUpgradeStatus, machineVersion, offerUpgrade, standsInFor,
-  upgradeAll, upgradeBanner,
+  IMAGE_ARRIVES_TICKS, UPGRADE_TICKS, advanceUpgrade, failImagePull, imagePullAlert, machineUpgradeStatus,
+  joinsOnNewVersion, machineVersion, offerUpgrade, releaseMissingVersion, retryImagePull, standsInFor,
+  upgradeAll, upgradeBanner, upgradeFinished, waitingForImages,
 } from './upgrade'
 import type { MachineUpgradeStatus } from './upgrade'
 
 // A new upgrade's registry fields, which these tests don't change: both images found, no failed pull.
-const IMAGES_OK = { imagesFound: 2, pullFailed: null }
+const IMAGES_OK = { imagesFound: 2, imageTicks: 0, pullFailed: null }
 
 // The names the machines join under: the first is the agent's own, and the Demo adds the others.
 const [ONE, TWO, THREE, FOUR] = [1, 2, 3, 4].map((n) => `nyc-netagent-0${n}`)
@@ -653,12 +654,14 @@ test('the banner says who stands in', () => {
   const offer = offerUpgrade(whole())
   const standIn = 'nyc-netagent-23 stands in for each machine while it upgrades.'
   expect(upgradeBanner(offer)).toEqual({
-    rolling: false, text: 'Network Agent 2.4.1 is available', standIn,
+    rolling: false, text: 'Network Agent 2.4.1 is available', standIn, waiting: null, imagesToCopy: false,
   })
 
   // The roll says the same, with its own words, and no button to press (rolling).
   const all = upgradeAll(offer)
-  expect(upgradeBanner(all)).toEqual({ rolling: true, text: 'Upgrading to 2.4.1…', standIn })
+  expect(upgradeBanner(all)).toEqual({
+    rolling: true, text: 'Upgrading to 2.4.1…', standIn, waiting: null, imagesToCopy: false,
+  })
   expect(upgradeBanner(tickUpgrade(all, 5 * UPGRADE_TICKS))?.standIn).toBe(standIn)
 
   // With no failover machine it says the work pauses.
@@ -700,4 +703,228 @@ test('an offline machine is skipped', () => {
     offered: true, queue: BEHIND.filter((name) => name !== nameOf(5)), current: FAILOVER, ticks: 1,
     done: [], ...IMAGES_OK,
   })
+})
+
+// With the company's registry, an upgrade waits until the new version's two images are in it.
+test('the upgrade waits for both images, which arrive one at a time', () => {
+  let s = releaseMissingVersion(liveCompany())
+  expect([s.upgrade.offered, s.upgrade.imagesFound, waitingForImages(s)]).toEqual([true, 0, true])
+  // Nobody is queued, so only the images' own count can carry the wait: no image is there a tick
+  // before its time, and it comes at the tick that ends the wait.
+  s = tickUpgrade(s, IMAGE_ARRIVES_TICKS - 1)
+  expect([s.upgrade.imagesFound, waitingForImages(s)]).toEqual([0, true])
+  s = advanceUpgrade(s)
+  expect([s.upgrade.imagesFound, s.upgrade.imageTicks, waitingForImages(s)]).toEqual([1, 0, true])
+  s = tickUpgrade(s, IMAGE_ARRIVES_TICKS)
+  expect([s.upgrade.imagesFound, waitingForImages(s)]).toEqual([2, false])
+  expect(upgradeAll(releaseMissingVersion(liveCompany()))).toEqual(releaseMissingVersion(liveCompany()))
+})
+
+test('once both images are in, the ticks leave the state alone and Upgrade all rolls', () => {
+  const found = tickUpgrade(releaseMissingVersion(liveCompany()), 2 * IMAGE_ARRIVES_TICKS)
+  expect(advanceUpgrade(found)).toBe(found)
+  const all = upgradeAll(found)
+  expect(all.upgrade.queue.length + (all.upgrade.current === null ? 0 : 1)).toBe(3)
+  expect(all.upgrade.current).not.toBeNull()
+})
+
+test('the whole demo ticks the images in, and Upgrade all does nothing meanwhile', () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  expect(upgradeAll(waiting)).toBe(waiting)
+  let s = waiting
+  for (let i = 0; i < IMAGE_ARRIVES_TICKS; i++) s = advance(s)
+  expect(s.upgrade.imagesFound).toBe(1)
+})
+
+test('the release needs monitoring, the company registry and no earlier offer', () => {
+  const live = liveCompany()
+  // New Relic's registry always has the images, so there is nothing to wait for.
+  const nr = { ...live, install: { ...live.install, registry: { ...live.install.registry, source: 'new-relic' as const } } }
+  expect(releaseMissingVersion(nr)).toBe(nr)
+  // Before monitoring starts, and once a version is on offer, nothing changes.
+  const notLive = { ...live, golive: { ...live.golive, started: false } }
+  expect(releaseMissingVersion(notLive)).toBe(notLive)
+  const once = releaseMissingVersion(live)
+  expect(releaseMissingVersion(once)).toBe(once)
+  expect(offerUpgrade(once)).toBe(once)
+  // With the company's registry the Demo's plain offer finds both images already there.
+  expect(offerUpgrade(live).upgrade.imagesFound).toBe(2)
+  expect(waitingForImages(offerUpgrade(live))).toBe(false)
+})
+
+test('the registry going back to New Relic ends the wait', () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  const nr = { ...waiting, install: { ...waiting.install, registry: { ...waiting.install.registry, source: 'new-relic' as const } } }
+  expect(waitingForImages(nr)).toBe(false)
+  expect(advanceUpgrade(nr)).toBe(nr)
+  expect(upgradeAll(nr).upgrade.current).not.toBeNull()
+})
+
+// The offer's words with the company's registry, whether or not its images are all in it yet.
+const WITH_IMAGES =
+  'Version 2.4.1 is available. Copy its 2 images into artifactory.acme.com/netops-mirror, then start the upgrade.'
+
+test('the banner names the registry and the count while the images are awaited', () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  expect(upgradeBanner(waiting)).toEqual({
+    rolling: false,
+    text:
+      'Version 2.4.1 is available. Copy its 2 images into artifactory.acme.com/netops-mirror, ' +
+      'then start the upgrade.',
+    standIn: "Each machine's work pauses while it upgrades.",
+    waiting: 'Waiting for the images in your registry (0 of 2 found)',
+    imagesToCopy: true,
+  })
+  const one = tickUpgrade(waiting, IMAGE_ARRIVES_TICKS)
+  expect(upgradeBanner(one)?.waiting).toBe('Waiting for the images in your registry (1 of 2 found)')
+  // Both found: no wait, and the offer still names the images to copy.
+  const both = tickUpgrade(one, IMAGE_ARRIVES_TICKS)
+  expect(upgradeBanner(both)).toMatchObject({ text: WITH_IMAGES, waiting: null, imagesToCopy: true })
+  // So does the Demo's plain offer, whose images are in the registry already.
+  expect(upgradeBanner(offerUpgrade(liveCompany()))).toMatchObject({
+    text: WITH_IMAGES, waiting: null, imagesToCopy: true,
+  })
+  // Once the roll is under way the banner says so, and lists nothing to copy.
+  expect(upgradeBanner(upgradeAll(both))).toMatchObject({ text: 'Upgrading to 2.4.1…', imagesToCopy: false })
+  // With New Relic's registry the banner is revision 2's whole.
+  expect(upgradeBanner(offerUpgrade(running()))).toMatchObject({
+    text: 'Network Agent 2.4.1 is available', waiting: null, imagesToCopy: false,
+  })
+})
+
+// A machine that can't get an image: the next one the roll would take can't pull it from the company's
+// registry, stays on its version, and the roll waits for it until the customer tries again.
+const pullAlertText = (name: string) =>
+  `${name} can't get kTranslate 2.4.1 from your registry. Check that the image is there and that ` +
+  'this machine can sign in to the registry.'
+
+// The company's sample with the roll under way: the first machine is being upgraded and the other two wait.
+const rollingCompany = (): NetworkAgentState => upgradeAll(offerUpgrade(liveCompany()))
+
+test('the next machine the roll would take is the one that cannot get the image, and the roll waits for it', () => {
+  const failed = failImagePull(rollingCompany())
+  expect(failed.upgrade.pullFailed).toBe(TWO)
+  expect(imagePullAlert(failed)).toEqual({ machine: TWO, text: pullAlertText(TWO) })
+  // The machine being upgraded finishes, and the roll stops at the one that can't pull: it stays on its
+  // version and in the queue, and the machine behind it is not taken in its place.
+  const stuck = tickUpgrade(failed, 3 * UPGRADE_TICKS)
+  expect(statuses(stuck)).toEqual(['current', 'queued', 'queued'])
+  expect(versions(stuck)).toEqual(['2.4.1', '2.4.0', '2.4.0'])
+  expect([stuck.upgrade.current, stuck.upgrade.queue]).toEqual([null, [TWO, THREE]])
+  expect(imagePullAlert(stuck)?.machine).toBe(TWO)
+  expect(advanceUpgrade(stuck)).toBe(stuck)
+})
+
+test('Try again clears the alert and the roll goes on at once, through every machine', () => {
+  const stuck = tickUpgrade(failImagePull(rollingCompany()), 2 * UPGRADE_TICKS)
+  const again = retryImagePull(stuck)
+  expect([again.upgrade.pullFailed, imagePullAlert(again)]).toEqual([null, null])
+  expect(statuses(again)).toEqual(['current', 'upgrading', 'queued'])
+  const done = tickUpgrade(again, 2 * UPGRADE_TICKS)
+  expect(versions(done)).toEqual(['2.4.1', '2.4.1', '2.4.1'])
+  expect(done.upgrade.done).toEqual([ONE, TWO, THREE])
+})
+
+test('before "Upgrade all" the machine is the first the press would queue, and the press waits at it', () => {
+  const offeredCompany = offerUpgrade(withFailoverMachine(liveCompany(4)))
+  const failed = failImagePull(offeredCompany)
+  expect(failed.upgrade.pullFailed).toBe(FOUR)
+  const pressed = upgradeAll(failed)
+  expect([pressed.upgrade.current, pressed.upgrade.queue]).toEqual([null, [FOUR, ONE, TWO, THREE]])
+  expect(advanceUpgrade(pressed)).toBe(pressed)
+  expect(retryImagePull(pressed).upgrade.current).toBe(FOUR)
+})
+
+test('Try again before "Upgrade all" only clears the alert, and the press then starts the roll', () => {
+  const failed = failImagePull(offerUpgrade(liveCompany()))
+  expect(failed.upgrade.pullFailed).toBe(ONE)
+  const again = retryImagePull(failed)
+  expect([again.upgrade.pullFailed, imagePullAlert(again)]).toEqual([null, null])
+  // Nobody was queued before the press, so nothing starts.
+  expect([again.upgrade.current, again.upgrade.queue]).toEqual([null, []])
+  expect(statuses(again)).toEqual(['available', 'available', 'available'])
+  expect(advanceUpgrade(again)).toBe(again)
+  // The customer's press is what starts the roll.
+  expect(upgradeAll(again).upgrade.current).toBe(ONE)
+})
+
+test('the Demo can fail a pull only with the company registry, a version offered and its images in', () => {
+  const rolling = rollingCompany()
+  const nr = { ...rolling, install: { ...rolling.install, registry: { ...rolling.install.registry, source: 'new-relic' as const } } }
+  expect(failImagePull(nr)).toBe(nr)
+  const live = liveCompany()
+  expect(failImagePull(live)).toBe(live)
+  const waiting = releaseMissingVersion(live)
+  expect(failImagePull(waiting)).toBe(waiting)
+  // Once one machine can't pull, there is no second; and with none left to take, there is none to fail.
+  const failed = failImagePull(rolling)
+  expect(failImagePull(failed)).toBe(failed)
+  const last = tickUpgrade(rolling, 2 * UPGRADE_TICKS)
+  expect([last.upgrade.current, last.upgrade.queue]).toEqual([THREE, []])
+  expect(failImagePull(last)).toBe(last)
+})
+
+test('Try again does nothing when no machine failed', () => {
+  const rolling = rollingCompany()
+  expect(retryImagePull(rolling)).toBe(rolling)
+  expect(imagePullAlert(rolling)).toBeNull()
+})
+
+test('a failed pull ends when the machine stops responding or the registry is New Relic\'s', () => {
+  const failed = failImagePull(rollingCompany())
+  // The machine that can't pull stops responding: the next tick takes its name out, so the alert
+  // goes and another pull can fail.
+  const down = failMachine(failed, TWO)
+  expect(imagePullAlert(down)).toBeNull()
+  expect(advanceUpgrade(down).upgrade.pullFailed).toBeNull()
+  // The setup moves to New Relic's registry: there is no company registry to sign in to.
+  const nr = { ...failed, install: { ...failed.install, registry: { ...failed.install.registry, source: 'new-relic' as const } } }
+  expect(imagePullAlert(nr)).toBeNull()
+  expect(advanceUpgrade(nr).upgrade.pullFailed).toBeNull()
+})
+
+// A machine that joins while a version is on offer. The install command pulls the latest with New Relic's
+// registry, so it joins on the new version; the company's registry pins the version the machines run now
+// (installVersion, 2.4.0 until the upgrade has finished), so it joins on 2.4.0 and is upgraded like the others.
+test("with the company's registry a machine that joins during the wait stays on 2.4.0 and joins the roll", () => {
+  const waiting = releaseMissingVersion(liveCompany())
+  const joinedLater = joinMachine(waiting)
+  expect(versions(joinedLater, [...THREE_MACHINES, FOUR])).toEqual(['2.4.0', '2.4.0', '2.4.0', '2.4.0'])
+  expect(machineUpgradeStatus(joinedLater, FOUR)).toBe('available')
+  // The images arrive and the press of "Upgrade all" takes it with the others.
+  const found = tickUpgrade(joinedLater, 2 * IMAGE_ARRIVES_TICKS)
+  const rolled = tickUpgrade(upgradeAll(found), 4 * UPGRADE_TICKS)
+  expect(versions(rolled, [...THREE_MACHINES, FOUR])).toEqual(['2.4.1', '2.4.1', '2.4.1', '2.4.1'])
+  expect(rolled.upgrade.done).toEqual([ONE, TWO, THREE, FOUR])
+})
+
+test("with the company's registry a machine joins on the new version only once the upgrade has finished", () => {
+  const finished = tickUpgrade(upgradeAll(offerUpgrade(liveCompany())), 3 * UPGRADE_TICKS)
+  expect(upgradeFinished(finished)).toBe(true)
+  expect(joinsOnNewVersion(finished)).toBe(true)
+  expect(machineVersion(joinMachine(finished), FOUR)).toBe('2.4.1')
+  // Mid-roll the command still pulls 2.4.0, so a machine that joins then does too.
+  const midRoll = upgradeAll(offerUpgrade(liveCompany()))
+  expect(joinsOnNewVersion(midRoll)).toBe(false)
+  expect(machineVersion(joinMachine(midRoll), FOUR)).toBe('2.4.0')
+})
+
+test("with the company's registry a replacement joins on the version its command pulls", () => {
+  const down = failMachine(releaseMissingVersion(liveCompany()), TWO)
+  const replaced = joinReplacement(startReplacement(down, TWO))
+  expect(machineVersion(replaced, TWO)).toBe('2.4.0')
+  expect(machineUpgradeStatus(replaced, TWO)).toBe('available')
+})
+
+test("with New Relic's registry a machine that joins once a version is on offer is on it already", () => {
+  const offer = offerUpgrade(running())
+  expect(joinsOnNewVersion(offer)).toBe(true)
+  const joinedLater = joinMachine(offer)
+  expect(machineVersion(joinedLater, FOUR)).toBe('2.4.1')
+  expect(machineUpgradeStatus(joinedLater, FOUR)).toBe('current')
+})
+
+// A simple setup shows no company registry, so the sample that has one is an advanced setup.
+test("the company's sample is an advanced setup", () => {
+  expect(liveCompany().mode).toBe('advanced')
 })

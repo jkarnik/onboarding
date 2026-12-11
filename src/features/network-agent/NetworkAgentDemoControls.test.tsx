@@ -31,11 +31,14 @@ import { pickSetup, startNewSetup } from './logic/setups'
 import { advance } from './logic/simulation'
 import {
   DC_IDS, MONITORING_STARTED, accountOf, connectInRegion, customizedOf, dcJoined, discovered,
-  filledSample, lastMachine, nameOf, running, sampleReady, savedAs, settle, startedFleet,
+  filledSample, lastMachine, liveCompany, nameOf, running, sampleReady, savedAs, settle, startedFleet,
   withClustersLive, withDataCenter, withMachines, withStatus,
 } from './logic/testStates'
-import { offerUpgrade, upgradeAll } from './logic/upgrade'
+import {
+  IMAGE_ARRIVES_TICKS, failImagePull, offerUpgrade, releaseMissingVersion, upgradeAll,
+} from './logic/upgrade'
 import { NetworkAgentDemoControls } from './NetworkAgentDemoControls'
+import { ImagePullAlert } from './overview/ImagePullAlert'
 import { ScheduledAlert } from './overview/ScheduledAlert'
 import { UpgradeBanner } from './overview/UpgradeBanner'
 import type { NetworkAgentState } from './types'
@@ -52,6 +55,9 @@ const mergeButton = () => screen.getByRole('button', { name: "Merge a draft prof
 const addMachineButton = () => screen.getByRole('button', { name: 'Add a machine' })
 const triggerButton = () => screen.getByRole('button', { name: 'Trigger a scheduled discovery' })
 const offerButton = () => screen.getByRole('button', { name: 'Offer an upgrade' })
+const releaseButton = () =>
+  screen.getByRole('button', { name: "Release a version that isn't in the company's registry yet" })
+const pullButton = () => screen.getByRole('button', { name: 'Make a machine fail to get an image' })
 const failButton = () => screen.getByRole('button', { name: 'Fail' })
 const machineList = () => screen.getByRole('combobox', { name: 'Machine to fail' }) as HTMLSelectElement
 const listedMachines = () =>
@@ -373,6 +379,75 @@ const lteOnly: NetworkAgentState = {
     [PDU]: { stage: 'draft', ticksInStage: 0, merged: false },
   },
 }
+
+// The release of a version that the company's registry doesn't hold yet: the banner waits, and the
+// images arrive one at a time while the demo ticks. It is off with New Relic's registry, which always
+// has them, and once a version is on offer.
+test('release is on with the company registry and off with the plain offer, and the images arrive', async () => {
+  const user = userEvent.setup()
+  updateState(() => liveCompany())
+  render(<><NetworkAgentDemoControls /><UpgradeBanner /></>)
+  expect(releaseButton()).toBeEnabled()
+
+  await user.click(releaseButton())
+
+  expect(screen.getByText('Waiting for the images in your registry (0 of 2 found)')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Upgrade all' })).toBeDisabled()
+  expect(releaseButton()).toBeDisabled()
+  expect(offerButton()).toBeDisabled()
+
+  for (let i = 0; i < IMAGE_ARRIVES_TICKS; i++) act(() => updateState(advance))
+  expect(screen.getByText('Waiting for the images in your registry (1 of 2 found)')).toBeInTheDocument()
+})
+
+test.each<[string, NetworkAgentState, boolean]>([
+  ['New Relic\'s registry', running(), true],
+  ['monitoring not started', { ...liveCompany(), golive: { started: false, baseline: null } }, true],
+  ['the company registry, monitoring started', liveCompany(), false],
+  ['a version already on offer', offerUpgrade(liveCompany()), true],
+])('release is disabled exactly when releasing changes nothing: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(releaseButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(releaseMissingVersion(state) === state) // the same answer the control reads
+})
+
+// The machine that can't get an image: the alert shows once the roll is under way with the company's
+// registry, and "Try again" in it lets the roll go on.
+test('make a machine fail to get an image shows the alert, and Try again clears it', async () => {
+  const user = userEvent.setup()
+  updateState(() => upgradeAll(offerUpgrade(liveCompany())))
+  render(<><NetworkAgentDemoControls /><ImagePullAlert /></>)
+  expect(pullButton()).toBeEnabled()
+
+  await user.click(pullButton())
+
+  expect(screen.getByText((_, el) => el?.tagName === 'P' && Boolean(el.textContent?.startsWith(
+    "nyc-netagent-02 can't get kTranslate 2.4.1 from your registry.",
+  )))).toBeInTheDocument()
+  expect(pullButton()).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  // The roll went on to that machine, so the one behind it is the next that could fail.
+  expect(pullButton()).toBeEnabled()
+})
+
+test.each<[string, NetworkAgentState, boolean]>([
+  ['New Relic\'s registry, a roll under way', upgradeAll(offerUpgrade(running())), true],
+  ['no version on offer', liveCompany(), true],
+  ['the images still awaited', releaseMissingVersion(liveCompany()), true],
+  ['the roll under way', upgradeAll(offerUpgrade(liveCompany())), false],
+  ['a pull that failed already', failImagePull(upgradeAll(offerUpgrade(liveCompany()))), true],
+])('fail a pull is disabled exactly when failing one changes nothing: %s', (_name, state, disabled) => {
+  updateState(() => state)
+  render(<NetworkAgentDemoControls />)
+
+  expect(pullButton()).toHaveProperty('disabled', disabled)
+  expect(disabled).toBe(failImagePull(state) === state) // the same answer the control reads
+})
 
 test.each<[string, NetworkAgentState, boolean]>([
   ['an empty demo', initialState(), true],

@@ -21,7 +21,7 @@ import {
 import type { ClusterRanges, Run } from './scanRuns'
 import { stepIndex } from './setup'
 import { machineName } from './setupNames'
-import { formatCount, inTargets, ipToNumber, parseTargets } from './targets'
+import { answerCounts, formatCount, inTargets, ipToNumber, parseTargets } from './targets'
 import type { TargetEntry } from './targets'
 
 // Step 3, "Discover": a simulated discovery of the Acme Retail network, about an hour and a half of
@@ -105,12 +105,13 @@ const separateNetworkMessage = (text: string, machine: string): string =>
   `${text} didn't answer from ${machine}. It looks like a separate network. ` +
   'Install an agent inside it.'
 
-// The targets that hold no device of the inventory: nothing in them answers from the agent's
-// machine, so they look like a separate network that needs an agent of its own. A line that none of
-// `scanned` holds is not scanned (the never-scan lists take it off whole), so it can't be one. A line
+// The targets that hold no device of the inventory and none that answers only ping: nothing in them
+// answers from the agent's machine, so they look like a separate network that needs an agent of its own.
+// A device that answers a ping is reached, so a range it is in is no separate network. A line that none
+// of `scanned` holds is not scanned (the never-scan lists take it off whole), so it can't be one. A line
 // typed twice is told once. Each is the text as typed: the note is made with the view (discoveryView).
 function separateNetworksIn(targets: TargetEntry[], scanned: readonly Run[]): string[] {
-  const addresses = addressesOfInventory()
+  const addresses = [...addressesOfInventory(), ...PING_RESPONDERS.map(({ ip }) => ipToNumber(ip) ?? -1)]
   const networks: string[] = []
   for (const entry of targets) {
     const hasDevice = addresses.some((address) => address >= entry.start && address <= entry.end)
@@ -582,15 +583,22 @@ const draftsMonitoring = (
 ): boolean => models.every((id) => drafts[id].stage === 'monitoring')
 
 // The banner line for a discovery that is done: how many devices were found, and how many device models
-// with no profile got one drafted for them. A scan that met none leaves that part out. The profiles are
-// still being drafted when the scan ends, so the line says the models are getting them until the draft
-// of every model in the scan is monitoring. A model outside the scan is not waited for.
+// with no profile got one drafted for them. The devices are those that answer SNMP and those that answer only
+// ping, and when some answer only ping the line counts both as step 4's count line does (answerCounts). A
+// scan that met none of the second kind says only how many were found, and one that met no model without a
+// profile leaves that part out. The profiles are still being drafted when the scan ends, so the line says
+// the models are getting them until the draft of every model in the scan is monitoring. A model outside the
+// scan is not waited for.
 function summaryLine(
   found: number,
+  pingFound: number,
   newModels: ReadonlyArray<DraftModelId>,
   drafts: NetworkAgentState['drafts'],
 ): string {
-  const devices = `Discovery finished: ${formatCount(found)} ${found === 1 ? 'device' : 'devices'} found`
+  const total = found + pingFound
+  const counts = pingFound === 0 ? '' : ` · ${answerCounts(found, pingFound).join(' · ')}`
+  const devices =
+    `Discovery finished: ${formatCount(total)} ${total === 1 ? 'device' : 'devices'} found${counts}`
   const models = newModels.length
   if (models === 0) return devices
   const built = draftsMonitoring(newModels, drafts)
@@ -637,10 +645,16 @@ interface Progress {
   pingFound: number
 }
 
+// The scope of the snapshot as it stands in force: what no credential in force finds is out (scopeInForce),
+// and so is what a scan of added ranges that is still under way has not found (withoutHeldBack).
+function scopeNow(s: NetworkAgentState, snapshot: DiscoverySnapshot): Scope {
+  return withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
+}
+
 function progressOf(s: NetworkAgentState): Progress | null {
   const { status, ticks, snapshot } = s.discovery
   if (status === 'idle' || snapshot === null) return null
-  const scope = withoutHeldBack(scopeInForce(scopeOf(snapshot), snapshot, s), snapshot, s.discovery.extraScan)
+  const scope = scopeNow(s, snapshot)
   const done = status === 'done'
   const made = done ? scope.totalTicks : Math.min(ticks, scope.totalTicks)
   const found = Math.floor((made * scope.devices.length) / scope.totalTicks)
@@ -663,6 +677,16 @@ export function foundDevices(s: NetworkAgentState): ReadonlyArray<Readonly<Devic
   const fromDiscovery = progress === null ? [] : progress.scope.devices.slice(0, progress.found)
   const decided = eventDevices(s).filter(({ id }) => s.scheduled.decisions[id] !== undefined)
   return decided.length === 0 ? fromDiscovery : [...fromDiscovery, ...decided]
+}
+
+// All the devices of the discovery in force, as foundDevices lists them once it is done and whatever it
+// has found so far: the devices of its snapshot (snapshotDevices) less the ones no credential in force
+// finds, since a credential, a cluster or a cluster's own credential removed from step 2 stops finding
+// its devices at once. Fixed from the moment a discovery starts, and none of a scheduled discovery that
+// the customer added is in it.
+export function devicesInForce(s: NetworkAgentState): ReadonlyArray<Readonly<Device>> {
+  const { snapshot } = s.discovery
+  return snapshot === null ? [] : scopeNow(s, snapshot).devices
 }
 
 // The devices that answer a ping and not SNMP, found so far: the first so many of those inside the ranges
@@ -707,7 +731,7 @@ export function discoveryView(s: NetworkAgentState): DiscoveryView {
             text, message: separateNetworkMessage(text, machineName(s, 1)),
           }))
         : [],
-    summary: done ? summaryLine(found, scope.newModels, s.drafts) : '',
+    summary: done ? summaryLine(found, pingFound, scope.newModels, s.drafts) : '',
   }
 }
 

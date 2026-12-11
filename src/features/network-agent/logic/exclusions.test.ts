@@ -1143,7 +1143,7 @@ test('moving to ping only and back', () => {
   expect(snmpAgain(s, 'dev-1').review.pingOnly).toEqual(['dev-10229'])
 })
 
-test('moving to ping only keeps the order chosen, passes over ids that are no device, and adds each once', () => {
+test('moving to ping only keeps the order chosen, passes over ids that are no device, adds each once', () => {
   const first = moveToPingOnly(initialState(), ['dev-5', 'dev-3'])
   expect(first.review.pingOnly).toEqual(['dev-5', 'dev-3'])
   // dev-5 is there already, dev-9999999 and "banana" are no device of the inventory or the responders.
@@ -1190,4 +1190,46 @@ test('a device that answers only ping that a rule or the customer excludes, or t
   expect(monitoredPingResponders({ ...chosen, review: { ...chosen.review, excluded: [id] } })).toEqual([])
   expect(monitoredPingResponders(chosen)).toBe(monitoredPingResponders(chosen))
   expect(monitoredPingResponders(moveToPingOnly(startSetup(initialState()), [id]))).toEqual([])
+})
+
+// Include on a device that answers only ping. The device is not among the devices found (foundDevices),
+// which hold those that answer SNMP, so Include looks for it among those the scan found that answer only ping.
+const responderTarget = ({ id, ip }: { id: string; ip: string }) =>
+  ({ id, ip, hostname: ip, vendor: '' })
+
+test('Include brings back a device that answers only ping and a rule excludes, as an exception to the rules', () => {
+  const { id, ip } = inDc()
+  const ruled = addExclusionRule(liveOver(), 'range', `${ip}/32`)
+  expect(exclusionOf(ruled, responderTarget(inDc())).kind).toBe('rule')
+
+  const back = includeDevice(ruled, id)
+  expect(exclusionOf(back, responderTarget(inDc())).kind).toBe('monitored')
+  expect(back.review.included).toEqual([id])
+  // An exception: a rule added later leaves it too, and chosen for ping only it is monitored with it.
+  expect(exclusionOf(addExclusionRule(back, 'hostname', ip), responderTarget(inDc())).kind)
+    .toBe('monitored')
+  expect(monitoredPingResponders(moveToPingOnly(back, [id])).map((r) => r.id)).toEqual([id])
+  // Chosen first and excluded after, it is monitored with ping only again as soon as it is included.
+  const chosen = addExclusionRule(moveToPingOnly(liveOver(), [id]), 'range', `${ip}/32`)
+  expect(monitoredPingResponders(chosen)).toEqual([])
+  expect(monitoredPingResponders(includeDevice(chosen, id)).map((r) => r.id)).toEqual([id])
+})
+
+test("Include brings back a device that answers only ping and its cluster's lines take", () => {
+  const { id } = inDc()
+  const s = discoveredWith(dataCenter('10.10.2.192/26'))
+  expect(exclusionOf(s, responderTarget(inDc())).kind).toBe('cluster')
+  const back = includeDevice(s, id)
+  expect(exclusionOf(back, responderTarget(inDc())).kind).toBe('monitored')
+  expect(back.review.included).toEqual([id])
+})
+
+test('Include passes over a device that answers only ping that nothing excludes, one not found yet and an id that is no device', () => {
+  const { id } = inDc()
+  const s = liveOver()
+  expect(includeDevice(s, id)).toBe(s)
+  // No discovery has found it yet, even when a rule would take it.
+  const waiting = addExclusionRule(startSetup(initialState()), 'range', `${inDc().ip}/32`)
+  expect(includeDevice(waiting, id)).toBe(waiting)
+  expect(includeDevice(s, 'dev-99999')).toBe(s)
 })

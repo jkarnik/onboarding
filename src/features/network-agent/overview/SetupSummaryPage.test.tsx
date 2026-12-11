@@ -74,20 +74,23 @@ function tick(count: number) {
 const follows = (earlier: HTMLElement, later: HTMLElement) =>
   Boolean(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING)
 
-test('lists the seven sections, each with its lines', () => {
+test('lists the eight sections, each with its lines', () => {
   updateState(() => running())
   renderPage()
 
   expect(screen.getByRole('heading', { level: 1, name: 'Setup summary' })).toBeInTheDocument()
   const titles = screen.getAllByRole('heading', { level: 2 }).map(({ textContent }) => textContent)
   expect(titles).toEqual([
-    'Name', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
+    'Name', 'Install', 'Machines', 'What to monitor', 'Excluded devices', 'Profiles and polling', 'Flow',
     'Deployment plan',
   ])
   // The name is a field and no list of lines.
   expect(nameField()).toHaveValue('Acme Retail – Production')
   expect(linesOf('Name')).toEqual([])
   // The three machines that have joined all poll SNMP so far: the plan asks for 20 more.
+  expect(linesOf('Install')).toEqual([
+    'Setup type: Simple', 'Data region: US · Locked: machines send their data there', 'Proxy: none',
+  ])
   expect(linesOf('Machines')).toEqual(['SNMP polling · 3 machines'])
   expect(linesOf('What to monitor')).toEqual([
     '3 ranges: 10.10.0.0/16, 10.64.0.0/16, 10.200.0.0/16',
@@ -96,11 +99,13 @@ test('lists the seven sections, each with its lines', () => {
     '2 credentials',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
+    'Traps: off',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
   expect(linesOf('Excluded devices')).toEqual(['344 devices excluded · 2 rules · 0 by you · 0 exceptions'])
   expect(linesOf('Profiles and polling')).toEqual([
-    'Ping every 1 min · SNMP every 1 min by default', '3 Local profiles',
+    'Polling: Ping every 1 min · offline after 3 missed pings in a row · SNMP every 1 min',
+    '3 Local profiles',
   ])
   expect(linesOf('Flow')).toEqual(['Keeping 222 interfaces · dropping 0'])
   expect(linesOf('Deployment plan')).toEqual(['Provision 23 machines · 1 vCPU / 1 GB each'])
@@ -113,6 +118,7 @@ test('the links of each section are the ones into its step', () => {
   renderPage()
 
   expect(linksOf('Name')).toEqual([])
+  expect(linksOf('Install')).toEqual([['Edit', '/network-agent/setup/install']])
   expect(linksOf('Machines')).toEqual([])
   expect(linksOf('What to monitor')).toEqual([['Edit', '/network-agent/setup/monitor']])
   expect(linksOf('Excluded devices')).toEqual([['Edit', '/network-agent/setup/exclude']])
@@ -123,6 +129,7 @@ test('the links of each section are the ones into its step', () => {
 
 // The name of an Edit link is longer than its word, so a list of the page's links says what it edits.
 test.each([
+  ['Install', 'Edit install settings', '/network-agent/setup/install'],
   ['What to monitor', 'Edit what to monitor', '/network-agent/setup/monitor'],
   ['Excluded devices', 'Edit excluded devices', '/network-agent/setup/exclude'],
   ['Profiles and polling', 'Edit profiles and polling', '/network-agent/setup/review'],
@@ -330,6 +337,7 @@ test('the scan of an added range shows while it runs, and says nothing was found
     '2 credentials',
     'Flow: on · 12,000 records a second expected',
     'Syslog: on · 3,000 messages a second expected',
+    'Traps: off',
     'Last discovery: during setup · Next: tomorrow at 02:14',
   ])
   expect(notesOf('What to monitor')).toEqual([SCANNING])
@@ -393,7 +401,9 @@ test('the other sections have no live region of their own', () => {
   updateState(() => scanning(running(), '10.20.0.0/16'))
   renderPage()
 
-  for (const title of ['Name', 'Machines', 'Excluded devices', 'Profiles and polling', 'Flow', 'Deployment plan']) {
+  for (const title of [
+    'Name', 'Install', 'Machines', 'Excluded devices', 'Profiles and polling', 'Flow', 'Deployment plan',
+  ]) {
     expect(within(sectionOf(title)).queryByRole('status')).not.toBeInTheDocument()
   }
 })

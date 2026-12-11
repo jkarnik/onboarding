@@ -222,6 +222,23 @@ export function running(machines = 3, monitor: Partial<MonitorState> = {}): Netw
   return settle(joined(savedAs(liveOver(), monitor), machines))
 }
 
+// The company's registry of the sample: the address the upgrade banner names and its images go to.
+export const COMPANY_REGISTRY = {
+  source: 'company' as const, address: 'artifactory.acme.com/netops-mirror',
+}
+
+// The live sample (running) on the company's registry, whose registry check has passed, as it has for
+// a setup that ran its install step with that registry. Only an advanced setup has a company registry,
+// so it is one. Tests of an upgrade that waits for the new version's images (releaseMissingVersion)
+// start from it.
+export function liveCompany(machines = 3): NetworkAgentState {
+  const live = running(machines)
+  const preflight = { ...live.install.preflight, registry: 'pass' as const }
+  return {
+    ...live, mode: 'advanced', install: { ...live.install, preflight, registry: { ...COMPANY_REGISTRY } },
+  }
+}
+
 // The journey of the presenter's sample, built a change at a time as the screens build it. Until the
 // press of Start monitoring the setup is a draft, so nothing is recorded and the history is worked out
 // from the state.

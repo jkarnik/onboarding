@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import {
-  countOf, countTargetIps, countTargetLines, discoveryEstimate, formatCount, inTargets, ipToNumber, parseTargets,
-  type TargetEntry,
+  answerCounts, countOf, countTargetIps, countTargetLines, discoveryEstimate, formatCount, inTargets,
+  ipToNumber, parseTargets, type TargetEntry,
 } from './targets'
 
 const NOT_A_TARGET = 'Not an IP address, CIDR range or start–end range'
@@ -344,4 +344,11 @@ test('counts the lines that are ranges apart from those that are single addresse
   expect(countTargetLines('10.64.0.0/16\n10.10.1.5\n10.10.2.1-10.10.2.9\n10.10.3.3')).toEqual({ ranges: 2, ips: 2 })
   expect(countTargetLines('10.10.1.5/32\n  10.10.2.1 \n\nnot an address\n10.10.9.9-10.10.9.1')).toEqual({ ranges: 1, ips: 1 })
   expect(countTargetLines('')).toEqual({ ranges: 0, ips: 0 })
+})
+
+// The two counts of step 3's banner and step 4's count line: the verb follows the number as it does in speech.
+test('the counts of the devices that answer SNMP and those that answer only ping', () => {
+  expect(answerCounts(10214, 542)).toEqual(['10,214 answer SNMP', '542 answer ping only'])
+  expect(answerCounts(1, 0)).toEqual(['1 answers SNMP', '0 answer ping only'])
+  expect(answerCounts(0, 1)).toEqual(['0 answer SNMP', '1 answers ping only'])
 })

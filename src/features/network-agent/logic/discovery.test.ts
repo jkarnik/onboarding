@@ -16,6 +16,7 @@ import {
 import { answeredTo } from './deviceCredentials'
 import { mergeDraftPr, newDeviceTypes } from './drafts'
 import { markCopied, setInstallRegion } from './install'
+import { excludeRows } from './excludeRows'
 import { buildInventory } from './inventory'
 import {
   addCredential, clusterNoCredential, moveCredential, removeCredential, replaceCredential, setFlow,
@@ -396,7 +397,7 @@ test('the sample at the end: 10,214 devices found and 10,096 identified', () => 
     ipsScanned: 196608,
     // `tick` makes the discovery's ticks and no more, so no draft has started yet.
     summary:
-      'Discovery finished: 10,214 devices found. 3 device models are getting profiles drafted automatically',
+      'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically',
   })
   // Nothing arrives before go live, so step 3 counts no flow or syslog senders.
   expect(view).not.toHaveProperty('senders')
@@ -728,6 +729,19 @@ test('each target with no device is flagged once, by its text, in the order type
   ])
 })
 
+// A range that only devices answering just ping are in is not a separate network: the machine reaches it.
+// 10.10.2.224/27 holds two such devices (10.10.2.226 and 10.10.2.254) and none of the inventory's, so step 3
+// calls out no range for a cluster over it, and the two devices are in step 4, in that cluster.
+test('a cluster over a range where only ping answers is no separate network, and its devices are in step 4', () => {
+  const racks = testCluster('lab-racks', 'Lab racks', '10.10.2.224/27')
+  const done = skipDiscovery(startDiscovery(withCluster(sample(), racks)))
+
+  expect(discoveryView(done).separateNetworks.map(({ text }) => text)).toEqual(['10.200.0.0/16'])
+  expect(
+    excludeRows(done, '', 'all').filter((row) => row.cluster === 'Lab racks').map(({ ip, kind }) => [ip, kind]),
+  ).toEqual([['10.10.2.226', 'ping-responder'], ['10.10.2.254', 'ping-responder']])
+})
+
 test('a target that the never-scan list takes off whole is not scanned, so it is not flagged', () => {
   const sample = sampleReady()
 
@@ -748,7 +762,7 @@ test('never-scan takes devices out of scope', () => {
   expect(view.found).toBe(SAMPLE_DEVICES - 7190)
   expect(foundDevices(done).filter((device) => device.ip.startsWith('10.64.'))).toEqual([])
   // The drafts are all still waiting, so only the start of the banner is the same at every stage.
-  expect(view.summary).toMatch(/^Discovery finished: 3,024 devices/)
+  expect(view.summary).toMatch(/^Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only/)
   // Of the three models with no profile, only the data centre's 40 PDUs are left in scope.
   expect(view.identified).toBe(3024 - 40)
   expect(newDeviceTypes(done).map(({ id }) => id)).toEqual(['voltrix-pdu-24'])
@@ -770,16 +784,16 @@ test('once discovery is done the summary gives the devices found and the device 
   // Before it is done, drafts that are monitoring change nothing.
   expect(discoveryView(allMonitoring(tick(started(), 59))).summary).toBe('')
   expect(discoveryView(allMonitoring(skipDiscovery(started()))).summary).toBe(
-    'Discovery finished: 10,214 devices found. 3 device models got profiles drafted automatically',
+    'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically',
   )
 })
 
 // The counts come from what the snapshot covers: the stores hold two of the three unrecognized
 // models and the data centres one (the PDUs), and the HQ none.
 test.each<[string, string, string]>([
-  ['the stores', '10.64.0.0/16', 'Discovery finished: 7,190 devices found. 2 device models got profiles drafted automatically'],
-  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 3,024 devices found. 1 device model got a profile drafted automatically'],
-  ['the HQ', '10.10.24.0/22', 'Discovery finished: 680 devices found'],
+  ['the stores', '10.64.0.0/16', 'Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only. 2 device models got profiles drafted automatically'],
+  ['the HQ and data centres', '10.10.0.0/16', 'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model got a profile drafted automatically'],
+  ['the HQ', '10.10.24.0/22', 'Discovery finished: 778 devices found · 680 answer SNMP · 98 answer ping only'],
   ['one device', '10.10.24.1', 'Discovery finished: 1 device found'],
   ['no device', '10.200.0.0/16', 'Discovery finished: 0 devices found'],
 ])('the summary for %s (%s) reads "%s" once the drafts are monitoring', (_name, targetsText, summary) => {
@@ -788,13 +802,13 @@ test.each<[string, string, string]>([
 
 test('a scan that meets no new device type has nothing to wait for', () => {
   // The HQ holds none, and the drafts are all still waiting.
-  expect(endOf(scanOf('10.10.24.0/22')).summary).toBe('Discovery finished: 680 devices found')
+  expect(endOf(scanOf('10.10.24.0/22')).summary).toBe('Discovery finished: 778 devices found · 680 answer SNMP · 98 answer ping only')
 })
 
 test('says the models are getting profiles drafted until their drafts monitor', () => {
   const done = skipDiscovery(started())
   const summaryOf = (s: NetworkAgentState) => discoveryView(s).summary
-  const getting = 'Discovery finished: 10,214 devices found. 3 device models are getting profiles drafted automatically'
+  const getting = 'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically'
 
   expect(summaryOf(done)).toBe(getting) // right after the skip, all three drafts are waiting
 
@@ -807,7 +821,7 @@ test('says the models are getting profiles drafted until their drafts monitor', 
   }
 
   expect(summaryOf(allMonitoring(done))).toBe(
-    'Discovery finished: 10,214 devices found. 3 device models got profiles drafted automatically',
+    'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models got profiles drafted automatically',
   )
 })
 
@@ -828,17 +842,17 @@ test('a short scan waits for its one model', () => {
   expect(finished.discovery.ticks).toBe(20)
   expect(finished.drafts[pdu].stage).not.toBe('monitoring')
   expect(discoveryView(finished).summary).toBe(
-    'Discovery finished: 3,024 devices found. 1 device model is getting a profile drafted automatically',
+    'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model is getting a profile drafted automatically',
   )
 
   // The line changes on the tick the draft reaches monitoring, not before.
   const lastTickBefore = advanceUntil(finished, (s) => advance(s).drafts[pdu].stage === 'monitoring')
   expect(lastTickBefore.drafts[pdu].stage).not.toBe('monitoring')
   expect(discoveryView(lastTickBefore).summary).toBe(
-    'Discovery finished: 3,024 devices found. 1 device model is getting a profile drafted automatically',
+    'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model is getting a profile drafted automatically',
   )
   expect(discoveryView(advance(lastTickBefore)).summary).toBe(
-    'Discovery finished: 3,024 devices found. 1 device model got a profile drafted automatically',
+    'Discovery finished: 3,316 devices found · 3,024 answer SNMP · 292 answer ping only. 1 device model got a profile drafted automatically',
   )
 })
 
@@ -851,13 +865,13 @@ test("a model outside the scan doesn't hold the banner back", () => {
   // The two models in the scan are monitoring, and the PDU's draft is at any stage.
   for (const stage of ['waiting', 'walk', 'draft'] as const) {
     expect(summaryOf(withStage(withMonitoring(stores, inScope), 'voltrix-pdu-24', stage))).toBe(
-      'Discovery finished: 7,190 devices found. 2 device models got profiles drafted automatically',
+      'Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only. 2 device models got profiles drafted automatically',
     )
   }
 
   // And the PDU monitoring doesn't make up for the two that are not.
   expect(summaryOf(withMonitoring(stores, ['voltrix-pdu-24']))).toBe(
-    'Discovery finished: 7,190 devices found. 2 device models are getting profiles drafted automatically',
+    'Discovery finished: 7,440 devices found · 7,190 answer SNMP · 250 answer ping only. 2 device models are getting profiles drafted automatically',
   )
 })
 
@@ -898,7 +912,7 @@ test('a reload after discovery is done keeps it done', () => {
   expect(reload().discovery).toMatchObject({ status: 'done', ticks: 60 })
   // A skip makes no tick of the drafts, so they are still waiting.
   expect(discoveryView(getState()).summary).toBe(
-    'Discovery finished: 10,214 devices found. 3 device models are getting profiles drafted automatically',
+    'Discovery finished: 10,756 devices found · 10,214 answer SNMP · 542 answer ping only. 3 device models are getting profiles drafted automatically',
   )
 })
 

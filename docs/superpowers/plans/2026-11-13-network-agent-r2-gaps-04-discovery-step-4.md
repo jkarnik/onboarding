@@ -319,8 +319,8 @@ test('the two data center firewalls don\'t answer ping', () => {
   step 2: 10.10.30.0/24"); `oncePerState`; 01 Task 4's fixtures.
 - Produces: `DeviceExclusion` gains `Readonly<{ kind: 'cluster'; cluster: Cluster; entry: string }>`:
   a device whose address is on its cluster's IP exclusions, the clusters in force, `entry` the first
-  of those lines (as typed) that holds it. `exclusionOf` asks it after the rules and before
-  "monitored" (Decisions); the matching behind `excludeCounts` counts such devices as excluded,
+  of those lines (as typed) that holds it. `exclusionOf` asks it before the rules (Ruling 13 of
+  2026-12-10: included → excluded by you → the cluster's lines → the rules → monitored); the matching behind `excludeCounts` counts such devices as excluded,
   `rulePreviews` gives them to no rule, and `previewNewRule` leaves them out (they aren't open).
   Each cluster's lines are read once per state. `includeDevice` makes an exception of a device its
   cluster takes, as of one a rule takes. Step 4's table reads
@@ -515,5 +515,5 @@ test('a device that answers only ping, monitored with ping only by two setups, s
   13's two rules); 11's counts and click path say so, or 11 picks lists that leave 9,870.
 - **14 and 15:** Task 1b changes 14's `discoverySplitLine` (a cluster's ranges counted) and Task 4b
   15's `logic/sharedDevices.ts` (devices monitored with ping only).
-- **The index:** `DeviceExclusion` gains its `cluster` kind, after the rules; step 4's words for it
+- **The index:** `DeviceExclusion` gains its `cluster` kind, before the rules (Ruling 13); step 4's words for it
   are "Excluded in step 2: <entry> (<cluster name>)" and, in "Also excluded", "<cluster>'s <entry>".

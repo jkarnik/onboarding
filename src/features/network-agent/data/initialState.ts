@@ -83,9 +83,10 @@ export function initialState(): NetworkAgentState {
     // Monitoring has not been started, so no collector has either, and there is no baseline.
     golive: { started: false, baseline: null },
     // No upgrade has been offered, so nobody is waiting for one, being upgraded or done. Both of its
-    // images are found, and no machine has failed to pull one.
+    // images are found, none is awaited, and no machine has failed to pull one.
     upgrade: {
-      offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, pullFailed: null,
+      offered: false, queue: [], current: null, ticks: 0, done: [], imagesFound: 2, imageTicks: 0,
+      pullFailed: null,
     },
     // Discovery runs every 24 hours on its own once monitoring has started. The last one was the
     // discovery of setup, at 02:14 in the sample, so the next is tomorrow at 02:14. Its one event has

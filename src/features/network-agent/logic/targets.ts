@@ -200,6 +200,16 @@ export function countOf(n: number, noun: string): string {
   return `${formatCount(n)} ${noun}${n === 1 ? '' : 's'}`
 }
 
+// The two counts that follow the devices found in step 3's banner and in step 4's count line: "10,214 answer
+// SNMP" and "542 answer ping only". The verb follows the number as it does in speech, "1 answers SNMP".
+export function answerCounts(answerSnmp: number, answerPingOnly: number): [snmp: string, pingOnly: string] {
+  const answer = (n: number) => (n === 1 ? 'answers' : 'answer')
+  return [
+    `${formatCount(answerSnmp)} ${answer(answerSnmp)} SNMP`,
+    `${formatCount(answerPingOnly)} ${answer(answerPingOnly)} ping only`,
+  ]
+}
+
 // What an expected volume is written as: digits, or digits in threes with commas between them, as in
 // "12000" and "12,000". Nothing else is a volume, so "12,00", "12.5" and "1e4" are not.
 const VOLUME_TEXT = /^(\d+|\d{1,3}(,\d{3})+)$/

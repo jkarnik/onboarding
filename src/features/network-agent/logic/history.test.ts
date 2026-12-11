@@ -20,8 +20,8 @@ import { addScheduled, ignoreScheduled, triggerScheduledDiscovery } from './sche
 import { startSetup } from './setup'
 import {
   ALL_DEVICES, DC_IDS, HQ_IDS, LINKWAVE_IDS, SAMPLE_RULE_VERSIONS, connectInRegion, customizedOf, discovered,
-  fullJourney, readyToStart, recorded, sampleReady, settle, settleRecorded, withFailoverMachine,
-  withMachines,
+  fullJourney, readyToStart, recorded, sampleReady, settle, settleRecorded, testCluster, withCluster,
+  withFailoverMachine, withMachines,
 } from './testStates'
 import type { Change } from './testStates'
 import { offerUpgrade, upgradeAll } from './upgrade'
@@ -359,6 +359,18 @@ test('a rule keeps its noun while the discovery runs again, before it has found 
   for (const s of [again, underway, skipDiscovery(again)]) {
     expect(whats(s)).toContain('Excluded phones by MAC vendor Polycom')
   }
+})
+
+// A credential removed from step 2 after the first discovery stops finding its devices at once
+// (devicesInForce, discovery.ts), so a rule is named for the devices that are left in force. The head
+// office's phones answered only to the community (cred-1), so without it the Polycom rule removes none.
+test('a rule is named for the devices in force, so a credential removed from step 2 renames it at once', () => {
+  const ruled = addExclusionRule(discovered(), 'mac-vendor', 'Polycom')
+  const without = removeCredential(ruled, 'cred-1')
+
+  expect(without.discovery.status).toBe('done')
+  expect(afterDiscovery(ruled)).toEqual(['Excluded phones by MAC vendor Polycom'])
+  expect(afterDiscovery(without)).toEqual(['Excluded devices by MAC vendor Polycom'])
 })
 
 test('a rule is named for what it removed from the first discovery, so added devices do not rename it', () => {
@@ -880,7 +892,7 @@ test('an old save that is live and has no log starts its log from the state befo
 test('the versions of a state are worked out once, however often it is compared or read', () => {
   const prev = { ...recordedJourney() }
   const next = { ...prev, review: { ...prev.review, rules: [...prev.review.rules] } }
-  const passes = vi.spyOn(discovery, 'snapshotDevices')
+  const passes = vi.spyOn(discovery, 'devicesInForce')
 
   recordVersions(prev, next)
   expect(passes).toHaveBeenCalledTimes(2)
@@ -966,6 +978,34 @@ test.each([
   const chosen = whats(startDiscovery(setTargetsText(sampleReady(), targets)))[1]
 
   expect(chosen).toBe(`Chose what to monitor: ${said}, 2 credentials, flow and syslog`)
+})
+
+// A draft tells its clusters here, after the credentials, since they are step 2's answers too. A step 2
+// with none says nothing of them (the tests above), and a cluster is counted like the other things are:
+// one in the singular, none left out.
+test.each<[string, string[], string]>([
+  ['one cluster', ['west'], '3 ranges, 2 credentials, 1 cluster, flow and syslog'],
+  ['two clusters', ['west', 'data'], '3 ranges, 2 credentials, 2 clusters, flow and syslog'],
+])('step 2 with %s counts them after the credentials', (_case, ids, said) => {
+  const west = testCluster('west', 'West stores', '10.20.0.0/16')
+  const data = testCluster('data', 'Data center', '10.10.0.0/20')
+  const step2 = [west, data].filter(({ id }) => ids.includes(id)).reduce(withCluster, sampleReady())
+
+  expect(whats(startDiscovery(step2))[1]).toBe(`Chose what to monitor: ${said}`)
+})
+
+test('the clusters are told with the IPs and without flow or syslog, and a snapshot with none says nothing', () => {
+  const west = testCluster('west', 'West stores', '10.20.0.0/16')
+  const step2 = withCluster(
+    setSyslog(setFlow(setTargetsText(sampleReady(), '10.10.0.0/16\n10.64.1.5'), false), false), west,
+  )
+
+  expect(whats(startDiscovery(step2))[1]).toBe(
+    'Chose what to monitor: 1 range, 1 IP, 2 credentials, 1 cluster',
+  )
+  const empty = startDiscovery(sampleReady())
+  expect(empty.discovery.snapshot?.clusters).toEqual([])
+  expect(whats(empty)[1]).toBe('Chose what to monitor: 3 ranges, 2 credentials, flow and syslog')
 })
 
 // The spec's example: a replacement is restored from the newest version before it, "saved 2 days ago".

@@ -248,7 +248,7 @@ const clusterLinesOf = oncePerState((s): ReadonlyMap<string, readonly TargetEntr
 // that holds the address; null when none does. The cluster is the one whose ranges hold the address,
 // so a line that reaches past its cluster's ranges takes nothing from another cluster or from none.
 // A device not found yet is tried on the spot.
-function clusterTaking(
+export function clusterTaking(
   s: NetworkAgentState, device: RuleTarget,
 ): Readonly<{ cluster: Cluster; entry: string }> | null {
   const lines = clusterLinesOf(s)
@@ -418,6 +418,15 @@ function namesIn(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
+// The IP exclusions of the clusters in force: each line named by its cluster, "Data center's 10.10.19.0/27",
+// the clusters in step 2's order, and how many of the devices found they take, which no rule counts (less
+// the exceptions and the devices the customer excluded). Both are empty and 0 with no such line.
+export function clusterExclusions(s: NetworkAgentState): Readonly<{ lines: string[]; devices: number }> {
+  const lines = clustersInForce(s).flatMap((cluster) =>
+    (clusterLinesOf(s).get(cluster.id) ?? []).map(({ text }) => `${possessive(cluster.name)} ${text}`))
+  return { lines, devices: lines.length === 0 ? 0 : matchingOf(s).byCluster }
+}
+
 // The line of step 4 for the exclusions made in step 2: "Also excluded: 64 devices in 10.10.30.0/24,
 // set in step 2." It names the values of step 2's rows as typed, then each line of each cluster's own
 // IP exclusions as "Data center's 10.10.19.0/27", the clusters in step 2's order, and counts the
@@ -425,10 +434,9 @@ function namesIn(names: readonly string[]): string {
 // "devices". With no IP exclusion in step 2, the setup's or a cluster's, there is no line, so null.
 export function alsoExcludedLine(s: NetworkAgentState): string | null {
   const rows = rulePreviewsIn(s, 'monitor')
-  const clusterNames = clustersInForce(s).flatMap((cluster) =>
-    (clusterLinesOf(s).get(cluster.id) ?? []).map(({ text }) => `${possessive(cluster.name)} ${text}`))
+  const { lines: clusterNames, devices: byCluster } = clusterExclusions(s)
   if (rows.length === 0 && clusterNames.length === 0) return null
-  const removed = rows.reduce((sum, { removes }) => sum + removes, 0) + matchingOf(s).byCluster
+  const removed = rows.reduce((sum, { removes }) => sum + removes, 0) + byCluster
   const devices = s.discovery.status === 'done' ? countOf(removed, 'device') : 'devices'
   const names = [...rows.map(({ rule }) => rule.value), ...clusterNames]
   return `Also excluded: ${devices} in ${namesIn(names)}, set in step 2.`
@@ -484,15 +492,25 @@ export function excludeDevices(s: NetworkAgentState, ids: readonly string[]): Ne
   }
 }
 
+// A device that answers only ping, as a rule or a cluster's IP exclusions read it: its address is its
+// hostname, and it has no vendor (step 4's row reads it the same way).
+const responderTarget = ({ id, ip }: Readonly<PingResponder>): RuleTarget =>
+  ({ id, ip, hostname: ip, vendor: '' })
+
 // "Include": the device is monitored again. One the customer excluded is no longer. One that a rule
 // excludes is made an exception to the rules, since the rule would exclude it again: the device
 // stays monitored when the rule is taken away and added again, and no rule added later takes it.
 // So is one that its cluster's IP exclusions take, since they would take it again. A device
 // excluded by the customer that a rule or its cluster's IP exclusions match too is both taken back
-// and made an exception. An id that is none of the devices found is passed over, and so is a device that
-// nothing excludes. The very state comes back when nothing would change.
+// and made an exception. The device is one found by SNMP (foundDevices) or one found that answers only
+// ping (pingRespondersFound), which a rule or a cluster's line may exclude as well, and which is not
+// monitored when it is included until the customer chooses it. An id that is none of the devices found is
+// passed over, and so is a device that nothing excludes. The very state comes back when nothing would
+// change.
 export function includeDevice(s: NetworkAgentState, id: string): NetworkAgentState {
-  const device = foundDevices(s).find((found) => found.id === id)
+  const found = foundDevices(s).find((device) => device.id === id)
+  const responder = found === undefined ? pingRespondersFound(s).find((r) => r.id === id) : undefined
+  const device: RuleTarget | undefined = found ?? (responder && responderTarget(responder))
   if (device === undefined) return s
   const { excluded, included } = decisionsOf(s)
   const dropping = excluded.has(id)
@@ -566,8 +584,7 @@ const monitoredRespondersOf = oncePerState((s): ReadonlyArray<Readonly<PingRespo
   return pingRespondersFound(s).filter(
     (responder) =>
       chosen.has(responder.id) &&
-      exclusionOf(s, { id: responder.id, ip: responder.ip, hostname: responder.ip, vendor: '' }).kind ===
-        'monitored',
+      exclusionOf(s, responderTarget(responder)).kind === 'monitored',
   )
 })
 

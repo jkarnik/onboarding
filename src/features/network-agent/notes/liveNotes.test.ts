@@ -4,10 +4,11 @@ import { LIVE_NOTES } from './liveNotes'
 const entries = Object.entries(LIVE_NOTES)
 
 test('has a note for each element of the running screens', () => {
-  // Six on the Overview, one on the setup picker in the header and one on the setup summary.
+  // Seven on the Overview, one on the setup picker in the header and one on the setup summary.
   // Sorted, so the order the file lists them in doesn't matter.
   expect(Object.keys(LIVE_NOTES).sort()).toEqual([
     'headerPicker',
+    'liveUpgradeImages',
     'overviewCapacity',
     'overviewDiscovery',
     'overviewFailover',
@@ -24,6 +25,7 @@ test('each note is titled for its element', () => {
     overviewMachines: 'Machines',
     overviewFailover: 'Failover and replacement',
     overviewUpgrade: 'Upgrades',
+    liveUpgradeImages: 'Waiting for the images',
     overviewCapacity: 'Capacity alerts',
     overviewDiscovery: 'Discovery',
     overviewShared: 'Devices more than one agent monitors',
@@ -47,7 +49,7 @@ test("each note's id is its key and every part has text", () => {
 
 test('behaviour notes start with What happens, then Backend', () => {
   const behaviour = entries.filter(([, note]) => note.kind === 'behaviour')
-  expect(behaviour).toHaveLength(7)
+  expect(behaviour).toHaveLength(8)
   for (const [key, note] of behaviour) {
     // The key goes into both sides, so a failure names the note.
     expect([key, note.parts.slice(0, 2).map((p) => p.label)]).toEqual([
@@ -69,6 +71,19 @@ test('overviewShared has the three parts of a note with an open question', () =>
     'Backend',
     'Open question',
   ])
+})
+
+test('liveUpgradeImages has an open question about how the setup knows the images are there', () => {
+  const [what, backend, open] = LIVE_NOTES.liveUpgradeImages.parts
+  expect(what).toEqual({
+    label: 'What happens',
+    text: "The upgrade starts once the new version's images are in the company's registry.",
+  })
+  expect(backend.label).toBe('Backend')
+  expect(open).toEqual({
+    label: 'Open question',
+    text: "How does the setup know a version's images are in the registry before an upgrade starts?",
+  })
 })
 
 test('overviewFailover is the only engineering note', () => {

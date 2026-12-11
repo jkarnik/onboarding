@@ -1,6 +1,6 @@
 import type { Note } from '../../../components/notes/types'
 
-// The text of the notes on the Network Agent's running screens: six on the Overview, one on the
+// The text of the notes on the Network Agent's running screens: seven on the Overview, one on the
 // setup picker in the header and one on the setup summary. It lives here, apart from the screens,
 // so a note is quick to add or reword. A screen hands one of these notes to `Noted`, which pins it
 // to its element. Each note explains one element in a What happens part and a Backend part.
@@ -13,6 +13,7 @@ export type LiveNoteKey =
   | 'overviewMachines'
   | 'overviewFailover'
   | 'overviewUpgrade'
+  | 'liveUpgradeImages'
   | 'overviewCapacity'
   | 'overviewDiscovery'
   | 'overviewShared'
@@ -96,6 +97,31 @@ export const LIVE_NOTES: Readonly<Record<LiveNoteKey, Note>> = {
           "The control plane moves a machine's container and config to the failover machine, " +
           'upgrades the machine, then moves the work back. ' +
           "Without a failover machine, each machine's work pauses for its own upgrade.",
+      },
+    ],
+  },
+
+  // Pinned to the banner's waiting line, while an upgrade waits for the company registry's images.
+  liveUpgradeImages: {
+    id: 'liveUpgradeImages',
+    title: 'Waiting for the images',
+    kind: 'behaviour',
+    parts: [
+      {
+        label: 'What happens',
+        text: "The upgrade starts once the new version's images are in the company's registry.",
+      },
+      {
+        label: 'Backend',
+        text:
+          "Machines pull the new version's images from the company's registry with their own " +
+          'login. The control plane holds the upgrade until both images are there.',
+      },
+      {
+        label: 'Open question',
+        text:
+          "How does the setup know a version's images are in the registry before an upgrade " +
+          'starts?',
       },
     ],
   },
