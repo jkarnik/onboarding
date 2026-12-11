@@ -10,6 +10,7 @@ import { credentialProblem, newCredential, type SnmpCredential } from './credent
 import { seqPastIds } from './ids'
 import { ruleKey } from './ruleKey'
 import { runsOf, scannedRuns, sizeOfRuns } from './scanRuns'
+import { secretManagerProblem } from './secretManagers'
 import { setupIdNumber } from './setupNames'
 import {
   discoveryEstimate, parseTargets, parseVolume, type TargetEntry, type TargetProblem,
@@ -350,9 +351,10 @@ export const clusterNoCredential = (name: string) =>
 // first problem is returned, in the order the customer meets them: something to scan, then lines
 // to correct in any box of the setup or of a cluster, then the clusters (a cluster with no ranges,
 // clusters that overlap, a cluster with its own list and no complete credential in it), then a
-// credential, then a Yes without its volume (flow first), and last the clusters keeping more than
-// the setup expects. One complete credential is enough, so an unfinished one beside it does not hold
-// this back. A No needs no volume, whatever its box still holds.
+// credential, then the vault or project a secret manager needs once a credential is kept in it
+// (secretManagerProblem), then a Yes without its volume (flow first), and last the clusters keeping
+// more than the setup expects. One complete credential is enough, so an unfinished one beside it does
+// not hold this back. A No needs no volume, whatever its box still holds.
 export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   const reads = readClusters(s)
   const { entries, problems, excluded, ipCount } = targetsFrom(s, reads)
@@ -385,6 +387,8 @@ export function startDiscoveryProblem(s: NetworkAgentState): string | null {
   )
   if (uncredentialed !== undefined) return clusterNoCredential(uncredentialed.name)
   if (!s.monitor.credentials.some((c) => credentialProblem(c) === null)) return NEED_CREDENTIAL
+  const secretProblem = secretManagerProblem(s)
+  if (secretProblem !== null) return secretProblem
   const { flow, flowRate, syslog, syslogRate } = s.monitor
   if (flow && parseVolume(flowRate) === null) return NEED_FLOW_VOLUME
   if (syslog && parseVolume(syslogRate) === null) return NEED_SYSLOG_VOLUME

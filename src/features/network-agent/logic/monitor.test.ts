@@ -29,6 +29,7 @@ import {
   volumeProblem,
 } from './monitor'
 import { scopeRuns, sizeOfRuns } from './scanRuns'
+import { setSecretManagerKind, setSecretProjectId, setSecretVaultName } from './secretManagers'
 import { startSetup } from './setup'
 import { filledSample, testCluster, withCluster } from './testStates'
 
@@ -615,4 +616,34 @@ test('with nothing else to scan, the sentences about the setup\'s own lists stil
   // The main list swallowed by Never scan is fine while a cluster scans.
   const clustered = withCluster(setTargetsText(setNeverScanText(ready, '10.10.0.0/16'), '10.10.5.0/24'), testCluster('west', 'West', '10.30.0.0/24'))
   expect(startDiscoveryProblem(clustered)).toBeNull()
+})
+
+// The sample with its SNMPv3 user, cred-2, kept in the secret manager under this name, beside cred-1's
+// complete community string.
+const secretKept = (name = 'snmp/acme-retail-v3'): NetworkAgentState =>
+  replaceCredential(fillSampleMonitor(started), { id: 'cred-2', version: 'v3', secretName: name })
+
+test('a secret manager that needs a name holds discovery back, though the community string is complete', () => {
+  expect(startDiscoveryProblem(secretKept())).toBeNull() // AWS needs neither
+  const azure = setSecretManagerKind(secretKept(), 'azure')
+  expect(startDiscoveryProblem(azure)).toBe("Enter the key vault's name.")
+  expect(startDiscoveryProblem(setSecretVaultName(azure, 'acme-netops'))).toBeNull()
+  const gcp = setSecretManagerKind(secretKept(), 'gcp')
+  expect(startDiscoveryProblem(gcp)).toBe('Enter the project ID.')
+  expect(startDiscoveryProblem(setSecretProjectId(gcp, 'acme-net-prod'))).toBeNull()
+  // Nothing is kept there, so there is nothing to ask for.
+  expect(startDiscoveryProblem(setSecretManagerKind(fillSampleMonitor(started), 'azure'))).toBeNull()
+})
+
+test('the manager is asked about after the credentials and before the volumes', () => {
+  const azure = setSecretManagerKind(secretKept(), 'azure')
+  // Volumes come after it: a Yes with no number still waits for the vault's name.
+  expect(startDiscoveryProblem(setFlowRate(azure, ''))).toBe("Enter the key vault's name.")
+  expect(startDiscoveryProblem(setFlowRate(setSecretVaultName(azure, 'acme-netops'), ''))).toBe(NEED_FLOW_VOLUME)
+  // A credential comes before it: with no complete credential, that is what is said first.
+  const unnamed = setSecretManagerKind(secretKept(' '), 'azure')
+  const noneComplete = removeCredential(unnamed, 'cred-1')
+  expect(startDiscoveryProblem(noneComplete)).toBe(NEED_CREDENTIAL)
+  // And the lines and the clusters come before the credentials, as they did.
+  expect(startDiscoveryProblem(setTargetsText(azure, ''))).toBe(NEED_TARGET)
 })

@@ -1407,6 +1407,16 @@ test('step 2\'s fingerprint changes when a credential moves into a secret manage
   expect(fingerprint(withManager(inAws, { kind: 'gcp', projectId: 'acme-net-prod' }))).not.toBe(fingerprint(inAws))
 })
 
+test('step 2\'s fingerprint reads the vault\'s name and the project\'s ID trimmed, as the commands do', () => {
+  const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
+  const inAzure = withManager(kept(sample()), { kind: 'azure', vaultName: 'acme-netops' })
+  expect(fingerprint(withManager(inAzure, { vaultName: ' acme-netops  ' }))).toBe(fingerprint(inAzure))
+  expect(fingerprint(withManager(inAzure, { vaultName: 'acme-other ' }))).not.toBe(fingerprint(inAzure))
+  const inGcp = withManager(kept(sample()), { kind: 'gcp', projectId: 'acme-net-prod' })
+  expect(fingerprint(withManager(inGcp, { projectId: '\tacme-net-prod ' }))).toBe(fingerprint(inGcp))
+  expect(fingerprint(withManager(inGcp, { projectId: 'acme-net-test' }))).not.toBe(fingerprint(inGcp))
+})
+
 test('step 2\'s fingerprint ignores the manager while nothing is kept there, as a save from before it has it', () => {
   const fingerprint = (s: NetworkAgentState) => snapshotOfStep2(s).credentialsFingerprint
   const before = sample()
