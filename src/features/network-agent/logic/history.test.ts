@@ -131,7 +131,7 @@ test('step 2 is a version once discovery has started, and the discovery once it 
     'Installed the agent on nyc-netagent-01',
     'Excluded devices with hostnames containing printer',
     'Excluded devices by MAC vendor Axis Communications',
-    'Excluded devices by range 10.10.30.0/24',
+    'Excluded devices by IP range 10.10.30.0/24',
   ])
   // Once discovery has started the devices in its scope are fixed, so the rules are named for them.
   expect(whats(running)).toEqual([
@@ -158,7 +158,7 @@ test('a discovery that found no device saves no version', () => {
     'Chose what to monitor: 1 range, 2 credentials, flow and syslog',
     'Excluded devices with hostnames containing printer',
     'Excluded devices by MAC vendor Axis Communications',
-    'Excluded devices by range 10.10.30.0/24',
+    'Excluded devices by IP range 10.10.30.0/24',
   ])
 })
 
@@ -286,7 +286,7 @@ test.each([
   // Cisco makes switches, routers, firewalls and phones, so one word for them is "devices".
   ['mac-vendor', 'Cisco Systems', 'Excluded devices by MAC vendor Cisco Systems'],
   // After "by" the kind of rule is in lower case, and "MAC" above keeps its capitals as an acronym.
-  ['range', '10.64.21.14', 'Excluded switches by range 10.64.21.14'],
+  ['range', '10.64.21.14', 'Excluded switches by IP range 10.64.21.14'],
   // A rule that removes nothing has no kind of device to name.
   ['hostname', 'no-such-host', 'Excluded devices with hostnames containing no-such-host'],
 ] as const)('a %s rule for %s reads "%s"', (kind, value, said) => {
@@ -334,12 +334,12 @@ test('a rule is named for the devices it removes, so an earlier rule takes its d
 
   expect(host).not.toBe('')
   expect(afterDiscovery(hostname(range(base)))).toEqual([
-    'Excluded switches by range 10.64.21.14',
+    'Excluded switches by IP range 10.64.21.14',
     `Excluded devices with hostnames containing ${host}`,
   ])
   expect(afterDiscovery(range(hostname(base)))).toEqual([
     `Excluded switches with hostnames containing ${host}`,
-    'Excluded devices by range 10.64.21.14',
+    'Excluded devices by IP range 10.64.21.14',
   ])
 })
 
@@ -381,7 +381,7 @@ test('a rule is named for what it removed from the first discovery, so added dev
   // The event is a version once every one of its devices is decided, so the other 12 are ignored.
   const added = ignoreScheduled(addScheduled(ruled, LINKWAVE_IDS), [...DC_IDS, ...HQ_IDS])
 
-  expect(afterDiscovery(ruled)).toEqual(['Excluded devices by range 10.10.40.0/24', 'Started monitoring'])
+  expect(afterDiscovery(ruled)).toEqual(['Excluded devices by IP range 10.10.40.0/24', 'Started monitoring'])
   expect(rulePreviews(ruled).map(({ removes }) => removes)).toEqual([38, 242, 64, 0])
   // Now the routers are among the devices found and the rule removes both of them, as access points,
   // yet the rule is still named for the first discovery.
@@ -389,7 +389,7 @@ test('a rule is named for what it removed from the first discovery, so added dev
   expect(rulePreviews(added).map(({ removes }) => removes)).toEqual([38, 242, 64, 2])
   // The 12 ignored devices are excluded by hand, which is a version of its own after the rules.
   expect(afterDiscovery(added)).toEqual([
-    'Excluded devices by range 10.10.40.0/24', 'Excluded 12 devices by hand', 'Started monitoring',
+    'Excluded devices by IP range 10.10.40.0/24', 'Excluded 12 devices by hand', 'Started monitoring',
     'Added 2 devices',
   ])
 })
@@ -490,7 +490,7 @@ test('one device found reads in the singular', () => {
     // The sample's rules remove nothing from it, so none of them has a kind of device to name.
     'Excluded devices with hostnames containing printer',
     'Excluded devices by MAC vendor Axis Communications',
-    'Excluded devices by range 10.10.30.0/24',
+    'Excluded devices by IP range 10.10.30.0/24',
   ])
 })
 

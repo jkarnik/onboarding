@@ -61,7 +61,7 @@ async function enter(user: User, field: HTMLElement, text: string) {
 
 // The three rules of a customer who has added a range, a vendor and a part of a hostname, in that
 // order, as the list shows them.
-const RANGE_RULE = 'Range 10.64.60.0/24'
+const RANGE_RULE = 'IP range 10.64.60.0/24'
 const VENDOR_RULE = 'MAC vendor Polycom'
 const HOSTNAME_RULE = 'Hostname contains _prt'
 
@@ -71,7 +71,7 @@ function threeRules() {
   updateState((s) => addExclusionRule(s, 'hostname', '_prt'))
 }
 
-// The button that takes a rule away is named for the rule: "Remove Range 10.64.60.0/24".
+// The button that takes a rule away is named for the rule: "Remove IP range 10.64.60.0/24".
 const removeButton = (rule: string, scope: Scope = screen) =>
   scope.getByRole('button', { name: `Remove ${rule}` })
 
@@ -101,7 +101,7 @@ test('previews a rule before adding it', async () => {
   ).toBeInTheDocument()
 
   // Nothing typed yet: no line about it, not even a complaint, and nothing to add.
-  const range = screen.getByLabelText('Range')
+  const range = screen.getByLabelText('IP range')
   expect(screen.queryByText(/^Removes /)).not.toBeInTheDocument()
   expect(screen.queryByText(/^Enter /)).not.toBeInTheDocument()
   expect(addRangeButton()).toBeDisabled()
@@ -134,10 +134,10 @@ test('adds and removes rules', async () => {
   const rules = within(rulesCard())
 
   // The range is the first rule, made in step 2's card. Adding empties the box.
-  await enter(user, ip.getByLabelText('Range'), RANGE)
+  await enter(user, ip.getByLabelText('IP range'), RANGE)
   await user.click(addRangeButton())
-  expect(ip.getByText('Range 10.64.60.0/24 · removes 240 devices')).toBeInTheDocument()
-  expect(ip.getByLabelText('Range')).toHaveValue('')
+  expect(ip.getByText('IP range 10.64.60.0/24 · removes 240 devices')).toBeInTheDocument()
+  expect(ip.getByLabelText('IP range')).toHaveValue('')
   expect(addRangeButton()).toBeDisabled()
 
   // Polycom is next, made in step 4's card. The range already removes 168 of its 5,030 devices, so it
@@ -146,7 +146,7 @@ test('adds and removes rules', async () => {
   await user.selectOptions(rules.getByLabelText('MAC vendor'), 'Polycom (5,030)')
   expect(rules.getByText('Removes 4,862 devices')).toBeInTheDocument()
   await user.click(addButton())
-  expect(ruleLines(ipCard())).toEqual(['Range 10.64.60.0/24 · removes 240 devices'])
+  expect(ruleLines(ipCard())).toEqual(['IP range 10.64.60.0/24 · removes 240 devices'])
   expect(ruleLines(rulesCard())).toEqual(['MAC vendor Polycom · removes 4,862 devices'])
 
   // The kind stays and the vendor goes, and a rule in the list cannot be added twice.
@@ -173,12 +173,12 @@ test("step 4's card offers only MAC vendor and hostname rules, MAC vendor first"
   expect(optionsOf(kindPicker())).toEqual(['MAC vendor', 'Hostname contains'])
   expect(kindPicker()).toHaveValue('mac-vendor')
   expect(screen.getByLabelText('MAC vendor')).toBeInTheDocument()
-  expect(screen.queryByLabelText('Range')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('IP range')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Add range' })).not.toBeInTheDocument()
 
   await user.selectOptions(kindPicker(), 'Hostname contains')
   expect(screen.getByLabelText('Hostname contains')).toBeInTheDocument()
-  expect(screen.queryByLabelText('Range')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('IP range')).not.toBeInTheDocument()
 })
 
 test('offers the MAC vendors found', async () => {
@@ -233,14 +233,14 @@ test('Enter in the box adds a rule that can be added, without loading a page', a
   const { container } = render(<IpExclusions />)
   const submits = watchSubmits(container)
 
-  await enter(user, screen.getByLabelText('Range'), RANGE)
+  await enter(user, screen.getByLabelText('IP range'), RANGE)
   await user.keyboard('{Enter}')
 
   // The rule is in the list as if the button had been pressed, and the box is ready for the next.
-  expect(screen.getByText('Range 10.64.60.0/24 · removes 240 devices')).toBeInTheDocument()
+  expect(screen.getByText('IP range 10.64.60.0/24 · removes 240 devices')).toBeInTheDocument()
   expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: RANGE }])
-  expect(screen.getByLabelText('Range')).toHaveValue('')
-  expect(screen.getByLabelText('Range')).toHaveFocus()
+  expect(screen.getByLabelText('IP range')).toHaveValue('')
+  expect(screen.getByLabelText('IP range')).toHaveFocus()
 
   // Enter made one submit, and it was stopped before it could reload the page.
   expect(submits).toEqual([true])
@@ -251,7 +251,7 @@ test('Enter in the box does nothing while the rule has a problem', async () => {
   discovered()
   const { container } = render(<IpExclusions />)
   const submits = watchSubmits(container)
-  const range = screen.getByLabelText('Range')
+  const range = screen.getByLabelText('IP range')
 
   // Nothing typed, then text that is no range: no rule is added, and the text stays where it is.
   await user.click(range)
@@ -280,10 +280,10 @@ test('the focus goes back to the value after the button adds a rule', async () =
   render(<><IpExclusions /><ExclusionRules /></>)
 
   // The button is off as soon as the rule is in the list, so the focus does not stay on it.
-  await enter(user, within(ipCard()).getByLabelText('Range'), RANGE)
+  await enter(user, within(ipCard()).getByLabelText('IP range'), RANGE)
   await user.click(addRangeButton())
   expect(getState().review.rules).toHaveLength(1)
-  expect(within(ipCard()).getByLabelText('Range')).toHaveFocus()
+  expect(within(ipCard()).getByLabelText('IP range')).toHaveFocus()
 
   // The same when the button is reached by Tab and pressed with the space bar, in step 4's card.
   await user.selectOptions(kindPicker(), 'Hostname contains')
@@ -306,7 +306,7 @@ test('the focus goes back to the value after the button adds a rule', async () =
 // rule below it, or else of the one above it, so it is not dropped on the page. The range is the only
 // rule of step 2's card, so with it gone the focus goes to the card's box for the range.
 test.each<[string, string, () => HTMLElement]>([
-  ['the first rule', RANGE_RULE, () => within(ipCard()).getByLabelText('Range')],
+  ['the first rule', RANGE_RULE, () => within(ipCard()).getByLabelText('IP range')],
   ['a rule in the middle', VENDOR_RULE, () => removeButton(HOSTNAME_RULE)],
   ['the last rule', HOSTNAME_RULE, () => removeButton(VENDOR_RULE)],
 ])('removing %s moves the focus to the next Remove or add row', async (_which, gone, beside) => {
@@ -346,7 +346,7 @@ test('every rule can be removed with the Enter key alone', async () => {
   await user.tab()
   expect(removeButton(RANGE_RULE, within(ipCard()))).toHaveFocus()
   await user.keyboard('{Enter}')
-  expect(within(ipCard()).getByLabelText('Range')).toHaveFocus()
+  expect(within(ipCard()).getByLabelText('IP range')).toHaveFocus()
 
   // Tab goes on to step 4's card. Each Enter on a Remove takes its rule away and leaves the focus on
   // the next one.
@@ -389,12 +389,12 @@ test('a range with no device found in it removes none and can still be added', a
   render(<IpExclusions />)
 
   // The range is whole, so it is a rule to add: devices found later may be in it.
-  await enter(user, screen.getByLabelText('Range'), '10.250.0.0/24')
+  await enter(user, screen.getByLabelText('IP range'), '10.250.0.0/24')
   expect(screen.getByText('Removes 0 devices')).toBeInTheDocument()
   expect(addRangeButton()).toBeEnabled()
 
   await user.click(addRangeButton())
-  expect(screen.getByText('Range 10.250.0.0/24 · removes 0 devices')).toBeInTheDocument()
+  expect(screen.getByText('IP range 10.250.0.0/24 · removes 0 devices')).toBeInTheDocument()
   expect(getState().review.rules).toEqual([{ id: 'rule-1', kind: 'range', value: '10.250.0.0/24' }])
 })
 
@@ -405,7 +405,7 @@ test("lists the sample's three rules, each with what it removes", () => {
   render(<><IpExclusions /><ExclusionRules /></>)
 
   // The range is listed in step 2's card, and the printers and the Axis cameras in step 4's.
-  expect(ruleLines(ipCard())).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
+  expect(ruleLines(ipCard())).toEqual(['IP range 10.10.30.0/24 · removes 64 devices'])
   expect(ruleLines(rulesCard())).toEqual([
     'Hostname contains printer · removes 38 devices',
     'MAC vendor Axis Communications · removes 242 devices',
@@ -426,19 +426,19 @@ test('until discovery is done a rule applies as devices are found, and then it c
   updateState(filledSample)
   render(<><IpExclusions /><ExclusionRules /></>)
 
-  expect(ruleLines(ipCard())).toEqual([`Range 10.10.30.0/24 · ${APPLIES}`])
+  expect(ruleLines(ipCard())).toEqual([`IP range 10.10.30.0/24 · ${APPLIES}`])
   expect(ruleLines(rulesCard())).toEqual([
     `Hostname contains printer · ${APPLIES}`,
     `MAC vendor Axis Communications · ${APPLIES}`,
   ])
 
   // A rule that could be added says the same, and is added the same.
-  await enter(user, within(ipCard()).getByLabelText('Range'), RANGE)
+  await enter(user, within(ipCard()).getByLabelText('IP range'), RANGE)
   expect(screen.getByText(APPLIES)).toHaveAttribute('aria-live', 'polite')
   expect(screen.queryByText(/^Removes /)).not.toBeInTheDocument()
   await user.click(addRangeButton())
   expect(ruleLines(ipCard())).toHaveLength(2)
-  expect(ruleLines(ipCard())[1]).toBe(`Range ${RANGE} · ${APPLIES}`)
+  expect(ruleLines(ipCard())[1]).toBe(`IP range ${RANGE} · ${APPLIES}`)
 
   // A scan under way is not done: some devices are found, and the lines still do not count them.
   act(() => { updateState(startDiscovery) })
@@ -451,8 +451,8 @@ test('until discovery is done a rule applies as devices are found, and then it c
 
   act(() => { updateState(skipDiscovery) })
   expect(ruleLines(ipCard())).toEqual([
-    'Range 10.10.30.0/24 · removes 64 devices',
-    'Range 10.64.60.0/24 · removes 232 devices',
+    'IP range 10.10.30.0/24 · removes 64 devices',
+    'IP range 10.64.60.0/24 · removes 232 devices',
   ])
   expect(ruleLines(rulesCard())).toEqual([
     'Hostname contains printer · removes 38 devices',
@@ -520,12 +520,12 @@ test('the vendors have no counts until discovery is done, and then they have', a
 
 // Editing a rule. Edit turns the line of a rule into the fields of the add row, filled in with the
 // rule, and Save and Cancel. The button and the form are named for the rule they are about, "Edit
-// Range 10.10.30.0/24", like the Remove beside it.
-const SAMPLE_RANGE_LINE = 'Range 10.10.30.0/24 · removes 64 devices'
+// IP range 10.10.30.0/24", like the Remove beside it.
+const SAMPLE_RANGE_LINE = 'IP range 10.10.30.0/24 · removes 64 devices'
 const PRINTERS = 'Hostname contains printer'
 const AXIS = 'MAC vendor Axis Communications'
 const PRINTERS_LINE = `${PRINTERS} · removes 38 devices`
-const SAMPLE_RANGE = 'Range 10.10.30.0/24'
+const SAMPLE_RANGE = 'IP range 10.10.30.0/24'
 const editButton = (rule: string, scope: Scope = screen) =>
   scope.getByRole('button', { name: `Edit ${rule}` })
 const editForm = (rule: string) => screen.getByRole('form', { name: `Edit ${rule}` })
@@ -541,7 +541,7 @@ test('a rule is edited in place', async () => {
   await user.click(editButton(SAMPLE_RANGE))
   const form = editForm(SAMPLE_RANGE)
   expect(within(form).queryByLabelText('Rule type')).not.toBeInTheDocument()
-  const range = within(form).getByLabelText('Range')
+  const range = within(form).getByLabelText('IP range')
   expect(range).toHaveValue('10.10.30.0/24')
   expect(range).toHaveFocus()
   expect(screen.queryByRole('button', { name: `Remove ${SAMPLE_RANGE}` })).not.toBeInTheDocument()
@@ -557,7 +557,7 @@ test('a rule is edited in place', async () => {
     { id: 'rule-3', kind: 'range', value: '10.10.31.0/24' },
   ])
   expect(getState().review.nextRuleSeq).toBe(4)
-  expect(ruleLines()).toEqual(['Range 10.10.31.0/24 · removes 0 devices'])
+  expect(ruleLines()).toEqual(['IP range 10.10.31.0/24 · removes 0 devices'])
 })
 
 test('Save is off while the value has a problem', async () => {
@@ -567,7 +567,7 @@ test('Save is off while the value has a problem', async () => {
 
   // The rule as it is has no problem, though it is in the list: it is not the same rule as itself.
   await user.click(editButton(SAMPLE_RANGE))
-  const range = within(editForm(SAMPLE_RANGE)).getByLabelText('Range')
+  const range = within(editForm(SAMPLE_RANGE)).getByLabelText('IP range')
   expect(saveButton(SAMPLE_RANGE)).toBeEnabled()
   expect(within(editForm(SAMPLE_RANGE)).queryByText(/^This rule |^Enter /)).not.toBeInTheDocument()
 
@@ -614,7 +614,7 @@ test('Cancel leaves the rule as it was', async () => {
   const before = getState()
 
   await user.click(editButton(SAMPLE_RANGE))
-  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('Range'), '10.10.31.0/24')
+  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('IP range'), '10.10.31.0/24')
   await user.click(cancelButton(SAMPLE_RANGE))
 
   // The line is a line again, as it was, and nothing was saved: the state is the very one it was.
@@ -624,7 +624,7 @@ test('Cancel leaves the rule as it was', async () => {
 
   // What was typed is gone: the form opens again on the rule.
   await user.click(editButton(SAMPLE_RANGE))
-  expect(within(editForm(SAMPLE_RANGE)).getByLabelText('Range')).toHaveValue('10.10.30.0/24')
+  expect(within(editForm(SAMPLE_RANGE)).getByLabelText('IP range')).toHaveValue('10.10.30.0/24')
 })
 
 test('Escape cancels the edit as Cancel does, from either field of the form', async () => {
@@ -637,7 +637,7 @@ test('Escape cancels the edit as Cancel does, from either field of the form', as
   // Escape in the value closes the form without saving what was typed, and the focus goes back to
   // the Edit of the rule.
   await user.click(editButton(SAMPLE_RANGE, ip))
-  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('Range'), '10.10.31.0/24')
+  await enter(user, within(editForm(SAMPLE_RANGE)).getByLabelText('IP range'), '10.10.31.0/24')
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('form', { name: /^Edit / })).not.toBeInTheDocument()
   expect(ruleLines(ipCard())).toEqual([SAMPLE_RANGE_LINE])
@@ -660,7 +660,7 @@ test('Escape in the add row does not close the form being edited', async () => {
 
   // The card has two boxes for a range now: the form's, first, and the add row's.
   await user.click(editButton(SAMPLE_RANGE))
-  const [, addBox] = screen.getAllByLabelText('Range')
+  const [, addBox] = screen.getAllByLabelText('IP range')
   await enter(user, addBox, '10.10.31.0/24')
   await user.keyboard('{Escape}')
 
@@ -868,7 +868,7 @@ test("step 2's card lists only the IP exclusions and points to step 4", () => {
   ).toBeInTheDocument()
 
   // The one range of the sample, and neither of the rules step 4 makes.
-  expect(ruleLines()).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
+  expect(ruleLines()).toEqual(['IP range 10.10.30.0/24 · removes 64 devices'])
   expect(screen.queryByText(/printer|Axis/)).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Rule type')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Add rule' })).not.toBeInTheDocument()
@@ -885,29 +885,29 @@ test('step 2 adds, edits and removes an IP exclusion', async () => {
   render(<IpExclusions />)
 
   // Add: the range says what it would remove, less the 8 Axis cameras the sample's rule has taken.
-  await enter(user, screen.getByLabelText('Range'), RANGE)
+  await enter(user, screen.getByLabelText('IP range'), RANGE)
   expect(screen.getByText('Removes 232 devices')).toBeInTheDocument()
   await user.click(addRangeButton())
   expect(ruleLines()).toEqual([
-    'Range 10.10.30.0/24 · removes 64 devices',
-    'Range 10.64.60.0/24 · removes 232 devices',
+    'IP range 10.10.30.0/24 · removes 64 devices',
+    'IP range 10.64.60.0/24 · removes 232 devices',
   ])
   expect(getState().review.rules[3]).toEqual({ id: 'rule-4', kind: 'range', value: RANGE })
 
-  // Edit: only the Range box, with the rule in it, and Save puts the new value in the one list.
+  // Edit: only the IP range box, with the rule in it, and Save puts the new value in the one list.
   await user.click(editButton(RANGE_RULE))
   const form = editForm(RANGE_RULE)
   expect(within(form).queryByLabelText('Rule type')).not.toBeInTheDocument()
-  const range = within(form).getByLabelText('Range')
+  const range = within(form).getByLabelText('IP range')
   expect(range).toHaveValue(RANGE)
   await enter(user, range, '10.64.61.0/24')
   await user.click(saveButton(RANGE_RULE))
-  expect(ruleLines()[1]).toMatch(/^Range 10\.64\.61\.0\/24 · removes /)
+  expect(ruleLines()[1]).toMatch(/^IP range 10\.64\.61\.0\/24 · removes /)
   expect(getState().review.rules[3]).toEqual({ id: 'rule-4', kind: 'range', value: '10.64.61.0/24' })
 
   // Remove: the rule goes from the card and from the list, and the others stay.
-  await user.click(removeButton('Range 10.64.61.0/24'))
-  expect(ruleLines()).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
+  await user.click(removeButton('IP range 10.64.61.0/24'))
+  expect(ruleLines()).toEqual(['IP range 10.10.30.0/24 · removes 64 devices'])
   expect(getState().review.rules.map((rule) => rule.id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
 })
 
@@ -919,7 +919,7 @@ test('removing the only IP exclusion moves the focus to the Range box', async ()
   // There is no rule type here, so the first field of the add row is the box for the range.
   await user.click(removeButton(SAMPLE_RANGE))
   expect(screen.queryByRole('list')).not.toBeInTheDocument()
-  expect(screen.getByLabelText('Range')).toHaveFocus()
+  expect(screen.getByLabelText('IP range')).toHaveFocus()
 })
 
 test('with no other Remove, the focus goes to the Range box of the add row', async () => {
@@ -928,11 +928,11 @@ test('with no other Remove, the focus goes to the Range box of the add row', asy
   updateState((s) => addExclusionRule(s, 'range', RANGE))
   render(<IpExclusions />)
 
-  // The other range is edited, so it has a form and no Remove, and the Range box of the add row is
-  // where the picker would be. With a rule being edited there are two Range boxes, the add row's last.
+  // The other range is edited, so it has a form and no Remove, and the IP range box of the add row is
+  // where the picker would be. With a rule being edited there are two IP range boxes, the add row's last.
   await user.click(editButton(RANGE_RULE))
   await user.click(removeButton(SAMPLE_RANGE))
-  const [, addRowRange] = screen.getAllByLabelText('Range')
+  const [, addRowRange] = screen.getAllByLabelText('IP range')
   expect(addRowRange).toHaveFocus()
 })
 
@@ -950,7 +950,7 @@ test("step 4 lists its two rules and one line for step 2's", () => {
     'Hostname contains printer · removes 38 devices',
     'MAC vendor Axis Communications · removes 242 devices',
   ])
-  expect(screen.queryByText(/^Range /)).not.toBeInTheDocument()
+  expect(screen.queryByText(/^IP range /)).not.toBeInTheDocument()
   const line = screen.getByText(SAMPLE_ALSO)
   expect(line.previousElementSibling).toBe(screen.getByRole('list'))
   expect(line.nextElementSibling).toContainElement(kindPicker())
@@ -963,7 +963,7 @@ test("an IP exclusion added in step 2 shows in step 4's line at once", async () 
   expect(within(rulesCard()).getByText(SAMPLE_ALSO)).toBeInTheDocument()
 
   // 10.64.60.0/24 removes 232 devices after the sample's rules, which with the 64 are 296.
-  await enter(user, within(ipCard()).getByLabelText('Range'), RANGE)
+  await enter(user, within(ipCard()).getByLabelText('IP range'), RANGE)
   await user.click(addRangeButton())
   expect(within(rulesCard()).queryByText(SAMPLE_ALSO)).not.toBeInTheDocument()
   expect(
@@ -974,7 +974,7 @@ test("an IP exclusion added in step 2 shows in step 4's line at once", async () 
 
   // The card's own list is as it was, and taking the exclusions away takes the line away.
   expect(ruleLines(rulesCard())).toHaveLength(2)
-  await user.click(removeButton('Range 10.10.30.0/24', within(ipCard())))
+  await user.click(removeButton('IP range 10.10.30.0/24', within(ipCard())))
   await user.click(removeButton(RANGE_RULE, within(ipCard())))
   expect(within(rulesCard()).queryByText(/^Also excluded/)).not.toBeInTheDocument()
 })

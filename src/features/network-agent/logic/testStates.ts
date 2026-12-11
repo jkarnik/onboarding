@@ -490,7 +490,7 @@ export const HQ_ONLY = ['cisco-isr-4000', 'eaton-9px', 'cisco-ip-phone-8800']
 export const SAMPLE_RULE_VERSIONS = [
   'Excluded printers with hostnames containing printer',
   'Excluded cameras by MAC vendor Axis Communications',
-  'Excluded devices by range 10.10.30.0/24',
+  'Excluded devices by IP range 10.10.30.0/24',
 ]
 
 // The 14 devices of the scheduled discovery.

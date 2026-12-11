@@ -970,7 +970,7 @@ test('step 2 lists the IP exclusions', () => {
 
   // Only the sample's range, not counted yet: nothing has been discovered. The other two rules of
   // the one list are step 4's.
-  expect(ruleLines()).toEqual([`Range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`])
+  expect(ruleLines()).toEqual([`IP range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`])
   // Under the box for Never scan, and ahead of the credentials.
   expect(follows(neverScanBox(), rulesCard())).toBe(true)
   expect(follows(rulesCard(), credentialsHeading())).toBe(true)
@@ -979,7 +979,7 @@ test('step 2 lists the IP exclusions', () => {
 test('after discovery each IP exclusion says how many it excludes', () => {
   renderDiscovered()
 
-  expect(ruleLines()).toEqual(['Range 10.10.30.0/24 · removes 64 devices'])
+  expect(ruleLines()).toEqual(['IP range 10.10.30.0/24 · removes 64 devices'])
 })
 
 test('an IP exclusion added in step 2 is in the one saved list', async () => {
@@ -987,7 +987,7 @@ test('an IP exclusion added in step 2 is in the one saved list', async () => {
   updateState(filledSample)
   renderStep()
 
-  await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
+  await enter(user, within(rulesCard()).getByLabelText('IP range'), '10.64.60.0/24')
   await user.click(within(rulesCard()).getByRole('button', { name: 'Add range' }))
 
   // It is in the saved list, after the sample's three: the list step 4 reads and edits.
@@ -999,12 +999,12 @@ test('an IP exclusion added in step 2 is in the one saved list', async () => {
   ])
   // The card shows the two ranges, and not the sample's other two rules.
   expect(ruleLines()).toEqual([
-    `Range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`,
-    `Range 10.64.60.0/24 · ${APPLIES_AS_FOUND}`,
+    `IP range 10.10.30.0/24 · ${APPLIES_AS_FOUND}`,
+    `IP range 10.64.60.0/24 · ${APPLIES_AS_FOUND}`,
   ])
 
   // Taking it away here takes it out of that list too.
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Range 10.64.60.0/24' }))
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove IP range 10.64.60.0/24' }))
   expect(getState().review.rules.map(({ id }) => id)).toEqual(['rule-1', 'rule-2', 'rule-3'])
 })
 
@@ -1016,14 +1016,14 @@ test.each([
 ])('%s, an IP exclusion changed in step 2 is counted at once and the footer stays at Continue', async (_when, renderIt) => {
   const user = userEvent.setup()
   renderIt()
-  await enter(user, within(rulesCard()).getByLabelText('Range'), '10.64.60.0/24')
+  await enter(user, within(rulesCard()).getByLabelText('IP range'), '10.64.60.0/24')
   await user.click(within(rulesCard()).getByRole('button', { name: 'Add range' }))
 
-  expect(ruleLines()[1]).toMatch(/^Range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
+  expect(ruleLines()[1]).toMatch(/^IP range 10\.64\.60\.0\/24 · removes \d+ devices?$/)
   expect(continueButton()).toBeEnabled()
   noDiscard()
 
-  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove Range 10.10.30.0/24' }))
+  await user.click(within(rulesCard()).getByRole('button', { name: 'Remove IP range 10.10.30.0/24' }))
   expect(ruleLines()).toHaveLength(1)
   expect(continueButton()).toBeEnabled()
   noDiscard()

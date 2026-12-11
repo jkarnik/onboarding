@@ -144,7 +144,7 @@ export function RuleFields({ kinds, kind, value, onKind, onValue, valueField }: 
 // while the rule has a problem. A rule is not the same rule as itself, so it can be saved as it is.
 // As in the add row, the problem waits for something to be typed. What is typed is held here, and is
 // gone when the form closes, saved or not. The form closes by `onClose`, so the line can come back.
-// The form is named for its rule, like "Edit Range 10.64.60.0/24". Enter in the box does what Save
+// The form is named for its rule, like "Edit IP range 10.64.60.0/24". Enter in the box does what Save
 // does when it is on, and nothing when it is off, and Escape in any field of the form does what
 // Cancel does, as it does for the rename of a site.
 export function EditRule({ rule, kinds, onClose }: {

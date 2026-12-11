@@ -64,7 +64,7 @@ const KIOSKS: ExclusionRule = { id: 'rule-3', kind: 'hostname', value: 'kiosk' }
 const SAMPLE_PREVIEWS: Array<[label: string, removes: number]> = [
   ['Hostname contains printer', 38],
   ['MAC vendor Axis Communications', 242],
-  ['Range 10.10.30.0/24', 64],
+  ['IP range 10.10.30.0/24', 64],
 ]
 
 test('previews a new rule', () => {
@@ -89,7 +89,7 @@ test('counts what each rule adds', () => {
   // three rules of the sample come first, with what they exclude.
   expect(rulePreviews(both).map(({ rule, removes }) => [ruleLabel(rule), removes])).toEqual([
     ...SAMPLE_PREVIEWS,
-    ['Range 10.64.60.0/24', 232],
+    ['IP range 10.64.60.0/24', 232],
     ['MAC vendor Polycom', 4862],
   ])
 
@@ -166,7 +166,7 @@ test('a range rule keeps its value as it was typed, whatever it is the same as',
   const typed = addExclusionRule(discovered(), 'range', ' 10.64.60.9/24 ')
   const [added] = typed.review.rules.slice(3) // after the sample's three
   expect(added).toEqual({ id: 'rule-4', kind: 'range', value: '10.64.60.9/24' })
-  expect(ruleLabel(added)).toBe('Range 10.64.60.9/24')
+  expect(ruleLabel(added)).toBe('IP range 10.64.60.9/24')
 
   // The rule is the range's, so the same range written another way is the rule already there.
   expect(exclusionRuleProblem(typed, 'range', RANGE)).toBe('This rule is already in the list')
@@ -344,14 +344,14 @@ test('the kinds of rule are range, MAC vendor and hostname', () => {
 })
 
 test('labels each kind of rule', () => {
-  expect(ruleLabel(SUBNET)).toBe('Range 10.64.60.0/24')
+  expect(ruleLabel(SUBNET)).toBe('IP range 10.64.60.0/24')
   expect(ruleLabel(PHONES)).toBe('MAC vendor Polycom')
   expect(ruleLabel({ ...KIOSKS, value: '_printer' })).toBe('Hostname contains _printer')
 })
 
 test('names each kind of rule once, for the screen and for the labels', () => {
   expect(RULE_KIND_LABELS).toEqual({
-    range: 'Range',
+    range: 'IP range',
     'mac-vendor': 'MAC vendor',
     hostname: 'Hostname contains',
   })
@@ -359,6 +359,17 @@ test('names each kind of rule once, for the screen and for the labels', () => {
   for (const kind of EXCLUSION_RULE_KINDS) {
     expect(ruleLabel({ id: 'rule-1', kind, value: 'x' })).toBe(`${RULE_KIND_LABELS[kind]} x`)
   }
+})
+
+test("a rule's label and its text are one wording, the label with a capital first letter", () => {
+  for (const kind of EXCLUSION_RULE_KINDS) {
+    const text = ruleText({ id: 'rule-1', kind, value: 'x' })
+    expect(ruleLabel({ id: 'rule-1', kind, value: 'x' })).toBe(text.charAt(0).toUpperCase() + text.slice(1))
+  }
+  // The words of the spec: "IP range", "MAC vendor" and "hostname contains".
+  expect(ruleText(SUBNET)).toBe('IP range 10.64.60.0/24')
+  expect(ruleText(PHONES)).toBe('MAC vendor Polycom')
+  expect(ruleText(KIOSKS)).toBe(`hostname contains ${KIOSKS.value}`)
 })
 
 test('a rule matches a device by range, MAC vendor or hostname', () => {
@@ -531,7 +542,7 @@ test('the sample rules exclude 344', () => {
   expect(rulePreviews(s).map(({ rule, removes }) => [ruleLabel(rule), removes])).toEqual([
     ['Hostname contains printer', 38],
     ['MAC vendor Axis Communications', 242],
-    ['Range 10.10.30.0/24', 64],
+    ['IP range 10.10.30.0/24', 64],
   ])
   expect(foundDevices(s)).toHaveLength(10214)
   // 38 + 242 + 64 are out, and the 9,870 the rest of the sample is built on are monitored.
@@ -719,7 +730,7 @@ test('the excluded count is the devices exclusionOf says are not monitored', () 
 
 test('ruleText reads the three kinds', () => {
   expect(SAMPLE_EXCLUSION_RULES.map(ruleText)).toEqual([
-    'hostname contains printer', 'MAC vendor is Axis Communications', 'IP range 10.10.30.0/24',
+    'hostname contains printer', 'MAC vendor Axis Communications', 'IP range 10.10.30.0/24',
   ])
   // The value is as the customer typed it, in any case.
   expect(ruleText({ id: 'rule-9', kind: 'hostname', value: '_Printer' })).toBe(
@@ -885,7 +896,7 @@ test("each step's previews are its own rules, in the list's order, with the one 
   const labelled = (step: 'monitor' | 'exclude') =>
     rulePreviewsIn(s, step).map(({ rule, removes }) => [ruleLabel(rule), removes])
 
-  expect(labelled('monitor')).toEqual([['Range 10.10.30.0/24', 64]])
+  expect(labelled('monitor')).toEqual([['IP range 10.10.30.0/24', 64]])
   expect(labelled('exclude')).toEqual([
     ['Hostname contains printer', 38],
     ['MAC vendor Axis Communications', 242],
