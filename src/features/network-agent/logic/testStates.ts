@@ -21,6 +21,7 @@ import { monitoredLoads } from './load'
 import { fillSampleMonitor, setNeverScanText, setTargetsText } from './monitor'
 import { setDefault } from './polling'
 import { saveCustomizedProfile } from './profileEditor'
+import { clusterAddresses } from './routing'
 import { addScheduled, triggerScheduledDiscovery } from './scheduled'
 import { startSetup } from './setup'
 import { setupIdNumber } from './setupNames'
@@ -356,6 +357,21 @@ export function live(options: { failover?: boolean; traps?: boolean } = {}): Net
   let joined = chosen
   for (let i = 1; i < snmp + ping + flow + syslog; i++) joined = joinMachine(joined)
   return settle(startRoles(settle(joined)))
+}
+
+// Data center's setup, live: dcJoined (Data center keeping flow 4,000 and syslog 800, its machines
+// in) with every machine the setup's plan then needs joined, the failover machine included (the Demo's
+// "Add every machine the plan needs"), monitoring started and ticked until every container runs. The
+// cluster's own machines are the first after the setup's first: its SNMP polling machines, then 3 for
+// flow and 1 for syslog (dcFlow). Built on each call, as a test goes on to change the state it gets.
+export function dcLive(): NetworkAgentState {
+  return settle(startRoles(settle(addEveryMachine(dcJoined()))))
+}
+
+// The names of Data center's flow machines in slot order, the holders of `clusterAddresses(s,
+// 'data-center').flow`: the machines that stand at its flow addresses now.
+export function dcFlow(s: NetworkAgentState): string[] {
+  return clusterAddresses(s, 'data-center').flow.flatMap(({ holder }) => holder === null ? [] : [holder])
 }
 
 // The same state with `count` of its monitored devices moved to ping only, so the plan asks for Ping

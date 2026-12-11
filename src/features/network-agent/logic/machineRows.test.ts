@@ -189,14 +189,32 @@ test("a failed machine reads Offline with no figures, and the failover machine's
     successRate: '100.0%', timeouts: 0, responseMs: 18,
   })
 
-  // Flow slot 0's address goes with the slot: -13 held it, and -23 holds it now.
+  // Flow slot 0's address goes with the slot: -13 held it, and -23 holds it now. Its container is
+  // starting, so no data goes on yet: the short gap, which for SNMP is a dash in Polls and for flow
+  // and syslog is a dash in Load. Then the data continues, and the load is the share's.
   const flow = byName(failMachine(up(), THIRTEEN))
   expect(flow[FAILOVER]).toMatchObject({
+    role: 'Flow · holds 10.20.0.31 UDP 9995', share: '1,500 records a second', load: null,
+  })
+  expect(byName(settle(failMachine(up(), THIRTEEN)))[FAILOVER]).toMatchObject({
     role: 'Flow · holds 10.20.0.31 UDP 9995', share: '1,500 records a second', load: 75,
   })
   expect(flow[THIRTEEN]).toMatchObject({
     role: 'Failover', status: 'Offline', share: 'none', ...NO_FIGURES,
   })
+})
+
+test("a syslog takeover has the same short gap: no load until its container runs", () => {
+  const taken = failMachine(up(), TWENTY_ONE)
+  expect(byName(taken)[FAILOVER]).toMatchObject({
+    role: 'Syslog · holds 10.20.0.41 UDP 514', share: '1,500 messages a second', load: null,
+  })
+  const running = byName(settle(taken))[FAILOVER]
+  expect(running.load).toBe(75)
+  // The host, which counts from the first tick, is not part of the gap, and neither is a machine
+  // whose container has run: -14 keeps its load through the failure of -13.
+  expect(byName(taken)[FAILOVER].cpu).toBe(running.cpu)
+  expect(byName(taken)[nameOf(14)].load).toBe(75)
 })
 
 test('the failover machine itself, failed, stands in for nothing', () => {
